@@ -139,7 +139,8 @@ fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
     press(&mut d, Key::Escape);
     search(&mut d, "seed");
     let found = names(&d);
-    assert!(found.contains(&"Stop seeding at ratio".to_owned()) && found.contains(&"Stop seeding after".to_owned()), "{found:?}");
+    assert_eq!(found[..2], ["Stop seeding after", "Stop seeding at ratio"], "a word's start over letters inside words: {found:?}");
+    assert!(found.iter().skip(2).all(|n| !n.starts_with("Stop")));
     press(&mut d, Key::Escape);
     // Every setting has an entry: the service's from the table, the theme's from what it declares.
     open(&mut d);

@@ -785,8 +785,8 @@ pub fn choices_count<H: Host>(s: &H, sub: &Sub) -> usize {
 pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
     let query = s.palette().query.text.trim();
     if let Some(sub) = &s.palette().sub {
-        let mut scored: Vec<(i32, usize, Entry)> =
-            choices(s, sub).into_iter().enumerate().filter_map(|(i, e)| score(query, &e.label).map(|sc| (sc, i, e))).collect();
+        let mut scored: Vec<(i64, usize, Entry)> =
+            choices(s, sub).into_iter().enumerate().filter_map(|(i, e)| score(query, &e.label).map(|sc| (sc as i64, i, e))).collect();
         scored.sort_by_key(|(sc, i, _)| (-sc, *i));
         return scored.into_iter().map(|(_, _, e)| e).collect();
     }
@@ -801,22 +801,22 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
             .map(|e| Entry { group: Group::Recent, ..e.clone() })
             .collect();
         // What Recent lists isn't listed again: one entry, one row.
-        let mut scored: Vec<(i32, usize, Entry)> =
+        let mut scored: Vec<(i64, usize, Entry)> =
             all.into_iter().enumerate().filter(|(_, e)| !recent.iter().any(|r| r.kind == e.kind)).map(|(i, e)| (0, i, e)).collect();
         scored.splice(0..0, recent.into_iter().map(|e| (0, 0, e)));
         scored.sort_by_key(|(sc, i, e)| (e.group, -sc, *i));
         return scored.into_iter().map(|(_, _, e)| e).collect();
     }
-    let mut found: Vec<(i32, bool, usize, Entry)> =
+    let mut found: Vec<(i64, bool, usize, Entry)> =
         all.into_iter().enumerate().filter_map(|(i, e)| matches(&e).map(|(sc, typo)| (sc, typo, i, e))).collect();
     // A typo is only forgiven where nothing matches as typed: "stop" lists no entry one edit away.
     if found.iter().any(|(_, typo, ..)| !typo) {
         found.retain(|(_, typo, ..)| !typo);
     }
-    let mut scored: Vec<(i32, usize, Entry)> = found.into_iter().map(|(sc, _, i, e)| (sc, i, e)).collect();
+    let mut scored: Vec<(i64, usize, Entry)> = found.into_iter().map(|(sc, _, i, e)| (sc, i, e)).collect();
     // The group with the best match first.
     let best = |g: Group| scored.iter().filter(|(_, _, e)| e.group == g).map(|(sc, ..)| *sc).max().unwrap_or(0);
-    let ranks: Vec<(Group, i32)> =
+    let ranks: Vec<(Group, i64)> =
         [Group::Sheet, Group::Torrents, Group::Files, Group::App, Group::Here, Group::Settings].into_iter().map(|g| (g, best(g))).collect();
     let rank = |g: Group| -ranks.iter().find(|(x, _)| *x == g).map_or(0, |(_, b)| *b);
     scored.sort_by_key(|(sc, i, e)| (rank(e.group), e.group, -sc, *i));
@@ -826,55 +826,75 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
 /// How `query` matches an entry, if it does: the one function for commands and settings.
 ///
 /// The query is split into words; each must match something of the entry or it isn't listed. A word
-/// matches, from best to worst:
-/// 1. a word of the entry's `name`, whole;
-/// 2. the name otherwise ([`name_score`]: its letters in order, the first starting a word, as in
-///    VS Code: "cml" is Copy magnet link, "opy" nothing);
-/// 3. a `keyword` or a word of its `section` (its group or place: "torrent", "file", "Appearance"),
+/// matches at the best of these tiers:
+/// 1. the name, by letters anchored to its words ([`anchored`]): a whole word, a word's start
+///    ("sto" in Stop) or initials and word-start runs ("cml", "comli" for Copy magnet link);
+/// 2. a `keyword` or a word of the entry's `section` (its group or place: "torrent", "Appearance"),
 ///    whole;
-/// 4. the start of one of those: "sto" is "stop", never scattered letters;
+/// 3. the start of one of those: "sto" is "stop";
+/// 4. the name by letters scattered inside its words ([`name_score`]: in order, the first starting
+///    a word): "start" in Stop seeding at ratio;
 /// 5. a typo ([`typo`]) of the start or the whole of a name word, keyword or section word.
 ///
-/// The rank, higher first: how many query words matched the name (1, 2), then a keyword or the
-/// section (3, 4), then how many of those were whole words, then the name's letters score (word starts, then runs), then the shorter name. A typo
-/// adds nothing: it never outranks a real match. `Some(0)` for no words.
-pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<i32> {
+/// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many were
+/// whole words; then the name's letters score ([`score`]), then the shorter name. A typo adds
+/// nothing: it never outranks a real match. `Some(0)` for no words.
+pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<i64> {
     matched(query, name, keywords, section).map(|(rank, _)| rank)
 }
 
 /// [`matching`], and whether it took a [`typo`] for some word.
-pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<(i32, bool)> {
+pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<(i64, bool)> {
     let words = |text: &str| -> Vec<String> {
         text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
     };
     let (name_words, section_words) = (words(name), words(section));
     let others: Vec<String> = keywords.iter().flat_map(|k| words(k)).chain(section_words).collect();
-    let (mut in_name, mut elsewhere, mut whole, mut letters, mut typos) = (0, 0, 0, 0, false);
+    let (mut tiers, mut whole, mut letters, mut typos) = ([0i64; 4], 0i64, 0i64, false);
+    let mut by_name = 0;
+    let count = query.split_whitespace().count();
     for word in query.split_whitespace() {
         let word = word.to_lowercase();
-        let by_name = name_score(&word, name);
-        if let Some(sc) = by_name {
-            in_name += 1;
-            letters += sc;
-            whole += name_words.contains(&word) as i32;
+        let in_name = name_score(&word, name);
+        let tier = if in_name.is_some() && anchored(&word, name) {
+            Some(0)
+        } else if others.contains(&word) {
+            Some(1)
         } else if others.iter().any(|o| o.starts_with(&word)) {
-            elsewhere += 1;
-            whole += others.contains(&word) as i32;
-        } else if name_words.iter().chain(&others).any(|w| typo(&word, w)) {
-            typos = true;
+            Some(2)
+        } else if in_name.is_some() {
+            Some(3)
         } else {
-            return None;
+            None
+        };
+        match tier {
+            Some(t) => {
+                tiers[t] += 1;
+                whole += (name_words.contains(&word) || others.contains(&word)) as i64;
+                if let (Some(sc), true) = (in_name, t == 0 || t == 3) {
+                    by_name += 1;
+                    letters += sc as i64;
+                }
+            }
+            None if name_words.iter().chain(&others).any(|w| typo(&word, w)) => typos = true,
+            None => return None,
         }
     }
-    // Every word in the name: the whole query's letters in it, as before the words were split.
-    if in_name > 0 && in_name == query.split_whitespace().count() as i32 {
-        let all = name_score(query, name);
-        // An entry the whole query follows ranks above one that only its words each match.
-        letters = all.map_or(letters, |sc| 200 + sc);
+    // Every word in the name: the whole query's letters in it, which an entry that only its words
+    // each match doesn't have.
+    if by_name > 0 && by_name == count {
+        letters = name_score(query, name).map_or(letters, |sc| 200 + sc as i64);
     }
     // Under the same letters, the shorter name first.
-    let shorter = 99 - name.chars().count().min(99) as i32;
-    Some((in_name * 10_000_000 + elsewhere * 1_000_000 + whole * 100_000 + letters.min(999) * 100 + shorter, typos))
+    let shorter = 99 - name.chars().count().min(99) as i64;
+    let rank = tiers[0] * 100_000_000_000_000
+        + tiers[1] * 1_000_000_000_000
+        + tiers[2] * 10_000_000_000
+        + tiers[3] * 100_000_000
+        + whole * 1_000_000
+        + letters.min(999) * 1_000
+        + shorter;
+    Some((rank, typos))
 }
 
 /// Whether `word` is a typo of `target`: within the edits its length allows (under 4 letters none, 4
@@ -930,45 +950,71 @@ impl Entry {
 }
 
 /// How well `label` matches `query`, if it does: each of the query's letters (any case, spaces
-/// ignored) in order in it. A letter starting a word scores most, then one right after the last;
-/// a match from the label's first letter more still. `Some(0)` for an empty query.
+/// ignored) in order in it, the best way of placing them. A letter starting a word scores most, then
+/// one right after the last; a match from the label's first letter more still. `Some(0)` for an
+/// empty query.
 pub fn score(query: &str, label: &str) -> Option<i32> {
-    let label: Vec<char> = label.chars().flat_map(char::to_lowercase).collect();
-    let mut from = 0;
-    let mut last: Option<usize> = None;
-    let mut score = 0;
-    for q in query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase) {
-        // A letter starting a word is taken before an earlier one inside a word.
-        let starts_word = |i: usize| i == 0 || !label[i - 1].is_alphanumeric();
-        let found = (from..label.len()).filter(|i| label[*i] == q);
-        let at = found
-            .clone()
-            .find(|i| last.is_some_and(|l| *i == l + 1))
-            .or_else(|| found.clone().find(|i| starts_word(*i)))
-            .or_else(|| found.clone().next())?;
-        score += 1;
-        if starts_word(at) {
-            score += 4;
-        }
-        if last.is_some_and(|l| at == l + 1) {
-            score += 3;
-        }
-        if at == 0 {
-            score += 4;
-        }
-        last = Some(at);
-        from = at + 1;
-    }
-    Some(score)
+    align(query, label, false)
 }
 
 /// How well `query` matches `name` by its letters: [`score`], with the first letter starting a word
 /// of the name, so "opy" doesn't find Copy.
 pub fn name_score(query: &str, name: &str) -> Option<i32> {
-    let first = query.chars().find(|c| !c.is_whitespace())?.to_lowercase().next()?;
-    let name_lower: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
-    let starts = (0..name_lower.len()).any(|i| name_lower[i] == first && (i == 0 || !name_lower[i - 1].is_alphanumeric()));
-    if starts { score(query, name) } else { None }
+    align(query, name, true)
+}
+
+/// The best placing of `query`'s letters in `label`, by a small table over the label's positions
+/// (names are short): `best[i][j]` is the best score of the first `i + 1` letters with the last at
+/// position `j`.
+fn align(query: &str, label: &str, first_starts_word: bool) -> Option<i32> {
+    let query: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    let label: Vec<char> = label.chars().flat_map(char::to_lowercase).collect();
+    if query.is_empty() {
+        return Some(0);
+    }
+    let starts_word = |j: usize| j == 0 || !label[j - 1].is_alphanumeric();
+    let mut best: Vec<Option<i32>> = vec![None; label.len()];
+    for (i, q) in query.iter().enumerate() {
+        let mut next: Vec<Option<i32>> = vec![None; label.len()];
+        for j in (0..label.len()).filter(|j| label[*j] == *q) {
+            let gain = |adjacent: bool| 1 + if starts_word(j) { 4 } else { 0 } + if adjacent { 3 } else { 0 } + if j == 0 { 4 } else { 0 };
+            next[j] = if i == 0 {
+                (!first_starts_word || starts_word(j)).then(|| gain(false))
+            } else {
+                let after_run = j.checked_sub(1).and_then(|k| best[k]).map(|sc| sc + gain(true));
+                let after_gap = (0..j.saturating_sub(1)).filter_map(|k| best[k]).max().map(|sc| sc + gain(false));
+                after_run.max(after_gap)
+            };
+        }
+        best = next;
+    }
+    best.into_iter().flatten().max()
+}
+
+/// Whether `query`'s letters can be placed in `name` anchored to its words: each letter starts a
+/// word, or follows the one before it inside a run that began at a word's start. Initials ("cml"),
+/// word-start runs ("comli") and a word's start ("sto") are; letters inside words ("start" in Stop
+/// seeding at ratio) aren't.
+pub fn anchored(query: &str, name: &str) -> bool {
+    let query: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    let label: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
+    if query.is_empty() {
+        return true;
+    }
+    let starts_word = |j: usize| j == 0 || !label[j - 1].is_alphanumeric();
+    let mut ok = vec![false; label.len()];
+    for (i, q) in query.iter().enumerate() {
+        let mut next = vec![false; label.len()];
+        for j in (0..label.len()).filter(|j| label[*j] == *q) {
+            next[j] = if i == 0 {
+                starts_word(j)
+            } else {
+                j.checked_sub(1).is_some_and(|k| ok[k]) || (starts_word(j) && ok[..j].iter().any(|b| *b))
+            };
+        }
+        ok = next;
+    }
+    ok.into_iter().any(|b| b)
 }
 
 /// ⌘P: opens over whatever else was open, the field empty and focused, the first command
@@ -1571,6 +1617,21 @@ mod tests {
         assert!(rank("rem", "Remove") > rank("rem", "Rexemx"), "a run over scattered letters");
         assert!(rank("ab", "Ab") > rank("ab", "Abc"));
         assert_eq!(matching("opy", "Copy magnet link", &[], ""), None);
+        assert!(
+            matching("seed", "Stop seeding", &[], "") > matching("seed", "Sheet and dialog", &[], ""),
+            "a word's start over letters inside words"
+        );
+        assert!(name_score("abc", "a abc") > name_score("abc", "axbxc"), "a run at a word start over scattered letters");
+        assert!(anchored("cml", "Copy magnet link") && anchored("comli", "Copy magnet link") && anchored("sto", "Stop seeding"));
+        assert!(!anchored("start", "Stop seeding at ratio") && !anchored("seed", "Sheet and dialog"), "letters inside words");
+        let start = |name: &str, keywords: &[&str]| matching("start", name, keywords, "").unwrap();
+        assert!(start("Resume", &["start"]) > start("Stop seeding at ratio", &[]), "a keyword over scattered letters");
+        assert!(
+            start("Stop seeding at ratio", &[]) > matched("strat", "Resume", &["start"], "").unwrap().0,
+            "scattered letters over a typo"
+        );
+        assert!(matching("sto", "Pause", &["stop"], "").unwrap() > matching("sto", "Pause", &["stopper"], "").unwrap() - 1);
+        assert!(matching("stop", "Pause", &["stop"], "") > matching("sto", "Pause", &["stop"], ""), "an exact keyword over a prefix");
         assert!(matching("cp", "Copy magnet link", &[], "").is_some());
         assert!(matching("x", "Pause", &["x-ray"], "").is_some(), "a keyword by its start");
         assert!(rank("pause", "Pause") > matching("pause", "Resume", &["pause"], "").unwrap(), "a name over a keyword");

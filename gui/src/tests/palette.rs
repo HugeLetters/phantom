@@ -877,7 +877,7 @@ fn a_command_is_found_by_keywords_across_our_words() {
     press(&mut rt, Key::Enter);
     assert_eq!(find_torrent(&rt, 1).status, proto::Status::Paused);
     let found = search(&mut rt, "start");
-    assert!(found.iter().any(|l| l == "Resume"), "{found:?}");
+    assert_eq!(found.first().map(String::as_str), Some("Resume"), "the keyword over letters scattered in Stop seeding at ratio: {found:?}");
     let found = search(&mut rt, "resmue");
     assert_eq!(found, ["Resume"], "a typo");
 }
