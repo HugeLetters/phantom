@@ -88,6 +88,52 @@ async fn the_gate_writes_the_file_its_note_names() {
     engine.stop().await;
 }
 
+/// An engine whose adds reach the actor only once librqbit's first check of them is over, as on a
+/// loaded machine, where a small torrent's check can end before the actor first sees it.
+async fn engine_seeing_adds_checked(dir: &Path) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: SIZE_CHECK_EVERY,
+        poll_every: super::super::POLL_EVERY,
+        trash: super::super::trash::into(dir.join("trash"), Default::default(), Default::default()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+        Box::pin(async move {
+            let added = super::super::actor::add_into(session, id, add, destination, download_dir, guard).await?;
+            if let librqbit::AddTorrentResponse::Added(_, handle) = &added {
+                let deadline = std::time::Instant::now() + Duration::from_secs(20);
+                while matches!(handle.stats().state, librqbit::TorrentStatsState::Initializing { .. }) {
+                    assert!(std::time::Instant::now() < deadline, "librqbit's check never ended");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+            Ok(added)
+        })
+    });
+    Engine::start_with(config, add_into, Default::default(), super::super::Looks::real()).await.unwrap()
+}
+
+/// An add whose check librqbit ended before the actor first saw it (its info arrives with the check
+/// over) notes the files that check read, as any check's end does: the torrent's own complete files
+/// are written, and it seeds, rather than its files not matching.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_whose_check_ended_before_the_actor_saw_it_notes_the_files_it_read() {
+    let dir = temp();
+    let source = complete_torrent(dir.path()).await;
+    let engine = engine_seeing_adds_checked(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let noted = notes(&engine, id).await;
+    assert!(noted.len() == 3 && noted.values().all(|n| n.why == Why::Matched), "each read whole: {noted:?}");
+    engine.stop().await;
+}
+
 /// The gate's second case: nothing at its path, the file is made there (`O_EXCL`), noted Made, and
 /// downloaded into.
 #[tokio::test(flavor = "multi_thread")]

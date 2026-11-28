@@ -1056,8 +1056,15 @@ impl Actor {
                 torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
             }
             // A check ended: the files it read are noted, those it found enough of; those it didn't, at
-            // their paths, aren't the torrent's, and stop it (#374). Saved with the phase.
-            if matches!(before, Phase::Checking { .. }) && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
+            // their paths, aren't the torrent's, and stop it (#374). Saved with the phase. An add's
+            // first check can end before the actor sees the torrent (its info arrives with it over),
+            // never Checking here: it ended all the same.
+            let ended = match (&before, &event) {
+                (Phase::Checking { .. }, _) => true,
+                (Phase::FetchingInfo, Event::Observed(Observation::InfoArrived { checking })) => !checking,
+                _ => false,
+            };
+            if ended && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
                 // What librqbit said it has as the check ended, not what it says a moment later.
                 let have = match &event {
                     Event::Observed(Observation::Idle { have }) if !have.is_empty() => have.clone(),
