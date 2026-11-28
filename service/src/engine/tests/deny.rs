@@ -366,3 +366,53 @@ async fn a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_r
     assert!(!file(dir, "b.bin").exists() && !file(dir, "c.bin").exists(), "the torrent's own files went");
     engine.stop().await;
 }
+
+/// Removed, then added again: the torrent is new, with no notes, and its first check decides. Its own
+/// complete files, left by the Remove, are read whole, taken for its own (Matched) and seeded,
+/// untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_and_added_again_its_complete_files_are_its_own() {
+    let dir = temp();
+    let (_seeder, source, _, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source.clone(), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    let was = [as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))];
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let noted = notes(&engine, id).await;
+    assert!(noted.len() == 2 && noted.values().all(|n| n.why == Why::Matched), "each read whole: {noted:?}");
+    assert_eq!([as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))], was, "only read");
+    engine.stop().await;
+}
+
+/// Removed, then added again over what was there: a file partly downloaded, with a piece that checks,
+/// is taken for its own (Matched); one of its full length with none that does isn't, and the torrent
+/// stops in Files don't match, writing into neither.
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_and_added_again_a_partly_downloaded_file_is_its_own_and_a_full_one_with_no_piece_isnt() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source.clone(), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    // a.bin as a download cut short leaves it: its first piece, the rest not written yet. b.bin of
+    // its length, none of it the torrent's.
+    std::fs::write(file(dir.path(), "a.bin"), [&a[..PIECE], &vec![0; 2 * PIECE]].concat()).unwrap();
+    std::fs::write(file(dir.path(), "b.bin"), bytes(3 * PIECE, 0x5a)).unwrap();
+    let was = [as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))];
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(marks(&engine, id).await, [("a.bin".into(), false, false), ("b.bin".into(), false, true)]);
+    let (ia, ib) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    let noted = notes(&engine, id).await;
+    assert_eq!(noted.get(&ia).map(|n| n.why), Some(Why::Matched), "a piece of it checks: its own");
+    assert!(!noted.contains_key(&ib), "none of it checks: not its own");
+    assert_eq!([as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))], was, "neither written");
+    engine.stop().await;
+}
