@@ -964,7 +964,10 @@ async fn one_torrent_back_is_usable_while_anothers_put_back_of_the_same_undo_is_
     let downloads = dir.path().join("downloads");
     let fast = add(&engine, &downloads, torrent_file("fast.bin"), false).await.unwrap().id;
     let slow = add(&engine, &downloads, torrent_file("slow.bin"), false).await.unwrap().id;
-    for name in ["fast.bin", "slow.bin"] {
+    // Written into once Phantom made each (noted its own, #374), not before: one of the person's
+    // there would be left by the Delete.
+    for (id, name) in [(fast, "fast.bin"), (slow, "slow.bin")] {
+        wait_for(&engine, id, Status::Downloading).await;
         std::fs::write(downloads.join(name), vec![0u8; PIECE]).unwrap();
     }
     assert!(engine.commands(vec![fast, slow], TorrentCommand::Delete).await.unwrap().is_empty());
