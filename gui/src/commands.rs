@@ -18,11 +18,16 @@
 //! Where a command is offered is graded ([`Command::offer`], an [`Offer`]) from the [`Context`] a
 //! surface is in:
 //!
-//! | `scope` holds | `when` holds | Offer      | Palette | Menu bar | Row and file menus |
-//! |---------------|--------------|------------|---------|----------|--------------------|
-//! | no            |              | `Hidden`   | –       | –        | –                  |
-//! | yes           | no           | `Disabled` | –       | greyed   | –                  |
-//! | yes           | yes, or none | `Enabled`  | listed  | enabled  | listed             |
+//! | `scope` holds | `when` holds                         | Offer      | Palette | Menu bar | Row and file menus |
+//! |---------------|--------------------------------------|------------|---------|----------|--------------------|
+//! | no            |                                      | `Hidden`   | –       | –        | –                  |
+//! | yes           | no                                   | `Disabled` | –       | greyed   | –                  |
+//! | yes           | only with its torrents back (#468)   | `PutBack`  | –       | greyed   | greyed             |
+//! | yes           | yes, or none                         | `Enabled`  | listed  | enabled  | listed             |
+//!
+//! `PutBack` is for the selected torrents an undo is putting back ([`Context::put_back`]): the
+//! service refuses their commands until they're back (nothing waits behind a put-back), so what
+//! they'd do shows greyed where the menus list it, and comes on by itself once they're back.
 //!
 //! `when` rests on three things: the part of the screen that offers it being shown ([`Mounted`]:
 //! each view registers its commands as it's built, so a theme's screen that leaves one out leaves it
@@ -31,7 +36,9 @@
 //! menu or the palette opens (`Phantom::target_there`, #307). What a command does is Phantom's
 //! (`model`), never a view's.
 
-use proto::{Action, Priority, TorrentCommand, TorrentInfo};
+use std::collections::BTreeSet;
+
+use proto::{Action, Answer, Priority, TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal};
 use rune::Tx;
 use rune_kit::TableState;
 
@@ -137,6 +144,9 @@ pub enum Offer {
     Hidden,
     /// In its scope, but it can't be done now: the menu bar greys it, the rest leave it out.
     Disabled,
+    /// It could be done but for an undo putting its torrents back (#468): the menu bar and the
+    /// row and file menus grey it, the palette leaves it out.
+    PutBack,
     Enabled,
 }
 
@@ -157,6 +167,7 @@ pub enum Focus {
 }
 
 /// Where a surface is, and what's there: what every `when` reads.
+#[derive(Clone)]
 pub struct Context<'a> {
     pub window: Which,
     /// Settings' tab.
@@ -177,10 +188,26 @@ pub struct Context<'a> {
     pub palette: bool,
     /// The Look sheet's preset and rows, while it's open.
     pub look: Option<LookSheet>,
+    /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
+    pub put_back: BTreeSet<TorrentId>,
+    /// `when` is asked as if those were back: whether a command is off only for them. Set only in
+    /// the copy [`Command::offer`] asks that of.
+    pub(crate) as_back: bool,
+}
+
+/// Whether an undo is putting torrent `t` back (#468): the service refuses what it would do, as
+/// being put back.
+pub fn put_back(t: &TorrentInfo) -> bool {
+    Action::ALL.into_iter().any(|a| coming_back(t.actions.get(a)))
+}
+
+fn coming_back(answer: &Answer) -> bool {
+    matches!(answer, Answer::Refused { why: TorrentRefusal::BeingPutBack })
 }
 
 /// What the Look sheet over Settings shows: its preset, and with one theme in both halves each row
 /// by its key and name, joined or not (the Theme row first).
+#[derive(Clone)]
 pub struct LookSheet {
     pub preset: LookPreset,
     pub rows: Option<Vec<(&'static str, &'static str, bool)>>,
@@ -201,13 +228,17 @@ impl<'a> Context<'a> {
             undo: false,
             palette: false,
             look: None,
+            put_back: BTreeSet::new(),
+            as_back: false,
         }
     }
 
     /// The main window's, with `focus`: the selection, the pane's files, what's mounted.
     pub fn main(s: &'a Phantom, focus: Focus) -> Context<'a> {
+        let selected = Selected::of(&s.table, &s.torrents, s.target_there);
         Context {
-            selected: Selected::of(&s.table, &s.torrents, s.target_there),
+            put_back: selected.torrents.iter().filter(|t| put_back(t)).map(|t| t.id).collect(),
+            selected,
             files: selected_in_pane(&s.table, &s.torrents, &s.pane),
             file_there: s.file_there,
             mounted: Some(&s.mounted),
@@ -228,7 +259,7 @@ impl<'a> Context<'a> {
 
     /// A torrent command, live and mounted, that some selected torrent does.
     pub fn any(&self, c: OnTorrents) -> bool {
-        self.live() && self.offers(c) && self.selected.torrents.iter().any(|t| does(t, c))
+        self.live() && self.offers(c) && self.selected.torrents.iter().any(|t| self.does(t, c))
     }
 
     /// One that the one torrent selected does.
@@ -239,12 +270,22 @@ impl<'a> Context<'a> {
     /// One that every selected torrent does, some being selected.
     pub fn all(&self, c: OnTorrents) -> bool {
         let torrents = &self.selected.torrents;
-        self.live() && self.offers(c) && !torrents.is_empty() && torrents.iter().all(|t| does(t, c))
+        self.live() && self.offers(c) && !torrents.is_empty() && torrents.iter().all(|t| self.does(t, c))
     }
 
     /// A file command, live and mounted, that the pane's torrent does with files selected.
     pub fn pane(&self, c: OnFiles) -> bool {
-        self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| t.actions.does(c.action()))
+        self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| self.acts(t, c.action()))
+    }
+
+    /// Whether torrent `t` does command `c`: as the service lists its actions; asked as if the
+    /// torrents being put back were back, what it would do once it is.
+    fn does(&self, t: &TorrentInfo, c: OnTorrents) -> bool {
+        c.action().is_none_or(|a| self.acts(t, a))
+    }
+
+    fn acts(&self, t: &TorrentInfo, a: Action) -> bool {
+        t.actions.does(a) || (self.as_back && coming_back(t.actions.get(a)))
     }
 
     /// Exactly one file selected, on disk (#276: what's at its path, not what it downloaded).
@@ -271,10 +312,6 @@ impl<'a> Context<'a> {
         let rows = self.look.as_ref()?.rows.as_ref()?;
         rows.iter().find(|(k, ..)| *k == key).map(|(.., joined)| *joined)
     }
-}
-
-fn does(t: &TorrentInfo, c: OnTorrents) -> bool {
-    c.action().is_none_or(|a| t.actions.does(a))
 }
 
 fn on_disk(f: &proto::File) -> bool {
@@ -504,6 +541,7 @@ impl OnTorrents {
 
 /// The selected torrents as the service lists them, and whether the location Open and Reveal show
 /// was on disk at the last look.
+#[derive(Clone)]
 pub struct Selected<'a> {
     pub torrents: Vec<&'a TorrentInfo>,
     pub there: bool,
@@ -519,8 +557,15 @@ impl<'a> Selected<'a> {
 /// The torrent commands available for the selection, in the list's order: those Enabled in the
 /// window's list.
 pub fn on_torrents(s: &Phantom) -> Vec<OnTorrents> {
+    on_torrents_offered(s).into_iter().filter(|(_, offer)| *offer == Offer::Enabled).map(|(c, _)| c).collect()
+}
+
+/// The torrent commands the row menu lists, in the list's order, each with how: Enabled, or
+/// greyed while an undo puts the selection back (`PutBack`, #468).
+pub fn on_torrents_offered(s: &Phantom) -> Vec<(OnTorrents, Offer)> {
     let ctx = Context::main(s, Focus::List);
-    OnTorrents::ALL.into_iter().filter(|c| Command::from(*c).offer(&ctx) == Offer::Enabled).collect()
+    let offered = OnTorrents::ALL.into_iter().map(|c| (c, Command::from(c).offer(&ctx)));
+    offered.filter(|(_, offer)| matches!(offer, Offer::Enabled | Offer::PutBack)).collect()
 }
 
 /// What Space and Torrent ▸ Resume or Pause do to the selection, by its focused torrent (the
@@ -665,10 +710,17 @@ impl OnFiles {
 }
 
 /// The file commands available for the selected files of the torrent the pane shows, in the list's
-/// order; none with no file selected.
+/// order: those Enabled; none with no file selected.
 pub fn on_files(s: &Phantom) -> Vec<OnFiles> {
+    on_files_offered(s).into_iter().filter(|(_, offer)| *offer == Offer::Enabled).map(|(c, _)| c).collect()
+}
+
+/// The file commands the file menu lists, in the list's order, each with how: Enabled, or greyed
+/// while an undo puts the pane's torrent back (`PutBack`, #468).
+pub fn on_files_offered(s: &Phantom) -> Vec<(OnFiles, Offer)> {
     let ctx = Context::main(s, Focus::List);
-    OnFiles::ALL.into_iter().filter(|c| Command::from(*c).offer(&ctx) == Offer::Enabled).collect()
+    let offered = OnFiles::ALL.into_iter().map(|c| (c, Command::from(c).offer(&ctx)));
+    offered.filter(|(_, offer)| matches!(offer, Offer::Enabled | Offer::PutBack)).collect()
 }
 
 listed_enum! {
@@ -895,18 +947,21 @@ impl Command {
     }
 
     /// How it's offered in `ctx`: Hidden out of its scope, Disabled where its `when` doesn't hold,
-    /// else Enabled.
+    /// PutBack where it holds only as if the torrents being put back were back, else Enabled.
     pub fn offer(self, ctx: &Context) -> Offer {
-        let (scope, when) = match self {
+        let when = |ctx: &Context| match self {
             Command::Torrents(c) => graded(c.decl(), c, ctx),
             Command::Files(c) => graded(c.decl(), c, ctx),
             Command::App(c) => graded(c.decl(), c, ctx),
             Command::Sheet(c) => graded(c.decl(), c, ctx),
         };
-        match (scope.holds(ctx.window, ctx.sheet), when) {
+        let (scope, now) = when(ctx);
+        let once_back = || when(&Context { as_back: true, ..ctx.clone() }).1;
+        match (scope.holds(ctx.window, ctx.sheet), now) {
             (false, _) => Offer::Hidden,
-            (true, false) => Offer::Disabled,
             (true, true) => Offer::Enabled,
+            (true, false) if !ctx.put_back.is_empty() && once_back() => Offer::PutBack,
+            (true, false) => Offer::Disabled,
         }
     }
 

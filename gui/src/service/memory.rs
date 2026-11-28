@@ -101,9 +101,6 @@ pub struct MemoryService {
     trash_partly: BTreeSet<String>,
     /// The torrents (by name) whose undo can't be carried out: emptied from the Trash, say.
     undo_refusing: BTreeSet<String>,
-    /// The steps that waited behind an undo bringing their torrent back that failed: one that fails
-    /// in turn is answered `Undone`, as the engine's.
-    orphaned: BTreeSet<(u64, TorrentId)>,
     /// Commands handled, to take the next of [`STALE`]'s delays.
     commands: usize,
     /// Commands' snapshots and answers on their way.
@@ -427,7 +424,6 @@ impl Default for MemoryService {
             trash_refusing: BTreeSet::new(),
             trash_partly: BTreeSet::new(),
             undo_refusing: BTreeSet::new(),
-            orphaned: BTreeSet::new(),
             commands: 0,
             late: Vec::new(),
             probe: Probe::default(),

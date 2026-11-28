@@ -883,6 +883,9 @@ pub enum TorrentRefusal {
     WaitingToMove,
     /// Cancel move on a torrent whose Move isn't waiting: it's under way, or there's none.
     NotWaitingToMove,
+    /// An Undo is putting it back (its files, or what an aborted Delete moved): none of its
+    /// commands applies until its part of the undo is over, and nothing waits for it (#468).
+    BeingPutBack,
     /// A Move: something is at these paths in the new destination, which the torrent's files would
     /// take, as they are now. The client asks what to do with them and sends the Move again with
     /// its [`Answered`], which holds these.
@@ -1411,6 +1414,41 @@ pub enum Action {
     Open,
     /// Show its [`TorrentInfo::location`] in Finder, selected. Offered when Open is.
     Reveal,
+}
+
+impl Action {
+    pub const ALL: [Action; 13] = [
+        Action::Pause,
+        Action::Resume,
+        Action::Check,
+        Action::CancelCheck,
+        Action::SetPriority,
+        Action::TrashFiles,
+        Action::Remove,
+        Action::Delete,
+        Action::Move,
+        Action::Rename,
+        Action::CancelMove,
+        Action::Open,
+        Action::Reveal,
+    ];
+}
+
+#[cfg(test)]
+mod actions_tests {
+    use super::{Action, Actions, Answer};
+
+    /// `Action::ALL` is every action `Actions` answers for, in its order: a new one can't drop out of
+    /// what a client asks of each (the GUI's `commands::put_back`, #468).
+    #[test]
+    fn every_action_is_in_all() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let _ = Actions::new(|a| {
+            asked.borrow_mut().push(a);
+            Answer::Does
+        });
+        assert_eq!(asked.into_inner(), Action::ALL);
+    }
 }
 
 /// The service's settings, the answer to `Settings`.

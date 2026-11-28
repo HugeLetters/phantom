@@ -71,6 +71,11 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     scripted_drag(now, tx);
     // After the answers, so a notice they tell starts its clock in this frame.
     let changed = s.bar.passed(now) || changed;
+    // A put-back says Restoring once it has lasted a moment (#468).
+    let changed = s.restoring.follow(&s.torrents, now) || changed;
+    if let Some(due) = s.restoring.next_due() {
+        tx.wake_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
+    }
     if let Some(due) = s.bar.next_due() {
         tx.wake_after(std::time::Duration::from_secs_f64((due - now).max(0.0)));
     }

@@ -222,10 +222,18 @@ _Avoid_: launcher, quick open, command bar
 
 **Menu bar**:
 macOS's, at the top of the screen: Phantom, File, Edit, Torrent, View, Window, Help. What doesn't
-apply is greyed there (the right-click menus and the palette leave it out), but Redo and Cut, which
-are left out when no field has the focus. Copy copies the selected torrents' magnet links and Paste
+apply is greyed there; Redo and Cut are left out instead when no field has the focus. The
+right-click menus and the palette leave out what doesn't apply, but the right-click menus grey a
+torrent's commands while an Undo puts it back (#468). Copy copies the selected torrents' magnet links and Paste
 adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text. Titles are in title case;
 buttons and the window's own menus are in sentence case.
+
+**Restoring**:
+The Status column's word for a torrent an undo has been putting back for half a second (#468): a
+quick put-back never shows it. The app times it from when it first sees the torrent being put back,
+until it's back or the undo is refused; the service lists no such status. Not for an undo waiting
+behind a Move of the torrent, which shows Moving. The greyed toggle's tip says "Coming back from an
+Undo".
 
 **Focused torrent**:
 The selected torrent the keyboard is on. Space in the list, and Torrent ▸ Pause or Resume, go by

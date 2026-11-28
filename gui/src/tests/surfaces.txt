@@ -8097,3 +8097,545 @@
     Settings | Shape ☾ | None | None | Some("Appearance ▸ Edit…") | Some("Square") | choices: true | Setting(Theme { key: "shape", side: Only(Dark) })
     Settings | Accent ☾ | None | None | Some("Appearance ▸ Edit…") | Some("#3366ff") | choices: false | Setting(Theme { key: "accent", side: Only(Dark) })
  Settings isn't shown
+== Cut being put back by an undo, selected, nothing open
+ menu bar, main in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo Save Night  ⌘Z  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy Magnet Link  ⌘C  @copy:
+    Paste and Add  ⌘V  @paste:
+    Select All  ⌘A  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    Cancel Check  (greyed)  #cancel-check
+    Cancel Move  (greyed)  #cancel-move
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸
+        ✓ Name  #column-name
+        ✓ Progress  #column-progress
+        ✓ Status  #column-status
+        ✓ Size  #column-size
+        ✓ Down  #column-down
+        ✓ Up  #column-up
+        ✓ Peers  #column-peers
+        ✓ ETA  #column-eta
+    Sort By ▸
+        Name  #sort-name
+        Progress  #sort-progress
+        Status  #sort-status
+        Size  #sort-size
+        Down  #sort-down
+        Up  #sort-up
+        Peers  #sort-peers
+        ETA  #sort-eta
+    Command Palette…  [⌘P]  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, no window in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  #add-file
+    —
+    Close Window  [⌘W]  (greyed)  #close-window
+  Edit:
+    Undo Save Night  ⌘Z  (greyed)  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy  ⌘C  (greyed)  @copy:
+    Paste  ⌘V  (greyed)  @paste:
+    Select All  ⌘A  (greyed)  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    Cancel Check  (greyed)  #cancel-check
+    Cancel Move  (greyed)  #cancel-move
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  (greyed)  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, panel in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  (greyed)  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo  ⌘Z  @undo:
+    Redo  ⇧⌘Z  @redo:
+    —
+    Cut  ⌘X  @cut:
+    Copy  ⌘C  @copy:
+    Paste  ⌘V  @paste:
+    Select All  ⌘A  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    Cancel Check  (greyed)  #cancel-check
+    Cancel Move  (greyed)  #cancel-move
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ row menu:
+    Resume (disabled) Some(Resume) None  #resume
+    Check (disabled) Some(Verify) None  #check
+    —
+    Open (disabled) Some(Open) None  #open
+    Reveal in Finder (disabled) Some(Reveal) None  #reveal
+    Move to (disabled) Some(MoveTo) None  #move
+    Rename… (disabled) Some(Rename) None  #rename
+    —
+    Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
+    —
+    Remove torrent (keep files) (disabled) Some(Remove) None  #remove
+    Delete torrent (files to the Trash) (disabled) Some(Trash) None  #delete
+ file menu:
+ keys (torrent list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(true)
+    ↩ → Some("open"), offered: Some(true)
+    ⇧⌘O → Some("reveal"), offered: Some(true)
+    ⌘C → Some("copy-magnet"), offered: Some(true)
+    ⌫ → Some("remove"), offered: Some(true)
+    ⌘⌫ → Some("delete"), offered: Some(true)
+    ⇧⌘A → Some("add-file"), offered: Some(true)
+    ⌘Z → Some("undo"), offered: Some(true)
+    ⌘P → Some("palette"), offered: Some(true)
+ keys (file list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(false)
+    ↩ → Some("open"), offered: Some(false)
+    ⇧⌘O → Some("reveal"), offered: Some(false)
+    ⌘C → None, offered: None
+    ⌫ → None, offered: None
+    ⌘⌫ → Some("trash"), offered: Some(false)
+    ⇧⌘A → None, offered: None
+    ⌘Z → None, offered: None
+    ⌘P → None, offered: None
+ main palette:
+    Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
+    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
+    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
+    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
+    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
+    Settings | Look Presets | None | None | Some("Appearance") | None | choices: true | Setting(Presets)
+    Settings | Edit… | None | None | Some("Appearance ▸ Active look") | None | choices: false | Place(EditLook)
+    Settings | Default download folder | None | None | Some("General") | Some("Downloads") | choices: false | Setting(Service("default_destination"))
+    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
+    Settings | Stop seeding at ratio | None | None | Some("General") | Some("Never") | choices: false | Setting(Service("seed_ratio"))
+    Settings | Stop seeding after | None | None | Some("General") | Some("Never") | choices: false | Setting(Service("seed_time"))
+    Settings | Listening port | None | None | Some("Network") | Some("Automatic (now 51413)") | choices: false | Setting(Service("listen_port"))
+    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
+    Settings | Download limit | None | None | Some("Network") | Some("Unlimited") | choices: false | Setting(Service("download_limit"))
+    Settings | Upload limit | None | None | Some("Network") | Some("Unlimited") | choices: false | Setting(Service("upload_limit"))
+    Settings | Theme ☀ | None | None | Some("Appearance ▸ Edit…") | Some("Phantom") | choices: true | Setting(Theme { key: "theme", side: Only(Light) })
+    Settings | Theme ☾ | None | None | Some("Appearance ▸ Edit…") | Some("Sample") | choices: true | Setting(Theme { key: "theme", side: Only(Dark) })
+    Settings | Tone ☀ | None | None | Some("Appearance ▸ Edit…") | Some("Light") | choices: true | Setting(Theme { key: "tone", side: Only(Light) })
+    Settings | Corners ☀ | None | None | Some("Appearance ▸ Edit… ▸ Look") | Some("Round") | choices: true | Setting(Theme { key: "corners", side: Only(Light) })
+    Settings | Motion ☀ | None | None | Some("Appearance ▸ Edit… ▸ Look") | Some("Follow Reduce Motion") | choices: true | Setting(Theme { key: "motion", side: Only(Light) })
+    Settings | Background ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "background", side: Only(Light) })
+    Settings | Surface ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#ffffff") | choices: false | Setting(Theme { key: "surface", side: Only(Light) })
+    Settings | Text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#1a1c1f") | choices: false | Setting(Theme { key: "text", side: Only(Light) })
+    Settings | Accent ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#2f7fe3") | choices: false | Setting(Theme { key: "accent", side: Only(Light) })
+    Settings | Border ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#e5e5e5") | choices: false | Setting(Theme { key: "border", side: Only(Light) })
+    Settings | Danger ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#a83634") | choices: false | Setting(Theme { key: "danger", side: Only(Light) })
+    Settings | Warning ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#8e5500") | choices: false | Setting(Theme { key: "warning", side: Only(Light) })
+    Settings | Success ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#00792f") | choices: false | Setting(Theme { key: "success", side: Only(Light) })
+    Settings | Muted text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#606369") | choices: false | Setting(Theme { key: "muted_text", side: Only(Light) })
+    Settings | Faint text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#808287") | choices: false | Setting(Theme { key: "faint_text", side: Only(Light) })
+    Settings | Window ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "window", side: Only(Light) })
+    Settings | Sheet and dialog ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "sheet", side: Only(Light) })
+    Settings | Panel ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#ffffff") | choices: false | Setting(Theme { key: "panel", side: Only(Light) })
+    Settings | Hover ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#efefef") | choices: false | Setting(Theme { key: "hover", side: Only(Light) })
+    Settings | Pressed ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#e3e3e4") | choices: false | Setting(Theme { key: "pressed", side: Only(Light) })
+    Settings | Track ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#e0e1e1") | choices: false | Setting(Theme { key: "track", side: Only(Light) })
+    Settings | Off ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#c7c7c8") | choices: false | Setting(Theme { key: "off", side: Only(Light) })
+    Settings | Hairline ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dedede") | choices: false | Setting(Theme { key: "hairline", side: Only(Light) })
+    Settings | Strong border ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dedede") | choices: false | Setting(Theme { key: "strong_border", side: Only(Light) })
+    Settings | Focus ring ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#2f7fe3") | choices: false | Setting(Theme { key: "focus_ring", side: Only(Light) })
+    Settings | Danger fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#ffe5e1") | choices: false | Setting(Theme { key: "danger_fill", side: Only(Light) })
+    Settings | Danger edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#febab4") | choices: false | Setting(Theme { key: "danger_edge", side: Only(Light) })
+    Settings | Warning fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#fdecd1") | choices: false | Setting(Theme { key: "warning_fill", side: Only(Light) })
+    Settings | Warning edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#eac992") | choices: false | Setting(Theme { key: "warning_edge", side: Only(Light) })
+    Settings | Success fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dcf7e1") | choices: false | Setting(Theme { key: "success_fill", side: Only(Light) })
+    Settings | Success edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#a9ddb2") | choices: false | Setting(Theme { key: "success_edge", side: Only(Light) })
+    Settings | Pulse ☾ | None | None | Some("Appearance ▸ Edit…") | Some("On") | choices: false | Setting(Theme { key: "pulse", side: Only(Dark) })
+    Settings | Shape ☾ | None | None | Some("Appearance ▸ Edit…") | Some("Square") | choices: true | Setting(Theme { key: "shape", side: Only(Dark) })
+    Settings | Accent ☾ | None | None | Some("Appearance ▸ Edit…") | Some("#3366ff") | choices: false | Setting(Theme { key: "accent", side: Only(Dark) })
+ Settings isn't shown
+== Cut being put back by an undo, its row menu open
+ menu bar, main in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  (greyed)  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo Save Night  ⌘Z  (greyed)  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy  ⌘C  (greyed)  @copy:
+    Paste  ⌘V  (greyed)  @paste:
+    Select All  ⌘A  (greyed)  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    Cancel Check  (greyed)  #cancel-check
+    Cancel Move  (greyed)  #cancel-move
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, no window in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  #add-file
+    —
+    Close Window  [⌘W]  (greyed)  #close-window
+  Edit:
+    Undo Save Night  ⌘Z  (greyed)  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy  ⌘C  (greyed)  @copy:
+    Paste  ⌘V  (greyed)  @paste:
+    Select All  ⌘A  (greyed)  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    Cancel Check  (greyed)  #cancel-check
+    Cancel Move  (greyed)  #cancel-move
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  (greyed)  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, panel in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  (greyed)  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo  ⌘Z  @undo:
+    Redo  ⇧⌘Z  @redo:
+    —
+    Cut  ⌘X  @cut:
+    Copy  ⌘C  @copy:
+    Paste  ⌘V  @paste:
+    Select All  ⌘A  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    Cancel Check  (greyed)  #cancel-check
+    Cancel Move  (greyed)  #cancel-move
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ row menu:
+    Resume (disabled) Some(Resume) None  #resume
+    Check (disabled) Some(Verify) None  #check
+    —
+    Open (disabled) Some(Open) None  #open
+    Reveal in Finder (disabled) Some(Reveal) None  #reveal
+    Move to (disabled) Some(MoveTo) None  #move
+    Rename… (disabled) Some(Rename) None  #rename
+    —
+    Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
+    —
+    Remove torrent (keep files) (disabled) Some(Remove) None  #remove
+    Delete torrent (files to the Trash) (disabled) Some(Trash) None  #delete
+ file menu:
+ keys (torrent list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(true)
+    ↩ → Some("open"), offered: Some(true)
+    ⇧⌘O → Some("reveal"), offered: Some(true)
+    ⌘C → Some("copy-magnet"), offered: Some(true)
+    ⌫ → Some("remove"), offered: Some(true)
+    ⌘⌫ → Some("delete"), offered: Some(true)
+    ⇧⌘A → Some("add-file"), offered: Some(true)
+    ⌘Z → Some("undo"), offered: Some(true)
+    ⌘P → Some("palette"), offered: Some(true)
+ keys (file list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(false)
+    ↩ → Some("open"), offered: Some(false)
+    ⇧⌘O → Some("reveal"), offered: Some(false)
+    ⌘C → None, offered: None
+    ⌫ → None, offered: None
+    ⌘⌫ → Some("trash"), offered: Some(false)
+    ⇧⌘A → None, offered: None
+    ⌘Z → None, offered: None
+    ⌘P → None, offered: None
+ main palette:
+    Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
+    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
+    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
+    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
+    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
+    Settings | Look Presets | None | None | Some("Appearance") | None | choices: true | Setting(Presets)
+    Settings | Edit… | None | None | Some("Appearance ▸ Active look") | None | choices: false | Place(EditLook)
+    Settings | Default download folder | None | None | Some("General") | Some("Downloads") | choices: false | Setting(Service("default_destination"))
+    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
+    Settings | Stop seeding at ratio | None | None | Some("General") | Some("Never") | choices: false | Setting(Service("seed_ratio"))
+    Settings | Stop seeding after | None | None | Some("General") | Some("Never") | choices: false | Setting(Service("seed_time"))
+    Settings | Listening port | None | None | Some("Network") | Some("Automatic (now 51413)") | choices: false | Setting(Service("listen_port"))
+    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
+    Settings | Download limit | None | None | Some("Network") | Some("Unlimited") | choices: false | Setting(Service("download_limit"))
+    Settings | Upload limit | None | None | Some("Network") | Some("Unlimited") | choices: false | Setting(Service("upload_limit"))
+    Settings | Theme ☀ | None | None | Some("Appearance ▸ Edit…") | Some("Phantom") | choices: true | Setting(Theme { key: "theme", side: Only(Light) })
+    Settings | Theme ☾ | None | None | Some("Appearance ▸ Edit…") | Some("Sample") | choices: true | Setting(Theme { key: "theme", side: Only(Dark) })
+    Settings | Tone ☀ | None | None | Some("Appearance ▸ Edit…") | Some("Light") | choices: true | Setting(Theme { key: "tone", side: Only(Light) })
+    Settings | Corners ☀ | None | None | Some("Appearance ▸ Edit… ▸ Look") | Some("Round") | choices: true | Setting(Theme { key: "corners", side: Only(Light) })
+    Settings | Motion ☀ | None | None | Some("Appearance ▸ Edit… ▸ Look") | Some("Follow Reduce Motion") | choices: true | Setting(Theme { key: "motion", side: Only(Light) })
+    Settings | Background ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "background", side: Only(Light) })
+    Settings | Surface ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#ffffff") | choices: false | Setting(Theme { key: "surface", side: Only(Light) })
+    Settings | Text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#1a1c1f") | choices: false | Setting(Theme { key: "text", side: Only(Light) })
+    Settings | Accent ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#2f7fe3") | choices: false | Setting(Theme { key: "accent", side: Only(Light) })
+    Settings | Border ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#e5e5e5") | choices: false | Setting(Theme { key: "border", side: Only(Light) })
+    Settings | Danger ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#a83634") | choices: false | Setting(Theme { key: "danger", side: Only(Light) })
+    Settings | Warning ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#8e5500") | choices: false | Setting(Theme { key: "warning", side: Only(Light) })
+    Settings | Success ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#00792f") | choices: false | Setting(Theme { key: "success", side: Only(Light) })
+    Settings | Muted text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#606369") | choices: false | Setting(Theme { key: "muted_text", side: Only(Light) })
+    Settings | Faint text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#808287") | choices: false | Setting(Theme { key: "faint_text", side: Only(Light) })
+    Settings | Window ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "window", side: Only(Light) })
+    Settings | Sheet and dialog ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "sheet", side: Only(Light) })
+    Settings | Panel ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#ffffff") | choices: false | Setting(Theme { key: "panel", side: Only(Light) })
+    Settings | Hover ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#efefef") | choices: false | Setting(Theme { key: "hover", side: Only(Light) })
+    Settings | Pressed ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#e3e3e4") | choices: false | Setting(Theme { key: "pressed", side: Only(Light) })
+    Settings | Track ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#e0e1e1") | choices: false | Setting(Theme { key: "track", side: Only(Light) })
+    Settings | Off ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#c7c7c8") | choices: false | Setting(Theme { key: "off", side: Only(Light) })
+    Settings | Hairline ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dedede") | choices: false | Setting(Theme { key: "hairline", side: Only(Light) })
+    Settings | Strong border ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dedede") | choices: false | Setting(Theme { key: "strong_border", side: Only(Light) })
+    Settings | Focus ring ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#2f7fe3") | choices: false | Setting(Theme { key: "focus_ring", side: Only(Light) })
+    Settings | Danger fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#ffe5e1") | choices: false | Setting(Theme { key: "danger_fill", side: Only(Light) })
+    Settings | Danger edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#febab4") | choices: false | Setting(Theme { key: "danger_edge", side: Only(Light) })
+    Settings | Warning fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#fdecd1") | choices: false | Setting(Theme { key: "warning_fill", side: Only(Light) })
+    Settings | Warning edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#eac992") | choices: false | Setting(Theme { key: "warning_edge", side: Only(Light) })
+    Settings | Success fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dcf7e1") | choices: false | Setting(Theme { key: "success_fill", side: Only(Light) })
+    Settings | Success edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#a9ddb2") | choices: false | Setting(Theme { key: "success_edge", side: Only(Light) })
+    Settings | Pulse ☾ | None | None | Some("Appearance ▸ Edit…") | Some("On") | choices: false | Setting(Theme { key: "pulse", side: Only(Dark) })
+    Settings | Shape ☾ | None | None | Some("Appearance ▸ Edit…") | Some("Square") | choices: true | Setting(Theme { key: "shape", side: Only(Dark) })
+    Settings | Accent ☾ | None | None | Some("Appearance ▸ Edit…") | Some("#3366ff") | choices: false | Setting(Theme { key: "accent", side: Only(Dark) })
+ Settings isn't shown

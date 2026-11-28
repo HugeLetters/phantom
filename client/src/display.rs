@@ -145,6 +145,12 @@ pub fn status(status: &Status) -> &'static str {
     }
 }
 
+/// The status the app shows while an undo has been putting a torrent's files back for a moment
+/// (#468): no status of the service's, the app times it.
+pub fn restoring() -> &'static str {
+    "Restoring"
+}
+
 /// How far a move is, beside its status, while it copies: "1.2 GiB of 3.0 GiB". None while
 /// nothing is copied (a rename on the same drive, a move ending or going back).
 pub fn move_progress(status: &Status) -> Option<String> {
@@ -1359,6 +1365,7 @@ fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::Moving => "Being moved".into(),
         TorrentRefusal::WaitingToMove => "Waiting to move".into(),
         TorrentRefusal::NotWaitingToMove => "Not waiting to move".into(),
+        TorrentRefusal::BeingPutBack => "Coming back from an Undo".into(),
         TorrentRefusal::Clash { files } => format!("Already in the new destination: {}", paths(&Found::paths(files))),
         TorrentRefusal::ClashChanged { path } => format!("Its new folder changed while it waited: {}", path.display()),
         TorrentRefusal::AnothersFiles { path } => format!("Another torrent has its files there: {}", path.display()),
@@ -1619,6 +1626,7 @@ fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::Moving => format!("{name} is being moved"),
         TorrentRefusal::WaitingToMove => format!("{name} is waiting to move"),
         TorrentRefusal::NotWaitingToMove => format!("{name} isn't waiting to move"),
+        TorrentRefusal::BeingPutBack => format!("{name} is coming back from an Undo"),
         TorrentRefusal::Clash { files } => format!("{name}: already in the new destination: {}", paths(&Found::paths(files))),
         TorrentRefusal::ClashChanged { path } => format!("{name}: its new folder changed while it waited: {}", path.display()),
         TorrentRefusal::AnothersFiles { path } => format!("{name}: another torrent has its files there: {}", path.display()),
@@ -2055,6 +2063,7 @@ mod label_tests {
             TorrentRefusal::Moving,
             TorrentRefusal::WaitingToMove,
             TorrentRefusal::NotWaitingToMove,
+            TorrentRefusal::BeingPutBack,
             TorrentRefusal::Clash { files: vec![found()] },
             TorrentRefusal::ClashChanged { path: path() },
             TorrentRefusal::AnothersFiles { path: path() },
@@ -2083,6 +2092,7 @@ mod label_tests {
                 | TorrentRefusal::Moving
                 | TorrentRefusal::WaitingToMove
                 | TorrentRefusal::NotWaitingToMove
+                | TorrentRefusal::BeingPutBack
                 | TorrentRefusal::Clash { .. }
                 | TorrentRefusal::ClashChanged { .. }
                 | TorrentRefusal::AnothersFiles { .. }

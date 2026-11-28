@@ -46,9 +46,6 @@ pub(in super::super) struct Steps {
     undo_replies: BTreeMap<u64, (UndoReply, Option<Undoable>)>,
     /// How each part of an undo went so far, by the seq of the action it takes back.
     tallies: BTreeMap<u64, Tally>,
-    /// The steps that waited behind an undo bringing their torrent back that failed: one that fails
-    /// in turn is answered `Undone`, as the undo's own refusal says why (#217's re-review, S2).
-    orphaned: BTreeSet<(u64, TorrentId)>,
     /// The Cancel checks judged on the torrent as clients saw it, behind other steps: one that finds
     /// no check at its turn is done, as asked.
     cancels_judged: BTreeSet<u64>,
@@ -144,7 +141,6 @@ impl Steps {
             next_batch: 0,
             undo_replies: BTreeMap::new(),
             tallies: BTreeMap::new(),
-            orphaned: BTreeSet::new(),
             cancels_judged: BTreeSet::new(),
         }
     }
@@ -249,14 +245,6 @@ impl Steps {
                     ended.of = Some(*of);
                     if let Some(Part::Doing(entry)) = parts.get(&id) {
                         ended.named = Some((entry.action, Named { id, name: entry.name.clone() }));
-                        // An undo that didn't bring its torrent back: what waits behind it fails as
-                        // not in the list, which the undo's own refusal says better.
-                        if matches!(over, Over::Failed | Over::Refused(..)) && matches!(entry.back, Back::Gone { .. } | Back::InList { .. })
-                        {
-                            let behind = self.machine.lanes.get(&entry.id).into_iter().flatten().filter(|s| **s != seq);
-                            let behind: Vec<(u64, TorrentId)> = behind.map(|s| (*s, entry.id)).collect();
-                            self.orphaned.extend(behind);
-                        }
                     }
                 }
                 What::Command(_) => {}
@@ -466,16 +454,11 @@ impl Steps {
         id
     }
 
-    /// Step `seq`'s part on torrent `id`: its batch hears `answer`, once each of its parts did. One
-    /// that waited behind an undo that failed hears it was undone; a Cancel check judged on what
-    /// clients saw that finds no check at its turn is done, as asked.
+    /// Step `seq`'s part on torrent `id`: its batch hears `answer`, once each of its parts did. A
+    /// Cancel check judged on what clients saw that finds no check at its turn is done, as asked.
     fn answered(&mut self, seq: u64, id: TorrentId, answer: Result<(), Failure>) -> Vec<Answer> {
         let answer = match (self.cancels_judged.remove(&seq), answer) {
             (true, Err(Failure::Refused(proto::Refusal::Torrent { why: Refusal::NotChecking, .. }))) => Ok(()),
-            (_, answer) => answer,
-        };
-        let answer = match (self.orphaned.remove(&(seq, id)), answer) {
-            (true, Err(_)) => Err(proto::Refusal::Undone.into()),
             (_, answer) => answer,
         };
         let Some(batch) = self.batch_of.remove(&(seq, id)) else { return Vec::new() };
@@ -502,10 +485,12 @@ impl Actor {
         if command == TorrentCommand::CancelMove {
             let mut failed = Vec::new();
             for id in ids {
-                let refused = match (self.shown(id).is_some(), self.dequeue_move(id, proto::NotMoved::Cancelled)) {
+                // Behind a Move waiting on its lane, an undo leaves the Move to cancel.
+                let refused = match (self.shown(id).is_some(), view::put_back_why(self.steps.machine(), id)) {
                     (false, _) => Some(Refusal::NotInList),
-                    (true, true) => None,
-                    (true, false) => Some(Refusal::NotWaitingToMove),
+                    (true, Some(Refusal::BeingPutBack)) => Some(Refusal::BeingPutBack),
+                    (true, _) if self.dequeue_move(id, proto::NotMoved::Cancelled) => None,
+                    (true, _) => Some(Refusal::NotWaitingToMove),
                 };
                 failed.extend(refused.map(|why| (id, Failure::torrent(id, why))));
             }
@@ -591,16 +576,19 @@ impl Actor {
         self.run_steps().await;
     }
 
-    /// Whether `command` may arrive for torrent `id`: refused at once when clients don't see it,
-    /// or, judged on it as they see it, when it waits behind other steps and its lifecycle refuses
-    /// it, or it has no such file.
+    /// Whether `command` may arrive for torrent `id`: refused at once when clients don't see it or
+    /// an undo is putting it back (#468: nothing waits behind a put-back), or, judged on it as they
+    /// see it, when it waits behind other steps and its lifecycle refuses it, or it has no such file.
     fn judged(&self, id: TorrentId, command: &TorrentCommand) -> Result<(), Failure> {
         if self.shown(id).is_none() {
             return Err(Failure::torrent(id, Refusal::NotInList));
         }
-        // Judged on the torrent as clients see it: as the steps before it will leave it (back, once
-        // an Undo took back its Delete; paused, once a Pause waiting before it has run).
         let machine = self.steps.machine();
+        if let Some(why) = view::put_back_why(machine, id) {
+            return Err(Failure::torrent(id, why));
+        }
+        // Judged on the torrent as clients see it: as the steps before it will leave it (paused,
+        // once a Pause waiting before it has run).
         let behind = machine.lanes.contains_key(&id) || machine.waiting(id).is_some();
         if behind
             && let Some(listed) = self.listed(id)

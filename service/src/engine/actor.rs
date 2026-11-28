@@ -252,9 +252,19 @@ pub(super) struct Actor {
     /// The steps held, by step and torrent, while librqbit reads the pieces it saved of their torrent
     /// ([`lib::Lib::Resuming`]): started once it's done (`steps.rs`).
     held: BTreeSet<(u64, TorrentId)>,
+    /// The undos' parts whose files are back but whose torrent, to run, hasn't started yet
+    /// ([`Actor::start_put_off`], #468's review), by step and torrent: over once it starts (or is no
+    /// longer to), so no command overtakes the start meanwhile ([`Actor::end_started`]).
+    starting: BTreeMap<(u64, TorrentId), proto::Undoable>,
+    /// A stop has begun: an undo's part ends as its files are back, whatever its start.
+    ending: bool,
     /// How many of the next grants find a file busy, as on a loaded machine, for tests.
     #[cfg(test)]
     pub(super) busy_grants: u32,
+    /// A torrent a test pauses the moment an undo's part on it is over, as a client sending a Pause
+    /// right after the put-back would (#468's review).
+    #[cfg(test)]
+    pub(super) pause_once_back: Option<TorrentId>,
     /// A test's hook, run as a Move to Trash has polled its torrent, before it sets the files Off.
     #[cfg(test)]
     pub(super) before_off: Option<Box<dyn FnMut(&mut Actor) + Send + Sync>>,
@@ -498,10 +508,14 @@ impl Actor {
             putting_back: JoinSet::new(),
             resumed: BTreeSet::new(),
             held: BTreeSet::new(),
+            starting: BTreeMap::new(),
+            ending: false,
             #[cfg(test)]
             busy_grants: 0,
             #[cfg(test)]
             before_off: None,
+            #[cfg(test)]
+            pause_once_back: None,
             interrupted_deletes: ended,
             adds_waiting: Vec::new(),
             #[cfg(test)]
@@ -651,6 +665,11 @@ impl Actor {
             #[cfg(test)]
             if self.killed {
                 return;
+            }
+            // An undo's part held for its torrent's start is over once it has started.
+            if !self.starting.is_empty() {
+                self.end_started();
+                self.run_steps().await;
             }
             self.publish();
         }
@@ -874,7 +893,10 @@ impl Actor {
             self.interrupt_moves().await;
         }
         // What was held for librqbit's sampling runs now, and what's under way ends first, so how
-        // it went is saved, and so do the undos after it.
+        // it went is saved, and so do the undos after it. One whose files are back is over, started
+        // or not.
+        self.ending = true;
+        self.end_started();
         self.start_held().await;
         loop {
             tokio::select! {
@@ -1175,6 +1197,22 @@ impl Actor {
         }
         // One busy is granted at the next event: the size checks' come every few seconds.
         Ok(refused.is_empty())
+    }
+
+    /// Whether torrent `id` is to start but librqbit hasn't started it yet: added back to run, while
+    /// librqbit adds it or reads the pieces it saved; or in librqbit, its start not carried out yet,
+    /// or put off by a file busy (tried again at the next event). Not for what keeps it from
+    /// starting until something else changes (a file to let go of, one of a size it can't have):
+    /// those end as their own events come.
+    pub(super) fn start_put_off(&self, id: TorrentId) -> bool {
+        let Some(t) = self.torrents.get(&id) else { return false };
+        let to_run = t.lifecycle.wants == Wants::Run && t.lifecycle.phase == Phase::Ready;
+        match lib::reconcile(&t.lifecycle, &t.lib, &t.record.normal()) {
+            _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
+            Some(lib::Do::Resume) => to_run,
+            Some(lib::Do::Start) => !matches!(t.record.letting_go, machine::letgo::State::Gone { .. }) && !self.any_impossible(id),
+            Some(lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop | lib::Do::Priorities) | None => false,
+        }
     }
 
     /// Grants torrent `id`'s files it gets now, on the actor, as its start does: whether every one was.

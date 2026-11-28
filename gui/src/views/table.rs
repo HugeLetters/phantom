@@ -30,7 +30,7 @@ pub fn fitted(s: &Phantom, ui: &Ui, width: f32) -> Fitted {
 fn longest_status(s: &Phantom, ui: &Ui) -> f32 {
     s.torrents
         .iter()
-        .map(|t| ui.cell_width(display::status(&t.status)) + if space::short_on_space(s, t.id).is_some() { SPACE_ICON } else { 0.0 })
+        .map(|t| ui.cell_width(status_word(s, t)) + if space::short_on_space(s, t.id).is_some() { SPACE_ICON } else { 0.0 })
         .fold(ui.header_width(Column::Status.title()), f32::max)
         .ceil()
 }
@@ -99,12 +99,12 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 // #209): its status as ever, in the warning color with a warning icon, and the
                 // disk's picture on hover.
                 ("status", _) => match (space::short_on_space(s, id), status_reason(t)) {
-                    (Some(why), _) => cui.warned_text(client::display::status(&t.status), why, format!("short-on-space/{id}")),
-                    (None, Some(reason)) => cui.text_with_help(client::display::status(&t.status), status_tone(&t.status), reason),
+                    (Some(why), _) => cui.warned_text(status_word(s, t), why, format!("short-on-space/{id}")),
+                    (None, Some(reason)) => cui.text_with_help(status_word(s, t), status_tone(&t.status), reason),
                     // Moving, what's copied of what it copies, on hover (#24).
                     (None, None) => match display::move_progress(&t.status) {
-                        Some(copied) => cui.text_with_help(client::display::status(&t.status), status_tone(&t.status), copied),
-                        None => cui.cell_text(client::display::status(&t.status), status_tone(&t.status), false),
+                        Some(copied) => cui.text_with_help(status_word(s, t), status_tone(&t.status), copied),
+                        None => cui.cell_text(status_word(s, t), status_tone(&t.status), false),
                     },
                 },
                 // Nothing to show until the torrent's info arrives. Not an indeterminate bar: a
@@ -162,7 +162,7 @@ fn hover(id: proto::TorrentId) -> impl Fn(&mut Phantom, bool) -> bool + 'static 
 
 /// A row's toggle: what a click on it does to its torrent alone, strong while its row is selected
 /// or hovered. Where the service lists neither Pause nor Resume (a torrent whose info couldn't be fetched) it's shown
-/// disabled, the icon of what it would do, its tip the status word.
+/// disabled, the icon of what it would do, its tip why ([`toggle_off_tip`]).
 fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
     let id = t.id;
     let strong = s.hot == Some(id) || s.table.is_selected(&id.to_string());
@@ -172,11 +172,28 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
             ui.row_toggle(action == Action::Pause, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id))
         }
         // A press on it is taken, so it doesn't reach the row and select it.
-        None => ui
-            .row_toggle(crate::model::toggle_icon(t) == Action::Pause, strong, Some(display::status(&t.status)))
-            .on_press(|_: &mut Phantom| {}),
+        None => {
+            ui.row_toggle(crate::model::toggle_icon(t) == Action::Pause, strong, Some(&toggle_off_tip(t))).on_press(|_: &mut Phantom| {})
+        }
     };
     row().w_full().h_full().center().child(button)
+}
+
+/// Torrent `t`'s Status cell: its status, but Restoring once an undo has been putting it back for a
+/// moment (#468, `model::restoring`).
+fn status_word(s: &Phantom, t: &TorrentInfo) -> &'static str {
+    if s.restoring.shows(t.id) { display::restoring() } else { display::status(&t.status) }
+}
+
+/// The tip of a toggle shown disabled: why, while an undo puts its torrent back ("Coming back from
+/// an Undo", #468), else its status word.
+pub(crate) fn toggle_off_tip(t: &TorrentInfo) -> String {
+    if crate::commands::put_back(t) {
+        let coming_back = proto::Answer::Refused { why: proto::TorrentRefusal::BeingPutBack };
+        display::why_off(&[&coming_back]).unwrap_or_default()
+    } else {
+        display::status(&t.status).to_owned()
+    }
 }
 
 /// How far a press travels before it's a drag of its column, not a click that sorts.

@@ -42,7 +42,9 @@ files already on disk), **Unchecked** (a check was cancelled), **Downloading**, 
 (complete and paused, or stopped at a seeding limit), **Missing files** (files it had downloaded are gone from disk; resuming
 downloads them again), **Destination unavailable** (its destination can't be reached, e.g. the
 drive isn't connected), **Moving** (its files are being moved to a new destination) or **Error**.
-A torrent whose Delete is under way isn't listed: it has no status.
+A torrent whose Delete is under way isn't listed: it has no status. While an undo has been putting
+a torrent's files back for half a second, the app shows **Restoring** instead (#468): the app's
+word, which it times, not a status the service lists.
 _Avoid_: state, resolving, initializing, live
 
 **Unchecked**:
@@ -177,7 +179,9 @@ setting's undo opens Settings at it (see **Settings change**); an action's undo 
 the list, whichever window is in front. Of a Remove, Delete or Move to Trash, whether it's done or
 still running: Undo never waits. One still running stops after the file in flight, and what it moved goes back; one that
 hasn't started is dropped. Either way the list shows it undone at once: a torrent is back in its
-old place and status, and starts once its files are back. Of a Move to Trash: the files come back from the
+old place and status, and starts once its files are back; meanwhile its commands are off (greyed
+in menus, not in the palette, refused by `phantom`), and they work as soon as it's back, even
+while the undo still puts back another torrent of the same selection. Of a Move to Trash: the files come back from the
 Trash to where they were (those still there: one emptied from the Trash stays Off) and each file
 asked about has the priority it had, then the torrent is checked. A new copy Phantom made at its path
 since (one set Normal and downloaded again) goes to the Trash first; anything else there refuses

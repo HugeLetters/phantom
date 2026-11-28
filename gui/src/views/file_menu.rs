@@ -6,7 +6,7 @@
 use proto::Priority;
 use rune::{El, PointerPress, Tx};
 
-use crate::commands::{OnFiles, on_files};
+use crate::commands::{Offer, OnFiles, on_files, on_files_offered};
 use crate::menu::{Event, Menu, Open};
 use crate::model::{Phantom, common_priority, look_at_file, select_file_for_menu};
 use crate::ui::{Entry, Icon, Ui};
@@ -27,7 +27,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         "file-menu",
         Some(at),
         window,
-        entries(&on_files(s), checked),
+        entries(&on_files_offered(s), checked),
         move |s: &mut Phantom, picked, tx| {
             s.menu = s.menu.then(Event::Close);
             if let Some(item) = on_files(s).into_iter().find(|i| i.spec().id == picked) {
@@ -41,11 +41,12 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 
 /// The menu's entries: Open and Reveal, then the priorities under their title, then Move to Trash,
 /// a separator between the groups that are there. The current priority is checked: a check in the
-/// icon gutter, left of its label.
-pub fn entries(items: &[OnFiles], checked: Option<Priority>) -> Vec<Entry> {
+/// icon gutter, left of its label. Those an undo putting the torrent back keeps off are greyed
+/// (`Offer::PutBack`, #468).
+pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Entry> {
     let mut entries = Vec::new();
     for group in 0..3u8 {
-        let in_group: Vec<OnFiles> = items.iter().copied().filter(|i| i.group() == group).collect();
+        let in_group: Vec<(OnFiles, Offer)> = items.iter().copied().filter(|(i, _)| i.group() == group).collect();
         if in_group.is_empty() {
             continue;
         }
@@ -55,22 +56,22 @@ pub fn entries(items: &[OnFiles], checked: Option<Priority>) -> Vec<Entry> {
         if group == 1 {
             entries.push(Entry::Title(client::display::priority_title().into()));
         }
-        for item in in_group {
+        for (item, offer) in in_group {
             let spec = item.spec();
-            entries.push(Entry::Choice {
-                id: spec.id.into(),
-                label: spec.name.into(),
-                hint: spec.hint(),
-                // The current priority has the check in the icon gutter, as the other items their
-                // icons; the priorities have none of their own, and a mixed selection no check.
-                icon: match item {
-                    OnFiles::Priority(p) => (checked == Some(p)).then_some(Icon::Check),
-                    OnFiles::Open | OnFiles::Reveal | OnFiles::MoveToTrash => spec.icon,
-                },
-                checked: match item {
-                    OnFiles::Priority(p) => Some(checked == Some(p)),
-                    OnFiles::Open | OnFiles::Reveal | OnFiles::MoveToTrash => None,
-                },
+            let (id, label) = (spec.id.into(), spec.name.into());
+            // The current priority has the check in the icon gutter, as the other items their
+            // icons; the priorities have none of their own, and a mixed selection no check.
+            let icon = match item {
+                OnFiles::Priority(p) => (checked == Some(p)).then_some(Icon::Check),
+                OnFiles::Open | OnFiles::Reveal | OnFiles::MoveToTrash => spec.icon,
+            };
+            let checked = match item {
+                OnFiles::Priority(p) => Some(checked == Some(p)),
+                OnFiles::Open | OnFiles::Reveal | OnFiles::MoveToTrash => None,
+            };
+            entries.push(match offer {
+                Offer::Enabled => Entry::Choice { id, label, hint: spec.hint(), icon, checked },
+                Offer::PutBack | Offer::Disabled | Offer::Hidden => Entry::Disabled { id, label, icon, checked },
             });
         }
     }

@@ -267,7 +267,9 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::WaitingToMove
             | R::ClashChanged { .. }
             | R::AnothersFiles { .. }
-            | R::NotWaitingToMove => CantUndo::NotInList,
+            | R::NotWaitingToMove
+            // The lifecycle never says it: the steps do (`lifecycle::undo::view`).
+            | R::BeingPutBack => CantUndo::NotInList,
         }),
     }
 }
@@ -392,10 +394,11 @@ fn decode(bytes: &[u8]) -> (machine::State, usize) {
             }
         }
     }
-    // Each step in the lanes of its torrents, in the order they came.
+    // Each step in the lanes of its torrents, in the order they came: an undo's only where its part
+    // isn't over.
     for (seq, step) in &state.steps {
-        for t in &step.torrents {
-            state.lanes.entry(*t).or_default().push_back(*seq);
+        for t in step.in_lanes() {
+            state.lanes.entry(t).or_default().push_back(*seq);
         }
     }
     // Why entries left: each on its own, like the rest; the newest kept.

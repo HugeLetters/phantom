@@ -250,7 +250,18 @@ impl Actor {
     }
 
     /// Undo step `seq` is over, carried out or not: its client hears how it went, and its lanes go on.
+    /// Its torrent back to run but not started yet (librqbit reading the pieces it saved, or a file
+    /// busy), it's over once the torrent starts ([`Actor::end_started`]): a command meanwhile is
+    /// refused as it's being put back, so none overtakes the start (#468's review), which makes a
+    /// file deleted by hand again (#374).
     pub(super) fn undo_ended(&mut self, seq: u64, id: TorrentId, answer: Result<Undoable, Failure>) {
+        if let Ok(undoable) = &answer
+            && !self.ending
+            && self.start_put_off(id)
+        {
+            self.starting.insert((seq, id), undoable.clone());
+            return;
+        }
         self.resumed.remove(&(seq, id));
         // Failed for no reason of Undo's: still refused, with the failure as its reason (#200).
         let over = match &answer {
@@ -264,6 +275,27 @@ impl Actor {
         // Once that's saved: a crash never resumes an undo into what came to its place since.
         self.guard.places().release(id);
         self.answer_step(ended, super::steps::Outcome::Undone(answer));
+        // A test's Pause, as a client's sent right after the put-back: next in the inbox.
+        #[cfg(test)]
+        if self.pause_once_back == Some(id)
+            && let Some(inbox) = self.inbox.upgrade()
+        {
+            self.pause_once_back = None;
+            let (reply, _) = tokio::sync::oneshot::channel();
+            let _ = inbox.try_send(super::Message::Command { ids: vec![id], command: proto::TorrentCommand::Pause, reply });
+        }
+    }
+
+    /// The undos' parts held for their torrent's start (`undo_ended`) that it no longer waits for:
+    /// started, or not to start any more (paused by its lifecycle, Missing files, out of reach);
+    /// every one once a stop has begun.
+    pub(super) fn end_started(&mut self) {
+        let over: Vec<(u64, TorrentId)> = self.starting.keys().copied().filter(|(_, id)| self.ending || !self.start_put_off(*id)).collect();
+        for (seq, id) in over {
+            if let Some(undoable) = self.starting.remove(&(seq, id)) {
+                self.undo_ended(seq, id, Ok(undoable));
+            }
+        }
     }
 
     /// Whether `entry` can be undone now: found before anything moves.

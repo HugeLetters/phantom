@@ -41,7 +41,7 @@
 //! | an action's part running or aborting | Finished(e), Failed | that part over, with `e` (Failed: none) |
 //! | an action running, every part over | | committed with what its parts hold, in its place on the stack, without the parts of older entries they absorb (an entry left with none: absorbed); none: gone (left: dropped) |
 //! | an action aborting, every part over | | rolled back: its undo, of what its parts hold, running in its place, under its seq, without the parts of older entries they absorb; none: gone (left: undone) |
-//! | an undo's part running | Finished, Refused(why), Failed | that part over: back, refused for `why`, failed |
+//! | an undo's part running | Finished, Refused(why), Failed | that part over: back, refused for `why`, failed; out of its torrent's lane, so what's next there runs (#468) |
 //! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235), else refused for the first part's `why`, else dropped |
 //! | a command running | Finished, Failed | over |
 //! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Refused) | Moved, Finished, Failed, Refused | as it was |
@@ -181,6 +181,16 @@ impl<R, E, C> Step<R, E, C> {
         self.torrents.iter().copied().filter(|t| self.doing(*t))
     }
 
+    /// The torrents whose lanes it's in: all it touches, but an undo's whose part there is over.
+    /// Each torrent of an undo is free once its own part is (#468): what comes for it next needn't
+    /// wait for another torrent's put-back.
+    pub fn in_lanes(&self) -> impl Iterator<Item = Torrent> + '_ {
+        self.torrents.iter().copied().filter(|t| match &self.what {
+            What::Undo { parts, .. } => matches!(parts.get(t), Some(Part::Doing(_))),
+            What::Action(_) | What::Command(_) => true,
+        })
+    }
+
     /// Whether it's a command that runs alone ([`Serial`]).
     pub fn alone(&self) -> bool
     where
@@ -242,7 +252,7 @@ impl<R, E, C> State<R, E, C> {
 
     /// Whether step `seq` is first in each of its lanes.
     fn first_everywhere(&self, seq: u64) -> bool {
-        self.steps.get(&seq).is_some_and(|s| s.torrents.iter().all(|t| self.lanes.get(t).and_then(|l| l.front()) == Some(&seq)))
+        self.steps.get(&seq).is_some_and(|s| s.in_lanes().all(|t| self.lanes.get(&t).and_then(|l| l.front()) == Some(&seq)))
     }
 
     /// Step `seq`, in each of its lanes, in turn.
@@ -409,11 +419,13 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
         self.conclude_action(seq);
     }
 
-    /// Undo step `seq`'s part on torrent `t` is over as `undid` says.
+    /// Undo step `seq`'s part on torrent `t` is over as `undid` says: out of `t`'s lane at once,
+    /// whatever its other parts do (#468).
     fn undo_part_over(&mut self, seq: u64, t: Torrent, undid: Undid) {
         if let Some(Step { what: What::Undo { parts, .. }, .. }) = self.steps.get_mut(&seq) {
             parts.insert(t, Part::Over(undid));
         }
+        self.out_of(seq, [t]);
         self.conclude_undo(seq);
     }
 

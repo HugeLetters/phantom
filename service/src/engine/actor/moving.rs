@@ -892,7 +892,7 @@ fn undo_refused(id: TorrentId, why: TorrentRefusal) -> CantUndo {
         R::NotInList => CantUndo::NotInList,
         R::Deleting | R::PartlyDeleted => CantUndo::Deleting,
         R::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
-        R::Moving | R::WaitingToMove => CantUndo::Busy,
+        R::Moving | R::WaitingToMove | R::BeingPutBack => CantUndo::Busy,
         R::NotRenamed { why: NotMoved::NotAFolder { path }, .. } => CantUndo::NotAFolder { path },
         R::NotRenamed { why: NotMoved::Taken { path }, .. } => CantUndo::PathTaken { path },
         R::NotRenamed { why: NotMoved::Unavailable { reason }, .. } => CantUndo::Destination { reason },
