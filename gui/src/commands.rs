@@ -442,7 +442,7 @@ impl OnTorrents {
                 id: "download-over",
                 name: display::download_over(),
                 icon: Some(Icon::DownloadOver),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
