@@ -117,8 +117,10 @@ pushed() {
     fi
 }
 
+# The worker may be off: a 3 s connect timeout, and 10 s for the whole probe, in case it answers
+# but stalls.
 reachable() {
-    ssh -n "${ssh_opts[@]}" "$remote" true 2>/dev/null
+    "$here/with-timeout.sh" 10 ssh -n "${ssh_opts[@]}" "$remote" true >/dev/null 2>&1
 }
 
 # One try on the worker: 75 when its slots are busy, 76 when the run couldn't be set up, else the
