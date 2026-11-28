@@ -441,7 +441,7 @@ impl OnTorrents {
             OnTorrents::DownloadOver => Decl {
                 id: "download-over",
                 name: display::download_over(),
-                icon: Some(Icon::Resume),
+                icon: Some(Icon::DownloadOver),
                 keys: &[],
                 synonyms,
                 scope,
