@@ -9,6 +9,7 @@
 //! | [`finder`]: a volume's name and free space (`engine/space.rs`) | Finder's, through Foundation | none: `statvfs`'s free space, the mount's name |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted |
+//! | [`retrashed`]: an item an undo put back, returned to the Trash | nothing to do | its `.trashinfo` written again |
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
 //! | [`full_fsync`]: a folder flushed to the drive itself | `F_FULLFSYNC` | none: `fsync` is |
 //! | [`normalized`]: a name as the drive compares it | Unicode composed (NFC) | as it is |

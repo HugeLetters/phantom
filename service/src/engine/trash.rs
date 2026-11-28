@@ -89,6 +89,12 @@ impl Bin for System {
         crate::platform::untrashed(from);
         Ok(())
     }
+
+    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
+        rename_free(path, to)?;
+        crate::platform::retrashed(path, to);
+        Ok(())
+    }
 }
 
 /// Renames `from` to `to` only if nothing is at `to` ([`crate::platform::rename_excl`]): the check
@@ -1290,6 +1296,33 @@ mod tests {
             assert_eq!(std::fs::read(&file).unwrap(), b"old");
             assert!(!sandbox.lists(&old_to, &file), "what's back isn't listed");
             assert!(sandbox.lists(&new_to, &file), "the newer is still in the trash");
+        }
+
+        /// An undo that can't finish returns what it put back to the trash, which lists it again
+        /// with the path it had: a file, and a folder of which only the torrent's own file goes
+        /// back (another torrent's destination is in it).
+        #[test]
+        fn what_an_undo_that_cant_finish_returns_is_listed_in_the_trash() {
+            let sandbox = sandbox();
+            let (blocked, file, folder) =
+                (sandbox.files().join("blocked.bin"), sandbox.files().join("b.bin"), sandbox.files().join("pack"));
+            let inside = folder.join("x.bin");
+            for path in [&blocked, &file, &inside] {
+                write(path);
+            }
+            let own = Own { files: vec![(inside.clone(), identity(&inside))], kept: vec![folder.clone()] };
+            let items: Vec<Trashed> = [&blocked, &file, &folder].into_iter().map(|p| take(p)).collect();
+            // Put back last first: the folder and the file go back, then the first is in the way.
+            write(&blocked);
+            let failed = put_back(&items, &sandbox.files(), &system(), false, &Copies::default(), &own);
+            assert_eq!(failed, Err((PutBackError::Blocked(Blocked::Taken(blocked.clone())), Vec::new())));
+            // The folder itself stays where it is, emptied: only the torrent's file went.
+            for (item, gone, there) in [(&items[1], &file, None), (&items[2], &inside, Some("x.bin"))] {
+                let to = item.to.as_deref().unwrap();
+                let at = there.map_or_else(|| to.to_owned(), |name| to.join(name));
+                assert!(std::fs::symlink_metadata(gone).is_err() && at.exists(), "{} is in the trash", gone.display());
+                assert!(sandbox.lists(to, &item.from), "and the trash lists {}", item.from.display());
+            }
         }
     }
 }
