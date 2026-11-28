@@ -1436,7 +1436,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 13] = [
+    pub const ALL: [Action; 14] = [
         Action::Pause,
         Action::Resume,
         Action::Check,
@@ -1448,6 +1448,7 @@ impl Action {
         Action::Move,
         Action::Rename,
         Action::CancelMove,
+        Action::DownloadOver,
         Action::Open,
         Action::Reveal,
     ];
