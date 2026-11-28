@@ -49,28 +49,23 @@ pub fn finder(_folder: &Path) -> (Option<u64>, Option<String>) {
 }
 
 /// Moves `path` to the FreeDesktop trash (`trash`: the home trash, or the `.Trash-<uid>` at the top
-/// of the drive it's on). Where it went: the item listed with its original path whose file is the
-/// one that was at `path` (by device and inode, which the trash's rename keeps), else the newest of
-/// them; `None` if the trash lists none.
+/// of the drive it's on). Where it went: the item in the trash that is the file that was at `path`,
+/// by device and inode, which the trash's rename keeps; `None` if none is (the trash copied it from
+/// another drive, or its list can't be read).
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
     let failed = |e: trash::Error| KeptWhy::Failed { detail: e.to_string() };
-    // The trash records the path with its folders' links resolved.
-    let original = match (path.parent().and_then(|p| std::fs::canonicalize(p).ok()), path.file_name()) {
-        (Some(parent), Some(name)) => parent.join(name),
-        _ => path.to_owned(),
-    };
     let was = std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()));
     trash::delete(path).map_err(failed)?;
-    let Ok(items) = trash::os_limited::list() else { return Ok(None) };
-    let mut candidates: Vec<(i64, PathBuf)> = items
-        .into_iter()
-        .filter(|i| i.original_path() == original)
-        .filter_map(|i| Some((i.time_deleted, in_trash(Path::new(&i.id))?)))
-        .collect();
-    candidates.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-    let same = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| (m.dev(), m.ino())) == was;
-    let found = candidates.iter().find(|(_, p)| same(p)).or(candidates.first());
-    Ok(found.map(|(_, p)| p.clone()))
+    let (Some(was), Ok(items)) = (was, trash::os_limited::list()) else { return Ok(None) };
+    Ok(went_to(items.iter().map(|i| Path::new(&i.id)), was))
+}
+
+/// Of the items the `.trashinfo` files at `infos` are about, the one whose device and inode are
+/// `was`. Every listed item is looked at, not only those listed with the path it had: a
+/// `.Trash-<uid>` may record that path otherwise than as it was given.
+fn went_to<'a>(infos: impl IntoIterator<Item = &'a Path>, was: (u64, u64)) -> Option<PathBuf> {
+    let is = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| (m.dev(), m.ino()) == was);
+    infos.into_iter().filter_map(in_trash).find(|p| is(p))
 }
 
 /// The item a `.trashinfo` file at `info` (`<trash>/info/<name>.trashinfo`) is about:
@@ -112,4 +107,85 @@ pub fn full_fsync(_dir: &std::fs::File) -> bool {
 /// without Foundation.
 pub fn normalized(name: &str) -> String {
     name.to_owned()
+}
+
+/// A FreeDesktop home trash of a test's own: `XDG_DATA_HOME` points into a temp dir while it's
+/// held, and the files the test trashes go in [`Sandbox::files`], in that same temp dir, so on the
+/// same drive: the `trash` crate then takes them to that home trash, never to the user's.
+#[cfg(test)]
+pub mod sandbox {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, MutexGuard};
+
+    pub struct Sandbox {
+        dir: tempfile::TempDir,
+        previous: Option<std::ffi::OsString>,
+        _one: MutexGuard<'static, ()>,
+    }
+
+    /// One sandbox at a time in a process: `XDG_DATA_HOME` is the process's.
+    pub fn sandbox() -> Sandbox {
+        static ONE: Mutex<()> = Mutex::new(());
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("data")).unwrap();
+        std::fs::create_dir_all(dir.path().join("files")).unwrap();
+        let previous = std::env::var_os("XDG_DATA_HOME");
+        // SAFETY: nextest runs each test in a process of its own, and the tests that trash hold `ONE`.
+        unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("data")) };
+        Sandbox { dir, previous, _one: one }
+    }
+
+    impl Sandbox {
+        /// Where the test's files go.
+        pub fn files(&self) -> PathBuf {
+            self.dir.path().join("files")
+        }
+
+        /// The home trash: where everything the test trashes goes.
+        pub fn trash(&self) -> PathBuf {
+            self.dir.path().join("data").join("Trash")
+        }
+
+        /// Whether the trash lists an item at `in_trash`, with `original` as the path it had.
+        pub fn lists(&self, in_trash: &Path, original: &Path) -> bool {
+            assert!(in_trash.starts_with(self.trash()), "{} is in the test's trash", in_trash.display());
+            let items = trash::os_limited::list().unwrap();
+            items.iter().any(|i| i.original_path() == original && super::in_trash(Path::new(&i.id)).as_deref() == Some(in_trash))
+        }
+    }
+
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            // SAFETY: as in `sandbox`, `ONE` still held.
+            unsafe {
+                match self.previous.take() {
+                    Some(v) => std::env::set_var("XDG_DATA_HOME", v),
+                    None => std::env::remove_var("XDG_DATA_HOME"),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where an item went is the one listed with the trashed file's device and inode, or none: never
+    /// another item, such as an older one deleted from the same path.
+    #[test]
+    fn where_an_item_went_is_the_one_with_its_device_and_inode_or_none() {
+        let sandbox = sandbox::sandbox();
+        let file = sandbox.files().join("a.bin");
+        std::fs::write(&file, b"old").unwrap();
+        let to = trash(&file).unwrap().expect("the trash lists it");
+        assert!(to.starts_with(sandbox.trash()), "{} went to the test's trash", to.display());
+        let other = sandbox.files().join("b.bin");
+        std::fs::write(&other, b"other").unwrap();
+        let infos: Vec<PathBuf> = trash::os_limited::list().unwrap().into_iter().map(|i| PathBuf::from(i.id)).collect();
+        let at = |p: &Path| std::fs::symlink_metadata(p).map(|m| (m.dev(), m.ino())).unwrap();
+        assert_eq!(went_to(infos.iter().map(PathBuf::as_path), at(&to)), Some(to.clone()));
+        assert_eq!(went_to(infos.iter().map(PathBuf::as_path), at(&other)), None, "no item is that file");
+    }
 }

@@ -1257,4 +1257,39 @@ mod tests {
     fn own(files: &[PathBuf]) -> Own {
         Own { files: files.iter().map(|f| (f.clone(), identity(f))).collect(), kept: Vec::new() }
     }
+
+    /// Linux's FreeDesktop trash, the real one ([`system`]), in a test's own home trash
+    /// ([`crate::platform::sandbox`]).
+    #[cfg(target_os = "linux")]
+    mod freedesktop {
+        use super::*;
+        use crate::platform::sandbox::sandbox;
+
+        /// What went to the trash, as Delete records it.
+        fn take(path: &Path) -> Trashed {
+            let to = system().take(path).unwrap();
+            Trashed { from: path.to_owned(), seen: to.as_deref().and_then(identity), to }
+        }
+
+        /// Of two items deleted from one path, an undo puts back the one it took, the older here,
+        /// and the newer stays in the trash.
+        #[test]
+        fn an_undo_puts_back_its_own_item_of_two_deleted_from_one_path() {
+            let sandbox = sandbox();
+            let file = sandbox.files().join("a.bin");
+            std::fs::write(&file, b"old").unwrap();
+            let older = take(&file);
+            std::fs::write(&file, b"new").unwrap();
+            let newer = take(&file);
+            let (Some(old_to), Some(new_to)) = (older.to.clone(), newer.to.clone()) else { panic!("the trash lists both") };
+            assert_ne!(old_to, new_to);
+            assert_eq!(std::fs::read(&old_to).unwrap(), b"old");
+            assert_eq!(std::fs::read(&new_to).unwrap(), b"new");
+            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system(), false, &Copies::default(), &Own::default());
+            assert_eq!(back, Ok(vec![older]));
+            assert_eq!(std::fs::read(&file).unwrap(), b"old");
+            assert!(!sandbox.lists(&old_to, &file), "what's back isn't listed");
+            assert!(sandbox.lists(&new_to, &file), "the newer is still in the trash");
+        }
+    }
 }
