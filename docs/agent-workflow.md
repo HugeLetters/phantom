@@ -56,6 +56,17 @@
    once drove the load past 300 and every timing-sensitive test failed. A single test or a
    filtered handful needs no slot.
 
+   **A remote Linux worker** (optional, set up in the git-ignored `scripts/remote.local`; see
+   `scripts/remote.local.example`) takes the overflow: when both Mac slots are taken, a run Linux
+   can do (`cargo nextest`, `build`, `check`, `clippy`, a `cargo test` that can't reach `appkit` or
+   `open_events`) goes there for the branch's pushed commit, with its output and exit status
+   streamed back. A tree with uncommitted changes or unpushed commits stays on the Mac: commit and
+   push to use the worker. Mac-only runs (`appkit`, `open_events`, `cargo fmt`, stills, anything
+   with `codesign` or `hdiutil`) always stay. `PHANTOM_HEAVY_WHERE=mac|remote` forces either. A
+   test failing only on Linux is a real bug unless it's a macOS assumption in the test (then gate
+   the test to macOS). Heavy runs may go to another machine; if `coordination/machines.md` exists,
+   it says which and when.
+
    **How long a run, when:**
    - *While changing code:* the default suite (16–32 generated cases per property) plus the
      specific test you're working on.

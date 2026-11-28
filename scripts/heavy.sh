@@ -7,16 +7,211 @@
 # at once drive the load past 300 and every timing-sensitive test fails. The timeout starts once a
 # slot is held. Slots are lockf(1) locks on /tmp/phantom-heavy.N, released when the command ends,
 # however it ends.
-slots=${PHANTOM_HEAVY_SLOTS:-2}
+#
+# An optional remote Linux worker takes the overflow: a command Linux can run (cargo nextest, build,
+# check, clippy, and cargo test unless it may reach gui's appkit or open_events) goes there when the
+# Mac's slots are all taken, if the worker answers and has a free slot of its own; until one of
+# either frees, it waits. The worker runs the branch's pushed commit (scripts/remote.sh), so the
+# working tree must match it: no changes to tracked files, HEAD pushed as origin's branch. heavy.sh
+# pushes nothing itself, since a push publishes work in progress to the PR and its reviewers; a
+# tree that doesn't match keeps the run on the Mac. Output streams back; the exit status is the
+# remote command's. A build there checks the code but leaves no binary here.
+#
+# The worker is set up in scripts/remote.local (git-ignored; see remote.local.example), in this
+# checkout or the main one, or by PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE. Without a host,
+# every run stays on the Mac.
+#   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
+#   PHANTOM_HEAVY_SLOTS              the Mac's slots (2)
+# PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
 here=$(cd "$(dirname "$0")" && pwd)
-waited=0
-while :; do
+host= dir= slots= nice=
+main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+for f in "$here/remote.local" "$main/scripts/remote.local"; do
+    if [[ -f $f ]]; then
+        # shellcheck source=/dev/null
+        . "$f"
+        break
+    fi
+done
+remote=${PHANTOM_REMOTE_HOST:-$host}
+remote_dir=${PHANTOM_REMOTE_DIR:-$dir}
+remote_slots=${PHANTOM_REMOTE_SLOTS:-${slots:-2}}
+remote_nice=${PHANTOM_REMOTE_NICE:-${nice:-10}}
+slots=${PHANTOM_HEAVY_SLOTS:-2}
+where=${PHANTOM_HEAVY_WHERE:-}
+ssh_opts=(-T -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
+
+if [[ $# -lt 2 || ! $1 =~ ^[0-9]+$ ]]; then
+    echo "usage: $0 SECONDS command [args...]" >&2
+    exit 2
+fi
+case $where in
+'' | mac | remote) ;;
+*)
+    echo "heavy: PHANTOM_HEAVY_WHERE is mac or remote, not '$where'" >&2
+    exit 2
+    ;;
+esac
+
+# Whether Linux can run the command as it would here. Anything but cargo stays on the Mac (stills,
+# codesign, hdiutil), as do cargo fmt (a worker may lack rustfmt) and gui's appkit and open_events
+# tests: they're macOS-only and would pass on Linux by running nothing.
+linux_ok() {
+    local sub a narrowed= gui=yes
+    shift # SECONDS
+    [[ $1 == env ]] && shift
+    while [[ $1 == [A-Za-z_]*=* ]]; do shift; done
+    [[ $1 == cargo ]] || return 1
+    shift
+    [[ $1 == +* ]] && shift
+    sub=$1
+    shift
+    for a; do
+        case $a in *appkit* | *open_events* | *codesign* | *hdiutil*) return 1 ;; esac
+    done
+    case $sub in
+    nextest | build | check | clippy) return 0 ;;
+    test)
+        # cargo test runs every target of the packages it picks: gui's appkit and open_events
+        # too, unless the targets are narrowed or gui isn't among the packages.
+        local prev=
+        gui=maybe
+        for a; do
+            [[ $a == -- ]] && break
+            case $a in
+            --lib | --bins | --bin | --bin=* | --test | --test=* | --doc | --examples | --example | --example=*) narrowed=yes ;;
+            esac
+            case $prev in -p | --package) [[ $a == gui ]] && gui=yes || { [[ $gui == maybe ]] && gui=no; } ;; esac
+            case $a in
+            -pgui | --package=gui) gui=yes ;;
+            -p?* | --package=*) [[ $gui == maybe ]] && gui=no ;;
+            --workspace | --all) gui=yes ;;
+            esac
+            prev=$a
+        done
+        [[ -n $narrowed || $gui == no ]]
+        ;;
+    *) return 1 ;;
+    esac
+}
+
+# Whether the worker can run this tree: sets branch, commit and subdir, or why.
+why=
+pushed() {
+    local tip
+    branch=$(git symbolic-ref --quiet --short HEAD) || { why="HEAD is detached"; return 1; }
+    if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+        why="uncommitted changes: commit and push them first"
+        return 1
+    fi
+    commit=$(git rev-parse HEAD)
+    subdir=$(git rev-parse --show-prefix)
+    tip=$(git ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1)
+    if [[ -z $tip ]]; then
+        why="$branch isn't on origin: push it first"
+        return 1
+    fi
+    if [[ $tip != "$commit" ]]; then
+        why="HEAD isn't origin/$branch ($(git rev-parse --short "$tip")): push first"
+        return 1
+    fi
+}
+
+# The worker may be off: a 3 s connect timeout, and 10 s for the whole probe, in case it answers
+# but stalls.
+reachable() {
+    "$here/with-timeout.sh" 10 ssh -n "${ssh_opts[@]}" "$remote" true >/dev/null 2>&1
+}
+
+# One try on the worker: 75 when its slots are busy, 76 when the run couldn't be set up, else the
+# command's status. stdin is a line a second while this script lives: when the ssh or this script
+# is killed, the worker sees EOF and kills the run.
+on_remote() {
+    local secs=$1 name vars=() q a
+    shift
+    for name in $(compgen -e); do
+        case $name in PROPTEST_* | NEXTEST_* | RUST_BACKTRACE | RUST_LOG | CARGO_TERM_COLOR) vars+=("$name=${!name}") ;; esac
+    done
+    q="bash -c $(printf %q "$(cat "$here/remote.sh")") remote"
+    for a in "$remote_slots" "$remote_nice" "$remote_dir" "$secs" "$branch" "$commit" "${subdir:-.}" ${vars[@]+"${vars[@]}"} -- "$@"; do
+        q+=" $(printf %q "$a")"
+    done
+    { while kill -0 $$ 2>/dev/null && echo; do sleep 1; done; } 2>/dev/null | ssh "${ssh_opts[@]}" "$remote" "$q"
+    return "${PIPESTATUS[1]}"
+}
+
+# One try on the Mac's slots: returns only if all are taken.
+on_mac() {
+    local s rc
     for ((s = 1; s <= slots; s++)); do
         # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken.
         lockf -s -t 0 "/tmp/phantom-heavy.$s" "$here/with-timeout.sh" "$@"
         rc=$?
         [ $rc -ne 75 ] && exit $rc
     done
+}
+
+# The worker, if it can take the run: sets use_remote to yes or no, the first time it matters.
+use_remote=
+if [[ -z $remote ]]; then
+    use_remote=no
+elif ! linux_ok "$@"; then
+    if [[ $where == remote ]]; then
+        echo "heavy: this command runs on the Mac only: ${*:2}" >&2
+        exit 2
+    fi
+    use_remote=no
+elif [[ $where == mac ]]; then
+    use_remote=no
+fi
+if [[ -n $remote && -z $remote_dir ]]; then
+    echo "heavy: a remote host ($remote) needs its folder too: dir= in scripts/remote.local, or PHANTOM_REMOTE_DIR" >&2
+    exit 2
+fi
+if [[ $where == remote ]]; then
+    if [[ -z $remote ]]; then
+        echo "heavy: no remote worker set up (scripts/remote.local.example)" >&2
+        exit 2
+    fi
+    if ! pushed; then
+        echo "heavy: can't run on $remote: $why" >&2
+        exit 2
+    fi
+    if ! reachable; then
+        echo "heavy: $remote doesn't answer" >&2
+        exit 2
+    fi
+    use_remote=yes
+    slots=0
+fi
+
+waited=0
+next_probe=0
+while :; do
+    on_mac "$@"
+    if [[ -z $use_remote ]]; then
+        if pushed; then use_remote=yes; else
+            echo "heavy: the Mac's slots are taken; not using $remote: $why" >&2
+            use_remote=no
+        fi
+    fi
+    if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
+        if [[ $where != remote ]] && ! reachable; then
+            ((next_probe == 0)) && echo "heavy: $remote doesn't answer; trying it again each minute" >&2
+            next_probe=$((SECONDS + 60))
+        else
+            on_remote "$@"
+            rc=$?
+            case $rc in
+            75) ;;
+            76)
+                [[ $where == remote ]] && exit 76
+                use_remote=no
+                ;;
+            *) exit $rc ;;
+            esac
+        fi
+    fi
     if ((waited % 60 == 0)); then echo "heavy: waiting for a free slot (${waited}s)" >&2; fi
     sleep 5
     waited=$((waited + 5))

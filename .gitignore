@@ -5,5 +5,8 @@
 # Private working notes (e.g. upstream report drafts and their repros).
 /coordination/
 
+# This machine's remote worker for scripts/heavy.sh (see scripts/remote.local.example).
+/scripts/remote.local
+
 # Finder litter.
 .DS_Store
