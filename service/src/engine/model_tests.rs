@@ -806,9 +806,19 @@ impl Model {
             if (0..FILES).any(|f| p.have[f] && !read[f]) || (p.missing.is_empty() && replaced.contains(&true)) {
                 p.have = read;
             }
-            // Checked in full for it, which notes what it reads.
+            // Checked in full for it, which notes what it reads as any check does (`checked`): one
+            // there it found none of, no note naming it, isn't its own (a file replaced by hand with
+            // other bytes: ADR 0014, Files don't match).
             if p.missing.is_empty() && replaced.contains(&true) {
-                (0..FILES).filter(|&f| !off[f] && disk[f] != OnDisk::Absent).for_each(|f| p.noted[f] = Note::Read);
+                p.theirs.clear();
+                for f in (0..FILES).filter(|&f| !off[f] && disk[f] != OnDisk::Absent) {
+                    let own = p.have[f] || p.noted[f] == Note::Of(inodes[f]);
+                    p.noted[f] = if own { Note::Read } else { Note::None };
+                    if !own {
+                        p.theirs.insert(f);
+                    }
+                }
+                p.left.clone_from(&p.theirs);
             }
             if !p.missing.is_empty() {
                 (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.have[f] = false);
@@ -4213,4 +4223,13 @@ fn a_file_put_back_while_off_and_checked_is_the_torrents_once_set_normal() {
 fn a_file_replaced_by_hand_before_a_move_is_checked_and_the_torrents() {
     use Step::*;
     replay(&[Add { pack: Some(1), paused: false }, PutBack { pack: 1, file: 0 }, Move(0)]);
+}
+
+/// Found by a 256-case run for gate PR 6: the model was wrong. A file replaced by hand with other
+/// bytes goes with a Move (#374), and the check in full after it finds none of it: its files don't
+/// match (ADR 0014), rather than it downloading over the person's file.
+#[test]
+fn a_file_overwritten_by_hand_before_a_move_doesnt_match_after_it() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, Overwrite { pack: 0, file: 0 }, Move(0)]);
 }
