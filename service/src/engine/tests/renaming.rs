@@ -387,9 +387,24 @@ async fn aborting(engine: &Engine) {
 /// when the Rename never came between them, and the torrent ends Seeding without a manual check.
 /// The Rename took the torrent out of librqbit and added it back without what it had of the trashed
 /// file, so the Move to Trash's undo must check the torrent (#328's case, reached another way).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_file_put_back_under_a_rename_is_counted_whichever_order_they_are_undone_in() {
-    for (rename_first, file) in [(false, 0), (false, 1), (false, 2), (true, 0), (true, 1), (true, 2)] {
+mod a_file_put_back_under_a_rename_is_counted_whichever_order_they_are_undone_in {
+    /// One test per case, so nextest runs them in parallel.
+    macro_rules! cases {
+        ($($name:ident: ($rename_first:expr, $file:expr)),*) => {$(
+            #[tokio::test(flavor = "multi_thread")]
+            async fn $name() {
+                super::a_file_put_back_under_a_rename_is_counted(&[($rename_first, $file)]).await;
+            }
+        )*};
+    }
+    cases!(
+        rename_after_file_0: (false, 0), rename_after_file_1: (false, 1), rename_after_file_2: (false, 2),
+        rename_first_file_0: (true, 0), rename_first_file_1: (true, 1), rename_first_file_2: (true, 2)
+    );
+}
+
+async fn a_file_put_back_under_a_rename_is_counted(cases: &[(bool, usize)]) {
+    for &(rename_first, file) in cases {
         let dir = temp();
         let engine = engine(dir.path()).await;
         let downloads = dir.path().join("downloads");

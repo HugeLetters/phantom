@@ -2828,11 +2828,24 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
 /// torrent's file is sparse and it needs space there all along), and after each the snapshot's
 /// free space for that disk comes to what statfs says.
 // macOS only: the disk is an image `hdiutil` makes.
+// Six generated cases, one test each (each in a process of its own, so nextest runs them in parallel).
 #[cfg(target_os = "macos")]
-#[test]
-fn the_free_space_shown_follows_writes_and_deletes_on_the_disk() {
+mod the_free_space_shown_follows_writes_and_deletes_on_the_disk {
+    macro_rules! cases {
+        ($($name:ident),*) => {$(
+            #[test]
+            fn $name() {
+                super::the_free_space_shown_follows(1);
+            }
+        )*};
+    }
+    cases!(case_1, case_2, case_3, case_4, case_5, case_6);
+}
+
+#[cfg(target_os = "macos")]
+fn the_free_space_shown_follows(cases: u32) {
     use proptest::prelude::*;
-    let config = proptest::test_runner::Config { cases: 6, max_shrink_iters: 16, ..Default::default() };
+    let config = proptest::test_runner::Config { cases, max_shrink_iters: 16, ..Default::default() };
     let writes = proptest::collection::vec(prop_oneof![(1..6u64).prop_map(Some), Just(None)], 1..6);
     proptest::test_runner::TestRunner::new(config)
         .run(&writes, |writes| {

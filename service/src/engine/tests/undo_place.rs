@@ -65,15 +65,34 @@ fn the_magnet_of(hash: &str, name: &str) -> String {
 /// A Remove or a Delete isn't undone while another listed torrent has the files, whatever that
 /// torrent is doing or how its place is spelled: refused with both torrents named, dropped, nothing
 /// kept for it, the other torrent exactly as it was, and what the Delete moved still in the Trash.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_undo_is_refused_and_dropped_while_another_torrent_has_the_files() {
-    // In another case only on macOS, whose drive (APFS) ignores case: elsewhere it's another place.
-    #[cfg(target_os = "macos")]
-    let others = [Other::Running, Other::Stopped, Other::InsideItsFolder, Other::InAnotherCase];
-    #[cfg(not(target_os = "macos"))]
-    let others = [Other::Running, Other::Stopped, Other::InsideItsFolder];
-    for other in others {
-        for delete in [false, true] {
+mod an_undo_is_refused_and_dropped_while_another_torrent_has_the_files {
+    use super::Other;
+
+    /// One test per case, so nextest runs them in parallel.
+    macro_rules! cases {
+        ($($(#[$attr:meta])* $name:ident: ($other:ident, $delete:expr)),*) => {$(
+            $(#[$attr])*
+            #[tokio::test(flavor = "multi_thread")]
+            async fn $name() {
+                super::an_undo_is_refused_and_dropped(&[Other::$other], &[$delete]).await;
+            }
+        )*};
+    }
+    cases!(
+        running_removed: (Running, false), running_deleted: (Running, true),
+        stopped_removed: (Stopped, false), stopped_deleted: (Stopped, true),
+        inside_its_folder_removed: (InsideItsFolder, false), inside_its_folder_deleted: (InsideItsFolder, true),
+        // In another case only on macOS, whose drive (APFS) ignores case: elsewhere it's another place.
+        #[cfg(target_os = "macos")]
+        in_another_case_removed: (InAnotherCase, false),
+        #[cfg(target_os = "macos")]
+        in_another_case_deleted: (InAnotherCase, true)
+    );
+}
+
+async fn an_undo_is_refused_and_dropped(others: &[Other], deletes: &[bool]) {
+    for &other in others {
+        for &delete in deletes {
             let case = format!("{other:?}, delete: {delete}");
             let dir = temp();
             let engine = engine(dir.path()).await;
