@@ -34,7 +34,7 @@
 //! it, as for any long work (ADR 0008). A move drops the stack's entries that would put files of the
 //! torrent back from the Trash into its old destination: they leave as moved.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -743,13 +743,22 @@ impl Actor {
         // Its notes follow its files to where they are now (#374): a copy is another file, the
         // torrent's as the one it was made from. Not one replaced by hand, nor one taken as it was
         // there: it's checked in full, which notes what it reads. One not there keeps its note: it's
-        // missing there.
+        // missing there. A note follows only the file it names (by inode: one path is on one disk):
+        // another the move carried, one put at its path while it was missing, which no grant looked
+        // at, keeps the note it had, so it isn't the torrent's.
         // After a restart only the record says any was replaced, not which: none is the torrent's then.
         let all = torrent.record.moving.as_ref().is_some_and(|m| m.replaced) && mover.replaced.is_empty();
         let paths = torrent.record.paths();
+        let sources: BTreeMap<usize, moving::Ino> = torrent
+            .record
+            .moving
+            .as_ref()
+            .map(|m| m.plan.items.iter().filter_map(|item| Some((item.index, item.source?.0))).collect())
+            .unwrap_or_default();
         torrent.record.notes.retain(|i, _| !all && !adopted.contains(i) && !mover.replaced.contains(i));
         for (i, note) in torrent.record.notes.iter_mut() {
-            if let Some(at) = paths.get(*i).and_then(|p| Identity::at(p)) {
+            let named = sources.get(i).is_some_and(|s| s.ino == note.file.ino);
+            if let Some(at) = paths.get(*i).and_then(|p| Identity::at(p)).filter(|_| named) {
                 note.file = at;
             }
         }

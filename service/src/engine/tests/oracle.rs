@@ -1648,6 +1648,11 @@ open! {
 }
 
 closed! {
+    // A file put while missing, which a Move then carries and its rollback puts back, isn't the torrent's: its note
+    // follows only the file it named.
+    a_file_put_while_missing_isnt_noted_by_a_move_gone_back: "#374: found by this test", Whole, false,
+        [Step::By(By::Put { file: 0, kind: Shorter }), Step::Restart, Step::Settle, Step::PeerOpens, Step::Settle,
+         Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::Check)];
     a_drive_back_keeps_what_was_missing: "#373: what was known missing is forgotten (#464)", Whole, true,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Same), Step::Settle, Step::By(By::DriveGone), Step::Settle, Step::By(By::DriveBack)];
     an_add_over_a_hard_link_writes_nothing: "file-trust A: hard link", Nothing, true, [Step::Do(Do::Remove), put(HardLink), Step::Do(Do::Add)];
