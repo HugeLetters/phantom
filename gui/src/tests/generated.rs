@@ -1965,7 +1965,26 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
     if s.changes.state.top().is_some() {
         offered.push(crate::changes::menu_title(s));
     }
-    let mut want: Vec<&String> = offered.iter().filter(|l| crate::model::palette::score(query, l).is_some()).collect();
+    // What `matching` says, from each label's command: its keywords, and the section of its list.
+    use crate::commands::Command;
+    let command_of = |label: &str| {
+        let exact = |c: &Command| label == c.spec().name || label == format!("Priority: {}", c.spec().name);
+        let worded = |c: &Command| label.starts_with(&format!("{} ", c.spec().name.trim_end_matches('…')));
+        Command::all().find(exact).or_else(|| Command::all().find(worded))
+    };
+    let matched = |l: &String| {
+        let command = command_of(l);
+        let section = match command {
+            Some(Command::Torrents(_)) => "torrent torrents",
+            Some(Command::Files(_)) => "file files",
+            _ => "phantom app",
+        };
+        crate::model::palette::matched(query, l, true, command.map_or(&[], |c| c.spec().keywords), section)
+    };
+    let found: Vec<(&String, bool)> = offered.iter().filter_map(|l| matched(l).map(|(_, typo)| (l, typo))).collect();
+    // A typo is forgiven only where nothing matches as typed.
+    let any_exact = found.iter().any(|(_, typo)| !typo);
+    let mut want: Vec<&String> = found.into_iter().filter(|(_, typo)| !(any_exact && *typo)).map(|(l, _)| l).collect();
     let mut got: Vec<&String> = listed.iter().collect();
     want.sort();
     got.sort();

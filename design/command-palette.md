@@ -12,7 +12,7 @@ Each row of the palette is an **entry**:
 ```rust
 struct Entry {
     name: String,            // "Corners", "Pause", "Appearance"
-    synonyms: &'static [&'static str], // "radius", "rounded": matched, never shown
+    keywords: &'static [&'static str], // "radius", "rounded": matched, never shown
     place: Option<String>,   // where it lives, muted after the name: "Appearance ▸ Edit… ▸ Look"
     kind: Kind,
 }
@@ -25,8 +25,8 @@ enum Kind {
 
 ## Finding
 
-- Typing matches the name and the synonyms, fuzzily, as today (the letters in order; word starts
-  and runs score most). A synonym match ranks a little under a name match.
+- Typing splits into words, each matching the name (as today), a keyword or the section (a word's
+  start); every word must match. Name matches rank over keyword matches (`palette::matching`).
 - Today's groups stay (the torrent's name, "2 files", "Phantom"), plus **Settings**. While typing,
   the group with the best match comes first, so "tone" puts Settings on top; with nothing typed,
   the order is today's.
@@ -86,7 +86,7 @@ palette and its screen read the same declaration:
 
 ```
 gui/src/commands.rs        # Actions: each declared once (Decl), with its scope and when
-gui/src/theme/setting.rs   # Theme settings: Setting { key, label, kind, section } + synonyms
+gui/src/theme/setting.rs   # Theme settings: Setting { key, label, kind, section } + keywords
 gui/src/model/settings.rs  # Service settings: one table { key, label, tab, control } replacing
                            #   the Switch / Row / tab_of matches; the Settings view draws from it
 gui/src/model/palette.rs   # gathers them (the registry); Places from Tab::ALL and the sheets
@@ -131,7 +131,7 @@ Cancel. A flip in Settings has no notice (there's no status bar there): the cont
 
 - Typing a value in the palette (port, speed limits, a color's hex): Show in Settings instead.
 - A Saved Look Preset's Apply, Save as… and Delete, and the App icon's choices.
-- Changing the theme's own declarations, other than adding synonyms.
+- Changing the theme's own declarations, other than adding keywords.
 
 ## Open questions
 
@@ -160,5 +160,5 @@ are faked:
 - The service settings' names are typed in the palette, not read from a shared table.
 - Show in Settings makes the control first in Tab order (the existing undo path), and the GIF
   presses Tab to show the focus ring. The real version would focus the control directly.
-- The ranking change, the stricter settings matching and synonyms aren't built, and there are no
+- The ranking change, the stricter settings matching and keywords aren't built, and there are no
   tests.

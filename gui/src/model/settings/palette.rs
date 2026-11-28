@@ -100,7 +100,7 @@ impl Host for SettingsWindow {
             kind: Kind::Action(Command::Sheet(command)),
             group: Group::Sheet,
             label: command.wording(row),
-            synonyms: command.spec().synonyms,
+            keywords: command.spec().keywords,
             hint: None,
             icon: command.spec().icon,
             to: None,

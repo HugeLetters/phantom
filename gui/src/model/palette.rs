@@ -22,8 +22,8 @@
 //! kept); Return keeps it as one undo step, Escape or leaving the list puts the look back.
 //!
 //! Each group is under a muted heading naming what it acts on ([`heading`]); the headings aren't
-//! rows: ↑ and ↓ and Return only know the entries. Its field has the focus; typing filters by name
-//! (and by a setting's synonyms), best matches first, ↑ and ↓ move (round the ends). Escape goes
+//! rows: ↑ and ↓ and Return only know the entries. Its field has the focus; typing filters: each
+//! word must match the entry's name, its keywords or its section ([`matching`]), best matches first, ↑ and ↓ move (round the ends). Escape goes
 //! back one level and a click outside closes it. With nothing typed, **Recent** (the last 3
 //! settings or places picked, kept in memory only) comes first, then the actions, then every
 //! setting and place (scrolling), each group under its heading. Typing filters them and puts first
@@ -286,7 +286,7 @@ pub struct Entry {
     /// setting's name.
     pub label: String,
     /// Other names a setting is found by, never shown.
-    pub synonyms: &'static [&'static str],
+    pub keywords: &'static [&'static str],
     pub hint: Option<String>,
     pub icon: Option<Icon>,
     /// A folder Move to ▸ offers (#87), for "Move to Films": it moves there with no picker.
@@ -388,7 +388,7 @@ pub fn offered(s: &Phantom) -> Vec<Entry> {
         kind: Kind::Action(command),
         group,
         label,
-        synonyms: command.spec().synonyms,
+        keywords: command.spec().keywords,
         hint: command.spec().hint(),
         icon: command.spec().icon,
         to: None,
@@ -433,12 +433,12 @@ fn label_of(c: OnFiles) -> String {
 
 // ---- Settings and places ----
 
-fn setting_entry(label: String, kind: Kind, place: String, value: Option<String>, synonyms: &'static [&'static str]) -> Entry {
+fn setting_entry(label: String, kind: Kind, place: String, value: Option<String>, keywords: &'static [&'static str]) -> Entry {
     Entry {
         kind,
         group: Group::Settings,
         label,
-        synonyms,
+        keywords,
         hint: None,
         icon: None,
         to: None,
@@ -485,16 +485,25 @@ struct Fixed {
     /// Where it lives, muted after its name.
     under: Option<&'static str>,
     hint: Option<Chord>,
-    synonyms: &'static [&'static str],
+    keywords: &'static [&'static str],
     choices: bool,
     scope: Scope,
     tab: Option<Tab>,
 }
 
+/// What a tab is also found by.
+fn tab_keywords(tab: Tab) -> &'static [&'static str] {
+    match tab {
+        Tab::General => &["basic", "preferences", "options"],
+        Tab::Network => &["connection", "internet", "speed"],
+        Tab::Appearance => &["look", "theme", "skin", "colors", "style"],
+    }
+}
+
 /// The places, the tabs (one for each of [`Tab::ALL`]) and the Look Presets, in the order the palette
 /// lists them.
 fn fixed() -> Vec<Fixed> {
-    let place = |kind, label, under, hint, synonyms, scope, tab| Fixed { kind, label, under, hint, synonyms, choices: false, scope, tab };
+    let place = |kind, label, under, hint, keywords, scope, tab| Fixed { kind, label, under, hint, keywords, choices: false, scope, tab };
     let mut out = vec![place(
         Kind::Place(Place::Settings),
         "Settings…",
@@ -506,14 +515,16 @@ fn fixed() -> Vec<Fixed> {
         None,
     )];
     out.extend(
-        Tab::ALL.into_iter().map(|tab| place(Kind::Place(Place::Tab(tab)), tab.label(), Some("Settings"), None, &[], Scope::CLOSED, None)),
+        Tab::ALL
+            .into_iter()
+            .map(|tab| place(Kind::Place(Place::Tab(tab)), tab.label(), Some("Settings"), None, tab_keywords(tab), Scope::CLOSED, None)),
     );
     out.push(place(
         Kind::Place(Place::AppIcon),
         "App icon…",
         Some("Appearance"),
         None,
-        &["icon", "dock icon"],
+        &["dock", "logo"],
         Scope::CLOSED,
         Some(Tab::Appearance),
     ));
@@ -524,7 +535,7 @@ fn fixed() -> Vec<Fixed> {
             "Look Presets",
             Some("Appearance"),
             None,
-            &["saved looks", "preset", "apply look"],
+            &["saved", "themes", "skin", "styles", "apply"],
             Scope::CLOSED,
             Some(Tab::Appearance),
         )
@@ -534,7 +545,7 @@ fn fixed() -> Vec<Fixed> {
         "Edit…",
         Some("Appearance ▸ Active look"),
         None,
-        &["active look", "look preset", "customize"],
+        &["active", "customize", "theme", "colors", "palette", "skin", "preset"],
         Scope::CLOSED,
         Some(Tab::Appearance),
     ));
@@ -544,7 +555,7 @@ fn fixed() -> Vec<Fixed> {
 /// Every entry the palette can list anywhere, whatever the context: the window's commands
 /// ([`Host::commands`], from `commands`), the places, then every setting, the service's from its
 /// table ([`SERVICE`]) and the Look's from what its theme declares. Each says where it applies.
-fn registry<H: Host>(s: &H) -> Vec<Entry> {
+pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
     let mut out = s.commands();
     out.extend(fixed().into_iter().map(|f| Entry {
         place: f.under.map(str::to_owned),
@@ -552,7 +563,7 @@ fn registry<H: Host>(s: &H) -> Vec<Entry> {
         has_choices: f.choices,
         scope: f.scope,
         tab: f.tab,
-        ..setting_entry(f.label.to_owned(), f.kind, String::new(), None, f.synonyms)
+        ..setting_entry(f.label.to_owned(), f.kind, String::new(), None, f.keywords)
     }));
     for setting in &SERVICE {
         let value = s.service_settings().map(|settings| service_value(setting.key, settings));
@@ -564,7 +575,7 @@ fn registry<H: Host>(s: &H) -> Vec<Entry> {
                 Kind::Setting(SettingRef::Service(setting.key)),
                 setting.tab.label().to_owned(),
                 value,
-                setting.synonyms,
+                setting.keywords,
             )
         });
     }
@@ -622,7 +633,7 @@ fn theme_entries<H: Host>(s: &H) -> Vec<Entry> {
             Kind::Setting(SettingRef::Theme { key: st::THEME, side }),
             place.clone(),
             Some(theme.to_owned()),
-            &[],
+            &["skin", "style", "palette", "colors", "dark", "light"],
         );
         entry.has_choices = true;
         in_look(entry)
@@ -650,7 +661,7 @@ fn theme_entries<H: Host>(s: &H) -> Vec<Entry> {
                 (ThemeKind::Color { .. }, Value::Color(Some(rgb))) => Some(rgb.hex()),
                 _ => None,
             };
-            let mut entry = setting_entry(name, Kind::Setting(SettingRef::Theme { key: setting.key, side }), place, text, setting.synonyms);
+            let mut entry = setting_entry(name, Kind::Setting(SettingRef::Theme { key: setting.key, side }), place, text, setting.keywords);
             entry.has_choices = matches!(setting.kind, ThemeKind::Choice { .. });
             out.push(in_look(entry));
         };
@@ -724,7 +735,7 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
         kind,
         group: Group::Choices,
         label: label.to_owned(),
-        synonyms: &[],
+        keywords: &[],
         hint: hint.map(str::to_owned),
         icon: selected.then_some(Icon::Check),
         to: None,
@@ -765,7 +776,7 @@ pub fn choices_count<H: Host>(s: &H, sub: &Sub) -> usize {
     choices(s, sub).iter().filter(|e| matches!(e.kind, Kind::Choice(..) | Kind::Apply(..))).count()
 }
 
-/// What the palette lists for its text: the [`entries`] of this context whose name or synonyms match
+/// What the palette lists for its text: the [`entries`] of this context whose name or keywords match
 /// it, group by group (a global ranking would scatter a group's heading over the list), best first
 /// within a group, in the list's order among equals; while typing, the group with the best match
 /// first. With nothing typed: Recent, then the window's own groups (the selection's commands, or in
@@ -780,15 +791,7 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
         return scored.into_iter().map(|(_, _, e)| e).collect();
     }
     let all = entries(s);
-    // A command matches by its letters in order (its name, or a synonym a little under it), a
-    // setting or place more strictly.
-    let matches = |e: &Entry| match e.kind {
-        Kind::Action(_) => {
-            let synonym = e.synonyms.iter().filter_map(|syn| score(query, syn)).max().map(|sc| sc - SYNONYM_PENALTY);
-            score(query, &e.label).max(synonym)
-        }
-        _ => setting_score(query, e),
-    };
+    let matches = |e: &Entry| matched(query, &e.label, matches!(e.kind, Kind::Action(_)), e.keywords, &e.section());
     if query.is_empty() {
         let recent: Vec<Entry> = s
             .palette()
@@ -804,7 +807,13 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
         scored.sort_by_key(|(sc, i, e)| (e.group, -sc, *i));
         return scored.into_iter().map(|(_, _, e)| e).collect();
     }
-    let mut scored: Vec<(i32, usize, Entry)> = all.into_iter().enumerate().filter_map(|(i, e)| matches(&e).map(|sc| (sc, i, e))).collect();
+    let mut found: Vec<(i32, bool, usize, Entry)> =
+        all.into_iter().enumerate().filter_map(|(i, e)| matches(&e).map(|(sc, typo)| (sc, typo, i, e))).collect();
+    // A typo is only forgiven where nothing matches as typed: "stop" lists no entry one edit away.
+    if found.iter().any(|(_, typo, ..)| !typo) {
+        found.retain(|(_, typo, ..)| !typo);
+    }
+    let mut scored: Vec<(i32, usize, Entry)> = found.into_iter().map(|(sc, _, i, e)| (sc, i, e)).collect();
     // The group with the best match first.
     let best = |g: Group| scored.iter().filter(|(_, _, e)| e.group == g).map(|(sc, ..)| *sc).max().unwrap_or(0);
     let ranks: Vec<(Group, i32)> =
@@ -814,16 +823,109 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
     scored.into_iter().map(|(_, _, e)| e).collect()
 }
 
-/// How well a setting or place matches `query`: its name, strictly ([`strict`]), or a synonym
-/// a little under that.
-fn setting_score(query: &str, e: &Entry) -> Option<i32> {
-    let name = strict(query, &e.label);
-    let synonym = e.synonyms.iter().filter_map(|syn| strict(query, syn)).max().map(|sc| sc - SYNONYM_PENALTY);
-    name.max(synonym)
+/// How `query` matches an entry, if it does: the one function for commands and settings.
+///
+/// The query is split into words; each must match something of the entry or it isn't listed. A word
+/// matches, from best to worst:
+/// 1. a word of the entry's `name`, whole;
+/// 2. the name otherwise (a command's by its letters in order, [`score`]; a setting's or place's
+///    strictly, [`strict`]);
+/// 3. a `keyword` or a word of its `section` (its group or place: "torrent", "file", "Appearance"),
+///    whole;
+/// 4. the start of one of those: "sto" is "stop", never scattered letters;
+/// 5. a typo ([`typo`]) of the start or the whole of a name word, keyword or section word.
+///
+/// The rank, higher first: how many query words matched the name (1, 2), then a keyword or the
+/// section (3, 4), then how many of those were whole words, then the name's letters score. A typo
+/// adds nothing: it never outranks a real match. `Some(0)` for no words.
+pub fn matching(query: &str, name: &str, fuzzy_name: bool, keywords: &[&str], section: &str) -> Option<i32> {
+    matched(query, name, fuzzy_name, keywords, section).map(|(rank, _)| rank)
 }
 
-/// A synonym's match ranks this much under a name's.
-const SYNONYM_PENALTY: i32 = 3;
+/// [`matching`], and whether it took a [`typo`] for some word.
+pub fn matched(query: &str, name: &str, fuzzy_name: bool, keywords: &[&str], section: &str) -> Option<(i32, bool)> {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+    };
+    let (name_words, section_words) = (words(name), words(section));
+    let others: Vec<String> = keywords.iter().flat_map(|k| words(k)).chain(section_words).collect();
+    let (mut in_name, mut elsewhere, mut whole, mut letters, mut typos) = (0, 0, 0, 0, false);
+    for word in query.split_whitespace() {
+        let word = word.to_lowercase();
+        let by_name = if fuzzy_name { score(&word, name) } else { strict(&word, name) };
+        if let Some(sc) = by_name {
+            in_name += 1;
+            letters += sc;
+            whole += name_words.contains(&word) as i32;
+        } else if others.iter().any(|o| o.starts_with(&word)) {
+            elsewhere += 1;
+            whole += others.contains(&word) as i32;
+        } else if name_words.iter().chain(&others).any(|w| typo(&word, w)) {
+            typos = true;
+        } else {
+            return None;
+        }
+    }
+    // Every word in the name: the whole query's letters in it, as before the words were split.
+    if in_name > 0 && in_name == query.split_whitespace().count() as i32 {
+        let all = if fuzzy_name { score(query, name) } else { strict(query, name) };
+        // An entry the whole query follows ranks above one that only its words each match.
+        letters = all.map_or(letters, |sc| 200 + sc);
+    }
+    Some((in_name * 100_000 + elsewhere * 10_000 + whole * 1_000 + letters.min(999), typos))
+}
+
+/// Whether `word` is a typo of `target`: within the edits its length allows (under 4 letters none, 4
+/// to 7 one, 8 or more two) of the whole `target` or of its start as long as `word`, so a half-typed
+/// word with a typo still matches ("vrif" is "verify").
+pub fn typo(word: &str, target: &str) -> bool {
+    let word: Vec<char> = word.chars().collect();
+    let target: Vec<char> = target.chars().collect();
+    let allowed = match word.len() {
+        0..=3 => return false,
+        4..=7 => 1,
+        _ => 2,
+    };
+    let cut = &target[..word.len().min(target.len())];
+    distance(&word, &target).min(distance(&word, cut)) <= allowed
+}
+
+/// The Damerau–Levenshtein distance (optimal string alignment): the fewest insertions, deletions,
+/// substitutions and swaps of two neighbours turning `a` into `b`.
+pub fn distance(a: &[char], b: &[char]) -> usize {
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        d[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = (a[i - 1] != b[j - 1]) as usize;
+            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+impl Entry {
+    /// The words of what it's under, which a query word can match: a command's group ("torrent",
+    /// "file", "Phantom"), a setting's or place's place ("Appearance ▸ Edit… ▸ Look") and "settings".
+    pub fn section(&self) -> String {
+        match self.group {
+            Group::Torrents => "torrent torrents".to_owned(),
+            Group::Files => "file files".to_owned(),
+            Group::App => "phantom app".to_owned(),
+            Group::Sheet => "look".to_owned(),
+            Group::Recent | Group::Choices => String::new(),
+            Group::Here | Group::Settings => format!("{} settings", self.place.as_deref().unwrap_or_default()),
+        }
+    }
+}
 
 /// How well `label` matches `query`, if it does: each of the query's letters (any case, spaces
 /// ignored) in order in it. A letter starting a word scores most, then one right after the last;
@@ -1415,5 +1517,70 @@ mod tests {
         assert!(score("ren", "Rename…") > score("ren", "Remove torrent (keep files)"));
         assert!(score("mt", "Move to…") > score("mt", "Copy magnet link"));
         assert!(score("del", "Delete torrent (files to the Trash)") > score("del", "Cancel move"));
+    }
+
+    fn chars(s: &str) -> Vec<char> {
+        s.chars().collect()
+    }
+
+    /// An adjacent swap is one edit, as an insertion, a deletion and a substitution are.
+    #[test]
+    fn the_distance_counts_a_swap_as_one_edit() {
+        let d = |a: &str, b: &str| distance(&chars(a), &chars(b));
+        assert_eq!(d("pause", "pause"), 0);
+        assert_eq!(d("pasue", "pause"), 1, "a swap");
+        assert_eq!(d("paus", "pause"), 1, "an insertion");
+        assert_eq!(d("pauuse", "pause"), 1, "a deletion");
+        assert_eq!(d("pouse", "pause"), 1, "a substitution");
+        assert_eq!(d("", "abc"), 3);
+        assert_eq!(d("ab", "ba"), 1);
+        assert_eq!(d("abc", "bca"), 2);
+        assert_eq!(d("kitten", "sitting"), 3);
+    }
+
+    /// Under 4 letters no typo is forgiven, 4 to 7 one edit, 8 or more two; of the whole word or of
+    /// its start as long as the query word.
+    #[test]
+    fn a_typo_is_forgiven_by_the_length_of_the_word() {
+        assert!(!typo("stp", "stop"), "3 letters: none");
+        assert!(typo("stpo", "stop"));
+        assert!(typo("pasue", "pause"));
+        assert!(typo("verfy", "verify"), "the whole word is closer");
+        assert!(typo("verfi", "verify"), "half typed, with a swap: verif");
+        assert!(!typo("vrif", "verify"), "two edits from its start");
+        assert!(!typo("xxxxx", "pause"));
+        assert!(!typo("abcdef", "abxxef"), "two edits at 6 letters");
+        assert!(typo("abcdefgh", "abxdefxh"), "two edits at 8 letters");
+    }
+
+    /// Each query word must match something; a name ranks over a keyword, a whole word over a
+    /// prefix, and a typo over nothing but under every real match.
+    #[test]
+    fn a_query_matches_by_words_and_ranks_names_over_keywords_and_typos() {
+        let delete = |q: &str| matching(q, "Delete", true, &["erase", "remove", "trash"], "torrent torrents");
+        let remove = |q: &str| matching(q, "Remove torrent (keep files)", true, &["forget", "delete"], "torrent torrents");
+        assert!(remove("remove") > delete("remove"), "a name over a keyword");
+        assert!(delete("delete") > remove("delete"));
+        assert!(delete("remove").is_some() && remove("delete").is_some());
+        assert!(delete("rem").is_some(), "a prefix of a keyword");
+        assert_eq!(delete("emo"), None, "never scattered letters of a keyword");
+        assert!(delete("erase") > delete("eras"), "a whole word over a prefix");
+        assert!(delete("delete torrent").is_some(), "the name, then the section");
+        assert_eq!(delete("delete zzz"), None, "a word that matches nothing leaves it out");
+        assert!(delete("torrent").is_some(), "the section");
+        assert!(delete("delete") > delete("erase"), "more of the name first");
+        let typed = matched("delte", "Delete", true, &[], "");
+        assert_eq!(typed.map(|(_, typo)| typo), Some(false), "delte is still its letters in order");
+        let (pause, kws) = ("Pause", &["stop", "halt"][..]);
+        let exact = matched("pause", pause, true, kws, "").unwrap();
+        let typo_only = matched("pasue", pause, true, kws, "").unwrap();
+        assert!(!exact.1 && typo_only.1, "only the second is a typo");
+        assert!(exact.0 > typo_only.0, "an exact match over a typo");
+        let kw_exact = matched("stop", pause, true, kws, "").unwrap().0;
+        let kw_prefix = matched("sto", pause, true, kws, "").unwrap().0;
+        assert!(kw_exact > kw_prefix && kw_prefix > typo_only.0);
+        assert!(matched("stpo", pause, true, kws, "").is_some_and(|(_, typo)| typo), "a swap in a keyword");
+        assert_eq!(matched("stp", pause, true, kws, ""), None, "3 letters: no typo");
+        assert!(matched("pasue", "Pause", true, &[], "").unwrap().0 < matched("pa", "Pause", true, &[], "").unwrap().0);
     }
 }

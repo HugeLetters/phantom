@@ -206,8 +206,11 @@ with its icon and key (those for the selected torrents, then for the files selec
 pane, then the app's own: Add file…, Undo named after what it takes back), and the **settings** and
 places of Settings. Each group is under a muted heading naming what it acts on (the torrent's or
 file's name, "3 torrents", "2 files", "Phantom", "Settings"); a heading shows only while one of
-its entries matches. Typing filters by name, the letters in order (a setting matches more strictly,
-and by its synonyms, which are never shown), the group with the best match first; ↑ ↓ move.
+its entries matches. Typing filters by words: every word typed must match the entry's name (a command by its letters
+in order, a setting more strictly), or its **keywords** (single words people type, never shown, and
+not always ours: Delete has "remove" and Remove "delete") or its section ("torrent", "file", the
+place of a setting), the last two by a word's start. Name matches rank first, whole words over
+prefixes; the group with the best match first; ↑ ↓ move.
 Return runs a command, flips an on/off setting (the status bar tells so, with Undo), lists a Choice
 setting's options (Escape goes back a level, from the list it closes) or **shows the setting in
 Settings**; ⌘Return shows any setting in Settings, with its control focused; ⇧Return runs without
