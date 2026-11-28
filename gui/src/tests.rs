@@ -277,7 +277,7 @@ fn wait<S: 'static>(rt: &mut Runtime<S>, secs: f64) {
     }
 }
 
-fn torrent(id: TorrentId, name: &str) -> TorrentInfo {
+pub(crate) fn torrent(id: TorrentId, name: &str) -> TorrentInfo {
     TorrentInfo {
         id,
         info_hash: format!("{id:040x}"),
@@ -1772,6 +1772,40 @@ fn a_torrents_commands_are_off_while_cmd_z_rolls_back_its_delete() {
     settle(&mut rt);
     assert_eq!(find_torrent(&rt, 0).status, Status::Unchecked);
     assert!(!rt.state.bar.entries().iter().any(|e| e.notice.severity == crate::notice::Severity::Error), "nothing refused them");
+}
+
+/// S2 of #217's re-review, #468's review: an undo that can't bring its torrent back takes its row
+/// away again, with one notice saying why. Nothing of it stays being put back: while it was, the
+/// service refused its commands as such; once refused, a command for it is refused as for a torrent
+/// not in the list.
+#[test]
+fn an_undo_that_fails_takes_its_row_away_with_one_notice() {
+    let mut rt = app(with_an_album().undo_refusing("a").undo_takes(1.0));
+    tap(&mut rt, "rows/0");
+    shortcut(&mut rt, OnTorrents::Delete);
+    settle(&mut rt);
+    shortcut(&mut rt, InApp::Undo);
+    settle(&mut rt);
+    assert!(crate::commands::put_back(find_torrent(&rt, 0)), "back at once, being put back");
+    let pause = |rt: &mut Runtime<Phantom>| {
+        let said: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
+        let answer = said.clone();
+        rt.update(move |s, _| {
+            let done: crate::service::Done<Vec<(TorrentId, client::Failure)>> =
+                Box::new(move |_, failed, _| *answer.lock().unwrap() = Some(format!("{failed:?}")));
+            s.service.command(&[0], proto::TorrentCommand::Pause, done);
+        });
+        settle(rt);
+        said.lock().unwrap().clone().unwrap_or_default()
+    };
+    assert!(pause(&mut rt).contains("BeingPutBack"), "refused while it's put back");
+    wait(&mut rt, 2.0);
+    assert!(rt.state.torrents.iter().all(|t| t.id != 0), "gone again: its undo was refused");
+    let errors: Vec<String> =
+        rt.state.bar.entries().iter().filter(|e| e.notice.severity == crate::notice::Severity::Error).map(|e| e.notice.short.clone()).collect();
+    assert!(matches!(&errors[..], [one] if one.starts_with("Couldn't")), "one notice, saying why: {errors:?}");
+    let refused = pause(&mut rt);
+    assert!(refused.contains("NotInList") && !refused.contains("BeingPutBack"), "not in the list: {refused}");
 }
 
 /// #195: a torrent partly deleted while Unchecked shows no progress either, as the engine's.

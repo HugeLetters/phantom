@@ -42,7 +42,9 @@ files already on disk), **Unchecked** (a check was cancelled), **Downloading**, 
 (complete and paused, or stopped at a seeding limit), **Missing files** (files it had downloaded are gone from disk; resuming
 downloads them again), **Destination unavailable** (its destination can't be reached, e.g. the
 drive isn't connected), **Moving** (its files are being moved to a new destination) or **Error**.
-A torrent whose Delete is under way isn't listed: it has no status.
+A torrent whose Delete is under way isn't listed: it has no status. While an undo has been putting
+a torrent's files back for half a second, the app shows **Restoring** instead (#468): the app's
+word, which it times, not a status the service lists.
 _Avoid_: state, resolving, initializing, live
 
 **Unchecked**:

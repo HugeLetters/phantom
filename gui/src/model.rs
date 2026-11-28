@@ -31,6 +31,7 @@ pub mod palette;
 pub mod picker;
 pub mod recent;
 pub mod renaming;
+pub mod restoring;
 pub mod retry;
 pub mod settings;
 pub mod undone;
@@ -111,6 +112,8 @@ pub struct Phantom {
     pub undos: undone::Undos,
     /// Why a notice's action is off, once it was pressed while off: shown under it.
     pub why_off_note: Option<String>,
+    /// The torrents an undo is putting back, timed for their Restoring status (#468).
+    pub restoring: restoring::Restoring,
     /// The changes ⌘Z takes back, torrent actions and settings changes in one list (#221, #255).
     pub changes: crate::changes::Changes,
     /// The clash dialog of a Move, while it asks what to do with a torrent's files in the new folder (#24, #270).
@@ -384,6 +387,7 @@ impl Phantom {
             undo: Vec::new(),
             undos: undone::Undos::default(),
             why_off_note: None,
+            restoring: Default::default(),
             changes: crate::changes::Changes::default(),
             clash: None,
             rename: Default::default(),
@@ -557,12 +561,13 @@ pub fn toggle_row(s: &mut Phantom, id: TorrentId) {
     command(&mut *s.service, &[id], command_);
 }
 
-/// Closes the open menu once there's nothing for it to act on: the selection is gone.
+/// Closes the open menu once there's nothing for it to list: the selection is gone. What it greys
+/// while an undo puts the selection back counts (#468).
 pub fn close_empty_menu(s: &mut Phantom) {
     let empty = match s.menu {
         Menu::Closed => return,
-        Menu::Open(MenuOpen::Row { .. }) => crate::commands::on_torrents(s).is_empty(),
-        Menu::Open(MenuOpen::File { .. }) => crate::commands::on_files(s).is_empty(),
+        Menu::Open(MenuOpen::Row { .. }) => crate::commands::on_torrents_offered(s).is_empty(),
+        Menu::Open(MenuOpen::File { .. }) => crate::commands::on_files_offered(s).is_empty(),
         Menu::Open(MenuOpen::Columns { .. }) => false,
     };
     if empty {

@@ -1434,6 +1434,23 @@ impl Action {
     ];
 }
 
+#[cfg(test)]
+mod actions_tests {
+    use super::{Action, Actions, Answer};
+
+    /// `Action::ALL` is every action `Actions` answers for, in its order: a new one can't drop out of
+    /// what a client asks of each (the GUI's `commands::put_back`, #468).
+    #[test]
+    fn every_action_is_in_all() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let _ = Actions::new(|a| {
+            asked.borrow_mut().push(a);
+            Answer::Does
+        });
+        assert_eq!(asked.into_inner(), Action::ALL);
+    }
+}
+
 /// The service's settings, the answer to `Settings`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Settings {

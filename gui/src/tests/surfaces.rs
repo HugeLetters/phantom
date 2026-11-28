@@ -8,7 +8,7 @@
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::commands::{Command, on_files, on_torrents, on_torrents_offered};
+use crate::commands::{Command, on_files, on_files_offered, on_torrents, on_torrents_offered};
 use crate::menu_bar::{Around, Item, Keys, Menu, Own, Pick, build};
 use crate::model::palette::{self, Entry};
 use crate::model::settings::Tab;
@@ -113,7 +113,7 @@ fn main_surfaces(d: &Desk, out: &mut Vec<String>) {
     let rows = crate::views::row_menu::entries(&on_torrents_offered(s), selected_torrents(&s.table).len(), &recent::offered(s), false);
     ui_entries(&rows, "    ", out);
     out.push(" file menu:".into());
-    let files = crate::views::file_menu::entries(&on_files(s), common_priority(&s.table, &s.torrents, &s.pane));
+    let files = crate::views::file_menu::entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane));
     ui_entries(&files, "    ", out);
     out.push(" keys (torrent list):".into());
     for chord in chords() {
@@ -288,11 +288,13 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     step(&mut d, "Settings again, nothing over it", &mut at);
     d.close_button(Which::Settings);
     step(&mut d, "Settings closed", &mut at);
-    // #468: ⌘Z on a Remove, its put-back under way: the torrent's commands are greyed in its row
-    // menu and the menu bar, and left out of the palette.
+    // #468: ⌘Z on a Remove, its put-back under way: the torrent's commands are greyed in the menu
+    // bar (with nothing open, which would grey it all) and its row menu, and left out of the palette.
     tap(&mut d.main, "rows/2");
     key(&mut d, Key::Backspace, false);
     key(&mut d, Key::Command('z'), true);
+    tap(&mut d.main, "rows/2");
+    step(&mut d, "Cut being put back by an undo, selected, nothing open", &mut at);
     right_click_row(&mut d.main, 2);
     step(&mut d, "Cut being put back by an undo, its row menu open", &mut at);
 }

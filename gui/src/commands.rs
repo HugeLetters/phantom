@@ -36,7 +36,6 @@
 //! menu or the palette opens (`Phantom::target_there`, #307). What a command does is Phantom's
 //! (`model`), never a view's.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use proto::{Action, Answer, Priority, TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal};
@@ -168,6 +167,7 @@ pub enum Focus {
 }
 
 /// Where a surface is, and what's there: what every `when` reads.
+#[derive(Clone)]
 pub struct Context<'a> {
     pub window: Which,
     /// Settings' tab.
@@ -190,9 +190,9 @@ pub struct Context<'a> {
     pub look: Option<LookSheet>,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
     pub put_back: BTreeSet<TorrentId>,
-    /// `when` is asked as if those were back: whether a command is off only for them. Set only by
-    /// [`Command::offer`], around that one question.
-    pub(crate) as_back: Cell<bool>,
+    /// `when` is asked as if those were back: whether a command is off only for them. Set only in
+    /// the copy [`Command::offer`] asks that of.
+    pub(crate) as_back: bool,
 }
 
 /// Whether an undo is putting torrent `t` back (#468): the service refuses what it would do, as
@@ -207,6 +207,7 @@ fn coming_back(answer: &Answer) -> bool {
 
 /// What the Look sheet over Settings shows: its preset, and with one theme in both halves each row
 /// by its key and name, joined or not (the Theme row first).
+#[derive(Clone)]
 pub struct LookSheet {
     pub preset: LookPreset,
     pub rows: Option<Vec<(&'static str, &'static str, bool)>>,
@@ -228,7 +229,7 @@ impl<'a> Context<'a> {
             palette: false,
             look: None,
             put_back: BTreeSet::new(),
-            as_back: Cell::new(false),
+            as_back: false,
         }
     }
 
@@ -284,7 +285,7 @@ impl<'a> Context<'a> {
     }
 
     fn acts(&self, t: &TorrentInfo, a: Action) -> bool {
-        t.actions.does(a) || (self.as_back.get() && coming_back(t.actions.get(a)))
+        t.actions.does(a) || (self.as_back && coming_back(t.actions.get(a)))
     }
 
     /// Exactly one file selected, on disk (#276: what's at its path, not what it downloaded).
@@ -540,6 +541,7 @@ impl OnTorrents {
 
 /// The selected torrents as the service lists them, and whether the location Open and Reveal show
 /// was on disk at the last look.
+#[derive(Clone)]
 pub struct Selected<'a> {
     pub torrents: Vec<&'a TorrentInfo>,
     pub there: bool,
@@ -708,10 +710,17 @@ impl OnFiles {
 }
 
 /// The file commands available for the selected files of the torrent the pane shows, in the list's
-/// order; none with no file selected.
+/// order: those Enabled; none with no file selected.
 pub fn on_files(s: &Phantom) -> Vec<OnFiles> {
+    on_files_offered(s).into_iter().filter(|(_, offer)| *offer == Offer::Enabled).map(|(c, _)| c).collect()
+}
+
+/// The file commands the file menu lists, in the list's order, each with how: Enabled, or greyed
+/// while an undo puts the pane's torrent back (`PutBack`, #468).
+pub fn on_files_offered(s: &Phantom) -> Vec<(OnFiles, Offer)> {
     let ctx = Context::main(s, Focus::List);
-    OnFiles::ALL.into_iter().filter(|c| Command::from(*c).offer(&ctx) == Offer::Enabled).collect()
+    let offered = OnFiles::ALL.into_iter().map(|c| (c, Command::from(c).offer(&ctx)));
+    offered.filter(|(_, offer)| matches!(offer, Offer::Enabled | Offer::PutBack)).collect()
 }
 
 listed_enum! {
@@ -940,19 +949,14 @@ impl Command {
     /// How it's offered in `ctx`: Hidden out of its scope, Disabled where its `when` doesn't hold,
     /// PutBack where it holds only as if the torrents being put back were back, else Enabled.
     pub fn offer(self, ctx: &Context) -> Offer {
-        let when = || match self {
+        let when = |ctx: &Context| match self {
             Command::Torrents(c) => graded(c.decl(), c, ctx),
             Command::Files(c) => graded(c.decl(), c, ctx),
             Command::App(c) => graded(c.decl(), c, ctx),
             Command::Sheet(c) => graded(c.decl(), c, ctx),
         };
-        let (scope, now) = when();
-        let once_back = || {
-            ctx.as_back.set(true);
-            let (_, back) = when();
-            ctx.as_back.set(false);
-            back
-        };
+        let (scope, now) = when(ctx);
+        let once_back = || when(&Context { as_back: true, ..ctx.clone() }).1;
         match (scope.holds(ctx.window, ctx.sheet), now) {
             (false, _) => Offer::Hidden,
             (true, true) => Offer::Enabled,

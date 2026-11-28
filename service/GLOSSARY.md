@@ -36,8 +36,9 @@ Undo's stack from the moment they're asked, in that order too. librqbit reading 
 of a torrent added back (at a start, by an undo) counts as running on its lane: a step meanwhile
 shows done at once and runs right after. Nothing waits behind a put-back (#468): while an undo
 puts a torrent back (its files, or an aborted Delete's rollback), each of its commands is refused,
-as **being put back**; once its part of the undo is over it's free, whatever the undo's other
-torrents do, and what follows (the Check, say) is a torrent's like any. A Move is a step that runs
+as **being put back**, until its part of the undo is over (and, for one to run, until it has
+started). Then it's free, whatever the undo's other torrents do, and what follows (the Check, say)
+is a torrent's like any. A Move is a step that runs
 until its files are moved, or back where they were; what comes meanwhile waits behind it, but a
 Remove or a Delete cancels it first.
 Moves of any torrents run one at a time, in the order they came: a Move not started waits for

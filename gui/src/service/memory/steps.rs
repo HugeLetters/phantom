@@ -93,11 +93,11 @@ impl MemoryService {
             let failed = ids
                 .iter()
                 .filter_map(|&id| {
-                    let why = match (self.listed(id).is_some(), view::putting_back(&self.undo, id)) {
+                    let why = match (self.listed(id).is_some(), view::put_back_why(&self.undo, id)) {
                         (false, _) => proto::TorrentRefusal::NotInList,
-                        (true, true) => proto::TorrentRefusal::BeingPutBack,
-                        (true, false) if self.dequeue_move(id) => return None,
-                        (true, false) => proto::TorrentRefusal::NotWaitingToMove,
+                        (true, Some(proto::TorrentRefusal::BeingPutBack)) => proto::TorrentRefusal::BeingPutBack,
+                        (true, _) if self.dequeue_move(id) => return None,
+                        (true, _) => proto::TorrentRefusal::NotWaitingToMove,
                     };
                     Some((id, Failure::Refused(Refusal::Torrent { id, why })))
                 })
@@ -122,11 +122,11 @@ impl MemoryService {
                 | TorrentCommand::CancelMove => &[],
             };
             let has = |i: &usize| self.files.get(&id).is_none_or(|fs| fs.iter().any(|f| f.index == *i));
-            let why = match self.listed(id) {
-                None => Some(proto::TorrentRefusal::NotInList),
-                // Nothing waits behind a put-back (#468), as in the engine.
-                Some(_) if view::putting_back(&self.undo, id) => Some(proto::TorrentRefusal::BeingPutBack),
-                Some(t) => match t.actions.get(action) {
+            // Nothing waits behind a put-back (#468), as in the engine.
+            let why = match (self.listed(id), view::put_back_why(&self.undo, id)) {
+                (None, _) => Some(proto::TorrentRefusal::NotInList),
+                (Some(_), Some(why)) => Some(why),
+                (Some(t), None) => match t.actions.get(action) {
                     proto::Answer::Refused { why } => Some(why.clone()),
                     proto::Answer::Does | proto::Answer::DoesNothing { .. } => {
                         files.iter().find(|i| !has(i)).map(|index| proto::TorrentRefusal::NoFile { index: *index })

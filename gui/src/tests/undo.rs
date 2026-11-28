@@ -649,6 +649,122 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     assert_eq!(crate::commands::on_torrents(&rt.state), before, "back: all on again");
 }
 
+/// #468's review: ⌘Z on a Delete of two torrents, both selected while they're put back. Their row
+/// menu, every item greyed (Copy magnet link is off for two), stays open, as there's something to
+/// list; once they're back its items are on again.
+#[test]
+fn the_row_menu_of_a_selection_being_put_back_stays_open_greyed() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero"), torrent(1, "One")]).undo_takes(1.0));
+    quiet(&mut rt);
+    remove_all(&mut rt, OnTorrents::Delete);
+    settle(&mut rt);
+    assert_eq!(listed(&rt), Vec::<TorrentId>::new(), "both gone at once");
+    cmd_z(&mut rt);
+    settle(&mut rt);
+    assert_eq!(listed(&rt), [0, 1], "both back in the list at once");
+    tap(&mut rt, "rows/0");
+    rt.key(KeyEvent { key: Key::Command('a'), mods: Mods { cmd: true, ..Default::default() } });
+    settle(&mut rt);
+    right_click_row(&mut rt, 0);
+    assert_eq!(rt.state.table.selected_len(), 2, "the menu is of both");
+    let offered = crate::commands::on_torrents_offered(&rt.state);
+    assert!(!offered.is_empty() && offered.iter().all(|(_, o)| *o == Offer::PutBack), "every item greyed: {offered:?}");
+    wait(&mut rt, 0.1);
+    assert!(matches!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Row { .. })), "the menu stays open");
+    let drawn = drawn_menu(&rt, "row-menu").expect("a row menu drawn");
+    assert_eq!(drawn.into_iter().flatten().count(), offered.len(), "with each item, greyed");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    wait(&mut rt, 1.5);
+    right_click_row(&mut rt, 0);
+    let back = crate::commands::on_torrents_offered(&rt.state);
+    assert!(back.iter().all(|(_, o)| *o == Offer::Enabled) && back.len() >= offered.len(), "back: all on again: {back:?}");
+}
+
+/// #468's review: while an undo puts a torrent back, its toggle shows disabled, its tip saying why
+/// ("Coming back from an Undo"), not its status; once it's back, the toggle is on again.
+#[test]
+fn a_toggle_of_a_torrent_being_put_back_says_why_it_is_off() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).undo_takes(1.0));
+    quiet(&mut rt);
+    remove_row(&mut rt, 0);
+    settle(&mut rt);
+    cmd_z(&mut rt);
+    settle(&mut rt);
+    let toggle = |rt: &Runtime<Phantom>| {
+        let elements = rt.elements();
+        let button = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains("/rows/0/"));
+        button.map(|e| (e.opacity < 1.0, e.help.clone()))
+    };
+    assert_eq!(toggle(&rt), Some((true, Some("Coming back from an Undo".to_owned()))), "greyed, and says why");
+    wait(&mut rt, 1.5);
+    assert_eq!(toggle(&rt), Some((false, Some("Pause".to_owned()))), "back: on again");
+}
+
+fn row_texts(rt: &Runtime<Phantom>, id: TorrentId) -> Vec<String> {
+    let inside = format!("/rows/{id}/");
+    rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains(&inside)).filter_map(|e| e.text).collect()
+}
+
+/// Whether torrent `id`'s row says `text`.
+fn row_says(rt: &Runtime<Phantom>, id: TorrentId, text: &str) -> bool {
+    let inside = format!("/rows/{id}/");
+    rt.elements().iter().any(|e| !e.exiting && e.path.contains(&inside) && e.text.as_deref() == Some(text))
+}
+
+/// #468: a put-back that lasts says Restoring in its row's Status, from half a second on (a quick
+/// one doesn't flash), until it's back.
+#[test]
+fn a_slow_put_back_says_restoring_from_half_a_second_until_its_back() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).undo_takes(2.0));
+    quiet(&mut rt);
+    let was = client::display::status(&rt.state.torrents[0].status);
+    assert!(row_says(&rt, 0, was), "{was}");
+    remove_row(&mut rt, 0);
+    settle(&mut rt);
+    // ⌘Z, then frame by frame from the one the app first sees it being put back.
+    rt.update(|_, tx| tx.blur());
+    rt.key(shortcuts::keys(InApp::Undo)[0].event());
+    let mut seen = None;
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+        seen = rt.state.restoring.since(0);
+        if seen.is_some() {
+            break;
+        }
+    }
+    let (since, _) = seen.expect("seen being put back");
+    let until = |rt: &mut Runtime<Phantom>, at: f64| {
+        while rt.state.restoring.since(0).is_some_and(|(_, now)| now < since + at) {
+            rt.frame(1.0 / 60.0);
+        }
+    };
+    assert!(row_says(&rt, 0, was) && !row_says(&rt, 0, "Restoring"), "back in the list as it was, not Restoring yet");
+    until(&mut rt, 0.45);
+    assert!(row_says(&rt, 0, was) && !row_says(&rt, 0, "Restoring"), "nor at 0.45 s: {:?}", row_texts(&rt, 0));
+    until(&mut rt, 0.55);
+    assert!(row_says(&rt, 0, "Restoring") && !row_says(&rt, 0, was), "from half a second on: {:?}", row_texts(&rt, 0));
+    wait(&mut rt, 2.0);
+    assert!(row_says(&rt, 0, was) && !row_says(&rt, 0, "Restoring"), "back: its own status again");
+}
+
+/// #468: a put-back that fails takes its Restoring with it: its row goes, refused, and nothing of
+/// it is left to say Restoring.
+#[test]
+fn a_failed_put_back_takes_its_restoring_with_it() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).undo_refusing("Zero").undo_takes(2.0));
+    quiet(&mut rt);
+    delete_row(&mut rt, 0);
+    settle(&mut rt);
+    cmd_z(&mut rt);
+    settle(&mut rt);
+    wait(&mut rt, 0.7);
+    assert!(row_says(&rt, 0, "Restoring"));
+    wait(&mut rt, 2.0);
+    assert_eq!(listed(&rt), Vec::<TorrentId>::new(), "refused: gone again");
+    assert!(!rt.state.restoring.shows(0) && rt.state.restoring.next_due().is_none(), "nothing left Restoring");
+}
+
 fn shown_short(rt: &Runtime<Phantom>) -> Option<(String, usize, usize)> {
     rt.state.bar.shown().map(|(e, at, of)| (e.notice.short.clone(), at, of))
 }

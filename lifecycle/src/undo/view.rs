@@ -12,21 +12,22 @@
 //! | a Rename, or its undo | any | as it is: its name follows its files, once they're renamed |
 //! | an undo bringing its torrent back | any | listed as it was, until it's back |
 //! | an undo of a Move to Trash | any | its files back to the priorities they had |
-//! | an undo's part, or an aborted action's that changed something | any, aborting | being put back: what it would do is refused, and nothing waits for it (#468) |
+//! | an undo's part, or an aborted action's that changed something | any, aborting | being put back: what it would do is refused, and nothing waits for it (#468); behind a Move of it, refused as the Move's (Moving) |
 //! | a Move waiting its turn (on no lane yet, or queued on its lane) | any | Waiting to move, its rates as they are (it runs meanwhile): its Move is refused, Cancel move is offered (#270); nothing else of it is shown done, as it's judged at its turn |
 //! | a command | queued, running | done already: its lifecycle as the command leaves it (a check due under way), a priority set |
-//! | an action's or an undo's part over, its other parts running | running | as that part left it |
+//! | an action's part over, its other parts running | running | as that part left it |
+//! | an undo's part over, its other parts running | running | on its torrent's lane no more: as it is (#468) |
 //! | an action's part over that changed something, its other parts running | aborting | as its rollback there will leave it |
 //!
 //! The adapter ([`Torrents`]) says what each torrent is now and what each step kept; the fold
 //! decides the rest. A command for a torrent is judged on its row: not listed, it's refused as not
-//! in the list; being put back ([`putting_back`]), every command is refused, whatever its row says.
+//! in the list; being put back ([`put_back_why`]), every command is refused, whatever its row says.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use proto::{Answer, Priority, TorrentCommand, TorrentInfo, TorrentRefusal, UndoAction};
 
-use super::{Part, Phase, State as Machine, Torrent, What};
+use super::{Part, Phase, Serial, State as Machine, Torrent, What};
 use crate::{Event, State};
 
 /// What clients see of a torrent.
@@ -42,8 +43,8 @@ pub struct Shown<'a> {
     pub state: Option<State>,
     /// Its Move waits its turn: it hasn't started (#270).
     pub waiting: bool,
-    /// An undo is putting it back ([`putting_back`]).
-    pub put_back: bool,
+    /// An undo is putting it back: why its commands are refused meanwhile ([`put_back_why`]).
+    pub put_back: Option<TorrentRefusal>,
 }
 
 /// A torrent as a step kept it, and the lifecycle it shows meanwhile (none: its row's own).
@@ -105,9 +106,9 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
         Now::Without => None,
     };
     let mut shown =
-        torrents.now(id).map(|now| Shown { was: None, priorities: BTreeMap::new(), state: state(now), waiting: false, put_back: false });
+        torrents.now(id).map(|now| Shown { was: None, priorities: BTreeMap::new(), state: state(now), waiting: false, put_back: None });
     let back = |was: Option<Was<'a>>| {
-        was.map(|w| Shown { was: Some(w.info), priorities: BTreeMap::new(), state: w.state, waiting: false, put_back: false })
+        was.map(|w| Shown { was: Some(w.info), priorities: BTreeMap::new(), state: w.state, waiting: false, put_back: None })
     };
     for step in machine.lanes.get(&id).into_iter().flatten().filter_map(|seq| machine.steps.get(seq)) {
         match (&step.what, step.phase) {
@@ -160,21 +161,47 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
     // A Move waiting its turn is on no lane till then (`undo`'s `promote`).
     if let Some(shown) = &mut shown {
         shown.waiting = machine.waiting(id).is_some();
-        shown.put_back = putting_back(machine, id);
+        shown.put_back = put_back_why(machine, id);
     }
     shown
 }
 
 /// Whether an undo is putting torrent `id` back (#468): its part of an undo isn't over, or an
-/// aborted action's part changed it and is still to be rolled back. Nothing waits for that: each of
-/// its commands is refused meanwhile, so none runs behind the put-back, and it's free once its own
-/// part is over, whatever the undo's other torrents do.
-pub fn putting_back<R, E, C>(machine: &Machine<R, E, C>, id: Torrent) -> bool {
-    machine.lanes.get(&id).into_iter().flatten().filter_map(|seq| machine.steps.get(seq)).any(|step| match (&step.what, step.phase) {
-        (What::Undo { parts, .. }, _) => matches!(parts.get(&id), Some(Part::Doing(_))),
-        (What::Action(parts), Phase::Aborting) => matches!(parts.get(&id), Some(Part::Doing(_) | Part::Over(Some(_)))),
-        (What::Action(_), Phase::Queued | Phase::Running) | (What::Command(_), _) => false,
-    })
+/// aborted action's part changed it and is still to be rolled back ([`put_back_why`]).
+pub fn putting_back<R, E, C: Serial>(machine: &Machine<R, E, C>, id: Torrent) -> bool {
+    put_back_why(machine, id).is_some()
+}
+
+/// Why torrent `id`'s commands are refused while an undo puts it back (#468), if one does: its part
+/// of an undo isn't over, or an aborted action's part changed it and is still to be rolled back.
+/// Nothing waits for that: each of its commands is refused meanwhile, so none runs behind the
+/// put-back, and it's free once its own part is over, whatever the undo's other torrents do. As
+/// being put back, but for an undo behind a Move of it on its lane (one of a Move to Trash, which
+/// the Move will leave refused as moved): refused as that Move's, Moving (Waiting to move while it
+/// waits there), for as long as the Move runs.
+pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: Torrent) -> Option<TorrentRefusal> {
+    let mut moving = None;
+    for step in machine.lanes.get(&id).into_iter().flatten().filter_map(|seq| machine.steps.get(seq)) {
+        let putting_back = match (&step.what, step.phase) {
+            (What::Undo { parts, .. }, _) => matches!(parts.get(&id), Some(Part::Doing(_))),
+            (What::Action(parts), Phase::Aborting) => matches!(parts.get(&id), Some(Part::Doing(_) | Part::Over(Some(_)))),
+            (What::Command(command), phase) => {
+                if command.serial() && moving.is_none() {
+                    moving = Some(phase);
+                }
+                false
+            }
+            (What::Action(_), Phase::Queued | Phase::Running) => false,
+        };
+        if putting_back {
+            return Some(match moving {
+                None => TorrentRefusal::BeingPutBack,
+                Some(Phase::Queued) => TorrentRefusal::WaitingToMove,
+                Some(Phase::Running | Phase::Aborting) => TorrentRefusal::Moving,
+            });
+        }
+    }
+    None
 }
 
 /// Torrent `id`'s row as clients see it, if they do.
@@ -185,14 +212,19 @@ pub fn listed<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E, Tor
         None => torrents.row(id, &shown.priorities, shown.state.as_ref())?,
     };
     let info = if shown.waiting { waits(info) } else { info };
-    Some(if shown.put_back { put_back(info) } else { info })
+    Some(match shown.put_back {
+        Some(why) => put_back(info, why),
+        None => info,
+    })
 }
 
-/// `info` as it's shown while an undo puts it back (#468): what it would do is refused, as it's
-/// coming back; what it wouldn't do says so as before.
-pub fn put_back(mut info: TorrentInfo) -> TorrentInfo {
+/// `info` as it's shown while an undo puts it back (#468): what it would do is refused for `why`
+/// ([`put_back_why`]), as it's coming back; what it wouldn't do says so as before. Behind a Move
+/// waiting there, Cancel move still takes the Move out.
+pub fn put_back(mut info: TorrentInfo, why: TorrentRefusal) -> TorrentInfo {
     info.actions = proto::Actions::new(|action| match info.actions.get(action) {
-        Answer::Does => Answer::Refused { why: TorrentRefusal::BeingPutBack },
+        Answer::Does if action == proto::Action::CancelMove && why != TorrentRefusal::BeingPutBack => Answer::Does,
+        Answer::Does => Answer::Refused { why: why.clone() },
         other @ (Answer::DoesNothing { .. } | Answer::Refused { .. }) => other.clone(),
     });
     info
@@ -242,7 +274,7 @@ fn undo<'a>(shown: &mut Option<Shown<'a>>, undoing: Undoing<'a>) {
     match undoing {
         Undoing::BringsBack { was } => {
             if let Some(w) = was {
-                *shown = Some(Shown { was: Some(w.info), priorities: BTreeMap::new(), state: w.state, waiting: false, put_back: false });
+                *shown = Some(Shown { was: Some(w.info), priorities: BTreeMap::new(), state: w.state, waiting: false, put_back: None });
             }
         }
         Undoing::Restores { previous } => set(shown, previous),

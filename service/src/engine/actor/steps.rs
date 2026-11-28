@@ -485,11 +485,12 @@ impl Actor {
         if command == TorrentCommand::CancelMove {
             let mut failed = Vec::new();
             for id in ids {
-                let refused = match (self.shown(id).is_some(), view::putting_back(self.steps.machine(), id)) {
+                // Behind a Move waiting on its lane, an undo leaves the Move to cancel.
+                let refused = match (self.shown(id).is_some(), view::put_back_why(self.steps.machine(), id)) {
                     (false, _) => Some(Refusal::NotInList),
-                    (true, true) => Some(Refusal::BeingPutBack),
-                    (true, false) if self.dequeue_move(id, proto::NotMoved::Cancelled) => None,
-                    (true, false) => Some(Refusal::NotWaitingToMove),
+                    (true, Some(Refusal::BeingPutBack)) => Some(Refusal::BeingPutBack),
+                    (true, _) if self.dequeue_move(id, proto::NotMoved::Cancelled) => None,
+                    (true, _) => Some(Refusal::NotWaitingToMove),
                 };
                 failed.extend(refused.map(|why| (id, Failure::torrent(id, why))));
             }
@@ -583,8 +584,8 @@ impl Actor {
             return Err(Failure::torrent(id, Refusal::NotInList));
         }
         let machine = self.steps.machine();
-        if view::putting_back(machine, id) {
-            return Err(Failure::torrent(id, Refusal::BeingPutBack));
+        if let Some(why) = view::put_back_why(machine, id) {
+            return Err(Failure::torrent(id, why));
         }
         // Judged on the torrent as clients see it: as the steps before it will leave it (paused,
         // once a Pause waiting before it has run).

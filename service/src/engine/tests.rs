@@ -770,20 +770,27 @@ async fn a_second_move_to_trash_and_a_delete_wait_behind_a_move_in_order() {
 
 /// An Undo never waits: one asked during a Move to Trash aborts it, and a stop lets the rollback
 /// finish, so what the move took is back. A Delete asked meanwhile is refused at once, as its
-/// torrent is being put back (#468), and nothing of it is on the stack.
+/// torrent is being put back (#468), and nothing of it is on the stack. A stop doesn't start what
+/// waits on a lane: another torrent's Delete, behind its Move to Trash under way (not aborted), is
+/// refused as the service is stopping, and leaves the stack; that move ends.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_lets_an_aborted_move_to_trash_roll_back() {
     let dir = temp();
     let (engine, gate, id) = gated_pack(dir.path()).await;
     let _opens = OpensTrash(gate.clone());
+    let other = add_made(&engine, &dir.path().join("downloads"), torrent_file("other.bin"), true).await.unwrap().id;
     let engine = Arc::new(engine);
     super::trash::hold(&gate, true);
-    let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1] }));
+    let others_trashing = tokio::spawn(engine.command_later(other, TorrentCommand::TrashFiles { files: vec![0] }));
     held_at_the_gate(&gate).await;
-    // Sent in this order, each handled before the next (#222).
+    let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1] }));
+    on_the_stack(&engine, 2).await;
+    // Sent in this order, each handled before the next (#222). ⌘Z takes the newest, this torrent's.
     let undo = tokio::spawn(engine.undo_sent().await);
     engine.inspect(|_| ()).await;
     assert_eq!(refusal(engine.command(id, TorrentCommand::Delete).await), (id, TorrentRefusal::BeingPutBack));
+    let others_delete = tokio::spawn(engine.sent(other, TorrentCommand::Delete).await);
+    engine.inspect(|_| ()).await;
     let stopping = tokio::spawn({
         let engine = engine.clone();
         async move { engine.stop().await }
@@ -793,12 +800,45 @@ async fn a_stop_lets_an_aborted_move_to_trash_roll_back() {
     stopping.await.unwrap();
     assert!(matches!(trashing.await.unwrap(), Err(Failure::Refused(proto::Refusal::Undone))));
     assert_eq!(unnumbered(undo.await.unwrap().unwrap()), undoable(proto::UndoAction::TrashFiles { count: 2 }, id, "pack"));
+    others_trashing.await.unwrap().expect("the other's move ends");
+    assert!(matches!(others_delete.await.unwrap(), Err(Failure::Refused(proto::Refusal::Stopping))), "refused, not run");
     drop(engine);
     let downloads = dir.path().join("downloads/pack");
     assert!(["a.bin", "b.bin", "c.bin"].iter().all(|f| downloads.join(f).exists()), "the move was undone, the Delete didn't run");
     let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-    assert_eq!(stack(&engine).await, [], "nothing is left on the stack");
+    assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 1 }], "only the other's move is left on the stack");
+    // The other is still listed: its Delete never ran.
+    find(&engine, other).await;
     engine.stop().await;
+}
+
+/// Waits, snapshot by snapshot as the engine publishes them, until `want` holds of its actor: up to
+/// 20 s, else fails saying `what`.
+async fn until_actor(engine: &Engine, what: &str, want: impl Fn(&super::actor::Actor) -> bool + Clone + Send + 'static) {
+    let mut published = engine.subscribe();
+    let waited = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let want = want.clone();
+            if engine.inspect(move |a| want(a)).await {
+                return;
+            }
+            published.changed().await.expect("the engine runs");
+        }
+    })
+    .await;
+    assert!(waited.is_ok(), "{what}: not in 20 s");
+}
+
+/// Whether torrent `t`'s row lists an action refused as being put back (#468).
+fn listed_put_back(t: &TorrentInfo) -> bool {
+    Action::ALL.into_iter().any(|a| matches!(t.actions.get(a), proto::Answer::Refused { why: TorrentRefusal::BeingPutBack }))
+}
+
+/// Waits until the undo stack holds `n` entries.
+async fn on_the_stack(engine: &Engine, n: usize) {
+    let mut published = engine.subscribe();
+    let waited = tokio::time::timeout(Duration::from_secs(20), published.wait_for(|p| p.snapshot.undo.len() == n)).await;
+    assert!(waited.is_ok_and(|w| w.is_ok()), "never {n} entries on the stack");
 }
 
 /// Every command of a torrent's, the actions' own and Move to's and Cancel move's.
@@ -913,15 +953,8 @@ async fn one_torrent_back_is_usable_while_anothers_put_back_of_the_same_undo_is_
     super::trash::hold_under(&gate, &downloads.join("slow.bin"));
     let undo = tokio::spawn(engine.undo_later());
     held_at_the_gate(&gate).await;
-    let mut started = None;
-    for _ in 0..1000 {
-        started = engine.inspect(move |a| a.torrents.get(&fast).map(|t| t.started)).await;
-        if started == Some(1) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(started, Some(1), "back, it starts without waiting for the other's put-back");
+    let started = move |a: &super::actor::Actor| a.torrents.get(&fast).is_some_and(|t| t.started == 1);
+    until_actor(&engine, "back, it starts without waiting for the other's put-back", started).await;
     let soon = |id, command| tokio::time::timeout(Duration::from_secs(5), engine.command(id, command));
     soon(fast, TorrentCommand::Pause).await.expect("not held behind the other").unwrap();
     wait_for(&engine, fast, Status::Paused).await;
@@ -930,6 +963,43 @@ async fn one_torrent_back_is_usable_while_anothers_put_back_of_the_same_undo_is_
     super::trash::hold(&gate, false);
     undo.await.unwrap().unwrap();
     soon(slow, TorrentCommand::Pause).await.expect("once it's back").unwrap();
+    engine.stop().await;
+}
+
+/// #468's review: an aborted Delete's rollback that can't finish (something of the user's where a
+/// file goes back) leaves the torrent listed, partly deleted, and no longer being put back: its row
+/// lists nothing refused so, and its commands are refused for what it is (Resume, as partly
+/// deleted).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_aborted_deletes_rollback_that_cant_finish_leaves_it_partly_deleted_not_put_back() {
+    let dir = temp();
+    let (engine, gate, id) = gated_pack(dir.path()).await;
+    let _opens = OpensTrash(gate.clone());
+    let pack = dir.path().join("downloads/pack");
+    wait_for(&engine, id, Status::Paused).await;
+    // File by file, so the Delete waits at the gate after its first.
+    std::fs::write(pack.join("mine.txt"), b"mine").unwrap();
+    super::trash::hold(&gate, true);
+    let delete = engine.sent(id, TorrentCommand::Delete).await;
+    held_at_the_gate(&gate).await;
+    let undo = engine.undo_sent().await;
+    engine.inspect(|_| ()).await;
+    assert!(listed_put_back(&find(&engine, id).await), "listed again, being put back");
+    // The user's file where what the Delete moved goes back.
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        if !pack.join(name).exists() {
+            std::fs::write(pack.join(name), b"the user's").unwrap();
+        }
+    }
+    super::trash::hold(&gate, false);
+    let _ = delete.await;
+    let refused = undo.await;
+    assert!(matches!(refused, Err(Failure::Refused(proto::Refusal::Undo { .. }))), "refused, with why: {refused:?}");
+    let shown = find(&engine, id).await;
+    assert!(matches!(shown.status, Status::Error { .. }), "listed, partly deleted: {:?}", shown.status);
+    assert!(!listed_put_back(&shown), "nothing listed as being put back: {:?}", shown.actions);
+    assert!(!engine.inspect(move |a| lifecycle::undo::view::putting_back(a.steps.machine(), id)).await);
+    assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::PartlyDeleted));
     engine.stop().await;
 }
 
@@ -4657,12 +4727,8 @@ async fn after_a_crash_a_torrent_a_resumed_undo_puts_back_refuses_its_commands()
     assert_eq!(shown.actions.get(Action::Resume), &proto::Answer::Refused { why: TorrentRefusal::BeingPutBack });
     assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::BeingPutBack));
     super::trash::hold(&gate, false);
-    for _ in 0..1000 {
-        if engine.inspect(move |a| !lifecycle::undo::view::putting_back(a.steps.machine(), id)).await {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let back = move |a: &super::actor::Actor| !lifecycle::undo::view::putting_back(a.steps.machine(), id);
+    until_actor(&engine, "its undo puts it back", back).await;
     engine.command(id, TorrentCommand::Resume).await.expect("once it's back");
     engine.stop().await;
 }

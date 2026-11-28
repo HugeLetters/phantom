@@ -1289,6 +1289,20 @@ fn a_torrent_back_is_free_while_another_part_of_its_undo_runs() {
     assert!(view::putting_back(&s, 2) && !view::putting_back(&s, 1));
 }
 
+/// #468's review: ⌘Z on a Move to Trash while a Move of its torrent runs. Its undo waits behind the
+/// Move on the lane, and the torrent's commands are refused as the Move's (Moving), not as being put
+/// back: at its turn the undo is refused as moved. Once the Move is over, the undo runs, and they're
+/// refused as being put back.
+#[test]
+fn an_undo_behind_a_move_of_its_torrent_refuses_as_the_move() {
+    let s = after(&[action(&[1]), trashed(1, 1), alone(1), UNDO]);
+    assert_eq!(s.steps[&2].phase, Phase::Running, "the Move runs");
+    assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![2, 3]), "the undo behind it");
+    assert_eq!(view::put_back_why(&s, 1), Some(proto::TorrentRefusal::Moving));
+    let s = after(&[action(&[1]), trashed(1, 1), alone(1), UNDO, finished(2, 1, 0)]);
+    assert_eq!(view::put_back_why(&s, 1), Some(proto::TorrentRefusal::BeingPutBack), "the Move over, the undo runs");
+}
+
 /// A selection whose part on one torrent changed nothing (it was refused) is one entry holding what
 /// did happen; its undo is of the others only.
 #[test]
