@@ -22,7 +22,7 @@ scripts/install-linux.sh
 ```
 
 This builds a release into `~/.local/lib/phantom/`, links the CLI as `~/.local/bin/phantom` and
-adds Phantom to the desktop's app list (`~/.local/share/applications/phantom.desktop`). Rerun it
+adds Phantom to the desktop's app list (`~/.local/share/applications/io.github.hugeletters.phantom.desktop`). Rerun it
 to update. The service keeps its state and log in `~/.local/share/phantom`.
 
 ## Sharing a build
