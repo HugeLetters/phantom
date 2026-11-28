@@ -437,7 +437,7 @@ impl OnTorrents {
             },
             OnTorrents::Reveal => Decl {
                 id: "reveal",
-                name: display::reveal_in_finder(),
+                name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
                 synonyms,
@@ -647,7 +647,7 @@ impl OnFiles {
             },
             OnFiles::Reveal => Decl {
                 id: "reveal",
-                name: display::reveal_in_finder(),
+                name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
                 synonyms,

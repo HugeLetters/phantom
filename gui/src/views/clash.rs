@@ -105,7 +105,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     }
     for key in REVEAL_KEYS {
         if clash.explained == Some(key) {
-            ui.tooltip_below("clash-tip", key, display::reveal_in_finder(), layer);
+            ui.tooltip_below("clash-tip", key, display::reveal(), layer);
         }
     }
     // Over the dialog, under the choice the pointer rests on.
@@ -137,11 +137,11 @@ fn paths(clash: &Clash, ui: &Ui, most: usize) -> El {
         let path = ui.dialog_path(&f.display().to_string());
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
         let key = REVEAL_KEYS[i];
-        let button = ui.glyph_button(Icon::Reveal, &display::reveal_file_in_finder(&name)).on_press(move |s: &mut Phantom| reveal(s, i));
+        let button = ui.glyph_button(Icon::Reveal, &display::reveal_file(&name)).on_press(move |s: &mut Phantom| reveal(s, i));
         // With the focus, Return presses it, as on any button of the dialog; the tooltip is
         // anchored to the keyed element around it.
         let button = ui.glyph_el(button).on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i)));
-        let button = ui.explained(button, display::reveal_in_finder(), move |s: &mut Phantom, resting| explain(s, key, resting));
+        let button = ui.explained(button, display::reveal(), move |s: &mut Phantom, resting| explain(s, key, resting));
         let button = el().key(key).child(button);
         row().w_full().gap(ui.spacing().s4).items_start().child(path).child(el().grow(1.0)).child(button)
     });

@@ -15,7 +15,7 @@ use proptest::test_runner::Config;
 use proto::{File, Priority, TorrentCommand};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{MIB, app, pick_choice, settle, shift, tap, torrent};
+use super::{MIB, REVEAL, app, pick_choice, settle, shift, tap, torrent};
 use crate::commands::{InApp, OnTorrents};
 use crate::model::Phantom;
 use crate::platform::{Show, Shown};
@@ -135,11 +135,7 @@ fn expected(
     let all = |off: bool| offs[start..start + len].iter().all(|o| *o == off);
     let mut items = Vec::new();
     if one_on_disk {
-        items.extend([
-            Some(("Open", Some(shortcuts::shown("⌘O")), None)),
-            Some(("Reveal in Finder", Some(shortcuts::shown("⇧⌘O")), None)),
-            None,
-        ]);
+        items.extend([Some(("Open", Some(shortcuts::shown("⌘O")), None)), Some((REVEAL, Some(shortcuts::shown("⇧⌘O")), None)), None]);
     }
     items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
     // Hidden with no selected file on disk, as Open and Reveal are.
@@ -183,7 +179,7 @@ proptest! {
         for (label, hint, _) in menu.iter().flatten() {
             let command = match label.as_str() {
                 "Open" => Some(OnTorrents::Open),
-                "Reveal in Finder" => Some(OnTorrents::Reveal),
+                REVEAL => Some(OnTorrents::Reveal),
                 "Move to Trash" => Some(OnTorrents::Delete),
                 _ => None,
             };
@@ -205,7 +201,7 @@ proptest! {
         which in 0..3usize,
     ) {
         let command = [OnTorrents::Open, OnTorrents::Reveal, OnTorrents::Delete][which];
-        let label = ["Open", "Reveal in Finder", "Move to Trash"][which];
+        let label = ["Open", REVEAL, "Move to Trash"][which];
         let effect = |keyed: bool| {
             let service = album(offs, [false; 3], missing);
             let probe = service.probe();
@@ -292,14 +288,14 @@ fn the_file_menu_offers_open_and_reveal_only_for_a_file_on_disk_now() {
     };
 
     right_click_file(&mut rt, 1);
-    assert!(labels(&rt).starts_with(&["Open".to_owned(), "Reveal in Finder".to_owned()]), "there: {:?}", labels(&rt));
+    assert!(labels(&rt).starts_with(&["Open".to_owned(), REVEAL.to_owned()]), "there: {:?}", labels(&rt));
     shown.lose(&file);
     settle(&mut rt);
     assert!(labels(&rt).contains(&"Open".to_owned()), "an open menu isn't looked at again");
     close(&mut rt);
 
     right_click_file(&mut rt, 1);
-    assert!(!labels(&rt).iter().any(|l| l == "Open" || l == "Reveal in Finder"), "gone: {:?}", labels(&rt));
+    assert!(!labels(&rt).iter().any(|l| l == "Open" || l == REVEAL), "gone: {:?}", labels(&rt));
     assert!(labels(&rt).contains(&"Normal".to_owned()), "the rest stays");
     close(&mut rt);
 

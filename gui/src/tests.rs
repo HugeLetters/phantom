@@ -39,6 +39,8 @@ use std::rc::Rc;
 
 const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000aa&dn=Big+Buck+Bunny";
 const FRAME: f64 = 1.0 / 60.0;
+/// Reveal's name on this platform: Reveal in Finder on macOS, Show in Files elsewhere.
+const REVEAL: &str = client::display::reveal();
 
 pub(crate) fn app(service: MemoryService) -> Runtime<Phantom> {
     app_in(service, true)
@@ -665,7 +667,7 @@ fn selecting_a_torrent_shows_its_files() {
         ]
     );
     assert!(on_screen(&rt, "files/viewport/rows/2"), "each file is a row");
-    assert!(row_menu(&mut rt, 1).contains(&"Reveal in Finder".to_owned()));
+    assert!(row_menu(&mut rt, 1).contains(&REVEAL.to_owned()));
 }
 
 #[test]
@@ -860,7 +862,7 @@ fn the_row_menu_and_keys_open_and_reveal_only_a_location_on_disk_now() {
     let mut rt = app(with_an_album());
     let shown = finder(&mut rt);
     let location = rt.state.torrents.iter().find(|t| t.id == 1).and_then(reveal_target).map(Path::to_owned).expect("a location");
-    let has = |menu: &[String]| (menu.contains(&"Open".to_owned()), menu.contains(&"Reveal in Finder".to_owned()));
+    let has = |menu: &[String]| (menu.contains(&"Open".to_owned()), menu.contains(&REVEAL.to_owned()));
     assert_eq!(has(&row_menu(&mut rt, 1)), (true, true), "there");
 
     shown.lose(&location);
@@ -937,7 +939,7 @@ fn reveal_is_off_while_fetching_info() {
     assert!(on_screen(&rt, "details"), "the pane opens, with no files yet");
     assert!(on_screen(&rt, "no-files"));
     assert_eq!(reveal_target(&rt.state.torrents[0]), None);
-    assert!(!row_menu(&mut rt, id).contains(&"Reveal in Finder".to_owned()));
+    assert!(!row_menu(&mut rt, id).contains(&REVEAL.to_owned()));
 }
 
 #[test]
@@ -1325,7 +1327,7 @@ fn a_destination_unavailable_says_why_on_hover_in_the_list_and_in_the_pane() {
     let error = text_color(&rt, "details-header", "Drive MyDisk isn't connected");
     assert_eq!(text_color(&rt, "rows/1", "Destination unavailable"), error, "both as an error");
     let menu = row_menu(&mut rt, 1);
-    assert!(!menu.contains(&"Check".to_owned()) && !menu.contains(&"Reveal in Finder".to_owned()), "nothing to check or show: {menu:?}");
+    assert!(!menu.contains(&"Check".to_owned()) && !menu.contains(&REVEAL.to_owned()), "nothing to check or show: {menu:?}");
 }
 
 #[test]
@@ -1888,7 +1890,7 @@ fn the_row_menu_shows_each_items_shortcut() {
         elements.iter().filter(|e| e.path.starts_with(&inside)).filter_map(|e| e.text.clone()).find(|t| t != label)
     };
     assert_eq!(hint("Open"), Some(shortcuts::shown("⌘O")));
-    assert_eq!(hint("Reveal in Finder"), Some(shortcuts::shown("⇧⌘O")));
+    assert_eq!(hint(REVEAL), Some(shortcuts::shown("⇧⌘O")));
     // Remove's and Delete's keys are other ones off macOS: `shortcuts`' tests spell them.
     assert_eq!(hint("Remove torrent (keep files)"), Some(shortcuts::hint(OnTorrents::Remove)));
     assert_eq!(hint("Delete torrent (files to the Trash)"), Some(shortcuts::hint(OnTorrents::Delete)));
@@ -1950,13 +1952,13 @@ fn a_notice_prints_its_short_line_and_the_list_draws_its_buttons() {
     assert_eq!(format!("{:?}", Notice::new("3 settings were reset")), "Notice(\"3 settings were reset\")");
     assert!(!Notice::new("x").has_list());
     let mut rt = app(MemoryService::new());
-    let actions = vec![NoticeAction::new("Reveal in Finder", |s: &mut Phantom| s.bar.tell(Notice::new("Revealed")))];
+    let actions = vec![NoticeAction::new(REVEAL, |s: &mut Phantom| s.bar.tell(Notice::new("Revealed")))];
     let told = Notice::warning("Settings reset").with_text("Your settings file was unreadable.").with_actions(actions);
     rt.update(move |s, _| s.bar.tell(told.clone()));
     settle(&mut rt);
     tap(&mut rt, "notice-text");
     let id = rt.state.bar.entries()[0].id;
-    assert_eq!(texts(&rt, &format!("notice/{id}")), vec!["Settings reset", "Your settings file was unreadable.", "Reveal in Finder"]);
+    assert_eq!(texts(&rt, &format!("notice/{id}")), vec!["Settings reset", "Your settings file was unreadable.", REVEAL]);
     tap(&mut rt, "notice-action/0");
     assert_eq!(notice(&rt), Some("Revealed"), "the action runs on the state");
 }
@@ -2002,7 +2004,7 @@ fn the_settings_reset_notice_reveals_the_copy_and_opens_settings_on_the_tab_of_w
         ["Reset to the default:", "App icon", "Kept as gui.invalid.json"],
         "what was reset, and where the file is kept"
     );
-    assert_eq!(drawn[4..], ["Open settings", "Reveal in Finder"]);
+    assert_eq!(drawn[4..], ["Open settings", REVEAL]);
     let shown = Shown::default();
     rt.state.finder = Box::new(shown.clone());
     tap(&mut rt, "notice-action/1");

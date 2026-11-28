@@ -6,7 +6,7 @@ use proto::{Action, Status};
 use rune::Runtime;
 
 use super::generated::{show_notice, texts_under};
-use super::{app, settle, tap, torrent, wait};
+use super::{REVEAL, app, settle, tap, torrent, wait};
 use crate::bar::machine::NoticeId;
 use crate::model::{AddFailure, Asked, FailedAdds, Phantom, retry};
 use crate::notice::Notice;
@@ -291,7 +291,7 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
     let id = newest(&rt);
     assert_eq!(super::notice(&rt), Some("Couldn't rename the torrent"));
     let list = list_of(&mut rt, id);
-    assert_eq!(&list[list.len() - 2..], ["Rename…", "Reveal in Finder"], "{list:?}");
+    assert_eq!(&list[list.len() - 2..], ["Rename…", REVEAL], "{list:?}");
     // Reveal in Finder shows what is in the way.
     let shown = crate::platform::Shown::default();
     rt.state.finder = Box::new(shown.clone());
