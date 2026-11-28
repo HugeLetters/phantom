@@ -1979,7 +1979,7 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
             Some(Command::Files(_)) => "file files",
             _ => "phantom app",
         };
-        crate::model::palette::matched(query, l, true, command.map_or(&[], |c| c.spec().keywords), section)
+        crate::model::palette::matched(query, l, command.map_or(&[], |c| c.spec().keywords), section)
     };
     let found: Vec<(&String, bool)> = offered.iter().filter_map(|l| matched(l).map(|(_, typo)| (l, typo))).collect();
     // A typo is forgiven only where nothing matches as typed.

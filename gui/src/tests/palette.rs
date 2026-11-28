@@ -903,13 +903,7 @@ fn a_typo_finds_a_command_only_where_nothing_matches_as_typed() {
     assert!(!found.iter().any(|l| l == "Pause"), "3 letters, no typo: {found:?}");
     search(&mut rt, "stop");
     for e in crate::model::palette::listed(&rt.state) {
-        let typo = crate::model::palette::matched(
-            "stop",
-            &e.label,
-            matches!(e.kind, crate::model::palette::Kind::Action(_)),
-            e.keywords,
-            &e.section(),
-        );
+        let typo = crate::model::palette::matched("stop", &e.label, e.keywords, &e.section());
         assert_eq!(typo.map(|(_, typo)| typo), Some(false), "{} matches as typed", e.label);
     }
 }
@@ -927,4 +921,26 @@ fn a_name_match_ranks_above_a_keyword_match() {
     let at = |name: &str| found.iter().position(|l| l == name);
     assert!(at("Open").is_some() && at("Add file…").is_some(), "{found:?}");
     assert!(at("Open") < at("Add file…"), "{found:?}");
+}
+
+/// Names match as in VS Code (#434): the letters in order, the first starting a word: "cp", "cml" and
+/// "comli" put Copy magnet link first, "opy" finds it by no letters.
+#[test]
+fn a_name_is_found_by_letters_in_order_from_a_word_start() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    for query in ["cp", "cml", "comli", "COML"] {
+        if rt.state.palette.is_open() {
+            press(&mut rt, Key::Escape);
+        }
+        cmd_p(&mut rt);
+        type_text(&mut rt, query);
+        let found = labels(&rt);
+        assert_eq!(found.first().map(String::as_str), Some("Copy magnet link"), "{query:?}: {found:?}");
+    }
+    press(&mut rt, Key::Escape);
+    cmd_p(&mut rt);
+    type_text(&mut rt, "opy");
+    assert!(!labels(&rt).iter().any(|l| l == "Copy magnet link"), "the first letter starts no word: {:?}", labels(&rt));
 }
