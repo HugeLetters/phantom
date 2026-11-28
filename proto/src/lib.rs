@@ -883,6 +883,9 @@ pub enum TorrentRefusal {
     WaitingToMove,
     /// Cancel move on a torrent whose Move isn't waiting: it's under way, or there's none.
     NotWaitingToMove,
+    /// An Undo is putting it back (its files, or what an aborted Delete moved): none of its
+    /// commands applies until its part of the undo is over, and nothing waits for it (#468).
+    BeingPutBack,
     /// A Move: something is at these paths in the new destination, which the torrent's files would
     /// take, as they are now. The client asks what to do with them and sends the Move again with
     /// its [`Answered`], which holds these.
@@ -1411,6 +1414,24 @@ pub enum Action {
     Open,
     /// Show its [`TorrentInfo::location`] in Finder, selected. Offered when Open is.
     Reveal,
+}
+
+impl Action {
+    pub const ALL: [Action; 13] = [
+        Action::Pause,
+        Action::Resume,
+        Action::Check,
+        Action::CancelCheck,
+        Action::SetPriority,
+        Action::TrashFiles,
+        Action::Remove,
+        Action::Delete,
+        Action::Move,
+        Action::Rename,
+        Action::CancelMove,
+        Action::Open,
+        Action::Reveal,
+    ];
 }
 
 /// The service's settings, the answer to `Settings`.

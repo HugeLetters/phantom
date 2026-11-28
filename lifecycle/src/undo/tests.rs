@@ -449,13 +449,8 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "an action's or an undo's part that ends while others run is over, with how it went; nothing else changes",
-            when: |s, e| {
-                ends(e)
-                    && (is_action(target(s, e)) || is_undo(target(s, e)))
-                    && !last_part(s, e)
-                    && !(is_action(target(s, e)) && matches!(e, Event::Observed(Observed::Refused { .. })))
-            },
+            says: "an action's part that ends while others run is over, with how it went; nothing else changes",
+            when: |s, e| ends(e) && is_action(target(s, e)) && !last_part(s, e) && !matches!(e, Event::Observed(Observed::Refused { .. })),
             then: |s, e, out| {
                 let want = with_part(s, e, |what, t| match (what, e) {
                     (What::Action(parts), Event::Observed(Observed::Finished(_, _, entry))) => drop(parts.insert(t, Part::Over(*entry))),
@@ -468,6 +463,36 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     (What::Undo { parts, .. }, _) => drop(parts.insert(t, Part::Over(Undid::Failed))),
                     (What::Command(_), _) => {}
                 });
+                out.as_ref() == Ok(&want)
+            },
+        },
+        Row {
+            says: "an undo's part that ends while others run is over, with how it went, and out of its torrent's lane at once (#468): what's next there runs, whatever the undo's other torrents do",
+            when: |s, e| ends(e) && is_undo(target(s, e)) && !last_part(s, e),
+            then: |s, e, out| {
+                let (seq, t) = part_of(e).unwrap();
+                let mut want = with_part(s, e, |what, t| match (what, e) {
+                    (What::Undo { parts, .. }, Event::Observed(Observed::Finished(..))) => drop(parts.insert(t, Part::Over(Undid::Back))),
+                    (What::Undo { parts, .. }, Event::Observed(Observed::Refused { why, stranded, .. })) => {
+                        let not = refused_part(parts, t, why, stranded);
+                        drop(parts.insert(t, Part::Over(Undid::Refused { not })))
+                    }
+                    (What::Undo { parts, .. }, _) => drop(parts.insert(t, Part::Over(Undid::Failed))),
+                    (What::Action(_) | What::Command(_), _) => {}
+                });
+                if let Some(lane) = want.lanes.get_mut(&t) {
+                    lane.retain(|x| *x != seq);
+                    if lane.is_empty() {
+                        want.lanes.remove(&t);
+                    }
+                }
+                // What's first everywhere now runs: the next step on that lane, if nothing else holds it.
+                let first = |w: &S, x: u64| w.steps[&x].in_lanes().all(|u| w.lanes.get(&u).and_then(|l| l.front()) == Some(&x));
+                let starts: Vec<u64> =
+                    want.steps.iter().filter(|(x, st)| st.phase == Phase::Queued && first(&want, **x)).map(|(x, _)| *x).collect();
+                for x in starts {
+                    want.steps.get_mut(&x).unwrap().phase = Phase::Running;
+                }
                 out.as_ref() == Ok(&want)
             },
         },
@@ -625,7 +650,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 out.restarting
                     && shape(out) == shape(s)
                     && out.steps.iter().all(|(seq, st)| !waiting(st) || !out.on_lanes(*seq))
-                    && s.steps.iter().all(|(seq, st)| waiting(st) || st.torrents.iter().all(|t| out.lanes[t].contains(seq)))
+                    && s.steps.iter().all(|(seq, st)| waiting(st) || st.in_lanes().all(|t| out.lanes[&t].contains(seq)))
                     && new_left(s, out).is_empty()
             },
         },
@@ -667,11 +692,12 @@ fn sound(s: &S) -> bool {
         came.windows(2).all(|w| w[0] < w[1])
     });
     let stack_ordered = s.stack.windows(2).all(|w| w[0].seq < w[1].seq) && s.stack.len() <= DEPTH;
-    // Every step in each of its lanes once, but a Move before its turn, in none.
+    // Every step in each of its lanes once, but a Move before its turn, in none, and an undo out of
+    // those whose part is over (#468).
     let in_their_lanes = s.steps.iter().all(|(seq, st)| {
         let n = usize::from(!st.alone() || s.on_lanes(*seq));
-        !st.torrents.is_empty()
-            && s.lanes.iter().all(|(t, l)| l.iter().filter(|x| *x == seq).count() == n * usize::from(st.torrents.contains(t)))
+        let lanes: BTreeSet<Torrent> = st.in_lanes().collect();
+        !st.torrents.is_empty() && s.lanes.iter().all(|(t, l)| l.iter().filter(|x| *x == seq).count() == n * usize::from(lanes.contains(t)))
     });
     // One Move on the lanes at most, older than every one waiting; one waits only for it, or a restart.
     let alone: Vec<u64> = s.steps.iter().filter(|(_, st)| st.alone()).map(|(seq, _)| *seq).collect();
@@ -1250,6 +1276,17 @@ fn undos_of_one_torrents_steps_run_on_its_lane_in_press_order() {
     assert_eq!(lane, [3, 2, 1]);
     sim.drain(None);
     assert!(sim.away.values().all(|n| *n == 0));
+}
+
+/// #468's review: an undo of a selection, one torrent's part held (a stalled drive). The other,
+/// back, is free at once: a command for it runs while the undo still runs on the first.
+#[test]
+fn a_torrent_back_is_free_while_another_part_of_its_undo_runs() {
+    let s = after(&[action(&[1, 2]), finished(1, 1, 1), finished(1, 2, 1), UNDO, finished(2, 1, 0), command(1)]);
+    assert_eq!(s.steps[&2].phase, Phase::Running, "the undo still runs on 2");
+    assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![3]), "1's lane holds only the command");
+    assert_eq!(s.steps[&3].phase, Phase::Running, "which runs at once");
+    assert!(view::putting_back(&s, 2) && !view::putting_back(&s, 1));
 }
 
 /// A selection whose part on one torrent changed nothing (it was refused) is one entry holding what

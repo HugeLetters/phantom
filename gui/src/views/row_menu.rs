@@ -9,7 +9,7 @@ use std::path::Path;
 use proto::{AbsolutePath, TorrentId};
 use rune::{Align, El, PointerPress, Side, Tx, el};
 
-use crate::commands::{OnTorrents, on_torrents, run_on_torrents};
+use crate::commands::{Offer, OnTorrents, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
 use crate::model::recent;
 use crate::model::{Phantom, look_at_disk, reveal_target, select_for_menu, selected_torrents};
@@ -31,7 +31,7 @@ const OPEN_AFTER: std::time::Duration = std::time::Duration::from_millis(200);
 /// element was drawn at the last frame, by key: the menu's rows, for the pointer over them.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn(&str) -> Option<[f32; 4]>, layer: &mut Vec<El>) {
     let Menu::Open(open @ Open::Row { at, .. }) = s.menu else { return };
-    let items = on_torrents(s);
+    let items = on_torrents_offered(s);
     let sub = s.move_sub == Some(open);
     let entries = entries(&items, selected_torrents(&s.table).len(), &recent::offered(s), sub);
     // Which entries are rows the pointer can rest on, by their place: the kit keys each
@@ -129,27 +129,29 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
     entries
 }
 
-/// The menu's entries for `n` torrents selected: the items, a separator between groups; Move to
-/// with its submenu of `folders`, open if `sub`.
-pub fn entries(items: &[OnTorrents], n: usize, folders: &[recent::Offered], sub: bool) -> Vec<Entry> {
-    let can_delete = items.contains(&OnTorrents::Delete);
+/// The menu's entries for `n` torrents selected: the items, a separator between groups, those an
+/// undo putting the selection back keeps off greyed (`Offer::PutBack`, #468); Move to with its
+/// submenu of `folders`, open if `sub`.
+pub fn entries(items: &[(OnTorrents, Offer)], n: usize, folders: &[recent::Offered], sub: bool) -> Vec<Entry> {
+    let can_delete = items.iter().any(|(item, _)| *item == OnTorrents::Delete);
     let mut entries = Vec::new();
-    for (i, item) in items.iter().enumerate() {
-        if i > 0 && item.group() != items[i - 1].group() {
+    for (i, (item, offer)) in items.iter().enumerate() {
+        if i > 0 && item.group() != items[i - 1].0.group() {
             entries.push(Entry::Separator);
         }
         let spec = item.spec();
-        if *item == OnTorrents::MoveTo {
-            let label = client::display::move_to_submenu().into();
-            entries.push(Entry::Sub { id: spec.id.into(), label, icon: spec.icon, entries: move_to_entries(folders), open: sub });
-            continue;
-        }
-        entries.push(Entry::Choice {
-            id: spec.id.into(),
-            label: item.wording(n, can_delete),
-            hint: spec.hint(),
-            icon: spec.icon,
-            checked: None,
+        let label = match item {
+            OnTorrents::MoveTo => client::display::move_to_submenu().into(),
+            item => item.wording(n, can_delete),
+        };
+        entries.push(match (item, offer) {
+            (_, Offer::PutBack | Offer::Disabled | Offer::Hidden) => {
+                Entry::Disabled { id: spec.id.into(), label, icon: spec.icon, checked: None }
+            }
+            (OnTorrents::MoveTo, Offer::Enabled) => {
+                Entry::Sub { id: spec.id.into(), label, icon: spec.icon, entries: move_to_entries(folders), open: sub }
+            }
+            (_, Offer::Enabled) => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: spec.icon, checked: None },
         });
     }
     entries

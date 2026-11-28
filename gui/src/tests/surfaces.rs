@@ -8,7 +8,7 @@
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::commands::{Command, on_files, on_torrents};
+use crate::commands::{Command, on_files, on_torrents, on_torrents_offered};
 use crate::menu_bar::{Around, Item, Keys, Menu, Own, Pick, build};
 use crate::model::palette::{self, Entry};
 use crate::model::settings::Tab;
@@ -110,7 +110,7 @@ fn main_surfaces(d: &Desk, out: &mut Vec<String>) {
         }
     }
     out.push(" row menu:".into());
-    let rows = crate::views::row_menu::entries(&on_torrents(s), selected_torrents(&s.table).len(), &recent::offered(s), false);
+    let rows = crate::views::row_menu::entries(&on_torrents_offered(s), selected_torrents(&s.table).len(), &recent::offered(s), false);
     ui_entries(&rows, "    ", out);
     out.push(" file menu:".into());
     let files = crate::views::file_menu::entries(&on_files(s), common_priority(&s.table, &s.torrents, &s.pane));
@@ -199,6 +199,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         on_disk,
     };
     let service = MemoryService::new()
+        .undo_takes(1.0)
         .with_torrents(vec![torrent(0, "a"), torrent(1, "Album"), cut])
         .with_files(1, vec![file(0, "01 Intro.flac", true), file(1, "02 Song.flac", false), file(2, "Cover/front.jpg", false)]);
     let mut d = desk(service);
@@ -287,6 +288,13 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     step(&mut d, "Settings again, nothing over it", &mut at);
     d.close_button(Which::Settings);
     step(&mut d, "Settings closed", &mut at);
+    // #468: ⌘Z on a Remove, its put-back under way: the torrent's commands are greyed in its row
+    // menu and the menu bar, and left out of the palette.
+    tap(&mut d.main, "rows/2");
+    key(&mut d, Key::Backspace, false);
+    key(&mut d, Key::Command('z'), true);
+    right_click_row(&mut d.main, 2);
+    step(&mut d, "Cut being put back by an undo, its row menu open", &mut at);
 }
 
 /// The table: every surface in every context walked.

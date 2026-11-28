@@ -64,8 +64,8 @@ pub(super) struct Batch {
 impl MemoryService {
     /// `command` for each of `ids`, answered together through `done`: a Remove, a Delete or a Move to
     /// Trash one step on all their lanes (one press, one step: #235), any other a step each. As the
-    /// engine's: refused at once for a torrent clients don't see, or when what they see of it (as
-    /// the steps before it on its lane will leave it) refuses it.
+    /// engine's: refused at once for a torrent clients don't see or an undo is putting back, or when
+    /// what they see of it (as the steps before it on its lane will leave it) refuses it.
     pub(super) fn arrive_all(
         &mut self,
         ids: &[TorrentId],
@@ -93,9 +93,10 @@ impl MemoryService {
             let failed = ids
                 .iter()
                 .filter_map(|&id| {
-                    let why = match (self.listed(id).is_some(), self.dequeue_move(id)) {
+                    let why = match (self.listed(id).is_some(), view::putting_back(&self.undo, id)) {
                         (false, _) => proto::TorrentRefusal::NotInList,
-                        (true, true) => return None,
+                        (true, true) => proto::TorrentRefusal::BeingPutBack,
+                        (true, false) if self.dequeue_move(id) => return None,
                         (true, false) => proto::TorrentRefusal::NotWaitingToMove,
                     };
                     Some((id, Failure::Refused(Refusal::Torrent { id, why })))
@@ -123,6 +124,8 @@ impl MemoryService {
             let has = |i: &usize| self.files.get(&id).is_none_or(|fs| fs.iter().any(|f| f.index == *i));
             let why = match self.listed(id) {
                 None => Some(proto::TorrentRefusal::NotInList),
+                // Nothing waits behind a put-back (#468), as in the engine.
+                Some(_) if view::putting_back(&self.undo, id) => Some(proto::TorrentRefusal::BeingPutBack),
                 Some(t) => match t.actions.get(action) {
                     proto::Answer::Refused { why } => Some(why.clone()),
                     proto::Answer::Does | proto::Answer::DoesNothing { .. } => {
@@ -200,10 +203,6 @@ impl MemoryService {
     /// Step `seq`'s part on torrent `id` ended: `failed`, if it did. Its batch is answered once all
     /// of its parts did.
     pub(super) fn step_answered(&mut self, seq: u64, id: TorrentId, failed: Option<(TorrentId, Failure)>) {
-        let failed = match (self.orphaned.remove(&(seq, id)), failed) {
-            (true, Some((id, _))) => Some((id, Failure::Refused(Refusal::Undone))),
-            (_, failed) => failed,
-        };
         let Some(batch) = self.batch_of.remove(&(seq, id)) else { return };
         if let Some(b) = self.batches.get_mut(&batch) {
             b.failed.extend(failed);
@@ -377,12 +376,6 @@ impl MemoryService {
             What::Undo { of, parts } => {
                 let Some(Part::Doing(entry)) = parts.get(&id).cloned() else { return };
                 let undone = self.undone(&entry, of);
-                // It didn't bring its torrent back: what waits behind it is undone too.
-                if undone.is_err() && entry.trashed.is_none() {
-                    let behind = self.undo.lanes.get(&id).into_iter().flatten().filter(|s| **s != seq);
-                    let behind: Vec<(u64, TorrentId)> = behind.map(|s| (*s, id)).collect();
-                    self.orphaned.extend(behind);
-                }
                 // Failed for no reason of Undo's: still refused, with the failure as its reason, as the engine's.
                 self.decide(match &undone {
                     Ok(_) => Observed::Finished(seq, id, None),

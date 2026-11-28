@@ -29,9 +29,9 @@ use proptest::test_runner::Config;
 use proto::{Named, TorrentId, UndoAction, Undoable};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{Desk, Showing, app, desk, settle, tap, torrent, wait};
+use super::{Desk, Showing, app, desk, drawn_menu, right_click_row, settle, tap, torrent, wait};
 use crate::bar::machine::{MAX_TOLD, Way};
-use crate::commands::{InApp, OnTorrents};
+use crate::commands::{InApp, Offer, OnTorrents};
 use crate::model::{Phantom, selected_torrents};
 use crate::service::MemoryService;
 use crate::shortcuts;
@@ -602,6 +602,51 @@ fn delete_row(rt: &mut Runtime<Phantom>, id: TorrentId) {
 
 fn cmd_z(rt: &mut Runtime<Phantom>) {
     key(rt, shortcuts::keys(InApp::Undo)[0].event());
+}
+
+/// #468: while an undo puts a torrent back, its commands are off: greyed in its row menu, left out
+/// of the palette (which lists what's on), refused by the service. Once it's back they're on again.
+#[test]
+fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).undo_takes(1.0));
+    quiet(&mut rt);
+    let escape = |rt: &mut Runtime<Phantom>| {
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        settle(rt);
+    };
+    // As the row menu offers them, once it has looked at the disk.
+    right_click_row(&mut rt, 0);
+    let before = crate::commands::on_torrents(&rt.state);
+    assert!(before.contains(&OnTorrents::Remove) && before.contains(&OnTorrents::Check), "{before:?}");
+    escape(&mut rt);
+    remove_row(&mut rt, 0);
+    cmd_z(&mut rt);
+    settle(&mut rt);
+    assert_eq!(listed(&rt), [0], "back in the list at once");
+    right_click_row(&mut rt, 0);
+    let items = crate::commands::on_torrents_offered(&rt.state);
+    let on: Vec<OnTorrents> = items.iter().filter(|(_, o)| *o == Offer::Enabled).map(|(c, _)| *c).collect();
+    let off: Vec<OnTorrents> = items.iter().filter(|(_, o)| *o == Offer::PutBack).map(|(c, _)| *c).collect();
+    let touching: Vec<OnTorrents> = before.iter().copied().filter(|c| c.action().is_some()).collect();
+    assert_eq!(off, touching, "each that would act on it is greyed");
+    assert!(on.iter().all(|c| c.action().is_none()), "only what touches nothing of it stays on: {on:?}");
+    assert_eq!(crate::commands::on_torrents(&rt.state), on, "the palette and the keys leave the rest out");
+    let drawn: Vec<String> = drawn_menu(&rt, "row-menu").expect("a row menu").into_iter().flatten().collect();
+    assert_eq!(drawn.len(), items.len(), "the row menu draws them, greyed: {drawn:?}");
+    escape(&mut rt);
+    let refused: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
+    let answer = refused.clone();
+    rt.update(move |s, _| {
+        let done: crate::service::Done<Vec<(TorrentId, client::Failure)>> =
+            Box::new(move |_, failed, _| *answer.lock().unwrap() = Some(format!("{failed:?}")));
+        s.service.command(&[0], proto::TorrentCommand::Pause, done);
+    });
+    settle(&mut rt);
+    let why = refused.lock().unwrap().clone();
+    assert!(why.as_deref().is_some_and(|w| w.contains("BeingPutBack")), "the service refuses it: {why:?}");
+    wait(&mut rt, 1.5);
+    right_click_row(&mut rt, 0);
+    assert_eq!(crate::commands::on_torrents(&rt.state), before, "back: all on again");
 }
 
 fn shown_short(rt: &Runtime<Phantom>) -> Option<(String, usize, usize)> {

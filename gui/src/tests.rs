@@ -1739,74 +1739,39 @@ fn a_slow_delete_leaves_the_list_at_once() {
     assert_eq!(rt.state.bar.entries().len(), before + 1, "told once it's done");
 }
 
-/// B2 of #217's review: ⌘Z on a Delete under way lists the torrent again at once, as it was, and a
-/// Pause for it then is taken as for any torrent: Paused at once, carried out once the rollback has
-/// run, never an error saying it's being deleted.
+/// B2 of #217's review, #468: ⌘Z on a Delete under way lists the torrent again at once, as it was.
+/// While the Delete is rolled back its commands are greyed in its row menu and out of the palette
+/// (nothing waits behind a put-back); once it's back they're on again, and a Pause, a Check and a
+/// Cancel check run as on any torrent, with nothing refused.
 #[test]
-fn a_pause_after_cmd_z_on_a_running_delete_shows_at_once_and_is_carried_out() {
+fn a_torrents_commands_are_off_while_cmd_z_rolls_back_its_delete() {
     let mut rt = app(with_an_album().trash_takes(2.0).undo_takes(1.0));
     tap(&mut rt, "rows/0");
+    let was = find_torrent(&rt, 0).status.clone();
     shortcut(&mut rt, OnTorrents::Delete);
     settle(&mut rt);
     assert!(rt.state.torrents.iter().all(|t| t.id != 0), "gone at once");
     shortcut(&mut rt, InApp::Undo);
     settle(&mut rt);
-    let was = find_torrent(&rt, 0).status.clone();
-    assert_ne!(was, Status::Paused, "back as it was");
+    assert_eq!(find_torrent(&rt, 0).status, was, "back as it was");
+    right_click_row(&mut rt, 0);
+    let offered = crate::commands::on_torrents_offered(&rt.state);
+    let greyed = |c| offered.contains(&(c, crate::commands::Offer::PutBack));
+    assert!([OnTorrents::Pause, OnTorrents::Check, OnTorrents::Remove, OnTorrents::Delete].into_iter().all(greyed), "{offered:?}");
+    assert!(!crate::commands::on_torrents(&rt.state).contains(&OnTorrents::Pause), "not in the palette");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    wait(&mut rt, 4.0);
     row_pick(&mut rt, 0, "Pause");
     settle(&mut rt);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Paused, "the Pause shows at once");
-    wait(&mut rt, 4.0);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Paused, "and is carried out");
-    assert!(!rt.state.bar.entries().iter().any(|e| e.notice.severity == crate::notice::Severity::Error), "nothing refused it");
-}
-
-/// S4 of #217's third review: a Check after ⌘Z on a running Delete shows Checking at once, and
-/// offers Cancel check, which is taken; both run once the torrent is back, and nothing is refused.
-#[test]
-fn a_check_after_cmd_z_on_a_running_delete_can_be_cancelled_at_once() {
-    let mut rt = app(with_an_album().trash_takes(2.0).undo_takes(1.0));
-    tap(&mut rt, "rows/0");
-    shortcut(&mut rt, OnTorrents::Delete);
-    settle(&mut rt);
-    shortcut(&mut rt, InApp::Undo);
-    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 0).status, Status::Paused, "back: its Pause runs");
     row_pick(&mut rt, 0, "Check");
     settle(&mut rt);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Checking, "shown at once");
+    assert_eq!(find_torrent(&rt, 0).status, Status::Checking);
     row_pick(&mut rt, 0, "Cancel check");
     settle(&mut rt);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Unchecked, "so is its cancel");
-    wait(&mut rt, 4.0);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Unchecked, "and both are carried out");
+    assert_eq!(find_torrent(&rt, 0).status, Status::Unchecked);
     assert!(!rt.state.bar.entries().iter().any(|e| e.notice.severity == crate::notice::Severity::Error), "nothing refused them");
-}
-
-/// S2 of #217's re-review: an undo that can't bring its torrent back says why, once, in the status
-/// bar; the commands that waited behind it are undone with it, not each an error of its own.
-#[test]
-fn commands_behind_an_undo_that_fails_add_no_errors_of_their_own() {
-    let mut rt = app(with_an_album().undo_refusing("a").undo_takes(1.0));
-    tap(&mut rt, "rows/0");
-    shortcut(&mut rt, OnTorrents::Delete);
-    settle(&mut rt);
-    shortcut(&mut rt, InApp::Undo);
-    settle(&mut rt);
-    assert!(rt.state.torrents.iter().any(|t| t.id == 0), "back at once");
-    row_pick(&mut rt, 0, "Pause");
-    settle(&mut rt);
-    wait(&mut rt, 2.0);
-    assert!(rt.state.torrents.iter().all(|t| t.id != 0), "gone again: its undo was refused");
-    assert!(
-        !rt.state
-            .bar
-            .entries()
-            .iter()
-            .any(|e| e.notice.severity == crate::notice::Severity::Error && e.notice.short != "Couldn't undo the Delete"),
-        "nothing of its own for the Pause"
-    );
-    let said: Vec<String> = rt.state.bar.entries().iter().map(|e| e.notice.short.clone()).collect();
-    assert!(said.last().is_some_and(|s| s.starts_with("Couldn't")), "the undo says why: {said:?}");
 }
 
 /// #195: a torrent partly deleted while Unchecked shows no progress either, as the engine's.

@@ -222,8 +222,9 @@ _Avoid_: launcher, quick open, command bar
 
 **Menu bar**:
 macOS's, at the top of the screen: Phantom, File, Edit, Torrent, View, Window, Help. What doesn't
-apply is greyed there (the right-click menus and the palette leave it out), but Redo and Cut, which
-are left out when no field has the focus. Copy copies the selected torrents' magnet links and Paste
+apply is greyed there (the right-click menus and the palette leave it out, but a torrent's commands
+while an Undo puts it back, which its row menu greys too: #468), but Redo and Cut, which are left
+out when no field has the focus. Copy copies the selected torrents' magnet links and Paste
 adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text. Titles are in title case;
 buttons and the window's own menus are in sentence case.
 

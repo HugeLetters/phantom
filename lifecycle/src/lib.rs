@@ -94,8 +94,9 @@ pub enum Phase {
     DeleteFailed { kept: Vec<Kept>, away: Option<Unavailable>, unchecked: bool },
     /// Delete is moving its files to the Trash, from `was`: stopped in librqbit, and every
     /// command is refused until the trash says how it went. Internal (#190): it isn't listed, as
-    /// clients see the torrent gone from the moment its Delete came, and its other commands wait
-    /// their turn behind the Delete ([`lanes`]), so none reaches it here.
+    /// clients see the torrent gone from the moment its Delete came, and its other commands are
+    /// refused (not in the list, or being put back once ⌘Z took the Delete back: #468), so none
+    /// reaches it here.
     Deleting { was: Box<Phase> },
     /// All its files are in the Trash: the actor takes it off the list.
     Deleted,

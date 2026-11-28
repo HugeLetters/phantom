@@ -217,10 +217,6 @@ struct Model {
     /// aborted, in the order the Undos came: their answers come so.
     came: Vec<TorrentId>,
     aborts: Vec<TorrentId>,
-    /// What's asked of a torrent whose aborted Delete waits at the gate: it's listed again, and each
-    /// waits its turn behind the rollback (#217's re-review, N1), answered once the gate opens. An
-    /// action of them is on the stack, queued; ⌘Z drops it.
-    behind: Vec<Behind>,
     /// After a `Step::Burst`, the model after each of its steps, which the engine is held to.
     trail: Vec<Model>,
     /// The files Delete moved to the Trash, by pack: none may come back at its path until it's
@@ -261,9 +257,6 @@ struct Undo {
     /// The press it's of: the parts of a selection's have the same one (none yet: 0).
     press: u64,
     running: bool,
-    /// An action waiting behind the rollback of an aborted Delete (#217's re-review): which one of
-    /// `Model::behind`.
-    queued: Option<usize>,
     id: TorrentId,
     delete: bool,
     back: Torrent,
@@ -295,15 +288,6 @@ struct Pending {
     aborted: bool,
 }
 
-/// A step waiting behind a rollback: its number, its torrent, and whether ⌘Z dropped it.
-#[derive(Debug, Clone)]
-struct Behind {
-    n: usize,
-    id: TorrentId,
-    step: Step,
-    dropped: bool,
-}
-
 /// What Delete trashes of a pack: its folder whole, or a file of it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
@@ -326,8 +310,6 @@ enum Answer {
     Released {
         deletes: Vec<Answer>,
         undos: Vec<Answer>,
-        /// And of what waited behind their rollbacks.
-        behind: Vec<Answer>,
     },
 }
 
@@ -625,7 +607,6 @@ impl Model {
                 self.undo.push(Undo {
                     press: 0,
                     running: false,
-                    queued: None,
                     id,
                     delete: matches!(step, Step::Delete(_)),
                     back: Torrent::Magnet,
@@ -696,7 +677,6 @@ impl Model {
                 self.undo.push(Undo {
                     press: 0,
                     running: false,
-                    queued: None,
                     id,
                     delete: false,
                     back,
@@ -802,7 +782,6 @@ impl Model {
             self.undo.push(Undo {
                 press: 0,
                 running: true,
-                queued: None,
                 id,
                 delete: true,
                 back,
@@ -919,7 +898,6 @@ impl Model {
         let undo = Undo {
             press: 0,
             running: false,
-            queued: None,
             id,
             delete: true,
             back: Torrent::Pack(before_delete(p)),
@@ -998,7 +976,6 @@ impl Model {
             self.undo.push(Undo {
                 press: 0,
                 running: false,
-                queued: None,
                 id,
                 delete: false,
                 back,
@@ -1017,7 +994,7 @@ impl Model {
     fn undo(&mut self) -> Answer {
         let Some(undo) = self.undo.pop() else { return Answer::Err };
         let mut parts = vec![undo];
-        while !parts[0].running && parts[0].queued.is_none() && self.undo.last().is_some_and(|u| u.press == parts[0].press) {
+        while !parts[0].running && self.undo.last().is_some_and(|u| u.press == parts[0].press) {
             parts.push(self.undo.pop().expect("just found"));
         }
         if parts.len() > 1 {
@@ -1025,13 +1002,6 @@ impl Model {
             return if back.contains(&Answer::Ok) { Answer::Ok } else { Answer::Err };
         }
         let undo = parts.pop().expect("one");
-        // An action waiting behind a rollback: dropped before it started.
-        if let Some(n) = undo.queued {
-            if let Some(b) = self.behind.iter_mut().find(|b| b.n == n) {
-                b.dropped = true;
-            }
-            return Answer::Ok;
-        }
         if undo.running {
             let pending = self.pending.iter_mut().find(|p| p.id == undo.id).expect("a running step's Delete waits");
             pending.aborted = true;
@@ -1225,91 +1195,14 @@ impl Model {
         // The Deletes, in the order they came.
         deletes.sort_by_key(|(at, _)| *at);
         self.came.clear();
-        // Then what waited behind the rollbacks, in the order it came, each once what ran before it
-        // has started, its files granted (#374). A torrent with more on its lane lets go of nothing
-        // meanwhile: that waits for its lane to be idle.
-        let behind = std::mem::take(&mut self.behind);
-        let behind = (0..behind.len())
-            .map(|n| {
-                let busy: BTreeSet<TorrentId> = behind[n..].iter().map(|b| b.id).collect();
-                self.reopen_but(&busy);
-                self.grant_running();
-                self.after_rollback(behind[n].clone())
-            })
-            .collect();
-        Answer::Released { deletes: deletes.into_iter().map(|(_, d)| d).collect(), undos, behind }
+        Answer::Released { deletes: deletes.into_iter().map(|(_, d)| d).collect(), undos }
     }
 
-    /// What waited behind a rollback runs: dropped by ⌘Z, it's answered as undone; an action's entry
-    /// takes its place on the stack.
-    fn after_rollback(&mut self, b: Behind) -> Answer {
-        let at = self.undo.iter().position(|u| u.queued == Some(b.n));
-        if let Some(at) = at {
-            self.undo.remove(at);
-        }
-        if b.dropped {
-            return Answer::Err;
-        }
-        let before = self.undo.len();
-        let answer = match &b.step {
-            Step::TrashFiles { id, files } => self.trash_files(*id, files),
-            step => self.command(b.id, step),
-        };
-        if let (Some(at), true) = (at, self.undo.len() > before) {
-            let entry = self.undo.pop().expect("just pushed");
-            self.undo.insert(at.min(self.undo.len()), entry);
-        }
-        answer
-    }
-
-    /// Whether `step` for torrent `id` waits behind its aborted Delete's rollback: it's queued (an
-    /// action on the stack too), or refused at once as the engine judges it on what clients see.
-    fn queue_behind(&mut self, id: TorrentId, step: &Step) -> Option<Answer> {
-        let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { return None };
-        if !p.deleting || !self.pending.iter().any(|w| w.id == id && w.aborted) {
-            return None;
-        }
-        if !self.listed(id) {
-            return Some(Answer::Err);
-        }
-        // Refused there as on any partly deleted torrent.
-        if p.delete_failed && matches!(step, Step::Resume(_) | Step::SetPriority { .. } | Step::TrashFiles { .. }) {
-            return Some(Answer::Err);
-        }
-        let n = self.behind.iter().map(|b| b.n + 1).max().unwrap_or(0);
-        let action = match step {
-            Step::Remove(_) => Some((false, Vec::new(), None)),
-            Step::Delete(_) => Some((true, Vec::new(), None)),
-            Step::TrashFiles { files, .. } => Some((false, vec![0; files.len()], Some(Vec::new()))),
-            _ => None,
-        };
-        if let Some((delete, items, files)) = action {
-            let back = Torrent::Pack(p.clone());
-            self.undo.push(Undo { press: 0, running: true, queued: Some(n), id, delete, back, items, in_list: true, kept: None, files });
-        }
-        self.behind.push(Behind { n, id, step: step.clone(), dropped: false });
-        Some(Answer::Pending)
-    }
-
-    /// Pack `p` (torrent `id`) as clients see it: the Pause or Resume waiting behind its rollback
-    /// shown done, as the engine shows them (#190). A priority shows once it's back: until then it's
-    /// listed as it was seen, whose Size has no file to take one from.
-    fn shown(&self, id: TorrentId, p: &Pack) -> Pack {
-        let mut p = p.clone();
-        for b in self.behind.iter().filter(|b| b.id == id && !b.dropped) {
-            match b.step {
-                Step::Pause(_) => p.running = false,
-                Step::Resume(_) => p.running = true,
-                _ => {}
-            }
-        }
-        p
-    }
-
-    /// A stop or a crash drops what waited behind a rollback, and its actions from the stack.
-    fn drop_behind(&mut self) {
-        self.behind.clear();
-        self.undo.retain(|u| u.queued.is_none());
+    /// Whether torrent `id` is being put back (#468): its aborted Delete waits at the gate to be
+    /// rolled back. Every command for it is refused meanwhile, as the engine refuses them: nothing
+    /// waits behind a put-back.
+    fn putting_back(&self, id: TorrentId) -> bool {
+        self.pending.iter().any(|w| w.id == id && w.aborted)
     }
 
     /// Killed with Deletes waiting: the rest of each stays. At the next start, what of the
@@ -1318,7 +1211,6 @@ impl Model {
     fn kill(&mut self) -> Vec<Undo> {
         self.held = false;
         (self.came, self.aborts) = (Vec::new(), Vec::new());
-        self.drop_behind();
         let mut aborted = Vec::new();
         for pending in std::mem::take(&mut self.pending) {
             let left = (0..FILES).any(|f| self.disk[pending.pack][f] != OnDisk::Absent);
@@ -1342,10 +1234,7 @@ impl Model {
     /// Whether torrent `id` is listed: not while its Delete waits, unless an Undo aborted it.
     fn listed(&self, id: TorrentId) -> bool {
         match self.torrents.get(&id) {
-            Some(Torrent::Pack(p)) if p.deleting => {
-                self.pending.iter().any(|w| w.id == id && w.aborted)
-                    && !self.behind.iter().any(|b| b.id == id && !b.dropped && matches!(b.step, Step::Remove(_) | Step::Delete(_)))
-            }
+            Some(Torrent::Pack(p)) if p.deleting => self.putting_back(id),
             Some(_) => true,
             None => false,
         }
@@ -1482,7 +1371,6 @@ impl Model {
                     off_had: Vec::new(),
                 },
                 Torrent::Pack(p) => {
-                    let p = &self.shown(id, p);
                     let counted = |f: usize| !p.off[f] && p.have[f] && !p.missing.contains_key(&f) && !p.uncounted.contains(&f);
                     // How far a check has got isn't the model's to say; nothing is known of one not checked.
                     let progress_bytes = match p.status() {
@@ -1652,7 +1540,6 @@ impl ReferenceStateMachine for EngineModel {
             pending: Vec::new(),
             came: Vec::new(),
             aborts: Vec::new(),
-            behind: Vec::new(),
             trail: Vec::new(),
             moved: BTreeSet::new(),
             folder: [true; PACKS],
@@ -1765,11 +1652,8 @@ impl ReferenceStateMachine for EngineModel {
             steps.push((often, Just(Step::Restart).boxed()));
         }
         // ⌘Z while the Delete on top waits: it's aborted (#190).
-        // Or, an action waiting behind a rollback on top, now and then dropped.
-        match model.undo.last() {
-            Some(u) if u.running && u.queued.is_none() && !model.checks_held => steps.push((30, Just(Step::Undo).boxed())),
-            Some(u) if u.queued.is_some() && !model.checks_held => steps.push((2, Just(Step::Undo).boxed())),
-            _ => {}
+        if model.undo.last().is_some_and(|u| u.running) && !model.checks_held {
+            steps.push((30, Just(Step::Undo).boxed()));
         }
         // The way there: the trash held, and a Delete into it.
         if !model.held && model.pending.is_empty() && !listed_packs.is_empty() {
@@ -1777,37 +1661,20 @@ impl ReferenceStateMachine for EngineModel {
                 proptest::sample::select(listed_packs.clone()).prop_map(|id| Step::Burst(vec![Step::HoldTrash, Step::Delete(id)]));
             steps.push((6, hold_and_delete.boxed()));
         }
-        // ⌘Z on it, and at once what's asked of its torrent next: mostly a Pause, a priority or a
-        // Move to Trash, which show done at once and run once it's back.
+        // ⌘Z on it, and at once what's asked of its torrent next, which is refused while it's put
+        // back (#468): nothing waits behind a put-back.
         if let Some(u) = model.undo.last()
             && u.running
-            && u.queued.is_none()
             && !model.checks_held
         {
-            let id = u.id;
-            let ask = (0..10usize, 0..FILES).prop_map(move |(n, file)| match n {
-                0..=2 => Step::Pause(id),
-                3..=5 => Step::SetPriority { id, file, priority: Priority::Off },
-                6..=8 => Step::TrashFiles { id, files: vec![file] },
-                _ => [Step::Resume(id), Step::Remove(id), Step::Delete(id)][file % 3].clone(),
-            });
-            let burst = proptest::collection::vec(ask, 1..=3).prop_map(|asked| Step::Burst([vec![Step::Undo], asked].concat()));
+            let burst = proptest::collection::vec(asked_of(u.id), 1..=3).prop_map(|asked| Step::Burst([vec![Step::Undo], asked].concat()));
             steps.push((30, burst.boxed()));
         }
-        // And what's asked of its torrent meanwhile, which waits behind the rollback.
+        // And what's asked of its torrent meanwhile, refused too.
         let aborted: Vec<TorrentId> = model.pending.iter().filter(|p| p.aborted).map(|p| p.id).collect();
         if !aborted.is_empty() {
-            // Mostly a Pause, a priority or a Move to Trash: what shows done at once and runs later.
-            let asked = (proptest::sample::select(aborted), 0..10usize, 0..FILES).prop_map(|(id, n, file)| match n {
-                0..=2 => Step::Pause(id),
-                3..=5 => Step::SetPriority { id, file, priority: Priority::Off },
-                6..=8 => Step::TrashFiles { id, files: vec![file] },
-                _ => [Step::Resume(id), Step::Remove(id), Step::Delete(id)][file % 3].clone(),
-            });
-            steps.push((60, asked.boxed()));
-        }
-        // And the gate opening on what waits there.
-        if !model.behind.is_empty() {
+            steps.push((20, proptest::sample::select(aborted).prop_flat_map(asked_of).boxed()));
+            // And the gate opening on its rollback.
             steps.push((15, Just(Step::ReleaseTrash).boxed()));
         }
         // On the way to a partial Delete: a file of the user's beside a torrent's (so its files go
@@ -1988,20 +1855,21 @@ impl ReferenceStateMachine for EngineModel {
                 false
             }
             Step::Refuse(_) if !model.pending.is_empty() => false,
-            // A torrent whose aborted Delete waits at the gate is listed again, and what's asked of it
-            // waits behind the rollback (`queue_behind`), but a check: what it shows of a torrent
-            // librqbit is still to restore is librqbit's (as an Undo isn't taken with checks held).
-            Step::Check(id) | Step::CancelCheck(id) if model.pending.iter().any(|p| p.id == *id && p.aborted) => false,
-            // A Resume that checks first shows a check of a torrent librqbit is still to restore,
-            // which is librqbit's too.
-            Step::Resume(id)
-                if model.pending.iter().any(|p| p.id == *id && p.aborted)
-                    && matches!(model.torrents.get(id), Some(Torrent::Pack(p)) if !p.missing.is_empty() || p.unchecked) =>
+            // A torrent whose aborted Delete waits at the gate is listed again, and every command for it
+            // is refused until it's back (#468): nothing waits behind a put-back.
+            Step::Pause(id)
+            | Step::Resume(id)
+            | Step::Check(id)
+            | Step::CancelCheck(id)
+            | Step::Remove(id)
+            | Step::Delete(id)
+            | Step::SetPriority { id, .. }
+            | Step::TrashFiles { id, .. }
+            | Step::Move(id)
+                if model.putting_back(*id) =>
             {
-                false
+                true
             }
-            // Behind a rollback with the trash held, it moves once the gate opens.
-            Step::TrashFiles { id, .. } if model.pending.iter().any(|p| p.id == *id && p.aborted) => true,
             // An add of a torrent whose Delete waits waits for it too.
             Step::Add { pack: Some(k), .. } if touches(*k) => false,
             // The trash's gate would hold it half done, with its torrent's other commands waiting (a
@@ -2016,7 +1884,6 @@ impl ReferenceStateMachine for EngineModel {
             Step::Selection { ids, .. } => {
                 !model.held
                     && model.pending.is_empty()
-                    && model.behind.is_empty()
                     && ids.iter().all(|id| model.listed(*id))
                     && ids.iter().collect::<BTreeSet<_>>().len() == ids.len()
             }
@@ -2026,7 +1893,6 @@ impl ReferenceStateMachine for EngineModel {
             Step::Move(id) => {
                 !model.held
                     && model.pending.is_empty()
-                    && model.behind.is_empty()
                     && !model.checks_held
                     && match model.torrents.get(id) {
                         Some(Torrent::Pack(p)) => model.movable(p.pack),
@@ -2085,17 +1951,21 @@ impl ReferenceStateMachine for EngineModel {
             Step::Undo => coming_back_off_and_gone(&model),
             _ => Vec::new(),
         };
-        let behind = match step {
+        // Refused while it's put back (#468).
+        let put_back = match step {
             Step::Pause(id)
             | Step::Resume(id)
+            | Step::Check(id)
+            | Step::CancelCheck(id)
             | Step::Remove(id)
             | Step::Delete(id)
             | Step::SetPriority { id, .. }
-            | Step::TrashFiles { id, .. } => model.queue_behind(*id, step),
-            _ => None,
+            | Step::TrashFiles { id, .. }
+            | Step::Move(id) => model.putting_back(*id),
+            _ => false,
         };
-        model.answer = if let Some(answer) = behind {
-            answer
+        model.answer = if put_back {
+            Answer::Err
         } else {
             match step {
                 // A new torrent: its files may be made again.
@@ -2159,8 +2029,6 @@ impl ReferenceStateMachine for EngineModel {
                 }
                 // The stop waits for a Delete under way, the gate opened.
                 Step::Restart => {
-                    // The stop drops what waits behind a rollback first.
-                    model.drop_behind();
                     if !model.pending.is_empty() {
                         model.release();
                     }
@@ -2418,8 +2286,6 @@ struct Sut {
     /// The Deletes waiting at the gate, and the Undos aborting them, in the order they came.
     pending: Vec<tokio::task::JoinHandle<Result<(), super::Failure>>>,
     undos: Vec<tokio::task::JoinHandle<Result<proto::Undone, super::Failure>>>,
-    /// What waits behind a rollback, answered once the gate opens.
-    behind: Vec<tokio::task::JoinHandle<Result<(), super::Failure>>>,
     /// Each pack's destination is its other one, as its torrent moved.
     elsewhere: [bool; PACKS],
 }
@@ -2774,7 +2640,6 @@ impl StateMachineTest for EngineModel {
             checks: Arc::default(),
             pending: Vec::new(),
             undos: Vec::new(),
-            behind: Vec::new(),
             elsewhere: [false; PACKS],
         };
         sut.start();
@@ -2809,28 +2674,6 @@ impl StateMachineTest for EngineModel {
                     },
                     Err(_) => Answer::Err,
                 }
-            }
-            // Behind the rollback of an aborted Delete: answered once the gate opens.
-            Step::Pause(id)
-            | Step::Resume(id)
-            | Step::Remove(id)
-            | Step::Delete(id)
-            | Step::SetPriority { id, .. }
-            | Step::TrashFiles { id, .. }
-                if model.answer == Answer::Pending && model.behind.iter().any(|b| b.id == *id) =>
-            {
-                let command = match step.clone() {
-                    Step::Pause(_) => TorrentCommand::Pause,
-                    Step::Resume(_) => TorrentCommand::Resume,
-                    Step::Remove(_) => TorrentCommand::Remove,
-                    Step::Delete(_) => TorrentCommand::Delete,
-                    Step::SetPriority { file, priority, .. } => TorrentCommand::SetPriority { files: vec![file], priority },
-                    Step::TrashFiles { files, .. } => TorrentCommand::TrashFiles { files },
-                    _ => unreachable!("matched above"),
-                };
-                let later = sut.rt.block_on(engine.sent(*id, command));
-                sut.behind.push(sut.rt.spawn(later));
-                Answer::Pending
             }
             Step::Pause(id) => ok(sut.call(engine.command(*id, TorrentCommand::Pause))),
             Step::Resume(id) => ok(sut.call(engine.command(*id, TorrentCommand::Resume))),
@@ -2928,11 +2771,7 @@ impl StateMachineTest for EngineModel {
                         .into_iter()
                         .map(|waiting| ok(sut.call(async { waiting.await.expect("the Undo's task") }).map(drop)))
                         .collect();
-                    let behind = std::mem::take(&mut sut.behind)
-                        .into_iter()
-                        .map(|waiting| ok(sut.call(async { waiting.await.expect("the command's task") })))
-                        .collect();
-                    Answer::Released { deletes, undos, behind }
+                    Answer::Released { deletes, undos }
                 }
             }
             Step::WriteLitter { pack } => {
@@ -2985,9 +2824,6 @@ impl StateMachineTest for EngineModel {
                 for waiting in std::mem::take(&mut sut.undos) {
                     let _ = sut.rt.block_on(waiting);
                 }
-                for waiting in std::mem::take(&mut sut.behind) {
-                    let _ = sut.rt.block_on(waiting);
-                }
                 if model.held {
                     super::trash::hold(&sut.gate, true);
                 }
@@ -3004,9 +2840,6 @@ impl StateMachineTest for EngineModel {
                     let _ = sut.rt.block_on(waiting);
                 }
                 for waiting in std::mem::take(&mut sut.undos) {
-                    let _ = sut.rt.block_on(waiting);
-                }
-                for waiting in std::mem::take(&mut sut.behind) {
                     let _ = sut.rt.block_on(waiting);
                 }
                 sut.gate = Arc::default();
@@ -3112,6 +2945,20 @@ fn replay(steps: &[Step]) {
     replay_with(steps, |_, _| ());
 }
 
+/// What's asked of torrent `id`, any of its commands: while it's put back, each is refused (#468).
+fn asked_of(id: TorrentId) -> impl Strategy<Value = Step> {
+    (0..12usize, 0..FILES).prop_map(move |(n, file)| match n {
+        0..=1 => Step::Pause(id),
+        2..=3 => Step::SetPriority { id, file, priority: Priority::Off },
+        4..=5 => Step::TrashFiles { id, files: vec![file] },
+        6 => Step::Resume(id),
+        7 => Step::Check(id),
+        8 => Step::CancelCheck(id),
+        9 => Step::Move(id),
+        _ => [Step::Remove(id), Step::Delete(id)][file % 2].clone(),
+    })
+}
+
 /// [`replay`], with `before(n, sut)` run before step `n`.
 fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
     let mut model = EngineModel::init_state().new_tree(&mut proptest::test_runner::TestRunner::deterministic()).unwrap().current();
@@ -3125,21 +2972,30 @@ fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
     <EngineModel as StateMachineTest>::teardown(sut, model);
 }
 
-/// N1 of #217's re-review: what's asked of a torrent whose aborted Delete waits at the gate waits
-/// behind the rollback, and runs once it's back: a Move to Trash among them, undone in its turn.
+/// #468: every command for a torrent whose aborted Delete waits at the gate is refused while it's
+/// put back, as nothing waits behind a put-back; once it's back each works: a Move to Trash among
+/// them, undone in its turn.
 #[test]
-fn commands_behind_an_aborted_delete_run_once_it_is_back() {
-    replay(&[
-        Step::Add { pack: Some(0), paused: true },
-        Step::HoldTrash,
-        Step::Delete(0),
-        Step::Undo,
-        Step::Resume(0),
-        Step::TrashFiles { id: 0, files: vec![1] },
-        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
-        Step::ReleaseTrash,
-        Step::Undo,
-    ]);
+fn commands_for_a_torrent_being_put_back_are_refused_and_work_once_it_is_back() {
+    use Step::*;
+    let asked = |id| {
+        [
+            Pause(id),
+            Resume(id),
+            Check(id),
+            CancelCheck(id),
+            SetPriority { id, file: 0, priority: Priority::Off },
+            TrashFiles { id, files: vec![1] },
+            Move(id),
+            Remove(id),
+            Delete(id),
+        ]
+    };
+    let mut steps = vec![Add { pack: Some(0), paused: true }, HoldTrash, Delete(0), Undo];
+    steps.extend(asked(0));
+    steps.push(ReleaseTrash);
+    steps.extend([Resume(0), TrashFiles { id: 0, files: vec![1] }, SetPriority { id: 0, file: 0, priority: Priority::Off }, Undo]);
+    replay(&steps);
 }
 
 /// B1 of #217's fourth review: a Move to Trash during a check held moves at once, and librqbit's
@@ -3164,9 +3020,9 @@ fn a_move_to_trash_during_a_check_is_undone_once_the_check_ends() {
     }
 }
 
-/// And ⌘Z of an action still waiting there drops it: it never runs, and is answered undone.
+/// And an action asked meanwhile, refused, is never on the stack: the next ⌘Z finds nothing.
 #[test]
-fn an_action_behind_an_aborted_delete_dropped_by_cmd_z_never_runs() {
+fn an_action_asked_while_its_torrent_is_put_back_is_not_on_the_stack() {
     replay(&[
         Step::Add { pack: Some(0), paused: true },
         Step::HoldTrash,
@@ -3174,14 +3030,14 @@ fn an_action_behind_an_aborted_delete_dropped_by_cmd_z_never_runs() {
         Step::Undo,
         Step::TrashFiles { id: 0, files: vec![0] },
         Step::Remove(0),
-        Step::Undo,
         Step::ReleaseTrash,
+        Step::Undo,
     ]);
 }
 
-/// A crash or a stop while commands wait behind a rollback drops them; the torrent comes back.
+/// A crash or a stop while a torrent is put back, its commands refused meanwhile: it comes back.
 #[test]
-fn commands_behind_an_aborted_delete_are_dropped_by_a_stop_or_a_crash() {
+fn a_stop_or_a_crash_while_a_torrent_is_put_back_brings_it_back() {
     for end in [Step::Kill, Step::Restart] {
         replay(&[
             Step::Add { pack: Some(0), paused: true },
@@ -3520,10 +3376,10 @@ fn a_file_put_back_by_hand_then_moved_to_the_trash_isnt_had_after_a_restart() {
     ]);
 }
 
-/// Found at 256 cases (#374): a Resume behind a Delete's rollback starts the torrent, which makes the
-/// file that wasn't there; the Delete after it takes that file to the Trash with the rest.
+/// Found at 256 cases (#374). #468: a Resume and a Delete while a Delete is rolled back are refused,
+/// so nothing starts the torrent before it's back, and the file that wasn't there isn't made.
 #[test]
-fn a_file_made_as_a_resume_behind_a_rollback_starts_goes_with_the_next_delete() {
+fn a_resume_and_a_delete_while_a_rollback_runs_are_refused() {
     replay(&[
         Step::DeleteFile { pack: 0, file: 0 },
         Step::Add { pack: Some(0), paused: true },
@@ -3604,20 +3460,18 @@ fn a_file_in_the_trash_with_another_at_its_path_is_checked_as_that_one() {
     ]);
 }
 
-/// Found at 256 cases (ADR 0014): a Move to Trash, a file set Normal and a Pause, all waiting behind
-/// an aborted Delete's rollback. The file moved is let go of, which waits for an idle lane: so it
+/// Found at 256 cases (ADR 0014). #468: a Move to Trash, a file set Normal and a Pause while an
+/// aborted Delete is rolled back are refused; once it's back, the same: the file moved is let go of,
 /// isn't made again as the Normal applies, and once the torrent is paused it isn't made at all.
 #[test]
-fn a_let_go_behind_a_rollback_waits_for_the_steps_after_it() {
-    replay(&[
-        Step::Add { pack: Some(0), paused: false },
-        Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
-        Step::Undo,
-        Step::TrashFiles { id: 0, files: vec![2] },
-        Step::SetPriority { id: 0, file: 2, priority: Priority::Normal },
-        Step::Pause(0),
-        Step::ReleaseTrash,
-    ]);
+fn a_move_to_trash_a_priority_and_a_pause_wait_for_no_rollback() {
+    use Step::*;
+    let asked = [TrashFiles { id: 0, files: vec![2] }, SetPriority { id: 0, file: 2, priority: Priority::Normal }, Pause(0)];
+    let mut steps = vec![Add { pack: Some(0), paused: false }, Burst(vec![HoldTrash, Delete(0)]), Undo];
+    steps.extend(asked.clone());
+    steps.push(ReleaseTrash);
+    steps.extend(asked);
+    replay(&steps);
 }
 
 /// #244's long run: a file in the Trash for an undo, with another written at its path and deleted
@@ -3628,9 +3482,9 @@ fn a_file_written_and_deleted_at_the_path_of_one_in_the_trash() {
         Step::Add { pack: Some(0), paused: false },
         Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
         Step::Undo,
+        Step::ReleaseTrash,
         Step::TrashFiles { id: 0, files: vec![2] },
         Step::Remove(0),
-        Step::ReleaseTrash,
         Step::Undo,
         Step::Overwrite { pack: 0, file: 2 },
         Step::DeleteFile { pack: 0, file: 2 },
@@ -3919,11 +3773,11 @@ fn a_file_made_then_deleted_by_hand_is_made_again_once_its_torrents_delete_is_un
     ]);
 }
 
-/// Found by a 256-case run for #438: the model was wrong. A Pause sent while an aborted Delete is
-/// rolled back comes once the torrent is back running, so its start has made the file deleted by
-/// hand meanwhile (#374): it's paused with that file there, empty.
+/// Found by a 256-case run for #438; #468's flaky test. A Pause sent while an aborted Delete is
+/// rolled back is refused (nothing waits behind a put-back): the torrent comes back running, and its
+/// start makes the file deleted by hand meanwhile (#374).
 #[test]
-fn a_pause_behind_a_delete_undone_comes_once_its_torrent_has_started() {
+fn a_pause_while_a_delete_is_rolled_back_is_refused() {
     use Step::*;
     replay(&[
         Add { pack: None, paused: false },
@@ -3938,13 +3792,11 @@ fn a_pause_behind_a_delete_undone_comes_once_its_torrent_has_started() {
     ]);
 }
 
-/// #468: the same, with the start after the rollback put off by a file being read (its grant
-/// busy, as on a loaded machine): the Pause runs while the start is put off, so the file deleted by
-/// hand is never made, and the model disagrees. Nothing holds the lane of a torrent that isn't
-/// sampling for its start. Deterministic here; the full run meets it only under load.
+/// #468: the same, with the start after the rollback put off by a file being read (its grant busy,
+/// as on a loaded machine), which once let the Pause overtake it: refused, it overtakes nothing, and
+/// the grant tried again makes the file.
 #[test]
-#[ignore = "#468: a Pause behind a rollback overtakes a start put off by a busy file"]
-fn a_pause_behind_a_delete_undone_comes_after_a_start_put_off_by_a_busy_file() {
+fn a_pause_while_a_delete_is_rolled_back_is_refused_with_files_busy() {
     use Step::*;
     let steps = [
         Add { pack: None, paused: false },
@@ -3964,11 +3816,11 @@ fn a_pause_behind_a_delete_undone_comes_after_a_start_put_off_by_a_busy_file() {
     });
 }
 
-/// Found by a 256-case run for #438: the model was wrong. What waits behind an aborted Delete's
-/// rollback runs in turn, each after what came before it has started: a Resume grants the files,
-/// making the one deleted by hand, before a Move to Trash of them all takes it too (#374).
+/// Found by a 256-case run for #438. #468: a Resume and a Move to Trash while an aborted Delete is
+/// rolled back are refused; once it's back they run as asked: the Resume grants the files, making
+/// the one deleted by hand, before the Move to Trash of them all takes it too (#374).
 #[test]
-fn what_waits_behind_a_delete_undone_runs_once_what_came_before_it_has_started() {
+fn a_resume_and_a_move_to_trash_while_a_delete_is_rolled_back_are_refused() {
     use Step::*;
     replay(&[
         Add { pack: None, paused: false },
@@ -3979,6 +3831,8 @@ fn what_waits_behind_a_delete_undone_runs_once_what_came_before_it_has_started()
         Resume(1),
         TrashFiles { id: 1, files: vec![0, 1, 2] },
         ReleaseTrash,
+        Resume(1),
+        TrashFiles { id: 1, files: vec![0, 1, 2] },
     ]);
 }
 
