@@ -855,6 +855,11 @@ fn the_toggle_is_muted_until_its_row_is_hovered_or_selected() {
     rt.pointer_move(x, y);
     settle(&mut rt);
     assert_eq!([glyph(&rt, 0), glyph(&rt, 1)], [Some(strong), Some(rest)], "it follows the pointer");
+    // In a cell's padding too: the hover is the whole row's.
+    let ([x, y, _, h], _) = rt.presented("rows/1/size").unwrap();
+    rt.pointer_move(x + 2.0, y + h / 2.0);
+    settle(&mut rt);
+    assert_eq!([glyph(&rt, 0), glyph(&rt, 1)], [Some(rest), Some(strong)], "the padding is the row's");
 }
 
 fn button_of(rt: &Runtime<Phantom>, id: u64) -> rune::ElementInfo {

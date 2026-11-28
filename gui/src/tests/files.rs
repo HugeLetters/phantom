@@ -68,6 +68,19 @@ fn right_click_file(rt: &mut Runtime<Phantom>, row: usize) {
     settle(rt);
 }
 
+/// A right-click in a file row's padding opens the file menu, selecting that file, as one on its
+/// path does.
+#[test]
+fn a_right_click_on_a_file_rows_padding_opens_the_file_menu() {
+    let mut rt = selected(album([false; 3], [false; 3], None), 0, 1);
+    let ([x, y, _, h], _) = rt.presented("files/viewport/rows/2/size").expect("file row 2");
+    rt.secondary_down(x + 2.0, y + h / 2.0);
+    rt.secondary_up(x + 2.0, y + h / 2.0);
+    settle(&mut rt);
+    assert!(!drawn(&rt).is_empty(), "a file menu");
+    assert!(rt.state.pane.files.is_selected("2"), "of file 2");
+}
+
 /// An item as the menu draws it: its label, its hint, and for a choice among values whether it's
 /// checked.
 type Item = (String, Option<String>, Option<bool>);
