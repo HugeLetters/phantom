@@ -1045,8 +1045,8 @@ fn a_failed_magnet_add_shows_its_name_or_the_whole_link() {
 fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Album"), torrent(1, "Film")]));
     for (command, step, expected) in [
-        (OnTorrents::Remove, "Remove", "Removed\nAlbum\nUndo\n⌘Z"),
-        (OnTorrents::Delete, "Delete", "Deleted\nFilm\nIts files are in the Trash.\nUndo\n⌘Z"),
+        (OnTorrents::Remove, "Remove", format!("Removed\nAlbum\nUndo\n{}", shortcuts::shown("⌘Z"))),
+        (OnTorrents::Delete, "Delete", format!("Deleted\nFilm\nIts files are in the Trash.\nUndo\n{}", shortcuts::shown("⌘Z"))),
     ] {
         tap(&mut rt, &format!("rows/{}", if step == "Remove" { 0 } else { 1 }));
         let from = rt.state.bar.entries().len();
@@ -1178,7 +1178,7 @@ fn a_rename_and_its_undo_list_old_arrow_new() {
         settle(&mut rt);
     }
     let renamed = rt.state.bar.entries().last().expect("told").id;
-    assert_eq!(list_of(&mut rt, renamed), "Renamed\nAlbum → Album 2\nUndo\n⌘Z");
+    assert_eq!(list_of(&mut rt, renamed), format!("Renamed\nAlbum → Album 2\nUndo\n{}", shortcuts::shown("⌘Z")));
     rt.update(|_, tx| tx.blur());
     rt.key(shortcuts::keys(InApp::Undo)[0].event());
     for _ in 0..30 {

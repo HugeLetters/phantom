@@ -2,6 +2,8 @@
 
 mod files;
 mod generated;
+// The menu bar is macOS's alone, its keys and names too.
+#[cfg(target_os = "macos")]
 mod menu_bar;
 mod moving;
 mod notice_actions;
@@ -1883,10 +1885,10 @@ fn the_row_menu_shows_each_items_shortcut() {
         let inside = format!("{}/", item.path);
         elements.iter().filter(|e| e.path.starts_with(&inside)).filter_map(|e| e.text.clone()).find(|t| t != label)
     };
-    assert_eq!(hint("Open").as_deref(), Some("⌘O"));
-    assert_eq!(hint("Reveal in Finder").as_deref(), Some("⇧⌘O"));
-    assert_eq!(hint("Remove torrent (keep files)").as_deref(), Some("⌫"));
-    assert_eq!(hint("Delete torrent (files to the Trash)").as_deref(), Some("⌘⌫"));
+    assert_eq!(hint("Open"), Some(shortcuts::shown("⌘O")));
+    assert_eq!(hint("Reveal in Finder"), Some(shortcuts::shown("⇧⌘O")));
+    assert_eq!(hint("Remove torrent (keep files)"), Some(shortcuts::shown("⌫")));
+    assert_eq!(hint("Delete torrent (files to the Trash)"), Some(shortcuts::shown("⌘⌫")));
     assert_eq!(hint("Pause"), None);
 }
 
@@ -1894,7 +1896,7 @@ fn the_row_menu_shows_each_items_shortcut() {
 fn add_file_picks_a_torrent_file_and_adds_it_from_its_button_or_shift_cmd_a() {
     let mut rt = app(MemoryService::new());
     let help = rt.elements().into_iter().find(|e| e.path.ends_with("add-file")).and_then(|e| e.help);
-    assert_eq!(help.as_deref(), Some("Add a .torrent file (⇧⌘A)"));
+    assert_eq!(help.as_deref(), Some(format!("Add a .torrent file ({})", shortcuts::shown("⇧⌘A")).as_str()));
     tap(&mut rt, "add-file");
     let (kind, options) = rt.file_dialog().expect("a picker");
     assert_eq!((kind, options.title.as_str()), (rune::FileDialogKind::Open, "Add torrent file"));

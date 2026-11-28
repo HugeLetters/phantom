@@ -310,8 +310,10 @@ fn table() -> String {
     out.join("\n") + "\n"
 }
 
-/// Every menu, row menu, key and palette list, in every context, is as `surfaces.txt` has it.
+/// Every menu, row menu, key and palette list, in every context, is as `surfaces.txt` has it: on
+/// macOS, whose menu bar, keys and names it lists.
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "surfaces.txt is macOS's")]
 fn every_surface_in_every_context_is_as_it_was() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/surfaces.txt");
     let now = table();

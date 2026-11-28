@@ -123,7 +123,7 @@ fn expected(
     missing: Option<usize>,
     start: usize,
     len: usize,
-) -> Vec<Option<(&'static str, Option<&'static str>, Option<bool>)>> {
+) -> Vec<Option<(&'static str, Option<String>, Option<bool>)>> {
     // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent, which Open and
     // Reveal then don't offer. On disk is what's at a file's path, whatever it downloaded (#276): every
     // file but the one deleted, Off or not.
@@ -135,12 +135,16 @@ fn expected(
     let all = |off: bool| offs[start..start + len].iter().all(|o| *o == off);
     let mut items = Vec::new();
     if one_on_disk {
-        items.extend([Some(("Open", Some("⌘O"), None)), Some(("Reveal in Finder", Some("⇧⌘O"), None)), None]);
+        items.extend([
+            Some(("Open", Some(shortcuts::shown("⌘O")), None)),
+            Some(("Reveal in Finder", Some(shortcuts::shown("⇧⌘O")), None)),
+            None,
+        ]);
     }
     items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
     // Hidden with no selected file on disk, as Open and Reveal are.
     if any_on_disk {
-        items.extend([None, Some(("Move to Trash", Some("⌘⌫"), None))]);
+        items.extend([None, Some(("Move to Trash", Some(shortcuts::shown("⌘⌫")), None))]);
     }
     items
 }
@@ -171,8 +175,8 @@ proptest! {
         right_click_file(&mut rt, start);
         let menu = drawn(&rt);
         let want = expected(offs, progress, missing, start, len);
-        let shown: Vec<Option<(&str, Option<&str>, Option<bool>)>> =
-            menu.iter().map(|i| i.as_ref().map(|(l, h, c)| (l.as_str(), h.as_deref(), *c))).collect();
+        let shown: Vec<Option<(&str, Option<String>, Option<bool>)>> =
+            menu.iter().map(|i| i.as_ref().map(|(l, h, c)| (l.as_str(), h.clone(), *c))).collect();
         prop_assert_eq!(shown, want);
         prop_assert!(has_title(&rt, "Priority"), "the priorities sit under their title");
         // Each hint is the one the table shows for the item's command.

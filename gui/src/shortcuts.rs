@@ -15,6 +15,9 @@
 //! | Undo       | ⌘Z: the newest change          |
 //! | Command palette… | ⌘P: the command palette        |
 //!
+//! ⌘ is the platform's primary modifier: Ctrl off macOS, where the hints read as Rune labels a
+//! [`rune::Chord`] there ("Ctrl+Shift+O"); macOS's read as its menus ("⇧⌘O").
+//!
 //! With the file list focused, Open, Reveal and ⌘⌫ are the file commands with those keys, about the
 //! selected files instead of the torrent (⌘⌫ is Move to Trash, which sets them Off and moves them).
 //! The torrent list keeps them for torrents.
@@ -22,7 +25,7 @@
 //! Keys a focused control takes (Return and ⌫ in the link field) are its own: Rune hands the app
 //! only those the focused control leaves.
 
-use rune::{Key, KeyEvent, Mods, Tx};
+use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use crate::commands::{Command, OnFiles, OnTorrents, TOGGLE_KEY, on_files, toggle};
 use crate::model::{Phantom, details_torrent, look_at_file, remove_selected, selected_torrents};
@@ -49,16 +52,31 @@ pub const fn chord(key: Named, cmd: bool, shift: bool) -> Chord {
     Chord { key, cmd, shift }
 }
 
+/// The platform whose keys this build reads and shows.
+pub const PLATFORM: KeyPlatform = KeyPlatform::current();
+
 impl Chord {
-    /// As macOS menus show it: modifiers in their order (⇧ before ⌘), then the key.
+    /// As this platform shows it: "⇧⌘O" on macOS, "Ctrl+Shift+O" elsewhere.
     pub fn hint(self) -> String {
+        self.hint_on(PLATFORM)
+    }
+
+    /// As `platform` shows it, Rune's way: on macOS as its menus do, modifiers in their order (⇧
+    /// before ⌘), then the key; elsewhere words joined with "+", Ctrl first.
+    pub fn hint_on(self, platform: KeyPlatform) -> String {
+        self.rune().label_on(platform)
+    }
+
+    /// The same keys as Rune's chord, which knows each platform's labels.
+    fn rune(self) -> rune::Chord {
         let key = match self.key {
-            Named::Letter(c) => c.to_ascii_uppercase().to_string(),
-            Named::Space => "Space".into(),
-            Named::Return => "↩".into(),
-            Named::Backspace => "⌫".into(),
+            Named::Letter(c) => ChordKey::Char(c),
+            Named::Space => ChordKey::Char(' '),
+            Named::Return => ChordKey::Enter,
+            Named::Backspace => ChordKey::Backspace,
         };
-        format!("{}{}{key}", if self.shift { "⇧" } else { "" }, if self.cmd { "⌘" } else { "" })
+        let mods = [(self.cmd, ChordMod::Primary), (self.shift, ChordMod::Shift)];
+        mods.into_iter().filter(|(held, _)| *held).fold(rune::Chord::new(key), |chord, (_, m)| chord.with(m))
     }
 
     /// As Rune parses a menu's key: "cmd+shift+o".
@@ -74,9 +92,16 @@ impl Chord {
         format!("{}{}{key}", if self.cmd { "cmd+" } else { "" }, if self.shift { "shift+" } else { "" })
     }
 
-    /// Whether `ev` is this chord. Option and Control mustn't be held.
+    /// Whether `ev` is this chord on this platform.
     pub fn matches(self, ev: &KeyEvent) -> bool {
+        self.matches_on(ev, PLATFORM)
+    }
+
+    /// Whether `ev` is this chord on `platform`. Option mustn't be held, nor Control on macOS;
+    /// elsewhere Control is the primary modifier, which Rune reports as `cmd` and `ctrl` both.
+    pub fn matches_on(self, ev: &KeyEvent, platform: KeyPlatform) -> bool {
         let Mods { shift, cmd, alt, ctrl, .. } = ev.mods;
+        let (cmd, ctrl) = if platform == KeyPlatform::Mac { (cmd, ctrl) } else { (cmd || ctrl, false) };
         let key = match (&ev.key, self.key) {
             (Key::Command(c), Named::Letter(l)) => c.eq_ignore_ascii_case(&l),
             (Key::Enter, Named::Return) | (Key::Backspace, Named::Backspace) => true,
@@ -88,7 +113,8 @@ impl Chord {
         key && cmd_held == self.cmd && shift == self.shift && !alt && !ctrl
     }
 
-    /// The key event that is this chord.
+    /// The key event that is this chord, as this platform's Rune reports it: off macOS the
+    /// primary modifier is the Control key, `cmd` and `ctrl` both.
     #[cfg(test)]
     pub fn event(self) -> KeyEvent {
         let key = match self.key {
@@ -97,7 +123,8 @@ impl Chord {
             Named::Return => Key::Enter,
             Named::Backspace => Key::Backspace,
         };
-        KeyEvent { key, mods: Mods { shift: self.shift, cmd: self.cmd, ..Mods::default() } }
+        let ctrl = self.cmd && PLATFORM != KeyPlatform::Mac;
+        KeyEvent { key, mods: Mods { shift: self.shift, cmd: self.cmd, ctrl, ..Mods::default() } }
     }
 }
 
@@ -117,6 +144,24 @@ pub fn hint(command: impl Into<Command>) -> String {
 pub fn command_of(ev: &KeyEvent) -> Option<Command> {
     let pressed = |c: &Command| c.spec().keys.iter().any(|k| k.matches(ev));
     Command::all().filter(|c| !matches!(c, Command::Files(_) | Command::Sheet(_))).find(pressed)
+}
+
+/// A hint written as macOS shows it ("⇧⌘A", "⌘↩"), as this platform shows it: for tests, which
+/// spell the keys the Mac's way.
+#[cfg(test)]
+pub fn shown(mac: &str) -> String {
+    let (shift, rest) = mac.strip_prefix('⇧').map_or((false, mac), |rest| (true, rest));
+    let (cmd, key) = rest.strip_prefix('⌘').map_or((false, rest), |rest| (true, rest));
+    let key = match key {
+        "↩" => Named::Return,
+        "⌫" => Named::Backspace,
+        "Space" => Named::Space,
+        letter => match letter.chars().collect::<Vec<_>>()[..] {
+            [c] => Named::Letter(c.to_ascii_lowercase()),
+            _ => panic!("{mac:?} is no hint"),
+        },
+    };
+    chord(key, cmd, shift).hint()
 }
 
 /// The command in the torrent list whose shown hint is `hint`, if any.
@@ -216,20 +261,64 @@ mod tests {
         }
     }
 
+    /// The hints of a few commands' keys as `platform` shows them, Open's second key last.
+    fn hints_on(platform: KeyPlatform) -> Vec<String> {
+        let commands: [Command; 7] = [
+            OnTorrents::Open.into(),
+            OnTorrents::Reveal.into(),
+            InApp::AddFile.into(),
+            OnTorrents::Remove.into(),
+            OnTorrents::Delete.into(),
+            InApp::Undo.into(),
+            InApp::Palette.into(),
+        ];
+        let mut hints: Vec<String> = commands.into_iter().map(|c| keys(c)[0].hint_on(platform)).collect();
+        hints.push(keys(OnTorrents::Open)[1].hint_on(platform));
+        hints.extend([TOGGLE_KEY, chord(Named::Letter(','), true, false)].map(|k| k.hint_on(platform)));
+        hints
+    }
+
     #[test]
     fn hints_read_as_macos_menus_show_them() {
-        let hints: Vec<String> = [
-            hint(OnTorrents::Open),
-            hint(OnTorrents::Reveal),
-            hint(InApp::AddFile),
-            hint(OnTorrents::Remove),
-            hint(OnTorrents::Delete),
-            hint(InApp::Undo),
-            hint(InApp::Palette),
-        ]
-        .into();
-        assert_eq!(hints, ["⌘O", "⇧⌘O", "⇧⌘A", "⌫", "⌘⌫", "⌘Z", "⌘P"]);
-        assert_eq!(keys(OnTorrents::Open).iter().map(|k| k.hint()).collect::<Vec<_>>(), ["⌘O", "↩"]);
+        assert_eq!(hints_on(KeyPlatform::Mac), ["⌘O", "⇧⌘O", "⇧⌘A", "⌫", "⌘⌫", "⌘Z", "⌘P", "↩", "Space", "⌘,"]);
+    }
+
+    /// Off macOS, Ctrl is the primary modifier, and the keys are words.
+    #[test]
+    fn hints_read_with_ctrl_on_linux() {
+        assert_eq!(
+            hints_on(KeyPlatform::Linux),
+            ["Ctrl+O", "Ctrl+Shift+O", "Ctrl+Shift+A", "Backspace", "Ctrl+Backspace", "Ctrl+Z", "Ctrl+P", "Enter", "Space", "Ctrl+,"]
+        );
+    }
+
+    /// The hints shown are this platform's, and tests' Mac spelling reads as them.
+    #[test]
+    fn hints_are_this_platforms() {
+        assert_eq!(hint(InApp::Palette), keys(InApp::Palette)[0].hint_on(PLATFORM));
+        assert_eq!(shown("⇧⌘A"), hint(InApp::AddFile));
+        assert_eq!(shown("⌘⌫"), hint(OnTorrents::Delete));
+        assert_eq!(shown("↩"), keys(OnTorrents::Open)[1].hint());
+    }
+
+    /// Ctrl+P as each platform's Rune reports it: Control with the primary modifier off macOS,
+    /// Control alone on macOS (a letter there with ⌘ also held, at worst).
+    #[test]
+    fn ctrl_p_is_the_palettes_off_macos_only() {
+        let palette = keys(InApp::Palette)[0];
+        let ctrl_p = KeyEvent { key: Key::Command('p'), mods: Mods { cmd: true, ctrl: true, ..Mods::default() } };
+        assert!(palette.matches_on(&ctrl_p, KeyPlatform::Linux), "Ctrl+P on Linux");
+        assert!(palette.matches_on(&ctrl_p, KeyPlatform::Windows), "Ctrl+P on Windows");
+        let mac_ctrl_p = KeyEvent { key: Key::Text("p".into()), mods: Mods { ctrl: true, ..Mods::default() } };
+        assert!(!palette.matches_on(&mac_ctrl_p, KeyPlatform::Mac), "Ctrl+P on macOS");
+        assert!(!palette.matches_on(&ctrl_p, KeyPlatform::Mac), "⌃⌘P on macOS");
+        let cmd_p = KeyEvent { key: Key::Command('p'), mods: Mods { cmd: true, logo: true, ..Mods::default() } };
+        assert!(palette.matches_on(&cmd_p, KeyPlatform::Mac), "⌘P on macOS");
+        let ctrl_shift_p = KeyEvent { key: Key::Command('p'), mods: Mods { shift: true, ..ctrl_p.mods } };
+        assert!(!palette.matches_on(&ctrl_shift_p, KeyPlatform::Linux), "Shift makes it another key");
+        let ctrl_backspace = KeyEvent { key: Key::Backspace, mods: ctrl_p.mods };
+        assert!(keys(OnTorrents::Delete)[0].matches_on(&ctrl_backspace, KeyPlatform::Linux), "Ctrl+Backspace deletes");
+        assert!(!keys(OnTorrents::Remove)[0].matches_on(&ctrl_backspace, KeyPlatform::Linux), "and doesn't remove");
     }
 
     /// Option, Control or a missing modifier make it another key.

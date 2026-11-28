@@ -66,6 +66,7 @@ use super::settings::{self as st, Control, SERVICE, Side, Switch, Tab};
 use super::{Phantom, details_torrent, look_at_disk, look_at_file, reveal_target, selected_in_pane};
 use crate::changes::Target;
 use crate::commands::{Command, Context, Focus, InApp, Offer, OnFiles, OnTorrents, Scope, Selected, Sheet, on_files, on_torrents};
+use crate::shortcuts::{Chord, Named, chord};
 use crate::theme::preset::{Appearance, LookPreset};
 use crate::theme::saved::{Name, SavedPreset};
 use crate::theme::setting::{Kind as ThemeKind, Value};
@@ -483,7 +484,7 @@ struct Fixed {
     label: &'static str,
     /// Where it lives, muted after its name.
     under: Option<&'static str>,
-    hint: Option<&'static str>,
+    hint: Option<Chord>,
     synonyms: &'static [&'static str],
     choices: bool,
     scope: Scope,
@@ -498,7 +499,7 @@ fn fixed() -> Vec<Fixed> {
         Kind::Place(Place::Settings),
         "Settings…",
         None,
-        Some("⌘,"),
+        Some(chord(Named::Letter(','), true, false)),
         &["preferences", "options"] as &'static [&'static str],
         // The window it opens is the one you're in.
         Scope::MAIN,
@@ -547,7 +548,7 @@ fn registry<H: Host>(s: &H) -> Vec<Entry> {
     let mut out = s.commands();
     out.extend(fixed().into_iter().map(|f| Entry {
         place: f.under.map(str::to_owned),
-        hint: f.hint.map(str::to_owned),
+        hint: f.hint.map(Chord::hint),
         has_choices: f.choices,
         scope: f.scope,
         tab: f.tab,
@@ -755,7 +756,7 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
             choices.iter().map(|c| entry(Kind::Choice(sub.of, c.id), c.label, None, value == Value::Choice(c.id))).collect()
         }
     };
-    out.push(entry(Kind::Show(sub.of), "Show in Settings", Some("⌘↩"), false));
+    out.push(entry(Kind::Show(sub.of), "Show in Settings", Some(&chord(Named::Return, true, false).hint()), false));
     out
 }
 
