@@ -1354,6 +1354,7 @@ impl Actor {
         let record = &self.torrents[&id].record;
         // Nothing saved, librqbit checks it all: a check like any.
         let resumes = !checks && saved.exists();
+        let by_itself = !checks && !saved.exists();
         let added = self.add_from_record(record).await;
         let torrent = self.torrents.get_mut(&id).expect("being added");
         match added {
@@ -1377,10 +1378,11 @@ impl Actor {
                 }
                 torrent.polled = Polled::of(&handle.stats(), &torrent.polled);
                 torrent.lib = lib::Lib::In(handle);
-                // Added again, it checks; with nothing saved, its lifecycle hears librqbit check it at
-                // the next poll. One checked as a file isn't the one noted hears it now, as librqbit
-                // checking by itself: it isn't let run meanwhile.
-                if replaced {
+                // Added again, it checks. One checked as a file isn't the one noted, or with nothing
+                // saved, hears it now, as librqbit checking by itself: it isn't let run meanwhile, and
+                // the files it reads are noted as it ends (#374), which the next poll could miss, the
+                // check of a small torrent being over by then.
+                if replaced || by_itself {
                     torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
                 } else if checks {
                     torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");

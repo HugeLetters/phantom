@@ -4204,3 +4204,13 @@ fn a_file_put_back_while_off_and_checked_is_the_torrents_once_set_normal() {
         SetPriority { id: 0, file: 2, priority: Priority::Normal },
     ]);
 }
+
+/// Found by a Linux suite run for gate PR 6: a file replaced by hand goes with a Move, whose torrent
+/// is added back with no pieces saved, so librqbit checks it all by itself; its lifecycle hears so at
+/// once, not at the next poll, which a small torrent's check can be over by, and the file the check
+/// reads whole is the torrent's.
+#[test]
+fn a_file_replaced_by_hand_before_a_move_is_checked_and_the_torrents() {
+    use Step::*;
+    replay(&[Add { pack: Some(1), paused: false }, PutBack { pack: 1, file: 0 }, Move(0)]);
+}
