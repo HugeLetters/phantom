@@ -1346,7 +1346,8 @@ async fn checking_torrent(engine: &Engine, dir: &Path) -> u64 {
     let downloads = dir.join("downloads/pack");
     std::fs::create_dir_all(&downloads).unwrap();
     for name in ["a.bin", "b.bin"] {
-        std::fs::File::create(downloads.join(name)).unwrap().set_len((PIECES as u64 / 2) << 20).unwrap();
+        // Empty: the torrent's to write (#374), as a file of zeros wouldn't be.
+        std::fs::File::create(downloads.join(name)).unwrap();
     }
     let mut file = format!(
         "d4:infod5:filesld6:lengthi{len}e4:pathl5:a.bineed6:lengthi{len}e4:pathl5:b.bineee4:name4:pack12:piece lengthi1048576e6:pieces{}:",
@@ -1958,7 +1959,8 @@ async fn setting_the_missing_file_off_of_a_paused_torrent_leaves_it_paused() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let source = complete_torrent(dir.path()).await;
-    std::fs::write(file(dir.path(), "c.bin"), vec![0; 2 * PIECE]).unwrap();
+    // Empty: the torrent's to download into (#374), as a file of zeros wouldn't be.
+    std::fs::write(file(dir.path(), "c.bin"), []).unwrap();
     let id = add(&engine, &dir.path().join("downloads"), source, true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
     std::fs::remove_file(file(dir.path(), "a.bin")).unwrap();

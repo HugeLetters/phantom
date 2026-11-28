@@ -280,6 +280,7 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
         progress_bytes: 0,
         priority: proto::Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     let service =

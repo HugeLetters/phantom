@@ -110,11 +110,11 @@ impl Slots {
             return if is_at(file, path) { Ok(()) } else { Err(there(path)) };
         }
         let mut slot = waiting(|| slot.try_write())?;
-        let file = match std::mem::replace(&mut *slot, Opened::Closed(None)) {
+        let (file, made_now) = match std::mem::replace(&mut *slot, Opened::Closed(None)) {
             Opened::Closed(None) => match made(path, want) {
                 Ok(file) => {
                     self.was_made(index, &file);
-                    file
+                    (file, true)
                 }
                 Err(e) if matches!(e.raw_os_error(), Some(libc::EEXIST | libc::ELOOP)) => return Err(there(path)),
                 Err(e) => return Err(Refused::Failed(format!("making {path:?}: {e}"))),
@@ -128,7 +128,7 @@ impl Slots {
                 *slot = Opened::Closed(Some(file));
                 return Err(there(path));
             }
-            Opened::Closed(Some(file)) => file,
+            Opened::Closed(Some(file)) => (file, false),
             Opened::HandedOn => unreachable!("never in a slot"),
         };
         let fail = |e: std::io::Error| Refused::Failed(format!("{path:?}: {e}"));
@@ -148,8 +148,9 @@ impl Slots {
             *slot = Opened::Closed(Some(file));
             return Ok(());
         }
-        // Only the torrent's own is written: the one its note names, or an empty one where none is noted.
-        let noted = want.noted.is_some_and(|noted| noted.is(&Identity::of(&meta)));
+        // Only the torrent's own is written: one made now, the one its note names, or an empty one where
+        // none is noted.
+        let noted = made_now || want.noted.is_some_and(|noted| noted.is(&Identity::of(&meta)));
         if !noted && !(meta.len() == 0 && want.noted.is_none()) {
             *slot = Opened::Closed(Some(file));
             return Err(Refused::Theirs);
@@ -706,8 +707,14 @@ mod tests {
         slots.open(vec![(Some(dir.path("a")), Opened::Closed(Some(a))), (Some(dir.path("b")), Opened::Closed(None))])
     }
 
+    /// What file `a` must be to be granted: noted as it is now, as a check that read it notes it.
     fn want(dir: &Dir, size: u64, complete: bool) -> Want {
-        Want { size, complete, destination: dir.0.path().to_owned() }
+        Want { size, complete, destination: dir.0.path().to_owned(), noted: Identity::at(&dir.path("a")) }
+    }
+
+    /// The same, with no note of the file.
+    fn unnoted(dir: &Dir, size: u64) -> Want {
+        Want { noted: None, ..want(dir, size, false) }
     }
 
     /// Granted, the file the check read may be written, what was kept aside of it in it first; one not
@@ -753,10 +760,55 @@ mod tests {
         let longer = |d: &Dir| std::fs::OpenOptions::new().append(true).open(d.path("a")).unwrap().write_all_at(&[9], 8).unwrap();
         assert_eq!(refused(&longer, 0, false).0, Err(Refused::NotItsOwn), "longer");
         let linked = |d: &Dir| std::fs::hard_link(d.path("a"), d.path("other")).unwrap();
-        assert_eq!(refused(&linked, 0, false), (Err(Refused::NotItsOwn), Some(vec![0; 8])), "a hard link, incomplete");
+        assert_eq!(refused(&linked, 0, false), (Err(Refused::Theirs), Some(vec![0; 8])), "a hard link, incomplete");
         assert_eq!(refused(&linked, 0, true), (Ok(()), Some(vec![0; 8])), "complete: read only, not refused");
         let link = |d: &Dir| std::os::unix::fs::symlink(d.path("a"), d.path("b")).unwrap();
         assert_eq!(refused(&link, 1, false).0, Err(Refused::NotItsOwn), "a link where none was");
+    }
+
+    /// The gate's first case (#374): the file its note names is written; another, though no other
+    /// change, is the person's.
+    #[test]
+    fn the_gate_writes_the_file_its_note_names_and_no_other() {
+        let dir = Dir::new();
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let handle = closed(&dir, &slots);
+        let other = Want { noted: Identity::at(&dir.path("a")).map(|a| Identity { ino: a.ino + 1, ..a }), ..want(&dir, 8, false) };
+        assert_eq!(slots.grant(0, &other), Err(Refused::Theirs), "a note naming another file");
+        assert!(!write(&handle, 0, 1), "nothing written");
+        slots.grant(0, &want(&dir, 8, false)).unwrap();
+        assert!(write(&handle, 0, 1));
+        assert!(slots.take_made().is_empty(), "noted already: not made");
+    }
+
+    /// The second: nothing at its path, the file is made there (`O_EXCL`), and noted Made.
+    #[test]
+    fn the_gate_makes_a_file_where_none_is_and_notes_it_made() {
+        let dir = Dir::new();
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let handle = closed(&dir, &slots);
+        slots.grant(1, &unnoted(&dir, 8)).unwrap();
+        assert!(write(&handle, 1, 1));
+        let made = slots.take_made();
+        assert!(made[&1].is(&Identity::at(&dir.path("b")).unwrap()), "noted Made: {made:?}");
+    }
+
+    /// The third: an empty file with no note is written, and noted Made; one that isn't empty isn't,
+    /// nor is an empty one where the note names another file.
+    #[test]
+    fn the_gate_writes_an_empty_file_with_no_note_and_nothing_else_unnoted() {
+        let dir = Dir::new();
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let handle = closed(&dir, &slots);
+        assert_eq!(slots.grant(0, &unnoted(&dir, 8)), Err(Refused::Theirs), "8 bytes of the person's");
+        assert_eq!(std::fs::read(dir.path("a")).unwrap(), [0; 8]);
+        std::fs::File::options().write(true).open(dir.path("a")).unwrap().set_len(0).unwrap();
+        let elsewhere = Identity::at(&dir.path("a")).map(|a| Identity { ino: a.ino + 1, ..a });
+        assert_eq!(slots.grant(0, &Want { noted: elsewhere, ..unnoted(&dir, 8) }), Err(Refused::Theirs), "noted another");
+        slots.grant(0, &unnoted(&dir, 8)).unwrap();
+        assert!(write(&handle, 0, 1));
+        assert_eq!(std::fs::read(dir.path("a")).unwrap().len(), 8, "grown to its length");
+        assert!(slots.take_made().contains_key(&0), "noted Made");
     }
 
     #[test]

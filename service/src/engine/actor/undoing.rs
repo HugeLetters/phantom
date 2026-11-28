@@ -15,7 +15,7 @@ use proto::{AbsolutePath, CantUndo, Priority, TorrentId, UndoAction, Undoable};
 use tracing::warn;
 
 use super::super::machine::letgo;
-use super::super::notes::{Identity, Why};
+use super::super::notes::{Identity, Note, Why};
 use super::super::store::{Info, Record, Saved};
 use super::super::undo::machine::{Phase as StepPhase, What};
 use super::super::undo::{self, Back, Entry, Source, Stash};
@@ -514,8 +514,8 @@ impl Actor {
             (Back::Gone { .. } | Back::InList { .. } | Back::Renamed { .. }, _) => trash::Copies::default(),
         };
         let entry = match &entry.back {
-            Back::Files { previous, replacing } if !resumed && *replacing != copies.files => {
-                let back = Back::Files { previous: previous.clone(), replacing: copies.files.clone() };
+            Back::Files { previous, replacing, notes } if !resumed && *replacing != copies.files => {
+                let back = Back::Files { previous: previous.clone(), replacing: copies.files.clone(), notes: notes.clone() };
                 let entry = Entry { back, ..entry };
                 self.steps.rewrite(seq, id, entry.clone());
                 self.save_undo();
@@ -574,9 +574,10 @@ impl Actor {
                     Back::Gone { saved, source } => self.add_back(entry.id, &entry.info_hash, saved.clone(), source.clone()).await,
                     Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
                     Back::Renamed { .. } => Err(anyhow!("a Rename's undo puts nothing back from the Trash").into()),
-                    Back::Files { previous, .. } => {
+                    Back::Files { previous, notes, .. } => {
                         let restored = self.restore_priorities(entry.id, previous, &entry.put_back, &back).await;
                         if restored.is_ok() {
+                            self.noted_again(entry.id, previous, notes);
                             self.files_back(entry.id).await;
                         }
                         restored
@@ -602,6 +603,19 @@ impl Actor {
             }
         };
         self.undo_ended(seq, id, answer.map(|()| entry.undoable(of)));
+    }
+
+    /// A Move to Trash's undo put its files back: each that's the file that went, `previous` by index and
+    /// path, has its note `notes` again (#374), so the check takes it for the torrent's as it was.
+    fn noted_again(&mut self, id: TorrentId, previous: &[(usize, Priority, PathBuf)], notes: &std::collections::BTreeMap<usize, Note>) {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        let back = |i: usize, path: &std::path::Path| notes.get(&i).filter(|n| Identity::at(path).is_some_and(|at| n.file.is(&at)));
+        let again: Vec<(usize, Note)> = previous.iter().filter_map(|(i, _, path)| Some((*i, *back(*i, path)?))).collect();
+        if again.is_empty() {
+            return;
+        }
+        torrent.record.notes.extend(again);
+        self.save();
     }
 
     /// A Move to Trash's undo put its files back, their priorities restored: the torrent is checked
@@ -764,7 +778,8 @@ impl Actor {
             match (r.action, aborted || !r.moved.is_empty()) {
                 (UndoAction::TrashFiles { .. }, true) => {
                     let action = UndoAction::TrashFiles { count: r.moved.len() };
-                    let back = Back::Files { previous: r.previous, replacing: Vec::new() };
+                    // Cut short by a crash: the notes of what went aren't known; its check judges them.
+                    let back = Back::Files { previous: r.previous, replacing: Vec::new(), notes: Default::default() };
                     let entry = Entry { action, name: r.name, info_hash: r.info_hash, id: r.id, back, put_back: r.moved, listed: r.listed };
                     let ended = self.end(seq, r.id, Over::Finished(Some(entry)));
                     self.steps.unanswered(ended);

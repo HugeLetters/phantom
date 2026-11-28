@@ -2578,7 +2578,7 @@ mod uncounted_tests {
             gone: Default::default(),
         };
         let mut uncounted = BTreeSet::new();
-        let mut steps = vec![(Phase::FilesDontMatch { gone: gone.clone() }, Phase::CheckDue { returning: gone.clone() })];
+        let mut steps = vec![(Phase::missing(gone.clone()), Phase::CheckDue { returning: gone.clone() })];
         steps.push((steps[0].1.clone(), Phase::Checking { returning: gone }));
         steps.push((steps[1].1.clone(), error.clone()));
         steps.push((error, away));

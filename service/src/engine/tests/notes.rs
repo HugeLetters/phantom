@@ -19,7 +19,8 @@ async fn notes(engine: &Engine, id: u64) -> std::collections::BTreeMap<usize, su
 
 /// #393: a file overwritten by hand, then another let go of (set Off and deleted), which adds the
 /// torrent back with its saved pieces. librqbit's look at a few of them passes the overwritten
-/// file, so it was still counted and offered; it isn't the one noted, so it's checked in full.
+/// file, so it was still counted and offered; it isn't the one noted, so it's checked in full, which
+/// finds less of it than was had: it isn't the torrent's, and nothing writes into it (#374).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_overwritten_by_hand_is_checked_when_another_is_let_go_of() {
     let temp = temp();
@@ -31,15 +32,17 @@ async fn a_file_overwritten_by_hand_is_checked_when_another_is_let_go_of() {
     overwrite(dir, &file(dir, "b.bin"));
     engine.command(id, TorrentCommand::SetPriority { files: vec![a], priority: Priority::Off }).await.unwrap();
     std::fs::remove_file(file(dir, "a.bin")).unwrap();
-    wait_for(&engine, id, Status::Downloading).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     let details = engine.details(id).await.unwrap();
-    assert_eq!(details.files[b].progress_bytes, 0, "checked: none of it is the torrent's");
-    assert!(notes(&engine, id).await[&b].file.is(&super::super::notes::Identity::at(&file(dir, "b.bin")).unwrap()), "noted as read");
+    assert!(details.files[b].mismatched && details.files[b].progress_bytes == 0, "checked: none of it is the torrent's");
+    assert!(!notes(&engine, id).await.contains_key(&b), "not noted");
+    assert!(std::fs::read(file(dir, "b.bin")).unwrap().iter().all(|&x| x == 0xee), "the person's, as it was");
     engine.stop().await;
 }
 
 /// #393 at a start: a file overwritten by hand while the service was stopped is checked in full, not
-/// trusted from the pieces librqbit saved. One left as it was is resumed without a check.
+/// trusted from the pieces librqbit saved, and its files don't match (#374). One left as it was is
+/// resumed without a check.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_overwritten_while_stopped_is_checked_at_the_start() {
     side_by_side(2, [false, true], |overwritten| async move {
@@ -58,9 +61,9 @@ async fn a_file_overwritten_while_stopped_is_checked_at_the_start() {
         }
         let engine = super::engine(dir).await;
         if overwritten {
-            wait_for(&engine, id, Status::Downloading).await;
+            wait_for(&engine, id, Status::FilesDontMatch).await;
             let details = engine.details(id).await.unwrap();
-            assert_eq!(details.files[b].progress_bytes, 0, "checked in full");
+            assert!(details.files[b].mismatched && details.files[b].progress_bytes == 0, "checked in full");
             assert!(details.files.iter().filter(|f| f.index != b).all(|f| f.progress_bytes == 2 * PIECE as u64), "the rest whole");
         } else {
             sampled(&engine, id).await;

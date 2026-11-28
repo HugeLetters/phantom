@@ -40,7 +40,7 @@ through DHT, just more slowly. A magnet link can name trackers (`tr=`).
 What a torrent is doing right now; exactly one of **Fetching info**, **Checking** (verifying
 files already on disk), **Unchecked** (a check was cancelled), **Downloading**, **Seeding**, **Paused** (incomplete), **Done**
 (complete and paused, or stopped at a seeding limit), **Missing files** (files it had downloaded, or that Phantom made
-or checked, are gone from disk, also when its destination comes back without them; resuming downloads them again), **Destination unavailable** (its destination can't be reached, e.g. the
+or checked, are gone from disk, also when its destination comes back without them; resuming downloads them again), **Files don't match** (files at its paths aren't its own), **Destination unavailable** (its destination can't be reached, e.g. the
 drive isn't connected), **Moving** (its files are being moved to a new destination) or **Error**.
 A torrent whose Delete is under way isn't listed: it has no status. While an undo has been putting
 a torrent's files back for half a second, the app shows **Restoring** instead (#468): the app's
@@ -56,6 +56,20 @@ through a Delete that moved only some of its files (no progress shown there eith
 files were being put back, it says Missing files instead, with those files gone, until it's checked
 (after a restart too, with nothing known of what it has).
 _Avoid_: cancelled, unverified, stopped
+
+**Files don't match**:
+A torrent stopped because a file at one of its paths isn't its own: Phantom never made it there, and
+the check that read it found too little of it (none of its pieces where the torrent had none of the
+file, else less than it had), or it's another file's too (a hard link) while the torrent hasn't all
+of it. Nothing writes into such a file; only an empty file with nothing known of it is downloaded
+into. Its Status reads **Files don't match** while any file doesn't, else **Missing files** for
+those gone; the details pane marks each file "Doesn't match" or "Missing". No notice is told, then
+or at a launch: the row and the pane say it. **Check** checks it again, **Download over them** puts
+the torrent's own in their place, **Reveal in Finder** shows them, and **Resume** downloads only the
+files gone, so it stops here again while the others don't match. **Delete** moves to the Trash only
+the files that are the torrent's, and leaves the others where they are. An add over files that
+don't match, and a Move's Use existing of files it then finds too little of, end here too.
+_Avoid_: mismatch, conflict, corrupt, foreign files
 
 **Size**:
 The total size of the files you're getting from a torrent, leaving out files whose priority is
@@ -153,6 +167,14 @@ Verify a torrent's files on disk against its info, keeping what's valid. A torre
 running downloads whatever is missing; a stopped one stays stopped.
 _Avoid_: recheck, verify, force recheck
 
+**Download over them**:
+For a torrent whose **Files don't match** (in the row menu, the Torrent menu and the palette): each
+file at its paths that isn't its own goes to the Trash (nothing is erased; Finder's Put Back brings it
+back), an empty one is made in its place for the torrent, and the torrent is checked: wanted running,
+it downloads them from nothing; paused, it stays paused. Refused, saying its files match, anywhere
+else. Not undone by ⌘Z. One that couldn't go to the Trash stays, and is named.
+_Avoid_: overwrite, replace (for this command), force download
+
 **Cancel check**:
 Stop a check that's running (in the row menu, only while the torrent is Checking). Its work is
 lost: the torrent is **Unchecked** until it's checked again.
@@ -166,7 +188,8 @@ is refused, and the torrent comes back; if only some could go, it comes back sto
 naming what's left, and Delete can be tried again, or the torrent removed; nothing else, as
 resuming or checking it would make the trashed files again. It
 stays so after a restart, and while its drive is away. A Delete under way when Phantom stops is
-finished first; one cut short by a crash comes back as what's left of it.
+finished first; one cut short by a crash comes back as what's left of it. Of a torrent whose files
+don't match, only the files that are its own go; the others stay where they are.
 
 **Undo**:
 Take back the newest change: a Remove, Delete, Move to Trash or Rename, or a **Settings change**, whoever
@@ -276,7 +299,7 @@ start.
 _Avoid_: move (for a rename), retitle
 
 **Command**:
-What a client asks of a torrent: Pause, Resume, Check, Cancel check, a priority, Move to Trash (of files), Move to…, Cancel move, Rename…, Remove or Delete. Refused,
+What a client asks of a torrent: Pause, Resume, Check, Cancel check, a priority, Move to Trash (of files), Move to…, Cancel move, Rename…, Download over them, Remove or Delete. Refused,
 with a reason, when it can't apply. A torrent's **actions** are its commands (and Open and Reveal
 in Finder), each with its **answer**: it does something now, it does nothing (and why: already
 paused, say), or it's refused (and why). Clients offer those that do something, and a disabled

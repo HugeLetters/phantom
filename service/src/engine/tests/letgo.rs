@@ -930,7 +930,8 @@ async fn a_piece_shared_with_a_file_replaced_by_hand_is_let_go_of_for_the_neighb
 
 /// #369: what a peer is sent of a file written by hand, then moved to the Trash: after its undo, only
 /// what the undo's check read at its path (all of one written back as it was, though librqbit had none of it
-/// before the move; none of one overwritten); after a move the trash refused, none, whatever is there.
+/// before the move; none of one overwritten, which isn't the torrent's: its files don't match, #374);
+/// after a move the trash refused, none, whatever is there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_peer_is_sent_of_a_file_written_by_hand_only_what_the_undo_of_its_move_to_trash_checked() {
     use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, ListenerOptions, SessionOptions};
@@ -987,6 +988,17 @@ async fn a_peer_is_sent_of_a_file_written_by_hand_only_what_the_undo_of_its_move
         assert_eq!(std::fs::read(&first).unwrap(), written, "{case}: what was written is at the path");
         let counted = until_librqbit_counts(&engine, id, file, want).await;
         assert_eq!((counted[file], counted[1 - file]), (want, LEN), "{case}");
+        // Overwritten, none of it the torrent's, and back Normal: not its own (#374), so the torrent
+        // doesn't run, and nothing of it is sent or written.
+        if !valid && !refused {
+            wait_for(&engine, id, Status::FilesDontMatch).await;
+            engine.command(id, TorrentCommand::Resume).await.unwrap();
+            wait_for(&engine, id, Status::FilesDontMatch).await;
+            assert_eq!(std::fs::read(&first).unwrap(), written, "{case}: as it was written");
+            engine.stop().await;
+            leecher.stop().await;
+            continue;
+        }
         // The engine finds the leecher only now, as it starts.
         engine.command(id, TorrentCommand::Resume).await.unwrap();
         for _ in 0..1500 {

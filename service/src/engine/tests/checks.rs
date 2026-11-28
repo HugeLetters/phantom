@@ -55,11 +55,11 @@ async fn a_check_of_a_stopped_torrent_changes_nothing_on_disk() {
     engine.stop().await;
 }
 
-/// A file longer than the torrent's, and one with another name too (a hard link) that isn't whole:
-/// Missing files, after Check and Resume too, and neither is written. One whole with another name
-/// seeds.
+/// A file longer than the torrent's is missing, and one with another name too (a hard link) that isn't
+/// whole doesn't match (#374, the hard-link rule): Files don't match, after Check and Resume too, and
+/// neither is written. One whole with another name seeds.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_longer_file_and_an_incomplete_hard_link_are_missing_files_and_never_written() {
+async fn a_longer_file_and_an_incomplete_hard_link_stop_the_torrent_and_are_never_written() {
     let dir = temp();
     let (_seeder, source, a, b) = pack(dir.path()).await;
     let downloads = dir.path().join("downloads");
@@ -72,11 +72,18 @@ async fn a_longer_file_and_an_incomplete_hard_link_are_missing_files_and_never_w
     let was = (as_it_is(&theirs), as_it_is(&mine));
     let engine = engine(dir.path()).await;
     let id = add(&engine, &downloads, source.clone(), false).await.unwrap().id;
-    wait_for(&engine, id, Status::MissingFiles).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let marks = |files: Vec<proto::File>| {
+        let mut marks: Vec<_> = files.iter().map(|f| (f.path.clone(), f.missing, f.mismatched)).collect();
+        marks.sort();
+        marks
+    };
+    let want = vec![("a.bin".into(), true, false), ("b.bin".into(), false, true)];
+    assert_eq!(marks(engine.details(id).await.unwrap().files), want, "longer: gone; linked: not its own");
     for command in [TorrentCommand::Check, TorrentCommand::Resume] {
         engine.command(id, command.clone()).await.unwrap();
         size_checks(&engine, 4).await;
-        wait_for(&engine, id, Status::MissingFiles).await;
+        wait_for(&engine, id, Status::FilesDontMatch).await;
         assert_eq!((as_it_is(&theirs), as_it_is(&mine)), was, "{command:?}: neither written");
     }
     engine.command(id, TorrentCommand::Remove).await.unwrap();

@@ -433,8 +433,8 @@ enum MovedThen {
 }
 
 /// #406: `b.bin` is missing, a person's file at its path, as a Move uses another file at `a.bin`'s
-/// new one. It's still Missing files, with nothing of `a.bin` had till it's checked, and the
-/// person's file is as it was, whatever comes that isn't Resume or Check.
+/// new one. It's still Missing files, with nothing of `a.bin` had till it's checked (once it is, a.bin
+/// isn't its own either: its files don't match, #374), and the person's file is as it was, whatever comes.
 async fn moved_missing(then: MovedThen) {
     let dir = temp();
     let dir = dir.path();
@@ -468,7 +468,9 @@ async fn moved_missing(then: MovedThen) {
     }
     super::moving::moved(&engine, id).await;
     judged(&engine, id).await;
-    wait_for(&engine, id, Status::MissingFiles).await;
+    // Copied, it's checked there: the file it took as a.bin, none of which matched, isn't its own (#374).
+    let stopped = if then == MovedThen::Copied { Status::FilesDontMatch } else { Status::MissingFiles };
+    wait_for(&engine, id, stopped.clone()).await;
     let mut now = elsewhere.join("b.bin");
     if then != MovedThen::Copied {
         assert_eq!(shown_had(&engine, id).await["a.bin"], 0, "not checked yet");
@@ -512,12 +514,14 @@ async fn moved_missing(then: MovedThen) {
         }
     }
     judged(&engine, id).await;
-    wait_for(&engine, id, Status::MissingFiles).await;
+    wait_for(&engine, id, stopped).await;
     assert_eq!(shown_had(&engine, id).await["a.bin"], 0, "{then:?}");
     assert_eq!(std::fs::read(&now).unwrap(), other(), "{then:?}");
-    // Resume is the choice of it, as it was.
+    // Resume downloads only what's gone: the file at b's path is the person's, and so is the one it
+    // took as a.bin, nothing of which matched (#374). Its files don't match, and neither is written.
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    wait_for(&engine, id, Status::Downloading).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(std::fs::read(&now).unwrap(), other(), "{then:?}: as it was put there");
     engine.stop().await;
 }
 

@@ -603,6 +603,7 @@ fn rename_selects_the_stem_of_a_single_file_and_all_of_a_folders_name_in_either_
                 progress_bytes: 0,
                 priority: proto::Priority::Normal,
                 missing: false,
+                mismatched: false,
                 on_disk: false,
             })
             .collect();
@@ -850,6 +851,7 @@ fn several_files_show_three_paths_then_how_many_more() {
         progress_bytes: 0,
         priority: proto::Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     let files = (0..5).map(|i| file(i, &format!("0{i} Song.flac"))).collect();
@@ -1044,6 +1046,7 @@ fn album_clash(n: usize) -> Runtime<Phantom> {
         progress_bytes: 0,
         priority: proto::Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     let service =

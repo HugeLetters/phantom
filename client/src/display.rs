@@ -2117,12 +2117,14 @@ mod label_tests {
             TorrentRefusal::OnlyCase,
             TorrentRefusal::OnlyNormalization,
             TorrentRefusal::NotRenamed { name: "Album".into(), why: NotMoved::DiskFull },
+            TorrentRefusal::NothingToDownloadOver,
         ];
         for r in &refusals {
             match r {
                 TorrentRefusal::NotInList
                 | TorrentRefusal::NoInfoYet
                 | TorrentRefusal::NotChecking
+                | TorrentRefusal::NothingToDownloadOver
                 | TorrentRefusal::FetchFailed
                 | TorrentRefusal::Deleting
                 | TorrentRefusal::PartlyDeleted

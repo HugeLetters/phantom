@@ -105,6 +105,7 @@ fn tracks(n: usize) -> Vec<File> {
         progress_bytes: 0,
         priority: Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     (0..n).map(file).collect()
@@ -510,6 +511,7 @@ pub(super) fn tears(name: &str) -> MemoryService {
         progress_bytes: 0,
         priority,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     MemoryService::new()
