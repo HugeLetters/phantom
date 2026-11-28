@@ -505,7 +505,18 @@ impl Pack {
                 self.theirs.insert(f);
             }
         }
+        let have = self.have;
+        self.left_by(disk, inodes, &have);
+    }
+
+    /// Those its check just read are left by a Delete: the files it found not its own, and those set
+    /// Off it read that aren't either (none of each found, no note naming it), which stop nothing.
+    /// What decides is what the check found, not whether an Off came before it ended (#374).
+    fn left_by(&mut self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], have: &[bool; FILES]) {
         self.left.clone_from(&self.theirs);
+        let theirs = |f: usize| disk[f] != OnDisk::Absent && !have[f] && self.noted[f] != Note::Of(inodes[f]);
+        let off: Vec<usize> = (0..FILES).filter(|&f| self.off[f] && theirs(f)).collect();
+        self.left.extend(off);
     }
 
     /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
@@ -821,7 +832,8 @@ impl Model {
                         p.theirs.insert(f);
                     }
                 }
-                p.left.clone_from(&p.theirs);
+                let have = p.have;
+                p.left_by(&disk, &inodes, &have);
             }
             if !p.missing.is_empty() {
                 (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.have[f] = false);
@@ -1499,7 +1511,7 @@ impl Model {
                             p.theirs.insert(f);
                         }
                     }
-                    p.left.clone_from(&p.theirs);
+                    p.left_by(disk, inodes, &read);
                 }
             }
             // What's at a missing file's path at start isn't taken for the file put back.
@@ -4271,5 +4283,22 @@ fn a_file_not_its_own_set_off_stops_it_no_more_and_a_delete_still_leaves_it() {
         Resume(0),
         ReleaseTrash,
         Burst(vec![HoldTrash, Delete(0)]),
+    ]);
+}
+
+/// A file not its own, set Off while the check that reads it is under way: that check finds it not its
+/// own, so a Delete leaves it, as when the Off comes once the check ended. Pins the race behind a
+/// flake of `a_file_not_its_own_set_off_stops_it_no_more_and_a_delete_still_leaves_it`.
+#[test]
+fn a_file_set_off_during_the_check_that_finds_it_not_its_own_is_left_by_a_delete() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Overwrite { pack: 0, file: 0 },
+        HoldChecks,
+        Check(0),
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        ReleaseChecks,
+        Delete(0),
     ]);
 }

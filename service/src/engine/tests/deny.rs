@@ -332,3 +332,37 @@ fn refusal_of(failure: Failure) -> TorrentRefusal {
         other => panic!("not refused: {other:?}"),
     }
 }
+
+/// A Delete moves only the files whose note names the file at their path (#374), whatever came
+/// before it. Here the person's file replaced one of the torrent's by hand, and was set Off while the
+/// Check that read it was under way: that check found too little of it, but as it's Off it didn't
+/// stop the torrent, which was Ready again. The Delete still leaves the person's file where it is.
+/// That an Off landing after the check ended left it, and one landing before trashed the folder
+/// whole, made `a_file_not_its_own_set_off_stops_it_no_more_and_a_delete_still_leaves_it` flaky.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_ran() {
+    let temp = temp();
+    let dir = temp.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_gated(dir, &gate).await;
+    let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let theirs = bytes(2 * PIECE, 0x5a);
+    let a = file(dir, "a.bin");
+    std::fs::remove_file(&a).unwrap();
+    std::fs::write(&a, &theirs).unwrap();
+    gate.hold(true);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![ia], priority: Priority::Off }).await.unwrap();
+    gate.hold(false);
+    until(&engine, id, |s| *s != Status::Checking).await;
+    settled(&engine).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(std::fs::read(&a).ok().as_ref() == Some(&theirs), "the person's file stays where it was");
+    assert!(!trashed(dir).contains(&theirs), "nothing of the person's in the Trash");
+    assert!(!file(dir, "b.bin").exists() && !file(dir, "c.bin").exists(), "the torrent's own files went");
+    engine.stop().await;
+}

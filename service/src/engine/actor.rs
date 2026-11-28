@@ -2233,7 +2233,8 @@ impl Torrent {
 /// check found enough of it, [`notes::enough`], librqbit having `have` of each as it ended) is noted;
 /// one it found none at, found missing, or found too little of, has no note. Those last, not empty,
 /// aren't the torrent's: returned, by index. A file set Off that it read and found enough of is
-/// noted too.
+/// noted too; one it found too little of stops nothing, but the record keeps it with those returned
+/// (`Record::theirs`), which a Delete leaves.
 fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: &[u64]) -> BTreeSet<usize> {
     let read = trashed.identities(&torrent.record.info_hash);
     let missing = missing(&torrent.lifecycle.phase);
@@ -2263,15 +2264,19 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
         notes::noted(record.notes.get(i), Some(at)) == lifecycle::disk::Noted::Same
             || notes::enough(record.before_check.get(*i).copied().unwrap_or(0), have.get(*i).copied().unwrap_or(0))
     };
-    let off: BTreeMap<usize, notes::Identity> = off.into_iter().filter(|(i, at)| !missing.contains(i) && off_own(i, at)).collect();
     let empty = |i: &usize| paths.get(*i).and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.len() == 0);
-    let theirs = read.keys().copied().filter(|i| !missing.contains(i) && !kept.contains(i) && !empty(i)).collect();
+    // One set Off it found not its own doesn't stop the torrent, but a Delete leaves it all the same,
+    // as one it gets: what decides is what the check found, not whether the Off came before it ended.
+    let off_theirs: BTreeSet<usize> =
+        off.iter().filter(|(i, at)| !missing.contains(i) && !off_own(i, at) && !empty(i)).map(|(i, _)| *i).collect();
+    let off: BTreeMap<usize, notes::Identity> = off.into_iter().filter(|(i, at)| !missing.contains(i) && off_own(i, at)).collect();
+    let theirs: BTreeSet<usize> = read.keys().copied().filter(|i| !missing.contains(i) && !kept.contains(i) && !empty(i)).collect();
     notes::checked(&mut torrent.record.notes, &read, &kept, &absent);
     let off_kept: BTreeSet<usize> = off.keys().copied().collect();
     notes::checked(&mut torrent.record.notes, &off, &off_kept, &BTreeSet::new());
     // Those it took for its own have met the bar; the others keep it for the next check.
     notes::met(&mut torrent.record.before_check, &kept.union(&off_kept).copied().collect());
-    torrent.record.theirs.clone_from(&theirs);
+    torrent.record.theirs = theirs.union(&off_theirs).copied().collect();
     theirs
 }
 
