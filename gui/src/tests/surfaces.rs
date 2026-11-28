@@ -184,6 +184,12 @@ fn key(d: &mut Desk, key: Key, cmd: bool) {
     d.settle();
 }
 
+/// The Remove key, on the selection.
+fn remove(d: &mut Desk) {
+    d.key(crate::shortcuts::keys(crate::commands::OnTorrents::Remove)[0].event());
+    d.settle();
+}
+
 /// Walks through the contexts as a person would, calling `at` in each, by its name.
 fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     let mut cut = torrent(2, "Cut");
@@ -216,7 +222,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     key(&mut d, Key::Command('a'), true);
     step(&mut d, "every torrent selected", &mut at);
     tap(&mut d.main, "rows/0");
-    key(&mut d, Key::Backspace, false);
+    remove(&mut d);
     step(&mut d, "a removed: something to undo", &mut at);
     tap(&mut d.main, "rows/1");
     right_click_row(&mut d.main, 1);
@@ -291,7 +297,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     // #468: ⌘Z on a Remove, its put-back under way: the torrent's commands are greyed in the menu
     // bar (with nothing open, which would grey it all) and its row menu, and left out of the palette.
     tap(&mut d.main, "rows/2");
-    key(&mut d, Key::Backspace, false);
+    remove(&mut d);
     key(&mut d, Key::Command('z'), true);
     tap(&mut d.main, "rows/2");
     step(&mut d, "Cut being put back by an undo, selected, nothing open", &mut at);

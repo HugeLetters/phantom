@@ -45,7 +45,7 @@ use rune_kit::TableState;
 use crate::listed::listed_enum;
 use crate::model::settings::{SettingsWindow, Side, Tab};
 use crate::model::{Phantom, details_torrent, selected_in_pane, selected_torrents};
-use crate::shortcuts::{Chord, Named, chord};
+use crate::shortcuts::{Chord, Keys, Named, PLATFORM, chord};
 use crate::theme::preset::{Appearance, LookPreset};
 use crate::ui::Icon;
 use crate::windows::Which;
@@ -60,8 +60,8 @@ pub struct Decl<C: 'static, H: 'static> {
     /// What a theme draws beside it, by `ui::Icon`, never a drawing: each theme resolves it
     /// (`Ui::icon`). None where it has none: the priorities, which the file menu marks with a check.
     pub icon: Option<Icon>,
-    /// Its keys, the one shown first; none for most.
-    pub keys: &'static [Chord],
+    /// Its keys, the one shown first; none for most. A few are others off macOS.
+    pub keys: Keys,
     /// Other names the palette finds it by, never shown.
     pub synonyms: &'static [&'static str],
     /// Where it can appear at all.
@@ -74,7 +74,7 @@ pub struct Decl<C: 'static, H: 'static> {
 
 impl<C, H> Decl<C, H> {
     pub fn spec(&self) -> Spec {
-        Spec { id: self.id, name: self.name, icon: self.icon, keys: self.keys, synonyms: self.synonyms }
+        Spec { id: self.id, name: self.name, icon: self.icon, keys: self.keys.on(PLATFORM), synonyms: self.synonyms }
     }
 }
 
@@ -84,6 +84,7 @@ pub struct Spec {
     pub id: &'static str,
     pub name: &'static str,
     pub icon: Option<Icon>,
+    /// Its keys on this platform.
     pub keys: &'static [Chord],
     pub synonyms: &'static [&'static str],
 }
@@ -318,16 +319,18 @@ fn on_disk(f: &proto::File) -> bool {
     f.on_disk && !f.missing
 }
 
-const OPEN_KEYS: &[Chord] = &[chord(Named::Letter('o'), true, false), chord(Named::Return, false, false)];
-const COPY_KEYS: &[Chord] = &[chord(Named::Letter('c'), true, false)];
+const OPEN_KEYS: Keys = Keys::all(&[chord(Named::Letter('o'), true, false), chord(Named::Return, false, false)]);
+const COPY_KEYS: Keys = Keys::all(&[chord(Named::Letter('c'), true, false)]);
 /// Pauses or resumes the selection by its focused torrent ([`toggle`]), in the list.
 pub const TOGGLE_KEY: Chord = chord(Named::Space, false, false);
-const REVEAL_KEYS: &[Chord] = &[chord(Named::Letter('o'), true, true)];
-const DELETE_KEYS: &[Chord] = &[chord(Named::Backspace, true, false)];
-const REMOVE_KEYS: &[Chord] = &[chord(Named::Backspace, false, false)];
-const ADD_FILE_KEYS: &[Chord] = &[chord(Named::Letter('a'), true, true)];
-const UNDO_KEYS: &[Chord] = &[chord(Named::Letter('z'), true, false)];
-const PALETTE_KEYS: &[Chord] = &[chord(Named::Letter('p'), true, false)];
+const REVEAL_KEYS: Keys = Keys::all(&[chord(Named::Letter('o'), true, true)]);
+/// ⌘⌫ on macOS, as Finder's Move to Trash; Ctrl+Delete elsewhere, where Backspace is only text's.
+const DELETE_KEYS: Keys = Keys::all(&[chord(Named::Backspace, true, false)]).off_mac(&[chord(Named::Delete, true, false)]);
+/// ⌫ on macOS; Delete elsewhere.
+const REMOVE_KEYS: Keys = Keys::all(&[chord(Named::Backspace, false, false)]).off_mac(&[chord(Named::Delete, false, false)]);
+const ADD_FILE_KEYS: Keys = Keys::all(&[chord(Named::Letter('a'), true, true)]);
+const UNDO_KEYS: Keys = Keys::all(&[chord(Named::Letter('z'), true, false)]);
+const PALETTE_KEYS: Keys = Keys::all(&[chord(Named::Letter('p'), true, false)]);
 
 listed_enum! {
     /// What can be done to the selected torrents, in the order the row menu and the palette list them.
@@ -376,7 +379,7 @@ impl OnTorrents {
                 id: "resume",
                 name: "Resume",
                 icon: Some(Icon::Resume),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -386,7 +389,7 @@ impl OnTorrents {
                 id: "pause",
                 name: "Pause",
                 icon: Some(Icon::Pause),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -396,7 +399,7 @@ impl OnTorrents {
                 id: "check",
                 name: "Check",
                 icon: Some(Icon::Verify),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -406,7 +409,7 @@ impl OnTorrents {
                 id: "cancel-check",
                 name: display::cancel_check(),
                 icon: Some(Icon::CancelCheck),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -416,7 +419,7 @@ impl OnTorrents {
                 id: "cancel-move",
                 name: display::cancel_move(),
                 icon: Some(Icon::CancelMove),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -446,7 +449,7 @@ impl OnTorrents {
                 id: "move",
                 name: display::move_to(),
                 icon: Some(Icon::MoveTo),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -456,7 +459,7 @@ impl OnTorrents {
                 id: "rename",
                 name: display::rename(),
                 icon: Some(Icon::Rename),
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.one(c)),
@@ -656,7 +659,7 @@ impl OnFiles {
                 id: "priority-normal",
                 name: display::priority(Priority::Normal),
                 icon: None,
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.pane(c)),
@@ -666,7 +669,7 @@ impl OnFiles {
                 id: "priority-off",
                 name: display::priority(Priority::Off),
                 icon: None,
-                keys: &[],
+                keys: Keys::NONE,
                 synonyms,
                 scope,
                 when: Some(|ctx, c| ctx.pane(c)),
@@ -814,7 +817,7 @@ impl OnSheet {
     /// theme is in each; Split and Join for each row the sheet shows, with one theme in both halves.
     pub fn decl(self) -> Decl<OnSheet, SettingsWindow> {
         use crate::model::settings::{self as st, presets};
-        let (scope, synonyms, keys, icon) = (Scope::LOOK_SHEET, &[] as &[&str], &[] as &[Chord], None);
+        let (scope, synonyms, keys, icon) = (Scope::LOOK_SHEET, &[] as &[&str], Keys::NONE, None);
         match self {
             OnSheet::Done => Decl {
                 id: "done",
@@ -933,6 +936,17 @@ impl Command {
             Command::Files(c) => c.spec(),
             Command::App(c) => c.spec(),
             Command::Sheet(c) => c.spec(),
+        }
+    }
+
+    /// Its keys on every platform; [`Spec::keys`] has this one's.
+    #[cfg(test)]
+    pub fn keys(self) -> Keys {
+        match self {
+            Command::Torrents(c) => c.decl().keys,
+            Command::Files(c) => c.decl().keys,
+            Command::App(c) => c.decl().keys,
+            Command::Sheet(c) => c.decl().keys,
         }
     }
 

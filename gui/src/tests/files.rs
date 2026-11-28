@@ -144,7 +144,7 @@ fn expected(
     items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
     // Hidden with no selected file on disk, as Open and Reveal are.
     if any_on_disk {
-        items.extend([None, Some(("Move to Trash", Some(shortcuts::shown("⌘⌫")), None))]);
+        items.extend([None, Some(("Move to Trash", Some(shortcuts::hint(OnTorrents::Delete)), None))]);
     }
     items
 }

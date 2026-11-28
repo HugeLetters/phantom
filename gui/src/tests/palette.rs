@@ -398,7 +398,8 @@ fn escape_a_click_outside_or_no_match_runs_nothing() {
 fn undo_is_listed_by_what_it_takes_back() {
     let mut rt = app(with_an_album());
     select(&mut rt, 0);
-    press(&mut rt, Key::Backspace);
+    rt.key(shortcuts::keys(OnTorrents::Remove)[0].event());
+    settle(&mut rt);
     cmd_p(&mut rt);
     let undo = crate::changes::menu_title(&rt.state);
     assert!(undo.starts_with("Undo ") && undo.len() > "Undo ".len(), "{undo:?}");

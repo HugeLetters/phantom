@@ -1860,14 +1860,16 @@ fn a_delete_of_several_reports_its_failures_together() {
     }
 }
 
+/// Remove's key (⌫ on macOS, Delete elsewhere) in the link field is the field's.
 #[test]
 fn backspace_in_the_link_field_edits_the_text() {
     let mut rt = app(with_an_album());
     tap(&mut rt, "rows/0");
     tap(&mut rt, "magnet-field");
     rt.paste("ab");
+    rt.key(KeyEvent { key: Key::Left, mods: Mods::default() });
     shortcut(&mut rt, OnTorrents::Remove);
-    assert_eq!(rt.state.magnet.text, "a");
+    assert_eq!(rt.state.magnet.text, if cfg!(target_os = "macos") { "b" } else { "a" }, "the character before the caret, or after it");
     assert_eq!(rt.state.torrents.len(), 2, "the field's, not Remove");
 }
 
@@ -1887,8 +1889,9 @@ fn the_row_menu_shows_each_items_shortcut() {
     };
     assert_eq!(hint("Open"), Some(shortcuts::shown("⌘O")));
     assert_eq!(hint("Reveal in Finder"), Some(shortcuts::shown("⇧⌘O")));
-    assert_eq!(hint("Remove torrent (keep files)"), Some(shortcuts::shown("⌫")));
-    assert_eq!(hint("Delete torrent (files to the Trash)"), Some(shortcuts::shown("⌘⌫")));
+    // Remove's and Delete's keys are other ones off macOS: `shortcuts`' tests spell them.
+    assert_eq!(hint("Remove torrent (keep files)"), Some(shortcuts::hint(OnTorrents::Remove)));
+    assert_eq!(hint("Delete torrent (files to the Trash)"), Some(shortcuts::hint(OnTorrents::Delete)));
     assert_eq!(hint("Pause"), None);
 }
 
