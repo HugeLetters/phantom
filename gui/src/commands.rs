@@ -364,6 +364,13 @@ fn single(s: &Phantom) -> Option<proto::TorrentId> {
     details_torrent(&s.table, &s.torrents).map(|t| t.id)
 }
 
+/// What Reveal is also found by: the other word for the name its platform gives it ("Reveal in
+/// Finder", "Show in Files").
+#[cfg(target_os = "macos")]
+const REVEAL_KEYWORDS: &[&str] = &["show", "locate", "find", "folder", "browse"];
+#[cfg(not(target_os = "macos"))]
+const REVEAL_KEYWORDS: &[&str] = &["reveal", "locate", "find", "folder", "browse"];
+
 impl OnTorrents {
     /// Pause, Resume, Check, Cancel check, Cancel move and Move to… (#270: those that can't move
     /// are skipped) are offered for the selected torrents they apply to; Remove and Delete only
@@ -440,7 +447,7 @@ impl OnTorrents {
                 name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
-                keywords: &["show", "locate", "find", "folder", "browse"],
+                keywords: REVEAL_KEYWORDS,
                 scope,
                 when: Some(|ctx, c| ctx.selected.there && ctx.one(c)),
                 run: |s, _, _| single(s).into_iter().for_each(|id| show_torrent(s, id, Show::Reveal)),
@@ -650,7 +657,7 @@ impl OnFiles {
                 name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
-                keywords: &["show", "locate", "find", "folder", "browse"],
+                keywords: REVEAL_KEYWORDS,
                 scope,
                 when: Some(|ctx, c| ctx.file_there && ctx.one_file_on_disk() && ctx.pane(c)),
                 run: |s, _, _| show_file(s, Show::Reveal),

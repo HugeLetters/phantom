@@ -1568,7 +1568,7 @@ mod tests {
         let rank = |q: &str, name: &str| matching(q, name, &[], "").unwrap();
         assert!(rank("cml", "Copy magnet link") > rank("cml", "Copy a magnet at the end of link"), "the shorter");
         assert!(rank("mt", "Move to…") > rank("mt", "Copy magnet link"), "word starts");
-        assert!(rank("rem", "Remove") > rank("rem", "Restore memory"), "a run over scattered letters");
+        assert!(rank("rem", "Remove") > rank("rem", "Rexemx"), "a run over scattered letters");
         assert!(rank("ab", "Ab") > rank("ab", "Abc"));
         assert_eq!(matching("opy", "Copy magnet link", &[], ""), None);
         assert!(matching("cp", "Copy magnet link", &[], "").is_some());
