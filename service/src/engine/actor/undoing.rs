@@ -707,6 +707,7 @@ impl Actor {
             polled,
             there: Default::default(),
             meter: seeding::Meter::new(record.round),
+            unnoted: None,
             record,
             #[cfg(test)]
             added: 0,

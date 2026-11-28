@@ -129,9 +129,9 @@ pub(super) enum Message {
     },
     /// The watcher saw these paths removed or renamed.
     FilesChanged(Vec<PathBuf>),
-    /// librqbit is done reading the pieces it saved of torrent `id`, resuming: what was held for it
-    /// goes on at once, not at the next poll.
-    Sampled(TorrentId),
+    /// librqbit is done reading torrent `id` as it was added (the pieces it saved, or a check): what
+    /// was held for it goes on at once, not at the next poll, and the files a check read are noted.
+    Initialized(TorrentId),
     /// What a look at a destination's disk found (`space.rs`).
     Space(space::Report),
     /// The default destination is this folder now, or there's none (the settings); answered once
@@ -320,6 +320,21 @@ struct Deleting {
     stop: Arc<AtomicBool>,
 }
 
+/// A torrent as it was added to librqbit, whose check, if librqbit runs one, isn't noted yet (#374).
+pub(super) struct Unnoted {
+    /// What was had of each file as it was added: the bar a file its check reads must clear.
+    had: Vec<u64>,
+    /// The pieces librqbit had saved of it then (their file, by identity), if any.
+    saved: Option<notes::Identity>,
+}
+
+impl Unnoted {
+    /// A torrent new to librqbit: nothing had, nothing saved.
+    pub(super) fn new() -> Self {
+        Self { had: Vec::new(), saved: None }
+    }
+}
+
 pub(super) struct Torrent {
     pub(super) id: TorrentId,
     /// What Phantom knows of it, kept across restarts: librqbit gets it from here.
@@ -333,6 +348,9 @@ pub(super) struct Torrent {
     pub(super) there: BTreeSet<usize>,
     /// Its seeding round, counted at each poll.
     pub(super) meter: seeding::Meter,
+    /// What librqbit reads of it since its last add, until that's over and the files a check read are
+    /// noted ([`check_over`]).
+    pub(super) unnoted: Option<Unnoted>,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
@@ -427,6 +445,7 @@ impl Actor {
                 polled,
                 lib: lib::Lib::Out,
                 there: BTreeSet::new(),
+                unnoted: None,
                 record,
                 #[cfg(test)]
                 added: 0,
@@ -844,7 +863,7 @@ impl Actor {
                 self.files_changed(&paths).await;
                 self.changes_seen += 1;
             }
-            Message::Sampled(id) => {
+            Message::Initialized(id) => {
                 self.poll_torrent(id).await;
                 self.run_steps().await;
             }
@@ -1055,24 +1074,27 @@ impl Actor {
                 let had = Some(progress(torrent)).filter(|p| !p.is_empty()).unwrap_or_else(|| torrent.record.had.clone());
                 torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
             }
-            // A check ended: the files it read are noted, those it found enough of; those it didn't, at
-            // their paths, aren't the torrent's, and stop it (#374). Saved with the phase. An add's
-            // first check can end before the actor sees the torrent (its info arrives with it over),
-            // never Checking here: it ended all the same.
-            let ended = match (&before, &event) {
-                (Phase::Checking { .. }, _) => true,
-                (Phase::FetchingInfo, Event::Observed(Observation::InfoArrived { checking })) => !checking,
-                _ => false,
-            };
-            if ended && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
-                // What librqbit said it has as the check ended, not what it says a moment later.
-                let have = match &event {
-                    Event::Observed(Observation::Idle { have }) if !have.is_empty() => have.clone(),
-                    _ => progress(torrent),
-                };
-                let theirs = note_checked(torrent, self.guard.trashed(), &have);
-                torrent.lifecycle =
-                    decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
+            // librqbit's check since the torrent was added is over: the files it read are noted, those
+            // it found enough of; those it didn't, at their paths, aren't the torrent's, and stop it
+            // (#374). Saved with the phase. Told by librqbit, not by the phase: a small torrent's check
+            // can be over before the actor sees it Checking, or sees the torrent at all (an add's
+            // first). Once the phase is past its check too; one that ended elsewhere (Missing files,
+            // Unchecked, away) notes nothing.
+            if let Some(full) = check_over(torrent, &session)
+                && !checks(&torrent.lifecycle.phase)
+            {
+                let added = torrent.unnoted.take().expect("just seen");
+                if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
+                    torrent.record.before_check = notes::bar(&torrent.record.before_check, &added.had);
+                    // What librqbit said it has as the check ended, not what it says a moment later.
+                    let have = match &event {
+                        Event::Observed(Observation::Idle { have }) if !have.is_empty() => have.clone(),
+                        _ => progress(torrent),
+                    };
+                    let theirs = note_checked(torrent, self.guard.trashed(), &have);
+                    torrent.lifecycle =
+                        decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
+                }
             }
             let (wants, round) = (torrent.lifecycle.wants, torrent.meter.round);
             // Before librqbit is made to match, which can drop the pieces it saved. Saved at every
@@ -1146,6 +1168,9 @@ impl Actor {
                 // as it runs: it would be downloaded into until the next size check, which judges the
                 // files the same way and makes it Missing files, or, put right by then, carries this out.
                 (lib::Do::Start, Some(_)) if self.any_impossible(id) => return Ok(()),
+                // Nor before the files its check read are noted, or the grant refuses them: the next
+                // event notes them (librqbit's end of it is one).
+                (lib::Do::Start, Some(_)) if check_over(torrent, &self.session_folder()).is_some() => return Ok(()),
                 (lib::Do::Priorities, Some(handle)) if handle.live().is_some() && self.any_impossible(id) => return Ok(()),
                 (lib::Do::Start, Some(handle)) => {
                     let normal = self.torrents[&id].record.normal();
@@ -1319,18 +1344,21 @@ impl Actor {
             && saved.exists()
             && notes::differs(&record.notes, record.normal().into_iter().filter_map(|i| Some((i, paths.get(i)?.clone()))));
         let checks = checks || replaced;
+        // The bar a check must clear for each file (#374): what was had of it, from the pieces saved,
+        // before they go. At a start too, which no phase change before shows. Kept in the record for
+        // a check ordered; for one librqbit runs by itself (nothing saved, or saved pieces it can't
+        // trust), taken as it ends.
+        let session = self.session_folder();
+        let torrent = self.torrents.get_mut(&id).expect("just found");
+        let had = saved_progress(&session, &torrent.record)
+            .or_else(|| Some(progress(torrent)))
+            .filter(|p| p.iter().any(|b| *b > 0))
+            .unwrap_or_else(|| torrent.record.had.clone());
         if checks {
-            // The bar the check must clear for each file (#374): what was had of it, from the pieces
-            // saved, before they go. At a start too, which no phase change before shows.
-            let session = self.session_folder();
-            let torrent = self.torrents.get_mut(&id).expect("just found");
-            let had = saved_progress(&session, &torrent.record)
-                .or_else(|| Some(progress(torrent)))
-                .filter(|p| p.iter().any(|b| *b > 0))
-                .unwrap_or_else(|| torrent.record.had.clone());
             torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
             bitv::forget(&saved);
         }
+        let unnoted = Unnoted { had, saved: notes::Identity::at(&saved) };
         let record = &self.torrents[&id].record;
         // A file it gets that isn't there is got from nothing once it's added: librqbit checks it
         // (it had some), or it's made as the torrent starts. Its note goes now, so an add cut short
@@ -1354,8 +1382,12 @@ impl Actor {
         let record = &self.torrents[&id].record;
         // Nothing saved, librqbit checks it all: a check like any.
         let resumes = !checks && saved.exists();
-        let by_itself = !checks && !saved.exists();
         let added = self.add_from_record(record).await;
+        // Once librqbit is done reading it (its saved pieces, or a check), that's followed at once,
+        // not at the next poll.
+        if let Ok(handle) = &added {
+            self.tell_once_read(id, Arc::clone(handle));
+        }
         let torrent = self.torrents.get_mut(&id).expect("being added");
         match added {
             Ok(handle) => {
@@ -1364,26 +1396,19 @@ impl Actor {
                     torrent.added += 1;
                 }
                 torrent.meter.librqbit_started();
+                torrent.unnoted = Some(unnoted);
                 // Resuming, its row stays as it was until librqbit trusts its pieces.
                 if resumes {
-                    let (sampling, inbox) = (handle.clone(), self.inbox.clone());
-                    tokio::spawn(async move {
-                        let _ = sampling.wait_until_initialized().await;
-                        if let Some(inbox) = inbox.upgrade() {
-                            let _ = inbox.send(Message::Sampled(id)).await;
-                        }
-                    });
                     torrent.lib = lib::Lib::Resuming(handle);
                     return Ok(());
                 }
                 torrent.polled = Polled::of(&handle.stats(), &torrent.polled);
                 torrent.lib = lib::Lib::In(handle);
-                // Added again, it checks. One checked as a file isn't the one noted, with nothing
-                // saved, or checked again from Ready (a grant that found another file at a path) hears
-                // it now, as librqbit checking by itself: it isn't let run meanwhile, and the files it
-                // reads are noted as it ends (#374), which the next poll could miss, the check of a
-                // small torrent being over by then.
-                if replaced || by_itself || (checks && matches!(torrent.lifecycle.phase, Phase::Ready)) {
+                // Added again, it checks. One checked as a file isn't the one noted hears it now, as
+                // librqbit checking by itself: it isn't let run meanwhile. One with nothing saved hears
+                // librqbit check it at the next poll; the files its check reads are noted all the same
+                // ([`check_over`]).
+                if replaced {
                     torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
                 } else if checks {
                     torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");
@@ -1398,6 +1423,18 @@ impl Actor {
                 Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
             }
         }
+    }
+
+    /// Tells the actor once librqbit is done reading torrent `id` as it was added, `reading` (its saved
+    /// pieces, or a check): [`Message::Initialized`].
+    fn tell_once_read(&self, id: TorrentId, reading: Arc<librqbit::ManagedTorrent>) {
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            let _ = reading.wait_until_initialized().await;
+            if let Some(inbox) = inbox.upgrade() {
+                let _ = inbox.send(Message::Initialized(id)).await;
+            }
+        });
     }
 
     /// librqbit's torrent for `record`, added stopped.
@@ -1742,6 +1779,8 @@ impl Actor {
             polled: Polled::default(),
             there: BTreeSet::new(),
             meter: seeding::Meter::new(record.round),
+            // Its first check, librqbit's as it adds it.
+            unnoted: Some(Unnoted::new()),
             record,
             #[cfg(test)]
             added: 0,
@@ -1825,8 +1864,12 @@ impl Actor {
             Err(e) => warn!(id, error = %e, "can't read the torrent's info"),
         }
         let checking = matches!(handle.stats().state, TorrentStatsState::Initializing { .. });
+        let reading = checking.then(|| Arc::clone(&handle));
         torrent.lib = lib::Lib::In(Held::new(handle, &self.session));
         self.save();
+        if let Some(reading) = reading {
+            self.tell_once_read(id, reading);
+        }
         let _ = self.event(id, Event::Observed(Observation::InfoArrived { checking })).await;
         self.poll_torrent(id).await;
     }
@@ -2230,6 +2273,25 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
     notes::met(&mut torrent.record.before_check, &kept.union(&off_kept).copied().collect());
     torrent.record.theirs.clone_from(&theirs);
     theirs
+}
+
+/// Whether librqbit is done with what it reads of `torrent` as it was last added (its saved pieces, or
+/// a check of every piece), not noted yet: and if so, whether it checked every piece. That's what
+/// saves a new file of its pieces in its `session` folder (librqbit writes it aside and renames it
+/// in), where reading the pieces saved leaves the one it had (#374). None while it reads, and with
+/// nothing to note.
+fn check_over(torrent: &Torrent, session: &Path) -> Option<bool> {
+    let added = torrent.unnoted.as_ref()?;
+    let handle = torrent.lib.torrent()?;
+    if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
+        return None;
+    }
+    let saved = notes::Identity::at(&bitv::path(session, &torrent.record.info_hash));
+    Some(match (&added.saved, &saved) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(was), Some(now)) => !was.is(now),
+    })
 }
 
 /// What librqbit's saved pieces, in its `session` folder, say it has of each of `record`'s files.
@@ -2701,6 +2763,7 @@ mod keep_known_tests {
             polled: Polled::default(),
             lib: lib::Lib::Out,
             there: BTreeSet::new(),
+            unnoted: None,
             record,
             added: 0,
             started: 0,

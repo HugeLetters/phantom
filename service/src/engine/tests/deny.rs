@@ -134,6 +134,73 @@ async fn an_add_whose_check_ended_before_the_actor_saw_it_notes_the_files_it_rea
     engine.stop().await;
 }
 
+/// An engine that never polls librqbit (once an hour): it learns of a check's end from librqbit alone.
+async fn engine_never_polling(dir: &Path) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: SIZE_CHECK_EVERY,
+        poll_every: Duration::from_secs(3600),
+        trash: super::super::trash::into(dir.join("trash"), Default::default(), Default::default()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    });
+    Engine::start_with(config, add_into, Default::default(), super::super::Looks::real()).await.unwrap()
+}
+
+/// Whether torrent `id` was started in librqbit with each of its files noted Matched.
+async fn started_matched(engine: &Engine, id: u64, starts: u32) -> bool {
+    engine
+        .inspect(move |a| {
+            let t = &a.torrents[&id];
+            t.started >= starts && t.record.notes.len() == 3 && t.record.notes.values().all(|n| n.why == Why::Matched)
+        })
+        .await
+}
+
+/// The class behind four bugs: the files a check reads are noted as librqbit's check ends, not as the
+/// actor sees the torrent go from Checking to done, which a small torrent's check on a fast disk can
+/// be over before. With no poll to see either, each check (an add's first, a Check, one librqbit runs
+/// by itself as nothing of the torrent is saved at a start) notes the torrent's own complete files,
+/// and it's let run.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_check_notes_what_it_read_as_librqbit_ends_it_unseen() {
+    let dir = temp();
+    let source = complete_torrent(dir.path()).await;
+    let engine = engine_never_polling(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    started(&engine, id, 1).await;
+    // Noted again from nothing: a Check notes each file it reads.
+    engine.inspect(move |a| a.torrents.get_mut(&id).unwrap().record.notes.clear()).await;
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    started(&engine, id, 2).await;
+    let hash = engine.inspect(move |a| a.torrents[&id].record.info_hash.clone()).await;
+    engine.stop().await;
+    // Nothing of it saved at the next start: librqbit checks it by itself.
+    super::super::bitv::forget(&super::super::bitv::path(&dir.path().join("data/session"), &hash));
+    let engine = engine_never_polling(dir.path()).await;
+    started(&engine, id, 1).await;
+    engine.stop().await;
+}
+
+/// Waits until torrent `id` was started in librqbit `starts` times, with each of its files noted
+/// Matched.
+async fn started(engine: &Engine, id: u64, starts: u32) {
+    for _ in 0..2000 {
+        if started_matched(engine, id, starts).await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never started with its files noted (start {starts})");
+}
+
 /// The gate's second case: nothing at its path, the file is made there (`O_EXCL`), noted Made, and
 /// downloaded into.
 #[tokio::test(flavor = "multi_thread")]
