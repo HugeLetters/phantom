@@ -6,7 +6,7 @@
 pub mod app_icon;
 pub mod looks;
 pub mod menu_bar;
-#[cfg(target_os = "macos")]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};

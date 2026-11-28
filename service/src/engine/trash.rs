@@ -71,8 +71,8 @@ pub fn identity(path: &Path) -> Option<Identity> {
     Some(Identity { dev: m.dev(), ino: m.ino(), file })
 }
 
-/// The Trash in Finder, through `NSFileManager trashItemAtURL`, in an autorelease pool of its own:
-/// it runs on a blocking thread, which has none.
+/// The system's Trash ([`crate::platform::trash`]: Finder's on macOS, through `NSFileManager
+/// trashItemAtURL`).
 pub fn system() -> Trash {
     Arc::new(System)
 }
@@ -81,38 +81,32 @@ struct System;
 
 impl Bin for System {
     fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
-        objc2::rc::autoreleasepool(|_| to_trash(path))
+        crate::platform::trash(path)
     }
 
     fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
-        rename_free(from, to)
+        rename_free(from, to)?;
+        crate::platform::untrashed(from);
+        Ok(())
+    }
+
+    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
+        rename_free(path, to)?;
+        crate::platform::retrashed(path, to);
+        Ok(())
     }
 }
 
-/// Renames `from` to `to` only if nothing is at `to` (`renamex_np` with `RENAME_EXCL`): the check
-/// and the move are one step, so nothing put there meanwhile is replaced.
+/// Renames `from` to `to` only if nothing is at `to` ([`crate::platform::rename_excl`]): the check
+/// and the move are one step, so nothing put there meanwhile is replaced. A drive that can't do that
+/// (`renamex_np` fails with ENOTSUP on SMB, `renameat2` with EINVAL on some NFS, FUSE and older
+/// overlayfs) gets an error: a check and then a rename could replace what came between, so there's
+/// no fallback, and a move copies instead.
 pub fn rename_free(from: &Path, to: &Path) -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| e.to_string());
     let (from, to) = (c(from)?, c(to)?);
-    // SAFETY: two NUL-terminated paths that live through the call.
-    match unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } {
-        0 => Ok(()),
-        _ => Err(std::io::Error::last_os_error().to_string()),
-    }
-}
-
-/// Moves `path` to the Trash in Finder; where it went. A volume with no Trash says so
-/// (`NSFeatureUnsupportedError`).
-fn to_trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
-    use objc2_foundation::{NSFeatureUnsupportedError, NSFileManager, NSURL};
-    let failed = |detail: String| KeptWhy::Failed { detail };
-    let url = NSURL::from_file_path(path).ok_or_else(|| failed(format!("not a file path: {}", path.display())))?;
-    let mut moved = None;
-    NSFileManager::defaultManager()
-        .trashItemAtURL_resultingItemURL_error(&url, Some(&mut moved))
-        .map_err(|e| if e.code() == NSFeatureUnsupportedError { KeptWhy::NoTrash } else { failed(e.localizedDescription().to_string()) })?;
-    Ok(moved.and_then(|u| u.to_file_path()))
+    crate::platform::rename_excl(&from, &to).map_err(|e| e.to_string())
 }
 
 /// Files Finder leaves in folders it shows: a folder of only these counts as empty.
@@ -1196,8 +1190,7 @@ mod tests {
         assert!(plan(&path, std::slice::from_ref(&path), true).items.is_empty());
     }
 
-    /// An example, not generated: the real Trash, which only macOS has. It touches the user's
-    /// Trash, so it runs on request: `cargo test -p service -- --ignored system_trash`.
+    /// An example, not generated: the real Trash. It touches the user's Trash, so it runs on request: `cargo test -p service -- --ignored system_trash`.
     #[test]
     #[ignore = "uses the user's Trash; run by hand"]
     fn the_system_trash_takes_a_file_away() {
@@ -1233,7 +1226,12 @@ mod tests {
             let folder = root.path().join("A");
             let files = vec![folder.join("x"), folder.join("sub/y")];
             files.iter().for_each(|f| write(f));
-            let own = Own { kept: if kept { vec![root.path().join("a/sub")] } else { Vec::new() }, ..own(&files) };
+            // In another case on macOS, whose drive (APFS) ignores case; elsewhere spelled so.
+            #[cfg(target_os = "macos")]
+            let sub = "a/sub";
+            #[cfg(not(target_os = "macos"))]
+            let sub = "A/sub";
+            let own = Own { kept: if kept { vec![root.path().join(sub)] } else { Vec::new() }, ..own(&files) };
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
             let moved = carry_out(&plan(&folder, &files, false), &trash, |_| {}).moved;
             let in_trash = contents(&root.path().join("trash"));
@@ -1267,5 +1265,67 @@ mod tests {
     /// `files`, as they are or as they were in the Trash: for tests that take folders whole.
     fn own(files: &[PathBuf]) -> Own {
         Own { files: files.iter().map(|f| (f.clone(), identity(f))).collect(), kept: Vec::new() }
+    }
+
+    /// Linux's FreeDesktop trash, the real one ([`system`]), in a test's own home trash
+    /// ([`crate::platform::sandbox`]).
+    #[cfg(target_os = "linux")]
+    mod freedesktop {
+        use super::*;
+        use crate::platform::sandbox::sandbox;
+
+        /// What went to the trash, as Delete records it.
+        fn take(path: &Path) -> Trashed {
+            let to = system().take(path).unwrap();
+            Trashed { from: path.to_owned(), seen: to.as_deref().and_then(identity), to }
+        }
+
+        /// Of two items deleted from one path, an undo puts back the one it took, the older here,
+        /// and the newer stays in the trash.
+        #[test]
+        fn an_undo_puts_back_its_own_item_of_two_deleted_from_one_path() {
+            let sandbox = sandbox();
+            let file = sandbox.files().join("a.bin");
+            std::fs::write(&file, b"old").unwrap();
+            let older = take(&file);
+            std::fs::write(&file, b"new").unwrap();
+            let newer = take(&file);
+            let (Some(old_to), Some(new_to)) = (older.to.clone(), newer.to.clone()) else { panic!("the trash lists both") };
+            assert_ne!(old_to, new_to);
+            assert_eq!(std::fs::read(&old_to).unwrap(), b"old");
+            assert_eq!(std::fs::read(&new_to).unwrap(), b"new");
+            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system(), false, &Copies::default(), &Own::default());
+            assert_eq!(back, Ok(vec![older]));
+            assert_eq!(std::fs::read(&file).unwrap(), b"old");
+            assert!(!sandbox.lists(&old_to, &file), "what's back isn't listed");
+            assert!(sandbox.lists(&new_to, &file), "the newer is still in the trash");
+        }
+
+        /// An undo that can't finish returns what it put back to the trash, which lists it again
+        /// with the path it had: a file, and a folder of which only the torrent's own file goes
+        /// back (another torrent's destination is in it).
+        #[test]
+        fn what_an_undo_that_cant_finish_returns_is_listed_in_the_trash() {
+            let sandbox = sandbox();
+            let (blocked, file, folder) =
+                (sandbox.files().join("blocked.bin"), sandbox.files().join("b.bin"), sandbox.files().join("pack"));
+            let inside = folder.join("x.bin");
+            for path in [&blocked, &file, &inside] {
+                write(path);
+            }
+            let own = Own { files: vec![(inside.clone(), identity(&inside))], kept: vec![folder.clone()] };
+            let items: Vec<Trashed> = [&blocked, &file, &folder].into_iter().map(|p| take(p)).collect();
+            // Put back last first: the folder and the file go back, then the first is in the way.
+            write(&blocked);
+            let failed = put_back(&items, &sandbox.files(), &system(), false, &Copies::default(), &own);
+            assert_eq!(failed, Err((PutBackError::Blocked(Blocked::Taken(blocked.clone())), Vec::new())));
+            // The folder itself stays where it is, emptied: only the torrent's file went.
+            for (item, gone, there) in [(&items[1], &file, None), (&items[2], &inside, Some("x.bin"))] {
+                let to = item.to.as_deref().unwrap();
+                let at = there.map_or_else(|| to.to_owned(), |name| to.join(name));
+                assert!(std::fs::symlink_metadata(gone).is_err() && at.exists(), "{} is in the trash", gone.display());
+                assert!(sandbox.lists(to, &item.from), "and the trash lists {}", item.from.display());
+            }
+        }
     }
 }
