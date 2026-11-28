@@ -170,6 +170,11 @@ pub struct Saved {
     /// rest of the record, so it outlasts a restart, and kept with it for Undo.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<usize, Note>,
+    /// The files the last check found at their paths that aren't the torrent's (#374), by index, and any the
+    /// gate refused since: a Delete leaves them where they are, whatever comes meanwhile (a check under
+    /// way, a restart). The next check that ends says which are, again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub theirs: BTreeSet<usize>,
 }
 
 /// A missing file, as the record keeps it.
@@ -261,6 +266,7 @@ pub struct Record {
     pub letting_go: letgo::State,
     pub moving: Option<Moving>,
     pub notes: BTreeMap<usize, Note>,
+    pub theirs: BTreeSet<usize>,
 }
 
 /// The files a torrent gets (those Normal).
@@ -389,6 +395,7 @@ impl Record {
             letting_go,
             moving,
             notes,
+            theirs,
         } = saved;
         let gets = match normal {
             Some(only) => Gets::Only(only),
@@ -416,6 +423,7 @@ impl Record {
             letting_go,
             moving,
             notes,
+            theirs,
         }
     }
 
@@ -450,6 +458,7 @@ impl Record {
             letting_go: letgo::State::Holding,
             moving: None,
             notes: BTreeMap::new(),
+            theirs: BTreeSet::new(),
         }
     }
 
@@ -478,6 +487,7 @@ impl Record {
             letting_go: self.letting_go.clone(),
             moving: self.moving.clone(),
             notes: self.notes.clone(),
+            theirs: self.theirs.clone(),
         }
     }
 

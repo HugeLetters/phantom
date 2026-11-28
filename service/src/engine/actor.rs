@@ -1214,6 +1214,7 @@ impl Actor {
         let theirs: BTreeSet<usize> = refused.iter().filter(|(_, r)| *r == Refused::Theirs).map(|(i, _)| *i).collect();
         if !theirs.is_empty() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
+            torrent.record.theirs.extend(&theirs);
             torrent.lifecycle =
                 decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
             torrent.keep_known();
@@ -1307,8 +1308,18 @@ impl Actor {
             && notes::differs(&record.notes, record.normal().into_iter().filter_map(|i| Some((i, paths.get(i)?.clone()))));
         let checks = checks || replaced;
         if checks {
+            // The bar the check must clear for each file (#374): what was had of it, from the pieces
+            // saved, before they go. At a start too, which no phase change before shows.
+            let session = self.session_folder();
+            let torrent = self.torrents.get_mut(&id).expect("just found");
+            let had = saved_progress(&session, &torrent.record)
+                .or_else(|| Some(progress(torrent)))
+                .filter(|p| p.iter().any(|b| *b > 0))
+                .unwrap_or_else(|| torrent.record.had.clone());
+            torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
             bitv::forget(&saved);
         }
+        let record = &self.torrents[&id].record;
         // A file it gets that isn't there is got from nothing once it's added: librqbit checks it
         // (it had some), or it's made as the torrent starts. Its note goes now, so an add cut short
         // leaves it as one that went on would, not missing (#374). One known missing isn't added.
@@ -1815,8 +1826,9 @@ impl Actor {
         self.size_check(id).await;
         // Where its files are, from its record, librqbit having it or not.
         let goes = self.torrents.get(&id).and_then(|t| to_trash(&t.record));
-        // Its files don't match: only those noted its own go; the person's stay where they are (#374).
-        let noted = self.torrents.get(&id).is_some_and(|t| !mismatched(&t.lifecycle.phase).is_empty());
+        // Its files don't match, or the last check found some not its own (one may be under way since):
+        // only those noted its own go; the person's stay where they are (#374).
+        let noted = self.torrents.get(&id).is_some_and(|t| !t.record.theirs.is_empty() || !mismatched(&t.lifecycle.phase).is_empty());
         let goes = match self.torrents.get(&id) {
             Some(t) if noted => goes.map(|g| ToTrash { files: noted_only(&t.record, g.files), ..g }),
             _ => goes,
@@ -2168,20 +2180,29 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed) -> BTr
     let normal = torrent.record.normal();
     let have = progress(torrent);
     let absent: BTreeSet<usize> = read.iter().filter(|(i, at)| at.is_none() && normal.contains(i)).map(|(i, _)| *i).collect();
-    let read: BTreeMap<usize, notes::Identity> =
+    let mut read: BTreeMap<usize, notes::Identity> =
         read.into_iter().filter(|(i, _)| normal.contains(i)).filter_map(|(i, at)| Some((i, at?))).collect();
+    // One librqbit holds busy just now isn't looked at through its storage: the file at its path is
+    // the one the check read, or the grant finds it isn't (`Refused::Changed`) and it's checked again.
+    let paths = torrent.record.paths();
+    let busy: Vec<usize> = normal.iter().copied().filter(|i| !read.contains_key(i) && !absent.contains(i)).collect();
+    for i in busy {
+        if let Some(at) = paths.get(i).and_then(|p| notes::Identity::at(p)) {
+            read.insert(i, at);
+        }
+    }
     let record = &torrent.record;
     let own = |i: &usize| {
         let noted = notes::noted(record.notes.get(i), read.get(i)) == lifecycle::disk::Noted::Same;
         noted || notes::enough(record.before_check.get(*i).copied().unwrap_or(0), have.get(*i).copied().unwrap_or(0))
     };
     let kept: BTreeSet<usize> = normal.iter().copied().filter(|i| !missing.contains(i) && own(i)).collect();
-    let paths = record.paths();
     let empty = |i: &usize| paths.get(*i).and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.len() == 0);
     let theirs = read.keys().copied().filter(|i| !missing.contains(i) && !kept.contains(i) && !empty(i)).collect();
     notes::checked(&mut torrent.record.notes, &read, &kept, &absent);
     // Those it took for its own have met the bar; the others keep it for the next check.
     notes::met(&mut torrent.record.before_check, &kept);
+    torrent.record.theirs.clone_from(&theirs);
     theirs
 }
 

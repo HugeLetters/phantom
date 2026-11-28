@@ -371,6 +371,9 @@ struct Pack {
     /// The files at their paths that aren't its own (#374): its last check found none of each, and no
     /// note names it. Its files don't match while there are any; nothing writes into them.
     theirs: BTreeSet<usize>,
+    /// Those its last check found not its own (the record's `theirs`): a Delete leaves them where they
+    /// are, whatever came since (a check under way, a restart), till a check ends.
+    left: BTreeSet<usize>,
 }
 
 /// Phantom's note of a file, as the model has it.
@@ -498,6 +501,7 @@ impl Pack {
                 self.theirs.insert(f);
             }
         }
+        self.left.clone_from(&self.theirs);
     }
 
     /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
@@ -635,6 +639,7 @@ impl Model {
                     noted: [Note::None; FILES],
                     had_unknown: false,
                     theirs: BTreeSet::new(),
+                    left: BTreeSet::new(),
                 };
                 // Its folder is made with its files, once it's let run (#374).
                 p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held, BTreeMap::new());
@@ -843,9 +848,9 @@ impl Model {
         // What ran before it on the lane has started.
         self.grant_running();
         // A folder that isn't there (every file moved to the Trash by a Move to Trash took it) has nothing to go.
-        // Its files don't match: only those noted its own go, each, never the folder (#374).
+        // Its last check found files not its own: only those noted its own go, each, never the folder (#374).
         let theirs = self.torrents.get(&id).and_then(|t| match t {
-            Torrent::Pack(p) if !p.theirs.is_empty() => Some(p.noted),
+            Torrent::Pack(p) if !p.left.is_empty() => Some(p.noted),
             _ => None,
         });
         let items: Vec<Item> = if !self.folder[pack] {
@@ -1462,6 +1467,7 @@ impl Model {
                             p.theirs.insert(f);
                         }
                     }
+                    p.left.clone_from(&p.theirs);
                 }
             }
             // What's at a missing file's path at start isn't taken for the file put back.
@@ -4087,4 +4093,13 @@ fn an_unchecked_torrent_whose_destination_goes_after_a_restart_shows_nothing_had
         Restart,
         DestinationGone { pack: 0 },
     ]);
+}
+
+/// Found by a 256-case run (#374, gate PR 6): a Delete queued behind an undo of a Delete, as the undo's
+/// check of the torrent runs. Its last check had found the person's file at a.bin's path not its own:
+/// the Delete leaves it, as the record says, though the check under way doesn't say so yet.
+#[test]
+fn a_delete_behind_an_undo_leaves_the_file_the_last_check_found_not_its_own() {
+    use Step::*;
+    replay(&[HoldTrash, Overwrite { pack: 0, file: 0 }, Add { pack: Some(0), paused: false }, Delete(0), Undo, Delete(0), ReleaseTrash]);
 }

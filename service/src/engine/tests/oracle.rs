@@ -1851,3 +1851,24 @@ async fn a_drive_back_keeps_a_file_put_where_one_was_missing() {
     ];
     World::run(&Peers::start().await, &Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, true).await;
 }
+
+/// Found by this test at 256 cases (#374, gate PR 6): a person's file of one matching piece put at
+/// b.bin's path while the service was down, a crash. The start checks it in full, as it isn't the file
+/// noted; the bar it must clear is what was had of b.bin, read from the saved pieces before they go
+/// (no phase change shows a start's check), so one piece isn't enough, and nothing writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_of_one_piece_put_while_stopped_isnt_taken_at_the_start() {
+    let steps = vec![
+        Step::Between { by: By::Put { file: 1, kind: OnePiece }, crash: true },
+        Step::Restart,
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::By(By::Put { file: 0, kind: EqualHardLink }),
+        Step::Crash,
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+    ];
+    World::run(&Peers::start().await, &Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, true).await;
+}

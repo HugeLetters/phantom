@@ -46,6 +46,7 @@ impl Actor {
             if let Some(file) = made_empty(&destination, path) {
                 torrent.record.notes.insert(*i, Note { file, why: Why::Chosen });
             }
+            torrent.record.theirs.remove(i);
         }
         self.save();
         if !carried.kept.is_empty() {
