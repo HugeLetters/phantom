@@ -11,9 +11,25 @@ the Phantom app and the `phantom` command line client. The torrent work is done 
 scripts/install-mac.sh
 ```
 
-This builds a release and installs `~/Applications/Phantom.app`. Rerun it to update. Phantom
+This builds a release and installs `~/Applications/Phantom.app`. Rerun it to update (a running Phantom is quit and reopened). Phantom
 then opens magnet links clicked anywhere. Downloads go to `~/Downloads`; the service keeps its
 state and log in `~/Library/Application Support/Phantom`.
+
+## Sharing a build
+
+```sh
+scripts/package-mac.sh
+```
+
+This writes `dist/Phantom-<version>-mac-arm64.zip`, signed ad hoc (not by Apple), for friends.
+It runs on Apple silicon only and needs macOS 13 or newer. Their steps:
+
+1. Unzip it and drag `Phantom.app` to Applications.
+2. Open it. macOS refuses, because the app isn't from an identified developer.
+3. Open System Settings → Privacy & Security, click **Open Anyway** and confirm.
+
+Each new version needs **Open Anyway** again. To update: quit Phantom, drag the new app over the
+old one in Applications and open it; the new app replaces the old background service itself.
 
 ## Command line
 

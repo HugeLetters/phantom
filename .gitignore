@@ -1,5 +1,6 @@
 /target
 /target.noindex
+/dist
 
 # Private working notes (e.g. upstream report drafts and their repros).
 /coordination/
