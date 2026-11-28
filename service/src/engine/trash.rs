@@ -98,7 +98,10 @@ impl Bin for System {
 }
 
 /// Renames `from` to `to` only if nothing is at `to` ([`crate::platform::rename_excl`]): the check
-/// and the move are one step, so nothing put there meanwhile is replaced.
+/// and the move are one step, so nothing put there meanwhile is replaced. A drive that can't do that
+/// (`renamex_np` fails with ENOTSUP on SMB, `renameat2` with EINVAL on some NFS, FUSE and older
+/// overlayfs) gets an error: a check and then a rename could replace what came between, so there's
+/// no fallback, and a move copies instead.
 pub fn rename_free(from: &Path, to: &Path) -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| e.to_string());
