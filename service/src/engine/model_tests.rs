@@ -1400,10 +1400,11 @@ impl Model {
                 // at their paths, `restorable` lets a restart come only when what it has is what's
                 // there, so this tells only for those missing.
                 let read = read(&self.disk[p.pack]);
-                // A file it gets at its path that isn't the one noted: checked in full, which notes
-                // what it reads (#393).
+                // A file it gets at its path that isn't the one noted: checked in full as it's added
+                // back, which notes what it reads (#393). One not checked isn't added: nothing is known
+                // of what it has, the destination gone or not.
                 let replaced = p.differs(&self.disk[p.pack], &self.inodes[p.pack]);
-                let checked = replaced || (0..FILES).any(|f| p.have[f] && !read[f]);
+                let checked = (replaced && !p.unchecked) || (0..FILES).any(|f| p.have[f] && !read[f]);
                 if checked {
                     p.have = read;
                 }
@@ -4018,4 +4019,22 @@ fn a_move_checks_in_full_a_file_set_off_and_put_back_by_hand() {
     replay(&[Add { pack: Some(0), paused: false }, off.clone(), gone.clone(), back.clone(), Move(0)]);
     replay(&[Add { pack: Some(0), paused: true }, off, gone, Restart, back, Move(0)]);
     replay(&[Add { pack: Some(0), paused: false }, PutBack { pack: 0, file: 0 }, DeleteFile { pack: 0, file: 1 }, Move(0)]);
+}
+
+/// Found by a 256-case run (gate PR 6, #511): the model was wrong. An Unchecked torrent isn't added to
+/// librqbit at a start, so a file at its path that isn't the one noted doesn't have it checked then:
+/// nothing is known of what it has, and once its destination goes it shows none, as on master.
+#[test]
+fn an_unchecked_torrent_whose_destination_goes_after_a_restart_shows_nothing_had() {
+    use Step::*;
+    replay(&[
+        DestinationGone { pack: 0 },
+        HoldChecks,
+        DestinationBack { pack: 0 },
+        Add { pack: Some(0), paused: false },
+        CancelCheck(0),
+        ReleaseChecks,
+        Restart,
+        DestinationGone { pack: 0 },
+    ]);
 }
