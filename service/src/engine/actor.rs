@@ -1378,11 +1378,12 @@ impl Actor {
                 }
                 torrent.polled = Polled::of(&handle.stats(), &torrent.polled);
                 torrent.lib = lib::Lib::In(handle);
-                // Added again, it checks. One checked as a file isn't the one noted, or with nothing
-                // saved, hears it now, as librqbit checking by itself: it isn't let run meanwhile, and
-                // the files it reads are noted as it ends (#374), which the next poll could miss, the
-                // check of a small torrent being over by then.
-                if replaced || by_itself {
+                // Added again, it checks. One checked as a file isn't the one noted, with nothing
+                // saved, or checked again from Ready (a grant that found another file at a path) hears
+                // it now, as librqbit checking by itself: it isn't let run meanwhile, and the files it
+                // reads are noted as it ends (#374), which the next poll could miss, the check of a
+                // small torrent being over by then.
+                if replaced || by_itself || (checks && matches!(torrent.lifecycle.phase, Phase::Ready)) {
                     torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
                 } else if checks {
                     torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");
