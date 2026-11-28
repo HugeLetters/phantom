@@ -743,6 +743,9 @@ impl Model {
                     if p.missing.remove(file).is_some() {
                         p.lets_go(*file);
                     }
+                    // Not its own, set Off: it doesn't get it, so that file no longer stops it (the
+                    // engine's next size check); a Delete still leaves it where it is (`left`).
+                    p.theirs.remove(file);
                 } else {
                     // Asked for again after a Move to Trash took it: made afresh.
                     self.moved.remove(&(pack, *file));
@@ -3069,8 +3072,9 @@ impl StateMachineTest for EngineModel {
                 }));
                 let out = matches!(p.status(), Status::Unchecked | Status::DestinationUnavailable { .. });
                 // Out of librqbit only away or not checked, missing files since a start (it isn't added
-                // until it's checked or Ready again), or as a check takes it out to add it again.
-                let may_be_out = out || !p.missing.is_empty() || p.checking.is_some();
+                // until it's checked or Ready again), its files not matching once it was out (a Move:
+                // out until it's checked, `machine/lib.rs`), or as a check takes it out to add it again.
+                let may_be_out = out || !p.missing.is_empty() || !p.theirs.is_empty() || p.checking.is_some();
                 match librqbit {
                     Some(_) if out => panic!("torrent {id} is {:?}, yet in librqbit after {step:?}", p.status()),
                     Some((gets, false)) => assert_eq!(gets, normal, "torrent {id}: the files librqbit gets after {step:?}"),
@@ -4251,5 +4255,30 @@ fn a_made_file_put_back_by_a_rollback_a_stop_finishes_is_still_the_torrents() {
         Undo,
         Restart,
         Check(0),
+    ]);
+}
+
+/// Found by a 256-case run for gate PR 6: the model was wrong. A torrent whose files don't match,
+/// moved, is out of librqbit until it's checked, as one that was out stays (`machine/lib.rs`).
+#[test]
+fn a_torrent_whose_files_dont_match_is_out_of_librqbit_once_moved() {
+    use Step::*;
+    replay(&[Overwrite { pack: 0, file: 0 }, Add { pack: Some(0), paused: false }, Move(0)]);
+}
+
+/// Found by a 256-case run for gate PR 6: the model was wrong. A file not the torrent's, set Off as
+/// what waited behind an undone Delete runs, no longer stops it, so a Resume then checks nothing; the
+/// next Delete still leaves the person's file where it is, as the last check found it not its own.
+#[test]
+fn a_file_not_its_own_set_off_stops_it_no_more_and_a_delete_still_leaves_it() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Overwrite { pack: 0, file: 0 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Burst(vec![Undo, Pause(0), SetPriority { id: 0, file: 0, priority: Priority::Off }]),
+        Resume(0),
+        ReleaseTrash,
+        Burst(vec![HoldTrash, Delete(0)]),
     ]);
 }
