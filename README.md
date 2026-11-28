@@ -15,6 +15,16 @@ This builds a release and installs `~/Applications/Phantom.app`. Rerun it to upd
 then opens magnet links clicked anywhere. Downloads go to `~/Downloads`; the service keeps its
 state and log in `~/Library/Application Support/Phantom`.
 
+On Linux:
+
+```sh
+scripts/install-linux.sh
+```
+
+This builds a release into `~/.local/lib/phantom/`, links the CLI as `~/.local/bin/phantom` and
+adds Phantom to the desktop's app list (`~/.local/share/applications/phantom.desktop`). Rerun it
+to update. The service keeps its state and log in `~/.local/share/phantom`.
+
 ## Sharing a build
 
 ```sh
