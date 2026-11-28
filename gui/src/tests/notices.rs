@@ -31,7 +31,7 @@ use proptest::prelude::*;
 use proptest::test_runner::Config;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{app, settle, tap, torrent};
+use super::{REVEAL, app, settle, tap, torrent};
 use crate::bar::machine::{MAX_TOLD, Way};
 use crate::commands::{InApp, OnTorrents};
 use crate::model::Phantom;
@@ -801,7 +801,7 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     let list = super::generated::texts_under(&rt, &format!("notice/{id}")).join("\n");
     assert!(list.contains(KEPT), "{list}");
     assert!(list.contains("kept aside") && list.contains("empty list"), "{list}");
-    assert!(list.ends_with("Reveal in Finder"), "the kept file can be shown: {list}");
+    assert!(list.ends_with(REVEAL), "the kept file can be shown: {list}");
 
     let mut rt = app(MemoryService::new());
     settle(&mut rt);
@@ -1045,8 +1045,8 @@ fn a_failed_magnet_add_shows_its_name_or_the_whole_link() {
 fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Album"), torrent(1, "Film")]));
     for (command, step, expected) in [
-        (OnTorrents::Remove, "Remove", "Removed\nAlbum\nUndo\n⌘Z"),
-        (OnTorrents::Delete, "Delete", "Deleted\nFilm\nIts files are in the Trash.\nUndo\n⌘Z"),
+        (OnTorrents::Remove, "Remove", format!("Removed\nAlbum\nUndo\n{}", shortcuts::shown("⌘Z"))),
+        (OnTorrents::Delete, "Delete", format!("Deleted\nFilm\nIts files are in the Trash.\nUndo\n{}", shortcuts::shown("⌘Z"))),
     ] {
         tap(&mut rt, &format!("rows/{}", if step == "Remove" { 0 } else { 1 }));
         let from = rt.state.bar.entries().len();
@@ -1063,7 +1063,7 @@ fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
 /// a refused Delete's undo left); one whose path isn't, doesn't. A failed Open of a
 /// file that isn't there offers its folder.
 #[test]
-fn a_notice_whose_path_is_on_disk_offers_reveal_in_finder() {
+fn a_notice_whose_path_is_on_disk_offers_reveal() {
     use proto::{AbsolutePath, CantUndo, Named, NotBack, UndoAction};
     let stranded = std::path::PathBuf::from("/d/Big Buck Bunny");
     let tell = |rt: &mut Runtime<Phantom>| {
@@ -1083,7 +1083,7 @@ fn a_notice_whose_path_is_on_disk_offers_reveal_in_finder() {
     let mut rt = app(MemoryService::new());
     let ids = tell(&mut rt);
     for id in &ids {
-        assert!(list_of(&mut rt, *id).ends_with("Reveal in Finder"), "Reveal in Finder while it's there");
+        assert!(list_of(&mut rt, *id).ends_with(REVEAL), "Reveal in Finder while it's there");
     }
     // What the first reveals is the stranded file, not the one that failed.
     let shown = Disk::default();
@@ -1099,7 +1099,7 @@ fn a_notice_whose_path_is_on_disk_offers_reveal_in_finder() {
     rt.update(|s, _| s.finder = Box::new(disk));
     settle(&mut rt);
     for id in &ids {
-        assert!(!list_of(&mut rt, *id).contains("Reveal in Finder"), "no button for what isn't on disk");
+        assert!(!list_of(&mut rt, *id).contains(REVEAL), "no button for what isn't on disk");
     }
 }
 
@@ -1178,7 +1178,7 @@ fn a_rename_and_its_undo_list_old_arrow_new() {
         settle(&mut rt);
     }
     let renamed = rt.state.bar.entries().last().expect("told").id;
-    assert_eq!(list_of(&mut rt, renamed), "Renamed\nAlbum → Album 2\nUndo\n⌘Z");
+    assert_eq!(list_of(&mut rt, renamed), format!("Renamed\nAlbum → Album 2\nUndo\n{}", shortcuts::shown("⌘Z")));
     rt.update(|_, tx| tx.blur());
     rt.key(shortcuts::keys(InApp::Undo)[0].event());
     for _ in 0..30 {

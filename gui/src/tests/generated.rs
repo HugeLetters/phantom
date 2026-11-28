@@ -30,7 +30,7 @@ use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state
 use proto::{Action as Do, Status, TorrentId, TorrentInfo, Unavailable};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{Desk, FRAME, Showing, desk, drawn_menu, enabled, on_screen, pick_choice_then, settle, with_an_album};
+use super::{Desk, FRAME, REVEAL, Showing, desk, drawn_menu, enabled, on_screen, pick_choice_then, settle, with_an_album};
 use crate::bar::machine::NoticeId;
 use crate::model::{
     Phantom, add, details_torrent, link_problem, selected_files, selected_for, selected_torrents, shown_torrent, size_label,
@@ -1113,7 +1113,7 @@ impl StateMachineTest for Screen {
                         Pick::Command(_) => "Check",
                         Pick::CopyMagnet => "Copy magnet link",
                         Pick::Open => "Open",
-                        Pick::Reveal => "Reveal in Finder",
+                        Pick::Reveal => REVEAL,
                         Pick::Remove { delete: true } if offered.iter().any(|l| l.starts_with("Delete")) => "Delete",
                         Pick::Remove { .. } => "Remove",
                         // Picked only where the model follows the move.
@@ -1200,7 +1200,7 @@ impl StateMachineTest for Screen {
                 assert!(drawn_menu(rt, "row-menu").is_none() && !rt.state.menu.is_open(), "the menu closes after {leave:?}");
                 let how = match label.as_deref() {
                     Some("Open") => Some(Show::Open),
-                    Some("Reveal in Finder") => Some(Show::Reveal),
+                    Some(REVEAL) => Some(Show::Reveal),
                     _ => None,
                 };
                 assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, how), "what {leave:?} shows");
@@ -1862,7 +1862,7 @@ const MENU_ITEMS: [(&str, Option<Do>, u8); 12] = [
     ("Cancel check", Some(Do::CancelCheck), 0),
     ("Cancel move", Some(Do::CancelMove), 0),
     ("Open", Some(Do::Open), 1),
-    ("Reveal in Finder", Some(Do::Reveal), 1),
+    (REVEAL, Some(Do::Reveal), 1),
     ("Move to", Some(Do::Move), 1),
     ("Rename…", Some(Do::Rename), 1),
     ("Copy magnet link", None, 2),
@@ -1946,7 +1946,7 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         if !files.is_empty() {
             let names = [
                 (only_on_disk && t.actions.does(Do::Open), "Open"),
-                (only_on_disk && t.actions.does(Do::Reveal), "Reveal in Finder"),
+                (only_on_disk && t.actions.does(Do::Reveal), REVEAL),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),
@@ -2002,7 +2002,7 @@ fn item_shortcut(label: &str) -> Option<crate::commands::OnTorrents> {
     use crate::commands::OnTorrents;
     match label {
         "Open" => Some(OnTorrents::Open),
-        "Reveal in Finder" => Some(OnTorrents::Reveal),
+        REVEAL => Some(OnTorrents::Reveal),
         "Copy magnet link" => Some(OnTorrents::CopyMagnet),
         l if l.starts_with("Remove") => Some(OnTorrents::Remove),
         l if l.starts_with("Delete") => Some(OnTorrents::Delete),

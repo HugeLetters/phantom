@@ -240,7 +240,7 @@ impl NoticeAction {
 
     /// Reveal in Finder for `path`, offered while it's on disk.
     pub fn reveal(path: &std::path::Path) -> Self {
-        Self::on_disk(display::reveal_in_finder(), path)
+        Self::on_disk(display::reveal(), path)
     }
 
     /// Copy magnet link: puts `link`, a torrent that isn't in the list's, on the clipboard and says

@@ -6,7 +6,7 @@
 use proto::{AbsolutePath, Action, Clash, Status, TorrentCommand};
 use rune::{Key, Runtime};
 
-use super::{app, find_torrent, row_menu, settle, shift, tap, torrent, wait};
+use super::{REVEAL, app, find_torrent, row_menu, settle, shift, tap, torrent, wait};
 use crate::model::Phantom;
 use crate::service::MemoryService;
 
@@ -1056,11 +1056,11 @@ fn each_path_has_a_reveal_button_naming_its_file() {
         let inside = format!("{at}/");
         elements.into_iter().find(|e| e.path.starts_with(&inside) && e.role == "button").map(|e| e.label.unwrap_or_default())
     };
-    assert_eq!(label(&rt, "clash-reveal-0").as_deref(), Some("Reveal 00 Song.flac in Finder"));
-    assert_eq!(label(&rt, "clash-reveal-1").as_deref(), Some("Reveal 01 Song.flac in Finder"));
-    assert_eq!(label(&rt, "clash-reveal-2").as_deref(), Some("Reveal 02 Song.flac in Finder"));
+    assert_eq!(label(&rt, "clash-reveal-0").as_deref(), Some(client::display::reveal_file("00 Song.flac").as_str()));
+    assert_eq!(label(&rt, "clash-reveal-1").as_deref(), Some(client::display::reveal_file("01 Song.flac").as_str()));
+    assert_eq!(label(&rt, "clash-reveal-2").as_deref(), Some(client::display::reveal_file("02 Song.flac").as_str()));
     assert_eq!(label(&rt, "clash-reveal-3"), None, "\"and 2 more\" has no button");
-    assert_eq!(tooltip_on(&mut rt, "clash-reveal-1"), ["Reveal in Finder"]);
+    assert_eq!(tooltip_on(&mut rt, "clash-reveal-1"), [REVEAL]);
 
     let shown = super::finder(&mut rt);
     press(&mut rt, "clash-reveal-1");

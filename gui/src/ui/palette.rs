@@ -81,9 +81,13 @@ impl Ui {
                     .help("Run and close")
                     .help_keys(["Return"])
                     .help_row("Run and keep the palette open")
-                    .help_keys(["⇧", "Return"])
+                    .help_keys(
+                        rune::modifier_keycaps(rune::Mods { shift: true, ..rune::Mods::default() }).into_iter().chain(["Return".into()]),
+                    )
                     .help_row("Show in Settings")
-                    .help_keys(["⌘", "Return"])
+                    .help_keys(
+                        rune::modifier_keycaps(rune::Mods { cmd: true, ..rune::Mods::default() }).into_iter().chain(["Return".into()]),
+                    )
                     .help_row("Back")
                     .help_keys(["Esc"]),
             )

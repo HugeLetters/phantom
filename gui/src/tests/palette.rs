@@ -78,12 +78,23 @@ fn select(rt: &mut Runtime<Phantom>, id: TorrentId) {
     settle(rt);
 }
 
+/// Off macOS, Ctrl+P opens it, as Rune reports that key: Control, the primary modifier.
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn ctrl_p_opens_the_palette() {
+    let mut rt = app(with_an_album());
+    rt.key(KeyEvent { key: Key::Command('p'), mods: Mods { cmd: true, ctrl: true, ..Mods::default() } });
+    settle(&mut rt);
+    assert!(rt.state.palette.is_open(), "Ctrl+P");
+    assert!(field_focused(&rt), "typing goes to its field");
+}
+
 /// ⌘P lists what the row menu offers the selection, worded the same, with the same keys, then the
 /// app's own: for one torrent, for every torrent (⌘A), and for none.
 #[test]
 fn the_palette_lists_what_the_row_menu_offers_and_the_apps_commands() {
     let mut rt = app(with_an_album());
-    let app_commands = || vec![("Add file…".to_owned(), Some("⇧⌘A".to_owned()))];
+    let app_commands = || vec![("Add file…".to_owned(), Some(shortcuts::shown("⇧⌘A")))];
     for selection in ["one", "all"] {
         select(&mut rt, 1);
         if selection == "all" {
@@ -220,7 +231,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         .collect();
     drop(elements);
     let wording: Vec<&str> = file_menu.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(wording, ["Open", "Reveal in Finder", "Normal", "Off", "Move to Trash"]);
+    assert_eq!(wording, ["Open", REVEAL, "Normal", "Off", "Move to Trash"]);
     press(&mut rt, Key::Escape);
 
     cmd_p(&mut rt);
@@ -387,11 +398,12 @@ fn escape_a_click_outside_or_no_match_runs_nothing() {
 fn undo_is_listed_by_what_it_takes_back() {
     let mut rt = app(with_an_album());
     select(&mut rt, 0);
-    press(&mut rt, Key::Backspace);
+    rt.key(shortcuts::keys(OnTorrents::Remove)[0].event());
+    settle(&mut rt);
     cmd_p(&mut rt);
     let undo = crate::changes::menu_title(&rt.state);
     assert!(undo.starts_with("Undo ") && undo.len() > "Undo ".len(), "{undo:?}");
-    assert!(drawn_palette(&rt).contains(&(undo.clone(), Some("⌘Z".into()))), "{:?}", drawn_palette(&rt));
+    assert!(drawn_palette(&rt).contains(&(undo.clone(), Some(shortcuts::shown("⌘Z")))), "{:?}", drawn_palette(&rt));
     type_text(&mut rt, "undo");
     press(&mut rt, Key::Enter);
     wait(&mut rt, 0.5);
@@ -746,7 +758,12 @@ fn the_magnifier_tooltip_lists_the_keys_inside_the_window() {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines,
-            ["Run and close Return", "Run and keep the palette open ⇧ Return", "Show in Settings ⌘ Return", "Back Esc"],
+            [
+                "Run and close Return".to_owned(),
+                format!("Run and keep the palette open {} Return", if cfg!(target_os = "macos") { "⇧" } else { "Shift" }),
+                format!("Show in Settings {} Return", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }),
+                "Back Esc".to_owned()
+            ],
             "{size:?}"
         );
         assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1, "{size:?}: inside the window: {:?}", [x, y, w, h]);

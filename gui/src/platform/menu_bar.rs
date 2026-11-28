@@ -133,6 +133,8 @@ fn shown_keys(menu: &menu_bar::Menu) -> Vec<appkit::ShownKey> {
             Named::Return => '\r',
             Named::Space => ' ',
             Named::Backspace => '\u{8}',
+            // NSDeleteFunctionKey, AppKit's forward Delete.
+            Named::Delete => '\u{f728}',
         };
         Some(appkit::ShownKey { title: own.title.clone(), key, cmd: chord.cmd, shift: chord.shift })
     };

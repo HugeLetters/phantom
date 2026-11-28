@@ -51,14 +51,25 @@ pub fn dismiss_all() -> &'static str {
     "Dismiss all"
 }
 
-/// The action that shows a file in Finder.
-pub fn reveal_in_finder() -> &'static str {
-    "Reveal in Finder"
+/// The action that shows a file in the file manager, as this platform names it ([`reveal_on`]).
+pub const fn reveal() -> &'static str {
+    reveal_on(cfg!(target_os = "macos"))
 }
 
-/// What the Reveal in Finder icon button beside `name` is called to assistive technology.
-pub fn reveal_file_in_finder(name: &str) -> String {
-    format!("Reveal {name} in Finder")
+/// The action that shows a file in the file manager: Reveal in Finder on macOS (`mac`), and
+/// elsewhere Show in Files, GNOME's file manager's name.
+pub const fn reveal_on(mac: bool) -> &'static str {
+    if mac { "Reveal in Finder" } else { "Show in Files" }
+}
+
+/// What the [`reveal`] icon button beside `name` is called to assistive technology.
+pub fn reveal_file(name: &str) -> String {
+    reveal_file_on(name, cfg!(target_os = "macos"))
+}
+
+/// [`reveal_file`] on macOS (`mac`) or elsewhere.
+pub fn reveal_file_on(name: &str, mac: bool) -> String {
+    if mac { format!("Reveal {name} in Finder") } else { format!("Show {name} in Files") }
 }
 
 /// The status bar's pill after the newest notice's line: how many notices there are, a count, not
@@ -277,7 +288,7 @@ pub fn clash_new_name(name: &str, to: &AbsolutePath) -> String {
 /// The choices a clash offers, in order: use what's there, put the torrent's over it, don't move,
 /// show them, and move it in under another name; and the name field's own, which moves it.
 pub fn clash_choices() -> [&'static str; 6] {
-    ["Use existing", "Replace", "Cancel", "Reveal in Finder", "Rename…", "Move"]
+    ["Use existing", "Replace", "Cancel", reveal(), "Rename…", "Move"]
 }
 
 /// The clash dialog's checkbox when `remaining` more torrents of the selection clash: "Apply to
@@ -1657,7 +1668,8 @@ fn torrent(name: &str, why: &TorrentRefusal) -> String {
                 Action::Rename => "be renamed",
                 Action::CancelMove => "have its move cancelled",
                 Action::Open => "be opened",
-                Action::Reveal => "be shown in Finder",
+                Action::Reveal if cfg!(target_os = "macos") => "be shown in Finder",
+                Action::Reveal => "be shown in Files",
             };
             format!("{name} can't {what}: its destination is unavailable. {}", unavailable(reason))
         }
@@ -1672,6 +1684,19 @@ mod tests {
 
     fn at(path: &str) -> AbsolutePath {
         AbsolutePath::new(path).unwrap()
+    }
+
+    /// Reveal is Finder's on macOS and Files' elsewhere, and this build's is its platform's.
+    #[test]
+    fn reveal_is_named_for_each_platforms_file_manager() {
+        assert_eq!((reveal_on(true), reveal_on(false)), ("Reveal in Finder", "Show in Files"));
+        assert_eq!(
+            (reveal_file_on("a.mkv", true), reveal_file_on("a.mkv", false)),
+            ("Reveal a.mkv in Finder".into(), "Show a.mkv in Files".into())
+        );
+        let mac = cfg!(target_os = "macos");
+        assert_eq!((reveal(), reveal_file("a.mkv")), (reveal_on(mac), reveal_file_on("a.mkv", mac)));
+        assert_eq!(clash_choices()[3], reveal());
     }
 
     /// A setting's undo says which, short, and in the popover from what to what.
