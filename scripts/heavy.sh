@@ -105,7 +105,7 @@ pushed() {
 }
 
 reachable() {
-    ssh "${ssh_opts[@]}" "$laptop" true 2>/dev/null
+    ssh -n "${ssh_opts[@]}" "$laptop" true 2>/dev/null
 }
 
 # One try on the laptop: 75 when its slots are busy, 76 when the run couldn't be set up, else the

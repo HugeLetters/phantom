@@ -55,8 +55,19 @@ ours() { # a worktree heavy.sh made: its admin folder has a phantom-heavy file
         admin=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) && [[ -e $admin/phantom-heavy ]]
 }
 
-# Worktrees of branches gone from origin go, once a day, unless a run holds them. Only heavy.sh's
-# own: wt/ also holds worktrees agents made by hand.
+in_use() { # a process works in the folder
+    local p c
+    for p in /proc/[0-9]*; do
+        c=$(readlink "$p/cwd" 2>/dev/null) || continue
+        [[ $c == "$1" || $c == "$1"/* ]] && return 0
+    done
+    return 1
+}
+
+# Once a day, the worktrees under wt/ whose branch is gone from origin go: nothing else is removed.
+# heavy.sh's own go unless a run holds them. wt/ also holds worktrees agents made by hand: those go
+# only clean (`worktree remove` without --force refuses changed or untracked files) and with no
+# process working in them.
 prune() {
     local stamp=$ci/wt/.pruned dir b
     [[ -e $stamp && -z $(find "$stamp" -mmin +1440) ]] && return
@@ -65,10 +76,12 @@ prune() {
         [[ $dir == "$ci/wt/"* ]] || continue
         b=${dir#"$ci/wt/"}
         [[ $b == "$branch" ]] && continue
-        ours "$dir" || continue
         git -C "$main" show-ref --verify --quiet "refs/remotes/origin/$b" && continue
-        (flock -n 6 && git -C "$main" worktree remove --force "$dir" &&
-            echo "heavy (laptop): removed wt/$b, gone from origin" >&2) 6>>"$ci/wt/.locks/${b//\//%}.lock"
+        if ours "$dir"; then
+            (flock -n 6 && git -C "$main" worktree remove --force "$dir") 6>>"$ci/wt/.locks/${b//\//%}.lock"
+        else
+            ! in_use "$dir" && git -C "$main" worktree remove "$dir" 2>/dev/null
+        fi && echo "heavy (laptop): removed the worktree wt/$b, gone from origin" >&2
     done
     git -C "$main" worktree prune
 }
@@ -88,12 +101,13 @@ prune() {
         touch "$(git -C "$wt" rev-parse --absolute-git-dir)/phantom-heavy"
     fi
     prune
-} 7>>"$ci/wt/.git.lock"
+} 7>>"$ci/wt/.git.lock" </dev/null # stdin is the Mac's link: git mustn't read it
 
 cd "$wt/$subdir" || fail "no $subdir in $wt"
-# A target folder per slot: two runs of different commits in one would overwrite each other's
-# test binaries between nextest's build and its runs.
-if ((slot == 1)); then export CARGO_TARGET_DIR=$ci/target; else export CARGO_TARGET_DIR=$ci/target-$slot; fi
+# A target folder per slot, kept warm across branches: runs sharing one wait on cargo's lock,
+# rebuild each other's branches, and overwrite each other's test binaries between nextest's
+# build and its runs.
+export CARGO_TARGET_DIR=$ci/target.$slot
 echo "heavy: on $(hostname) (slot $slot), $branch at ${commit:0:10}: $*" >&2
 
 setsid nice -n 10 env ${vars[@]+"${vars[@]}"} "$@" </dev/null &
