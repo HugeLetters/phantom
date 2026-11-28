@@ -4194,17 +4194,8 @@ fn a_file_overwritten_before_an_undone_delete_doesnt_match_once_its_torrent_is_b
 #[test]
 fn a_resume_while_a_torrent_whose_files_dont_match_is_put_back_is_refused() {
     use Step::*;
-    replay(&[
-        Overwrite { pack: 0, file: 0 },
-        Add { pack: Some(0), paused: false },
-        HoldTrash,
-        Delete(0),
-        Undo,
-        Resume(0),
-        ReleaseTrash,
-    ]);
+    replay(&[Overwrite { pack: 0, file: 0 }, Add { pack: Some(0), paused: false }, HoldTrash, Delete(0), Undo, Resume(0), ReleaseTrash]);
 }
-
 
 /// Found by a Linux suite run for gate PR 6: a check reads a file set Off too, so one put back by hand
 /// while it's Off, read whole by a check, is noted the torrent's, and set Normal again it's written,
