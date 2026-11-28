@@ -4188,3 +4188,19 @@ fn a_resume_while_a_torrent_whose_files_dont_match_is_put_back_is_refused() {
         ReleaseTrash,
     ]);
 }
+
+
+/// Found by a Linux suite run for gate PR 6: a check reads a file set Off too, so one put back by hand
+/// while it's Off, read whole by a check, is noted the torrent's, and set Normal again it's written,
+/// as it is with no check between (the grant then finds it isn't the one read, and checks it).
+#[test]
+fn a_file_put_back_while_off_and_checked_is_the_torrents_once_set_normal() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        PutBack { pack: 1, file: 2 },
+        Check(0),
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+    ]);
+}
