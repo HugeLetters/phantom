@@ -86,13 +86,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             let id = t.id;
             let content = match (column, t.content) {
                 (TOGGLE_ID, _) => {
-                    let toggle = layout_toggle(s, &cui, t);
-                    return cui.hover_cell(
-                        toggle,
-                        Align::Center,
-                        move |s: &mut Phantom, press, tx| row_menu::open(s, id, press, tx),
-                        hover(id),
-                    );
+                    return cui.cell(layout_toggle(s, &cui, t), Align::Center);
                 }
                 ("name", _) => cui.cell_text(t.display_name(), Tone::Normal, false),
                 // The free-space warning, while its disk is short for the torrents that need it (#127,
@@ -124,7 +118,19 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 _ => cui.cell_text(t.eta().map(display::duration).unwrap_or_else(|| "–".into()), Tone::Muted, true),
             };
             let align = if matches!(column, "size" | "down" | "up" | "peers" | "eta") { Align::End } else { Align::Start };
-            cui.hover_cell(content, align, move |s: &mut Phantom, press, tx| row_menu::open(s, id, press, tx), hover(id))
+            cui.cell(content, align)
+        })
+        // The whole row, its padding and the gaps between cells too: a right-click opens its menu
+        // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
+        .row(|s: &Phantom, i, row| {
+            let id = s.torrents[i].id;
+            row.on_secondary_press(move |s: &mut Phantom, press, tx| row_menu::open(s, id, press, tx)).on_hover_change(
+                move |s: &mut Phantom, inside, tx: &mut Tx| {
+                    if !hover(id)(s, inside) {
+                        tx.live_only();
+                    }
+                },
+            )
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click, or Return: Open.
@@ -134,7 +140,7 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             }
         })
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
-    // A right-click on the header (the rows' cells have their own menu) lists the columns.
+    // A right-click on the header (the rows have their own menu) lists the columns.
     ui.table(s, table)
         .grow(1.0)
         .min_h(0.0)

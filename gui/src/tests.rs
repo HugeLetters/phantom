@@ -1897,6 +1897,77 @@ fn the_row_menu_shows_each_items_shortcut() {
     assert_eq!(hint("Pause"), None);
 }
 
+/// A point in the padding of torrent `id`'s `column` cell, left of what it shows: no cell's own
+/// element is under it, only the row's.
+fn row_padding(rt: &Runtime<Phantom>, id: TorrentId, column: &str) -> (f32, f32) {
+    let ([x, y, _, h], _) = rt.presented(&format!("rows/{id}/{column}")).unwrap_or_else(|| panic!("no row {id}"));
+    (x + 2.0, y + h / 2.0)
+}
+
+/// Right-clicks the padding of torrent `id`'s `column` cell.
+fn right_click_padding(rt: &mut Runtime<Phantom>, id: TorrentId, column: &str) {
+    let (x, y) = row_padding(rt, id, column);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(rt);
+}
+
+/// A right-click anywhere in a row opens its menu, in a cell's padding as on its text.
+#[test]
+fn a_right_click_on_a_rows_padding_opens_its_menu() {
+    let mut rt = app(with_an_album());
+    for column in ["name", "size", "toggle"] {
+        right_click_padding(&mut rt, 1, column);
+        assert!(drawn_menu(&rt, "row-menu").is_some(), "a row menu, from the padding of {column}");
+        assert_eq!(selected_torrents(&rt.state.table), [1], "of row 1");
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        settle(&mut rt);
+    }
+}
+
+/// A right-click on a row that isn't selected selects it alone; on one that is, the selection
+/// stays, all of it.
+#[test]
+fn a_right_click_selects_its_row_unless_it_is_selected() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b"), torrent(2, "c")]));
+    tap(&mut rt, "rows/0");
+    rt.key(shift(Key::Down));
+    settle(&mut rt);
+    let mut both = selected_torrents(&rt.state.table);
+    both.sort();
+    assert_eq!(both, [0, 1], "two selected");
+    right_click_padding(&mut rt, 1, "name");
+    assert!(drawn_menu(&rt, "row-menu").is_some());
+    let mut kept = selected_torrents(&rt.state.table);
+    kept.sort();
+    assert_eq!(kept, [0, 1], "a selected row keeps the selection");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    right_click_padding(&mut rt, 2, "name");
+    assert!(drawn_menu(&rt, "row-menu").is_some());
+    assert_eq!(selected_torrents(&rt.state.table), [2], "another row is selected alone");
+}
+
+/// VoiceOver's Show Context Menu on a row opens its menu, selecting it as a right-click does.
+#[test]
+fn a_row_offers_show_context_menu() {
+    let mut rt = app(with_an_album());
+    fn node<'a>(v: &'a serde_json::Value, role: &str, key: &str) -> Option<&'a serde_json::Value> {
+        if v["role"] == role && v["key"] == key {
+            return Some(v);
+        }
+        v["children"].as_array()?.iter().find_map(|c| node(c, role, key))
+    }
+    let tree = rt.accessibility_json();
+    let row = node(&tree, "row", "1").expect("row 1 in the accessibility tree");
+    let actions = row["actions"].as_array().expect("its actions");
+    assert!(actions.iter().any(|a| a == "context-menu"), "Show Context Menu: {actions:?}");
+    assert!(rt.accessibility_action("1", rune::accesskit::Action::ShowContextMenu, None));
+    settle(&mut rt);
+    assert!(drawn_menu(&rt, "row-menu").is_some(), "the row's menu");
+    assert_eq!(selected_torrents(&rt.state.table), [1]);
+}
+
 #[test]
 fn add_file_picks_a_torrent_file_and_adds_it_from_its_button_or_shift_cmd_a() {
     let mut rt = app(MemoryService::new());

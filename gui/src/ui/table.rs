@@ -2,7 +2,7 @@
 //! [`Ui::table`], which draws it in the current look. Cells that need the look's colors come
 //! from here too.
 
-use rune::{Align, El, PointerPress, Tx, icon, row, text};
+use rune::{Align, El, icon, row, text};
 
 use rune_kit::TableStyle;
 pub use rune_kit::{Cell, Table, TableColumn};
@@ -26,7 +26,7 @@ impl Ui {
         TableStyle { row_height: sp.row, header_height: sp.table_header, cell_pad: sp.cell_pad, ..TableStyle::from_kit(&self.k) }
     }
 
-    /// Text as a table draws it, in `tone`: for a cell that is an element, see [`Ui::menu_cell`].
+    /// Text as a table draws it, in `tone`: for a cell that is an element, see [`Ui::cell`].
     pub fn cell_text(&self, text_: impl Into<String>, tone: Tone, mono: bool) -> El {
         let style = self.table_style();
         let color = match tone {
@@ -120,26 +120,10 @@ impl Ui {
         }
     }
 
-    /// [`Ui::menu_cell`], that also tells `on_hover` when the pointer comes into the cell or leaves
-    /// it, and has it say whether that changed anything: the view is only rebuilt when it did.
-    pub fn hover_cell<S: 'static>(
-        &self,
-        content: El,
-        align: Align,
-        on_menu: impl Fn(&mut S, PointerPress, &mut Tx) + 'static,
-        on_hover: impl Fn(&mut S, bool) -> bool + 'static,
-    ) -> Cell {
-        let cell = row()
-            .w_full()
-            .h_full()
-            .center_y()
-            .on_secondary_press(on_menu)
-            .on_hover_change(move |s: &mut S, inside, tx: &mut Tx| {
-                if !on_hover(s, inside) {
-                    tx.live_only();
-                }
-            })
-            .child(content);
+    /// `content` as a cell, filling it, placed by `align`. A table's rows carry the context menu
+    /// and the hover ([`Table::row`]), so a cell is only what it shows.
+    pub fn cell(&self, content: El, align: Align) -> Cell {
+        let cell = row().w_full().h_full().center_y().child(content);
         Cell::el(match align {
             Align::Start => cell,
             Align::Center => cell.justify_center(),
@@ -147,26 +131,9 @@ impl Ui {
         })
     }
 
-    /// A cell whose whole area answers a right-click with `on_menu`: the table has no hook for a
-    /// row, so every cell carries it.
-    pub fn menu_cell<S: 'static>(&self, content: El, align: Align, on_menu: impl Fn(&mut S, PointerPress, &mut Tx) + 'static) -> Cell {
-        let cell = row().w_full().h_full().center_y().on_secondary_press(on_menu).child(content);
-        Cell::el(match align {
-            Align::Start => cell,
-            Align::Center => cell.justify_center(),
-            Align::End => cell.justify_end(),
-        })
-    }
-
-    /// `content`, pressable where `on_press` is given (the whole cell, keyed `press`), and answering a
-    /// right-click anywhere in it with `on_menu`.
-    pub fn press_menu_cell<S: 'static>(
-        &self,
-        content: El,
-        on_press: Option<impl Fn(&mut S) + 'static>,
-        on_menu: impl Fn(&mut S, PointerPress, &mut Tx) + 'static,
-    ) -> Cell {
-        let cell = row().w_full().h_full().center_y().on_secondary_press(on_menu).child(content);
+    /// `content`, pressable where `on_press` is given (the whole cell, keyed `press`).
+    pub fn press_cell<S: 'static>(&self, content: El, on_press: Option<impl Fn(&mut S) + 'static>) -> Cell {
+        let cell = row().w_full().h_full().center_y().child(content);
         Cell::el(match on_press {
             Some(f) => cell.key("press").on_press(f),
             None => cell,

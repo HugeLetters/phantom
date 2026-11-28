@@ -305,19 +305,22 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     .cell(move |s: &Phantom, i, column| {
         let f = &files(s)[i];
         let index = f.index;
-        // A right-click anywhere in a row opens the file menu.
-        let menu = move |s: &mut Phantom, press, tx: &mut Tx| super::file_menu::open(s, index, press, tx);
         match column {
-            "path" => cui.menu_cell(cui.cell_text(f.path.to_string_lossy(), Tone::Normal, false), Align::Start, menu),
-            "progress" if f.missing => cui.menu_cell(cui.cell_text("Missing", Tone::Error, false), Align::Start, menu),
-            "progress" => cui.menu_cell(cui.progress_bar(f.progress()), Align::Start, menu),
-            "size" => cui.menu_cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End, menu),
+            "path" => cui.cell(cui.cell_text(f.path.to_string_lossy(), Tone::Normal, false), Align::Start),
+            "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
+            "progress" => cui.cell(cui.progress_bar(f.progress()), Align::Start),
+            "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
             _ => {
                 let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
                 let label = cui.cell_text(client::display::priority(f.priority), tone, false);
-                cui.press_menu_cell(label, settable.then_some(move |s: &mut Phantom| cycle_priority(&mut *s.service, &s.pane, index)), menu)
+                cui.press_cell(label, settable.then_some(move |s: &mut Phantom| cycle_priority(&mut *s.service, &s.pane, index)))
             }
         }
+    })
+    // A right-click anywhere in a row, its padding too, opens the file menu.
+    .row(|s: &Phantom, i, row| {
+        let index = files(s)[i].index;
+        row.on_secondary_press(move |s: &mut Phantom, press, tx| super::file_menu::open(s, index, press, tx))
     })
     .on_sort(|s: &mut Phantom, column, dir, _| {
         if let Some(details) = &mut s.pane.details {
