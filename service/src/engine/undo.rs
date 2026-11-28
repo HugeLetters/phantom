@@ -249,6 +249,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::NoInfoYet
             | R::FetchFailed
             | R::NotChecking
+            | R::NothingToDownloadOver
             | R::NoFile { .. }
             | R::NotTrashed { .. }
             | R::FilesNotTrashed { .. }
@@ -564,7 +565,7 @@ mod tests {
                 | P::Checking { .. }
                 | P::Ready
                 | P::Unchecked { .. }
-                | P::MissingFiles { .. }
+                | P::FilesDontMatch { .. }
                 | P::Error { .. }
                 | P::Moving { .. } => Ok(()),
             };

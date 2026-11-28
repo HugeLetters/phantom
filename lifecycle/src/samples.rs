@@ -73,9 +73,12 @@ every!(Phase {
     Phase::Checking { .. } => [Phase::Checking { returning: BTreeMap::new() }, Phase::Checking { returning: gone() }],
     Phase::Ready => [Phase::Ready],
     Phase::Unchecked { .. } => [Phase::Unchecked { gone: BTreeMap::new() }, Phase::Unchecked { gone: gone() }],
-    Phase::MissingFiles { .. } => [
-        Phase::MissingFiles { gone: gone() },
-        Phase::MissingFiles { gone: [(0, gone_as(Seen::NotYet)), (1, gone_as(Seen::Was(None)))].into() },
+    Phase::FilesDontMatch { .. } => [
+        Phase::missing(gone()),
+        Phase::missing([(0, gone_as(Seen::NotYet)), (1, gone_as(Seen::Was(None)))].into()),
+        // Files there that aren't its own (#374): one alone, and beside one missing.
+        Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
+        Phase::FilesDontMatch { files: [1].into(), gone: gone() },
     ],
     Phase::DestinationUnavailable { .. } => [
         Phase::DestinationUnavailable { reason: drive(), gone: BTreeMap::new() },
@@ -88,7 +91,7 @@ every!(Phase {
     ],
     Phase::Deleting { .. } => [
         Phase::Deleting { was: Box::new(Phase::Ready) },
-        Phase::Deleting { was: Box::new(Phase::MissingFiles { gone: BTreeMap::from([(0, gone_as(Seen::NotYet))]) }) },
+        Phase::Deleting { was: Box::new(Phase::missing(BTreeMap::from([(0, gone_as(Seen::NotYet))]))) },
         Phase::Deleting { was: Box::new(Phase::Unchecked { gone: BTreeMap::new() }) },
     ],
     Phase::Deleted => [Phase::Deleted],
@@ -97,7 +100,8 @@ every!(Phase {
             Phase::Ready,
             Phase::Checking { returning: gone() },
             Phase::Unchecked { gone: BTreeMap::new() },
-            Phase::MissingFiles { gone: gone() },
+            Phase::missing(gone()),
+            Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
         ];
         let at = |stage: Stage| from.clone().into_iter().map(move |was| Phase::Moving { to: elsewhere(), stage: stage.clone(), was: Box::new(was) });
         stages().into_iter().flat_map(at).collect::<Vec<_>>()
@@ -146,6 +150,7 @@ pub fn actions() -> Vec<Action> {
             | Action::Move
             | Action::Rename
             | Action::CancelMove
+            | Action::DownloadOver
             | Action::Open
             | Action::Reveal => {}
         }
@@ -162,6 +167,7 @@ pub fn actions() -> Vec<Action> {
         Action::Move,
         Action::Rename,
         Action::CancelMove,
+        Action::DownloadOver,
         Action::Open,
         Action::Reveal,
     ];
@@ -199,6 +205,8 @@ every!(Observation {
             disk([(0, fits), (1, None)]),
             disk([(1, fits)]),
             disk([(1, None)]),
+            // A hard link where an incomplete file goes (#374).
+            Disk { files: [(0, Found { links: 2, ..found(0, Some(stamp(OTHER, 10))).1 }), found(1, Some(stamp(OTHER, 10)))].into() },
         ]
         .map(Observation::Files)
     },
@@ -222,6 +230,7 @@ every!(Observation {
         moving::Event::Ended,
     ]
     .map(Observation::Move),
+    Observation::DontMatch { .. } => [Observation::DontMatch { files: [1].into() }, Observation::DontMatch { files: [0, 1].into() }],
 }, generated: observations());
 
 /// The sizes the samples' files (10 bytes, 5 of them had) can be judged by: each side of what a

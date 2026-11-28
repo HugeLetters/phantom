@@ -173,6 +173,11 @@ pub enum TorrentCommand {
     /// and its torrent stays where it is. Refused with [`TorrentRefusal::NotWaitingToMove`]
     /// unless one waits. It never waits on its torrent's lane, as it'd wait for what it cancels.
     CancelMove,
+    /// Download over the files of a torrent whose files don't match (#374): each file at its path
+    /// that isn't the torrent's goes to the Trash (nothing is erased), then the torrent is checked
+    /// and downloads them from nothing. Refused with [`TorrentRefusal::NothingToDownloadOver`]
+    /// unless its files don't match.
+    DownloadOver,
 }
 
 /// A name a file or folder can have on macOS, which a Rename gives (#331): parsed once, at the
@@ -337,6 +342,7 @@ impl TorrentCommand {
             TorrentCommand::Move { .. } => Action::Move,
             TorrentCommand::Rename { .. } => Action::Rename,
             TorrentCommand::CancelMove => Action::CancelMove,
+            TorrentCommand::DownloadOver => Action::DownloadOver,
         }
     }
 }
@@ -849,6 +855,9 @@ pub enum TorrentRefusal {
     NoInfoYet,
     /// Cancel check on a torrent that isn't being checked.
     NotChecking,
+    /// Download over them on a torrent whose files all match (#374): nothing at its paths is
+    /// another's.
+    NothingToDownloadOver,
     /// Fetching its info failed, so it never will have it.
     FetchFailed,
     /// Delete is moving its files to the Trash: nothing else is done to it until that ends.
@@ -1336,6 +1345,7 @@ pub struct Actions {
     pub rename: Answer,
     /// Take its Move out of the queue.
     pub cancel_move: Answer,
+    pub download_over: Answer,
     pub open: Answer,
     pub reveal: Answer,
 }
@@ -1355,6 +1365,7 @@ impl Actions {
             move_to: answer(Action::Move),
             rename: answer(Action::Rename),
             cancel_move: answer(Action::CancelMove),
+            download_over: answer(Action::DownloadOver),
             open: answer(Action::Open),
             reveal: answer(Action::Reveal),
         }
@@ -1373,6 +1384,7 @@ impl Actions {
             Action::Move => &self.move_to,
             Action::Rename => &self.rename,
             Action::CancelMove => &self.cancel_move,
+            Action::DownloadOver => &self.download_over,
             Action::Open => &self.open,
             Action::Reveal => &self.reveal,
         }
@@ -1413,6 +1425,8 @@ pub enum Action {
     Rename,
     /// Take a Move that waits its turn out of the queue (#270).
     CancelMove,
+    /// Move the files at its paths that aren't its own to the Trash, and download them (#374).
+    DownloadOver,
     /// Open its [`TorrentInfo::location`]: the file in its default app, or the folder in Finder.
     /// Offered while its files are on disk (even unfinished ones), not while it's fetching info,
     /// missing files, or its destination is unavailable.
@@ -1550,6 +1564,10 @@ pub struct File {
     /// Gone from disk (or of a size it can't have) since it was last checked; its progress is 0.
     /// Only a file whose priority is Normal is missing.
     pub missing: bool,
+    /// At its path is a file that isn't the torrent's (#374): nothing writes into it, and its progress
+    /// is 0. Only while the torrent's files don't match; never missing too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mismatched: bool,
     /// At its path, as the service last looked: what Open, Reveal and Move to Trash act on. Not one
     /// in the Trash, nor one set Off that was never made.
     pub on_disk: bool,
@@ -1596,6 +1614,9 @@ pub enum Status {
     },
     /// Files it had downloaded are gone from disk; resuming downloads them again.
     MissingFiles,
+    /// Files at its paths aren't its own (#374): nothing writes into them. Check checks them again;
+    /// Download over them moves them to the Trash and downloads the torrent's.
+    FilesDontMatch,
     /// Its destination can't be reached, e.g. the drive isn't connected.
     DestinationUnavailable {
         reason: Unavailable,

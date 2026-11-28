@@ -200,9 +200,9 @@ impl Trashed {
     }
 
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
-    /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't. On a
+    /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't, by index. On a
     /// blocking task, never the actor's.
-    pub fn grant(&self, info_hash: &str, granting: &Granting, files: &BTreeSet<usize>) -> Vec<Refused> {
+    pub fn grant(&self, info_hash: &str, granting: &Granting, files: &BTreeSet<usize>) -> Vec<(usize, Refused)> {
         granting.grant(&self.torrent(info_hash).slots, files)
     }
 

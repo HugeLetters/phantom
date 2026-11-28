@@ -92,7 +92,17 @@ impl Found {
     /// noted a file there (one never had nor noted is made as the torrent starts, #374, #385),
     /// something other than a file is, or a file it can't be.
     pub fn is_missing(&self) -> bool {
-        self.taken || (self.at.is_none() && (self.file.progress_bytes > 0 || self.noted != Noted::None)) || self.is_impossible()
+        self.taken
+            || (self.at.is_none() && (self.file.progress_bytes > 0 || self.noted != Noted::None))
+            || (self.is_impossible() && !self.doesnt_match())
+    }
+
+    /// A file of a size it can have is there, but it's another file's too while the torrent hasn't
+    /// all of it (a hard link): read, never written, so it isn't the torrent's to finish (#374).
+    pub fn doesnt_match(&self) -> bool {
+        self.at.is_some_and(|at| at.len <= self.file.size_bytes && at.len >= self.file.progress_bytes)
+            && self.links > 1
+            && !self.whole_but_shared()
     }
 
     /// A file is there that can't be the torrent's: longer than the torrent's, shorter than what was
@@ -181,7 +191,8 @@ mod tests {
             ..found(SIZE)
         };
         assert!(linked(PROGRESS, 0).is_impossible());
-        assert!(!linked(SIZE, 0).is_missing());
+        assert!(linked(PROGRESS, 0).doesnt_match() && !linked(PROGRESS, 0).is_missing(), "it's there, only not the torrent's");
+        assert!(!linked(SIZE, 0).is_missing() && !linked(SIZE, 0).doesnt_match());
         assert!(!linked(PROGRESS, SIZE - PROGRESS).is_missing(), "but for what it shares, which only the other files complete");
     }
 

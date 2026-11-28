@@ -913,6 +913,7 @@ fn undo_refused(id: TorrentId, why: TorrentRefusal) -> CantUndo {
         why @ (R::NotRenamed { .. }
         | R::NoInfoYet
         | R::NotChecking
+        | R::NothingToDownloadOver
         | R::FetchFailed
         | R::NoFile { .. }
         | R::NotTrashed { .. }

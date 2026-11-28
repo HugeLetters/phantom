@@ -1446,7 +1446,7 @@ fn librqbit_side_disagrees(actor: &mut Actor) -> Vec<String> {
                 Phase::FetchFailed { .. }
                     | Phase::Error { .. }
                     | Phase::Unchecked { .. }
-                    | Phase::MissingFiles { .. }
+                    | Phase::FilesDontMatch { .. }
                     | Phase::DestinationUnavailable { .. }
                     | Phase::DeleteFailed { .. }
                     | Phase::Deleting { .. }

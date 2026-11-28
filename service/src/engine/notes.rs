@@ -3,8 +3,11 @@
 //! outlasts a restart and comes back with an Undo.
 //!
 //! - A file is noted **Made** as Phantom makes it at its path (as the torrent is let run, or a write
-//!   into a file set Off that isn't there), and **Matched** as a check that read it ends. Nothing
-//!   notes **Chosen** yet: it's for a file the person chose to download over (gate PR 6).
+//!   into a file set Off that isn't there, or an empty one at its path let write), **Matched** as a
+//!   check that read it ends having found enough of it ([`enough`]), and **Chosen** as the person
+//!   chose to download over the file there (`actor/over.rs`): theirs went to the Trash, and an empty
+//!   one was made in its place. The gate (`slots.rs`) writes only into a file its note names, or an
+//!   empty one with none (gate PR 6, closed by default).
 //! - A file let go of (set Off and gone from its path, or moved to the Trash), or set Normal while it
 //!   isn't there, has no note any more: it's downloaded from nothing, not missing.
 //! - A torrent added back with the pieces librqbit saved (at a start, a let-go, an undo, a move) is
@@ -116,6 +119,13 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
     }
 }
 
+/// Whether a check found enough of a file at its path for it to be the torrent's (#374): `has` bytes of
+/// it where librqbit had `had` as the check began. At least one piece where none was had, else at
+/// least what was had: a file holding less isn't the one that was, whatever pieces of it match.
+pub fn enough(had: u64, has: u64) -> bool {
+    if had == 0 { has > 0 } else { has >= had }
+}
+
 /// `notes` with the files Phantom made, `made` (by index), noted Made.
 pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
     for (i, file) in made {
@@ -162,6 +172,16 @@ mod tests {
         assert!(!notes.contains_key(&3), "read, not kept: missing again");
         checked(&mut notes, &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::from([0]));
         assert!(!notes.contains_key(&0), "none there as it was checked");
+    }
+
+    /// The grant's fourth case (#374): a check that opened the file found a piece of one none was had
+    /// of, else at least what was had.
+    #[test]
+    fn a_check_finds_enough_of_a_file_with_a_piece_where_none_was_had_else_what_was() {
+        assert!(enough(0, 1), "a piece, none had");
+        assert!(!enough(0, 0), "nothing of it matches");
+        assert!(enough(100, 100) && enough(100, 150), "what was had, or more");
+        assert!(!enough(100, 99), "less than was had: another file");
     }
 
     #[test]

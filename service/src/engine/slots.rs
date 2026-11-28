@@ -4,9 +4,13 @@
 //! - [`Slots::open`] is a storage's `init`: the files as just opened, each anew, whatever was open
 //!   before, every one [closed](Opened::Closed): read only, so a check changes nothing on disk. What an
 //!   older storage had open is closed, and its handle is over.
-//! - [`Slots::grant`] opens one for writing, as the torrent is let run: if it's still the file the
-//!   check read (or, not there then, it's made now, `O_EXCL`), no longer than the torrent's and, while
-//!   incomplete, no other file's too (a hard link). What was kept aside of it goes into it first.
+//! - [`Slots::grant`] opens one for writing, as the torrent is let run, and is the only place a write
+//!   is allowed (#374, gate PR 6: closed by default). It's still the file the check read, no longer than
+//!   the torrent's and, while incomplete, no other file's too (a hard link), and the torrent's own: its
+//!   note names it (Phantom made it, a check found enough of it, or the person chose to download over
+//!   it), or it's empty with no note; not there then, it's made now (`O_EXCL`, noted Made). Anything
+//!   else is the person's, and refused ([`Refused::Theirs`]). What was kept aside of it goes into it
+//!   first.
 //! - [`Handle::hand_on`] is librqbit's `take` (as a check ends, at a pause): the files stay open, as
 //!   they are, for the new handle. It waits for each read and write under way; none begins after it
 //!   through the old handle, which finds every file [`HandedOn`](Opened::HandedOn).
@@ -26,7 +30,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use anyhow::{Context, Result, bail};
 
-use super::notes::Identity;
+use super::notes::{Identity, Note};
 use super::parts::Parts;
 use super::store::Info;
 
@@ -130,14 +134,29 @@ impl Slots {
         let fail = |e: std::io::Error| Refused::Failed(format!("{path:?}: {e}"));
         let meta = file.metadata().map_err(fail)?;
         let shared = meta.nlink() > 1;
-        if meta.len() > want.size || (shared && !want.complete) {
+        if meta.len() > want.size {
             *slot = Opened::Closed(Some(file));
             return Err(Refused::NotItsOwn);
+        }
+        // Written, the other name would change too: read only, if it's whole, else not its own.
+        if shared && !want.complete {
+            *slot = Opened::Closed(Some(file));
+            return Err(Refused::Theirs);
         }
         // Complete and another file's too: nothing is to be written, so it stays read only.
         if shared {
             *slot = Opened::Closed(Some(file));
             return Ok(());
+        }
+        // Only the torrent's own is written: the one its note names, or an empty one where none is noted.
+        let noted = want.noted.is_some_and(|noted| noted.is(&Identity::of(&meta)));
+        if !noted && !(meta.len() == 0 && want.noted.is_none()) {
+            *slot = Opened::Closed(Some(file));
+            return Err(Refused::Theirs);
+        }
+        // An empty one is the torrent's once it writes it: noted as made.
+        if !noted {
+            self.was_made(index, &file);
         }
         let opened = self.parts.write_into(index, &file).and_then(|_| super::trashed::grow(&file, want.size));
         match opened {
@@ -216,6 +235,9 @@ pub(super) struct Want {
     pub complete: bool,
     /// The torrent's destination: a file made is made with its folders from there down, never it.
     pub destination: PathBuf,
+    /// The file its note names (#374): the only one at its path it may write, but for an empty one
+    /// where there's no note. None: no note.
+    pub noted: Option<Identity>,
 }
 
 /// What the actor knows of a torrent as it asks for its files to be granted ([`Trashed::grant`]):
@@ -231,11 +253,14 @@ pub(super) struct Granting {
     /// The bytes librqbit says it has of each file, by index.
     progress: Vec<u64>,
     destination: PathBuf,
+    /// Which file at each path is the torrent's, by index (its notes).
+    noted: BTreeMap<usize, Identity>,
 }
 
 impl Granting {
-    pub fn of(info: &Info, progress: Vec<u64>, destination: PathBuf) -> Self {
-        Self { files: info.files.iter().map(|f| (f.len, f.padding)).collect(), shared: info.shared_bytes(), progress, destination }
+    pub fn of(info: &Info, progress: Vec<u64>, destination: PathBuf, notes: &BTreeMap<usize, Note>) -> Self {
+        let noted = notes.iter().map(|(&i, note)| (i, note.file)).collect();
+        Self { files: info.files.iter().map(|f| (f.len, f.padding)).collect(), shared: info.shared_bytes(), progress, destination, noted }
     }
 
     /// File `index`'s [`Want`]; none for padding or a file the torrent hasn't. A file is complete if
@@ -247,12 +272,13 @@ impl Granting {
             size,
             complete: self.progress.get(index).is_some_and(|had| had + self.shared[index] >= size),
             destination: self.destination.clone(),
+            noted: self.noted.get(&index).copied(),
         })
     }
 
-    /// Grants each of `files` on `slots`, one after another: why each that isn't.
-    pub fn grant(&self, slots: &Slots, files: &std::collections::BTreeSet<usize>) -> Vec<Refused> {
-        files.iter().filter_map(|&i| slots.grant(i, &self.want(i)?).err()).collect()
+    /// Grants each of `files` on `slots`, one after another: why each that isn't, by index.
+    pub fn grant(&self, slots: &Slots, files: &std::collections::BTreeSet<usize>) -> Vec<(usize, Refused)> {
+        files.iter().filter_map(|&i| Some((i, slots.grant(i, &self.want(i)?).err()?))).collect()
     }
 }
 
@@ -262,9 +288,12 @@ pub(super) enum Refused {
     /// Another file is at its path than the one the check read (or none, or one where none was): the
     /// check is due again.
     Changed,
-    /// What's at its path isn't the torrent's to write: longer than its, a hard link while incomplete,
-    /// or something other than a file. A size check finds it Missing files.
+    /// What's at its path can't be the torrent's: longer than its, or something other than a file. A
+    /// size check finds it Missing files.
     NotItsOwn,
+    /// The file at its path isn't the torrent's own (#374): no note names it and it isn't empty, or it's
+    /// a hard link while incomplete. Its files don't match.
+    Theirs,
     /// It couldn't be opened, made or written into.
     Failed(String),
     /// It's being read or written, as on a disk that doesn't answer: asked again later.

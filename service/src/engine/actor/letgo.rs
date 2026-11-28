@@ -118,7 +118,7 @@ impl Actor {
     pub(super) fn off_gone(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get(&id) else { return };
         let idle = self.steps.machine().lanes.get(&id).is_none_or(|lane| lane.is_empty());
-        if !idle || !matches!(torrent.lifecycle.phase, Phase::Ready | Phase::MissingFiles { .. }) {
+        if !idle || !matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
             return;
         }
         let (record, have) = (&torrent.record, super::progress(torrent));
@@ -193,7 +193,7 @@ impl Actor {
             | Phase::CheckDue { .. }
             | Phase::Checking { .. }
             | Phase::Unchecked { .. }
-            | Phase::MissingFiles { .. }
+            | Phase::FilesDontMatch { .. }
             | Phase::DestinationUnavailable { .. }
             | Phase::Error { .. }
             | Phase::DeleteFailed { .. }

@@ -191,6 +191,7 @@ fn demo_service() -> MemoryService {
                 progress_bytes: progress,
                 priority,
                 missing: false,
+                mismatched: false,
                 on_disk: false,
             };
             vec![
@@ -242,6 +243,7 @@ fn few_rows_files() -> Vec<File> {
         progress_bytes: (index as u64 % 3) * 20 * MIB,
         priority: if index % 7 == 6 { Priority::Off } else { Priority::Normal },
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     (0..24).map(file).collect()
@@ -277,6 +279,12 @@ fn slow_adds() -> MemoryService {
         .with_torrents(vec![t(0, "debian-13.7.0-amd64-netinst.iso", Status::Seeding, 756 * MIB, 756 * MIB, 0, MIB, 4)])
         .adds_after(1.0, 3.0)
         .rejecting(nobody)
+}
+
+/// The demo's torrents, Big Buck Bunny's files not matching (#374): the person's own interview at its
+/// path, its storyboards gone.
+fn dont_match() -> MemoryService {
+    demo_service().with_missing(4, &[3]).with_not_its_own(4, &[2])
 }
 
 /// An app talking to `service`, its list in already: what a scene acts on at once.
@@ -631,6 +639,25 @@ fn spec() -> AppSpec<Phantom> {
                 s.service = Box::new(demo_service().with_missing(4, &[0]));
                 s.table.select("4");
             }),
+            // Its files don't match (#374): the person's own at one file's path, another gone.
+            ("dont-match", |s| {
+                listed(s, dont_match());
+                s.table.select("4");
+            }),
+            // The same, its row menu open: Download over them.
+            ("dont-match-menu", |s| {
+                listed(s, dont_match());
+                s.table.select("4");
+                overlay::open_menu(s, menu::Open::Row { id: 4, at: (300.0, 150.0) });
+            }),
+            // The same, the palette open on it.
+            ("dont-match-palette", |s| {
+                listed(s, dont_match());
+                s.table.select("4");
+                model::palette::open(s);
+                s.palette.query = rune::TextEdit::new("download");
+                s.palette.query.focused = true;
+            }),
             ("unavailable", |s| {
                 let reason = Unavailable::DriveNotConnected { name: "MyDisk".into() };
                 s.service = Box::new(demo_service().at(0.0, DiskChange::DestinationGone { id: 4, reason }));
@@ -689,6 +716,7 @@ fn spec() -> AppSpec<Phantom> {
                     progress_bytes: 412 * MIB,
                     priority: Priority::Normal,
                     missing: false,
+                    mismatched: false,
                     on_disk: false,
                 };
                 listed(s, demo_service().with_files(0, vec![iso]));
@@ -773,6 +801,7 @@ fn spec() -> AppSpec<Phantom> {
                     progress_bytes: 6100 * MIB,
                     priority: Priority::Normal,
                     missing: false,
+                    mismatched: false,
                     on_disk: false,
                 };
                 let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);

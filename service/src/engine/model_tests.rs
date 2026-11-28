@@ -2585,7 +2585,7 @@ impl Sut {
             actor
                 .torrents
                 .values()
-                .any(|t| matches!(&t.lifecycle.phase, Phase::MissingFiles { gone } if gone.values().any(|g| g.seen == Seen::NotYet)))
+                .any(|t| matches!(&t.lifecycle.phase, Phase::FilesDontMatch { gone } if gone.values().any(|g| g.seen == Seen::NotYet)))
         }));
         !unjudged
     }

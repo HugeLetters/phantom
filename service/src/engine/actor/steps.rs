@@ -516,7 +516,8 @@ impl Actor {
             | TorrentCommand::CancelCheck
             | TorrentCommand::SetPriority { .. }
             | TorrentCommand::Move { .. }
-            | TorrentCommand::CancelMove => None,
+            | TorrentCommand::CancelMove
+            | TorrentCommand::DownloadOver => None,
         };
         // A Remove or a Delete cancels a move of its torrent first, as it comes (#24).
         if let TorrentCommand::Remove | TorrentCommand::Delete = &command {

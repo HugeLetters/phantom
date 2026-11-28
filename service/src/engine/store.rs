@@ -133,6 +133,11 @@ pub struct Saved {
     /// where librqbit's saved pieces are gone (they go as it's taken out). None: nothing is known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
+    /// What librqbit had of each file, by index, as the check under way began (#374): the check must
+    /// find at least as much of a file (a piece, of one it had none of) for it to be the torrent's.
+    /// Kept till a check ends, a crash or a cancel between too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before_check: Vec<u64>,
     /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again
     /// ([`Phase::DeleteFailed`](super::machine::Phase::DeleteFailed)): it comes back so at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -247,6 +252,7 @@ pub struct Record {
     pub round: lifecycle::seeding::Round,
     pub missing: BTreeMap<usize, Missing>,
     pub had: Vec<u64>,
+    pub before_check: Vec<u64>,
     pub delete_failed: Vec<proto::Kept>,
     pub deleting: Vec<PathBuf>,
     pub trashed: Vec<Trashed>,
@@ -374,6 +380,7 @@ impl Record {
             round,
             missing,
             had,
+            before_check,
             delete_failed,
             deleting,
             trashed,
@@ -400,6 +407,7 @@ impl Record {
             round,
             missing,
             had,
+            before_check,
             delete_failed,
             deleting,
             trashed,
@@ -433,6 +441,7 @@ impl Record {
             round: Default::default(),
             missing: BTreeMap::new(),
             had: Vec::new(),
+            before_check: Vec::new(),
             delete_failed: Vec::new(),
             deleting: Vec::new(),
             trashed: Vec::new(),
@@ -460,6 +469,7 @@ impl Record {
             round: self.round,
             missing: self.missing.clone(),
             had: self.had.clone(),
+            before_check: self.before_check.clone(),
             delete_failed: self.delete_failed.clone(),
             deleting: self.deleting.clone(),
             trashed: self.trashed.clone(),
