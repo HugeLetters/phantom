@@ -157,7 +157,7 @@ if [[ -z $remote ]]; then
     use_remote=no
 elif ! linux_ok "$@"; then
     if [[ $where == remote ]]; then
-        echo "heavy: this command runs on the Mac only: $*" >&2
+        echo "heavy: this command runs on the Mac only: ${*:2}" >&2
         exit 2
     fi
     use_remote=no
