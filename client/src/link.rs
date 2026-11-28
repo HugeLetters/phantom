@@ -88,7 +88,7 @@ fn magnet(info_hash: &str, name: Option<&str>, trackers: &[String]) -> String {
         link.push_str("&dn=");
         percent_encode(name, &mut link);
     }
-    for tracker in trackers {
+    for tracker in trackers.iter().filter(|t| !t.trim().is_empty()) {
         link.push_str("&tr=");
         percent_encode(tracker, &mut link);
     }
@@ -215,5 +215,13 @@ mod tests {
             parse_link(&magnet_link(&renamed)),
             Ok(Link::Magnet { info_hash: hash, name: Some("Album".into()), trackers: Vec::new() })
         );
+    }
+
+    /// An empty tracker (#510) makes no `&tr=`.
+    #[test]
+    fn a_magnet_link_has_no_empty_tracker() {
+        let hash = "ab".repeat(20);
+        let info = torrent(hash.clone(), None, vec!["".into(), "  ".into(), "http://t/a".into()]);
+        assert_eq!(magnet_link(&info), format!("magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2Ft%2Fa"));
     }
 }

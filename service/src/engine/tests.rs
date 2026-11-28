@@ -43,6 +43,22 @@ pub(super) fn multi_file_torrent(paths: &[&str]) -> AddSource {
     AddSource::TorrentFile(file)
 }
 
+/// A torrent whose announce is empty or blank (#510) names no tracker: the details pane, the record
+/// and the magnet link carry none.
+#[test]
+fn a_torrent_with_an_empty_announce_has_no_tracker() {
+    let folder = tempfile::tempdir().unwrap();
+    for announce in ["", "  ", "http://127.0.0.1:1/announce"] {
+        let AddSource::TorrentFile(info) = torrent_file("a") else { unreachable!() };
+        let head = format!("d8:announce{}:{announce}", announce.len());
+        let bytes = [head.as_bytes(), &info[1..]].concat();
+        let destination = AbsolutePath::new(folder.path()).unwrap();
+        let prepared = super::prepare(super::Fetched::TorrentFile(bytes), destination).unwrap();
+        let expected: Vec<String> = if announce.trim().is_empty() { vec![] } else { vec![announce.to_owned()] };
+        assert_eq!(prepared.trackers, expected, "announce {announce:?}");
+    }
+}
+
 async fn engine(dir: &Path) -> Engine {
     engine_size_checking_every(dir, SIZE_CHECK_EVERY).await
 }

@@ -616,6 +616,11 @@ pub async fn fetched(source: AddSource) -> Result<Fetched, ServiceError> {
     })
 }
 
+/// The trackers that have a name: an empty announce (#510) is none.
+fn named(trackers: impl IntoIterator<Item = String>) -> Vec<String> {
+    trackers.into_iter().filter(|t| !t.trim().is_empty()).collect()
+}
+
 /// A magnet link or a .torrent file's bytes, with its info hash.
 fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, ServiceError> {
     Ok(match source {
@@ -623,7 +628,7 @@ fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, Servi
         Fetched::Magnet(url) => {
             let magnet = Magnet::parse(&url).map_err(|_| ServiceError::InvalidMagnet)?;
             let info_hash = magnet.as_id20().ok_or(ServiceError::NoV1InfoHash)?.as_string();
-            Prepared { info_hash, name: magnet.name, trackers: magnet.trackers, add: AddTorrent::from_url(url), destination }
+            Prepared { info_hash, name: magnet.name, trackers: named(magnet.trackers), add: AddTorrent::from_url(url), destination }
         }
         Fetched::TorrentFile(bytes) => {
             let torrent = torrent_from_bytes(&bytes).map_err(|e| ServiceError::InvalidTorrentFile { detail: format!("{e:#}") })?;
@@ -633,7 +638,7 @@ fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, Servi
             }
             let info_hash = torrent.info_hash.as_string();
             let name = torrent.info.data.name.map(|n| String::from_utf8_lossy(n.as_ref()).into_owned());
-            let trackers = torrent.iter_announce().map(|t| String::from_utf8_lossy(t.as_ref()).into_owned()).collect();
+            let trackers = named(torrent.iter_announce().map(|t| String::from_utf8_lossy(t.as_ref()).into_owned()));
             Prepared { add: AddTorrent::from_bytes(bytes), info_hash, name, trackers, destination }
         }
     })
