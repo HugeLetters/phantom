@@ -8,24 +8,37 @@
 # slot is held. Slots are lockf(1) locks on /tmp/phantom-heavy.N, released when the command ends,
 # however it ends.
 #
-# The laptop takes the overflow: a command Linux can run (cargo nextest, build, check, clippy, and
-# cargo test unless it may reach gui's appkit or open_events) goes there when both Mac slots are
-# taken, if the laptop answers and has a free slot of its own; until one of either frees, it waits.
-# The laptop runs the branch's pushed commit (scripts/heavy-laptop.sh), so the working tree must
-# match it: no changes to tracked files, HEAD pushed as origin's branch. heavy.sh pushes nothing
-# itself, since a push publishes work in progress to the PR and its reviewers; a tree that doesn't
-# match keeps the run on the Mac. Output streams back; the exit status is the remote command's.
+# An optional remote Linux worker takes the overflow: a command Linux can run (cargo nextest, build,
+# check, clippy, and cargo test unless it may reach gui's appkit or open_events) goes there when the
+# Mac's slots are all taken, if the worker answers and has a free slot of its own; until one of
+# either frees, it waits. The worker runs the branch's pushed commit (scripts/remote.sh), so the
+# working tree must match it: no changes to tracked files, HEAD pushed as origin's branch. heavy.sh
+# pushes nothing itself, since a push publishes work in progress to the PR and its reviewers; a
+# tree that doesn't match keeps the run on the Mac. Output streams back; the exit status is the
+# remote command's. A build there checks the code but leaves no binary here.
 #
-#   PHANTOM_HEAVY_WHERE=mac|laptop   force one (laptop refuses a Mac-only command or an unpushed tree)
-#   PHANTOM_HEAVY_SLOTS              Mac slots (2)
-#   PHANTOM_HEAVY_LAPTOP             ssh host (hp-laptop); empty: never the laptop
-#   PHANTOM_HEAVY_LAPTOP_SLOTS       laptop slots (2)
-# PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the laptop.
+# The worker is set up in scripts/remote.local (git-ignored; see remote.local.example), in this
+# checkout or the main one, or by PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE. Without a host,
+# every run stays on the Mac.
+#   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
+#   PHANTOM_HEAVY_SLOTS              the Mac's slots (2)
+# PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
+here=$(cd "$(dirname "$0")" && pwd)
+host= dir= slots= nice=
+main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+for f in "$here/remote.local" "$main/scripts/remote.local"; do
+    if [[ -f $f ]]; then
+        # shellcheck source=/dev/null
+        . "$f"
+        break
+    fi
+done
+remote=${PHANTOM_REMOTE_HOST:-$host}
+remote_dir=${PHANTOM_REMOTE_DIR:-$dir}
+remote_slots=${PHANTOM_REMOTE_SLOTS:-${slots:-2}}
+remote_nice=${PHANTOM_REMOTE_NICE:-${nice:-10}}
 slots=${PHANTOM_HEAVY_SLOTS:-2}
 where=${PHANTOM_HEAVY_WHERE:-}
-laptop=${PHANTOM_HEAVY_LAPTOP-hp-laptop}
-laptop_slots=${PHANTOM_HEAVY_LAPTOP_SLOTS:-2}
-here=$(cd "$(dirname "$0")" && pwd)
 ssh_opts=(-T -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
 
 if [[ $# -lt 2 || ! $1 =~ ^[0-9]+$ ]]; then
@@ -33,15 +46,15 @@ if [[ $# -lt 2 || ! $1 =~ ^[0-9]+$ ]]; then
     exit 2
 fi
 case $where in
-'' | mac | laptop) ;;
+'' | mac | remote) ;;
 *)
-    echo "heavy: PHANTOM_HEAVY_WHERE is mac or laptop, not '$where'" >&2
+    echo "heavy: PHANTOM_HEAVY_WHERE is mac or remote, not '$where'" >&2
     exit 2
     ;;
 esac
 
 # Whether Linux can run the command as it would here. Anything but cargo stays on the Mac (stills,
-# codesign, hdiutil), as do cargo fmt (no rustfmt on the laptop) and gui's appkit and open_events
+# codesign, hdiutil), as do cargo fmt (a worker may lack rustfmt) and gui's appkit and open_events
 # tests: they're macOS-only and would pass on Linux by running nothing.
 linux_ok() {
     local sub a narrowed= gui=yes
@@ -82,7 +95,7 @@ linux_ok() {
     esac
 }
 
-# Whether the laptop can run this tree: sets branch, commit and subdir, or why.
+# Whether the worker can run this tree: sets branch, commit and subdir, or why.
 why=
 pushed() {
     local tip
@@ -105,23 +118,23 @@ pushed() {
 }
 
 reachable() {
-    ssh -n "${ssh_opts[@]}" "$laptop" true 2>/dev/null
+    ssh -n "${ssh_opts[@]}" "$remote" true 2>/dev/null
 }
 
-# One try on the laptop: 75 when its slots are busy, 76 when the run couldn't be set up, else the
+# One try on the worker: 75 when its slots are busy, 76 when the run couldn't be set up, else the
 # command's status. stdin is a line a second while this script lives: when the ssh or this script
-# is killed, the laptop sees EOF and kills the run.
-on_laptop() {
+# is killed, the worker sees EOF and kills the run.
+on_remote() {
     local secs=$1 name vars=() q a
     shift
     for name in $(compgen -e); do
         case $name in PROPTEST_* | NEXTEST_* | RUST_BACKTRACE | RUST_LOG | CARGO_TERM_COLOR) vars+=("$name=${!name}") ;; esac
     done
-    q="bash -c $(printf %q "$(cat "$here/heavy-laptop.sh")") heavy-laptop"
-    for a in "$laptop_slots" "$secs" "$branch" "$commit" "${subdir:-.}" ${vars[@]+"${vars[@]}"} -- "$@"; do
+    q="bash -c $(printf %q "$(cat "$here/remote.sh")") remote"
+    for a in "$remote_slots" "$remote_nice" "$remote_dir" "$secs" "$branch" "$commit" "${subdir:-.}" ${vars[@]+"${vars[@]}"} -- "$@"; do
         q+=" $(printf %q "$a")"
     done
-    { while kill -0 $$ 2>/dev/null && echo; do sleep 1; done; } 2>/dev/null | ssh "${ssh_opts[@]}" "$laptop" "$q"
+    { while kill -0 $$ 2>/dev/null && echo; do sleep 1; done; } 2>/dev/null | ssh "${ssh_opts[@]}" "$remote" "$q"
     return "${PIPESTATUS[1]}"
 }
 
@@ -136,27 +149,37 @@ on_mac() {
     done
 }
 
-# The laptop, if it can take the run: sets use_laptop to yes or no, the first time it matters.
-use_laptop=
-if [[ -z $laptop ]] || ! linux_ok "$@"; then
-    if [[ $where == laptop ]]; then
+# The worker, if it can take the run: sets use_remote to yes or no, the first time it matters.
+use_remote=
+if [[ -z $remote ]]; then
+    use_remote=no
+elif ! linux_ok "$@"; then
+    if [[ $where == remote ]]; then
         echo "heavy: this command runs on the Mac only: $*" >&2
         exit 2
     fi
-    use_laptop=no
+    use_remote=no
 elif [[ $where == mac ]]; then
-    use_laptop=no
+    use_remote=no
 fi
-if [[ $where == laptop ]]; then
+if [[ -n $remote && -z $remote_dir ]]; then
+    echo "heavy: a remote host ($remote) needs its folder too: dir= in scripts/remote.local, or PHANTOM_REMOTE_DIR" >&2
+    exit 2
+fi
+if [[ $where == remote ]]; then
+    if [[ -z $remote ]]; then
+        echo "heavy: no remote worker set up (scripts/remote.local.example)" >&2
+        exit 2
+    fi
     if ! pushed; then
-        echo "heavy: can't run on $laptop: $why" >&2
+        echo "heavy: can't run on $remote: $why" >&2
         exit 2
     fi
     if ! reachable; then
-        echo "heavy: $laptop doesn't answer" >&2
+        echo "heavy: $remote doesn't answer" >&2
         exit 2
     fi
-    use_laptop=yes
+    use_remote=yes
     slots=0
 fi
 
@@ -164,24 +187,24 @@ waited=0
 next_probe=0
 while :; do
     on_mac "$@"
-    if [[ -z $use_laptop ]]; then
-        if pushed; then use_laptop=yes; else
-            echo "heavy: the Mac's slots are taken; not using $laptop: $why" >&2
-            use_laptop=no
+    if [[ -z $use_remote ]]; then
+        if pushed; then use_remote=yes; else
+            echo "heavy: the Mac's slots are taken; not using $remote: $why" >&2
+            use_remote=no
         fi
     fi
-    if [[ $use_laptop == yes ]] && ((SECONDS >= next_probe)); then
-        if [[ $where != laptop ]] && ! reachable; then
-            ((next_probe == 0)) && echo "heavy: $laptop doesn't answer; trying it again each minute" >&2
+    if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
+        if [[ $where != remote ]] && ! reachable; then
+            ((next_probe == 0)) && echo "heavy: $remote doesn't answer; trying it again each minute" >&2
             next_probe=$((SECONDS + 60))
         else
-            on_laptop "$@"
+            on_remote "$@"
             rc=$?
             case $rc in
             75) ;;
             76)
-                [[ $where == laptop ]] && exit 76
-                use_laptop=no
+                [[ $where == remote ]] && exit 76
+                use_remote=no
                 ;;
             *) exit $rc ;;
             esac

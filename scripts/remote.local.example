@@ -1,0 +1,17 @@
+# An optional remote Linux worker for scripts/heavy.sh. Copy to scripts/remote.local (git-ignored)
+# in the main checkout, where every worktree's heavy.sh finds it, and fill in. heavy.sh sources it;
+# PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE override it. Without a host, every run stays on the Mac.
+#
+# The worker needs: ssh access with a key (heavy.sh runs ssh in BatchMode), a clone of this repo at
+# <dir>/phantom whose origin is this repo's GitHub (fetched over the worker's own access), Rust via
+# rustup (~/.cargo/bin) at this repo's version, cargo-nextest, and flock(1).
+
+# The ssh host (a name from ~/.ssh/config).
+host=my-linux-box
+# The worker's folder: the clone, wt/<branch> worktrees and a target.<slot> per slot. A leading ~/ is
+# the worker's home: keep it quoted, or the Mac's shell expands it to the Mac's.
+dir='~/phantom-remote'
+# How many runs it takes at once.
+slots=2
+# The runs' niceness there.
+nice=10
