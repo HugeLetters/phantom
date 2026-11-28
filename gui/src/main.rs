@@ -639,16 +639,11 @@ fn spec() -> AppSpec<Phantom> {
                 s.service = Box::new(demo_service().with_missing(4, &[0]));
                 s.table.select("4");
             }),
-            // Its files don't match (#374): the person's own at one file's path, another gone.
+            // Its files don't match (#374): the person's own at one file's path, another gone. Right-click its
+            // row (a script) for Download over them.
             ("dont-match", |s| {
                 listed(s, dont_match());
                 s.table.select("4");
-            }),
-            // The same, its row menu open: Download over them.
-            ("dont-match-menu", |s| {
-                listed(s, dont_match());
-                s.table.select("4");
-                overlay::open_menu(s, menu::Open::Row { id: 4, at: (300.0, 150.0) });
             }),
             // The same, the palette open on it.
             ("dont-match-palette", |s| {
