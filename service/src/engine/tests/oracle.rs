@@ -1381,7 +1381,13 @@ impl World {
             );
             if stopped {
                 presses += 1;
-                let _ = self.command(TorrentCommand::Resume).await;
+                // Files that aren't its own (Phantom's own from before a Remove, say, which no note names any
+                // more) are downloaded over, to the Trash: nothing is erased (#374).
+                let press = match status {
+                    Some(Status::FilesDontMatch) => TorrentCommand::DownloadOver,
+                    _ => TorrentCommand::Resume,
+                };
+                let _ = self.command(press).await;
             }
         }
         self.judge("it's complete again");

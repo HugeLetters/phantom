@@ -1245,13 +1245,16 @@ impl Actor {
         }
     }
 
-    /// Grants torrent `id`'s files it gets now, on the actor, as its start does: whether every one was.
+    /// Grants torrent `id`'s files it gets now, on the actor, as its start does, noting what it made:
+    /// whether every one was.
     #[cfg(test)]
-    pub(super) fn grant_now(&self, id: TorrentId) -> bool {
+    pub(super) fn grant_now(&mut self, id: TorrentId) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return false };
         let granting = Granting::of(info, handle.stats().file_progress, torrent.record.destination.to_path_buf(), &torrent.record.notes);
-        self.guard.trashed().grant(&torrent.record.info_hash, &granting, &torrent.record.normal()).is_empty()
+        let granted = self.guard.trashed().grant(&torrent.record.info_hash, &granting, &torrent.record.normal()).is_empty();
+        self.note_made(id);
+        granted
     }
 
     /// Has librqbit, stopped, ask its peers for every piece it doesn't have of the files it gets.
