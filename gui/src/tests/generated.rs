@@ -1271,10 +1271,17 @@ impl StateMachineTest for Screen {
                         0 => {
                             assert_eq!(short, client::display::already_in_list(), "the status bar says it's in the list already: {short:?}")
                         }
-                        _ => assert!(
-                            short == client::display::already_in_list() || short.starts_with("Couldn't undo the "),
-                            "the status bar says why: {short:?}"
-                        ),
+                        // The refusal for a taken place is an error notice, which `newest_told` skips: the
+                        // bar's newest line of all is it (#512).
+                        _ => {
+                            let newest = rt.state.bar.entries().last().map(|e| e.notice.clone()).expect("a notice");
+                            assert!(
+                                newest.short == client::display::already_in_list()
+                                    || (newest.severity == Severity::Error && newest.short.starts_with("Couldn't undo the ")),
+                                "the status bar says why: {:?}",
+                                newest.short
+                            )
+                        }
                     },
                     None => {}
                 }
@@ -2147,6 +2154,25 @@ impl StateMachineTest for Moves {
     fn check_invariants(sut: &Sut, rows: &Rows) {
         <Screen as StateMachineTest>::check_invariants(sut, rows)
     }
+}
+
+/// #512, found by the generated test: two torrents of one file, one removed, then Undo. The place
+/// is the other's, so the Undo is refused, and the status bar's newest line is the error "Couldn't
+/// undo the Remove", not the "Removed" before it. (The check read the newest notice that isn't an
+/// error, which is "Removed".)
+#[test]
+fn a_refused_undo_of_a_remove_tells_its_error_after_removed() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: true,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let steps = [Action::AddAll(vec![Link::File(2), Link::File(2)]), Action::Select(2), Action::Remove, Action::Undo(Which::Main)];
+    replay(setup, steps);
 }
 
 /// An example of what #236 found on master. In one frame the app applied a snapshot built for
