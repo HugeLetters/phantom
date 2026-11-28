@@ -26,7 +26,9 @@ impl Ui {
             .radius(k.radius.md)
             .padding(self.spacing.s5, self.spacing.s3)
             .font(k.ty.text_small)
-            .max_width(Some(MAX_WIDTH - 2.0 * self.spacing.s5))
+            // None: as wide as the window leaves (its width less the margins and padding), never cut; the
+            // box is as wide as the text needs.
+            .max_width(None)
             .gap(self.spacing.s2)
             .delay(EXPLAIN_AFTER.as_secs_f64())
             .shadows(k.elevation.md.iter().copied())

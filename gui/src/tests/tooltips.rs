@@ -85,18 +85,31 @@ fn every_tooltip_is_one_look_with_a_visible_edge_in_both_appearances() {
     assert_ne!(seen[0].fill, seen[1].fill, "Dark and Light each have their own");
 }
 
-/// A long path is wrapped inside a card that's no wider than 320 points, shown whole.
+/// A tooltip is as wide as its text needs, up to the window's width less its margins: a long path
+/// is one line in a 960-wide window, wraps (whole, inside the window) in a 480-wide one, and a short
+/// tooltip stays short.
 #[test]
-fn a_long_path_wraps_in_the_tooltip_whole() {
+fn a_tooltip_is_as_wide_as_its_text_up_to_the_window() {
     for dark in [true, false] {
-        let cards = main_cards(dark);
-        let (short, short_box, _) = &cards[0];
-        assert!(short.contains("Add"), "{short}");
-        for (text, tip, _) in &cards[1..] {
-            assert!(tip[2] <= 320.0 + 0.5, "{text:?}: no wider than a note: {tip:?}");
-            assert!(tip[3] > short_box[3] * 1.5, "{text:?}: more than a line tall, so wrapped: {tip:?}");
-        }
-        assert!(cards.iter().any(|(t, _, _)| t.contains(PATH)), "whole, not cut");
+        let mut rt = app_in(tears(PATH), dark);
+        super::tap(&mut rt, "rows/1");
+        super::settle(&mut rt);
+        let on = |rt: &mut Runtime<Phantom>, width: f32, key| {
+            rt.set_viewport((width, 700.0), 2.0);
+            wait(rt, 0.3);
+            card_on(rt, key)
+        };
+        let (short, short_box, _) = on(&mut rt, 960.0, "add-file");
+        assert!(short.contains("Add") && short_box[2] < 200.0, "stays short: {short:?} {short_box:?}");
+        let (text, wide, _) = on(&mut rt, 1400.0, "details-location");
+        assert!(text.contains(PATH), "whole, not cut: {text:?}");
+        assert!(wide[2] > 320.5 && wide[2] < 1400.0, "wider than a note, inside the window: {wide:?}");
+        assert!(wide[3] < short_box[3] * 1.5, "one line at 1400: {wide:?} against {short_box:?}");
+        let (text, narrow, _) = on(&mut rt, 480.0, "details-location");
+        assert!(text.contains(PATH), "whole, not cut: {text:?}");
+        assert!(narrow[0] >= 0.0 && narrow[0] + narrow[2] <= 480.0, "inside the window: {narrow:?}");
+        assert!(narrow[2] > 400.0, "as wide as the window leaves: {narrow:?}");
+        assert!(narrow[3] > short_box[3] * 1.5, "wrapped at 480: {narrow:?}");
     }
 }
 
