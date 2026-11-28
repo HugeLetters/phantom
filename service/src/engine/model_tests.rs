@@ -440,11 +440,12 @@ impl Pack {
         if self.checking.is_some() {
             return Status::Checking;
         }
-        if !self.theirs.is_empty() {
-            return Status::FilesDontMatch;
-        }
         if self.unchecked && self.missing.is_empty() {
             return Status::Unchecked;
+        }
+        // Not one Unchecked, which says nothing of its files: Missing files, if any are gone.
+        if !self.theirs.is_empty() && !self.unchecked {
+            return Status::FilesDontMatch;
         }
         match (self.missing.is_empty(), self.running, self.complete()) {
             (false, ..) => Status::MissingFiles,

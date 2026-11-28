@@ -1058,7 +1058,12 @@ impl Actor {
             // A check ended: the files it read are noted, those it found enough of; those it didn't, at
             // their paths, aren't the torrent's, and stop it (#374). Saved with the phase.
             if matches!(before, Phase::Checking { .. }) && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
-                let theirs = note_checked(torrent, self.guard.trashed());
+                // What librqbit said it has as the check ended, not what it says a moment later.
+                let have = match &event {
+                    Event::Observed(Observation::Idle { have }) if !have.is_empty() => have.clone(),
+                    _ => progress(torrent),
+                };
+                let theirs = note_checked(torrent, self.guard.trashed(), &have);
                 torrent.lifecycle =
                     decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
             }
@@ -2172,13 +2177,13 @@ impl Torrent {
 
 /// Notes the files a check of `torrent` just read, as it ends ([`notes::checked`]), from its storage
 /// in `trashed`: each it gets, didn't find missing, and is the torrent's (noted so already, or the
-/// check found enough of it, [`notes::enough`]) is noted; one it found none at, found missing, or
-/// found too little of, has no note. Those last, not empty, aren't the torrent's: returned, by index.
-fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed) -> BTreeSet<usize> {
+/// check found enough of it, [`notes::enough`], librqbit having `have` of each as it ended) is noted;
+/// one it found none at, found missing, or found too little of, has no note. Those last, not empty,
+/// aren't the torrent's: returned, by index.
+fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: &[u64]) -> BTreeSet<usize> {
     let read = trashed.identities(&torrent.record.info_hash);
     let missing = missing(&torrent.lifecycle.phase);
     let normal = torrent.record.normal();
-    let have = progress(torrent);
     let absent: BTreeSet<usize> = read.iter().filter(|(i, at)| at.is_none() && normal.contains(i)).map(|(i, _)| *i).collect();
     let mut read: BTreeMap<usize, notes::Identity> =
         read.into_iter().filter(|(i, _)| normal.contains(i)).filter_map(|(i, at)| Some((i, at?))).collect();
