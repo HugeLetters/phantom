@@ -1048,17 +1048,17 @@ impl Actor {
                 bitv::forget(&bitv::path(&session, &torrent.record.info_hash));
             }
             // A check begins: what it had of each file is the bar a file must clear to be noted, kept
-            // till a check ends, across a crash or a cancel too (#374).
+            // till a check finds the file its own, across a crash or a cancel too, and never lowered by
+            // what a check read of a file that wasn't (#374).
             let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
-            if checks(&torrent.lifecycle.phase) && !checks(&before) && !before.unchecked() && torrent.record.before_check.is_empty() {
-                torrent.record.before_check =
-                    Some(progress(torrent)).filter(|p| !p.is_empty()).unwrap_or_else(|| torrent.record.had.clone());
+            if checks(&torrent.lifecycle.phase) && !checks(&before) && !before.unchecked() {
+                let had = Some(progress(torrent)).filter(|p| !p.is_empty()).unwrap_or_else(|| torrent.record.had.clone());
+                torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
             }
             // A check ended: the files it read are noted, those it found enough of; those it didn't, at
             // their paths, aren't the torrent's, and stop it (#374). Saved with the phase.
             if matches!(before, Phase::Checking { .. }) && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
                 let theirs = note_checked(torrent, self.guard.trashed());
-                torrent.record.before_check.clear();
                 torrent.lifecycle =
                     decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
             }
@@ -2177,6 +2177,8 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed) -> BTr
     let empty = |i: &usize| paths.get(*i).and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.len() == 0);
     let theirs = read.keys().copied().filter(|i| !missing.contains(i) && !kept.contains(i) && !empty(i)).collect();
     notes::checked(&mut torrent.record.notes, &read, &kept, &absent);
+    // Those it took for its own have met the bar; the others keep it for the next check.
+    notes::met(&mut torrent.record.before_check, &kept);
     theirs
 }
 

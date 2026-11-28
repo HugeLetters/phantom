@@ -126,6 +126,26 @@ pub fn enough(had: u64, has: u64) -> bool {
     if had == 0 { has > 0 } else { has >= had }
 }
 
+/// The bar a check must clear for each file, by index, as it begins: what was had of it now, `had`,
+/// and never less than the bar a check left it (`kept`), which a file that wasn't the torrent's keeps:
+/// what a check read of the person's file doesn't lower it.
+pub fn bar(kept: &[u64], had: &[u64]) -> Vec<u64> {
+    (0..kept.len().max(had.len())).map(|i| kept.get(i).copied().unwrap_or(0).max(had.get(i).copied().unwrap_or(0))).collect()
+}
+
+/// The check that ended took the files `own` (by index) for the torrent's: their bar is met, and goes.
+/// None left, there's no bar.
+pub fn met(bar: &mut Vec<u64>, own: &BTreeSet<usize>) {
+    for i in own {
+        if let Some(b) = bar.get_mut(*i) {
+            *b = 0;
+        }
+    }
+    if bar.iter().all(|b| *b == 0) {
+        bar.clear();
+    }
+}
+
 /// `notes` with the files Phantom made, `made` (by index), noted Made.
 pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
     for (i, file) in made {
@@ -182,6 +202,19 @@ mod tests {
         assert!(!enough(0, 0), "nothing of it matches");
         assert!(enough(100, 100) && enough(100, 150), "what was had, or more");
         assert!(!enough(100, 99), "less than was had: another file");
+    }
+
+    /// A file that wasn't the torrent's keeps the bar it had: the pieces a check read of the person's
+    /// file don't lower it for the next check. One taken for the torrent's has met it.
+    #[test]
+    fn the_bar_is_kept_for_a_file_that_wasnt_the_torrents() {
+        let mut kept = bar(&[], &[300, 300]);
+        assert_eq!(kept, [300, 300]);
+        met(&mut kept, &BTreeSet::from([1]));
+        assert_eq!(kept, [300, 0], "file 0 wasn't its own");
+        assert_eq!(bar(&kept, &[100, 200]), [300, 200], "a check that read 100 of the person's file");
+        met(&mut kept, &BTreeSet::from([0, 1]));
+        assert!(kept.is_empty(), "every one met it");
     }
 
     #[test]

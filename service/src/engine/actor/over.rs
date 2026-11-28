@@ -41,8 +41,9 @@ impl Actor {
         // Made again where the person's went, empty: the torrent's, noted Chosen, before anything
         // else can be put there.
         let torrent = self.torrents.get_mut(&id).expect("just found");
+        let destination = torrent.record.destination.to_path_buf();
         for (i, path) in files.iter().filter(|(_, path)| went.contains(path)) {
-            if let Some(file) = made_empty(path) {
+            if let Some(file) = made_empty(&destination, path) {
                 torrent.record.notes.insert(*i, Note { file, why: Why::Chosen });
             }
         }
@@ -61,10 +62,11 @@ impl Actor {
     }
 }
 
-/// An empty file made at `path`, never over anything put there since nor through a link: which file
-/// it is.
-fn made_empty(path: &std::path::Path) -> Option<Identity> {
+/// An empty file made at `path`, with its folders from `destination` down (the trashing tidies a folder
+/// it left empty), never over anything put there since nor through a link: which file it is.
+fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<Identity> {
     use std::os::unix::fs::OpenOptionsExt;
+    super::super::trashed::make_folders(destination, path.parent()?).ok()?;
     let file = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path).ok()?;
     Identity::of_file(&file)
 }

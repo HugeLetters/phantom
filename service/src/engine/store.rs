@@ -133,9 +133,10 @@ pub struct Saved {
     /// where librqbit's saved pieces are gone (they go as it's taken out). None: nothing is known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
-    /// What librqbit had of each file, by index, as the check under way began (#374): the check must
-    /// find at least as much of a file (a piece, of one it had none of) for it to be the torrent's.
-    /// Kept till a check ends, a crash or a cancel between too.
+    /// What librqbit had of each file, by index, as a check began (#374): a check must find at least as
+    /// much of a file (a piece, of one it had none of) for it to be the torrent's. Kept for a file till a
+    /// check finds it the torrent's, across a crash or a cancel too; never lowered by what a check read
+    /// of a file that wasn't (`notes::bar`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before_check: Vec<u64>,
     /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again

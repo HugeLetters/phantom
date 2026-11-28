@@ -5665,6 +5665,7 @@ mod absent_file;
 mod checks;
 mod counted;
 mod crashed;
+mod deny;
 mod letgo;
 mod links;
 mod moving;
