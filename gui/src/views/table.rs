@@ -172,9 +172,9 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
             ui.row_toggle(action == Action::Pause, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id))
         }
         // A press on it is taken, so it doesn't reach the row and select it.
-        None => ui
-            .row_toggle(crate::model::toggle_icon(t) == Action::Pause, strong, Some(&toggle_off_tip(t)))
-            .on_press(|_: &mut Phantom| {}),
+        None => {
+            ui.row_toggle(crate::model::toggle_icon(t) == Action::Pause, strong, Some(&toggle_off_tip(t))).on_press(|_: &mut Phantom| {})
+        }
     };
     row().w_full().h_full().center().child(button)
 }

@@ -1801,8 +1801,14 @@ fn an_undo_that_fails_takes_its_row_away_with_one_notice() {
     assert!(pause(&mut rt).contains("BeingPutBack"), "refused while it's put back");
     wait(&mut rt, 2.0);
     assert!(rt.state.torrents.iter().all(|t| t.id != 0), "gone again: its undo was refused");
-    let errors: Vec<String> =
-        rt.state.bar.entries().iter().filter(|e| e.notice.severity == crate::notice::Severity::Error).map(|e| e.notice.short.clone()).collect();
+    let errors: Vec<String> = rt
+        .state
+        .bar
+        .entries()
+        .iter()
+        .filter(|e| e.notice.severity == crate::notice::Severity::Error)
+        .map(|e| e.notice.short.clone())
+        .collect();
     assert!(matches!(&errors[..], [one] if one.starts_with("Couldn't")), "one notice, saying why: {errors:?}");
     let refused = pause(&mut rt);
     assert!(refused.contains("NotInList") && !refused.contains("BeingPutBack"), "not in the list: {refused}");
