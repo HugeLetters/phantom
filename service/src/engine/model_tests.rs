@@ -2277,7 +2277,8 @@ impl ReferenceStateMachine for EngineModel {
             }
         }
         model.let_go_off_and_gone();
-        model.open_files(disk_before, matches!(step, Step::Undo));
+        // An undo puts files back, and so does a rollback the trash's gate opening or a stop lets finish.
+        model.open_files(disk_before, matches!(step, Step::Undo | Step::ReleaseTrash | Step::Restart | Step::Kill));
         model
     }
 }
@@ -2290,13 +2291,14 @@ impl Model {
     }
 
     /// What librqbit has open once a step settled: a torrent added again, or added back as it let go of
-    /// pieces, has its files as they are now, and one missing is closed.
-    fn open_files(&mut self, disk_before: [[OnDisk; FILES]; PACKS], undo: bool) {
+    /// pieces, has its files as they are now, and one missing is closed. A file made during the step is
+    /// another than any before, but one a step that `puts_back` brought back from the Trash.
+    fn open_files(&mut self, disk_before: [[OnDisk; FILES]; PACKS], puts_back: bool) {
         for (k, f) in (0..PACKS).flat_map(|k| (0..FILES).map(move |f| (k, f))) {
             // Not one a grant made during the step: that one has its inode, and is open.
             let granted =
                 self.torrents.values().any(|t| matches!(t, Torrent::Pack(p) if p.pack == k && p.open[f] == Some(self.inodes[k][f])));
-            if !undo && !granted && disk_before[k][f] == OnDisk::Absent && self.disk[k][f] == OnDisk::Sparse {
+            if !puts_back && !granted && disk_before[k][f] == OnDisk::Absent && self.disk[k][f] == OnDisk::Sparse {
                 self.new_inode(k, f);
             }
         }
@@ -4232,4 +4234,22 @@ fn a_file_replaced_by_hand_before_a_move_is_checked_and_the_torrents() {
 fn a_file_overwritten_by_hand_before_a_move_doesnt_match_after_it() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, Overwrite { pack: 0, file: 0 }, Move(0)]);
+}
+
+/// Found by a 256-case run for gate PR 6: the model was wrong. A file Phantom made, which a Delete then
+/// took to the Trash, comes back as the same file when a stop lets the aborted Delete's rollback finish:
+/// still noted Made, it's the torrent's, and a Check downloads into it.
+#[test]
+fn a_made_file_put_back_by_a_rollback_a_stop_finishes_is_still_the_torrents() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        DeleteFile { pack: 1, file: 0 },
+        HoldTrash,
+        Resume(0),
+        Delete(0),
+        Undo,
+        Restart,
+        Check(0),
+    ]);
 }
