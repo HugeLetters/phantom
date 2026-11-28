@@ -4170,3 +4170,21 @@ fn a_file_overwritten_before_an_undone_delete_doesnt_match_once_its_torrent_is_b
         ReleaseTrash,
     ]);
 }
+
+/// Found by a 256-case run for gate PR 6, when a Resume waited behind an aborted Delete's rollback
+/// and was shown done, Checking. Since #468 nothing waits behind a put-back: the Resume of a torrent
+/// whose files don't match is refused while it's being put back, and once the trash's gate opens it's
+/// still Files don't match.
+#[test]
+fn a_resume_while_a_torrent_whose_files_dont_match_is_put_back_is_refused() {
+    use Step::*;
+    replay(&[
+        Overwrite { pack: 0, file: 0 },
+        Add { pack: Some(0), paused: false },
+        HoldTrash,
+        Delete(0),
+        Undo,
+        Resume(0),
+        ReleaseTrash,
+    ]);
+}
