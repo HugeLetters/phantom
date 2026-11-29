@@ -549,6 +549,7 @@ mod peer {
 
     #[derive(Debug)]
     pub enum Error {
+        #[allow(dead_code, reason = "the Unix peer's arm, matched alike; nothing here to be gone")]
         Gone,
         Refused(anyhow::Error),
     }
