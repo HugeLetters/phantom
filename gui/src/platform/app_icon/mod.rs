@@ -287,7 +287,7 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
 }
 
 /// Where a bundle's custom icon lives: the resource fork of the hidden `Icon\r` in its root.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 pub fn custom_icon_data(bundle: &Path) -> PathBuf {
     bundle.join("Icon\r/..namedfork/rsrc")
 }
