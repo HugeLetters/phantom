@@ -193,7 +193,8 @@ mod tests {
             }
         }
 
-        /// The magnet link of any torrent parses back to its info hash, name and trackers.
+        /// The magnet link of any torrent parses back to its info hash, name and trackers, all but
+        /// the blank ones (#519: whitespace alone, by `str::trim`, is no tracker).
         #[test]
         fn a_magnet_link_round_trips(
             hash in "[0-9a-f]{40}",
@@ -201,6 +202,7 @@ mod tests {
             trackers in proptest::collection::vec("\\PC{1,40}", 0..4),
         ) {
             let link = magnet_link(&torrent(hash.clone(), name.clone(), trackers.clone()));
+            let trackers = trackers.into_iter().filter(|t| !t.trim().is_empty()).collect();
             prop_assert_eq!(parse_link(&link), Ok(Link::Magnet { info_hash: hash, name, trackers }), "{}", link);
         }
     }
@@ -217,11 +219,12 @@ mod tests {
         );
     }
 
-    /// An empty tracker (#510) makes no `&tr=`.
+    /// An empty or blank tracker (#510, #541) makes no `&tr=`: blank by `str::trim`, as the
+    /// service has it, so a Unicode space such as U+2000 is blank too.
     #[test]
     fn a_magnet_link_has_no_empty_tracker() {
         let hash = "ab".repeat(20);
-        let info = torrent(hash.clone(), None, vec!["".into(), "  ".into(), "http://t/a".into()]);
+        let info = torrent(hash.clone(), None, vec!["".into(), "  ".into(), "\u{2000}".into(), "http://t/a".into()]);
         assert_eq!(magnet_link(&info), format!("magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2Ft%2Fa"));
     }
 }
