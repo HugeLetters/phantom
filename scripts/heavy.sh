@@ -12,10 +12,12 @@
 # check, clippy, and cargo test unless it may reach gui's appkit or open_events) goes there when it
 # answers and has a free slot; if its slots are all busy the Mac's free slot takes it, and if
 # neither is free it waits for whichever frees first. A worker that doesn't answer (a 3 s probe,
-# remembered for a minute) leaves the run to the Mac. Mac-only commands stay on the Mac. The worker runs the branch's pushed commit (scripts/remote.sh), so the
-# working tree must match it: no changes to tracked files, HEAD pushed as origin's branch. heavy.sh
-# pushes nothing itself, since a push publishes work in progress to the PR and its reviewers; a
-# tree that doesn't match keeps the run on the Mac. Output streams back; the exit status is the
+# remembered for a minute) leaves the run to the Mac. Mac-only commands stay on the Mac. The worker runs the branch's pushed commit (scripts/remote.sh); a
+# tree that isn't pushed as it is (uncommitted changes, unpushed commits) goes as a snapshot pushed
+# to a throwaway ref refs/heavy/<branch>-<pid>, deleted when the run ends (a killed -9 run leaves
+# it: delete it with git push origin :refs/heavy/...). A detached HEAD stays on the Mac, loudly.
+# Run from a worktree, a copy that differs from the main checkout's re-executes the main
+# checkout's, so the routing is always master's; the cwd's tree is what runs. Output streams back; the exit status is the
 # remote command's. A build there checks the code but leaves no binary here.
 #
 # The worker is set up in scripts/remote.local (git-ignored; see remote.local.example), in this
@@ -29,6 +31,13 @@ export PHANTOM_HEAVY=1
 here=$(cd "$(dirname "$0")" && pwd)
 host= dir= slots= nice=
 main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+# Routing is master's, whatever branch the worktree started from: a copy that differs from the main
+# checkout's hands over to it. The tree it works on is still the caller's (the cwd).
+if [[ -z ${PHANTOM_HEAVY_REEXEC:-} && -n $main && $here != "$main/scripts" && -f $main/scripts/heavy.sh ]] &&
+    ! cmp -s "$0" "$main/scripts/heavy.sh"; then
+    export PHANTOM_HEAVY_REEXEC=1
+    exec /bin/bash "$main/scripts/heavy.sh" "$@"
+fi
 for f in "$here/remote.local" "$main/scripts/remote.local"; do
     if [[ -f $f ]]; then
         # shellcheck source=/dev/null
@@ -98,17 +107,17 @@ linux_ok() {
     esac
 }
 
-# Whether the worker can run this tree: sets branch, commit and subdir, or why.
+# Whether the worker can run this tree as it is: sets branch, commit and subdir, or why.
 why=
 pushed() {
     local tip
     branch=$(git symbolic-ref --quiet --short HEAD) || { why="HEAD is detached"; return 1; }
+    subdir=$(git rev-parse --show-prefix)
     if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
         why="uncommitted changes: commit and push them first"
         return 1
     fi
     commit=$(git rev-parse HEAD)
-    subdir=$(git rev-parse --show-prefix)
     tip=$(git ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1)
     if [[ -z $tip ]]; then
         why="$branch isn't on origin: push it first"
@@ -118,6 +127,47 @@ pushed() {
         why="HEAD isn't origin/$branch ($(git rev-parse --short "$tip")): push first"
         return 1
     fi
+}
+
+# A tree that isn't pushed as it is goes to the worker as a snapshot: a commit on HEAD holding the
+# working tree (tracked changes and untracked, unignored files), pushed to a throwaway ref
+# refs/heavy/<branch>-<pid> that is deleted when this script ends. Not visible as a branch or PR.
+snap_ref=
+cleanup() {
+    [[ -n $snap_ref ]] && git push -q origin ":$snap_ref" >/dev/null 2>&1
+    return 0
+}
+trap cleanup EXIT
+trap 'exit 143' HUP INT TERM
+snapshot() {
+    local idx tree
+    idx=$(mktemp "${TMPDIR:-/tmp}/phantom-heavy-index.XXXXXX") || return 1
+    rm -f "$idx"
+    tree=$(
+        export GIT_INDEX_FILE=$idx
+        git read-tree HEAD && git add -A -- "$(git rev-parse --show-toplevel)" >/dev/null 2>&1 && git write-tree
+    )
+    rm -f "$idx"
+    [[ -n $tree ]] || { why="couldn't snapshot the tree"; return 1; }
+    commit=$(git commit-tree "$tree" -p HEAD -m "heavy.sh snapshot of $branch") || { why="couldn't snapshot the tree"; return 1; }
+    snap_ref=refs/heavy/${branch//[^A-Za-z0-9._-]/_}-$$
+    if ! git push -q origin "$commit:$snap_ref" >/dev/null 2>&1; then
+        snap_ref=
+        why="couldn't push the snapshot to origin"
+        return 1
+    fi
+    return 0
+}
+
+# Sets branch, commit and subdir for the worker: the pushed commit, else a snapshot of the tree.
+# Returns 1 with why when neither works.
+prepare() {
+    local reason
+    pushed && return 0
+    reason=$why
+    [[ $why == "HEAD is detached" ]] && return 1
+    echo "heavy: $reason; running a snapshot of the tree on $remote (commit and push to run the commit itself)" >&2
+    snapshot
 }
 
 # The worker may be off: a 3 s connect timeout, and 10 s for the whole probe, in case it answers
@@ -137,7 +187,7 @@ on_remote() {
     done
     vars+=(PHANTOM_HEAVY=1)
     q="bash -c $(printf %q "$(cat "$here/remote.sh")") remote"
-    for a in "$remote_slots" "$remote_nice" "$remote_dir" "$secs" "$branch" "$commit" "${subdir:-.}" ${vars[@]+"${vars[@]}"} -- "$@"; do
+    for a in "$remote_slots" "$remote_nice" "$remote_dir" "$secs" "$branch" "$commit" "${subdir:-.}" "${snap_ref:--}" ${vars[@]+"${vars[@]}"} -- "$@"; do
         q+=" $(printf %q "$a")"
     done
     { while kill -0 $$ 2>/dev/null && echo; do sleep 1; done; } 2>/dev/null | ssh "${ssh_opts[@]}" "$remote" "$q"
@@ -183,18 +233,15 @@ if [[ $where == remote ]]; then
         echo "heavy: no remote worker set up (scripts/remote.local.example)" >&2
         exit 2
     fi
-    if ! pushed; then
-        echo "heavy: can't run on $remote: $why" >&2
-        exit 2
-    fi
     if ! reachable; then
         echo "heavy: $remote doesn't answer" >&2
         exit 2
     fi
+    if ! prepare; then
+        echo "heavy: can't run on $remote: $why" >&2
+        exit 2
+    fi
     slots=0
-elif [[ $use_remote == yes ]] && ((next_probe == 0)) && ! pushed; then
-    echo "heavy: running on the Mac, not $remote: $why" >&2
-    use_remote=no
 fi
 
 # The worker comes first for what Linux can run; the Mac takes the overflow, or everything when the
@@ -210,8 +257,8 @@ while :; do
         else
             up=yes
             rm -f "$down_file"
-            if [[ -z ${commit:-} ]] && ! pushed; then
-                echo "heavy: running on the Mac, not $remote: $why" >&2
+            if [[ -z ${commit:-} && $where != remote ]] && ! prepare; then
+                echo "heavy: RUNNING ON THE MAC, not $remote: $why. Commit and push to use the laptop." >&2
                 use_remote=no
                 continue
             fi

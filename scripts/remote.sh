@@ -1,7 +1,7 @@
 #!/bin/bash
 # The remote Linux worker's side of scripts/heavy.sh, which sends this file's text over ssh (it isn't
 # run from a checkout there, so it works whatever the worker has checked out):
-#   bash -c "<this file>" remote SLOTS NICE DIR SECONDS BRANCH COMMIT SUBDIR [VAR=value...] -- command [args...]
+#   bash -c "<this file>" remote SLOTS NICE DIR SECONDS BRANCH COMMIT SUBDIR SNAPREF [VAR=value...] -- command [args...]
 #
 # DIR (a leading ~/ is the worker's home) holds a clone of the repo, DIR/phantom, whose origin is
 # the Mac's. The script takes a free slot of SLOTS (flock(1) on /tmp/phantom-heavy.N, the Mac's lockf
@@ -16,8 +16,8 @@
 # of their own. stdin is the link to the Mac: heavy.sh writes a line a second, and at EOF (the ssh
 # or heavy.sh killed, the Mac gone) the session is killed and the slot freed.
 set -u
-slots=$1 niceness=$2 dir=$3 secs=$4 branch=$5 commit=$6 subdir=$7
-shift 7
+slots=$1 niceness=$2 dir=$3 secs=$4 branch=$5 commit=$6 subdir=$7 snapref=$8
+shift 8
 vars=()
 while [[ $# -gt 0 && $1 != -- ]]; do
     vars+=("$1")
@@ -92,6 +92,9 @@ prune() {
 {
     flock -w 300 7 || fail "the git lock stayed busy for 5 minutes"
     git -C "$main" fetch --quiet --prune origin || fail "git fetch failed in $main"
+    if [[ $snapref != - ]]; then # a snapshot: a throwaway ref, fetched by name, kept only as objects
+        git -C "$main" fetch --quiet origin "$snapref" || fail "couldn't fetch the snapshot $snapref"
+    fi
     git -C "$main" cat-file -e "$commit^{commit}" 2>/dev/null || fail "$commit isn't on origin"
     if [[ -e $wt ]]; then
         ours "$wt" || fail "$wt exists and isn't heavy.sh's worktree; leaving it alone"
