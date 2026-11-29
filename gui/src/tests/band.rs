@@ -17,7 +17,7 @@ const AROUND: Around = Around { front: Some(Which::Main), panel: false };
 const LAYOUTS: [&str; 3] = ["appmenu:close", ":minimize,maximize,close", "close,minimize,maximize:"];
 
 /// The app with Linux's band, its window buttons as `layout` puts them: what Rune's frame reports
-/// of them (`Cx::chrome_insets`), which the GNOME adapter reads.
+/// of them (`Cx::chrome_insets`), which the `Linux` adapter reads.
 fn on_linux(service: MemoryService, layout: &str, dark: bool) -> Runtime<Phantom> {
     let mut rt = app_in(service, dark);
     rt.state.frame = Box::new(Linux::new());
@@ -378,6 +378,45 @@ fn alt_released_by_losing_focus_a_click_or_altgr_opens_nothing() {
     alt(&mut rt, false);
     assert!(main_open(&rt), "a tap of Alt after the window is back still opens it");
 
+    // winit's order when the window loses focus with Alt held: the modifiers go empty (Rune
+    // releases the held Alt from that), then the focus is lost, both before a frame handles
+    // either. X11 sends Alt's key-up between the two. The release must not open the menu first.
+    use rune::{PhysicalInput, PhysicalKeyCode};
+    let alt_key = |pressed: bool| PhysicalInput::Key {
+        key: PhysicalKeyCode::AltLeft,
+        mods: Mods { alt: pressed, ..Mods::default() },
+        pressed,
+        repeat: false,
+        text: None,
+        consumed_mods: Default::default(),
+    };
+    // A host reports the modifiers' flags as well as the key: Rune sees a flag turn off.
+    let alt_down = |rt: &mut Runtime<Phantom>| {
+        rt.physical_input(PhysicalInput::Modifiers(Mods { alt: true, ..Mods::default() }));
+        rt.physical_input(alt_key(true));
+    };
+    for (order, key_up) in [("Wayland", false), ("X11", true)] {
+        let mut rt = new();
+        alt_down(&mut rt);
+        settle(&mut rt);
+        rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+        if key_up {
+            rt.physical_input(alt_key(false));
+        }
+        rt.window_focus(false);
+        settle(&mut rt);
+        settle(&mut rt);
+        assert!(!main_open(&rt), "{order}: Alt+Tab (modifiers empty, then the focus lost) opens nothing");
+    }
+
+    // A tap of Alt as a host sends it still opens the menu.
+    let mut rt = new();
+    alt_down(&mut rt);
+    settle(&mut rt);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    settle(&mut rt);
+    assert!(main_open(&rt), "a physical tap of Alt opens it");
+
     // A click on the list between the press and the release.
     let mut rt = new();
     alt(&mut rt, true);
@@ -427,7 +466,7 @@ fn f10_and_alt_leave_the_clash_dialog_and_the_palette_up() {
 
 /// The band at every GNOME layout, both Tones, at the default size and the 640 pt minimum: the
 /// window buttons' room holds nothing of Phantom's, the main menu sits at the other end, the
-/// toolbar between, nothing overlapping or cut, the field's placeholder whole, and room to drag the
+/// toolbar between, nothing overlapping or cut, the field's placeholder the longest of `PLACEHOLDERS` that fits (the last, cut with "…", where none does; the harness can't see drawn truncation, so the choice is what's checked), and room to drag the
 /// window either side of the field.
 #[test]
 fn the_band_fits_whole_wherever_the_window_buttons_are() {

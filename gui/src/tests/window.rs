@@ -1,5 +1,5 @@
 //! The main window's layout (#33): the list's columns are in the person's order, a drag on a header
-//! moving one, and hide from the right end as it narrows, never cut and never all; the header's
+//! moving one, and hide from the right end as it narrows, never cut and never all; the columns
 //! menu hides and shows any of them; all kept in `gui.json`. The details pane is as tall as its
 //! content, taking the room a short list leaves, its divider drags and is kept; its header is two
 //! lines with a left and a right side; its tabs switch and are kept. The selected row stays in
@@ -288,7 +288,7 @@ fn narrowing_hides_from_the_right_end() {
 /// wanted; a pick hides or shows it, Name too, kept in `gui.json`, the same after a restart. The
 /// last column showing stays, whatever's picked.
 #[test]
-fn the_main_menu_hides_any_column_but_the_last() {
+fn the_columns_menu_hides_any_column_but_the_last() {
     let kept = Kept_::new();
     let mut rt = app(listed());
     rt.state.prefs = kept.prefs();
@@ -377,7 +377,7 @@ fn the_last_column_on_screen_stays_though_others_are_wanted() {
 }
 
 /// With every column hidden (a `gui.json` written by hand) the list still shows its first, and the
-/// header menu ticks it: what shows is what's ticked.
+/// columns menu ticks it: what shows is what's ticked.
 #[test]
 fn the_column_showing_when_all_are_hidden_is_ticked_in_the_menu() {
     let mut rt = app(listed());
@@ -797,7 +797,7 @@ fn a_toggle_the_service_lists_no_action_for_is_shown_disabled() {
     assert!(matches!(status_of(&rt, 1), Status::Error { .. }), "and does nothing");
 }
 
-/// The toggle is no column: not in the order, not in the header menu, in front of every column
+/// The toggle is no column: not in the order, not in the columns menu, in front of every column
 /// whatever the order, and there at the narrowest window, where columns hide.
 #[test]
 fn the_toggle_is_no_column_and_stays_first() {
@@ -824,7 +824,7 @@ fn the_toggle_is_no_column_and_stays_first() {
         .filter(|e| !e.exiting && e.role == "menuitemcheckbox" && e.path.contains("columns-menu"))
         .filter_map(|e| e.label)
         .collect();
-    assert_eq!(items.len(), Column::ALL.len(), "the header menu lists the columns only: {items:?}");
+    assert_eq!(items.len(), Column::ALL.len(), "the columns menu lists the columns only: {items:?}");
 }
 
 /// The toggle's glyph color in row `id`.

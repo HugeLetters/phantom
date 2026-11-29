@@ -245,6 +245,11 @@ Phantom, with the menu bar's items, keys and greying, built from the same declar
 or F10 opens it.
 _Avoid_: hamburger, app menu, primary menu
 
+**Columns menu**:
+The menu on a right-click of the list's column header: it hides and shows the columns (all but the
+last one showing), as View ▸ Columns does. Not the main menu.
+_Avoid_: header menu, main menu (for this)
+
 **Menu entry**:
 Linux's way into Phantom from the app grid and the dock: `io.github.hugeletters.phantom.desktop`
 in `~/.local/share/applications`, named after the app id the windows report, and its icon in the

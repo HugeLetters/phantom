@@ -171,8 +171,8 @@ impl WindowFrame for Windows {
     }
 
     fn menu(&self) -> bool {
-        // Asked for before anything else (`Phantom::new`): it needs no frame, and Windows has no
-        // menu bar either.
+        // Windows has no menu bar either, so the band has the main menu; it needs no frame, so
+        // `Phantom::new` can ask before one exists.
         true
     }
 }

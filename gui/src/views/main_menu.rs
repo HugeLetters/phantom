@@ -27,8 +27,20 @@ const AROUND: Around = Around { front: Some(Which::Main), panel: false };
 pub struct Subs {
     top: Option<String>,
     inner: Option<String>,
+    alt: Tap,
+}
+
+/// A tap of the left Alt: down on its own, then released.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Tap {
+    #[default]
+    Idle,
     /// Alt went down on its own and nothing came since: its release opens the menu.
-    alt: bool,
+    Down,
+    /// Alt was released. The menu opens in the frame's `poll` ([`settle`]), once what was queued
+    /// with the release has been handled: a window losing focus sends the modifiers' release
+    /// first (winit on Wayland and X11), and that is no tap.
+    Released,
 }
 
 /// The main menu's button's key.
@@ -67,8 +79,8 @@ fn blocked(s: &Phantom) -> bool {
     matches!(crate::overlay::up(s), Some(Overlay::Clash | Overlay::Palette))
 }
 
-/// F10, or the left Alt pressed and let go with nothing between, opens the main menu where the
-/// band has one, and closes it; whether it was one of those. Neither does anything while the
+/// F10, or the left Alt pressed and let go with nothing between (the menu follows in [`settle`]),
+/// opens the main menu where the band has one, and closes it; whether it was one of those. Neither does anything while the
 /// clash dialog or the palette is up. Any other key, before the main window's own keys see it, ends
 /// an Alt's tap ([`interrupt`]), and so do a press of the pointer and the window losing focus
 /// ([`cancel_tap`]). The right Alt is AltGr on many layouts: no tap.
@@ -77,7 +89,7 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent) -> bool {
         return false;
     }
     if blocked(s) {
-        s.main_menu.alt = false;
+        s.main_menu.alt = Tap::Idle;
         return false;
     }
     let alt = |m: &Modifier| matches!(m, Modifier::AltLeft);
@@ -86,29 +98,45 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent) -> bool {
         Key::Modifier { modifier, pressed: true } if alt(modifier) => {
             // Alone: no other modifier held with it.
             let rune::Mods { shift, cmd, ctrl, logo, .. } = ev.mods;
-            s.main_menu.alt = !(shift || cmd || ctrl || logo);
+            s.main_menu.alt = if shift || cmd || ctrl || logo { Tap::Idle } else { Tap::Down };
             return false;
         }
-        Key::Modifier { modifier, pressed: false } if alt(modifier) && std::mem::take(&mut s.main_menu.alt) => toggle(s),
+        Key::Modifier { modifier, pressed: false } if alt(modifier) && s.main_menu.alt == Tap::Down => {
+            s.main_menu.alt = Tap::Released;
+        }
         _ => {
-            s.main_menu.alt = false;
+            s.main_menu.alt = Tap::Idle;
             return false;
         }
     }
     true
 }
 
+/// Opens or closes the main menu for a tap of Alt that was released, if nothing ended it since:
+/// `poll` calls this after the frame's queued input, so a focus loss queued with the release
+/// ([`cancel_tap`]) comes first. Whether the menu changed.
+pub fn settle(s: &mut Phantom) -> bool {
+    let released = s.main_menu.alt == Tap::Released;
+    if released {
+        s.main_menu.alt = Tap::Idle;
+        if s.frame.menu() && !blocked(s) {
+            toggle(s);
+        }
+    }
+    released
+}
+
 /// Ends a tap of Alt: a press of the pointer between Alt's press and its release, or the window
 /// losing focus (Rune then releases every held modifier, as Alt+Tab does), is no tap.
 pub fn cancel_tap(s: &mut Phantom) {
-    s.main_menu.alt = false;
+    s.main_menu.alt = Tap::Idle;
 }
 
 /// A key the window sees before anything takes it: one that isn't Alt's own ends its tap, so Alt+F
 /// typed into a field opens nothing.
 pub fn interrupt(s: &mut Phantom, ev: &KeyEvent) {
     if !matches!(ev.key, Key::Modifier { .. }) {
-        s.main_menu.alt = false;
+        s.main_menu.alt = Tap::Idle;
     }
 }
 
