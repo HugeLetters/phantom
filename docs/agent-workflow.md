@@ -199,3 +199,6 @@
    installs, and only after the user says go on the desk.
    Headless Chrome (tests, artifacts) is always closed normally (`browser.close()`), never
    killed.
+   A note in `coordination/` (git-ignored, the main checkout only) is temporary: once its
+   findings are an issue, an ADR, a domain doc or `docs/research/`, it's deleted. Git doesn't
+   keep it, so move what lasts first. `machines.md` stays.
