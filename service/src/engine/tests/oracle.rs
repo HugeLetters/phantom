@@ -1877,3 +1877,17 @@ async fn a_persons_file_of_one_piece_put_while_stopped_isnt_taken_at_the_start()
     ];
     World::run(&Peers::start().await, &Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, true).await;
 }
+
+/// Found by this test at 256 cases (gate PR 6): a person's file with one of the torrent's pieces put
+/// where its whole file was, then a Move. The Move dropped the replaced file's note and what was had
+/// of it, and its check took that one piece for enough, as where none was had, writing into the
+/// person's file. What was had of it is the bar that check must clear.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_put_over_a_whole_one_isnt_taken_by_a_moves_check_for_one_piece() {
+    let steps = vec![
+        Step::During(Do::Normal { file: 0 }, By::Put { file: 0, kind: OnePiece }),
+        Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }),
+        Step::Settle,
+    ];
+    World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
+}

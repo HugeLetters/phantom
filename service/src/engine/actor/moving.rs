@@ -46,7 +46,7 @@ use tracing::warn;
 
 use super::super::files::Destination;
 use super::super::moving::{self, Refused, Restored, Stop};
-use super::super::notes::Identity;
+use super::super::notes::{self, Identity};
 use super::super::store::{Moving, Names};
 use super::super::undo::{Back, Entry};
 use super::super::{Failure, bitv};
@@ -761,6 +761,15 @@ impl Actor {
             if let Some(at) = paths.get(*i).and_then(|p| Identity::at(p)).filter(|_| named) {
                 note.file = at;
             }
+        }
+        // What was had of a file replaced by hand is the bar the check must clear to take the file at its
+        // path for the torrent's (#374), though none of it is had once moved: else a piece of the
+        // person's file that matches would be enough, as where none was had.
+        let had: Vec<u64> = (0..paths.len())
+            .map(|i| if mover.replaced.contains(&i) { torrent.polled.file_progress.get(i).copied().unwrap_or(0) } else { 0 })
+            .collect();
+        if !mover.replaced.is_empty() {
+            torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
         }
         let before = torrent.lifecycle.phase.clone();
         torrent.lifecycle = super::decide(&torrent.lifecycle, &moved(stages::Event::Ended)).expect("never refused");
