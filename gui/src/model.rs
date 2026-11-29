@@ -86,6 +86,8 @@ pub struct Phantom {
     pub inbox: Inbox<Phantom>,
     /// The window in front, which keys go to.
     pub front: Which,
+    /// Settings shows, as it last said (it opened or closed): the Window menu lists it while it does.
+    pub settings_shown: bool,
     /// A field of Settings is being edited, as Settings last said: ⌘Z there is the field's own.
     pub settings_editing: bool,
     /// A field of Settings has the focus, as Settings last said: Edit is the field's own there.
@@ -151,11 +153,11 @@ pub struct Phantom {
     pub service_settings: Option<proto::Settings>,
     /// The row menu whose Move to ▸ is open: its submenu shows while that menu is the one open.
     pub move_sub: Option<crate::menu::Open>,
-    /// How the OS frames the window, its header with it: where the window buttons are, and whether
-    /// the header has the main menu (`platform::header`).
-    pub frame: Box<dyn crate::platform::header::WindowFrame>,
-    /// The main menu's open submenus, while it's open (`views::header_menu`).
-    pub header_menu: crate::views::header_menu::Subs,
+    /// How the OS frames the window, its band with it: where the window buttons are, and whether
+    /// the band has the main menu (`platform::band`).
+    pub frame: Box<dyn crate::platform::band::WindowFrame>,
+    /// The main menu's open submenus, while it's open (`views::main_menu`).
+    pub main_menu: crate::views::main_menu::Subs,
 }
 
 /// One batch of adds made with no control in the window (files dropped on it or opened from
@@ -386,6 +388,7 @@ impl Phantom {
             inbox: crate::windows::link(|| {}).1,
             front: Which::Main,
             settings_editing: false,
+            settings_shown: false,
             settings_field: false,
             settings_palette: false,
             files_focused: false,
@@ -414,8 +417,8 @@ impl Phantom {
             default_folder: None,
             service_settings: None,
             move_sub: None,
-            frame: crate::platform::header::os(),
-            header_menu: Default::default(),
+            frame: crate::platform::band::os(),
+            main_menu: Default::default(),
         }
     }
 
@@ -587,7 +590,7 @@ pub fn close_empty_menu(s: &mut Phantom) {
         Menu::Closed => return,
         Menu::Open(MenuOpen::Row { .. }) => crate::commands::on_torrents_offered(s).is_empty(),
         Menu::Open(MenuOpen::File { .. }) => crate::commands::on_files_offered(s).is_empty(),
-        Menu::Open(MenuOpen::Columns { .. } | MenuOpen::Header) => false,
+        Menu::Open(MenuOpen::Columns { .. } | MenuOpen::Main) => false,
     };
     if empty {
         s.menu = s.menu.then(Event::Close);

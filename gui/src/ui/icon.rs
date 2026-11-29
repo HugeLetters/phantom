@@ -68,7 +68,7 @@ pub enum Icon {
     ResumeSolid,
     /// Two solid bars: Pause.
     PauseSolid,
-    /// Three lines (☰): the header's main menu, off the Mac.
+    /// Three lines (☰): the band's main menu, off the Mac.
     Menu,
 }
 

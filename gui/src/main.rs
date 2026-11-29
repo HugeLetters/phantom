@@ -13,7 +13,7 @@ mod changes;
 mod commands;
 mod listed;
 mod menu;
-// The menu bar, as data: macOS shows it at the top of the screen, elsewhere the header's main menu.
+// The menu bar, as data: macOS shows it at the top of the screen, elsewhere the band's main menu.
 mod menu_bar;
 mod model;
 mod notice;
@@ -124,7 +124,7 @@ fn scripted_drag(now: f64, tx: &mut Tx) {
 /// setting's (through the shortcut table); Escape closes the status bar's popover, or else clears
 /// the selection, which closes the details pane.
 fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if views::header_menu::on_key(s, ev) {
+    if views::main_menu::on_key(s, ev) {
         return true;
     }
     match ev.key {
@@ -517,12 +517,12 @@ fn kept_app_icon(
     .with_tints(tints)
 }
 
-/// The demo list, a torrent selected, under Linux's header with the window buttons as `layout`
+/// The demo list, a torrent selected, under Linux's band with the window buttons as `layout`
 /// puts them.
-fn header_scene(s: &mut Phantom, layout: &str) {
+fn band_scene(s: &mut Phantom, layout: &str) {
     s.service = Box::new(demo_service());
     s.table.select("0");
-    s.frame = Box::new(platform::header::Still::gnome(layout));
+    s.frame = Box::new(platform::band::Still::gnome(layout));
 }
 
 fn spec() -> AppSpec<Phantom> {
@@ -568,21 +568,26 @@ fn spec() -> AppSpec<Phantom> {
                 s.service = Box::new(demo_service());
                 s.table.select("0");
             }),
-            // The header as Linux has it (`platform::header`), the window buttons where GNOME's
+            // The band as Linux has it (`platform::band`), the window buttons where GNOME's
             // `button-layout` puts them: close alone at the right (GNOME's default), all three at the
             // right, all three at the left; the main menu open, and its Torrent menu. A still draws
             // no window buttons, only their room.
-            ("header-linux", |s| header_scene(s, "appmenu:close")),
-            ("header-linux-right", |s| header_scene(s, ":minimize,maximize,close")),
-            ("header-linux-left", |s| header_scene(s, "close,minimize,maximize:")),
-            ("header-menu", |s| {
-                header_scene(s, "appmenu:close");
-                s.menu = menu::Menu::Open(menu::Open::Header);
+            ("band-linux", |s| band_scene(s, "appmenu:close")),
+            ("band-linux-right", |s| band_scene(s, ":minimize,maximize,close")),
+            ("band-linux-left", |s| band_scene(s, "close,minimize,maximize:")),
+            // Where the system keeps its frame (KDE, sway, X11): none of the window buttons in the band.
+            ("band-linux-system", |s| {
+                band_scene(s, "appmenu:close");
+                s.frame = Box::new(platform::band::Still::system());
             }),
-            ("header-menu-torrent", |s| {
-                header_scene(s, "appmenu:close");
-                s.menu = menu::Menu::Open(menu::Open::Header);
-                s.header_menu = views::header_menu::Subs::at("Torrent");
+            ("main-menu", |s| {
+                band_scene(s, "appmenu:close");
+                s.menu = menu::Menu::Open(menu::Open::Main);
+            }),
+            ("main-menu-torrent", |s| {
+                band_scene(s, "appmenu:close");
+                s.menu = menu::Menu::Open(menu::Open::Main);
+                s.main_menu = views::main_menu::Subs::at("Torrent");
             }),
             // The window (#33): a torrent in an error, at a seeding limit; a list of two torrents, one of many
             // files, the pane taking the room; the Info tab; the columns in another order.
@@ -1551,6 +1556,12 @@ fn isolate_headless() {
 }
 
 fn main() {
+    // The main window's band has no Windows frame yet (`platform::band::Windows`), and its
+    // stubs are reached on the way to the first frame: refuse before building the app.
+    if cfg!(windows) {
+        eprintln!("unsupported on Windows: the main window's band (docs/platform-parity.md, Windows gaps)");
+        std::process::exit(1);
+    }
     // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else.
     #[cfg(target_os = "linux")]
     if std::env::args_os().nth(1).is_some_and(|a| a == platform::desktop_entry::WRITE_FLAG) {
@@ -1586,8 +1597,8 @@ fn main() {
     }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::data_dir().join("gui.json")) } else { Ok(vec![]) };
-    // The toolbar is in the header band (#33), framed as the OS frames it (`platform::header`).
-    let main_app = platform::header::os().install(App::new(spec()), theme::Spacing::phantom().toolbar);
+    // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
+    let main_app = platform::band::os().install(App::new(spec()), theme::Spacing::phantom().toolbar);
     let mut app = main_app
         .standard_menus()
         .keep_running()

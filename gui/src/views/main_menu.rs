@@ -1,4 +1,4 @@
-//! The header's main menu (☰), where the OS has no menu bar (`platform::header`): the menu bar's
+//! The band's main menu (☰), where the OS has no menu bar (`platform::band`): the menu bar's
 //! menus (`menu_bar::build`), each a submenu of one pull-down under its button, File, Edit,
 //! Torrent, View and Window, then the app menu's own items (Settings…, Quit Phantom). The items,
 //! their keys and their greying are the menu bar's, read from the same declaration; what's macOS's
@@ -15,10 +15,11 @@ use rune::{El, Key, KeyEvent, Modifier, Tx};
 use crate::menu::{Event, Menu, Open};
 use crate::menu_bar::{self, Around, Elsewhere, Item, Keys, Own};
 use crate::model::Phantom;
+use crate::overlay::Overlay;
 use crate::ui::{Entry, Icon, Ui};
 use crate::windows::Which;
 
-/// What the menu bar would be for the main window in front: the header's is the main window's.
+/// What the menu bar would be for the main window in front: the band's is the main window's.
 const AROUND: Around = Around { front: Some(Which::Main), panel: false };
 
 /// The main menu's open submenus: a menu (File ▸), and in it a submenu (View ▸ Columns ▸).
@@ -31,65 +32,83 @@ pub struct Subs {
 }
 
 /// The main menu's button's key.
-pub const BUTTON: &str = "header-menu-button";
+pub const BUTTON: &str = "main-menu-button";
 
-/// The main menu's button, in the header, with the menu under it while it's open.
+/// The main menu's button, in the band, with the menu under it while it's open.
 pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
-    let open = s.menu == Menu::Open(Open::Header);
+    let open = s.menu == Menu::Open(Open::Main);
     let trigger = rune_kit::IconButton::new(ui.icon(Icon::Menu))
         .variant(rune_kit::IconButtonVariant::Ghost)
         .label(client::display::main_menu())
         .on_press(|s: &mut Phantom| toggle(s));
     let trigger = crate::ui::keyed_el(BUTTON, ui.glyph_el(trigger));
-    let entries = entries(&menu_bar::build(s, AROUND), &s.header_menu);
-    let on_sub = |s: &mut Phantom, id: &str, open: bool| s.header_menu.set(id, open);
+    let entries = entries(&menu_bar::build(s, AROUND), &s.main_menu);
+    let on_sub = |s: &mut Phantom, id: &str, open: bool| s.main_menu.set(id, open);
     let close = |s: &mut Phantom| close(s);
-    ui.pull_down("header-menu", trigger, open, entries, pick, on_sub, close, overlays)
+    ui.pull_down("main-menu", trigger, open, entries, pick, on_sub, close, overlays)
 }
 
 /// Opens the main menu, over whatever else was open, or closes it.
 pub fn toggle(s: &mut Phantom) {
-    match s.menu == Menu::Open(Open::Header) {
+    match s.menu == Menu::Open(Open::Main) {
         true => close(s),
-        false => crate::overlay::open_menu(s, Open::Header),
+        false => crate::overlay::open_menu(s, Open::Main),
     }
 }
 
 fn close(s: &mut Phantom) {
     s.menu = s.menu.then(Event::Close);
-    s.header_menu = Subs::default();
+    s.main_menu = Subs::default();
 }
 
-/// F10, or Alt pressed and let go with nothing between, opens the main menu where the header has
-/// one, and closes it; whether it was one of those. Any other key, before the main window's own
-/// keys see it, ends an Alt's tap ([`interrupt`]).
+/// Whether something modal is up that F10 and Alt must leave alone: opening the main menu closes
+/// the other overlays, and closing the clash dialog abandons its pending Move (`moving::abandon`).
+fn blocked(s: &Phantom) -> bool {
+    matches!(crate::overlay::up(s), Some(Overlay::Clash | Overlay::Palette))
+}
+
+/// F10, or the left Alt pressed and let go with nothing between, opens the main menu where the
+/// band has one, and closes it; whether it was one of those. Neither does anything while the
+/// clash dialog or the palette is up. Any other key, before the main window's own keys see it, ends
+/// an Alt's tap ([`interrupt`]), and so do a press of the pointer and the window losing focus
+/// ([`cancel_tap`]). The right Alt is AltGr on many layouts: no tap.
 pub fn on_key(s: &mut Phantom, ev: &KeyEvent) -> bool {
     if !s.frame.menu() {
         return false;
     }
-    let alt = |m: &Modifier| matches!(m, Modifier::AltLeft | Modifier::AltRight);
+    if blocked(s) {
+        s.main_menu.alt = false;
+        return false;
+    }
+    let alt = |m: &Modifier| matches!(m, Modifier::AltLeft);
     match &ev.key {
         Key::Function(10) if ev.mods == rune::Mods::default() => toggle(s),
         Key::Modifier { modifier, pressed: true } if alt(modifier) => {
             // Alone: no other modifier held with it.
             let rune::Mods { shift, cmd, ctrl, logo, .. } = ev.mods;
-            s.header_menu.alt = !(shift || cmd || ctrl || logo);
+            s.main_menu.alt = !(shift || cmd || ctrl || logo);
             return false;
         }
-        Key::Modifier { modifier, pressed: false } if alt(modifier) && std::mem::take(&mut s.header_menu.alt) => toggle(s),
+        Key::Modifier { modifier, pressed: false } if alt(modifier) && std::mem::take(&mut s.main_menu.alt) => toggle(s),
         _ => {
-            s.header_menu.alt = false;
+            s.main_menu.alt = false;
             return false;
         }
     }
     true
 }
 
+/// Ends a tap of Alt: a press of the pointer between Alt's press and its release, or the window
+/// losing focus (Rune then releases every held modifier, as Alt+Tab does), is no tap.
+pub fn cancel_tap(s: &mut Phantom) {
+    s.main_menu.alt = false;
+}
+
 /// A key the window sees before anything takes it: one that isn't Alt's own ends its tap, so Alt+F
 /// typed into a field opens nothing.
 pub fn interrupt(s: &mut Phantom, ev: &KeyEvent) {
     if !matches!(ev.key, Key::Modifier { .. }) {
-        s.header_menu.alt = false;
+        s.main_menu.alt = false;
     }
 }
 
@@ -172,7 +191,14 @@ fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
     choice(&own.id, &own.title, hint, own.enabled, checked)
 }
 
+/// The room after a key hint, so that it ends where a submenu row's arrow does: the kit draws the
+/// arrow's glyph inside a 16 pt box, a few points in from the row's edge, and a hint at the edge.
+/// Thin spaces, which the menu's width counts too.
+pub const HINT_END: char = '\u{2009}';
+const HINT_ROOM: usize = 3;
+
 fn choice(id: &str, label: &str, hint: Option<String>, enabled: bool, checked: Option<bool>) -> Entry {
+    let hint = hint.map(|h| h + &HINT_END.to_string().repeat(HINT_ROOM));
     let icon = checked.filter(|on| *on).map(|_| Icon::Check);
     let (id, label) = (id.to_owned().into(), label.to_owned());
     match enabled {
@@ -200,7 +226,12 @@ fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
 /// bar's would, if the menu bar still offers it.
 fn pick(s: &mut Phantom, id: &str, tx: &mut Tx) {
     if id.starts_with(MENU) || id.starts_with(SUB) {
-        return s.header_menu.set(id, true);
+        // A click on a submenu's row closed every open submenu, its own menu among them, as it
+        // does for any pick; the row is in that menu, so it opens again with the row's submenu.
+        if let Some((menu, _)) = id.strip_prefix(SUB).and_then(|rest| rest.split_once(':')) {
+            s.main_menu.set(&format!("{MENU}{menu}"), true);
+        }
+        return s.main_menu.set(id, true);
     }
     close(s);
     let menus = menu_bar::build(s, AROUND);

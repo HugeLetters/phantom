@@ -7,7 +7,7 @@ pub(crate) mod columns_menu;
 pub(crate) mod details;
 mod empty;
 pub(crate) mod file_menu;
-pub(crate) mod header_menu;
+pub(crate) mod main_menu;
 pub(crate) mod palette;
 pub(crate) mod row_menu;
 pub mod settings;
@@ -28,7 +28,7 @@ use crate::service::AddRequest;
 use crate::theme::preset::Appearance;
 use crate::ui::Ui;
 
-/// The window, in the look of the system's Appearance: the toolbar in the titlebar band, then the
+/// The window, in the look of the system's Appearance: the toolbar in the band, then the
 /// list, the divider and the details pane, which share the room (#33), then the status bar.
 pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // What the views built below offer, registered as they're built (#33).
@@ -71,20 +71,19 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     }
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
     cx.titlebar_height(sp.toolbar);
-    let header = crate::platform::header::Header::of(&*s.frame, cx);
+    let ends = crate::platform::band::Ends::of(&*s.frame, cx);
     let inset = cx.titlebar_inset();
     // The band's room, as last laid out (the default window's before the first layout).
     let band = toolbar::Band {
         width: cx.layout_size("app").map_or(960.0, |[w, _]| w),
-        header,
+        ends,
         add: cx.layout_size("add-focus").map_or(50.0, |[w, _]| w),
         add_file: cx.layout_size("add-file").map_or(84.0, |[w, _]| w),
-        menu: cx.layout_size(header_menu::BUTTON).map_or(32.0, |[w, _]| w),
-        least: ui.placeholder_width(toolbar::PLACEHOLDERS[toolbar::PLACEHOLDERS.len() - 1]),
+        menu: cx.layout_size(main_menu::BUTTON).map_or(32.0, |[w, _]| w),
         edge: sp.s6,
         gap: sp.s3,
     };
-    let menu = header.menu.then(|| header_menu::button(s, ui, &mut overlays));
+    let menu = ends.menu.then(|| main_menu::button(s, ui, &mut overlays));
     let toolbar = toolbar::toolbar(s, ui, band, menu, &mut overlays);
     let page = ui.page().key("app").child(toolbar);
     let mut page = page.child(body);
@@ -103,11 +102,21 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     clash::overlay(s, ui, window, &mut overlays);
     // On the root, where Rune routes window-level pastes and drops: drop .torrent files
     // anywhere, or paste a magnet link with no field focused.
-    // Any key the window sees, before a field takes it, ends a tap of Alt (the main menu's).
-    let root = ui.root(page, overlays).on_key_preview(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut Tx| {
-        header_menu::interrupt(s, ev);
-        false
-    });
+    // Any key the window sees before a field takes it, a pointer press and the window losing focus
+    // end a tap of Alt (the main menu's).
+    let root = ui
+        .root(page, overlays)
+        .on_key_preview(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut Tx| {
+            main_menu::interrupt(s, ev);
+            false
+        })
+        // A click, or Alt+Tab (Rune releases the held Alt as the window loses focus), is no tap.
+        .on_any_press(|s: &mut Phantom, _, _, _| main_menu::cancel_tap(s))
+        .on_window_focus(|s: &mut Phantom, focused, _| {
+            if !focused {
+                main_menu::cancel_tap(s);
+            }
+        });
     root.on_drop_files(|s: &mut Phantom, files, _| add_files(s, files)).accepts_extensions(&["torrent"]).on_paste(
         |s: &mut Phantom, pasted, _| match AddRequest::link(pasted) {
             Ok(request) => add(s, vec![request], Vec::new()),

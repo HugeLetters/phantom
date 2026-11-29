@@ -103,7 +103,7 @@ impl Ui {
         self.built_menu(least, key, trigger, open, entries, on_pick, None, on_close, layer)
     }
 
-    /// A pull-down under `trigger` (the header's main menu), whose submenus the kit opens and
+    /// A pull-down under `trigger` (the band's main menu), whose submenus the kit opens and
     /// closes, by the pointer resting on their row and by → and ←: `on_sub` hears a submenu's id
     /// and whether it's to be open, which the next frame's entries say back (`Entry::Sub::open`).
     #[allow(clippy::too_many_arguments)]

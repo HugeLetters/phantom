@@ -34,7 +34,7 @@ pub type StatusDot = Rc<dyn Fn(&Ui, Tone) -> El>;
 pub type Tab = Rc<dyn Fn(&Ui, &str, bool) -> El>;
 /// Draws the row holding the tabs.
 pub type TabBar = Rc<dyn Fn(&Ui, Vec<El>) -> El>;
-/// Draws what goes in the titlebar band's free room on one side (a logo), which stays a place to
+/// Draws what goes in the band's free room on one side (a logo), which stays a place to
 /// drag the window by.
 pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
 /// Draws how a field edited in place shows its focus, around the `field` (plain, no box of its

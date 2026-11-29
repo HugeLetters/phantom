@@ -1,4 +1,4 @@
-//! The header off the Mac (`platform::header`, `views::header_menu`): the window buttons where
+//! The band off the Mac (`platform::band`, `views::main_menu`): the window buttons where
 //! GNOME's layout puts them, the toolbar between, the main menu (☰) at the other end, and in it
 //! the menu bar's menus, as the menu bar has them for the same state.
 
@@ -7,7 +7,7 @@ use rune::{Key, KeyEvent, Modifier, Mods};
 use super::*;
 use crate::menu::{Menu, Open};
 use crate::menu_bar::{Around, Item, Keys};
-use crate::platform::header::{Gnome, Mac, Side, Still};
+use crate::platform::band::{Linux, Mac, Side, Still};
 use crate::views::toolbar::{DRAG_MIN, PLACEHOLDERS};
 
 const AROUND: Around = Around { front: Some(Which::Main), panel: false };
@@ -16,11 +16,11 @@ const AROUND: Around = Around { front: Some(Which::Main), panel: false };
 /// all three at the left.
 const LAYOUTS: [&str; 3] = ["appmenu:close", ":minimize,maximize,close", "close,minimize,maximize:"];
 
-/// The app with Linux's header, its window buttons as `layout` puts them: what Rune's frame reports
+/// The app with Linux's band, its window buttons as `layout` puts them: what Rune's frame reports
 /// of them (`Cx::chrome_insets`), which the GNOME adapter reads.
 fn on_linux(service: MemoryService, layout: &str, dark: bool) -> Runtime<Phantom> {
     let mut rt = app_in(service, dark);
-    rt.state.frame = Box::new(Gnome);
+    rt.state.frame = Box::new(Linux::new());
     rt.set_modifier_keys(true);
     let buttons = Still::gnome(layout).buttons;
     let mut insets = rune::ChromeInsets::default();
@@ -65,8 +65,8 @@ fn alt(rt: &mut Runtime<Phantom>, pressed: bool) {
     settle(rt);
 }
 
-fn header_open(rt: &Runtime<Phantom>) -> bool {
-    rt.state.menu == Menu::Open(Open::Header) && drawn_menu(rt, "header-menu").is_some()
+fn main_open(rt: &Runtime<Phantom>) -> bool {
+    rt.state.menu == Menu::Open(Open::Main) && drawn_menu(rt, "main-menu").is_some()
 }
 
 /// A row of a drawn menu: its label, whether it can be picked, and the texts it shows (its key).
@@ -86,20 +86,20 @@ fn rows(rt: &Runtime<Phantom>, menu: &str) -> Vec<Row> {
     let within = |e: &&rune::ElementInfo| !e.exiting && e.path.starts_with(&format!("{}/", surface.path));
     // Each label shown whole: its text's box as wide as the label set whole.
     let ui = crate::ui::Ui::phantom(true);
-    for text in elements.iter().filter(within).filter(|e| e.role == "menuitem") {
+    for text in elements.iter().filter(within).filter(|e| e.role.starts_with("menuitem")) {
         let label = text.label.clone().unwrap_or_default();
         let shown = elements.iter().find(|e| !e.exiting && e.path.starts_with(&text.path) && e.text.as_deref() == Some(label.as_str()));
         let width = shown.map_or(0.0, |e| e.rect[2]);
         assert!(width + 0.5 >= ui.label_width(&label), "{menu}: {label:?} cut to {width} of {}", ui.label_width(&label));
     }
-    let inside = |e: &&rune::ElementInfo| within(e) && e.role == "menuitem";
+    let inside = |e: &&rune::ElementInfo| within(e) && e.role.starts_with("menuitem");
     elements
         .iter()
         .filter(inside)
         .map(|e| {
             let label = e.label.clone().unwrap_or_default();
             let texts = generated::texts_under(rt, e.key.as_deref().unwrap_or_default());
-            let hint = texts.into_iter().find(|t| *t != label);
+            let hint = texts.into_iter().find(|t| *t != label).map(|h| h.trim_end_matches(crate::views::main_menu::HINT_END).to_owned());
             Row { label, enabled: e.focusable, hint }
         })
         .collect()
@@ -133,7 +133,7 @@ fn click_row(rt: &mut Runtime<Phantom>, menu: &str, label: &str) -> String {
     let row = rt
         .elements()
         .into_iter()
-        .find(|e| !e.exiting && e.role == "menuitem" && e.path.starts_with(&surface.path) && e.label.as_deref() == Some(label))
+        .find(|e| !e.exiting && e.role.starts_with("menuitem") && e.path.starts_with(&surface.path) && e.label.as_deref() == Some(label))
         .unwrap_or_else(|| panic!("no row {label:?} in {menu}: {:?}", drawn_menu(rt, menu)));
     let (x, y) = (row.rect[0] + row.rect[2] / 2.0, row.rect[1] + row.rect[3] / 2.0);
     rt.pointer_down(x, y);
@@ -142,18 +142,30 @@ fn click_row(rt: &mut Runtime<Phantom>, menu: &str, label: &str) -> String {
     row.key.expect("a row has a key")
 }
 
-/// Each of the main menu's submenus, opened in turn: its name and its rows.
-fn main_menu(rt: &mut Runtime<Phantom>) -> (Vec<Row>, Vec<(String, Vec<Row>)>) {
-    let top = rows(rt, "header-menu");
-    let subs = top
-        .iter()
-        .filter(|row| ["File", "Edit", "Torrent", "View", "Window", "Help"].contains(&row.label.as_str()))
-        .map(|row| {
-            let key = click_row(rt, "header-menu", &row.label);
-            (row.label.clone(), rows(rt, &format!("{key}-sub")))
-        })
-        .collect();
-    (top, subs)
+/// What the main menu draws: its top level, each submenu opened in turn (its name and its rows),
+/// and in each the submenus it holds (View ▸ Columns, Sort By), opened in turn too: the menu's
+/// name, the submenu's, and its rows.
+type Drawn = (Vec<Row>, Vec<(String, Vec<Row>)>, Vec<(String, String, Vec<Row>)>);
+
+fn main_menu(rt: &mut Runtime<Phantom>, bar: &[crate::menu_bar::Menu]) -> Drawn {
+    let top = rows(rt, "main-menu");
+    let (mut subs, mut nested) = (Vec::new(), Vec::new());
+    for row in top.iter().filter(|row| ["File", "Edit", "Torrent", "View", "Window", "Help"].contains(&row.label.as_str())) {
+        let key = click_row(rt, "main-menu", &row.label);
+        let menu = format!("{key}-sub");
+        let inside = rows(rt, &menu);
+        // The bar's submenus in this menu that are enabled open on a click.
+        let titles = bar.iter().filter(|m| m.name == row.label).flat_map(|m| &m.items).filter_map(|item| match item {
+            Item::Submenu { title, enabled: true, .. } => Some(*title),
+            _ => None,
+        });
+        for title in titles {
+            let inner = click_row(rt, &menu, title);
+            nested.push((row.label.clone(), title.to_owned(), rows(rt, &format!("{inner}-sub"))));
+        }
+        subs.push((row.label.clone(), inside));
+    }
+    (top, subs, nested)
 }
 
 /// The states a person leaves the window in before opening the menu: an empty list, a list with
@@ -188,14 +200,37 @@ fn states() -> Vec<(&'static str, Runtime<Phantom>)> {
 fn the_main_menu_shows_the_menu_bars_items_greyed_as_it_greys_them() {
     for (state, mut rt) in states() {
         let bar = crate::menu_bar::build(&rt.state, AROUND);
-        tap(&mut rt, crate::views::header_menu::BUTTON);
-        assert!(header_open(&rt), "{state}: the main menu opens on a click");
-        let (top, subs) = main_menu(&mut rt);
+        tap(&mut rt, crate::views::main_menu::BUTTON);
+        assert!(main_open(&rt), "{state}: the main menu opens on a click");
+        let (top, subs, nested) = main_menu(&mut rt, &bar);
         let names: Vec<&str> = top.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(names, ["File", "Edit", "Torrent", "View", "Window", "Settings…", "Quit Phantom"], "{state}");
         for (name, rows) in subs {
             let menu = bar.iter().find(|m| m.name == name).expect("a menu of the menu bar's");
             assert_eq!(rows, bar_rows(&menu.items), "{state}: {name}");
+        }
+        // The submenus in them: View ▸ Columns, View ▸ Sort By.
+        let enabled = bar.iter().flat_map(|m| &m.items).filter(|i| matches!(i, Item::Submenu { enabled: true, .. })).count();
+        assert_eq!(nested.len(), enabled, "{state}: every enabled submenu opened and compared");
+        for (name, title, rows) in nested {
+            let menu = bar.iter().find(|m| m.name == name).expect("a menu of the menu bar's");
+            let own = menu.items.iter().find_map(|item| match item {
+                Item::Submenu { title: t, items, .. } if *t == title => Some(items),
+                _ => None,
+            });
+            let want: Vec<Row> = own
+                .expect("a submenu of the menu bar's")
+                .iter()
+                .map(|own| Row {
+                    label: own.title.clone(),
+                    enabled: own.enabled,
+                    hint: match own.keys {
+                        Keys::None => None,
+                        Keys::Matched(k) | Keys::Shown(k) => Some(k.hint()),
+                    },
+                })
+                .collect();
+            assert_eq!(rows, want, "{state}: {name} ▸ {title}");
         }
         let app = bar.iter().find(|m| m.name == "Phantom").unwrap();
         assert_eq!(top[5..], bar_rows(&app.items)[..], "{state}: the app menu's own");
@@ -210,30 +245,77 @@ fn the_main_menu_shows_the_menu_bars_items_greyed_as_it_greys_them() {
 fn a_pick_in_the_main_menu_runs_its_item() {
     let mut rt = on_linux(MemoryService::new().with_torrents(vec![torrent(0, "Running"), torrent(1, "Other")]), LAYOUTS[0], true);
     tap(&mut rt, "rows/0");
-    tap(&mut rt, crate::views::header_menu::BUTTON);
-    let torrent_menu = click_row(&mut rt, "header-menu", "Torrent");
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    let torrent_menu = click_row(&mut rt, "main-menu", "Torrent");
     click_row(&mut rt, &format!("{torrent_menu}-sub"), "Pause");
-    assert!(!header_open(&rt), "a pick closes it");
+    assert!(!main_open(&rt), "a pick closes it");
     assert_eq!(find_torrent(&rt, 0).status, Status::Paused);
     assert_eq!(find_torrent(&rt, 1).status, Status::Downloading, "the selection's only");
 
-    tap(&mut rt, crate::views::header_menu::BUTTON);
-    let torrent_menu = click_row(&mut rt, "header-menu", "Torrent");
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    let torrent_menu = click_row(&mut rt, "main-menu", "Torrent");
     click_row(&mut rt, &format!("{torrent_menu}-sub"), "Cancel Check");
-    assert!(header_open(&rt), "a greyed item is no pick");
+    assert!(main_open(&rt), "a greyed item is no pick");
 
     press(&mut rt, Key::Escape, Mods::default());
-    assert!(!header_open(&rt), "Escape closes it");
+    assert!(!main_open(&rt), "Escape closes it");
     shortcut(&mut rt, crate::commands::OnTorrents::Remove);
     assert!(rt.state.torrents.iter().all(|t| t.id != 0), "removed");
-    tap(&mut rt, crate::views::header_menu::BUTTON);
-    let edit = click_row(&mut rt, "header-menu", "Edit");
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    let edit = click_row(&mut rt, "main-menu", "Edit");
     let undo = rows(&rt, &format!("{edit}-sub")).into_iter().next().expect("Undo first").label;
     click_row(&mut rt, &format!("{edit}-sub"), &undo);
+    // Until the torrent is back (the service answers a frame or two after the pick).
     for _ in 0..10 {
+        if rt.state.torrents.iter().any(|t| t.id == 0) {
+            break;
+        }
         settle(&mut rt);
     }
     assert!(rt.state.torrents.iter().any(|t| t.id == 0), "back in the list by Edit ▸ {undo}");
+}
+
+/// The Window submenu lists the windows the Mac's Window menu does: "Phantom" (the main window,
+/// declared, also while it's closed) and, from AppKit's list of the app's windows, Settings while
+/// it's open (`Desk::shown` is that list here). Picking Settings brings it to the front.
+#[test]
+fn the_main_menus_window_list_is_the_macs() {
+    let mut d = desk(MemoryService::new());
+    d.main.state.frame = Box::new(Linux::new());
+    d.main.set_modifier_keys(true);
+    d.settle();
+    let mac = |d: &Desk| -> Vec<&'static str> {
+        let mut windows = vec!["Phantom"];
+        if d.shown().settings {
+            windows.push("Settings");
+        }
+        windows
+    };
+    // The ☰'s Window submenu past Minimize and Zoom, with the menu closed again.
+    let listed = |d: &mut Desk| -> Vec<String> {
+        tap(&mut d.main, crate::views::main_menu::BUTTON);
+        let key = click_row(&mut d.main, "main-menu", "Window");
+        let labels: Vec<String> = rows(&d.main, &format!("{key}-sub")).into_iter().map(|r| r.label).collect();
+        press(&mut d.main, Key::Escape, Mods::default());
+        assert!(!main_open(&d.main), "closed again");
+        assert_eq!(labels[..2], ["Minimize", "Zoom"], "the menu's own items first");
+        labels[2..].to_vec()
+    };
+    assert_eq!(listed(&mut d), mac(&d), "Settings closed: Phantom only");
+    d.main.update(|s, _| s.settings.post(|w, _| crate::model::settings::open(w)));
+    d.settle();
+    assert!(d.shown().settings);
+    assert_eq!(listed(&mut d), mac(&d), "Settings open: Phantom and Settings");
+    // Picked in the ☰ with the main window in front, Settings comes to the front.
+    d.front(Which::Main);
+    tap(&mut d.main, crate::views::main_menu::BUTTON);
+    let window = click_row(&mut d.main, "main-menu", "Window");
+    click_row(&mut d.main, &format!("{window}-sub"), "Settings");
+    d.settle();
+    assert_eq!(d.shown().front, Some(Which::Settings), "Settings is in front");
+    d.close_button(Which::Settings);
+    d.settle();
+    assert_eq!(listed(&mut d), mac(&d), "Settings closed again");
 }
 
 /// F10 opens the main menu and closes it; so does Alt pressed and let go alone. Alt held for
@@ -243,37 +325,104 @@ fn alt_and_f10_open_the_main_menu() {
     let mut rt = on_linux(MemoryService::new().with_torrents(vec![torrent(0, "a")]), LAYOUTS[0], true);
     let f10 = |rt: &mut Runtime<Phantom>| press(rt, Key::Function(10), Mods::default());
     f10(&mut rt);
-    assert!(header_open(&rt), "F10 opens it");
+    assert!(main_open(&rt), "F10 opens it");
     let focused = rt.elements().into_iter().find(|e| e.focused).map(|e| e.path);
-    assert!(focused.is_some_and(|p| p.contains("header-menu")), "with the keyboard in it");
+    assert!(focused.is_some_and(|p| p.contains("main-menu")), "with the keyboard in it");
     f10(&mut rt);
-    assert!(!header_open(&rt), "F10 again closes it");
+    assert!(!main_open(&rt), "F10 again closes it");
 
     alt(&mut rt, true);
-    assert!(!header_open(&rt), "not while Alt is down");
+    assert!(!main_open(&rt), "not while Alt is down");
     alt(&mut rt, false);
-    assert!(header_open(&rt), "a tap of Alt opens it");
+    assert!(main_open(&rt), "a tap of Alt opens it");
     press(&mut rt, Key::Escape, Mods::default());
-    assert!(!header_open(&rt));
+    assert!(!main_open(&rt));
 
     alt(&mut rt, true);
     press(&mut rt, Key::Text("f".into()), Mods { alt: true, ..Mods::default() });
     alt(&mut rt, false);
-    assert!(!header_open(&rt), "Alt held for another key opens nothing");
+    assert!(!main_open(&rt), "Alt held for another key opens nothing");
     let ctrl = Mods { ctrl: true, cmd: true, ..Mods::default() };
     rt.key(KeyEvent { key: Key::Modifier { modifier: Modifier::AltLeft, pressed: true }, mods: Mods { alt: true, ..ctrl } });
     alt(&mut rt, false);
-    assert!(!header_open(&rt), "nor Alt pressed with Ctrl held");
+    assert!(!main_open(&rt), "nor Alt pressed with Ctrl held");
 
     let mut mac = app(MemoryService::new());
     mac.state.frame = Box::new(Mac);
     mac.set_modifier_keys(true);
     settle(&mut mac);
-    assert!(element(&mac, crate::views::header_menu::BUTTON).is_none(), "no ☰ on the Mac");
+    assert!(element(&mac, crate::views::main_menu::BUTTON).is_none(), "no ☰ on the Mac");
     f10(&mut mac);
     alt(&mut mac, true);
     alt(&mut mac, false);
     assert_eq!(mac.state.menu, Menu::Closed, "the Mac's menus are the menu bar's");
+}
+
+/// Alt+Tab: Rune releases the held Alt as the window loses focus, which is no tap. Nor is a click
+/// between Alt's press and its release, nor the right Alt (AltGr).
+#[test]
+fn alt_released_by_losing_focus_a_click_or_altgr_opens_nothing() {
+    let new = || on_linux(MemoryService::new().with_torrents(vec![torrent(0, "a")]), LAYOUTS[0], true);
+
+    // The window loses focus with Alt down; Rune then releases the held Alt (`FocusLost`), which
+    // reaches `on_key` as a release of Alt.
+    let mut rt = new();
+    alt(&mut rt, true);
+    rt.window_focus(false);
+    settle(&mut rt);
+    alt(&mut rt, false);
+    assert!(!main_open(&rt), "Alt+Tab: the window lost focus between Alt's press and release");
+    rt.window_focus(true);
+    settle(&mut rt);
+    alt(&mut rt, true);
+    alt(&mut rt, false);
+    assert!(main_open(&rt), "a tap of Alt after the window is back still opens it");
+
+    // A click on the list between the press and the release.
+    let mut rt = new();
+    alt(&mut rt, true);
+    tap(&mut rt, "rows/0");
+    alt(&mut rt, false);
+    assert!(!main_open(&rt), "Alt, a click, then Alt released: no tap");
+
+    // AltGr is the right Alt on many layouts.
+    let mut rt = new();
+    let gr = |rt: &mut Runtime<Phantom>, pressed| {
+        let mods = Mods { alt: pressed, ..Mods::default() };
+        rt.key(KeyEvent { key: Key::Modifier { modifier: Modifier::AltRight, pressed }, mods });
+        settle(rt);
+    };
+    gr(&mut rt, true);
+    gr(&mut rt, false);
+    assert!(!main_open(&rt), "the right Alt opens nothing");
+}
+
+/// F10 and a tap of Alt leave a clash dialog alone: opening the main menu would close it, and a
+/// closed dialog abandons its pending Move. The palette stays too.
+#[test]
+fn f10_and_alt_leave_the_clash_dialog_and_the_palette_up() {
+    let service =
+        MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B"), torrent(2, "C")]).moves_take(2.0).holding("/Films");
+    let mut rt = on_linux(service, LAYOUTS[0], true);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1, 2], proto::AbsolutePath::new("/Films").unwrap()));
+    settle(&mut rt);
+    assert!(rt.state.clash.is_some() && rt.state.asking.is_some(), "a Move waits on the clash dialog");
+
+    press(&mut rt, Key::Function(10), Mods::default());
+    alt(&mut rt, true);
+    alt(&mut rt, false);
+    assert!(rt.state.clash.is_some() && rt.state.asking.is_some(), "F10 and Alt: the dialog and the Move survive");
+    assert_eq!(rt.state.menu, Menu::Closed, "and no menu opens over it");
+
+    // Answered (all the Moves sent), the palette is the modal.
+    rt.update(|s, _| crate::model::moving::abandon(s));
+    // The primary key: ⌘ on the Mac, Ctrl as Rune reports it elsewhere.
+    press(&mut rt, Key::Command('p'), Mods { cmd: true, ctrl: cfg!(not(target_os = "macos")), ..Mods::default() });
+    assert!(rt.state.palette.is_open(), "the palette is up");
+    press(&mut rt, Key::Function(10), Mods::default());
+    alt(&mut rt, true);
+    alt(&mut rt, false);
+    assert!(rt.state.palette.is_open() && rt.state.menu == Menu::Closed, "F10 and Alt leave the palette up");
 }
 
 /// The band at every GNOME layout, both Tones, at the default size and the 640 pt minimum: the
@@ -281,7 +430,7 @@ fn alt_and_f10_open_the_main_menu() {
 /// toolbar between, nothing overlapping or cut, the field's placeholder whole, and room to drag the
 /// window either side of the field.
 #[test]
-fn the_header_fits_whole_wherever_the_window_buttons_are() {
+fn the_band_fits_whole_wherever_the_window_buttons_are() {
     for layout in LAYOUTS {
         let buttons = Still::gnome(layout).buttons;
         for dark in [true, false] {
@@ -294,7 +443,7 @@ fn the_header_fits_whole_wherever_the_window_buttons_are() {
                     Side::Left => [0.0, 0.0, buttons.width, band[3]],
                     Side::Right => [w - buttons.width, 0.0, buttons.width, band[3]],
                 };
-                let controls = [crate::views::header_menu::BUTTON, "magnet-field", "add-focus", "add-file"];
+                let controls = [crate::views::main_menu::BUTTON, "magnet-field", "add-focus", "add-file"];
                 let rects: Vec<[f32; 4]> = controls.iter().map(|k| rect(&rt, k)).collect();
                 for (key, r) in controls.iter().zip(&rects) {
                     assert!(!overlap(*r, room), "{at}: {key} {r:?} in the buttons' room {room:?}");
@@ -318,43 +467,107 @@ fn the_header_fits_whole_wherever_the_window_buttons_are() {
                 }
                 let placeholder = generated::texts_under(&rt, "magnet-field").concat();
                 assert!(PLACEHOLDERS.contains(&placeholder.as_str()), "{at}: {placeholder:?}");
-                let ui = crate::ui::Ui::phantom(dark);
-                assert!(ui.placeholder_fits(&placeholder, field[2] + 0.5), "{at}: {placeholder:?} cut in {field:?}");
-                // In the window's middle wherever that leaves the placeholder whole: at the default size.
-                if w >= 960.0 {
-                    let add = rect(&rt, "add-focus");
-                    let middle = (field[0] + add[0] + add[2]) / 2.0;
-                    assert!((middle - w / 2.0).abs() < 1.0, "{at}: the field in the window's middle: {field:?} {add:?}");
-                }
+                // The field in the window's middle at every width; where its placeholder doesn't fit
+                // whole it's cut with "…" (the longest that fits is chosen, the shortest cut).
+                let add = rect(&rt, "add-focus");
+                let middle = (field[0] + add[0] + add[2]) / 2.0;
+                assert!((middle - w / 2.0).abs() < 1.0, "{at}: the field in the window's middle: {field:?} {add:?}");
             }
         }
     }
 }
 
-/// The GNOME adapter reads what Rune's frame takes of the band: buttons at the left as the
-/// leading inset, at the right as the trailing one; with none (full screen, a compositor's own
-/// frame) the band runs edge to edge, the ☰ at the left as under GNOME's default.
+/// The Linux adapter reads what Rune's frame takes of the band: buttons at the left as the
+/// leading inset, at the right as the trailing one, the ☰ at the other end.
 #[test]
-fn the_gnome_frame_reads_the_buttons_side_from_rune() {
+fn the_linux_frame_reads_the_buttons_side_from_rune() {
     for layout in LAYOUTS {
         let rt = on_linux(MemoryService::new(), layout, true);
         let band = rect(&rt, "toolbar");
-        let menu = rect(&rt, crate::views::header_menu::BUTTON);
+        let menu = rect(&rt, crate::views::main_menu::BUTTON);
         let buttons = Still::gnome(layout).buttons;
-        let toward = |side| match side {
-            Side::Left => menu[0] < band[2] / 2.0,
-            Side::Right => menu[0] > band[2] / 2.0,
-        };
-        assert!(toward(buttons.side.other()), "{layout}: ☰ {menu:?} on the side away from the buttons");
+        assert!(toward(menu, band, buttons.side.other()), "{layout}: ☰ {menu:?} on the side away from the buttons");
     }
-    let mut full = on_linux(MemoryService::new(), LAYOUTS[2], true);
-    full.set_chrome_insets(rune::ChromeInsets::default());
-    settle(&mut full);
-    let menu = rect(&full, crate::views::header_menu::BUTTON);
-    assert!(menu[0] < 40.0, "no buttons: ☰ at the band's left edge: {menu:?}");
 }
 
-/// The Mac's band is as it was before the header seam: its controls where master drew them, with
+/// Whether `menu` lies in `band`'s `side` half.
+fn toward(menu: [f32; 4], band: [f32; 4], side: Side) -> bool {
+    match side {
+        Side::Left => menu[0] < band[2] / 2.0,
+        Side::Right => menu[0] > band[2] / 2.0,
+    }
+}
+
+/// Where the compositor keeps its own frame (KDE, sway, Hyprland, X11), Rune reports no insets and no
+/// titlebar height: the band holds no window buttons, nothing is kept for them, the ☰ is at its
+/// start and the toolbar between it and the window's right edge, at the default size and the
+/// minimum, in both Tones, the field in the window's middle.
+#[test]
+fn with_the_systems_frame_the_band_has_no_buttons_and_the_menu_at_its_start() {
+    for dark in [true, false] {
+        let mut rt = app_in(MemoryService::new().with_torrents(vec![torrent(0, "a")]), dark);
+        rt.state.frame = Box::new(Linux::new());
+        rt.set_modifier_keys(true);
+        rt.set_chrome_insets(rune::ChromeInsets::default());
+        settle(&mut rt);
+        for (w, h) in [(960.0, 600.0), (640.0, 320.0)] {
+            resize(&mut rt, w, h);
+            let at = format!("{w} ({})", if dark { "dark" } else { "light" });
+            let band = rect(&rt, "toolbar");
+            let menu = rect(&rt, crate::views::main_menu::BUTTON);
+            assert!(menu[0] < 40.0, "{at}: ☰ at the band's start: {menu:?}");
+            let controls = [crate::views::main_menu::BUTTON, "magnet-field", "add-focus", "add-file"];
+            let rects: Vec<[f32; 4]> = controls.iter().map(|k| rect(&rt, k)).collect();
+            for (key, r) in controls.iter().zip(&rects) {
+                assert!(
+                    r[0] >= 0.0 && r[0] + r[2] <= w + 0.5 && r[1] >= 0.0 && r[1] + r[3] <= band[3] + 0.5,
+                    "{at}: {key} {r:?} in the band"
+                );
+                for (other, o) in controls.iter().zip(&rects) {
+                    assert!(key == other || !overlap(*r, *o), "{at}: {key} {r:?} over {other} {o:?}");
+                }
+            }
+            // Nothing kept at the right edge for buttons: only the band's own margin (under 24 pt; the
+            // buttons' room is over 40).
+            let right = rect(&rt, "band-right");
+            assert!(right[0] + right[2] >= w - 24.0 && right[2] >= DRAG_MIN - 0.5, "{at}: the band runs to the edge: {right:?}");
+            let (field, add) = (rects[1], rects[2]);
+            let middle = (field[0] + add[0] + add[2]) / 2.0;
+            assert!((middle - w / 2.0).abs() < 1.0, "{at}: the field in the window's middle: {field:?} {add:?}");
+        }
+    }
+}
+
+/// Full screen: Rune reports no insets, with its own frame too. The ☰ stays on the side away from
+/// where the buttons are (come back to when it ends), not at the left whatever the layout.
+#[test]
+fn the_menu_keeps_its_side_in_full_screen() {
+    for layout in LAYOUTS {
+        let mut rt = on_linux(MemoryService::new(), layout, true);
+        let buttons = Still::gnome(layout).buttons;
+        let before = rect(&rt, crate::views::main_menu::BUTTON);
+        // Full screen: no insets, the titlebar's height kept.
+        let mut full = rune::ChromeInsets::default();
+        full.height = crate::theme::Spacing::phantom().toolbar;
+        rt.set_chrome_insets(full);
+        settle(&mut rt);
+        let band = rect(&rt, "toolbar");
+        let menu = rect(&rt, crate::views::main_menu::BUTTON);
+        assert!(toward(menu, band, buttons.side.other()), "{layout}: ☰ {menu:?} still away from where the buttons are");
+        // Out of full screen again: the buttons are back, the ☰ where it was.
+        let mut back = rune::ChromeInsets::default();
+        match buttons.side {
+            Side::Left => back.leading = buttons.width,
+            Side::Right => back.trailing = buttons.width,
+        }
+        back.height = full.height;
+        rt.set_chrome_insets(back);
+        settle(&mut rt);
+        assert_eq!(rect(&rt, crate::views::main_menu::BUTTON), before, "{layout}: ☰ where it was");
+    }
+}
+
+/// The Mac's band is as it was before the band seam: its controls where master drew them, with
 /// the traffic lights in (67 pt) and in full screen, at the default size and the minimum. The
 /// figures are master's, which the Mac's stills match pixel for pixel.
 #[test]
@@ -393,5 +606,5 @@ fn the_macs_band_is_as_it_was() {
         ],
     ];
     assert_eq!(seen, master.map(|r| r.to_vec()).to_vec());
-    assert!(element(&rt, crate::views::header_menu::BUTTON).is_none(), "no main menu on the Mac");
+    assert!(element(&rt, crate::views::main_menu::BUTTON).is_none(), "no main menu on the Mac");
 }

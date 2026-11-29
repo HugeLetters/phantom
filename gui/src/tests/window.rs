@@ -3,7 +3,7 @@
 //! menu hides and shows any of them; all kept in `gui.json`. The details pane is as tall as its
 //! content, taking the room a short list leaves, its divider drags and is kept; its header is two
 //! lines with a left and a right side; its tabs switch and are kept. The selected row stays in
-//! view as the list shortens. The link field is centred in the titlebar band.
+//! view as the list shortens. The link field is centred in the band.
 
 use proptest::prelude::*;
 use rune::{Key, KeyEvent, Mods, Runtime};
@@ -288,7 +288,7 @@ fn narrowing_hides_from_the_right_end() {
 /// wanted; a pick hides or shows it, Name too, kept in `gui.json`, the same after a restart. The
 /// last column showing stays, whatever's picked.
 #[test]
-fn the_header_menu_hides_any_column_but_the_last() {
+fn the_main_menu_hides_any_column_but_the_last() {
     let kept = Kept_::new();
     let mut rt = app(listed());
     rt.state.prefs = kept.prefs();
@@ -677,14 +677,14 @@ fn the_selected_row_stays_in_view() {
     }
 }
 
-/// The link field, with Add at its end, sits in the window's middle in the titlebar band, Add file…
+/// The link field, with Add at its end, sits in the window's middle in the band, Add file…
 /// after it, with free room either side to drag the window by; its placeholder shows whole at
 /// the default size and at the smallest window. In full screen (no traffic lights) it's in the middle too.
-/// The Mac's band, on every OS: the header's layout for Linux's is `tests/header.rs`.
+/// The Mac's band, on every OS: the band's layout for Linux's is `tests/band.rs`.
 #[test]
 fn the_link_field_is_centred_in_the_band() {
     let mut rt = app(listed());
-    rt.state.frame = Box::new(crate::platform::header::Mac);
+    rt.state.frame = Box::new(crate::platform::band::Mac);
     for (inset, width, placeholder) in [(67.0, 960.0, PLACEHOLDERS[0]), (0.0, 960.0, PLACEHOLDERS[0]), (67.0, 640.0, PLACEHOLDERS[0])] {
         rt.set_titlebar_inset(inset);
         resize(&mut rt, width, 400.0);

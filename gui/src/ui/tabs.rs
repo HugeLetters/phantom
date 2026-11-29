@@ -6,7 +6,7 @@ use rune::{El, el, row, text};
 
 use super::Ui;
 
-/// Which free room of the titlebar band, either side of the link field.
+/// Which free room of the band, either side of the link field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BandSide {
     /// Between the traffic lights and the field.
@@ -54,7 +54,7 @@ impl Ui {
         (self.blocks.tab_bar)(self, tabs)
     }
 
-    /// What the look draws in the titlebar band's free room on `side` (a theme's logo); the screen
+    /// What the look draws in the band's free room on `side` (a theme's logo); the screen
     /// keeps the room a place to drag the window by.
     pub fn band(&self, side: BandSide) -> El {
         (self.blocks.band)(self, side)

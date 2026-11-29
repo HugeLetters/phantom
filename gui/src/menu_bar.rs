@@ -9,7 +9,7 @@
 //! (`shortcuts`), so a field keeps its ⌫ and Space; the others are AppKit's to match
 //! ([`Keys::Matched`]), and the window never sees one it matched.
 //!
-//! The same menus are the header's main menu (☰) off the Mac (`views::header_menu`): an item of
+//! The same menus are the band's main menu (☰) off the Mac (`views::main_menu`): an item of
 //! macOS's says what it does there ([`Elsewhere`]), as AppKit's action does on the Mac.
 
 use proto::TorrentId;
@@ -156,10 +156,23 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
                 Item::System { title: "Zoom", keys: None, elsewhere: Elsewhere::Pick(Pick::Zoom) },
                 Item::Separator,
                 own("main-window", "Phantom", Keys::None, true, Pick::MainWindow),
-            ],
+            ]
+            .into_iter()
+            .chain(windows(s))
+            .collect(),
         },
         Menu { name: "Help", items: Vec::new() },
     ]
+}
+
+/// The Window menu's list of windows. The Mac's is two sources: Phantom's own "Phantom", which
+/// brings the main window back also when it's closed, and AppKit's list of the app's windows
+/// (Rune sets `NSApp.windowsMenu`), which has Settings, titled "Settings", while it's open. So the
+/// declaration lists Settings as one of macOS's own (not placed on the Mac, where AppKit has it)
+/// while it shows (`Phantom::settings_shown`), and a pick of it brings Settings to the front, as
+/// AppKit's entry does; the main menu (☰) off the Mac draws it from here.
+fn windows(s: &Phantom) -> Option<Item> {
+    s.settings_shown.then_some(Item::System { title: "Settings", keys: None, elsewhere: Elsewhere::Pick(Pick::Settings) })
 }
 
 /// The main window's context as the menu bar sees it: what has the keyboard, the disk looked at when
@@ -169,7 +182,7 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
         Focus::Panel
     } else if around.front != Some(Which::Main) {
         Focus::Away
-    } else if !matches!(overlay::up(s), None | Some(Overlay::Notices)) && s.menu != crate::menu::Menu::Open(crate::menu::Open::Header) {
+    } else if !matches!(overlay::up(s), None | Some(Overlay::Notices)) && s.menu != crate::menu::Menu::Open(crate::menu::Open::Main) {
         // The main menu is the menu bar's stand-in: what it greys is what's behind it.
         Focus::Modal
     } else if main_field(s) {

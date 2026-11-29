@@ -66,6 +66,14 @@ Run it
   Closing the window leaves Phantom running in the background; start it again from the menu
   to bring the window back. Ctrl+Q quits it.
 
+Other window frames
+  Phantom draws its own window buttons only where the desktop leaves them to the app (GNOME on
+  Wayland). Elsewhere (KDE, sway, X11) the system's title bar stays above Phantom's top band.
+  To see that on GNOME, run, in this folder, either of:
+      RUNE_LINUX_FRAME=0 ./phantom-gui          the system's title bar, on Wayland
+      env -u WAYLAND_DISPLAY ./phantom-gui      as an X11 app (through Xwayland), with the
+                                                window manager's frame
+
 The command line
   ./phantom is the command-line client (./phantom --help). To have it everywhere:
       ln -s "\$PWD/phantom" ~/.local/bin/phantom
