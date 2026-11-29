@@ -298,6 +298,7 @@ fn found(path: &Path, m: &std::fs::Metadata) -> Option<Found> {
 /// (#270). Anything else there, or one of them changed, refuses it, whatever the choice: nothing
 /// goes to the Trash, or is taken as the torrent's, that the person wasn't asked about. Those of
 /// `leaves` (by index), the person's files, stay where they are.
+#[allow(clippy::too_many_arguments, reason = "each is a fact the plan is made of; the engine's lints are #586's")]
 pub fn plan(
     from: &Path,
     to: &Path,

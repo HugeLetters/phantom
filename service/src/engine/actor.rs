@@ -2528,9 +2528,6 @@ fn missing(phase: &Phase) -> BTreeSet<usize> {
     }
 }
 
-/// The files at their paths that aren't the torrent's (#374), by index: those of a torrent whose files
-/// don't match.
-
 /// `files` as shown of a torrent in `phase`: one that isn't its own is marked so, with none of it had.
 fn mark_mismatched(files: &mut [File], phase: &Phase) {
     let mismatched = gate::mismatched(phase);

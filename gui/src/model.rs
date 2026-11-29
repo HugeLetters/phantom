@@ -1032,7 +1032,8 @@ fn command_then(
                 | Action::Move
                 | Action::CancelMove
                 | Action::Open
-                | Action::Reveal => Vec::new(),
+                | Action::Reveal
+                | Action::DownloadOver => Vec::new(),
             };
             s.bar.tell(Notice { more: Some(list), of, ..Notice::error(title) }.with_actions(again));
         }),
