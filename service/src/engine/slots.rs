@@ -223,6 +223,16 @@ impl Slots {
         drop(held);
     }
 
+    /// Runs `f` while every file is being written, as by a write of librqbit's: nothing else can look
+    /// at one meanwhile.
+    #[cfg(test)]
+    pub fn writing(&self, f: impl FnOnce()) {
+        let opening = self.lock().clone();
+        let held: Vec<_> = opening.iter().flat_map(|o| &o.files).map(|file| file.write().unwrap()).collect();
+        f();
+        drop(held);
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<Opening>>> {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }

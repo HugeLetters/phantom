@@ -201,6 +201,59 @@ async fn started(engine: &Engine, id: u64, starts: u32) {
     panic!("never started with its files noted (start {starts})");
 }
 
+/// A check ends with librqbit writing a file (its slot busy) as the person's file takes its place:
+/// what's at the path now isn't the file the check read, so it's neither noted nor found not the
+/// torrent's. The next check must clear the bar: holding one piece of three, it doesn't match, and
+/// nothing writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.inspect(|a| a.noting_held = true).await;
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    for _ in 0..2000 {
+        if engine.inspect(move |a| a.check_over_unnoted(id)).await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended");
+    let trashed = engine.inspect(move |a| (a.guard.trashed().clone(), a.torrents[&id].record.info_hash.clone())).await;
+    let (writing, held) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let busy = std::thread::spawn(move || {
+        trashed.0.writing(&trashed.1, || {
+            writing.send(()).unwrap();
+            let _ = released.recv();
+        })
+    });
+    held.recv().unwrap();
+    let (path, theirs) = (file(dir.path(), "a.bin"), dir.path().join("theirs.bin"));
+    std::fs::write(&theirs, one_piece_of(&a)).unwrap();
+    std::fs::rename(&theirs, &path).unwrap();
+    let was = as_it_is(&path);
+    // Noted with the file still busy, which librqbit lets go of right after.
+    engine
+        .inspect(move |a| {
+            a.release_noting(id, move || {
+                let _ = release.send(());
+            })
+        })
+        .await;
+    busy.join().unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(as_it_is(&path), was, "the person's file as it was");
+    engine.stop().await;
+}
+
 /// The gate's second case: nothing at its path, the file is made there (`O_EXCL`), noted Made, and
 /// downloaded into.
 #[tokio::test(flavor = "multi_thread")]

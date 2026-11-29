@@ -285,6 +285,13 @@ pub(super) struct Actor {
     /// waits, the torrent left in librqbit as it is, until the test opens it.
     #[cfg(test)]
     pub(super) letting_go_held: bool,
+    /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,
+    /// and its torrent isn't started, until the test opens it ([`Actor::release_noting`]).
+    #[cfg(test)]
+    pub(super) noting_held: bool,
+    /// Run once as the actor next notes what a check read, before anything else.
+    #[cfg(test)]
+    on_noted: Option<Box<dyn FnOnce() + Send + Sync>>,
     /// Killed by the test: it handles nothing more.
     #[cfg(test)]
     killed: bool,
@@ -545,6 +552,10 @@ impl Actor {
             crash_letting_go: None,
             #[cfg(test)]
             letting_go_held: false,
+            #[cfg(test)]
+            noting_held: false,
+            #[cfg(test)]
+            on_noted: None,
             #[cfg(test)]
             killed: false,
             moves: BTreeMap::new(),
@@ -1021,6 +1032,10 @@ impl Actor {
     /// are size-checked, and that's decided too. A refused command fails with the reason.
     pub(super) async fn event(&mut self, id: TorrentId, mut event: Event) -> Result<(), Failure> {
         let session = self.session_folder();
+        #[cfg(test)]
+        let noting_held = self.noting_held;
+        #[cfg(not(test))]
+        let noting_held = false;
         loop {
             let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
             let before = torrent.lifecycle.phase.clone();
@@ -1082,6 +1097,7 @@ impl Actor {
             // Unchecked, away) notes nothing.
             if let Some(full) = check_over(torrent, &session)
                 && !checks(&torrent.lifecycle.phase)
+                && !noting_held
             {
                 let added = torrent.unnoted.take().expect("just seen");
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
@@ -1092,6 +1108,10 @@ impl Actor {
                         _ => progress(torrent),
                     };
                     let theirs = note_checked(torrent, self.guard.trashed(), &have);
+                    #[cfg(test)]
+                    if let Some(noted) = self.on_noted.take() {
+                        noted();
+                    }
                     torrent.lifecycle =
                         decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
                 }
@@ -1280,6 +1300,24 @@ impl Actor {
             Some(lib::Do::Resume) => to_run,
             Some(lib::Do::Start) => !matches!(t.record.letting_go, machine::letgo::State::Gone { .. }) && !self.any_impossible(id),
             Some(lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop | lib::Do::Priorities) | None => false,
+        }
+    }
+
+    /// Whether librqbit's check of torrent `id` since it was added is over, and what it read isn't
+    /// noted yet ([`check_over`]).
+    #[cfg(test)]
+    pub(super) fn check_over_unnoted(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| check_over(t, &self.session_folder()) == Some(true))
+    }
+
+    /// Opens the test's gate on noting ([`Actor::noting_held`]): torrent `id`'s check is noted as the
+    /// next message is handled, as librqbit's end of it would be, and `noted` runs right after.
+    #[cfg(test)]
+    pub(super) fn release_noting(&mut self, id: TorrentId, noted: impl FnOnce() + Send + Sync + 'static) {
+        self.noting_held = false;
+        self.on_noted = Some(Box::new(noted));
+        if let Some(inbox) = self.inbox.upgrade() {
+            inbox.try_send(Message::Initialized(id)).expect("room in the inbox");
         }
     }
 
@@ -2240,23 +2278,20 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
     let missing = missing(&torrent.lifecycle.phase);
     let normal = torrent.record.normal();
     let absent: BTreeSet<usize> = read.iter().filter(|(i, at)| at.is_none() && normal.contains(i)).map(|(i, _)| *i).collect();
-    let (mut read, off): (BTreeMap<usize, notes::Identity>, BTreeMap<usize, notes::Identity>) =
+    let (read, off): (BTreeMap<usize, notes::Identity>, BTreeMap<usize, notes::Identity>) =
         read.into_iter().filter_map(|(i, at)| Some((i, at?))).partition(|(i, _)| normal.contains(i));
-    // One librqbit holds busy just now isn't looked at through its storage: the file at its path is
-    // the one the check read, or the grant finds it isn't (`Refused::Changed`) and it's checked again.
+    // One librqbit holds busy just now can't be looked at through its storage, and the file at its
+    // path may not be the one the check read: it's judged by none, its note and its bar left as they
+    // are. The grant finds the file at its path isn't the one noted (`Refused::Changed`), and the
+    // check that follows must clear the bar.
     let paths = torrent.record.paths();
-    let busy: Vec<usize> = normal.iter().copied().filter(|i| !read.contains_key(i) && !absent.contains(i)).collect();
-    for i in busy {
-        if let Some(at) = paths.get(i).and_then(|p| notes::Identity::at(p)) {
-            read.insert(i, at);
-        }
-    }
     let record = &torrent.record;
     let own = |i: &usize| {
         let noted = notes::noted(record.notes.get(i), read.get(i)) == lifecycle::disk::Noted::Same;
         noted || notes::enough(record.before_check.get(*i).copied().unwrap_or(0), have.get(*i).copied().unwrap_or(0))
     };
-    let kept: BTreeSet<usize> = normal.iter().copied().filter(|i| !missing.contains(i) && own(i)).collect();
+    let kept: BTreeSet<usize> =
+        normal.iter().copied().filter(|i| (read.contains_key(i) || absent.contains(i)) && !missing.contains(i) && own(i)).collect();
     // A file set Off that it read and found enough of is noted too, so it's the torrent's once it's
     // set Normal again (one put back by hand meanwhile, say). One it found too little of keeps its
     // note, if any, and doesn't stop the torrent: nothing writes into it while it's Off.

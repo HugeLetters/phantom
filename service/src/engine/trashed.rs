@@ -253,6 +253,12 @@ impl Trashed {
         self.torrent(info_hash).slots.in_use(f);
     }
 
+    /// Runs `f` while every file of torrent `info_hash` is being written, as by a write of librqbit's.
+    #[cfg(test)]
+    pub fn writing(&self, info_hash: &str, f: impl FnOnce()) {
+        self.torrent(info_hash).slots.writing(f);
+    }
+
     /// Closes the files `files` (by index) of torrent `info_hash`, let go of (set Off and gone from
     /// their paths), so librqbit reads none of them any more, and the torrent is to be added back
     /// without their pieces. Touches no disk. Waits for nothing: one librqbit is reading or opening
