@@ -965,6 +965,7 @@ fn spec() -> AppSpec<Phantom> {
             ("replacing", |s| connection(s, Connection::Replacing { deadline: Instant::now(), step: Step::Act })),
             ("spawning", |s| connection(s, Connection::Spawning { deadline: Instant::now(), step: Step::Act })),
             ("lost", |s| connection(s, Connection::Lost { why: Why::DidNotStart, retry_at: Instant::now() })),
+            ("stuck", |s| connection(s, Connection::Stuck)),
             ("outdated", |s| connection(s, Connection::Outdated)),
             // The list, ready for files to be dropped (scripts); `bad…` ones fail.
             ("outside-adds", |s| s.service = Box::new(failing_adds())),

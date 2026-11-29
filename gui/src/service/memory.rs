@@ -1944,6 +1944,9 @@ impl Service for MemoryService {
         self.incoming.push(answer(done, result));
     }
 
+    /// Always connected: nothing to try again.
+    fn retry(&mut self) {}
+
     /// Those newly watched come after `details_after`; the others go on coming.
     fn watch_details(&mut self, ids: Vec<TorrentId>) {
         for &id in ids.iter().filter(|id| !self.watching.contains(id)) {

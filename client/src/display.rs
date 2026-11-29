@@ -177,7 +177,8 @@ pub fn open_settings() -> &'static str {
     "Open settings"
 }
 
-/// The button of a failure's notice that does again what failed.
+/// The button of a failure's notice that does again what failed; also the one after "Another
+/// Phantom is still running", which connects anew.
 pub fn try_again() -> &'static str {
     "Try again"
 }
@@ -1461,10 +1462,11 @@ pub fn sentence(text: &str) -> String {
 pub fn connection(state: &State) -> &'static str {
     match state {
         State::Connecting => "Connecting…",
-        State::Replacing { .. } => "Restarting the service…",
+        State::Replacing { .. } | State::Terminating { .. } => "Restarting the service…",
         State::Spawning { .. } => "Starting the service…",
         State::Connected { .. } => "Connected",
         State::Lost { .. } => "Service unavailable",
+        State::Stuck => "Another Phantom is still running",
         State::Outdated => "Phantom was updated",
     }
 }
@@ -1473,6 +1475,7 @@ pub fn connection(state: &State) -> &'static str {
 pub fn connection_why(state: &State) -> Option<String> {
     match state {
         State::Lost { why, .. } => Some(sentence(&lost(why))),
+        State::Stuck => Some(sentence(&lost(&Why::StillRunning))),
         State::Outdated => Some(sentence(&lost(&Why::Outdated))),
         _ => None,
     }
@@ -1496,7 +1499,9 @@ pub fn cant_restart() -> &'static str {
 /// Why a client lost the service, or never reached it.
 pub fn lost(why: &Why) -> String {
     match why {
-        Why::OldDidNotStop => "the old service didn't stop".into(),
+        Why::StillRunning => {
+            "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again".into()
+        }
         Why::DidNotStart => "the service didn't start; see service.log in the data dir".into(),
         Why::StoppedEarly => "the service stopped right after it started; see service.log in the data dir".into(),
         Why::Taken => "a service of another build started instead".into(),

@@ -23,7 +23,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
-use client::machine::{self, Do, Event, Observed, Requests, State, Verdict, Why, World};
+use client::machine::{self, Command, Do, Event, Observed, Requests, State, Verdict, Why, World};
 use client::{Client, Failure, Socket, Watcher, display};
 use proto::{AbsolutePath, AddSource, Added, Refusal, Setting, Settings, TorrentCommand, TorrentId};
 
@@ -42,6 +42,8 @@ type Job = Box<dyn FnOnce(Result<Client, Failure>) + Send>;
 /// What the link hears.
 enum ToLink {
     Job(Job),
+    /// The person tries again.
+    Retry,
     /// The `n`-th subscription's stream ended, as this says.
     Ended {
         n: u64,
@@ -206,6 +208,11 @@ impl Service for SocketService {
         }
     }
 
+    fn retry(&mut self) {
+        // The link only ends with the app.
+        let _ = self.link.send(ToLink::Retry);
+    }
+
     fn poll(&mut self, _now: f64) -> Vec<Incoming> {
         std::mem::take(&mut *self.shared.incoming.lock().unwrap())
     }
@@ -277,6 +284,9 @@ impl Link {
                 Ok(ToLink::Job(job)) => {
                     let verdicts = self.requests.ask(&self.state, job);
                     self.carry_out(verdicts);
+                }
+                Ok(ToLink::Retry) => {
+                    self.state = machine::decide(&self.state, &Event::Command(Command::Retry)).expect("trying again is never refused");
                 }
                 // An older one's end, closed when the link was no longer connected, is no news.
                 Ok(ToLink::Ended { n, what }) if self.subscribed == Some(n) => {

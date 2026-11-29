@@ -148,6 +148,7 @@ impl Client {
         match machine::settle(State::Connecting, &mut socket) {
             State::Lost { why, .. } => bail!("{}", display::lost(&why)),
             State::Outdated => bail!("{}", display::lost(&machine::Why::Outdated)),
+            State::Stuck => bail!("{}", display::lost(&machine::Why::StillRunning)),
             _ => Ok(socket.take().expect("connected through a hello")),
         }
     }
@@ -426,11 +427,7 @@ impl Socket {
             Err(e) => return Observed::Failed(format!("{e:#}")),
         };
         let Ok(mut client) = Client::connect_raw() else {
-            return match data_dir_held() {
-                Ok(true) => Observed::Going,
-                Ok(false) => Observed::Gone,
-                Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::lock_path().display())),
-            };
+            return held();
         };
         // One that accepts but never answers is as good as going.
         let _ = client.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
@@ -477,6 +474,14 @@ impl World for Socket {
                 }
                 Observed::Closed
             }
+            Do::Terminate => match UnixStream::connect(socket_path()) {
+                Ok(stream) => match terminate(&stream) {
+                    Ok(()) => Observed::Signalled,
+                    Err(e) => Observed::Failed(format!("{e:#}")),
+                },
+                // Nothing on the socket to tell: as a hello finds it.
+                Err(_) => held(),
+            },
             Do::Spawn => match spawn_service(&self.service_exe) {
                 Ok(()) => Observed::Spawned,
                 Err(e) => Observed::Failed(format!("{e:#}")),
@@ -489,8 +494,94 @@ impl World for Socket {
     }
 }
 
+/// Tells the service on the data dir's socket to quit (SIGTERM): the process at the other end of
+/// `stream`, a connection to it, once it's certain that's a `phantom-service` of this user.
+fn terminate(stream: &UnixStream) -> Result<()> {
+    let (pid, uid) = peer::of(stream)?;
+    // SAFETY: getuid has no preconditions.
+    if uid != unsafe { libc::getuid() } {
+        bail!("the service's socket belongs to another user's process ({pid})");
+    }
+    let exe = peer::exe(pid)?;
+    if exe.file_name() != Some("phantom-service".as_ref()) {
+        bail!("the process on the service's socket ({pid}) is {}, not phantom-service", exe.display());
+    }
+    // SAFETY: kill has no memory preconditions; `pid` is a process checked just now.
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        return Err(std::io::Error::last_os_error()).with_context(|| format!("can't tell phantom-service ({pid}) to quit"));
+    }
+    Ok(())
+}
+
+/// The process at the other end of a Unix socket, and its executable.
+mod peer {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+    use std::path::PathBuf;
+
+    use anyhow::{Context, Result};
+
+    /// The peer's pid and user.
+    #[cfg(target_os = "linux")]
+    pub fn of(stream: &UnixStream) -> Result<(libc::pid_t, libc::uid_t)> {
+        let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: `cred` and `len` are valid for writing, and `len` is `cred`'s size.
+        let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
+        if got != 0 {
+            return Err(std::io::Error::last_os_error()).context("can't tell which process the service is");
+        }
+        Ok((cred.pid, cred.uid))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn of(stream: &UnixStream) -> Result<(libc::pid_t, libc::uid_t)> {
+        let fd = stream.as_raw_fd();
+        let mut pid: libc::pid_t = 0;
+        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        // SAFETY: `pid` and `len` are valid for writing, and `len` is `pid`'s size.
+        let got = unsafe { libc::getsockopt(fd, libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &mut len) };
+        let (mut uid, mut gid) = (0, 0);
+        // SAFETY: `uid` and `gid` are valid for writing.
+        if got != 0 || unsafe { libc::getpeereid(fd, &mut uid, &mut gid) } != 0 {
+            return Err(std::io::Error::last_os_error()).context("can't tell which process the service is");
+        }
+        Ok((pid, uid))
+    }
+
+    /// The executable `pid` runs: on Linux one replaced on disk since it started still counts.
+    #[cfg(target_os = "linux")]
+    pub fn exe(pid: libc::pid_t) -> Result<PathBuf> {
+        let exe = std::fs::read_link(format!("/proc/{pid}/exe")).with_context(|| format!("can't tell what process {pid} runs"))?;
+        let exe = exe.to_string_lossy();
+        Ok(PathBuf::from(exe.strip_suffix(" (deleted)").unwrap_or(&exe)))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn exe(pid: libc::pid_t) -> Result<PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: `buf` is valid for writing its whole length.
+        let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        if len <= 0 {
+            return Err(std::io::Error::last_os_error()).with_context(|| format!("can't tell what process {pid} runs"));
+        }
+        buf.truncate(len as usize);
+        Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&buf)))
+    }
+}
+
 /// How long a service has to answer a link's hello.
 const HELLO_WITHIN: Duration = Duration::from_secs(5);
+
+/// With nothing on the socket: Going while a service still holds the data dir, else Gone.
+fn held() -> Observed {
+    match data_dir_held() {
+        Ok(true) => Observed::Going,
+        Ok(false) => Observed::Gone,
+        Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::lock_path().display())),
+    }
+}
 
 /// Whether a service holds the data dir's lock: starting, serving or stopping.
 fn data_dir_held() -> std::io::Result<bool> {
