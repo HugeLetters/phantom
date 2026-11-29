@@ -120,7 +120,12 @@ impl Fake {
         let gone = |s: &Service| s.gone_at.or(s.stops_in.map(|d| s.up_at.max(self.now) + d));
         let asked = |s: &Service| gone(s).is_some_and(|gone| gone + margin < self.now + REPLACE_WITHIN);
         let told = |s: &Service| s.terms_in.is_some_and(|d| d + margin < TERMINATE_WITHIN);
-        let stops = |s: &Service| s.build == Is::Ours && s.gone_at.is_none() || s.build != Is::Newer && (asked(s) || told(s));
+        // Only one of another build is told to quit: one seen stopping (ours too) only waited for.
+        let stops = |s: &Service| match s.build {
+            Is::Ours => s.gone_at.is_none() || asked(s),
+            Is::Older => asked(s) || s.gone_at.is_none() && told(s),
+            Is::Newer => false,
+        };
         let starts = matches!(self.start, Start::Starts { build: Is::Ours, locks_in, up_in } if locks_in + up_in + margin < START_WITHIN);
         starts
             && self.service.as_ref().is_none_or(stops)
@@ -156,8 +161,12 @@ impl World for Fake {
                 }
                 Observed::Closed
             }
-            // The process on the socket: one answering.
+            // The process on the socket, said hello to first: one of ours, or of the build
+            // installed since, is answered as such, untold.
             Do::Terminate => match self.service() {
+                Some(s) if now >= s.up_at && s.gone_at.is_none() && !s.asked && s.build != Is::Older => {
+                    Observed::Hello { build: s.build.seen() }
+                }
                 Some(s) if now >= s.up_at => {
                     let id = s.id;
                     if let Some(d) = s.terms_in {
@@ -296,7 +305,7 @@ fn connected(state: &State) -> bool {
 
 /// Where a link settles: connected, lost, stuck or outdated, after the turns in between.
 fn settles(state: &State) -> bool {
-    matches!(state, State::Connected { .. } | State::Lost { .. } | State::Stuck | State::Outdated)
+    matches!(state, State::Connected { .. } | State::Lost { .. } | State::Stuck { .. } | State::Outdated)
 }
 
 proptest! {
@@ -310,7 +319,7 @@ proptest! {
             if connected(&after) && !connected(&before) {
                 prop_assert_eq!(&what, &Observed::Hello { build: Build::Ours });
             }
-            if !matches!(before, State::Lost { .. } | State::Stuck | State::Outdated | State::Connected { .. }) {
+            if !matches!(before, State::Lost { .. } | State::Stuck { .. } | State::Outdated | State::Connected { .. }) {
                 prop_assert_eq!(after == State::Outdated, what == Observed::Hello { build: Build::Updated });
             }
             if matches!(before, State::Spawning { .. }) && what == (Observed::Hello { build: Build::Other }) {
@@ -360,24 +369,26 @@ proptest! {
         let trace = run(&mut world, 10 * TURNS);
         let mut since = 0;
         for Turn { after, .. } in &trace {
-            prop_assert!(!matches!(after, State::Lost { .. } | State::Stuck | State::Outdated), "{:?}", after);
+            prop_assert!(!matches!(after, State::Lost { .. } | State::Stuck { .. } | State::Outdated), "{:?}", after);
             since = if connected(after) { 0 } else { since + 1 };
             prop_assert!(since <= TURNS);
         }
         prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
     }
 
-    /// A service is replaced once at most between two connections: a link never goes round
-    /// Replacing, Lost and Connecting back to Replacing the same service, asking it again and
-    /// waiting again for as long as it runs.
+    /// A service is asked to make way once at most between two connections: a link never goes
+    /// round Replacing, Lost and Connecting back to asking the same service again, waiting again
+    /// for as long as it runs. (One only seen stopping is waited for, Lost and looked at again, as
+    /// long as it takes: that's no asking.)
     #[test]
     fn a_service_is_replaced_once_at_most(mut world in fake()) {
         let mut replaced = Vec::new();
+        let asking = |s: &State| matches!(s, State::Replacing { asked: true, .. });
         for Turn { before, after, service, .. } in run(&mut world, 10 * TURNS) {
             if connected(&after) {
                 replaced.clear();
             }
-            if matches!(after, State::Replacing { .. }) && !matches!(before, State::Replacing { .. }) {
+            if asking(&after) && !asking(&before) {
                 let service = service.expect("replacing a service that's there");
                 prop_assert!(!replaced.contains(&service), "replacing service {} again, from {:?}", service, before);
                 replaced.push(service);
@@ -411,9 +422,50 @@ proptest! {
         prop_assert!(told.at >= start + REPLACE_WITHIN, "told to quit {:?} after asked", told.at - start);
         let never_lost = trace.iter().all(|t| !matches!(t.after, State::Lost { .. }));
         prop_assert!(never_lost, "lost on the way");
-        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck));
-        prop_assert_eq!(next(&State::Stuck, world.now()), None);
+        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck { refused: None }));
+        prop_assert_eq!(next(&State::Stuck { refused: None }, world.now()), None);
         prop_assert!(trace.len() < TURNS, "stuck within the turns");
+    }
+
+    /// Only a service asked to stop, as another build, is ever told to quit: one seen stopping,
+    /// ours finishing a long Delete too, is only waited for.
+    #[test]
+    fn only_a_service_asked_to_stop_is_told_to_quit(mut world in fake()) {
+        let trace = run(&mut world, 10 * TURNS);
+        for Turn { act, service, .. } in &trace {
+            if *act == Some(Do::Terminate) && let Some(service) = service {
+                prop_assert!(world.asked.contains(service), "told service {} to quit, never asked", service);
+            }
+        }
+    }
+
+    /// Ours, stopping for longer than the deadline (a Delete's trashing that takes minutes): never
+    /// told to quit nor stuck; lost while it stops, and connected to the one started once it's gone.
+    #[test]
+    fn a_slow_stop_of_ours_is_waited_for(mut world in fake().prop_map(|mut w| {
+        let gone_at = Some(w.now + 3 * REPLACE_WITHIN);
+        w.service = Some(Service {
+            id: 0,
+            build: Is::Ours,
+            locks_at: w.now,
+            up_at: w.now,
+            gone_at,
+            asked: false,
+            stops_in: None,
+            terms_in: Some(Duration::ZERO),
+        });
+        w.start = Start::Starts { build: Is::Ours, locks_in: Duration::ZERO, up_in: Duration::ZERO };
+        w.troubles.clear();
+        w
+    })) {
+        let trace = run(&mut world, 10 * TURNS);
+        for Turn { act, after, .. } in &trace {
+            prop_assert_ne!(act.as_ref(), Some(&Do::Terminate));
+            prop_assert!(!matches!(after, State::Stuck { .. }), "stuck");
+        }
+        let lost = trace.iter().any(|t| matches!(t.after, State::Lost { why: Why::OldDidNotStop, .. }));
+        prop_assert!(lost, "lost while it stops");
+        prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
     }
 
     /// A start of the build installed since ends it outdated, for good, whatever comes after.
@@ -436,14 +488,15 @@ fn base() -> Instant {
 }
 
 fn whys() -> Vec<Why> {
-    vec![Why::StillRunning, Why::DidNotStart, Why::StoppedEarly, Why::Taken, Why::Outdated, Why::Failed("x".into())]
+    vec![Why::OldDidNotStop, Why::StillRunning, Why::DidNotStart, Why::StoppedEarly, Why::Taken, Why::Outdated, Why::Failed("x".into())]
 }
 
 every!(State {
     State::Connecting => [State::Connecting],
-    State::Replacing { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Replacing { deadline: base(), step }),
+    State::Replacing { .. } => [(Step::Act, true), (Step::LookAt(base()), true), (Step::LookAt(base()), false)]
+        .map(|(step, asked)| State::Replacing { deadline: base(), step, asked }),
     State::Terminating { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Terminating { deadline: base(), step }),
-    State::Stuck => [State::Stuck],
+    State::Stuck { .. } => [None, Some("x".to_owned())].map(|refused| State::Stuck { refused }),
     State::Spawning { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Spawning { deadline: base(), step }),
     State::Connected { .. } => [State::Connected { since: base() }],
     State::Lost { .. } => whys().into_iter().map(|why| State::Lost { why, retry_at: base() }),
@@ -477,7 +530,7 @@ fn waiting(s: &State) -> bool {
 fn why_of(s: &State) -> Option<Why> {
     match s {
         State::Lost { why, .. } => Some(why.clone()),
-        State::Stuck => Some(Why::StillRunning),
+        State::Stuck { .. } => Some(Why::StillRunning),
         State::Outdated => Some(Why::Outdated),
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
     }
@@ -497,21 +550,22 @@ fn decide_rows() -> Vec<DecideRow<Link>> {
         },
         Row {
             says: "trying again while stuck connects anew",
-            when: |s, e| matches!(e, Event::Command(Command::Retry)) && *s == State::Stuck,
+            when: |s, e| matches!(e, Event::Command(Command::Retry)) && matches!(s, State::Stuck { .. }),
             then: |_, _, out| out.as_ref() == Ok(&State::Connecting),
         },
         Row {
             says: "trying again anywhere else changes nothing: the link is on its way already",
-            when: |s, e| matches!(e, Event::Command(Command::Retry)) && *s != State::Stuck,
+            when: |s, e| matches!(e, Event::Command(Command::Retry)) && !matches!(s, State::Stuck { .. }),
             then: |s, _, out| out.as_ref() == Ok(s),
         },
         Row { says: "an observation is never refused", when: |_, e| matches!(e, Event::Observed { .. }), then: |_, _, out| out.is_ok() },
     ]
 }
 
-/// What a service that won't go comes to: told to quit past the asking's deadline, stuck past the
-/// telling's, and stuck it stays whatever is observed. Never lost on the way but by a failure, so
-/// it never tries again by itself.
+/// What a service that won't go comes to: one asked to stop (another build) is told to quit past
+/// the asking's deadline, stuck past the telling's, and stuck it stays whatever is observed, never
+/// lost on the way but by a failed hello, so it never tries again by itself. One only seen stopping
+/// (ours too) is never told: past the deadline the link is lost, and looks again by itself.
 fn wont_go() -> Vec<DecideRow<Link>> {
     fn tick_at(e: &Event) -> Option<Instant> {
         match e {
@@ -521,23 +575,44 @@ fn wont_go() -> Vec<DecideRow<Link>> {
     }
     vec![
         Row::always("a tick past the asking's deadline tells it to quit", |s, e, out| match (s, tick_at(e)) {
-            (State::Replacing { deadline, .. }, Some(at)) if at >= *deadline => {
+            (State::Replacing { deadline, asked: true, .. }, Some(at)) if at >= *deadline => {
                 *out == Ok(State::Terminating { deadline: at + TERMINATE_WITHIN, step: Step::Act })
             }
             _ => true,
         }),
+        Row::always("a tick past the deadline of one only seen stopping: lost, never told", |s, e, out| match (s, tick_at(e)) {
+            (State::Replacing { deadline, asked: false, .. }, Some(at)) if at >= *deadline => {
+                *out == Ok(State::Lost { why: Why::OldDidNotStop, retry_at: at + RETRY_AFTER })
+            }
+            _ => true,
+        }),
+        Row::always("only one asked is told to quit", |s, _, out| {
+            !matches!(out, Ok(State::Terminating { .. })) || matches!(s, State::Replacing { asked: true, .. } | State::Terminating { .. })
+        }),
         Row::always("a tick past the telling's deadline: stuck", |s, e, out| match (s, tick_at(e)) {
-            (State::Terminating { deadline, .. }, Some(at)) if at >= *deadline => *out == Ok(State::Stuck),
+            (State::Terminating { deadline, .. }, Some(at)) if at >= *deadline => *out == Ok(State::Stuck { refused: None }),
+            _ => true,
+        }),
+        Row::always("it can't be told: stuck, with why", |s, e, out| match (s, e) {
+            (State::Terminating { step: Step::Act, .. }, Event::Observed { what: Observed::Failed(why), .. }) => {
+                *out == Ok(State::Stuck { refused: Some(why.clone()) })
+            }
+            _ => true,
+        }),
+        Row::always("a hello that fails while it's looked at: lost, as anywhere else", |s, e, out| match (s, e) {
+            (State::Terminating { step: Step::LookAt(_), .. }, Event::Observed { what: Observed::Failed(why), at }) => {
+                *out == Ok(State::Lost { why: Why::Failed(why.clone()), retry_at: *at + RETRY_AFTER })
+            }
             _ => true,
         }),
         Row::always("told once: it's only looked at from then on, whatever comes", |s, _, out| {
             !matches!(s, State::Terminating { step: Step::LookAt(_), .. }) || !matches!(out, Ok(State::Terminating { step: Step::Act, .. }))
         }),
         Row::always("stuck stays stuck on every observation", |s, e, out| {
-            !(*s == State::Stuck && matches!(e, Event::Observed { .. })) || *out == Ok(State::Stuck)
+            !(matches!(s, State::Stuck { .. }) && matches!(e, Event::Observed { .. })) || *out == Ok(s.clone())
         }),
-        Row::always("replacing and telling it to quit are lost only by a failure", |s, e, out| {
-            !matches!(s, State::Replacing { .. } | State::Terminating { .. })
+        Row::always("one asked, and telling it to quit, are lost only by a failure", |s, e, out| {
+            !matches!(s, State::Replacing { asked: true, .. } | State::Terminating { .. })
                 || !matches!(out, Ok(State::Lost { .. }))
                 || matches!(e, Event::Observed { what: Observed::Failed(_), .. })
         }),

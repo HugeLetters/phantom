@@ -859,15 +859,18 @@ fn a_move_whose_new_folder_changed_while_it_waited_is_listed_with_why() {
 }
 
 /// The connection's words get a button while it's wrong (#87): Show log, which reveals the
-/// service's log in Finder, while the service is unavailable; Try again while another build's
-/// service won't go; Restart while a newer build replaced it; none while it's fine. The words are short and fixed, and the bar's click is the notices'.
+/// service's log in Finder, while the service is unavailable; Try again, which asks the link to
+/// connect anew, while another build's service won't go; Restart while a newer build replaced it;
+/// none while it's fine. The words are short and fixed, and the bar's click is the notices'.
 #[test]
 fn a_wrong_connection_offers_its_button_after_its_words() {
     use crate::platform::{Show, Shown};
     use crate::service::Connection;
     use client::machine::Why;
 
-    let mut rt = app(MemoryService::new());
+    let service = MemoryService::new();
+    let probe = service.probe();
+    let mut rt = app(service);
     settle(&mut rt);
     assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Connected"));
     assert!(rt.find("show-log").is_none() && rt.find("restart").is_none(), "nothing to do while it's fine");
@@ -880,10 +883,12 @@ fn a_wrong_connection_offers_its_button_after_its_words() {
     tap(&mut rt, "show-log");
     assert_eq!(shown.all(), vec![(proto::data_dir().join("service.log"), Show::Reveal)], "Show log reveals the service's log");
 
-    rt.update(|s, _| s.connection = Connection::Stuck);
+    rt.update(|s, _| s.connection = Connection::Stuck { refused: None });
     settle(&mut rt);
     assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Another Phantom is still running"));
     assert!(rt.find("try-again").is_some() && rt.find("show-log").is_none(), "Try again, after its words");
+    tap(&mut rt, "try-again");
+    assert_eq!(probe.retries(), 1, "Try again asks the link to connect anew");
 
     rt.update(|s, _| s.connection = Connection::Outdated);
     settle(&mut rt);
@@ -1241,7 +1246,7 @@ fn the_connections_words_are_red_when_its_dot_is() {
     };
     for (state, said) in [
         (Connection::Lost { why: Why::DidNotStart, retry_at: std::time::Instant::now() }, "Service unavailable"),
-        (Connection::Stuck, "Another Phantom is still running"),
+        (Connection::Stuck { refused: None }, "Another Phantom is still running"),
         (Connection::Outdated, "Phantom was updated"),
     ] {
         rt.update(|s, _| s.connection = state);

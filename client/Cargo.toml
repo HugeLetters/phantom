@@ -11,6 +11,8 @@ proto.workspace = true
 machine.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]

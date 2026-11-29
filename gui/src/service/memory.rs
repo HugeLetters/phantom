@@ -361,10 +361,10 @@ struct Late {
     after: f64,
 }
 
-/// The latest snapshot the fake streamed, and the commands it was sent, for tests to compare the
-/// app with.
+/// The latest snapshot the fake streamed, the commands it was sent, and how often it was asked to
+/// try again, for tests to compare the app with.
 #[derive(Clone, Default)]
-pub struct Probe(Arc<Mutex<Option<Snapshot>>>, Arc<Mutex<Vec<(Vec<TorrentId>, TorrentCommand)>>>);
+pub struct Probe(Arc<Mutex<Option<Snapshot>>>, Arc<Mutex<Vec<(Vec<TorrentId>, TorrentCommand)>>>, Arc<std::sync::atomic::AtomicUsize>);
 
 impl Probe {
     #[cfg(test)]
@@ -376,6 +376,12 @@ impl Probe {
     #[cfg(test)]
     pub fn commands(&self) -> Vec<(Vec<TorrentId>, TorrentCommand)> {
         self.1.lock().unwrap().clone()
+    }
+
+    /// How often [`Service::retry`] was called.
+    #[cfg(test)]
+    pub fn retries(&self) -> usize {
+        self.2.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -1944,8 +1950,10 @@ impl Service for MemoryService {
         self.incoming.push(answer(done, result));
     }
 
-    /// Always connected: nothing to try again.
-    fn retry(&mut self) {}
+    /// Always connected: nothing to try again, but the probe counts it.
+    fn retry(&mut self) {
+        self.probe.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
 
     /// Those newly watched come after `details_after`; the others go on coming.
     fn watch_details(&mut self, ids: Vec<TorrentId>) {

@@ -202,6 +202,10 @@ pub async fn main() -> Result<()> {
     let records_set_aside = running.engine.records_set_aside().map(Into::into);
     let awake = awake::KeepAwake::start(settings.keep_awake, awake::System::default());
 
+    // Before the socket is bound: a client may tell the service to quit (SIGTERM) as soon as it's
+    // on the socket, and a signal before these would end it unhandled, without its stop.
+    let mut sigterm = signal(SignalKind::terminate())?;
+    let mut sigint = signal(SignalKind::interrupt())?;
     let socket = proto::socket_path();
     let _ = fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;
@@ -229,8 +233,6 @@ pub async fn main() -> Result<()> {
     // Accepts on its own, so a client arriving while the engine stops is refused, not left waiting.
     tokio::spawn(accept(listener, service.clone()));
     tokio::spawn(follow_downloads(service.clone()));
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
     while state != State::Exiting {
         let event = match machine::next(&state) {
             Some(Do::StopEngine) => {

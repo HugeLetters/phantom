@@ -1466,7 +1466,7 @@ pub fn connection(state: &State) -> &'static str {
         State::Spawning { .. } => "Starting the service…",
         State::Connected { .. } => "Connected",
         State::Lost { .. } => "Service unavailable",
-        State::Stuck => "Another Phantom is still running",
+        State::Stuck { .. } => "Another Phantom is still running",
         State::Outdated => "Phantom was updated",
     }
 }
@@ -1475,9 +1475,19 @@ pub fn connection(state: &State) -> &'static str {
 pub fn connection_why(state: &State) -> Option<String> {
     match state {
         State::Lost { why, .. } => Some(sentence(&lost(why))),
-        State::Stuck => Some(sentence(&lost(&Why::StillRunning))),
+        State::Stuck { refused } => Some(stuck(refused.as_deref())),
         State::Outdated => Some(sentence(&lost(&Why::Outdated))),
-        _ => None,
+        State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
+    }
+}
+
+/// Why a link is stuck, as a sentence, with why the service couldn't be told to quit on a line of
+/// its own when it couldn't.
+pub fn stuck(refused: Option<&str>) -> String {
+    let why = sentence(&lost(&Why::StillRunning));
+    match refused {
+        Some(refused) => format!("{why}\nIt couldn't be told to quit: {refused}"),
+        None => why,
     }
 }
 
@@ -1499,6 +1509,7 @@ pub fn cant_restart() -> &'static str {
 /// Why a client lost the service, or never reached it.
 pub fn lost(why: &Why) -> String {
     match why {
+        Why::OldDidNotStop => "the old service didn't stop".into(),
         Why::StillRunning => {
             "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again".into()
         }

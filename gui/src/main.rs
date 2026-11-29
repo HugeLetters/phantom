@@ -962,10 +962,10 @@ fn spec() -> AppSpec<Phantom> {
             ("no-default", |s| s.service = Box::new(slow_adds().with_default_destination(None))),
             // The connection's states, as the status bar words them.
             ("connecting", |s| connection(s, Connection::Connecting)),
-            ("replacing", |s| connection(s, Connection::Replacing { deadline: Instant::now(), step: Step::Act })),
+            ("replacing", |s| connection(s, Connection::Replacing { deadline: Instant::now(), step: Step::Act, asked: true })),
             ("spawning", |s| connection(s, Connection::Spawning { deadline: Instant::now(), step: Step::Act })),
             ("lost", |s| connection(s, Connection::Lost { why: Why::DidNotStart, retry_at: Instant::now() })),
-            ("stuck", |s| connection(s, Connection::Stuck)),
+            ("stuck", |s| connection(s, Connection::Stuck { refused: None })),
             ("outdated", |s| connection(s, Connection::Outdated)),
             // The list, ready for files to be dropped (scripts); `bad…` ones fail.
             ("outside-adds", |s| s.service = Box::new(failing_adds())),

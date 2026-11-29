@@ -5,19 +5,21 @@
 //!
 //! ```text
 //! Connecting --hello, our build--> Connected --closed, after STABLE_AFTER--> Connecting
-//! Connecting, Connected --stopping--> Replacing (looks until it's gone)
-//! Connecting --hello, another build--> Replacing (asks it to stop, looks until it's gone)
+//! Connecting, Connected --stopping--> Replacing (looks until it's gone; not asked)
+//! Connecting --hello, another build--> Replacing (asks it to stop, looks until it's gone; asked)
 //! Connecting, Replacing, Terminating --gone--> Spawning (starts it, looks until it answers) --hello, ours--> Connected
 //! Connecting, Replacing, Terminating, Spawning --hello, the build installed since--> Outdated (for good: restart)
 //! Spawning --hello, another build--> Lost (someone else's service took the data dir)
 //! Connected --closed or stopping, within STABLE_AFTER--> Lost (it crashed: no tight restart loop)
-//! Replacing --deadline--> Terminating (tells it to quit: SIGTERM) --gone--> Spawning
-//! Terminating --deadline--> Stuck (until the person tries again) --retry--> Connecting
-//! Spawning --deadline--> Lost --retry_at--> Connecting
+//! Replacing, asked --deadline--> Terminating (tells it to quit: SIGTERM) --gone--> Spawning
+//! Terminating --deadline, or it can't be told--> Stuck (until the person tries again) --retry--> Connecting
+//! Replacing, not asked, Spawning --deadline--> Lost --retry_at--> Connecting
 //! ```
 //!
-//! A service that won't go ends in Stuck, never in Lost: Lost tries again by itself, and each try
-//! would meet the same service, ask it again and wait again, for as long as the app runs.
+//! A service of another build that won't go ends in Stuck, never in Lost: Lost tries again by
+//! itself, and each try would meet the same service, ask it again and wait again, for as long as
+//! the app runs. One only seen stopping (ours too, finishing a Delete that takes minutes) is never
+//! told to quit: past the deadline the link is Lost, and looks again by itself.
 
 use std::time::{Duration, Instant};
 
@@ -44,15 +46,21 @@ pub enum State {
     Replacing {
         deadline: Instant,
         step: Step,
+        /// Asked to stop, as a service of another build: only then is it told to quit past the
+        /// deadline. One seen stopping by itself is only waited for.
+        asked: bool,
     },
     /// The service didn't go within [`REPLACE_WITHIN`]: told to quit, it has until `deadline`.
     Terminating {
         deadline: Instant,
         step: Step,
     },
-    /// The service didn't go even when told to quit. Final until the person tries again
-    /// ([`Command::Retry`]): requests are refused meanwhile, with [`Why::StillRunning`].
-    Stuck,
+    /// The service didn't go even when told to quit, or couldn't be told (`refused`, why). Final
+    /// until the person tries again ([`Command::Retry`]): requests are refused meanwhile, with
+    /// [`Why::StillRunning`].
+    Stuck {
+        refused: Option<String>,
+    },
     /// A service started has until `deadline` to answer.
     Spawning {
         deadline: Instant,
@@ -82,6 +90,8 @@ pub enum Step {
 /// Why the link is lost; [`crate::display::lost`] words it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Why {
+    /// A service seen stopping didn't go within [`REPLACE_WITHIN`].
+    OldDidNotStop,
     /// The old service didn't go, asked to stop nor told to quit: [`State::Stuck`].
     StillRunning,
     /// The service started didn't answer within [`START_WITHIN`].
@@ -154,8 +164,10 @@ pub enum Do {
     /// Ask the service that answered hello to stop: answered with Closed.
     Shutdown,
     /// Tell the service on the socket to quit (SIGTERM), once it's certain it's a
-    /// `phantom-service` of this user: answered with Signalled; Going or Gone, as a hello is, when
-    /// nothing is on the socket to tell; Failed when what is there can't be told.
+    /// `phantom-service` of this user that isn't ours: it's said hello to first, and one that
+    /// answers as ours or as the build installed since is answered with that Hello, untold.
+    /// Otherwise answered with Signalled; Going or Gone, as a hello is, when nothing is on the
+    /// socket to tell; Failed when what is there can't be told.
     Terminate,
     /// Start `phantom-service`: answered with Spawned or Failed.
     Spawn,
@@ -188,7 +200,7 @@ pub fn route(state: &State) -> Route {
         State::Connected { .. } => Route::Run,
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => Route::Hold,
         State::Lost { why, .. } => Route::Refuse(why.clone()),
-        State::Stuck => Route::Refuse(Why::StillRunning),
+        State::Stuck { .. } => Route::Refuse(Why::StillRunning),
         State::Outdated => Route::Refuse(Why::Outdated),
     }
 }
@@ -203,7 +215,7 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Why> {
             Route::Refuse(why) => Err(why),
         },
         Event::Command(Command::Retry) => Ok(match state {
-            State::Stuck => State::Connecting,
+            State::Stuck { .. } => State::Connecting,
             State::Connecting
             | State::Replacing { .. }
             | State::Terminating { .. }
@@ -245,7 +257,7 @@ impl<T> Requests<T> {
     }
 
     /// The held requests, after `state` changed: all run in order when it's connected, all refused
-    /// when it's lost or outdated, none yet otherwise.
+    /// when it's lost, stuck or outdated, none yet otherwise.
     pub fn settle(&mut self, state: &State) -> Vec<Verdict<T>> {
         match route(state) {
             Route::Hold => Vec::new(),
@@ -269,22 +281,26 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
     use State::*;
     let look = Step::LookAt(at + TICK);
     let lost = |why| Lost { why, retry_at: at + RETRY_AFTER };
-    let replacing = |step| Replacing { deadline: at + REPLACE_WITHIN, step };
+    let replacing = |step, asked| Replacing { deadline: at + REPLACE_WITHIN, step, asked };
     let spawning = Spawning { deadline: at + START_WITHIN, step: Step::Act };
     match (state, what) {
         (Connecting | Replacing { .. } | Terminating { .. } | Spawning { .. }, Hello { build: Build::Ours }) => Connected { since: at },
         // Replacing it would only start the same build again.
         (Connecting | Replacing { .. } | Terminating { .. } | Spawning { .. }, Hello { build: Build::Updated }) => Outdated,
-        (Connecting, Hello { build: Build::Other }) => replacing(Step::Act),
-        (Connecting, Going) => replacing(look),
+        (Connecting, Hello { build: Build::Other }) => replacing(Step::Act, true),
+        (Connecting, Going) => replacing(look, false),
         (Connecting | Replacing { .. } | Terminating { .. }, Gone) => spawning,
         (Connecting, Closed | Spawned | Signalled | Tick) => Connecting,
 
         // Still answering: ask again.
-        (Replacing { deadline, .. }, Hello { build: Build::Other }) => Replacing { deadline: *deadline, step: Step::Act },
-        (Replacing { deadline, .. }, Going | Closed) => Replacing { deadline: *deadline, step: look },
+        (Replacing { deadline, .. }, Hello { build: Build::Other }) => Replacing { deadline: *deadline, step: Step::Act, asked: true },
+        (Replacing { deadline, asked, .. }, Going | Closed) => Replacing { deadline: *deadline, step: look, asked: *asked },
         // Asking didn't do: told to quit, once.
-        (Replacing { deadline, .. }, Tick) if at >= *deadline => Terminating { deadline: at + TERMINATE_WITHIN, step: Step::Act },
+        (Replacing { deadline, asked: true, .. }, Tick) if at >= *deadline => {
+            Terminating { deadline: at + TERMINATE_WITHIN, step: Step::Act }
+        }
+        // Only seen stopping, maybe finishing what takes long: never told to quit, looked at again.
+        (Replacing { deadline, asked: false, .. }, Tick) if at >= *deadline => lost(Why::OldDidNotStop),
         (Replacing { .. }, Spawned | Signalled | Tick) => state.clone(),
 
         // Told once: only looked at from then on.
@@ -292,10 +308,12 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
             Terminating { deadline: *deadline, step: look }
         }
         // Nothing more to try: the person decides when to try again.
-        (Terminating { .. }, Failed(_)) => Stuck,
-        (Terminating { deadline, .. }, Tick) if at >= *deadline => Stuck,
+        (Terminating { step: Step::Act, .. }, Failed(why)) => Stuck { refused: Some(why.clone()) },
+        // A hello that failed, as anywhere else.
+        (Terminating { step: Step::LookAt(_), .. }, Failed(e)) => lost(Why::Failed(e.clone())),
+        (Terminating { deadline, .. }, Tick) if at >= *deadline => Stuck { refused: None },
         (Terminating { .. }, Spawned | Tick) => state.clone(),
-        (Stuck, Hello { .. } | Going | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => Stuck,
+        (Stuck { .. }, Hello { .. } | Going | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
 
         // Replacing it would start a second service on the way to one connection.
         (Spawning { .. }, Hello { build: Build::Other }) => lost(Why::Taken),
@@ -308,7 +326,7 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         (Connected { since }, Closed | Gone | Going) if at < *since + STABLE_AFTER => lost(Why::StoppedEarly),
         // No service, as anywhere else: a new one is started, and requests wait for it.
         (Connected { .. }, Closed | Gone) => Connecting,
-        (Connected { .. }, Going) => replacing(look),
+        (Connected { .. }, Going) => replacing(look, false),
         (Connected { .. }, Hello { .. } | Spawned | Signalled | Tick) => state.clone(),
 
         (Connecting | Replacing { .. } | Spawning { .. } | Connected { .. }, Failed(e)) => lost(Why::Failed(e.clone())),
@@ -351,7 +369,7 @@ pub fn next(state: &State, now: Instant) -> Option<Do> {
         State::Replacing { step: Step::LookAt(at), .. }
         | State::Terminating { step: Step::LookAt(at), .. }
         | State::Spawning { step: Step::LookAt(at), .. } => Some(look(*at)),
-        State::Connected { .. } | State::Stuck | State::Outdated => None,
+        State::Connected { .. } | State::Stuck { .. } | State::Outdated => None,
         State::Lost { retry_at, .. } => Some(Do::Wait(*retry_at)),
     }
 }

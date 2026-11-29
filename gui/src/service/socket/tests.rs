@@ -11,6 +11,21 @@ use proto::{Request, Response, socket_path};
 
 use super::*;
 
+/// The data and download dirs in `dir`, and what the link would start: any file, as only its hash
+/// is ours (it can't be run, so a start fails, which is past what these tests look at).
+fn isolate(dir: &std::path::Path) -> std::path::PathBuf {
+    // SAFETY: nextest runs each test in a process of its own, so nothing else reads the
+    // environment meanwhile.
+    unsafe {
+        std::env::set_var("PHANTOM_DATA_DIR", dir.join("data"));
+        std::env::set_var("PHANTOM_DOWNLOAD_DIR", dir.join("downloads"));
+    }
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let ours = dir.join("phantom-service");
+    std::fs::write(&ours, "our build").unwrap();
+    ours
+}
+
 /// Holds the data dir as a service of another build does: answers every `Hello` with a foreign
 /// id, and tells `told` when it's asked to shut down, then goes (the socket, then the lock).
 fn other_build_service(told: mpsc::Sender<()>) {
@@ -47,17 +62,7 @@ fn other_build_service(told: mpsc::Sender<()>) {
 #[test]
 fn the_link_asks_a_service_of_another_build_to_stop() {
     let dir = tempfile::tempdir().unwrap();
-    // SAFETY: nextest runs each test in a process of its own, so nothing else reads the
-    // environment meanwhile.
-    unsafe {
-        std::env::set_var("PHANTOM_DATA_DIR", dir.path().join("data"));
-        std::env::set_var("PHANTOM_DOWNLOAD_DIR", dir.path().join("downloads"));
-    }
-    std::fs::create_dir_all(dir.path().join("data")).unwrap();
-    // What the link would start: any file, as only its hash is ours (it can't be run, so the
-    // start that follows fails, which is past what this test looks at).
-    let ours = dir.path().join("phantom-service");
-    std::fs::write(&ours, "our build").unwrap();
+    let ours = isolate(dir.path());
 
     let (told, shutdown) = mpsc::channel();
     other_build_service(told);
@@ -65,4 +70,37 @@ fn the_link_asks_a_service_of_another_build_to_stop() {
 
     shutdown.recv_timeout(Duration::from_secs(10)).expect("the service of another build was asked to stop");
     drop(service);
+}
+
+/// Try again reaches the link thread: a stuck link connects anew (and, with nothing on the socket,
+/// goes on to start a service).
+#[test]
+fn try_again_takes_the_link_out_of_stuck() {
+    let dir = tempfile::tempdir().unwrap();
+    let ours = isolate(dir.path());
+    let stuck = State::Stuck { refused: None };
+    let mut service = SocketService::link(|| {}, |_| Link::new(stuck.clone(), Socket::new(&ours)));
+    let states = |service: &mut SocketService| -> Vec<State> {
+        service
+            .poll(0.0)
+            .into_iter()
+            .filter_map(|incoming| match incoming {
+                Incoming::Live(Live::Connection(state)) => Some(state),
+                Incoming::Live(Live::Snapshot(_)) | Incoming::Answer(_) => None,
+            })
+            .collect()
+    };
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut seen = Vec::new();
+    while !seen.contains(&stuck) {
+        assert!(Instant::now() < until, "the link never showed stuck: {seen:?}");
+        seen.extend(states(&mut service));
+        thread::sleep(Duration::from_millis(10));
+    }
+    service.retry();
+    while !seen.iter().skip_while(|s| **s == stuck).any(|s| *s != stuck) {
+        assert!(Instant::now() < until, "still stuck after Try again: {seen:?}");
+        seen.extend(states(&mut service));
+        thread::sleep(Duration::from_millis(10));
+    }
 }

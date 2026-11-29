@@ -383,5 +383,5 @@ fn lost(why: &Why) -> Failure {
     anyhow!("{}", display::lost(why)).into()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

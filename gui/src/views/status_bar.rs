@@ -19,7 +19,7 @@ use crate::ui::{Icon, Tone, Ui};
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
     let tone = match &s.connection {
         Connection::Connected { .. } => Tone::Good,
-        Connection::Lost { .. } | Connection::Stuck | Connection::Outdated => Tone::Error,
+        Connection::Lost { .. } | Connection::Stuck { .. } | Connection::Outdated => Tone::Error,
         Connection::Connecting | Connection::Replacing { .. } | Connection::Terminating { .. } | Connection::Spawning { .. } => Tone::Muted,
     };
     // The words are red while the dot is, as an error notice's line is.
@@ -78,7 +78,7 @@ fn connection_button(s: &Phantom, ui: &Ui) -> Option<El> {
         Connection::Lost { .. } => ui.button("show-log", client::display::show_log()).on_press(|s: &mut Phantom| {
             crate::platform::show(s, &proto::data_dir().join("service.log"), crate::platform::Show::Reveal);
         }),
-        Connection::Stuck => ui.button("try-again", client::display::try_again()).on_press(|s: &mut Phantom| s.service.retry()),
+        Connection::Stuck { .. } => ui.button("try-again", client::display::try_again()).on_press(|s: &mut Phantom| s.service.retry()),
         Connection::Outdated => ui.button("restart", client::display::restart_app()).on_press_tx(crate::platform::restart),
         _ => return None,
     };
