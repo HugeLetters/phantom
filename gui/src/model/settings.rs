@@ -1494,15 +1494,9 @@ pub fn show_tab(s: &mut SettingsWindow, tab: Tab) {
 /// icon's sheet, another preset): a Look Preset's and the Customize sheet drop their changes, as
 /// Cancel does (only Done keeps them); the App icon's keeps its picks, as they're made.
 pub fn close_over(s: &mut SettingsWindow) {
-    end_over(s);
-}
-
-/// [`close_over`], saying the Look Presets a Look Preset's sheet puts back, if one was open.
-fn end_over(s: &mut SettingsWindow) -> Option<Presets> {
-    let restored = presets::discard(s);
+    presets::cancel(s);
     close_icons(s);
     customize::cancel(s);
-    restored
 }
 
 /// ⌘W or Escape: the window closes ([`closed`]).
@@ -1523,9 +1517,7 @@ pub fn closed(s: &mut SettingsWindow) {
     super::palette::close(s);
     // A Look Preset's sheet and the Customize sheet drop what was done in them, as Cancel does;
     // the App icon's sheet keeps its picks.
-    presets::cancel(s);
-    close_icons(s);
-    customize::cancel(s);
+    close_over(s);
     leave_all(s);
     s.sheet = None;
     // A saved preset's sheet goes with it, and so does its preview.
@@ -1895,16 +1887,24 @@ pub fn show_icon(s: &mut SettingsWindow, choice: Option<Icons>) {
 /// rebuilt and kept, the App icon the looks give shown, and the fields showing the values they went
 /// back to, whatever was typed in them. A saved preset's sheet whose preset is gone closes.
 pub fn restore(s: &mut SettingsWindow, was: Presets) {
+    restore_presets(s, was, true);
+}
+
+/// [`restore`]; with `reset_sheet` false, the open Look sheet's editor and refusals are left as
+/// they are (a cancelled sheet's put-back, when another is open by then).
+pub(super) fn restore_presets(s: &mut SettingsWindow, was: Presets, reset_sheet: bool) {
     for appearance in Appearance::BOTH {
         s.looks.borrow_mut().set(appearance, was.active.get(appearance).clone());
     }
     s.saved.set(was.saved);
     if let Some(sheet) = &mut s.sheet {
-        if let Some(edit) = sheet.edit_mut() {
-            edit.editor.colors.clear();
-            edit.editor.refocus |= edit.editor.picker.take().is_some();
+        if reset_sheet {
+            if let Some(edit) = sheet.edit_mut() {
+                edit.editor.colors.clear();
+                edit.editor.refocus |= edit.editor.picker.take().is_some();
+            }
+            sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
         }
-        sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
         // A saved preset that's gone has its sheet closed.
         if let Some(Target::Saved(name)) = sheet.target()
             && s.saved.get(name).is_none()
@@ -2504,21 +2504,19 @@ pub fn theme_rows(preset: &LookPreset, editor: &Editor) -> ThemeRows {
 pub fn edit_icons(s: &mut SettingsWindow) {
     follow_focus(s);
     if s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_none()) {
-        open_over(s, |s, _| Over::Icons(IconSheet { opened: s.app_icon.choice.clone() }));
+        open_over(s, |s| Over::Icons(IconSheet { opened: s.app_icon.choice.clone() }));
     }
 }
 
 /// `over` opens over Settings, made by `open` once the sheet open over it, if any, has ended as
 /// closing it ends it ([`close_over`]): what it changes is its own for ⌘Z from now on, until it
 /// closes. With Settings closed, nothing.
-///
-/// `open` is told the Look Presets a Look Preset's sheet it ended is putting back, if it ended one.
-pub(crate) fn open_over(s: &mut SettingsWindow, open: impl FnOnce(&mut SettingsWindow, Option<Presets>) -> Over) {
+pub(crate) fn open_over(s: &mut SettingsWindow, open: impl FnOnce(&mut SettingsWindow) -> Over) {
     if s.sheet.is_none() {
         return;
     }
-    let restored = end_over(s);
-    let over = open(s, restored);
+    close_over(s);
+    let over = open(s);
     let session = over.session();
     if let Some(sheet) = &mut s.sheet {
         sheet.over = Some(over);

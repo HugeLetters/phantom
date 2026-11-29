@@ -8,7 +8,7 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::super::Desk;
 use super::customize;
-use super::{accent_sheet_keeping, manifest, press, type_into};
+use super::{accent_sheet_keeping, from_the_palette, manifest, press, type_into};
 use crate::model::settings::{AppIcon, IconChange};
 use crate::platform::app_icon::{self, Icons};
 use crate::settings::file;
@@ -36,7 +36,9 @@ fn kept_accents(path: &Path) -> Vec<String> {
 /// The Active look's sheet open, its Accent kept in `path` as it changes; black in `gui.json`.
 fn look_sheet(path: &Path) -> Desk {
     let at = path.to_owned();
-    let d = accent_sheet_keeping(move |preset: &LookPreset| file::keep_at(&at, preset::SETTING, Some(&preset.stored())).unwrap());
+    let mut d = accent_sheet_keeping(move |preset: &LookPreset| file::keep_at(&at, preset::SETTING, Some(&preset.stored())).unwrap());
+    // The App icon has its icons, for the palette's App icon….
+    d.settings.state.app_icon = AppIcon::new(Some(manifest()), None, Looks::default().app_icons(), |_| {});
     // What the app started with is in the file, as startup leaves it.
     let looks = d.main.state.looks.borrow();
     file::keep_at(path, preset::SETTING, Some(&looks.preset().stored())).unwrap();
@@ -49,6 +51,11 @@ fn edit_color(d: &mut Desk) {
     type_into(d, "edit-accent-both", "#3366ff");
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();
+}
+
+/// How many changes ⌘Z has, sessions of open sheets included.
+fn steps(d: &Desk) -> usize {
+    d.main.state.changes.state.list.len()
 }
 
 fn shown_accent(d: &Desk) -> String {
@@ -104,24 +111,6 @@ fn quitting_with_the_look_sheet_open_keeps_nothing() {
     assert_eq!(kept_accents(&path), accents_before, "the look from before");
 }
 
-/// ⌘W with the sheet open, a change made: the sheet closes as the window's close button closes it,
-/// putting the look back, writing nothing and leaving no step for ⌘Z.
-#[test]
-fn cmd_w_with_the_look_sheet_open_discards_its_changes() {
-    let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
-    let before = std::fs::read(&path).unwrap();
-    let old = shown_accent(&d);
-    edit_color(&mut d);
-    assert_ne!(shown_accent(&d), old, "shown while open");
-    d.key(super::cmd('w'));
-    d.settle();
-    assert!(d.settings.state.sheet.as_ref().is_none_or(|sheet| sheet.target().is_none()), "the sheet is closed");
-    assert_eq!(shown_accent(&d), old, "the look is as before");
-    assert_eq!(std::fs::read(&path).unwrap(), before, "nothing written");
-    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step for ⌘Z");
-}
-
 /// How a sheet with a change made ends: Done keeps it as one undo step; Cancel, Escape, ⌘W and the
 /// close button put the look back and leave no step.
 #[test]
@@ -129,6 +118,7 @@ fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
     for end in ["done", "cancel", "escape", "cmd-w", "close-button"] {
         let (_dir, path) = gui_json();
         let mut d = look_sheet(&path);
+        let before = std::fs::read(&path).unwrap();
         let old = shown_accent(&d);
         edit_color(&mut d);
         match end {
@@ -150,7 +140,9 @@ fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
             assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the Active look", "{end}: one step");
         } else {
             assert_eq!(shown_accent(&d), old, "{end}: put back");
+            assert_eq!(std::fs::read(&path).unwrap(), before, "{end}: nothing written");
             assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{end}: no step");
+            assert_eq!(steps(&d), 0, "{end}: nothing for ⌘Z");
         }
     }
 }
@@ -250,39 +242,86 @@ fn the_customize_sheet_keeps_on_done_only() {
     }
 }
 
-use super::from_the_palette;
-
-/// Going elsewhere with the Look sheet open (a tab, App icon…, another preset's Edit…) ends it as
-/// Cancel does: the look is back, `gui.json` is as it was, and there's no step for ⌘Z. Only Done
-/// keeps.
+/// Going elsewhere with the Look sheet open (a tab, App icon…) ends it as Cancel does: the look is
+/// back, `gui.json` is as it was, and there's no step for ⌘Z once what opened has closed. Only
+/// Done keeps.
 #[test]
 fn going_elsewhere_with_the_look_sheet_open_discards_its_changes() {
-    for place in ["a tab", "App icon…", "another preset"] {
+    for place in ["network", "app icon"] {
         let (_dir, path) = gui_json();
         let mut d = look_sheet(&path);
         let before = std::fs::read(&path).unwrap();
         let old = shown_accent(&d);
         edit_color(&mut d);
         assert_ne!(shown_accent(&d), old, "{place}: shown while open");
-        match place {
-            "a tab" => from_the_palette(&mut d, "network"),
-            "App icon…" => from_the_palette(&mut d, "app icon"),
-            _ => {
-                let list = ["System", "Night"]
-                    .map(|n| crate::theme::saved::SavedPreset {
-                        name: crate::theme::saved::Name::parse(n).unwrap(),
-                        preset: LookPreset::fresh(),
-                    })
-                    .to_vec();
-                d.settings.state.saved.set(list);
-                d.settings.update(|s, _| crate::model::settings::presets::edit(s, 1));
-                d.settle();
-            }
+        from_the_palette(&mut d, place);
+        if place == "app icon" {
+            // Its sheet is open now, with a session of its own: close it before counting.
+            assert!(d.settings.state.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_some()), "{place}: its sheet opened");
+            press(&mut d, "icons-done");
         }
         assert_eq!(shown_accent(&d), old, "{place}: the look is back");
         assert_eq!(std::fs::read(&path).unwrap(), before, "{place}: nothing written");
-        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{place}: no step");
+        assert_eq!(steps(&d), 0, "{place}: no step");
     }
+}
+
+/// Edit look… from the palette with a saved preset's sheet open ends it as Cancel does and opens the
+/// Active look's. Ending that one as well, by Cancel or by Done with nothing changed, leaves the
+/// Active look, `gui.json` and the saved preset as they were, and no step but the save's.
+#[test]
+fn another_sheet_opening_ends_the_look_sheet_open_and_the_one_that_opens_starts_clean() {
+    for done in [false, true] {
+        let (_dir, path) = gui_json();
+        let mut d = look_sheet(&path);
+        // Night, saved as a person saves it; its sheet open.
+        press(&mut d, "edit-cancel");
+        press(&mut d, "save-as-open");
+        press(&mut d, "save-as-field");
+        d.settings.paste("Night");
+        press(&mut d, "save-as-save");
+        d.settle();
+        let (saved, steps_after_save, file) = (d.settings.state.saved.list().to_vec(), steps(&d), std::fs::read(&path).unwrap());
+        assert_eq!(saved.len(), 1, "Night saved");
+        let old = shown_accent(&d);
+        press(&mut d, "preset-0-edit");
+        edit_color(&mut d);
+        // Edit… (the Active look's) from the palette.
+        from_the_palette(&mut d, "edit");
+        let on = d.settings.state.sheet.as_ref().and_then(|sheet| sheet.target().cloned());
+        assert_eq!(on, Some(crate::changes::Target::Active), "the Active look's sheet is open");
+        assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "Night is as it was");
+        press(&mut d, if done { "edit-done" } else { "edit-cancel" });
+        d.settle();
+        assert_eq!(shown_accent(&d), old, "done {done}: the Active look is as before");
+        assert_eq!(std::fs::read(&path).unwrap(), file, "done {done}: nothing written");
+        assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "done {done}: Night is as it was");
+        assert_eq!(steps(&d), steps_after_save, "done {done}: no step but the save's");
+    }
+}
+
+/// ⌘Z and ⌘W pressed before a frame runs: the ⌘Z's undo shows its setting in a Look sheet of its
+/// own while the first one's put-back is still to come. Cancelling that one leaves the look,
+/// `gui.json` and the steps as they were before the first opened.
+#[test]
+fn cmd_z_then_cmd_w_before_the_next_frame_leaves_nothing_of_either_sheet() {
+    let (_dir, path) = gui_json();
+    let mut d = look_sheet(&path);
+    let before = std::fs::read(&path).unwrap();
+    let old = shown_accent(&d);
+    edit_color(&mut d);
+    type_into(&mut d, "edit-accent-both", "#ff0000");
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
+    d.settings.key(super::cmd('z'));
+    d.settings.key(super::cmd('w'));
+    d.settle();
+    press(&mut d, "edit-cancel");
+    d.settle();
+    assert_eq!(shown_accent(&d), old, "the look is as before");
+    assert_eq!(std::fs::read(&path).unwrap(), before, "nothing written");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
+    assert_eq!(steps(&d), 0);
 }
 
 /// The same for the Customize sheet: a tab or App icon… from the palette discards its picks.
@@ -294,9 +333,13 @@ fn going_elsewhere_with_the_customize_sheet_open_discards_its_changes() {
         let before = d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile");
         pick(&mut d);
         from_the_palette(&mut d, place);
+        if place == "app icon" {
+            // Its sheet is open now, with a session of its own: close it before counting.
+            press(&mut d, "icons-done");
+        }
         assert_eq!(kept_tints(&path).filter(|k| !k.is_empty()), None, "{place}: nothing kept");
         assert_eq!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), before, "{place}: the icon as before");
-        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{place}: no step");
+        assert_eq!(steps(&d), 0, "{place}: no step");
     }
 }
 
