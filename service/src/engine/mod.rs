@@ -17,8 +17,7 @@
 //! [ADR 0006]: ../../../docs/adr/0006-torrent-lifecycle-as-an-actor.md
 
 // Clippy's fixes in the engine wait until the gate lands (#494/#511): both PRs rewrite this code,
-// and a fix here now would only conflict with them. Part 2 removes this block (see the issue
-// "Clippy part 2").
+// and a fix here now would only conflict with them. Clippy part 2 removes this block (#586).
 #![allow(
     clippy::cloned_ref_to_slice_refs,
     clippy::collapsible_if,
