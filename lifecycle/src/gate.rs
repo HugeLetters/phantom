@@ -89,7 +89,16 @@ pub fn mismatched(phase: &Phase) -> BTreeSet<usize> {
     match phase {
         Phase::FilesDontMatch { files, .. } => files.clone(),
         Phase::Deleting { was } | Phase::Moving { was, .. } => mismatched(was),
-        _ => BTreeSet::new(),
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::CheckDue { .. }
+        | Phase::Checking { .. }
+        | Phase::Ready
+        | Phase::Unchecked { .. }
+        | Phase::DestinationUnavailable { .. }
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleted => BTreeSet::new(),
     }
 }
 

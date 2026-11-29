@@ -809,10 +809,10 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::DestinationUnavailable { gone, .. }, Observed(O::Files(disk))) if !gone.is_empty() => {
             phase(dont_match(&BTreeSet::new(), gone, disk))
         }
-        (P::DestinationUnavailable { .. }, Observed(O::Files(disk))) => phase(match dont_match(&BTreeSet::new(), &BTreeMap::new(), disk) {
-            P::Ready => check_due(),
-            found => found,
-        }),
+        (P::DestinationUnavailable { .. }, Observed(O::Files(disk))) => {
+            let found = dont_match(&BTreeSet::new(), &BTreeMap::new(), disk);
+            phase(if found == P::Ready { check_due() } else { found })
+        }
         (P::DestinationUnavailable { gone, .. }, Observed(O::DestinationGone { reason })) => phase(away(reason, gone)),
 
         (P::Error { .. }, Command(C::Pause)) => pause(),
@@ -825,10 +825,10 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::Error { .. }, Observed(O::Checking)) => phase(checking()),
         (P::Error { .. }, Observed(O::Idle { .. })) => phase(P::Ready),
         (P::Error { .. }, Observed(O::Failed(failure))) => phase(P::Error { failure: failure.clone() }),
-        (P::Error { .. }, Observed(O::Files(disk))) => match dont_match(&BTreeSet::new(), &BTreeMap::new(), disk) {
-            P::Ready => stays(),
-            found => phase(found),
-        },
+        (P::Error { .. }, Observed(O::Files(disk))) => {
+            let found = dont_match(&BTreeSet::new(), &BTreeMap::new(), disk);
+            if found == P::Ready { stays() } else { phase(found) }
+        }
         (P::Error { .. }, Observed(O::DestinationGone { reason })) => phase(away(reason, &BTreeMap::new())),
     }
 }
@@ -852,7 +852,14 @@ fn moved(was: &Phase, stage: &moving::Stage) -> Phase {
             | Phase::FilesDontMatch { gone, .. }
             | Phase::Unchecked { gone }
             | Phase::DestinationUnavailable { gone, .. } => still_gone(gone, adopted).unwrap_or_default(),
-            _ => BTreeMap::new(),
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::Ready
+            | Phase::Error { .. }
+            | Phase::DeleteFailed { .. }
+            | Phase::Deleting { .. }
+            | Phase::Deleted
+            | Phase::Moving { .. } => BTreeMap::new(),
         };
         return Phase::missing(known.into_iter().chain(left.iter().map(|(&i, g)| (i, g.clone()))).collect());
     }
@@ -935,7 +942,17 @@ fn dont_match(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk
     }
     let gone = match after {
         Phase::CheckDue { returning: gone } | Phase::FilesDontMatch { gone, .. } => gone,
-        _ => BTreeMap::new(),
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::Checking { .. }
+        | Phase::Ready
+        | Phase::Unchecked { .. }
+        | Phase::DestinationUnavailable { .. }
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleting { .. }
+        | Phase::Deleted
+        | Phase::Moving { .. } => BTreeMap::new(),
     };
     Phase::FilesDontMatch { files, gone }
 }
