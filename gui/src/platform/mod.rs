@@ -317,6 +317,10 @@ pub fn relaunch_command(pid: u32, exe: &Path, args: &[String], env: &[(String, S
             }
             sh.arg(app)
         }
+        // Linux: what this launch was opened with (`launch_args`) stays behind.
+        #[cfg(target_os = "linux")]
+        None => sh.arg(exe).args(launch_args::without_routed(args)),
+        #[cfg(not(target_os = "linux"))]
         None => sh.arg(exe).args(args),
     };
     sh
@@ -459,6 +463,21 @@ mod tests {
         let a = args(&bare);
         assert!(a[1].starts_with("while kill -0 7 ") && a[1].ends_with("exec \"$@\""), "{a:?}");
         assert_eq!(a[3..], ["/tmp/target/debug/phantom-gui", "--flag"], "a bare binary keeps the environment by itself");
+    }
+
+    /// Linux: the launch's magnet or file reached this process as `magnet://?…` and `file://…`
+    /// (`launch_args`); a restart after an update must not add them again, so they stay behind.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_restart_does_not_pass_on_the_launchs_magnet_or_file() {
+        let args = |c: &std::process::Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let launch = ["magnet://?xt=urn:btih:1".to_owned(), "file:///tmp/a.torrent".to_owned(), "https://x.test/a".to_owned()];
+        let a = args(&relaunch_command(7, Path::new("/opt/phantom/phantom-gui"), &launch, &[]));
+        assert_eq!(a[3..], ["/opt/phantom/phantom-gui"], "{a:?}");
+        let kept = ["--flag".to_owned(), "value".to_owned()];
+        let mixed: Vec<String> = kept.iter().cloned().chain(launch).collect();
+        let a = args(&relaunch_command(7, Path::new("/opt/phantom/phantom-gui"), &mixed, &[]));
+        assert_eq!(a[3..], ["/opt/phantom/phantom-gui", "--flag", "value"], "{a:?}");
     }
 
     /// The environment forwarded is the two folders, when set.

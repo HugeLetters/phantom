@@ -53,11 +53,7 @@ fn rewrite(arg: &OsStr, cwd: &Path) -> Option<OsString> {
         });
     }
     // A URI of any scheme (`file://…`, `https://…`) is Rune's to sort.
-    if let Some(at) = bytes.windows(3).position(|w| w == b"://")
-        && at >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[..at].iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
-    {
+    if is_uri(bytes) {
         return None;
     }
     let path = cwd.join(arg);
@@ -70,6 +66,19 @@ fn rewrite(arg: &OsStr, cwd: &Path) -> Option<OsString> {
         }
     }
     Some(OsString::from_vec(uri))
+}
+
+/// Whether `bytes` is `scheme://…`, as Rune's `is_link` reads it.
+fn is_uri(bytes: &[u8]) -> bool {
+    let Some(at) = bytes.windows(3).position(|w| w == b"://") else { return false };
+    at >= 2 && bytes[0].is_ascii_alphabetic() && bytes[..at].iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
+}
+
+/// `args` without those Rune routes to `on_open_url` and `on_open_files` (a link, a `file:` URI): a
+/// restart that passed them on would add the launch's magnet or file again.
+pub fn without_routed(args: &[String]) -> Vec<String> {
+    let routed = |a: &str| is_uri(a.as_bytes()) || a.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:"));
+    args.iter().filter(|a| !routed(a)).cloned().collect()
 }
 
 /// A link Rune delivered to `on_open_url` as the one that was launched with: `magnet://?…` (what
@@ -89,8 +98,9 @@ pub fn rewrite_and_reexec() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let Ok(cwd) = std::env::current_dir() else { return };
     let Some(args) = for_rune(&args, &cwd) else { return };
-    let Ok(exe) = std::env::current_exe() else { return };
-    let mut command = std::process::Command::new(exe);
+    // Not `current_exe()`: it names a binary replaced underneath (an update) "<path> (deleted)",
+    // while this link still runs the image this process started from.
+    let mut command = std::process::Command::new("/proc/self/exe");
     command.args(args);
     if let Some(argv0) = std::env::args_os().next() {
         command.arg0(argv0);
@@ -151,6 +161,29 @@ mod tests {
         std::path::PathBuf::from(OsString::from_vec(out))
     }
 
+    use proptest::prelude::*;
+
+    proptest! {
+        /// Any bytes in a name and any folder: the URI decodes (as Rune decodes it) to the folder
+        /// joined with the name, and rewriting the result changes nothing more.
+        #[test]
+        fn a_files_uri_decodes_to_the_path_that_was_given_and_the_rewrite_is_a_fixed_point(
+            name in prop::collection::vec(1..=255u8, 1..24),
+            folder in prop::collection::vec(1..=255u8, 0..24),
+        ) {
+            let name = OsString::from_vec(name);
+            let cwd = std::path::PathBuf::from(OsString::from_vec([b"/".as_slice(), &folder].concat()));
+            // What isn't a path to rewrite: a flag, a magnet or any `scheme://` is left to Rune.
+            let Some(rewritten) = for_rune(std::slice::from_ref(&name), &cwd) else {
+                let bytes = name.as_bytes();
+                prop_assert!(bytes.starts_with(b"-") || bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"magnet:") || is_uri(bytes));
+                return Ok(());
+            };
+            prop_assert_eq!(decoded(&rewritten[0]), cwd.join(&name));
+            prop_assert_eq!(for_rune(&rewritten, &cwd), None);
+        }
+    }
+
     #[test]
     fn a_files_uri_decodes_to_the_path_that_was_given() {
         let cwd = Path::new("/home/u/Mu sic");
@@ -158,6 +191,12 @@ mod tests {
             let uri = for_rune(&os(&[name]), cwd).unwrap().remove(0);
             assert_eq!(decoded(&uri), cwd.join(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_restart_leaves_out_what_rune_routes() {
+        let args = ["--x", "magnet://?xt=urn:btih:1", "FILE:///a.torrent", "ftp://h/a", "plain", "c:d"].map(String::from);
+        assert_eq!(without_routed(&args), ["--x", "plain", "c:d"]);
     }
 
     /// The result is a fixed point, so the re-executed process doesn't re-execute again.

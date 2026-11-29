@@ -58,9 +58,12 @@ fn the_gui_writes_its_menu_entry_into_the_data_home() {
     assert!(entry.contains(&format!("\nIcon={APP_ID}\n")) && entry.contains(&format!("\nStartupWMClass={APP_ID}\n")), "{entry}");
     assert!(entry.contains("\nMimeType=x-scheme-handler/magnet;application/x-bittorrent;\n"), "{entry}");
     let cache = data_home.path().join("applications/mimeinfo.cache");
-    if cache.exists() {
-        let cache = std::fs::read_to_string(cache).unwrap();
+    let tool = Command::new("update-desktop-database").arg("--version").output().is_ok_and(|o| o.status.success());
+    if tool {
+        let cache = std::fs::read_to_string(cache).expect("update-desktop-database ran, so its cache is there");
         assert!(cache.contains(&format!("x-scheme-handler/magnet={APP_ID}.desktop")), "{cache}");
+    } else {
+        eprintln!("SKIPPED the mimeinfo.cache check: update-desktop-database isn't installed here");
     }
     assert!(std::fs::read_to_string(data_home.path().join(&icon)).unwrap().starts_with("<svg"));
     assert!(files(home.path()).is_empty(), "HOME untouched: XDG_DATA_HOME is where the entry goes");

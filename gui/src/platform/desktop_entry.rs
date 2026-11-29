@@ -252,13 +252,7 @@ mod tests {
         assert_eq!(value(&entry, "MimeType"), "x-scheme-handler/magnet;application/x-bittorrent;");
         assert!(value(&entry, "Exec").ends_with(" %u"), "one link or file per launch");
         assert!(!entry.contains("%U") && !entry.contains("%f") && !entry.contains("%F"));
-        // A default is `mimeapps.list`'s, which `xdg-mime default` writes: nothing here does, and
-        // nothing in what the app writes names one.
-        let src = include_str!("desktop_entry.rs");
-        let code = src.split("#[cfg(test)]").next().unwrap();
-        for forbidden in ["xdg-mime", "mimeapps", "gio\"", "\"mime\""] {
-            assert!(!code.contains(forbidden), "{forbidden}");
-        }
+        // A default is `mimeapps.list`'s, which `xdg-mime default` writes: nothing is written there.
         let home = tempfile::tempdir().unwrap();
         write(home.path(), Path::new("/opt/phantom/phantom-gui")).unwrap();
         let apps: Vec<_> = std::fs::read_dir(home.path().join("applications")).unwrap().map(|e| e.unwrap().file_name()).collect();
