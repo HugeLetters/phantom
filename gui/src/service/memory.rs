@@ -1162,7 +1162,7 @@ impl MemoryService {
     /// Each of torrent `id`'s files, by index, at whose path another torrent's own file is (the pretend
     /// disk's: one it has there that isn't the person's), with that torrent and the path.
     fn used_by_others(&self, id: TorrentId) -> BTreeMap<usize, (proto::Named, AbsolutePath)> {
-        let at = |id: TorrentId, f: &File| self.destinations.get(&id).cloned().unwrap_or_else(downloads).join(&f.path);
+        let at = |id: TorrentId, f: &File| self.place(id).join(&f.path);
         let Some(files) = self.files.get(&id) else { return BTreeMap::new() };
         let mut used = BTreeMap::new();
         for f in files {
@@ -1247,12 +1247,21 @@ impl MemoryService {
     /// Where torrent `t` is on disk: the file itself for one file, its own folder otherwise.
     fn location(&self, t: &TorrentInfo) -> Option<AbsolutePath> {
         let files = self.files.get(&t.id)?;
-        let destination = self.destinations.get(&t.id).cloned().unwrap_or_else(downloads);
         let location = match &files[..] {
-            [only] => destination.join(&only.path),
-            _ => destination.join(t.display_name()),
+            [only] => self.place(t.id).join(&only.path),
+            _ => self.place(t.id),
         };
         AbsolutePath::new(location).ok()
+    }
+
+    /// The folder torrent `id`'s files' paths are in: its destination for one file, its own folder
+    /// there otherwise.
+    fn place(&self, id: TorrentId) -> PathBuf {
+        let destination = self.destinations.get(&id).cloned().unwrap_or_else(downloads);
+        match (self.files.get(&id).map(Vec::len), self.torrents.iter().find(|t| t.id == id)) {
+            (Some(2..), Some(t)) => destination.join(t.display_name()),
+            _ => destination,
+        }
     }
 
     /// Torrent `id`'s details as clients see them: none while an Undo brings it back, its files'
