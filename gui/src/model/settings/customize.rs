@@ -60,7 +60,7 @@ pub fn can_follow(s: &SettingsWindow, icon: &str, half: Appearance) -> bool {
 pub fn open(s: &mut SettingsWindow) {
     follow_focus(s);
     let Some(icon) = customizable(&s.app_icon) else { return };
-    super::open_over(s, |s| {
+    super::open_over(s, |s, _| {
         let opened = s.app_icon.tints.clone();
         // What it sets is shown, and kept once Done.
         s.app_icon.hold_tints();

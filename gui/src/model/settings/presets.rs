@@ -145,7 +145,7 @@ pub fn edit_active(s: &mut SettingsWindow) {
     open_sheet(s, Target::Active);
 }
 
-/// The sheet of `target`, unless it's open on it already (one open on another is done first):
+/// The sheet of `target`, unless it's open on it already (one open on another is cancelled):
 /// its changes are its own from now on, for ⌘Z, until it closes.
 fn open_sheet(s: &mut SettingsWindow, target: Target) {
     let Some(sheet) = &mut s.sheet else { return };
@@ -155,8 +155,11 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
     if sheet.target() == Some(&target) {
         return;
     }
-    super::open_over(s, |s| {
-        let opened = Presets::of(&s.looks.borrow(), &s.saved);
+    // One open is ended first, as Cancel ends it: only Done keeps. Its Look Presets are put back
+    // once a ⌘Z pressed just before has taken its step, so the new sheet opens on what they go
+    // back to.
+    super::open_over(s, |s, restored| {
+        let opened = restored.unwrap_or_else(|| Presets::of(&s.looks.borrow(), &s.saved));
         // What it changes is shown, and kept once Done.
         s.looks.borrow_mut().hold();
         s.saved.hold();
@@ -165,16 +168,22 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
     looks_changed(s);
 }
 
-/// Cancel, or Escape: the sheet closes, the Look Presets back as they were when it opened, what's
+/// Cancel, Escape, ⌘W, going elsewhere in Settings or the window closing: the sheet closes, the Look Presets back as they were when it opened, what's
 /// typed in it dropped, and none of its changes left for ⌘Z.
 pub fn cancel(s: &mut SettingsWindow) {
-    let Some(sheet) = &mut s.sheet else { return };
-    let Some(Over::Look(edit)) = sheet.take_over(|over| matches!(over, Over::Look(_))) else { return };
+    discard(s);
+}
+
+/// [`cancel`], saying the Look Presets it puts back, if a sheet was open.
+pub(super) fn discard(s: &mut SettingsWindow) -> Option<Presets> {
+    let sheet = s.sheet.as_mut()?;
+    let Some(Over::Look(edit)) = sheet.take_over(|over| matches!(over, Over::Look(_))) else { return None };
     sheet.had_focus.retain(|row| !matches!(row, Row::Color(..)));
     sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     preview(s);
     // Put back once a ⌘Z pressed just before has taken its step, which would otherwise come last.
     let opened = edit.opened;
+    let back = opened.clone();
     super::end_sheet(s, move |s| {
         if Presets::of(&s.looks.borrow(), &s.saved) != opened {
             super::restore(s, opened);
@@ -183,9 +192,10 @@ pub fn cancel(s: &mut SettingsWindow) {
         s.saved.release();
         None
     });
+    Some(back)
 }
 
-/// The sheet closes keeping its changes (Done, or going elsewhere in Settings, [`super::close_over`]): the field being edited in it applied first,
+/// Done: the sheet closes keeping its changes, the only way it does: the field being edited in it applied first,
 /// then the preview goes. What changed in it since it opened is one step of Undo.
 pub fn close(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };

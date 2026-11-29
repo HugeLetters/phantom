@@ -250,19 +250,7 @@ fn the_customize_sheet_keeps_on_done_only() {
     }
 }
 
-/// What the main window's palette is asked for: ⌘P, `text`, Return, as a person goes elsewhere in
-/// Settings from the main window with a sheet open.
-fn from_the_palette(d: &mut Desk, text: &str) {
-    d.front(Which::Main);
-    d.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
-    d.settle();
-    for c in text.chars() {
-        d.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
-    }
-    d.settle();
-    d.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-    d.settle();
-}
+use super::from_the_palette;
 
 /// Going elsewhere with the Look sheet open (a tab, App icon…, another preset's Edit…) ends it as
 /// Cancel does: the look is back, `gui.json` is as it was, and there's no step for ⌘Z. Only Done

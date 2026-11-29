@@ -186,6 +186,11 @@ enum Step {
     /// The Dock icon: the main window back, in front.
     Reopen,
     Tab(Tab),
+    /// A tab picked from the main window's palette (⌘P, its name, Return), with a sheet over
+    /// Settings perhaps: the sheet goes as it does going elsewhere in Settings.
+    PaletteTab(Tab),
+    /// App icon… picked from the main window's palette.
+    PaletteAppIcon,
     TypePort(String),
     /// The focus leaves whatever field has it, with no control taking it (#254).
     Blur,
@@ -1155,6 +1160,7 @@ impl ReferenceStateMachine for Sheet {
                 2 => Just(Step::Cancel),
                 3 => any::<bool>().prop_map(|escape| Step::Close { escape }),
                 2 => Just(Step::CmdW),
+                1 => prop_oneof![Just(Step::PaletteTab(Tab::Network)), Just(Step::PaletteAppIcon)],
                 1 => Just(Step::Blur),
                 1 => prop_oneof![Just(Which::Main), Just(Which::Settings)].prop_map(Step::Front),
                 1 => any::<bool>().prop_map(Step::Appearance),
@@ -1195,6 +1201,8 @@ impl ReferenceStateMachine for Sheet {
             1 => Just(Step::Reopen),
             // Appearance most: it has the most controls.
             4 => prop_oneof![1 => Just(Tab::General), 1 => Just(Tab::Network), 3 => Just(Tab::Appearance)].prop_map(Step::Tab),
+            1 => prop_oneof![Just(Tab::General), Just(Tab::Network), Just(Tab::Appearance)].prop_map(Step::PaletteTab),
+            1 => Just(Step::PaletteAppIcon),
             4 => proptest::sample::select(port_texts()).prop_map(Step::TypePort),
             3 => Just(Step::SendPort),
             3 => Just(Step::Blur),
@@ -1239,6 +1247,7 @@ impl ReferenceStateMachine for Sheet {
             // The notice is in the main window's status bar.
             Step::OpenReset(_) => m.main && !m.open,
             Step::Close { .. } | Step::Tab(_) | Step::Blur => m.open,
+            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main,
             Step::TypePort(_) | Step::SendPort | Step::Toggle { switch: Switch::Upnp, .. } => on(Tab::Network),
             Step::TypeLimit(..) | Step::SendLimit(_) => on(Tab::Network),
             Step::TypeSeeding(..) | Step::SendSeeding(_) => on(Tab::General),
@@ -1680,6 +1689,8 @@ fn act(mut m: Model, step: &Step) -> Model {
         step,
         Step::Open
             | Step::CmdW
+            | Step::PaletteTab(_)
+            | Step::PaletteAppIcon
             | Step::Front(_)
             | Step::Reopen
             | Step::OpenReset(_)
@@ -1765,6 +1776,18 @@ fn act(mut m: Model, step: &Step) -> Model {
         }
         Step::CmdW => (m.main, m.front) = (false, if m.open { Some(Which::Settings) } else { None }),
         Step::Tab(tab) => m.tab = *tab,
+        // Going elsewhere in Settings: a Look Preset's sheet is cancelled (only Done keeps), the
+        // App icon's closes keeping its picks; Settings comes to the front.
+        Step::PaletteTab(tab) => {
+            m.close_editor(false);
+            m.close_icons();
+            (m.tab, m.front) = (*tab, Some(Which::Settings));
+        }
+        Step::PaletteAppIcon => {
+            m.close_editor(false);
+            (m.tab, m.front) = (Tab::Appearance, Some(Which::Settings));
+            m.open_icons();
+        }
         Step::TypePort(text) => m.field = text.clone(),
         Step::TypeLimit(d, text) => m.limit_fields[*d as usize] = text.clone(),
         Step::TypeSeeding(at, text) => m.seeding_fields[*at as usize] = text.clone(),
@@ -2007,6 +2030,8 @@ impl StateMachineTest for Sheet {
             Step::Front(which) => d.front(*which),
             Step::Reopen => d.reopen(),
             Step::Tab(tab) => press(d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| t == tab).unwrap())),
+            Step::PaletteTab(tab) => from_the_palette(d, &tab.label().to_lowercase()),
+            Step::PaletteAppIcon => from_the_palette(d, "app icon"),
             Step::TypePort(text) => {
                 press(d, "port-field");
                 let r = &mut d.settings;
@@ -2676,6 +2701,8 @@ fn close_other_picker(d: &mut Desk, step: &Step) {
         // Steps that don't press in Settings: what happens to the picker is the app's.
         Step::Open
         | Step::CmdW
+        | Step::PaletteTab(_)
+        | Step::PaletteAppIcon
         | Step::Close { escape: false }
         | Step::Front(_)
         | Step::Reopen
@@ -2896,6 +2923,19 @@ fn opened(service: MemoryService) -> Desk {
     d.settle();
     open_with_shortcut(&mut d);
     d
+}
+
+/// What the main window's palette is asked for: ⌘P, `text`, Return.
+pub(super) fn from_the_palette(d: &mut Desk, text: &str) {
+    d.front(Which::Main);
+    d.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
+    d.settle();
+    for c in text.chars() {
+        d.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+    }
+    d.settle();
+    d.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
 }
 
 /// ⌘, in the window in front.

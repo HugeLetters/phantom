@@ -1490,13 +1490,19 @@ pub fn show_tab(s: &mut SettingsWindow, tab: Tab) {
     }
 }
 
-/// The sheet over the window closes keeping its changes, when Settings goes elsewhere (a tab, the
-/// App icon's sheet, another preset): a Look Preset's, the App icon's, or its Customize. The App
-/// icon's sheet is also closed this way by ⌘W; a Look Preset's is not (⌘W cancels it).
+/// The sheet over the window closes without Done (⌘W, or Settings going elsewhere: a tab, the App
+/// icon's sheet, another preset): a Look Preset's and the Customize sheet drop their changes, as
+/// Cancel does (only Done keeps them); the App icon's keeps its picks, as they're made.
 pub fn close_over(s: &mut SettingsWindow) {
-    presets::close(s);
+    end_over(s);
+}
+
+/// [`close_over`], saying the Look Presets a Look Preset's sheet puts back, if one was open.
+fn end_over(s: &mut SettingsWindow) -> Option<Presets> {
+    let restored = presets::discard(s);
     close_icons(s);
-    customize::done(s);
+    customize::cancel(s);
+    restored
 }
 
 /// ⌘W or Escape: the window closes ([`closed`]).
@@ -1505,17 +1511,10 @@ pub fn close(s: &mut SettingsWindow) {
     s.window.close();
 }
 
-/// ⌘W and File ▸ Close Window: a sheet over it first, then the window. A Look Preset's sheet drops
-/// its changes, as closing the window does. The App icon's and its Customize keep theirs, as they
-/// did before; whether that is the rule (Escape cancels Customize) is pending the user's ruling.
+/// ⌘W and File ▸ Close Window: the front-most thing closes, a sheet over the window first
+/// ([`close_over`]: it discards), then, on the next ⌘W, the window.
 pub fn close_front(s: &mut SettingsWindow) {
-    if s.sheet.as_ref().is_some_and(|sheet| sheet.target().is_some()) {
-        presets::cancel(s);
-    } else if s.sheet.as_ref().is_some_and(SettingsSheet::over) {
-        close_over(s);
-    } else {
-        close(s);
-    }
+    if s.sheet.as_ref().is_some_and(SettingsSheet::over) { close_over(s) } else { close(s) }
 }
 
 /// The window closed, also by its close button: the field being edited is applied first.
@@ -2505,19 +2504,21 @@ pub fn theme_rows(preset: &LookPreset, editor: &Editor) -> ThemeRows {
 pub fn edit_icons(s: &mut SettingsWindow) {
     follow_focus(s);
     if s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_none()) {
-        open_over(s, |s| Over::Icons(IconSheet { opened: s.app_icon.choice.clone() }));
+        open_over(s, |s, _| Over::Icons(IconSheet { opened: s.app_icon.choice.clone() }));
     }
 }
 
 /// `over` opens over Settings, made by `open` once the sheet open over it, if any, has ended as
 /// closing it ends it ([`close_over`]): what it changes is its own for ⌘Z from now on, until it
 /// closes. With Settings closed, nothing.
-pub(crate) fn open_over(s: &mut SettingsWindow, open: impl FnOnce(&mut SettingsWindow) -> Over) {
+///
+/// `open` is told the Look Presets a Look Preset's sheet it ended is putting back, if it ended one.
+pub(crate) fn open_over(s: &mut SettingsWindow, open: impl FnOnce(&mut SettingsWindow, Option<Presets>) -> Over) {
     if s.sheet.is_none() {
         return;
     }
-    close_over(s);
-    let over = open(s);
+    let restored = end_over(s);
+    let over = open(s, restored);
     let session = over.session();
     if let Some(sheet) = &mut s.sheet {
         sheet.over = Some(over);
