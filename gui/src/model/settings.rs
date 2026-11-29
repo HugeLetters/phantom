@@ -35,7 +35,6 @@ use crate::changes::{Presets, Target};
 use crate::commands::Scope;
 use crate::listed::listed_enum;
 use crate::notice::{Notice, NoticeAction};
-use crate::platform::app_icon::freedesktop::Shown;
 use crate::platform::app_icon::loader::Loader;
 use crate::platform::app_icon::{FILE, FOLLOW, Icons, Manifest};
 use crate::service::Done;
@@ -1395,10 +1394,12 @@ impl AppIcon {
     }
 
     /// What each half shows now, Light then Dark, as a picture of its own (Linux's dock,
-    /// [`crate::platform::app_icon::freedesktop`]): an icon drawn from its settings, an icon's own
+    /// [`crate::platform::dock_icon`]): an icon drawn from its settings, an icon's own
     /// image, or the shipped picture of the default one. `None` while an image the choice names
     /// is still being read: until then its half shows the theme's icon, which isn't worth writing.
-    pub fn shown(&self) -> Option<[Shown<'_>; 2]> {
+    #[cfg(any(target_os = "linux", test))]
+    pub fn shown(&self) -> Option<[crate::platform::dock_icon::Shown<'_>; 2]> {
+        use crate::platform::dock_icon::Shown;
         let manifest = self.manifest.as_ref()?;
         if halves(self.choice.as_ref()).iter().flatten().any(|id| self.loading.contains(id)) {
             return None;

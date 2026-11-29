@@ -29,7 +29,7 @@ pub fn icon_file(data_home: &Path) -> PathBuf {
 }
 
 /// The icon at `size` pixels, a PNG: there while another App icon is chosen or the default one is
-/// customized, drawn by `app_icon::freedesktop`, and [`icon_file`] gone so it shows instead.
+/// customized, drawn by `dock_icon`, and [`icon_file`] gone so it shows instead.
 pub fn png_file(data_home: &Path, size: u32) -> PathBuf {
     data_home.join(format!("icons/hicolor/{size}x{size}/apps")).join(format!("{APP_ID}.png"))
 }

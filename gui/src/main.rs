@@ -371,11 +371,11 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     posted || loaded
 }
 
-/// Linux: the dock's icon follows what the App icon shows (`app_icon::freedesktop`).
+/// Linux: the dock's icon follows what the App icon shows (`dock_icon`).
 #[cfg(target_os = "linux")]
 fn offer_dock(s: &SettingsWindow) {
     if let Some([light, dark]) = s.app_icon.shown() {
-        platform::app_icon::freedesktop::offer(light, dark);
+        platform::dock_icon::offer(light, dark);
     }
 }
 
@@ -1478,7 +1478,7 @@ fn main() {
     if !headless && std::env::var_os("PHANTOM_DATA_DIR").is_none() {
         platform::desktop_entry::at_launch();
         if let Some(home) = platform::desktop_entry::data_home() {
-            platform::app_icon::freedesktop::install(home);
+            platform::dock_icon::install(home);
         }
     }
     // Before anything reads `gui.json`; the notice shows once the window does.

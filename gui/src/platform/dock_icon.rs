@@ -1,4 +1,4 @@
-//! Linux: shows the App icon ([`super`]) in the dock and the app grid through the icon files the
+//! Linux: shows the App icon (`app_icon`) in the dock and the app grid through the icon files the
 //! menu entry names (`desktop_entry`). GNOME reads them as Phantom launches, so a change shows from
 //! the next launch: Wayland can't change a running app's icon. An icon other than the shipped
 //! picture (another one chosen, an added image, or the default one customized) is drawn into PNGs
@@ -16,7 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::Icon;
+use super::app_icon::Icon;
 use crate::platform::desktop_entry::{self, PNG_SIZES, Wrote};
 
 /// What the dock is to show, as the writer takes it.

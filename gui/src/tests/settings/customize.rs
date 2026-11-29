@@ -127,7 +127,7 @@ fn the_default_is_original_and_draws_the_shipped_icon() {
 /// drawing; nothing while an image the choice names is still being read.
 #[test]
 fn each_half_shows_the_shipped_picture_an_image_or_a_drawing() {
-    use crate::platform::app_icon::freedesktop::Shown;
+    use crate::platform::dock_icon::Shown;
     let looks = Looks::default();
     let mut icon = AppIcon::new(Some(manifest()), None, looks.app_icons(), |_| {});
     icon.redraw(&looks);

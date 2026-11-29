@@ -5,6 +5,7 @@
 
 pub mod app_icon;
 pub mod desktop_entry;
+pub mod dock_icon;
 pub mod instance;
 pub mod looks;
 pub mod menu_bar;
