@@ -307,6 +307,31 @@ async fn the_gate_writes_a_file_a_check_found_a_piece_of_where_none_was_had() {
     engine.stop().await;
 }
 
+/// A piece made of zero bytes alone proves nothing of whose a file is: any file of zeros holds it.
+/// The person's file of zeros at the path of a torrent's file whose first piece is zeros: the check
+/// finds that piece, but it doesn't count, so the file doesn't match, and nothing writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_of_zeros_doesnt_match_a_torrent_with_a_piece_of_zeros() {
+    let dir = temp();
+    let seeded = dir.path().join("seed/pack");
+    std::fs::create_dir_all(&seeded).unwrap();
+    let a = [vec![0; PIECE], bytes(2 * PIECE, 3)].concat();
+    std::fs::write(seeded.join("a.bin"), &a).unwrap();
+    std::fs::write(seeded.join("b.bin"), bytes(3 * PIECE, 5)).unwrap();
+    let (_seeder, torrent, _, _) = seed(dir.path(), &seeded, PIECE as u32).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), vec![0; 3 * PIECE]).unwrap();
+    let was = as_it_is(&file(dir.path(), "a.bin"));
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(as_it_is(&file(dir.path(), "a.bin")), was, "the person's file of zeros as it was");
+    assert_eq!(marks(&engine, id).await[0], ("a.bin".into(), false, true));
+    engine.stop().await;
+}
+
 /// The gate's fourth case, where some was had: a file replaced by hand by one holding less of the
 /// torrent's than it had (one piece of three) isn't its own, though that piece matches: Files don't
 /// match, and nothing is written.

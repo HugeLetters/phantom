@@ -1135,6 +1135,7 @@ impl Actor {
                         Event::Observed(Observation::Idle { have }) if !have.is_empty() => have.clone(),
                         _ => progress(torrent),
                     };
+                    let have = counted(&have, &session, &torrent.record, self.guard.trashed());
                     let theirs = note_checked(torrent, self.guard.trashed(), &have);
                     #[cfg(test)]
                     if let Some(noted) = self.on_noted.take() {
@@ -2352,6 +2353,24 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
     notes::met(&mut torrent.record.before_check, &judged.own);
     torrent.record.theirs = judged.theirs;
     judged.dont_match
+}
+
+/// What a check that just ended found of each of `record`'s files, of the `have` librqbit says: the
+/// bytes of the pieces it has (its pieces file in its `session` folder) that hold a byte other than
+/// zero, as its storage in `trashed` read them. A piece of zeros alone proves nothing of whose a file
+/// is: any file of zeros holds it (#374). Nothing read, or nothing saved: `have` as it is.
+fn counted(have: &[u64], session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<u64> {
+    let shown = trashed.shown(&record.info_hash);
+    let (Some(info), Ok(saved)) = (record.info.as_ref(), std::fs::read(bitv::path(session, &record.info_hash))) else {
+        return have.to_vec();
+    };
+    if shown.is_empty() {
+        return have.to_vec();
+    }
+    let both: Vec<u8> = saved.iter().zip(shown.iter().chain(std::iter::repeat(&0))).map(|(a, b)| a & b).collect();
+    let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+    let shows = bitv::file_progress(&both, &lens, info.piece_length);
+    have.iter().enumerate().map(|(i, h)| (*h).min(shows.get(i).copied().unwrap_or(0))).collect()
 }
 
 /// Whether librqbit is done with what it reads of `torrent` as it was last added (its saved pieces, or

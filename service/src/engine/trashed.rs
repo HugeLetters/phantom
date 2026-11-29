@@ -72,6 +72,39 @@ struct Torrent {
     changes: RwLock<()>,
     /// Its open files, which every storage of it has a handle of.
     slots: Arc<Slots>,
+    /// The pieces its storage found a byte other than zero in since it was last opened.
+    shown: Mutex<Shown>,
+}
+
+/// The pieces of a torrent its storage read or wrote a byte other than zero in, since it was opened
+/// (#374): a check reads every piece through it, so as the check ends these are the pieces that hold
+/// more than zeros. A piece of zeros alone proves nothing of whose a file is: any file of zeros
+/// holds it. One bit per piece, most significant first, as librqbit saves the pieces it has.
+#[derive(Default)]
+struct Shown {
+    piece_length: u64,
+    /// Where each file starts in the torrent, by index.
+    starts: Vec<u64>,
+    bits: Vec<u8>,
+}
+
+impl Shown {
+    /// Marks the pieces `buf`, at `offset` in file `file`, has a byte other than zero in.
+    fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
+        let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
+        let (at, length) = (start + offset, length.get());
+        let mut done = 0;
+        while done < buf.len() {
+            let piece = (at + done as u64) / length;
+            let upto = (((piece + 1) * length - at) as usize).min(buf.len());
+            if buf[done..upto].iter().any(|b| *b != 0)
+                && let Some(byte) = self.bits.get_mut((piece / 8) as usize)
+            {
+                *byte |= 0x80 >> (piece % 8);
+            }
+            done = upto;
+        }
+    }
 }
 
 impl Trashed {
@@ -253,6 +286,13 @@ impl Trashed {
         self.torrent(info_hash).slots.in_use(f);
     }
 
+    /// The pieces of torrent `info_hash` its storage found a byte other than zero in since it was last
+    /// opened, one bit each, most significant first (`bitv`'s layout); none known: none.
+    pub fn shown(&self, info_hash: &str) -> Vec<u8> {
+        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Vec::new() };
+        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).bits.clone()
+    }
+
     /// Runs `f` while every file of torrent `info_hash` is being written, as by a write of librqbit's.
     #[cfg(test)]
     pub fn writing(&self, info_hash: &str, f: impl FnOnce()) {
@@ -414,6 +454,14 @@ impl Files {
         // librqbit writes 0 bytes into the file before a chunk: that makes nothing (#376).
         if bufs.iter().all(|buf| buf.is_empty()) {
             return Ok(());
+        }
+        {
+            let mut shown = self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut at = offset;
+            for buf in bufs {
+                shown.saw(index, at, buf);
+                at += buf.len() as u64;
+            }
         }
         let _changing = self.torrent.changes.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         #[cfg(test)]
@@ -609,6 +657,13 @@ impl TorrentStorage for Files {
             }
         }
         self.lens = Arc::new(metadata.file_infos.iter().map(|info| info.len).collect());
+        // What it reads from now on: what a check finds.
+        let pieces = metadata.info.lengths().total_pieces();
+        *self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Shown {
+            piece_length: u64::from(metadata.info.lengths().default_piece_length()),
+            starts: metadata.file_infos.iter().map(|info| info.offset_in_torrent).collect(),
+            bits: vec![0; pieces.div_ceil(8) as usize],
+        };
         let mut files = Vec::with_capacity(metadata.file_infos.len());
         for info in &metadata.file_infos {
             if info.attrs.padding {
@@ -643,7 +698,9 @@ impl TorrentStorage for Files {
                 Opened::Open(f) | Opened::Closed(Some(f)) => self.read_into(file, Some(f), offset, buf),
                 Opened::Closed(None) => self.read_into(file, None, offset, buf),
                 Opened::HandedOn => bail!("file {file} was handed on"),
-            }
+            }?;
+            self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).saw(file, offset, buf);
+            Ok(())
         })
     }
 
@@ -736,6 +793,19 @@ mod tests {
     use proto::KeptWhy;
 
     use super::*;
+
+    /// Of what's read, only the pieces with a byte other than zero are marked: each piece a read
+    /// covers is judged by its own part, across a piece's end and in a file further in.
+    #[test]
+    fn only_the_pieces_read_with_a_byte_other_than_zero_are_marked() {
+        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1] };
+        shown.saw(0, 0, &[0, 0, 0, 0, 0, 7]);
+        assert_eq!(shown.bits, [0b0100_0000], "piece 0 zeros, piece 1 not");
+        shown.saw(1, 2, &[1]);
+        assert_eq!(shown.bits, [0b0110_0000], "byte 2 of the second file is the torrent's byte 8: piece 2");
+        shown.saw(1, 0, &[0, 0]);
+        assert_eq!(shown.bits, [0b0110_0000], "zeros mark nothing");
+    }
 
     /// Keeping parts in `dir`, as the engine does in its data dir.
     fn kept(dir: &Path) -> Trashed {

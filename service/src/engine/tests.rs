@@ -2169,21 +2169,11 @@ async fn a_torrent_removed_before_a_restart_can_be_added_again() {
     engine.stop().await;
 }
 
-/// A .torrent of `done.bin`: 16 KiB of zeros, placed in the downloads folder, so it's complete.
-fn complete_zeros_torrent(dir: &Path) -> AddSource {
-    std::fs::create_dir_all(dir.join("downloads")).unwrap();
-    std::fs::write(dir.join("downloads/done.bin"), vec![0u8; 16384]).unwrap();
-    let mut file = b"d4:infod6:lengthi16384e4:name8:done.bin12:piece lengthi16384e6:pieces20:".to_vec();
-    // The SHA-1 of the zeros.
-    file.extend([137, 114, 86, 182, 112, 158, 26, 77, 169, 218, 186, 146, 182, 189, 227, 156, 207, 204, 216, 193]);
-    file.extend(b"ee");
-    AddSource::TorrentFile(file)
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_complete_torrent_can_be_added_again_with_its_file_kept() {
     let dir = temp();
-    let source = complete_zeros_torrent(dir.path());
+    // Not of zeros alone: a piece of zeros proves nothing of whose a file is (#374).
+    let source = complete_torrent(dir.path()).await;
     let again = |source: &AddSource| source.clone();
     let engine_a = engine(dir.path()).await;
     let first = add(&engine_a, &dir.path().join("downloads"), again(&source), false).await.unwrap();
