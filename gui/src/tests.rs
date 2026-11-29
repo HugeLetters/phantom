@@ -1892,6 +1892,23 @@ fn each_open_key_opens_the_selected_torrent_and_shift_cmd_o_reveals_it() {
     assert_eq!(hows, [Show::Open, Show::Open, Show::Reveal], "⌘O and Return open; ⇧⌘O reveals");
 }
 
+/// Open is for one torrent: with several selected, Return opens none of them (the cursor's
+/// included) and says nothing; ⌘O stays silent too.
+#[test]
+fn return_with_several_torrents_selected_opens_nothing() {
+    let mut rt = app(with_an_album());
+    let shown = finder(&mut rt);
+    tap(&mut rt, "rows/0");
+    rt.key(shift(Key::Down));
+    settle(&mut rt);
+    assert_eq!(selected_torrents(&rt.state.table).len(), 2, "two torrents selected");
+    rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
+    settle(&mut rt);
+    shortcut(&mut rt, OnTorrents::Open);
+    assert_eq!(shown.all(), [], "nothing opened");
+    assert_eq!(notice(&rt), None, "and nothing said");
+}
+
 #[test]
 fn cmd_backspace_deletes_at_once_and_backspace_removes_at_once() {
     let service = with_an_album();

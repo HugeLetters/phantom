@@ -14,7 +14,6 @@ use rune::{Align, Cursor, Drag, El, Phase, Tx, el, row};
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::platform::open_torrent;
 use crate::ui::{Table, TableColumn, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
@@ -133,12 +132,9 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
             )
         })
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
-        // Double-click, or Return: Open.
-        .on_open(|s: &mut Phantom, id, _| {
-            if let Ok(id) = id.parse() {
-                open_torrent(s, id);
-            }
-        })
+        // Double-click (which selects its row first), or Return: Open, for the one torrent
+        // selected, never the cursor's with several selected.
+        .on_open(|s: &mut Phantom, _, _| crate::shortcuts::open_by_return(s))
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
     // A right-click on the header (the rows have their own menu) lists the columns.
     ui.table(s, table)

@@ -34,7 +34,7 @@
 
 use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
-use crate::commands::{Command, OnFiles, OnTorrents, TOGGLE_KEY, on_files, toggle};
+use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, toggle};
 use crate::menu::{Menu, Open};
 use crate::model::{Phantom, details_torrent, look_at_file, remove_selected, selected_torrents};
 use crate::platform::{Show, open_torrent, press_torrent};
@@ -243,9 +243,7 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(command) = command_of(ev).filter(|c| s.mounted.offers(*c)) else { return false };
     // Return is a direct request: an Open of a gone location says so; the ⌘ keys stay silent (#312).
     match (command, ev.key == Key::Enter) {
-        (Command::Torrents(OnTorrents::Open), true) => {
-            details_torrent(&s.table, &s.torrents).map(|t| t.id).into_iter().for_each(|id| open_torrent(s, id))
-        }
+        (Command::Torrents(OnTorrents::Open), true) => open_by_return(s),
         (Command::Torrents(c), _) => run(s, c, tx),
         (Command::App(c), _) => crate::commands::run_in_app(s, c, tx),
         (Command::Files(_) | Command::Sheet(_), _) => unreachable!("the torrent list's keys are no file or sheet command's"),
@@ -284,6 +282,17 @@ fn showing(entries: &[Entry], hint: &str) -> Option<(String, bool)> {
         Entry::Sub { entries, .. } => showing(entries, hint),
         Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Title(_) | Entry::Separator => None,
     })
+}
+
+/// Return's or a double-click's Open in the torrent list: the one torrent selected, by Open's own
+/// selection rule (`Context::one`: exactly one selected, which the service lists Open for), so
+/// with several selected nothing is opened. Not by Open's `when` whole: its disk look is left
+/// out, since a direct request for a location that's gone says so (#312).
+pub fn open_by_return(s: &mut Phantom) {
+    if !Context::main(s, Focus::List).one(OnTorrents::Open) {
+        return;
+    }
+    details_torrent(&s.table, &s.torrents).map(|t| t.id).into_iter().for_each(|id| open_torrent(s, id))
 }
 
 /// Space while the torrent list has the focus, before the list itself sees it: the selection pauses

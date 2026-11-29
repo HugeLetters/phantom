@@ -203,6 +203,13 @@ enum Action {
     },
     /// Double-click a row: it's selected, and opened if it can be.
     DoubleClick(TorrentId),
+    /// Click a row, extend the selection to a neighbour with ⇧↓ (⇧↑ for the last row) if `more`,
+    /// then Return: Open, for exactly one torrent selected, nothing with several. Ends with a click
+    /// on the row, selecting it alone.
+    ListReturn {
+        id: TorrentId,
+        more: bool,
+    },
     /// ⌘P: the command palette lists what the selection's row menu offers, then the app's commands
     /// (Undo named after what it takes back, while there is something); filtered by `query`'s
     /// letters, if any; then Escape closes it, nothing run, the selection kept.
@@ -748,6 +755,7 @@ impl ReferenceStateMachine for Screen {
             4 => id.clone().prop_map(Action::Select),
             3 => (id.clone(), leave, any::<bool>()).prop_map(|(id, leave, small)| Action::RowMenu { id, leave, small }),
             2 => id.clone().prop_map(Action::DoubleClick),
+            2 => (id.clone(), any::<bool>()).prop_map(|(id, more)| Action::ListReturn { id, more }),
             2 => proptest::option::weighted(0.4, proptest::sample::select(vec!["re", "ren", "p", "del", "undo", "zz"]))
                 .prop_map(|query| Action::Palette { query }),
             4 => id.clone().prop_map(Action::Toggle),
@@ -805,6 +813,7 @@ impl ReferenceStateMachine for Screen {
             Action::Select(id)
             | Action::RowMenu { id, .. }
             | Action::DoubleClick(id)
+            | Action::ListReturn { id, .. }
             | Action::Toggle(id)
             | Action::FilesDeleted { id, .. }
             | Action::FilesPutBack { id, .. }
@@ -843,7 +852,7 @@ impl ReferenceStateMachine for Screen {
                     rows.send(waiting.links, waiting.field, true);
                 }
             }
-            Action::Select(id) | Action::DoubleClick(id) => rows.selected = Some(*id),
+            Action::Select(id) | Action::DoubleClick(id) | Action::ListReturn { id, .. } => rows.selected = Some(*id),
             Action::SetFile { .. } | Action::FileMenu { .. } | Action::FileOpen { .. } if rows.rows.contains_key(&ALBUM) => {
                 rows.selected = Some(ALBUM)
             }
@@ -1235,6 +1244,25 @@ impl StateMachineTest for Screen {
                 let before = sut.shown.all().len();
                 double_click(rt, &format!("rows/{id}/name"));
                 assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, Some(Show::Open)), "what a double-click on row {id} shows");
+            }
+            // Return opens the one torrent selected, and nothing with several selected.
+            Action::ListReturn { id, more } => {
+                close_notes(rt);
+                press(rt, &format!("rows/{id}"));
+                if *more {
+                    for to in [Key::Down, Key::Up] {
+                        if selected_torrents(&rt.state.table).len() > 1 {
+                            break;
+                        }
+                        rt.key(KeyEvent { key: to, mods: Mods { shift: true, ..Default::default() } });
+                        step(rt);
+                    }
+                }
+                let before = sut.shown.all().len();
+                rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+                step(rt);
+                assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, Some(Show::Open)), "what Return on row {id} shows");
+                press(rt, &format!("rows/{id}"));
             }
             // The row's own toggle: it acts on that torrent alone and leaves the selection. A click
             // under a dialog does nothing; one on a disabled toggle (a torrent moving) does nothing too.

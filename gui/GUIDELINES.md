@@ -51,6 +51,14 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `return_in_a_field_does_not_open_the_selected_file` and
   `a_file_not_on_disk_is_not_opened_by_a_double_click_or_return` in `gui/src/tests/files.rs`, and
   the generated test's `FileOpen` step.
+- **An action on one item runs only with exactly one selected**, never on the cursor's row: Open,
+  Return, a double-click (which selects its row first, so it stays one), Rename and Reveal. Each
+  asks the command's declared rule (`commands.rs`), Return and a double-click Open's selection
+  rule. An action on all selected applies to every one: Pause, Resume, Remove, Delete and the
+  priorities. A priority shows the cursor's value as current, but sets all. Enforced:
+  `return_with_several_torrents_selected_opens_nothing` in `gui/src/tests.rs`,
+  `return_with_several_files_selected_opens_nothing` in `gui/src/tests/files.rs`, and the generated
+  test's `ListReturn` and `FileOpen` steps.
 
 ## Platforms
 
