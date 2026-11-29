@@ -996,6 +996,17 @@ impl Model {
             // priorities held (#185) and so makes a file set back to Normal meanwhile (#210).
             // With the gate open it ends; held, it waits there.
             p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held, returning);
+        } else if !kept.is_empty()
+            && p.running
+            && p.missing.is_empty()
+            && p.theirs.is_empty()
+            && !p.unchecked
+            && !p.letting_go
+            && (0..FILES).any(|f| !p.off[f] && self.disk[p.pack][f] != OnDisk::Absent && p.open[f] != Some(self.inodes[p.pack][f]))
+        {
+            // Nothing moved, and it was stopped for the Delete: started again, its grant finds that a
+            // file replaced by hand isn't the one its check read, and it's checked again (#374, #438).
+            p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held, BTreeMap::new());
         }
         if !p.delete_failed {
             p.stash = None;
@@ -4345,5 +4356,23 @@ fn an_undo_of_a_move_to_trash_over_a_file_put_by_hand_where_one_was_downloaded_a
         SetPriority { id: 0, file: 1, priority: Priority::Normal },
         PutBack { pack: 1, file: 1 },
         Undo,
+    ]);
+}
+
+/// Found by a default run (gate PR 6, present before it): the model was wrong. A Delete that moves
+/// nothing (the trash refuses the folder) leaves its torrent as it was, but stopped for the Delete
+/// and started again: its grant finds the file replaced by hand isn't the one its check read, and
+/// it's checked again (#374, #438), Files don't match. The model let it seed.
+#[test]
+fn a_delete_that_moves_nothing_checks_a_running_torrent_with_a_file_replaced_by_hand() {
+    use Step::*;
+    replay(&[
+        HoldTrash,
+        Add { pack: None, paused: false },
+        Add { pack: Some(1), paused: false },
+        Refuse(Some((1, None))),
+        Overwrite { pack: 1, file: 0 },
+        Delete(1),
+        ReleaseTrash,
     ]);
 }
