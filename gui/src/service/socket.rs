@@ -340,8 +340,11 @@ impl Link {
         if matches!(self.state, State::Connected { .. }) {
             return;
         }
-        // The connection of a hello that led nowhere is dropped, not kept open.
-        drop(self.socket.take());
+        // The connection of a hello that led nowhere is dropped, not kept open. One from another
+        // build leads to its Shutdown, which is sent on it.
+        if machine::next(&self.state, Instant::now()) != Some(Do::Shutdown) {
+            drop(self.socket.take());
+        }
         // No longer connected: a subscription left ends, and its end is no news.
         self.subscribed = None;
         if let Some(watcher) = shared.watcher.lock().unwrap().take() {
@@ -369,3 +372,6 @@ fn start(job: Job) {
 fn lost(why: &Why) -> Failure {
     anyhow!("{}", display::lost(why)).into()
 }
+
+#[cfg(test)]
+mod tests;
