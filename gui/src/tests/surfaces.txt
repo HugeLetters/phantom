@@ -4680,7 +4680,7 @@
  over Settings: icons true, customize false, edit false, save as false
  ⌘P in Settings by the menu: nothing
  ⌘P in Settings by the key: nothing
-== Customize, over the App icon sheet
+== Customize, in the App icon sheet's place
  menu bar, main in front:
   Phantom:
     About Phantom
@@ -5045,7 +5045,7 @@
     Settings | Success fill ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#1f3423") | choices: false | Setting(Theme { key: "success_fill", side: Only(Dark) })
     Settings | Success edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#a9ddb2") | choices: false | Setting(Theme { key: "success_edge", side: Only(Light) })
     Settings | Success edge ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#235430") | choices: false | Setting(Theme { key: "success_edge", side: Only(Dark) })
- over Settings: icons true, customize true, edit false, save as false
+ over Settings: icons false, customize true, edit false, save as false
  ⌘P in Settings by the menu: nothing
  ⌘P in Settings by the key: nothing
 == the Look sheet, of the Active look

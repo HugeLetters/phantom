@@ -136,9 +136,9 @@ fn settings_surfaces(d: &mut Desk, out: &mut Vec<String>) {
     if let Some(sheet) = &d.settings.state.sheet {
         out.push(format!(
             " over Settings: icons {}, customize {}, edit {}, save as {}",
-            sheet.icons.is_some(),
-            sheet.customize.is_some(),
-            sheet.edit.is_some(),
+            sheet.icons().is_some(),
+            sheet.customize().is_some(),
+            sheet.edit().is_some(),
             sheet.save_as.is_some()
         ));
     }
@@ -261,9 +261,11 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     d.settings.update(|s, _| {
         let opened = s.app_icon.tints.clone();
         let sheet = s.sheet.as_mut().expect("Settings shows");
-        sheet.customize = Some(crate::model::settings::customize::Customize { icon: "phantom", opened, picker: None });
+        // In the App icon sheet's place: one sheet is over Settings at a time.
+        let customize = crate::model::settings::customize::Customize { icon: "phantom", opened, picker: None };
+        sheet.over = Some(crate::model::settings::Over::Customize(customize));
     });
-    step(&mut d, "Customize, over the App icon sheet", &mut at);
+    step(&mut d, "Customize, in the App icon sheet's place", &mut at);
     d.settings.update(|s, _| crate::model::settings::close_over(s));
     d.settings.update(|s, _| crate::model::settings::presets::edit_active(s));
     step(&mut d, "the Look sheet, of the Active look", &mut at);

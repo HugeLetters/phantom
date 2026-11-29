@@ -130,13 +130,8 @@ pub struct SettingsSheet {
     pub seed_time: TextEdit,
     /// Why each row's last change was refused, until its next change.
     pub refused: Vec<Refused>,
-    /// The App icon's sheet, while it's open over the window: a tile for every icon, each with its
-    /// chips.
-    pub icons: Option<IconSheet>,
-    /// The App icon's Customize sheet, while it's open over the window.
-    pub customize: Option<customize::Customize>,
-    /// A Look Preset being edited, in a sheet over the window, while it's open.
-    pub edit: Option<EditSheet>,
+    /// The sheet over the window, while one is open: one at a time ([`open_over`]).
+    pub over: Option<Over>,
     /// The chip an undo of an Apply focuses, with `focus` naming the saved presets.
     pub chip: Option<Chip>,
     /// Changes sent and not answered yet, oldest first: a control shows what was last asked of it.
@@ -150,6 +145,30 @@ pub struct SettingsSheet {
     /// Where an edit goes that's for a color field no longer shown (an Apply or an undo changed
     /// the theme under it, and the window still had it focused): nowhere.
     gone: TextEdit,
+}
+
+/// The sheet over Settings: at most one is open, and opening one ends the one open first
+/// ([`open_over`]). Each is an undo session of its own ([`crate::changes::session`]). Save as… is
+/// no sheet: it's a line on the Appearance tab, which one can cover.
+pub enum Over {
+    /// A Look Preset being edited.
+    Look(EditSheet),
+    /// The App icon's: a tile for every icon, each with its chips.
+    Icons(IconSheet),
+    /// The App icon's Customize.
+    Customize(customize::Customize),
+}
+
+impl Over {
+    /// Its undo session.
+    fn session(&self) -> crate::changes::session::Sheet {
+        use crate::changes::session::Sheet;
+        match self {
+            Over::Look(_) => Sheet::Editor,
+            Over::Icons(_) => Sheet::Icons,
+            Over::Customize(_) => Sheet::Customize,
+        }
+    }
 }
 
 /// The App icon's sheet: what the icon was when it opened, for the one undo step its Done keeps.
@@ -596,9 +615,7 @@ impl SettingsSheet {
             seed_ratio: TextEdit::new(""),
             seed_time: TextEdit::new(""),
             refused: Vec::new(),
-            icons: None,
-            customize: None,
-            edit: None,
+            over: None,
             chip: None,
             waiting: Vec::new(),
             focus: None,
@@ -675,21 +692,64 @@ impl SettingsSheet {
 
     /// Whether a sheet is open over the window: a Look Preset's, the App icon's, or its Customize.
     pub fn over(&self) -> bool {
-        self.edit.is_some() || self.icons.is_some() || self.customize.is_some()
+        self.over.is_some()
+    }
+
+    /// The Look Preset's sheet, while it's the one open.
+    pub fn edit(&self) -> Option<&EditSheet> {
+        match &self.over {
+            Some(Over::Look(edit)) => Some(edit),
+            Some(Over::Icons(_) | Over::Customize(_)) | None => None,
+        }
+    }
+
+    pub fn edit_mut(&mut self) -> Option<&mut EditSheet> {
+        match &mut self.over {
+            Some(Over::Look(edit)) => Some(edit),
+            Some(Over::Icons(_) | Over::Customize(_)) | None => None,
+        }
+    }
+
+    /// The App icon's sheet, while it's the one open.
+    pub fn icons(&self) -> Option<&IconSheet> {
+        match &self.over {
+            Some(Over::Icons(icons)) => Some(icons),
+            Some(Over::Look(_) | Over::Customize(_)) | None => None,
+        }
+    }
+
+    /// The App icon's Customize sheet, while it's the one open.
+    pub fn customize(&self) -> Option<&customize::Customize> {
+        match &self.over {
+            Some(Over::Customize(customize)) => Some(customize),
+            Some(Over::Look(_) | Over::Icons(_)) | None => None,
+        }
+    }
+
+    pub fn customize_mut(&mut self) -> Option<&mut customize::Customize> {
+        match &mut self.over {
+            Some(Over::Customize(customize)) => Some(customize),
+            Some(Over::Look(_) | Over::Icons(_)) | None => None,
+        }
+    }
+
+    /// The sheet over the window taken off, if `is` says it's the one open.
+    fn take_over(&mut self, is: fn(&Over) -> bool) -> Option<Over> {
+        self.over.take_if(|over| is(over))
     }
 
     /// The sheet's editor, while it's open.
     pub fn editor(&self) -> Option<&Editor> {
-        self.edit.as_ref().map(|e| &e.editor)
+        self.edit().map(|e| &e.editor)
     }
 
     pub fn editor_mut(&mut self) -> Option<&mut Editor> {
-        self.edit.as_mut().map(|e| &mut e.editor)
+        self.edit_mut().map(|e| &mut e.editor)
     }
 
     /// What the sheet edits, while it's open.
     pub fn target(&self) -> Option<&Target> {
-        self.edit.as_ref().map(|e| &e.target)
+        self.edit().map(|e| &e.target)
     }
 
     /// What a row's field shows for what's stored; `None` for a row without a field, or before
@@ -1604,16 +1664,13 @@ pub fn escape(s: &mut SettingsWindow) -> bool {
         return true;
     }
     // A Look Preset's sheet is cancelled; the App icon's closes.
-    if sheet.edit.is_some() {
-        presets::cancel(s);
-        return true;
-    }
-    if sheet.icons.is_some() {
-        close_icons(s);
-        return true;
-    }
-    if sheet.customize.is_some() {
-        customize::escape(s);
+    let close: Option<fn(&mut SettingsWindow)> = sheet.over.as_ref().map(|over| match over {
+        Over::Look(_) => presets::cancel,
+        Over::Icons(_) => close_icons,
+        Over::Customize(_) => customize::escape,
+    });
+    if let Some(close) = close {
+        close(s);
         return true;
     }
     // Save as… shows on its tab only.
@@ -1716,7 +1773,7 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, tx: &mut Tx) {
             show_icon(s, choice.clone());
             // The App icon's sheet, open, shows the pick it went back to and stays open: ⌘Z in it
             // is its own, as in a Look Preset's editor. Any other sheet closes to show it.
-            if s.sheet.as_ref().is_some_and(|sheet| sheet.icons.is_some()) {
+            if s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_some()) {
                 s.window.raise();
             } else {
                 show_setting(s, "app_icon", Some(tx));
@@ -1768,7 +1825,7 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, tx: &mut Tx) {
         Was::Tints(was) => {
             s.app_icon.put_tints(was);
             s.app_icon.redraw(&s.looks.borrow());
-            if s.sheet.as_ref().is_some_and(|sheet| sheet.customize.is_some()) {
+            if s.sheet.as_ref().is_some_and(|sheet| sheet.customize().is_some()) {
                 customize::refresh(s);
                 s.window.raise();
             } else {
@@ -1805,7 +1862,7 @@ pub fn restore(s: &mut SettingsWindow, was: Presets) {
     }
     s.saved.set(was.saved);
     if let Some(sheet) = &mut s.sheet {
-        if let Some(edit) = &mut sheet.edit {
+        if let Some(edit) = sheet.edit_mut() {
             edit.editor.colors.clear();
             edit.editor.refocus |= edit.editor.picker.take().is_some();
         }
@@ -1814,7 +1871,7 @@ pub fn restore(s: &mut SettingsWindow, was: Presets) {
         if let Some(Target::Saved(name)) = sheet.target()
             && s.saved.get(name).is_none()
         {
-            sheet.edit = None;
+            sheet.over = None;
             s.looks.borrow_mut().release();
             s.saved.release();
             s.main.post(|s, _| crate::changes::sheet_dropped(s));
@@ -2405,23 +2462,35 @@ pub fn theme_rows(preset: &LookPreset, editor: &Editor) -> ThemeRows {
     ThemeRows::Same { theme_joined: !editor.split.contains(THEME), rows: rows.collect() }
 }
 
-/// The App icon's Edit…: its sheet over Settings.
+/// The App icon's Edit…: its sheet over Settings, unless it's open already.
 pub fn edit_icons(s: &mut SettingsWindow) {
     follow_focus(s);
-    if let Some(sheet) = &mut s.sheet
-        && sheet.icons.is_none()
-    {
-        sheet.icons = Some(IconSheet { opened: s.app_icon.choice.clone() });
-        // Its picks are its own for ⌘Z, until it closes.
-        s.main.post(|s, _| crate::changes::sheet_opened(s, crate::changes::session::Sheet::Icons));
+    if s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_none()) {
+        open_over(s, |s| Over::Icons(IconSheet { opened: s.app_icon.choice.clone() }));
     }
+}
+
+/// `over` opens over Settings, made by `open` once the sheet open over it, if any, has ended as
+/// closing it ends it ([`close_over`]): what it changes is its own for ⌘Z from now on, until it
+/// closes. With Settings closed, nothing.
+pub(crate) fn open_over(s: &mut SettingsWindow, open: impl FnOnce(&mut SettingsWindow) -> Over) {
+    if s.sheet.is_none() {
+        return;
+    }
+    close_over(s);
+    let over = open(s);
+    let session = over.session();
+    if let Some(sheet) = &mut s.sheet {
+        sheet.over = Some(over);
+    }
+    s.main.post(move |s, _| crate::changes::sheet_opened(s, session));
 }
 
 /// Done in the App icon's sheet, Escape or ⌘W: it closes.
 pub fn close_icons(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };
     sheet.refused.retain(|r| r.row != Row::Image);
-    let Some(IconSheet { opened }) = sheet.icons.take() else { return };
+    let Some(Over::Icons(IconSheet { opened })) = sheet.take_over(|over| matches!(over, Over::Icons(_))) else { return };
     // What the visit changed is one step of Undo, as the editor's Done is: what's left of it once
     // a ⌘Z pressed just before has taken its step. The icon the sheet opened on is what it is now
     // ([`poll_icons`] takes an image that's gone out of it).

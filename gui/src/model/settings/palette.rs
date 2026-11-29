@@ -17,7 +17,7 @@
 use proto::Settings;
 use rune::Tx;
 
-use super::{SettingsWindow, Side, Switch, Tab, ThemeRows};
+use super::{Over, SettingsWindow, Side, Switch, Tab, ThemeRows};
 use crate::changes::{Presets, Target};
 use crate::commands::{Command, Context, Focus, LookSheet, Offer, OnSheet, Sheet};
 use crate::model::palette::{Entry, Group, Host, Kind, Palette, Place, SettingRef};
@@ -30,11 +30,15 @@ impl SettingsWindow {
     /// What's open over the window, the topmost.
     fn over(&self) -> Sheet {
         match self.sheet.as_ref() {
+            // Save as…'s line, open under a Look Preset's sheet, ranks first, as it always has.
             Some(sheet) if sheet.save_as.is_some() => Sheet::SaveAs,
-            Some(sheet) if sheet.customize.is_some() => Sheet::Customize,
-            Some(sheet) if sheet.icons.is_some() => Sheet::AppIcon,
-            Some(sheet) if sheet.edit.is_some() => Sheet::Look,
-            Some(_) | None => Sheet::Closed,
+            Some(sheet) => match sheet.over {
+                Some(Over::Customize(_)) => Sheet::Customize,
+                Some(Over::Icons(_)) => Sheet::AppIcon,
+                Some(Over::Look(_)) => Sheet::Look,
+                None => Sheet::Closed,
+            },
+            None => Sheet::Closed,
         }
     }
 

@@ -7,7 +7,7 @@
 
 use rune::TextEdit;
 
-use super::{SettingsWindow, follow_focus};
+use super::{Over, SettingsSheet, SettingsWindow, follow_focus};
 use crate::changes::Was;
 use crate::theme::icon::{IconSettings, ThemeIcon, Tint, find, of_theme};
 use crate::theme::oklab::Okhsl;
@@ -60,13 +60,19 @@ pub fn can_follow(s: &SettingsWindow, icon: &str, half: Appearance) -> bool {
 pub fn open(s: &mut SettingsWindow) {
     follow_focus(s);
     let Some(icon) = customizable(&s.app_icon) else { return };
-    let opened = s.app_icon.tints.clone();
-    if let Some(sheet) = &mut s.sheet {
-        sheet.customize = Some(Customize { icon: icon.id, opened, picker: None });
+    super::open_over(s, |s| {
+        let opened = s.app_icon.tints.clone();
         // What it sets is shown, and kept once Done.
         s.app_icon.hold_tints();
-        // Its picks are its own for ⌘Z, until it closes.
-        s.main.post(|s, _| crate::changes::sheet_opened(s, crate::changes::session::Sheet::Customize));
+        Over::Customize(Customize { icon: icon.id, opened, picker: None })
+    });
+}
+
+/// The sheet taken off, if it's the one open.
+fn take(sheet: &mut SettingsSheet) -> Option<Customize> {
+    match sheet.take_over(|over| matches!(over, Over::Customize(_))) {
+        Some(Over::Customize(open)) => Some(open),
+        Some(Over::Look(_) | Over::Icons(_)) | None => None,
     }
 }
 
@@ -79,7 +85,7 @@ fn visit(s: &SettingsWindow, opened: IconSettings) -> Option<Was> {
 /// changed since it opened is one step of Undo.
 pub fn done(s: &mut SettingsWindow) {
     close_picker(s);
-    let Some(open) = s.sheet.as_mut().and_then(|sheet| sheet.customize.take()) else { return };
+    let Some(open) = s.sheet.as_mut().and_then(take) else { return };
     // What's left of the visit once a ⌘Z pressed just before has taken its step.
     super::end_sheet(s, move |s| {
         // Done keeps it: written once.
@@ -91,7 +97,7 @@ pub fn done(s: &mut SettingsWindow) {
 /// Cancel, or Escape with the picker closed: what it opened on is back, and it closes, none of its
 /// steps left for ⌘Z.
 pub fn cancel(s: &mut SettingsWindow) {
-    let Some(open) = s.sheet.as_mut().and_then(|sheet| sheet.customize.take()) else { return };
+    let Some(open) = s.sheet.as_mut().and_then(take) else { return };
     // Put back once a ⌘Z pressed just before has taken its step, which would otherwise come last.
     super::end_sheet(s, move |s| {
         s.app_icon.put_tints(open.opened);
@@ -111,18 +117,18 @@ pub fn escape(s: &mut SettingsWindow) {
 }
 
 fn open_sheet(s: &mut SettingsWindow) -> Option<&mut Customize> {
-    s.sheet.as_mut()?.customize.as_mut()
+    s.sheet.as_mut()?.customize_mut()
 }
 
 fn picker(s: &SettingsWindow) -> Option<(&'static str, Appearance, &'static str)> {
-    let open = s.sheet.as_ref()?.customize.as_ref()?;
+    let open = s.sheet.as_ref()?.customize()?;
     open.picker.as_ref().map(|p| (open.icon, p.half, p.key))
 }
 
 /// A swatch pressed: its picker opens beside it, its hex field focused (another one closes).
 pub fn open_picker(s: &mut SettingsWindow, half: Appearance, key: &'static str) {
     close_picker(s);
-    let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize.as_ref()).map(|c| c.icon) else { return };
+    let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).map(|c| c.icon) else { return };
     let Some(rgb) = shown(s, icon, half, key) else { return };
     let mut field = TextEdit::new(rgb.hex());
     field.focused = true;
@@ -233,9 +239,9 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
 /// The picker's hex field, for its edits.
 pub fn field(s: &mut SettingsWindow) -> &mut TextEdit {
     let sheet = s.sheet.as_mut().expect("the sheet is open");
-    match sheet.customize.as_mut().and_then(|o| o.picker.as_mut()) {
-        Some(picker) => &mut picker.field,
-        None => &mut sheet.gone,
+    match &mut sheet.over {
+        Some(Over::Customize(Customize { picker: Some(picker), .. })) => &mut picker.field,
+        Some(_) | None => &mut sheet.gone,
     }
 }
 
