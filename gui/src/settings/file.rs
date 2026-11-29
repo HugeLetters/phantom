@@ -19,30 +19,20 @@ pub fn path() -> PathBuf {
     proto::data_dir().join("gui.json")
 }
 
-/// `key` as the file at [`path`] holds it now; `None` when it's missing or doesn't decode.
-pub fn read<T: DeserializeOwned>(key: &str) -> Option<T> {
-    read_at(&path(), key)
-}
-
-/// Keeps `value` under `key` in the file at [`path`], `None` removing it; a failure is logged.
-pub fn keep<T: Serialize + ?Sized>(key: &str, value: Option<&T>) {
-    keep_logged_at(&path(), key, value);
-}
-
-/// [`keep`], in the file at `path`.
+/// [`keep_at`], a failure logged.
 pub fn keep_logged_at<T: Serialize + ?Sized>(path: &Path, key: &str, value: Option<&T>) {
     if let Err(e) = keep_at(path, key, value) {
         eprintln!("phantom: can't keep {key} in gui.json: {e}");
     }
 }
 
-/// [`read`], of the file at `path`.
+/// `key` as the file at `path` holds it now; `None` when it's missing or doesn't decode.
 pub fn read_at<T: DeserializeOwned>(path: &Path, key: &str) -> Option<T> {
     let object = object(&std::fs::read(path).ok()?)?;
     serde_json::from_value(object.get(key)?.clone()).ok()
 }
 
-/// [`keep`], in the file at `path`.
+/// Keeps `value` under `key` in the file at `path`, `None` removing it.
 pub fn keep_at<T: Serialize + ?Sized>(path: &Path, key: &str, value: Option<&T>) -> io::Result<()> {
     let mut file = match std::fs::read(path) {
         Ok(bytes) => object(&bytes).map_or_else(|| std::fs::write(proto::tolerant::invalid_copy(path), &bytes).map(|()| Map::new()), Ok)?,

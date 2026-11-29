@@ -10,6 +10,7 @@ use super::super::Desk;
 use super::customize;
 use super::{accent_sheet_keeping, manifest, press, type_into};
 use crate::model::settings::{AppIcon, IconChange};
+use crate::platform::app_icon::{self, Icons};
 use crate::settings::file;
 use crate::theme::icon::{self, IconSettings, Tint};
 use crate::theme::preset::{self, Appearance, LookPreset, Looks};
@@ -183,4 +184,22 @@ fn the_customize_sheet_keeps_on_done_only() {
             assert_eq!(kept.filter(|k| !k.is_empty()), None, "{end}: nothing kept");
         }
     }
+}
+
+/// An App icon picked is kept in `gui.json` as the app keeps it, on every platform, and is the
+/// choice again when Settings next reads the file.
+#[test]
+fn an_app_icon_picked_is_kept_and_comes_back() {
+    let (_dir, path) = gui_json();
+    let mut d = super::appearance_tab();
+    let theme = Looks::default().app_icons();
+    d.settings.state.app_icon = crate::kept_app_icon(&path, Some(manifest()), theme.clone(), |_| {});
+    press(&mut d, "app-icon-edit");
+    press(&mut d, "icon-pair-3");
+    press(&mut d, "icons-done");
+    let picked = manifest().pairs()[3].icons();
+    let kept: Option<Icons> = file::read_at(&path, app_icon::SETTING);
+    assert_eq!(kept, Some(picked.clone()), "kept in gui.json");
+    let again = crate::kept_app_icon(&path, Some(manifest()), theme, |_| {});
+    assert_eq!(again.choice, Some(picked), "read back");
 }

@@ -100,10 +100,9 @@ pub fn install(theme: Icons) {
     }
 }
 
-/// Keeps a new choice in `gui.json` and shows it at once, in the Dock and on the bundle. Outside a
-/// bundle, where nothing shows, it's only kept.
+/// Shows a new choice at once, in the Dock and on the bundle; `gui.json` already keeps it
+/// (`kept_app_icon` in `main.rs`). Outside a bundle, nothing shows.
 pub fn choose(choice: Option<&Icons>) {
-    file::keep(SETTING, choice);
     let shown = STATE.with_borrow_mut(|state| {
         let state = state.as_mut()?;
         state.choice = choice.cloned();
@@ -145,7 +144,7 @@ impl State {
         let manifest = Manifest::load(&bundle.join("Contents/Resources"))?;
         // An image file the choice names shows once it's read ([`loaded`]), off the main thread;
         // until then its half shows the theme's icon.
-        let choice: Option<Icons> = file::read(SETTING);
+        let choice: Option<Icons> = file::read_at(&file::path(), SETTING);
         Some(State { manifest, bundle, choice, theme, dock: None })
     }
 
