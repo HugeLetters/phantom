@@ -56,6 +56,7 @@ works there.
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::data_dir` |
 | Settings keeps its size and place (AppKit's frame autosave) | Settings keeps its size; GNOME places it, as Wayland lets no app place its windows | `platform::remember_frame`; `model::settings::size` |
+| A service told to quit (SIGTERM): `kill(pid)` once its executable is `phantom-service`; the peer is named by `LOCAL_PEERPID` | The same process held as a pidfd, so a pid reused meanwhile is never signalled; on a kernel with no pidfds (before 5.3) or a sandbox blocking them (ENOSYS), `kill(pid)` as on the Mac | `client/src/peer.rs` |
 
 ## Windows gaps
 

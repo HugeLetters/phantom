@@ -26,6 +26,8 @@ pub mod machine;
 #[cfg(unix)]
 mod peer;
 pub mod setting;
+#[cfg(all(test, unix))]
+mod terminate_tests;
 mod transport;
 
 use transport::Stream;
@@ -151,7 +153,10 @@ impl Client {
             State::Lost { why, .. } => bail!("{}", display::lost(&why)),
             State::Outdated => bail!("{}", display::lost(&machine::Why::Outdated)),
             State::Stuck { refused } => bail!("{}", display::stuck(refused.as_deref())),
-            _ => Ok(socket.take().expect("connected through a hello")),
+            State::Connected { .. } => Ok(socket.take().expect("connected through a hello")),
+            State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => {
+                unreachable!("settle stops at Connected, Lost, Stuck or Outdated")
+            }
         }
     }
 
@@ -451,6 +456,11 @@ impl Socket {
     /// build installed since: one of ours may have started since the last look. Told when it
     /// answers as another build, refuses (stopping) or doesn't answer in time.
     fn terminate(&mut self) -> Observed {
+        self.terminate_target(|stream| peer::Target::of(stream))
+    }
+
+    /// [`terminate`](Self::terminate), whom to tell found by `target_of`.
+    fn terminate_target(&mut self, target_of: impl FnOnce(&Stream) -> Result<peer::Target, peer::Error>) -> Observed {
         self.client = None;
         let ours = match our_build_id(&self.service_exe) {
             Ok(ours) => ours,
@@ -460,25 +470,33 @@ impl Socket {
             // Nothing on the socket to tell: as a hello finds it.
             return held();
         };
-        // Whom to tell, fixed before anything is said on the connection.
-        let target = match peer::Target::of(&client.writer) {
-            Ok(target) => target,
-            Err(e) => return Observed::Failed(format!("{e:#}")),
-        };
+        // Whom to tell, fixed before anything is said on the connection. A failure waits: the
+        // hello may show there's nobody to tell (one of ours, or the build installed since).
+        let target = target_of(&client.writer);
         let _ = client.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
         let hello = client.hello();
         let _ = client.reader.get_ref().set_read_timeout(None);
         if let Ok(build_id) = hello {
-            let seen = if build_id == ours { Observed::Hello { build: Build::Ours } } else { self.which(&build_id, ours) };
-            if seen != (Observed::Hello { build: Build::Other }) {
+            if build_id == ours {
                 self.client = Some(client);
-                return seen;
+                return Observed::Hello { build: Build::Ours };
+            }
+            match self.which(&build_id, ours) {
+                Observed::Hello { build: Build::Other } => {}
+                // A build being installed: looked at again, which finds it settled or Lost.
+                Observed::Failed(_) => return Observed::Going,
+                seen => {
+                    self.client = Some(client);
+                    return seen;
+                }
             }
         }
         drop(client);
-        match target.terminate() {
+        match target.and_then(peer::Target::terminate) {
             Ok(()) => Observed::Signalled,
-            Err(e) => Observed::Failed(format!("{e:#}")),
+            // Gone since: as a hello finds it.
+            Err(peer::Error::Gone) => held(),
+            Err(peer::Error::Refused(e)) => Observed::Failed(format!("{e:#}")),
         }
     }
 
@@ -529,13 +547,19 @@ impl World for Socket {
 mod peer {
     pub struct Target;
 
+    #[derive(Debug)]
+    pub enum Error {
+        Gone,
+        Refused(anyhow::Error),
+    }
+
     impl Target {
-        pub fn of<S>(_: &S) -> anyhow::Result<Self> {
-            anyhow::bail!("unsupported on Windows: telling the service to quit")
+        pub fn of<S>(_: &S) -> Result<Self, Error> {
+            Err(Error::Refused(anyhow::anyhow!("unsupported on Windows: telling the service to quit")))
         }
 
-        pub fn terminate(self) -> anyhow::Result<()> {
-            anyhow::bail!("unsupported on Windows: telling the service to quit")
+        pub fn terminate(self) -> Result<(), Error> {
+            Err(Error::Refused(anyhow::anyhow!("unsupported on Windows: telling the service to quit")))
         }
     }
 }

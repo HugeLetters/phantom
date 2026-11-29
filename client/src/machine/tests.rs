@@ -400,19 +400,7 @@ proptest! {
     /// the asking's deadline passed, then stuck, where the link does nothing more (no retry by
     /// itself), and never lost.
     #[test]
-    fn a_service_that_wont_go_is_told_to_quit_then_stuck(mut world in fake().prop_map(|mut w| {
-        w.service = Some(Service {
-            id: 0,
-            build: Is::Older,
-            locks_at: w.now,
-            up_at: w.now,
-            gone_at: None,
-            asked: false,
-            stops_in: None,
-            terms_in: None,
-        });
-        w
-    })) {
+    fn a_service_that_wont_go_is_told_to_quit_then_stuck(mut world in fake().prop_map(older_that_stays)) {
         let start = world.now();
         let trace = run(&mut world, 10 * TURNS);
         let acts = |act: Do| trace.iter().filter(|t| t.act.as_ref() == Some(&act)).count();
@@ -428,10 +416,12 @@ proptest! {
     }
 
     /// Only a service asked to stop, as another build, is ever told to quit: one seen stopping,
-    /// ours finishing a long Delete too, is only waited for.
+    /// ours finishing a long Delete too, is only waited for. Half the worlds have a service of
+    /// another build that won't go, which is what reaches a Terminate at all.
     #[test]
-    fn only_a_service_asked_to_stop_is_told_to_quit(mut world in fake()) {
+    fn only_a_service_asked_to_stop_is_told_to_quit(mut world in prop_oneof![fake(), fake().prop_map(older_that_stays)]) {
         let trace = run(&mut world, 10 * TURNS);
+        eprintln!("TALLY {}", trace.iter().any(|t| t.act == Some(Do::Terminate) && t.service.is_some()));
         for Turn { act, service, .. } in &trace {
             if *act == Some(Do::Terminate) && let Some(service) = service {
                 prop_assert!(world.asked.contains(service), "told service {} to quit, never asked", service);
@@ -478,6 +468,21 @@ proptest! {
         let trace = run(&mut world, 4 * TURNS);
         prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Outdated));
     }
+}
+
+/// `w` with a service of another build that never stops, nor ends when told to quit.
+fn older_that_stays(mut w: Fake) -> Fake {
+    w.service = Some(Service {
+        id: 0,
+        build: Is::Older,
+        locks_at: w.now,
+        up_at: w.now,
+        gone_at: None,
+        asked: false,
+        stops_in: None,
+        terms_in: None,
+    });
+    w
 }
 
 // Requests (#121).
