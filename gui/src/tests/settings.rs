@@ -1755,8 +1755,10 @@ fn act(mut m: Model, step: &Step) -> Model {
             }
             m.close_sheet();
         }
-        // The window in front closes, a saved preset's sheet first; the other stays.
-        Step::CmdW if m.front == Some(Which::Settings) && (m.sheet.is_some() || m.icons_open) => m.close_sheet(),
+        // The window in front closes, a sheet first; the other stays. A Look Preset's sheet is
+        // cancelled, as closing the window does; the App icon's closes keeping its picks.
+        Step::CmdW if m.front == Some(Which::Settings) && m.sheet.is_some() => m.close_editor(false),
+        Step::CmdW if m.front == Some(Which::Settings) && m.icons_open => m.close_sheet(),
         Step::CmdW if m.front == Some(Which::Settings) => {
             (m.open, m.focused, m.front, m.name_focused) = (false, None, main, false);
             m.close_sheet();
