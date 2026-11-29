@@ -1240,15 +1240,17 @@ impl Model {
         let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
         // What's still in the trash goes back; refused only when none is.
         let items: Vec<Trashed> = undo.items.iter().filter_map(|n| self.in_trash.iter().find(|t| t.n == *n).cloned()).collect();
-        // The torrent's own new copies of them (#276): files it gets again since, at their paths.
-        let gets = match self.torrents.get(&undo.id) {
-            Some(Torrent::Pack(p)) => p.off.map(|off| !off),
-            _ => [false; FILES],
+        // The torrent's own new copies of them (#276): files it gets again since, at their paths, its
+        // note naming each (ADR 0014: Phantom made it). Anything else there, the person's put back by
+        // hand say, refuses the undo. (The model's note doesn't tell made from matched.)
+        let (gets, noted) = match self.torrents.get(&undo.id) {
+            Some(Torrent::Pack(p)) => (p.off.map(|off| !off), p.noted),
+            _ => ([false; FILES], [Note::None; FILES]),
         };
         let copies: Vec<(usize, usize)> = items
             .iter()
             .flat_map(|t| t.files.iter().map(move |(f, _)| (t.pack, *f)))
-            .filter(|&(k, f)| gets[f] && self.disk[k][f] != OnDisk::Absent)
+            .filter(|&(k, f)| gets[f] && self.disk[k][f] != OnDisk::Absent && noted[f] == Note::Of(self.inodes[k][f]))
             .collect();
         // Free but for those: a folder of only them and litter goes once they're in the Trash.
         let free = |t: &Trashed| match t.item {
@@ -4308,5 +4310,20 @@ fn a_file_set_off_during_the_check_that_finds_it_not_its_own_is_left_by_a_delete
         SetPriority { id: 0, file: 0, priority: Priority::Off },
         ReleaseChecks,
         Delete(0),
+    ]);
+}
+
+/// Found by a default run of this round (gate PR 6, present before it): the model was wrong. A file
+/// Moved to Trash, downloaded anew as it's set Normal, then the person's copy put at its path by hand:
+/// the undo is refused, as the file there isn't the one Phantom made (ADR 0014), and the model let it.
+#[test]
+fn an_undo_of_a_move_to_trash_over_a_file_put_by_hand_where_one_was_downloaded_anew_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        TrashFiles { id: 0, files: vec![1] },
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
+        PutBack { pack: 1, file: 1 },
+        Undo,
     ]);
 }
