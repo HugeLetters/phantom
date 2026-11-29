@@ -4603,7 +4603,7 @@ fn a_chips_outline_keeps_clear_of_the_name() {
 }
 
 /// The tab's App icon row is one line: the label, then in a row the caption, the previews and Edit…,
-/// no taller than another row (#87).
+/// no taller than another row (#87); on Linux the dock's line under it (#564) adds only itself.
 #[test]
 fn the_app_icon_row_is_one_line() {
     let mut d = appearance_tab();
@@ -4617,7 +4617,16 @@ fn the_app_icon_row_is_one_line() {
             press(&mut d, "icons-done");
         }
         let (row, edit, caption) = (rect(&d, "app_icon"), rect(&d, "app-icon-edit"), rect(&d, "app_icon-note"));
-        assert!(row[3] <= single, "pair {pair}: the row {row:?} is one line: as tall as another setting's ({single})");
+        // Without the dock's line, how tall the row is: down to where that line starts, less the
+        // 2 pt gap before it, with the row's 4 pt padding under.
+        let lines = match super::generated::rect_of(&d.settings, "app_icon-dock") {
+            Some(dock) => {
+                assert!(row[1] + row[3] <= dock[1] + dock[3] + 4.0 + 0.5, "pair {pair}: the dock's line {dock:?} ends the row {row:?}");
+                dock[1] - 2.0 - row[1] + 4.0
+            }
+            None => row[3],
+        };
+        assert!(lines <= single + 0.5, "pair {pair}: the row {row:?} is one line: as tall as another setting's ({single})");
         let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
         assert!((middle(caption) - middle(edit)).abs() <= 0.5, "pair {pair}: caption {caption:?} on Edit…'s line {edit:?}");
         let previews: Vec<[f32; 4]> = ["both", "light", "dark"]
