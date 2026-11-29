@@ -1140,7 +1140,9 @@ impl Model {
                     // one that said Missing files comes back as any torrent does.
                     p.unchecked &= p.missing.is_empty();
                     p.missing.clear();
-                    if checking || was_unavailable || ((made_again || changed) && !p.unchecked) {
+                    // A file it gets that isn't the one noted is checked in full, as at a restart (#393).
+                    let differs = p.differs(disk, &self.inodes[p.pack]);
+                    if checking || was_unavailable || ((made_again || changed || differs) && !p.unchecked) {
                         p.check(disk, &mut self.folder[p.pack], held, BTreeMap::new());
                     }
                 }
