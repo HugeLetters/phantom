@@ -1,6 +1,6 @@
 //! Linux: shows the App icon (`app_icon`) in the dock and the app grid through the icon files the
-//! menu entry names (`desktop_entry`). GNOME reads them as Phantom launches, so a change shows from
-//! the next launch: Wayland can't change a running app's icon. An icon other than the shipped
+//! menu entry names (`desktop_entry`). GNOME reads them when it redraws the dock, so a change shows
+//! without Phantom starting again. An icon other than the shipped
 //! picture (another one chosen, an added image, or the default one customized) is drawn into PNGs
 //! at [`PNG_SIZES`] under `hicolor/<n>x<n>/apps/`, and the default SVG removed so they show; the
 //! shipped picture is the SVG alone again. A pair is drawn in the half the Appearance shows,

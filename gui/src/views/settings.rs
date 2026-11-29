@@ -882,12 +882,7 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
     // One line: the caption (whole on hover), the previews, Edit….
     let caption = ui.caption(icon_name(icon, icon.choice.as_ref())).key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
     let controls = row().gap(ui.spacing().s4).center_y().child(caption).child(preview).children(customize).child(edit);
-    let row = ui.setting_row("app_icon", label, controls, Vec::new());
-    // Linux: GNOME reads the icon as Phantom launches (`dock_icon`).
-    match cfg!(target_os = "linux") {
-        true => row.child(ui.caption(display::dock_from_next_launch()).key("app_icon-dock").wrap()),
-        false => row,
-    }
+    ui.setting_row("app_icon", label, controls, Vec::new())
 }
 
 /// The faces of the App icon's chips and marks, `(page, text)` of ☀ then ☾: a fresh install's Light

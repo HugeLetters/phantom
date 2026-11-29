@@ -226,8 +226,7 @@ hicolor theme: the default App icon's SVG, or, while another is chosen or the de
 that one drawn into PNGs (256 and 512 px) in its place, for the half the Appearance shows. The GUI
 writes them at each launch (not a headless one, nor one on another data dir) unless they're already
 as it would write them, so they point at wherever it last ran from, and the icon again whenever
-the App icon or the Appearance changes; GNOME's dock shows a new icon from Phantom's next launch,
-as the line under the App icon's row says. `scripts/install-linux.sh` has it write them too.
+the App icon or the Appearance changes. `scripts/install-linux.sh` has it write them too.
 _Avoid_: launcher, shortcut
 
 **Restoring**:

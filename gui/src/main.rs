@@ -1473,7 +1473,7 @@ fn main() {
     }
     // Linux: the app menu has Phantom from its first launch, pointing at wherever it runs from. Not
     // for a GUI on another data dir (a test's, an agent's): the entry would start the user's own.
-    // Its icon is the App icon's, written as it changes, from the next launch on (#564).
+    // Its icon is the App icon's, written as it changes (#564).
     #[cfg(target_os = "linux")]
     if !headless && std::env::var_os("PHANTOM_DATA_DIR").is_none() {
         platform::desktop_entry::at_launch();

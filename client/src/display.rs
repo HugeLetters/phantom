@@ -1123,11 +1123,6 @@ pub fn use_icon_pair(light: &str, dark: &str) -> String {
     format!("Use the pair: ☀ {light} · ☾ {dark}")
 }
 
-/// Under the App icon's row on Linux: a new icon shows in the dock once Phantom starts again.
-pub fn dock_from_next_launch() -> &'static str {
-    "The dock shows it from Phantom's next launch."
-}
-
 /// What Follow theme's ◐ chip does.
 pub fn follow_theme_help() -> &'static str {
     "Follow the theme in Light and Dark"
