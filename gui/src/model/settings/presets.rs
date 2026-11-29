@@ -149,6 +149,9 @@ pub fn edit_active(s: &mut SettingsWindow) {
 /// its changes are its own from now on, for ⌘Z, until it closes.
 fn open_sheet(s: &mut SettingsWindow, target: Target) {
     let Some(sheet) = &mut s.sheet else { return };
+    // Save as… ends first, as Escape in it would: only the editor is open.
+    sheet.save_as = None;
+    sheet.refused.retain(|r| r.row != Row::PresetName);
     if sheet.target() == Some(&target) {
         return;
     }
