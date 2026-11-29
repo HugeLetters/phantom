@@ -67,6 +67,31 @@ pub fn clear(path: &Path, ranges: impl IntoIterator<Item = (u32, u32)>) -> std::
     std::fs::rename(tmp, path)
 }
 
+/// Which pieces file is at a path, as it was last written: one librqbit writes anew (aside, then
+/// renamed in, as a check of every piece ends) is another, even where the file system gives it the
+/// inode of the one it replaced and keeps no birth time. Its change time tells them apart, which a
+/// write or a rename sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Saved {
+    file: super::notes::Identity,
+    /// When it was last changed: seconds and nanoseconds.
+    changed: (i64, i64),
+}
+
+impl Saved {
+    /// The pieces file at `path`; none if nothing's saved.
+    pub fn at(path: &Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::symlink_metadata(path).ok().filter(std::fs::Metadata::is_file)?;
+        Some(Self { file: super::notes::Identity::of(&meta), changed: (meta.ctime(), meta.ctime_nsec()) })
+    }
+
+    /// Whether `other` is this file, as it was: the same file, changed at the same time.
+    pub fn is(&self, other: &Saved) -> bool {
+        self.file.is(&other.file) && self.changed == other.changed
+    }
+}
+
 /// Drops what's saved at `path`, so librqbit checks the torrent in full when it's added. None
 /// saved: nothing.
 pub fn forget(path: &Path) {
@@ -109,6 +134,32 @@ pub async fn wait_for(wanted: &[(PathBuf, u64)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a file system that keeps no birth time and gives a new file the inode of one just deleted,
+    /// a pieces file written anew in place of another is told apart by when it was changed (#374).
+    #[test]
+    fn a_pieces_file_written_anew_in_a_reused_inode_with_no_birth_time_is_another() {
+        let file = super::super::notes::Identity { dev: 1, ino: 7, birth: None };
+        let was = Saved { file, changed: (1_000, 5) };
+        assert!(was.is(&was));
+        assert!(!was.is(&Saved { file, changed: (1_000, 6) }), "written again");
+        assert!(!was.is(&Saved { file: super::super::notes::Identity { ino: 8, ..file }, changed: was.changed }), "another inode");
+    }
+
+    /// A pieces file librqbit replaces, aside then renamed in, is another one; the same, untouched,
+    /// is the one it was.
+    #[test]
+    fn a_pieces_file_renamed_in_is_another_and_one_left_alone_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("x.bitv");
+        std::fs::write(&at, [0xff]).unwrap();
+        let was = Saved::at(&at).unwrap();
+        assert!(was.is(&Saved::at(&at).unwrap()));
+        let aside = dir.path().join("x.bitv.tmp");
+        std::fs::write(&aside, [0xff]).unwrap();
+        std::fs::rename(&aside, &at).unwrap();
+        assert!(!was.is(&Saved::at(&at).unwrap()));
+    }
 
     #[test]
     fn counts_the_set_bits() {

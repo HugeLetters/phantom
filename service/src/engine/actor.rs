@@ -335,8 +335,8 @@ struct Deleting {
 pub(super) struct Unnoted {
     /// What was had of each file as it was added: the bar a file its check reads must clear.
     had: Vec<u64>,
-    /// The pieces librqbit had saved of it then (their file, by identity), if any.
-    saved: Option<notes::Identity>,
+    /// The pieces librqbit had saved of it then (their file, as it was), if any.
+    saved: Option<bitv::Saved>,
 }
 
 impl Unnoted {
@@ -1412,7 +1412,7 @@ impl Actor {
                 return Err(anyhow!("killed").into());
             }
         }
-        let unnoted = Unnoted { had, saved: notes::Identity::at(&saved) };
+        let unnoted = Unnoted { had, saved: bitv::Saved::at(&saved) };
         let record = &self.torrents[&id].record;
         // A file it gets that isn't there is got from nothing once it's added: librqbit checks it
         // (it had some), or it's made as the torrent starts. Its note goes now, so an add cut short
@@ -2342,7 +2342,7 @@ fn check_over(torrent: &Torrent, session: &Path) -> Option<bool> {
     if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
         return None;
     }
-    let saved = notes::Identity::at(&bitv::path(session, &torrent.record.info_hash));
+    let saved = bitv::Saved::at(&bitv::path(session, &torrent.record.info_hash));
     Some(match (&added.saved, &saved) {
         (_, None) => false,
         (None, Some(_)) => true,
