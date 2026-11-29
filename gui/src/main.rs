@@ -1467,6 +1467,12 @@ fn main() {
     if headless {
         isolate_headless();
     }
+    // Linux: a magnet link or a .torrent path in the arguments (`Exec=… %u`, a shell) is written as
+    // Rune delivers it, for this process's own launch and for the running GUI a second one hands it to.
+    #[cfg(target_os = "linux")]
+    if !headless {
+        platform::launch_args::rewrite_and_reexec();
+    }
     // Linux: a second launch brings back the running GUI's main window and exits here, before it
     // reads `gui.json` (macOS keeps one process per bundle itself).
     #[cfg(not(target_os = "macos"))]

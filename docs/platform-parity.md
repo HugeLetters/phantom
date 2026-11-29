@@ -12,7 +12,6 @@ works there.
 
 | Feature | Where | Issue |
 |---|---|---|
-| Magnet links and `.torrent` files from the file manager: the hooks are wired, but the launcher declares no `x-scheme-handler/magnet` or `application/x-bittorrent` | `platform::open_url`, `platform::open_files`; the `.desktop` in `scripts/install-linux.sh` | none |
 | Open and Show in Files: `SystemFinder` runs macOS's `open`, so on Linux the command fails | `platform::SystemFinder::show` | none |
 | The menu bar: Rune's native menu is macOS-only, so Undo, Settings…, Quit and the App icon picker have no place in the window | `platform::menu_bar::sync` (does nothing off macOS) | #175 (parked) |
 | The App icon you pick shows in the dock; the choice itself is kept | `platform::app_icon`; `main::app_icon` has no `show` off macOS | #564 |
@@ -38,6 +37,8 @@ works there.
 | Restart after an update runs the binary again | `platform::relaunch_command`, `a_restart_waits_for_the_exit_then_opens_the_bundle_or_runs_the_binary_again` |
 | The service, protocol and CLI | `cargo nextest run --workspace` runs on Linux ([#504](https://github.com/HugeLetters/phantom/pull/504), `scripts/heavy.sh`) |
 | The GUI builds without warnings (#550) | macOS-only code is `cfg`-gated; the Linux build is the check |
+| Magnet links and `.torrent` files: Phantom is offered for them in the file manager and "Open With" (the entry's `MimeType`, `Exec=… %u`), never made the default; `phantom-gui 'magnet:?…'` and `phantom-gui a.torrent` add them at launch and to a running Phantom | `gui/src/platform/launch_args.rs` (Rune drops a bare `magnet:?…` and a plain path, so the GUI re-executes with them as `magnet://?…` and `file://…`), `desktop_entry.rs`; tests there, `a_magnet_in_a_launchs_arguments_is_added_as_a_link_event_is`, `gui/tests/desktop_entry.rs` |
+| A menu entry the app writes itself, and a tarball to share (#506) | `gui/src/platform/desktop_entry.rs`, `gui/tests/desktop_entry.rs`; `scripts/package-linux.sh` |
 | Installing for the current user | `scripts/install-linux.sh` (the Mac's is `scripts/install-mac.sh`) |
 
 ## Different on purpose
@@ -47,7 +48,7 @@ works there.
 | ⌘ | Ctrl | `gui/src/shortcuts.rs` |
 | Remove ⌫, Delete ⌘⌫ | Remove Delete, Delete Ctrl+Delete (Backspace stays text's) | `gui/src/shortcuts.rs`; [GUIDELINES](../gui/GUIDELINES.md#platforms) |
 | Reveal in Finder | Show in Files, found also by "reveal" | `client::display::reveal`, `REVEAL_KEYWORDS` in `gui/src/commands.rs` |
-| The bundle is the menu entry, the icon and the open handlers | The app writes its own `.desktop` and icon | #506, PR #546 |
+| The bundle is the menu entry, the icon and the open handlers; the system hands links and files over as events | The app writes its own `.desktop` and icon, which lists it for magnet links and .torrent files without making it their default; Rune delivers a launch's arguments, not events, so `launch_args` rewrites a magnet or path for it | #506, PR #546, `gui/src/platform/launch_args.rs` |
 | Commands in the menu bar | Commands in the palette and shortcuts | `gui/src/commands.rs` (`when`), #175 |
 | A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::finder` |
 | Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::normalized`, `platform::full_fsync` |

@@ -567,6 +567,21 @@ fn a_magnet_link_opened_from_outside_is_added() {
     assert_eq!(rt.state.torrents.len(), 1);
 }
 
+/// A magnet in a Linux launch's arguments (`Exec=… %u`, `phantom-gui 'magnet:?…'`) is written for
+/// Rune (`launch_args`) and reaches the same `open_url` as the Mac's link event, which adds it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_magnet_in_a_launchs_arguments_is_added_as_a_link_event_is() {
+    use crate::platform::launch_args::for_rune;
+    let args = for_rune(&[MAGNET.into()], std::path::Path::new("/")).expect("a magnet is rewritten");
+    let delivered = args[0].to_str().unwrap().to_owned();
+    assert_ne!(delivered, MAGNET, "Rune only takes `scheme://…`");
+    let mut rt = app(MemoryService::new());
+    rt.update(move |s, tx| open_url(s, &delivered, tx));
+    settle(&mut rt);
+    assert_eq!(rt.state.torrents.len(), 1);
+}
+
 #[test]
 fn other_links_opened_from_outside_are_refused() {
     let mut rt = app(MemoryService::new());

@@ -1,12 +1,14 @@
 //! macOS integration: what the system hands Phantom from outside its window, the magnet links
 //! clicked anywhere and the .torrent files opened from Finder (the bundle declares both), and
 //! what Phantom hands it: Open and Reveal in Finder, the App icon, the menu bar's own items, and
-//! the Settings window's frame, kept from one run to the next ([`remember_frame`]).
+//! the Settings window's frame, kept from one run to the next ([`remember_frame`]). On Linux the
+//! same two hooks get a launch's magnet link or file from its arguments ([`launch_args`]).
 
 pub mod app_icon;
 pub mod desktop_entry;
 pub mod dock_icon;
 pub mod instance;
+pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
 
@@ -26,6 +28,9 @@ use crate::service::AddRequest;
 /// Rune's `on_open_url`: macOS hands us a link; bring the window back and add it (asking where,
 /// without a default destination: the picker shows with the window).
 pub fn open_url(s: &mut Phantom, url: &str, _: &mut Tx) {
+    // Linux: a launch's magnet reaches Rune as `magnet://?…` (`launch_args`).
+    #[cfg(target_os = "linux")]
+    let url = &*launch_args::magnet(url);
     match open_link(url) {
         Ok(request) => {
             s.window.raise();

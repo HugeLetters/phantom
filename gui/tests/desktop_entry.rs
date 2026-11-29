@@ -47,13 +47,21 @@ fn the_gui_writes_its_menu_entry_into_the_data_home() {
     };
     assert!(run().success());
 
+    // `update-desktop-database`, when installed, adds its cache beside the entry (the entry's `MimeType`).
+    let files = |dir: &Path| files(dir).into_iter().filter(|f| f != "applications/mimeinfo.cache").collect::<Vec<_>>();
     let desktop = format!("applications/{APP_ID}.desktop");
     let icon = format!("icons/hicolor/scalable/apps/{APP_ID}.svg");
     assert_eq!(files(data_home.path()), [desktop.clone(), icon.clone()], "the entry and its icon, nothing else");
     let entry = std::fs::read_to_string(data_home.path().join(&desktop)).unwrap();
-    assert!(entry.contains(&format!("\nExec=\"{}\"\n", exe.display())), "{entry}");
+    assert!(entry.contains(&format!("\nExec=\"{}\" %u\n", exe.display())), "{entry}");
     assert!(entry.contains(&format!("\nTryExec={}\n", exe.display())), "{entry}");
     assert!(entry.contains(&format!("\nIcon={APP_ID}\n")) && entry.contains(&format!("\nStartupWMClass={APP_ID}\n")), "{entry}");
+    assert!(entry.contains("\nMimeType=x-scheme-handler/magnet;application/x-bittorrent;\n"), "{entry}");
+    let cache = data_home.path().join("applications/mimeinfo.cache");
+    if cache.exists() {
+        let cache = std::fs::read_to_string(cache).unwrap();
+        assert!(cache.contains(&format!("x-scheme-handler/magnet={APP_ID}.desktop")), "{cache}");
+    }
     assert!(std::fs::read_to_string(data_home.path().join(&icon)).unwrap().starts_with("<svg"));
     assert!(files(home.path()).is_empty(), "HOME untouched: XDG_DATA_HOME is where the entry goes");
 
