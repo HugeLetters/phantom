@@ -653,14 +653,6 @@ impl Actor {
         };
         let bytes = stash.torrent()?;
         let info = Info::parse(&bytes)?;
-        // The pieces it had hold while its files are as they were; else librqbit checks them all.
-        let pieces = bitv::path(&self.session_folder(), hash);
-        if stash.unchanged() {
-            stash.restore_pieces(&pieces)?;
-        } else {
-            tracing::info!(id, "its files changed since it was kept aside: checked in full");
-            bitv::forget(&pieces);
-        }
         let phase = match (!saved.delete_failed.is_empty(), saved.unchecked) {
             (true, unchecked) => Phase::DeleteFailed { kept: saved.delete_failed.clone(), away: None, unchecked },
             // Its check was cancelled: back as it went, as at a restart.
@@ -669,6 +661,20 @@ impl Actor {
         };
         // Its .torrent is kept with its record, at the save once it's back.
         let mut record = Record::parse(hash, saved, Some(info));
+        // The pieces it had hold while its files are as they were, each it has pieces of there; else
+        // librqbit checks them all. One it has pieces of that's gone, librqbit's sampling finds and
+        // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
+        // nothing saved that says it has that file (#542).
+        let pieces = bitv::path(&self.session_folder(), hash);
+        if !stash.unchanged() {
+            tracing::info!(id, "its files changed since it was kept aside: checked in full");
+            bitv::forget(&pieces);
+        } else if has_one_gone(&record, &stash.bitv()) {
+            tracing::info!(id, "a file it has pieces of is gone: checked in full");
+            bitv::forget(&pieces);
+        } else {
+            stash.restore_pieces(&pieces)?;
+        }
         // Shown with what librqbit had of each file as it left, until librqbit has it again; partly
         // in the Trash, nothing is known of it.
         let had = std::mem::take(&mut record.had);
@@ -912,6 +918,14 @@ fn whole(mut saved: Saved) -> Saved {
 
 pub(super) fn name_of(torrent: &Torrent) -> String {
     torrent.name().unwrap_or_else(|| torrent.record.info_hash.clone())
+}
+
+/// Whether `saved`, the pieces `record`'s torrent had, holds a piece of a file that isn't at its path.
+fn has_one_gone(record: &Record, saved: &std::path::Path) -> bool {
+    let (Some(info), Ok(bits)) = (&record.info, std::fs::read(saved)) else { return false };
+    let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+    let had = bitv::file_progress(&bits, &lens, info.piece_length);
+    record.paths().iter().zip(had).any(|(path, had)| had > 0 && !path.exists())
 }
 
 #[cfg(test)]

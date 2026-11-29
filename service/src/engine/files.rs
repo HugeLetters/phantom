@@ -299,6 +299,14 @@ impl Guard {
         Self { trashed: self.trashed.clone().with_reads_of(reads_of), ..self }
     }
 
+    /// With every read librqbit's storage makes, a sampling of what it saved too, waiting at `gate`
+    /// while it's held.
+    #[cfg(test)]
+    pub fn holding_reads(self, gate: Arc<Gate>) -> Self {
+        let reads_of: super::trashed::ReadsOf = Arc::new(move |_| gate.wait());
+        Self { trashed: self.trashed.clone().with_reads_of(reads_of), ..self }
+    }
+
     /// Keeping what librqbit writes into a file in the Trash in `dir`.
     pub fn keeping_parts_in(self, dir: PathBuf) -> Self {
         Self { trashed: self.trashed.clone().keeping_parts_in(dir), ..self }

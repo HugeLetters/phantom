@@ -1660,6 +1660,35 @@ async fn a_torrent_not_checked_whose_destination_comes_back_is_checked() {
     engine.stop().await;
 }
 
+/// An undo puts back a torrent missing a file it had (#542): what librqbit saved of that file can't
+/// hold, so it's checked in full at once, as librqbit does once its sampling finds the file gone.
+/// Before that, a stop let what it saved say it has the file, which the next start took for a
+/// file gone while the service was stopped: Missing files, or not, by how far librqbit had got.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_of_a_torrent_missing_a_file_has_it_checked_in_full() {
+    let dir = temp();
+    let gate = Arc::new(super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_guarded(dir.path(), super::files::Guard::default().holding_reads(gate.clone())).await;
+    let source = valid_pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    std::fs::remove_file(dir.path().join("downloads/pack/b.bin")).unwrap();
+    wait_for(&engine, id, Status::MissingFiles).await;
+    let saved = super::bitv::path(&super::session_folder(&dir.path().join("data")), &find(&engine, id).await.info_hash);
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+
+    gate.hold(true);
+    let undo = tokio::spawn(engine.undo_sent().await);
+    // librqbit reads, held: what it has saved is what a stop would leave.
+    assert!(eventually(10, || gate.waiting()).await, "librqbit never read");
+    assert!(!saved.exists(), "nothing saved says it has b.bin: {} pieces", std::fs::read(&saved).map_or(0, |b| super::bitv::pieces(&b)));
+    gate.hold(false);
+    undo.await.unwrap().unwrap();
+    wait_for(&engine, id, Status::Downloading).await;
+    engine.stop().await;
+}
+
 /// A torrent whose file went while the service was stopped (#88's review, #45): Missing files at the
 /// start, with the progress of the files still there, and out of librqbit, which never makes the
 /// file again: it's added only once a check is asked for.
