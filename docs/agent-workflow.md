@@ -116,6 +116,12 @@
    tests compare the whole state after every step, so an unwanted change already fails them. A
    removed feature leaves only its machine-table row, stating what happens now.
 
+   **A new property is seen failing once.** Before the PR goes up, break the code it guards
+   (flip a condition, drop a step) and watch the property fail, then undo the break. Also check
+   that its cases reach every outcome it claims to cover: count them once with a temporary
+   tally (`eprintln!` per outcome, then remove it), since a generator that never
+   reaches a case passes forever. The PR names the break tried and the failure seen.
+
    **Proptest seeds:** a fix's shrunk case goes into a named test, and its seed line is deleted
    from `proptest-regressions/` in the same PR. Every property test in a source file replays every
    seed in that file's regressions file, on top of its cases, and a seed is an RNG seed: once the
