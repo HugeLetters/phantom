@@ -69,6 +69,8 @@ fn width_of(key: &str) -> f32 {
 /// The window, in the look of the system's Appearance; empty while it's closed.
 pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let appearance = Appearance::of(cx.system_dark());
+    #[cfg(target_os = "linux")]
+    crate::platform::dock_icon::appearance(cx.system_dark());
     let look = s.looks().shown(appearance).clone();
     let ui = &look.ui;
     cx.help_look(ui.help_look());

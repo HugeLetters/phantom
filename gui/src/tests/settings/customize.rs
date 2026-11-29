@@ -122,6 +122,36 @@ fn the_default_is_original_and_draws_the_shipped_icon() {
     assert_eq!(icon.image_in("phantom", Appearance::Dark).map(|i| i.id()), Some(drawn.id()), "kept while the same");
 }
 
+/// What each half shows as a picture of its own, Light then Dark, as Linux's dock draws it: the
+/// shipped picture for the default icon, an icon's own image, the default customized as its
+/// drawing; nothing while an image the choice names is still being read.
+#[test]
+fn each_half_shows_the_shipped_picture_an_image_or_a_drawing() {
+    use crate::platform::dock_icon::Shown;
+    let looks = Looks::default();
+    let mut icon = AppIcon::new(Some(manifest()), None, looks.app_icons(), |_| {});
+    icon.redraw(&looks);
+    assert_eq!(icon.shown(), Some([Shown::Shipped, Shown::Shipped]));
+
+    icon.choice = Some(Icons::Pair { dark: "dark-hour".into(), light: "full-moon".into() });
+    let ids = icon.shown().map(|halves| halves.map(|h| if let Shown::Image(i) = h { i.id.clone() } else { format!("{h:?}") }));
+    assert_eq!(ids, Some(["full-moon".to_owned(), "dark-hour".to_owned()]));
+
+    icon.choice = None;
+    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
+    icon.redraw(&looks);
+    let svg = icon.drawing("phantom", Appearance::Dark).expect("drawn");
+    assert_eq!(icon.shown(), Some([Shown::Shipped, Shown::Drawn(svg)]));
+
+    let mut icon = AppIcon::new(Some(manifest()), Some(Icons::One { icon: file_id(0) }), looks.app_icons(), |_| {});
+    icon.hold_loads();
+    icon.load();
+    assert_eq!(icon.shown(), None, "the image isn't read yet");
+    icon.release_loads();
+    assert_eq!(icon.poll(), [crate::model::settings::Arrival::Loaded]);
+    assert!(matches!(icon.shown(), Some([Shown::Image(a), Shown::Image(b)]) if a.id == file_id(0) && b.id == file_id(0)));
+}
+
 /// A drag in the picker sets the Tile by hand in that half alone: the swatch shows it with the
 /// accent ring's word on hover, the icon is drawn with it, and it's kept as `"#rrggbb"`.
 #[test]

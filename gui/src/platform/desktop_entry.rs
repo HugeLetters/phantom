@@ -15,7 +15,7 @@ use super::instance::APP_ID;
 pub const WRITE_FLAG: &str = "--write-desktop-entry";
 
 /// The default App icon (design/icons/README.md, "App icons"), as the icon theme's scalable one.
-const ICON: &[u8] = include_bytes!("../../../design/icons/picks/phantom.svg");
+pub const ICON: &[u8] = include_bytes!("../../../design/icons/picks/phantom.svg");
 
 /// Where the entry and its icon go under the user's data home (`$XDG_DATA_HOME`, by default
 /// `~/.local/share`). The icon is in the hicolor theme, which every desktop looks in, under the
@@ -26,6 +26,20 @@ pub fn desktop_file(data_home: &Path) -> PathBuf {
 
 pub fn icon_file(data_home: &Path) -> PathBuf {
     data_home.join("icons/hicolor/scalable/apps").join(format!("{APP_ID}.svg"))
+}
+
+/// The icon at `size` pixels, a PNG: there while another App icon is chosen or the default one is
+/// customized, drawn by `dock_icon`, and [`icon_file`] gone so it shows instead.
+pub fn png_file(data_home: &Path, size: u32) -> PathBuf {
+    data_home.join(format!("icons/hicolor/{size}x{size}/apps")).join(format!("{APP_ID}.png"))
+}
+
+/// The sizes [`png_file`] is drawn at: GNOME's dock and app grid ask for up to 256 px at 2×.
+pub const PNG_SIZES: [u32; 2] = [256, 512];
+
+/// Whether the icon is a chosen one, the PNGs, rather than the default SVG.
+pub fn chosen(data_home: &Path) -> bool {
+    PNG_SIZES.iter().any(|&size| png_file(data_home, size).exists())
 }
 
 /// The entry for the GUI at `exe`, or `None` when the path isn't UTF-8, as a `.desktop` file
@@ -100,26 +114,37 @@ pub enum Wrote {
 
 /// Writes the entry for the GUI at `exe` and its icon under `data_home`, each only if it isn't
 /// there as it would be written. A file is written beside its place and renamed into it, so the
-/// desktop never reads half of one.
+/// desktop never reads half of one. While a chosen icon is there ([`chosen`]) the default one
+/// isn't written: the App icon's own writer puts it back when the default is chosen again.
 pub fn write(data_home: &Path, exe: &Path) -> io::Result<Wrote> {
     let entry = entry(exe).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{} isn't UTF-8", exe.display())))?;
-    let mut wrote = Wrote::Nothing;
-    for (path, bytes) in [(desktop_file(data_home), entry.as_bytes()), (icon_file(data_home), ICON)] {
-        if std::fs::read(&path).is_ok_and(|now| now == bytes) {
-            continue;
-        }
-        let dir = path.parent().expect("a file under data_home");
-        std::fs::create_dir_all(dir)?;
-        let staged = dir.join(format!(".{}.new", path.file_name().expect("a file name").to_string_lossy()));
-        std::fs::write(&staged, bytes)?;
-        std::fs::rename(&staged, &path)?;
+    let mut wrote = write_file(&desktop_file(data_home), entry.as_bytes())?;
+    if !chosen(data_home) && write_file(&icon_file(data_home), ICON)? == Wrote::Written {
         wrote = Wrote::Written;
     }
     Ok(wrote)
 }
 
+/// Writes `bytes` at `path` unless it holds them already: beside it first, then renamed into place.
+pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Wrote> {
+    if std::fs::read(path).is_ok_and(|now| now == bytes) {
+        return Ok(Wrote::Nothing);
+    }
+    let staged = staged(path)?;
+    std::fs::write(&staged, bytes)?;
+    std::fs::rename(&staged, path)?;
+    Ok(Wrote::Written)
+}
+
+/// Where a file to go at `path` is written first: beside it, hidden, its folder made.
+pub fn staged(path: &Path) -> io::Result<PathBuf> {
+    let dir = path.parent().expect("a file in a folder");
+    std::fs::create_dir_all(dir)?;
+    Ok(dir.join(format!(".{}.new", path.file_name().expect("a file name").to_string_lossy())))
+}
+
 /// The user's data home: `$XDG_DATA_HOME` when it's an absolute path, else `~/.local/share`.
-fn data_home() -> Option<PathBuf> {
+pub fn data_home() -> Option<PathBuf> {
     let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
     xdg.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
 }
@@ -230,5 +255,18 @@ mod tests {
         assert_eq!(std::fs::read(&icon).unwrap(), ICON);
         let names: Vec<_> = std::fs::read_dir(desktop.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, [desktop.file_name().unwrap()], "no staged file left behind");
+    }
+
+    /// While a chosen App icon's PNGs are there, a launch doesn't put the default SVG back over them.
+    #[test]
+    fn a_chosen_icon_keeps_the_default_one_away() {
+        let home = tempfile::tempdir().unwrap();
+        let png = png_file(home.path(), 256);
+        std::fs::create_dir_all(png.parent().unwrap()).unwrap();
+        std::fs::write(&png, b"a chosen icon").unwrap();
+        assert_eq!(write(home.path(), Path::new("/opt/phantom/phantom-gui")).unwrap(), Wrote::Written);
+        assert!(desktop_file(home.path()).exists());
+        assert!(!icon_file(home.path()).exists());
+        assert_eq!(write(home.path(), Path::new("/opt/phantom/phantom-gui")).unwrap(), Wrote::Nothing);
     }
 }

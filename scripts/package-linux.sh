@@ -76,9 +76,9 @@ Update
   somewhere else works too: run it once, and the menu entry points at it.
 
 Remove
-  Quit Phantom and run ./phantom stop, then delete this folder and the menu entry:
+  Quit Phantom and run ./phantom stop, then delete this folder, the menu entry and its icon:
       rm ~/.local/share/applications/io.github.hugeletters.phantom.desktop
-      rm ~/.local/share/icons/hicolor/scalable/apps/io.github.hugeletters.phantom.svg
+      rm -f ~/.local/share/icons/hicolor/*/apps/io.github.hugeletters.phantom.*
   ~/.local/share/phantom holds Phantom's list of torrents: delete it too to forget them.
   Downloaded files stay where they are.
 EOF

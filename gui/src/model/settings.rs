@@ -1392,6 +1392,27 @@ impl AppIcon {
         let manifest = self.manifest.as_ref()?;
         Some([true, false].map(|dark| crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.theme, dark).id.clone()))
     }
+
+    /// What each half shows now, Light then Dark, as a picture of its own (Linux's dock,
+    /// [`crate::platform::dock_icon`]): an icon drawn from its settings, an icon's own
+    /// image, or the shipped picture of the default one. `None` while an image the choice names
+    /// is still being read: until then its half shows the theme's icon, which isn't worth writing.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn shown(&self) -> Option<[crate::platform::dock_icon::Shown<'_>; 2]> {
+        use crate::platform::dock_icon::Shown;
+        let manifest = self.manifest.as_ref()?;
+        if halves(self.choice.as_ref()).iter().flatten().any(|id| self.loading.contains(id)) {
+            return None;
+        }
+        Some([false, true].map(|dark| {
+            let icon = crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.theme, dark);
+            match self.drawing(&icon.id, Appearance::of(dark)) {
+                Some(svg) => Shown::Drawn(svg),
+                None if manifest.is_default(icon) => Shown::Shipped,
+                None => Shown::Image(icon),
+            }
+        }))
+    }
 }
 
 impl Default for AppIcon {
