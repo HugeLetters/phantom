@@ -332,6 +332,41 @@ async fn a_file_holding_less_than_was_had_doesnt_match() {
     engine.stop().await;
 }
 
+/// A torrent downloaded whole, the person's file put in place of one of its own while it's paused:
+/// Resume finds it isn't the file open, and checks again, its pieces file gone. A crash right then
+/// keeps the bar, saved first: after the restart, holding one piece of three, it doesn't match.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_as_a_check_drops_the_pieces_saved_keeps_its_bar() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    let (path, new) = (file(dir.path(), "a.bin"), dir.path().join("new.bin"));
+    std::fs::write(&new, one_piece_of(&a)).unwrap();
+    std::fs::rename(&new, &path).unwrap();
+    let was = as_it_is(&path);
+    let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let armed = crashed.clone();
+    engine.inspect(move |a| a.crash_after_forgetting_pieces = Some((id, armed))).await;
+    let _ = engine.command(id, TorrentCommand::Resume).await;
+    for _ in 0..2000 {
+        if crashed.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(crashed.load(std::sync::atomic::Ordering::SeqCst), "never checked again");
+    engine.kill().await;
+    drop(engine);
+    let engine = super::engine(dir.path()).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(as_it_is(&path), was, "as the person left it");
+    engine.stop().await;
+}
+
 /// The gate's fifth case: Download over them moves the person's file to the Trash, whole, makes an
 /// empty one in its place noted Chosen, and the torrent downloads its own into it. Then it's refused:
 /// its files match.

@@ -278,6 +278,10 @@ pub(super) struct Actor {
     /// what undoes it is kept); `.1` says it did.
     #[cfg(test)]
     pub(super) crash_before_forgetting: Option<(TorrentId, Arc<std::sync::atomic::AtomicBool>)>,
+    /// Where a test kills it: right after it forgets the pieces librqbit saved of a torrent it adds
+    /// back to check; `.1` says it did.
+    #[cfg(test)]
+    pub(super) crash_after_forgetting_pieces: Option<(TorrentId, Arc<std::sync::atomic::AtomicBool>)>,
     /// Where a test kills it while it lets go of a file; `.1` says it did.
     #[cfg(test)]
     pub(super) crash_letting_go: Option<(letgo::CrashAt, Arc<std::sync::atomic::AtomicBool>)>,
@@ -548,6 +552,8 @@ impl Actor {
             adds_waiting: Vec::new(),
             #[cfg(test)]
             crash_before_forgetting: None,
+            #[cfg(test)]
+            crash_after_forgetting_pieces: None,
             #[cfg(test)]
             crash_letting_go: None,
             #[cfg(test)]
@@ -1394,7 +1400,17 @@ impl Actor {
             .unwrap_or_else(|| torrent.record.had.clone());
         if checks {
             torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
+            // Saved before the pieces go, which a crash between would leave with no bar at all.
+            self.save();
             bitv::forget(&saved);
+            // As if the process died here: nothing more is saved.
+            #[cfg(test)]
+            if let Some((_, crashed)) = self.crash_after_forgetting_pieces.take_if(|(at, _)| *at == id) {
+                self.session.stop().await;
+                self.killed = true;
+                crashed.store(true, std::sync::atomic::Ordering::SeqCst);
+                return Err(anyhow!("killed").into());
+            }
         }
         let unnoted = Unnoted { had, saved: notes::Identity::at(&saved) };
         let record = &self.torrents[&id].record;
