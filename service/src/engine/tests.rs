@@ -4083,6 +4083,8 @@ async fn a_second_undo_while_the_first_is_held_takes_the_next_step_at_once() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(super::trash::waiters(&gate), 2, "both put-backs are under way side by side");
+    // The put-back is at the gate before the actor has published its torrent: wait for the actor.
+    engine.inspect(|_| ()).await;
     let listed: BTreeSet<u64> = engine.listing().await.iter().map(|t| t.id).collect();
     assert_eq!(listed, [first, second].into(), "both are listed again at once");
     assert!(matches!(engine.undo().await, Err(Failure::Refused(proto::Refusal::NothingToUndo))), "past the stack: nothing");
