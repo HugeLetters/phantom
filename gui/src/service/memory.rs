@@ -1159,6 +1159,27 @@ impl MemoryService {
         self.machines.get(&id).map(|m| lifecycle::gate::mismatched(&m.state.phase)).unwrap_or_default()
     }
 
+    /// Each of torrent `id`'s files, by index, at whose path another torrent's own file is (the pretend
+    /// disk's: one it has there that isn't the person's), with that torrent and the path.
+    fn used_by_others(&self, id: TorrentId) -> BTreeMap<usize, (proto::Named, AbsolutePath)> {
+        let at = |id: TorrentId, f: &File| self.destinations.get(&id).cloned().unwrap_or_else(downloads).join(&f.path);
+        let Some(files) = self.files.get(&id) else { return BTreeMap::new() };
+        let mut used = BTreeMap::new();
+        for f in files {
+            let path = at(id, f);
+            let other = self.torrents.iter().filter(|t| t.id != id).find(|t| {
+                let (Some(m), Some(theirs)) = (self.machines.get(&t.id), self.files.get(&t.id)) else { return false };
+                theirs
+                    .iter()
+                    .any(|g| at(t.id, g) == path && m.on_disk.get(&g.index).is_some_and(Option::is_some) && !m.theirs.contains(&g.index))
+            });
+            if let (Some(other), Ok(path)) = (other, AbsolutePath::new(path)) {
+                used.insert(f.index, (proto::Named { id: other.id, name: other.display_name().to_owned() }, path));
+            }
+        }
+        used
+    }
+
     /// What a check of torrent `id` ending now finds of each of its files, from the pretend disk: the
     /// torrent's own is the one noted, the person's holds none of its pieces.
     fn read(&self, id: TorrentId) -> BTreeMap<usize, lifecycle::gate::Read> {
@@ -1387,9 +1408,14 @@ impl MemoryService {
             return refused(why);
         }
         // Download over them (#374): the person's files go to the Trash, each made again empty for the
-        // torrent, which has none of it, as the engine's; then it's checked.
+        // torrent, which has none of it, as the engine's; then it's checked. Refused if another
+        // torrent's file is at one's path, as the engine's.
         if *command == TorrentCommand::DownloadOver {
-            let theirs = self.mismatched(id);
+            let phase = self.machines.get(&id).map(|m| m.state.phase.clone()).unwrap_or(Phase::Ready);
+            let theirs = match lifecycle::gate::over(&phase, &self.used_by_others(id)) {
+                Ok(theirs) => theirs,
+                Err(why) => return refused(why),
+            };
             if let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get_mut(&id)) {
                 for f in files.iter_mut().filter(|f| theirs.contains(&f.index)) {
                     self.made += 1;

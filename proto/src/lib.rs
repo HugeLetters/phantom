@@ -858,6 +858,13 @@ pub enum TorrentRefusal {
     /// Download over them on a torrent whose files all match (#374): nothing at its paths is
     /// another's.
     NothingToDownloadOver,
+    /// Download over them on a torrent whose file at `path`, which doesn't match, is another torrent
+    /// in the list's own, `other`'s (its note names it, #374): trashing it would take it from that
+    /// one. Nothing moved.
+    UsedBy {
+        other: Named,
+        path: AbsolutePath,
+    },
     /// Fetching its info failed, so it never will have it.
     FetchFailed,
     /// Delete is moving its files to the Trash: nothing else is done to it until that ends.

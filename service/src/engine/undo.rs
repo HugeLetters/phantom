@@ -255,6 +255,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::FetchFailed
             | R::NotChecking
             | R::NothingToDownloadOver
+            | R::UsedBy { .. }
             | R::NoFile { .. }
             | R::NotTrashed { .. }
             | R::FilesNotTrashed { .. }

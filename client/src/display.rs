@@ -1347,6 +1347,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
             .still("", files.iter().map(|f| f.display().to_string()).collect()),
         TorrentRefusal::NameTaken { path } => Reason::at("Something is already at", path),
         TorrentRefusal::NameOfAnother { path, other } => Reason::at(format!("{other} keeps its files at"), path),
+        TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
         TorrentRefusal::NotMoved { why, .. } | TorrentRefusal::NotRenamed { why, .. } => not_moved_reason(why),
         TorrentRefusal::DestinationUnavailable { reason, .. } => unavailable_reason(reason),
         TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => Reason::new("The drive has no Trash"),
@@ -1377,6 +1378,7 @@ fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::NoInfoYet => "No info yet".into(),
         TorrentRefusal::NotChecking => "Not being checked".into(),
         TorrentRefusal::NothingToDownloadOver => "Its files match".into(),
+        TorrentRefusal::UsedBy { other, path } => format!("Used by {}: {}", other.name, path.display()),
         TorrentRefusal::FetchFailed => "No info: fetching it failed".into(),
         TorrentRefusal::Deleting => "Being deleted".into(),
         TorrentRefusal::PartlyDeleted => "Partly in the Trash: delete it again, or remove it".into(),
@@ -1640,6 +1642,9 @@ fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::NoInfoYet => format!("{name} has no info yet"),
         TorrentRefusal::NotChecking => format!("{name} isn't being checked"),
         TorrentRefusal::NothingToDownloadOver => format!("{name}'s files match: nothing is to download over"),
+        TorrentRefusal::UsedBy { other, path } => {
+            format!("{name} can't download over {}: {} uses it", path.display(), other.name)
+        }
         TorrentRefusal::FetchFailed => format!("{name} has no info: fetching it failed"),
         TorrentRefusal::Deleting => format!("{name} is being deleted"),
         TorrentRefusal::PartlyDeleted => format!("{name} is partly in the Trash: delete it again, or remove it"),
@@ -2118,6 +2123,7 @@ mod label_tests {
             TorrentRefusal::OnlyNormalization,
             TorrentRefusal::NotRenamed { name: "Album".into(), why: NotMoved::DiskFull },
             TorrentRefusal::NothingToDownloadOver,
+            TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: "Theirs".into() }, path: path() },
         ];
         for r in &refusals {
             match r {
@@ -2125,6 +2131,7 @@ mod label_tests {
                 | TorrentRefusal::NoInfoYet
                 | TorrentRefusal::NotChecking
                 | TorrentRefusal::NothingToDownloadOver
+                | TorrentRefusal::UsedBy { .. }
                 | TorrentRefusal::FetchFailed
                 | TorrentRefusal::Deleting
                 | TorrentRefusal::PartlyDeleted

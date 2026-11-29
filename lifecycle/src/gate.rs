@@ -91,6 +91,18 @@ pub fn mismatched(phase: &Phase) -> BTreeSet<usize> {
     }
 }
 
+/// What Download over them takes of a torrent in `phase`: its files that don't match, by index.
+/// Refused, naming the first, if another torrent's note names the file at one's path (`others`, by
+/// index: that torrent, and the path): the file is that one's own, and trashing it would take it
+/// from it. Then nothing moves, not even the person's own files beside it.
+pub fn over(phase: &Phase, others: &BTreeMap<usize, (proto::Named, proto::AbsolutePath)>) -> Result<BTreeSet<usize>, crate::Refusal> {
+    let theirs = mismatched(phase);
+    match theirs.iter().find_map(|i| others.get(i)) {
+        Some((other, path)) => Err(crate::Refusal::UsedBy { other: other.clone(), path: path.clone() }),
+        None => Ok(theirs),
+    }
+}
+
 /// Which of a torrent's files a Delete or a Move takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Takes {
@@ -152,6 +164,21 @@ mod tests {
         assert!(!enough(0, 0), "nothing of it matches");
         assert!(enough(100, 100) && enough(100, 150), "what was had, or more");
         assert!(!enough(100, 99), "less than was had: another file");
+    }
+
+    /// Download over them takes the files that don't match, unless one is another torrent's own: then
+    /// it's refused, naming the first, and takes none.
+    #[test]
+    fn download_over_them_takes_the_files_that_dont_match_unless_another_torrent_uses_one() {
+        let phase = Phase::FilesDontMatch { files: BTreeSet::from([0, 2]), gone: BTreeMap::new() };
+        assert_eq!(over(&phase, &BTreeMap::new()), Ok(BTreeSet::from([0, 2])));
+        let named = |id| (proto::Named { id, name: format!("t{id}") }, proto::AbsolutePath::new(format!("/d/{id}")).unwrap());
+        let others = BTreeMap::from([(1, named(7)), (2, named(8)), (3, named(9))]);
+        assert_eq!(
+            over(&phase, &others),
+            Err(crate::Refusal::UsedBy { other: named(8).0, path: named(8).1 }),
+            "file 2 is t8's; file 1 is t7's but matches, so it's no matter"
+        );
     }
 
     #[test]

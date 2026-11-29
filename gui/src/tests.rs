@@ -1061,6 +1061,25 @@ fn a_delete_leaves_the_persons_file_which_the_torrent_added_again_doesnt_match()
     assert_eq!(added.status, Status::FilesDontMatch, "the person's file is still at its path");
 }
 
+/// Two torrents with a file at one path: the second's doesn't match, and its Download over them is
+/// refused, as the engine refuses it, naming the first, whose file it is. Nothing moves.
+#[test]
+fn download_over_a_file_another_torrent_uses_is_refused_naming_it() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero"), torrent(1, "Zero")]).with_not_its_own(1, &[0]));
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    row_pick(&mut rt, 1, "Download over them");
+    settle(&mut rt);
+    let notice = rt.state.bar.newest().cloned().expect("told");
+    assert_eq!(notice.severity, crate::notice::Severity::Error);
+    let told = format!("{} {:?}", notice.short, notice.more);
+    assert!(told.contains("Used by Zero"), "{told}");
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch, "nothing moved");
+    assert_eq!(find_torrent(&rt, 0).status, Status::Downloading);
+}
+
 /// Offered only where files don't match: neither on a torrent that's well, nor on one missing files.
 #[test]
 fn download_over_them_is_offered_only_where_files_dont_match() {

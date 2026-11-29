@@ -505,6 +505,35 @@ async fn a_file_download_over_them_couldnt_make_again_is_left_by_a_delete() {
     engine.stop().await;
 }
 
+/// Two torrents whose files share a path: the second's, added over the first's, doesn't match, and its
+/// Download over them is refused, naming the first, whose file it is (its note names it). Nothing
+/// moves: the first's file stays, and it still seeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn download_over_a_file_another_torrent_uses_is_refused_naming_it() {
+    let dir = temp();
+    let (_seeder, first, a, _) = pack(dir.path()).await;
+    let other = dir.path().join("other/pack");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("a.bin"), bytes(3 * PIECE, 0x77)).unwrap();
+    std::fs::write(other.join("c.bin"), bytes(PIECE, 0x79)).unwrap();
+    let (_other_seeder, second, _, _) = seed(&dir.path().join("other"), &other, PIECE as u32).await;
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    let first = add(&engine, &downloads, first, false).await.unwrap().id;
+    wait_for(&engine, first, Status::Seeding).await;
+    let second = add(&engine, &downloads, AddSource::TorrentFile(second), false).await.unwrap().id;
+    wait_for(&engine, second, Status::FilesDontMatch).await;
+    let why = engine.command(second, TorrentCommand::DownloadOver).await.unwrap_err();
+    let name = find(&engine, first).await.name.unwrap();
+    let path = proto::AbsolutePath::new(file(dir.path(), "a.bin")).unwrap();
+    assert_eq!(refusal_of(why), TorrentRefusal::UsedBy { other: proto::Named { id: first, name }, path });
+    assert!(trashed(dir.path()).is_empty(), "nothing moved");
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "the first's file as it was");
+    assert_eq!(find(&engine, second).await.status, Status::FilesDontMatch);
+    assert_eq!(find(&engine, first).await.status, Status::Seeding);
+    engine.stop().await;
+}
+
 /// Delete of a torrent whose files don't match moves to the Trash only its own files, those noted: the
 /// person's stays where it is (#361's decision, #374).
 #[tokio::test(flavor = "multi_thread")]

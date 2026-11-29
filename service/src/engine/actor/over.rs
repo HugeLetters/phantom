@@ -13,7 +13,7 @@
 //! Each file made again is the torrent's to write, as its note says: a crash between the trashing
 //! and the check leaves nothing of the person's at its path.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -23,6 +23,7 @@ use proto::{Action, KeptWhy, TorrentId};
 use super::super::notes::{Identity, Note, Why};
 use super::super::{Failure, trash};
 use super::steps::Over;
+use super::undoing::name_of;
 use super::{Actor, Event, Kept, Refusal, ToTrash, decide, to_trash};
 
 /// How a Download over them's trashing ended: what couldn't go to the Trash, and each file made again
@@ -50,8 +51,9 @@ impl Actor {
         self.size_check(id).await;
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
         decide(&torrent.lifecycle, &Event::Command(Action::DownloadOver)).map_err(|why| Failure::torrent(id, why))?;
-        let theirs = lifecycle::gate::mismatched(&torrent.lifecycle.phase);
         let record = self.with_info(id)?;
+        let theirs = lifecycle::gate::over(&torrent.lifecycle.phase, &self.used_by_others(id, &record.paths()))
+            .map_err(|why| Failure::torrent(id, why))?;
         let hash = record.info_hash.clone();
         let destination = record.destination.to_path_buf();
         let ToTrash { location, files: paths, single } = to_trash(record).context("a torrent with info has its files")?;
@@ -103,6 +105,20 @@ impl Actor {
             return Err(Failure::torrent(id, Refusal::FilesNotTrashed { name, kept }));
         }
         self.event(id, Event::Command(Action::DownloadOver)).await
+    }
+
+    /// Each of torrent `id`'s files, by index, at whose path, `paths`, is a file another torrent in the
+    /// list has its note of (#374): that torrent, and the path.
+    fn used_by_others(&self, id: TorrentId, paths: &[PathBuf]) -> BTreeMap<usize, (proto::Named, proto::AbsolutePath)> {
+        let mut used = BTreeMap::new();
+        for (i, path) in paths.iter().enumerate() {
+            let (Some(at), Ok(absolute)) = (Identity::at(path), proto::AbsolutePath::new(path.clone())) else { continue };
+            let other = self.torrents.values().find(|t| t.id != id && t.record.notes.values().any(|n| n.file.is(&at)));
+            if let Some(other) = other {
+                used.insert(i, (proto::Named { id: other.id, name: name_of(other) }, absolute));
+            }
+        }
+        used
     }
 
     /// Whether a Download over them of torrent `id` is under way.
