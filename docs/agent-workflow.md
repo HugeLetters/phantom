@@ -60,8 +60,10 @@
    `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. Anything
    Linux can run goes to the Linux laptop first, when it answers and has a free slot; the Mac's two
    slots take macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) or the
-   overflow, and a run waits for whichever frees first. The laptop runs the branch's pushed commit:
-   commit and push first, or the run stays on the Mac. `cargo fmt` and `cargo metadata` need
+   overflow, and a run waits for whichever frees first. The laptop runs the branch's pushed commit,
+   or a throwaway snapshot of an uncommitted or unpushed tree (a temporary `refs/heavy/…` ref on
+   origin, deleted after the run). A worktree's copy of the script hands over to the main
+   checkout's, so the routing is master's whatever your branch started from. `cargo fmt` and `cargo metadata` need
    neither. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
    `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
    a real bug unless it's a macOS assumption in the test (then gate the test to macOS).

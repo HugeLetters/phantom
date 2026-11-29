@@ -12,6 +12,17 @@
 # Refuses cargo build, test, nextest, clippy, run, check and bench unless scripts/heavy.sh started
 # it (PHANTOM_HEAVY is set): heavy.sh picks the laptop or a Mac slot, and a bare run takes no
 # slot and overloads the Mac. Cheap cargo (fmt, metadata) and everything else pass.
+# Run from a worktree, a copy that differs from the main checkout's runs that one instead, so the
+# guard is master's too (the cwd stays).
+here=$(cd "$(dirname "$0")" && pwd)
+if [[ -z ${PHANTOM_TIMEOUT_REEXEC:-} ]]; then
+    main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+    if [[ -n $main && $here != "$main/scripts" && -f $main/scripts/with-timeout.sh ]] &&
+        ! cmp -s "$0" "$main/scripts/with-timeout.sh"; then
+        export PHANTOM_TIMEOUT_REEXEC=1
+        exec /bin/bash "$main/scripts/with-timeout.sh" "$@"
+    fi
+fi
 secs=$1
 shift
 cargo_sub() {
