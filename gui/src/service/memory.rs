@@ -141,6 +141,13 @@ pub struct MemoryService {
     /// What the next poll hands over, after the listing: answers, in the order they were asked.
     incoming: Vec<Incoming>,
     changed: bool,
+    /// The change is one the stream sends at once, as the real service's sends a change of the
+    /// settings (a restart's new epoch with it) and a new subscription: not only after
+    /// [`proto::SNAPSHOTS_EVERY`].
+    at_once: bool,
+    /// When on the app clock the stream last sent a snapshot: the next change waits for
+    /// [`proto::SNAPSHOTS_EVERY`] after it, as the real service's stream does.
+    streamed_at: Option<f64>,
     /// The settings and their changes, as the service's machine decides them (#221), and what the
     /// pretend engine was last made to run with.
     settings: rules::State,
@@ -462,6 +469,8 @@ impl Default for MemoryService {
             last_poll: None,
             incoming: vec![Incoming::Live(Live::Connection(Connection::Connected { since: std::time::Instant::now() }))],
             changed: true,
+            at_once: false,
+            streamed_at: None,
             settings: rules::State::new(initial_settings(), 1),
             running_with: initial_settings(),
             unreachable: BTreeMap::new(),
@@ -1146,6 +1155,7 @@ impl MemoryService {
     fn settings_changed(&mut self, restarted: bool) {
         self.settings_at += 1;
         self.changed = true;
+        self.at_once = true;
         if restarted {
             self.change(DiskChange::Restarted);
         }
@@ -1963,6 +1973,7 @@ impl Service for MemoryService {
         self.details_asked.retain(|id, _| ids.contains(id));
         self.watching = ids;
         self.changed = true;
+        self.at_once = true;
     }
 
     fn poll(&mut self, now: f64) -> Vec<Incoming> {
@@ -2006,12 +2017,21 @@ impl Service for MemoryService {
             let snapshot = self.snapshot();
             self.late.push(Late { snapshot, answer, since: now, after });
         }
-        if std::mem::take(&mut self.changed) {
-            // Before the answers (those after the change from outside), so the torrents they name
-            // are in the list.
+        // The stream's, at most one per `SNAPSHOTS_EVERY` but for a change it sends at once.
+        let every = proto::SNAPSHOTS_EVERY.as_secs_f64();
+        let streams = self.changed && (self.at_once || self.streamed_at.is_none_or(|at| now - at >= every));
+        // An answer comes after its command's own snapshot, taken on its connection, as the real
+        // service's do, so the torrents it names are in the list; the stream still sends the
+        // change once it's due.
+        let answers = self.incoming.len() > fresh_at;
+        if streams || (self.changed && answers) {
+            // Before the answers (those after the change from outside).
             let snapshot = self.snapshot();
             *self.probe.0.lock().unwrap() = Some(snapshot.clone());
             self.incoming.insert(fresh_at, Incoming::Live(Live::Snapshot(snapshot)));
+        }
+        if streams {
+            (self.changed, self.at_once, self.streamed_at) = (false, false, Some(now));
         }
         // Commands' own, after the stream's: each its snapshot, then its answer.
         let (due, waiting) = std::mem::take(&mut self.late).into_iter().partition(|l: &Late| now - l.since >= l.after);
@@ -2034,7 +2054,13 @@ impl Service for MemoryService {
             || self.machines.values().any(|m| matches!(m.librqbit, Pretend::Checking { .. }))
             || !self.disk.0.lock().unwrap().is_empty()
             || self.torrents.iter().any(|t| matches!(t.status, Status::Downloading | Status::Seeding));
-        active.then_some(Duration::from_millis(500))
+        // A change the stream holds back goes out once `SNAPSHOTS_EVERY` has passed.
+        let held = self.changed.then(|| {
+            let since = self.last_poll.zip(self.streamed_at).map_or(0.0, |(now, at)| now - at);
+            proto::SNAPSHOTS_EVERY.saturating_sub(Duration::from_secs_f64(since.max(0.0)))
+        });
+        let active = active.then_some(Duration::from_millis(500));
+        held.into_iter().chain(active).min()
     }
 }
 
