@@ -37,9 +37,14 @@ fn shown(rt: &Runtime<Phantom>) -> Vec<Column> {
 
 /// The element keyed `key`, or whose path ends with it (`grips/size`).
 fn element(rt: &Runtime<Phantom>, key: &str) -> rune::ElementInfo {
+    element_in(&rt.elements(), key).clone()
+}
+
+/// [`element`], in elements already read.
+fn element_in<'a>(elements: &'a [rune::ElementInfo], key: &str) -> &'a rune::ElementInfo {
     let suffix = format!("/{key}");
-    rt.elements()
-        .into_iter()
+    elements
+        .iter()
         .find(|e| !e.exiting && (e.key.as_deref() == Some(key) || e.path.ends_with(&suffix)))
         .unwrap_or_else(|| panic!("no {key:?}"))
 }
@@ -1077,8 +1082,9 @@ fn a_window_resize_goes_to_name_unless_it_was_sized() {
 
 /// Whether each grip lies over its header cell, and the columns end inside the list.
 fn assert_grips_over_cells(rt: &Runtime<Phantom>, at: &str) {
+    let elements = rt.elements();
     for (c, cell) in header(rt) {
-        let grip = rect(rt, &format!("grips/{}", c.id()));
+        let grip = element_in(&elements, &format!("grips/{}", c.id())).rect;
         assert!((grip[0] - cell[0]).abs() < 0.5 && (grip[2] - cell[2]).abs() < 0.5, "{at}: {c:?}: grip {grip:?} over its cell {cell:?}");
     }
     let (last, end) = ends(rt);

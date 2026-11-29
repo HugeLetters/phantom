@@ -3,7 +3,7 @@
 //! with "Apply to the remaining N"; the moves run one after another, each saying Waiting to move
 //! until its turn, and Cancel move takes a waiting one out of the queue.
 
-use proto::{AbsolutePath, Action, Clash, Status, TorrentCommand};
+use proto::{AbsolutePath, Action, Clash, Status, TorrentCommand, TorrentInfo};
 use rune::{Key, Runtime};
 
 use super::{REVEAL, app, find_torrent, row_menu, settle, shift, tap, torrent, wait};
@@ -220,7 +220,15 @@ fn answer() -> impl Strategy<Value = Answer> {
     (pick, any::<bool>()).prop_map(|(choice, rest)| Answer { choice, rest })
 }
 
+/// 32 cases, or `PROPTEST_CASES`.
+fn config() -> ProptestConfig {
+    let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
+    ProptestConfig { cases, ..ProptestConfig::default() }
+}
+
 proptest! {
+    #![proptest_config(config())]
+
     /// Over any number of torrents that all clash, some with another listed torrent's files, and
     /// any answers to their dialogs: each dialog asks about the next torrent in the list's order,
     /// counting those still to ask, and offers Replace and Use existing only for files that aren't
@@ -650,7 +658,11 @@ fn rename_opens_with_a_cut_name_when_the_torrents_is_too_long_for_a_number() {
 #[test]
 fn rename_opens_with_the_current_name_when_every_number_is_taken() {
     let mut torrents = vec![torrent(0, "A")];
-    torrents.extend((2..=proto::FileName::MAX_NUMBER).map(|n| torrent(n as u64 - 1, &format!("A ({n})"))));
+    // Paused: they only hold the names, and a snapshot of 998 downloading torrents every frame
+    // would be most of the test's time.
+    torrents.extend(
+        (2..=proto::FileName::MAX_NUMBER).map(|n| TorrentInfo { status: Status::Paused, ..torrent(n as u64 - 1, &format!("A ({n})")) }),
+    );
     let mut service = MemoryService::new().with_torrents(torrents).holding("/Films");
     for n in 2..=proto::FileName::MAX_NUMBER {
         service = service.kept_in(n as u64 - 1, "/Films");

@@ -66,7 +66,7 @@ use proptest::prelude::*;
 use proptest::test_runner::Config;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 use proto::{Direction, ListenPort, SeedingLimit, SeedingLimits, SettingName, SpeedLimits, Unavailable};
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,7 +82,7 @@ use crate::shortcuts;
 use crate::theme::Look;
 use crate::theme::preset::{Appearance, LookPreset, Looks};
 use crate::theme::saved::{Name, Saved, SavedPreset};
-use crate::theme::setting::{Kind, Rgb, Show, Value};
+use crate::theme::setting::{Kind, Resolved, Rgb, Show, Value};
 use crate::views::settings::{SETTINGS, tab_of};
 use crate::windows::Which;
 
@@ -511,6 +511,31 @@ struct Shown {
     side: Side,
 }
 
+/// What the sheet edits, each half's look worked out at most once: a look is a whole theme built,
+/// most of what the model's checks cost when done for every setting.
+struct Resolving {
+    preset: LookPreset,
+    resolved: [std::cell::OnceCell<Resolved>; 2],
+}
+
+impl Resolving {
+    fn new(preset: LookPreset) -> Self {
+        Resolving { preset, resolved: Default::default() }
+    }
+
+    fn same_theme(&self) -> bool {
+        self.preset.light.theme.id() == self.preset.dark.theme.id()
+    }
+
+    fn resolved(&self, half: Appearance) -> &Resolved {
+        let i = match half {
+            Appearance::Light => 0,
+            Appearance::Dark => 1,
+        };
+        self.resolved[i].get_or_init(|| self.preset.get(half).resolved())
+    }
+}
+
 impl Model {
     fn fld_text(&self, f: Fld) -> &String {
         match f {
@@ -712,9 +737,13 @@ impl Model {
     /// Whether `key`'s row is joined: one theme, one value in both halves as they show (a color
     /// as it comes to), not split by hand.
     fn joined(&self, key: &str) -> bool {
-        self.same_theme()
-            && self.shown_value(Side::Only(Appearance::Light), key) == self.shown_value(Side::Only(Appearance::Dark), key)
-            && !self.ed().split.contains(key)
+        self.joined_in(&Resolving::new(self.preset_edited()), key)
+    }
+
+    /// [`Model::joined`] for `preset`, the one the sheet edits, each half's look worked out once.
+    fn joined_in(&self, preset: &Resolving, key: &str) -> bool {
+        let shown = |half: Appearance| self.value(Side::Only(half), key).shown(key, preset.resolved(half));
+        preset.same_theme() && shown(Appearance::Light) == shown(Appearance::Dark) && !self.ed().split.contains(key)
     }
 
     /// Every control the sheet shows of a theme setting, in order: with one theme, a row's one for
@@ -729,8 +758,9 @@ impl Model {
             }
             return shown;
         }
+        let resolving = Resolving::new(preset.clone());
         look(Appearance::Light)
-            .flat_map(|s| match self.joined(s.key) {
+            .flat_map(|s| match self.joined_in(&resolving, s.key) {
                 true => vec![Shown { key: s.key, kind: &s.kind, side: Side::Both }],
                 false => Appearance::BOTH.map(|half| Shown { key: s.key, kind: &s.kind, side: Side::Only(half) }).to_vec(),
             })
@@ -2232,7 +2262,9 @@ impl StateMachineTest for Sheet {
             Change::Removed(id) => format!("Undo Remove of {}", name_of(*id)),
         });
         // While a field is being edited, ⌘Z is its own: Edit ▸ Undo doesn't name a setting's change.
-        let focused = rt.elements().into_iter().find(|e| e.focused).map(|e| e.path).unwrap_or_default();
+        // What Settings draws, read once: nothing changes it while the checks look.
+        let els = rt.elements();
+        let focused = els.iter().find(|e| e.focused).map(|e| e.path.clone()).unwrap_or_default();
         let mut fields = vec![("port-field".to_owned(), m.field.clone(), m.port_text())];
         for d in Direction::BOTH {
             fields.push((limit_field(d).to_owned(), m.limit_fields[d as usize].clone(), m.limit_text(d)));
@@ -2263,12 +2295,12 @@ impl StateMachineTest for Sheet {
         let shown = Look::build(m.shown_preset().get(Appearance::of(m.dark)));
         assert_eq!(fill(&d.main, "app"), Some(shown.ui.tokens().c.page), "the main window in the look of the Appearance");
         if m.open {
-            assert_eq!(fill(rt, "settings-sheet"), Some(shown.ui.tokens().c.layer_01), "and Settings, both redrawn at once");
+            assert_eq!(fill_of(&els, "settings-sheet"), Some(shown.ui.tokens().c.layer_01), "and Settings, both redrawn at once");
         }
         assert_eq!(w.app_icon.theme, m.theme_icons(), "Follow theme shows each look's App icon");
         assert_eq!(*sut.dock.borrow(), m.theme_icons(), "and the Dock and the bundle are told");
         if let Some(key) = &m.focus {
-            let focused = rt.elements().into_iter().find(|e| e.focused).map(|e| e.path);
+            let focused = els.iter().find(|e| e.focused).map(|e| &e.path);
             assert!(focused.as_deref().is_some_and(|p| p.contains(key.as_str())), "{key} is focused, not {focused:?}");
         }
         let Some(sheet) = &w.sheet else { return };
@@ -2300,7 +2332,7 @@ impl StateMachineTest for Sheet {
             let refused = m.port_refused.as_ref().is_some_and(|(text, _)| *text == m.field);
             assert_eq!(rt.find("listen_port-refused").is_some(), refused, "the port's refusal shows until its text changes");
             if let Some((_, Some(why))) = m.port_refused.as_ref().filter(|_| refused) {
-                assert_eq!(&text(rt, "listen_port-refused"), why);
+                assert_eq!(&text_of(&els, "listen_port-refused"), why);
             }
             for d in Direction::BOTH {
                 let field = &m.limit_fields[d as usize];
@@ -2308,7 +2340,7 @@ impl StateMachineTest for Sheet {
                 let key = format!("{}-refused", crate::model::settings::limit_name(d));
                 assert_eq!(rt.find(&key).is_some(), refused, "the {d:?} limit's refusal shows until its text changes");
                 if let Some((_, Some(why))) = m.limits_refused[d as usize].as_ref().filter(|_| refused) {
-                    assert_eq!(&text(rt, &key), why);
+                    assert_eq!(&text_of(&els, &key), why);
                 }
             }
         }
@@ -2322,7 +2354,11 @@ impl StateMachineTest for Sheet {
                 "the folder row says why it's unreachable, while it is"
             );
             if let Some(i) = gone {
-                assert_eq!(text(rt, "default_destination-problem"), client::display::unavailable(&reasons()[i]), "why, worded by display");
+                assert_eq!(
+                    text_of(&els, "default_destination-problem"),
+                    client::display::unavailable(&reasons()[i]),
+                    "why, worded by display"
+                );
             }
             for at in SEEDING {
                 let field = &m.seeding_fields[at as usize];
@@ -2330,7 +2366,7 @@ impl StateMachineTest for Sheet {
                 let key = format!("{}-refused", crate::model::settings::seeding_name(at));
                 assert_eq!(rt.find(&key).is_some(), refused, "the {at:?} seeding limit's refusal shows until its text changes");
                 if let Some((_, Some(why))) = m.seeding_refused[at as usize].as_ref().filter(|_| refused) {
-                    assert_eq!(&text(rt, &key), why);
+                    assert_eq!(&text_of(&els, &key), why);
                 }
             }
         }
@@ -2344,10 +2380,10 @@ impl StateMachineTest for Sheet {
         assert_eq!(w.app_icon.added, m.added, "the images added");
         assert_eq!(rt.find("edit-sheet").is_some(), m.sheet.is_some(), "and drawn");
         if m.sheet.is_some() {
-            check_theme_tab(rt, m);
+            check_theme_tab(rt, m, &els);
         }
         if m.tab == Tab::Appearance {
-            check_presets(rt, m);
+            check_presets(rt, m, &els);
         }
         if m.icons_open {
             check_icon_chips(rt, m);
@@ -2358,12 +2394,12 @@ impl StateMachineTest for Sheet {
 /// Each row joined or split as the model says, each control with its value, Join or Split where it applies
 /// (with a theme in each half, on the Theme row only), each Theme pop-up showing its half's theme,
 /// and each color field's text and refusal.
-fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
+fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
     let prefix = "edit";
     let preset = m.preset_edited();
     for side in [Side::Both, Side::Only(Appearance::Light), Side::Only(Appearance::Dark)] {
         let trigger = format!("edit-theme-{}-trigger/value", side.key());
-        let shows = rt.elements().into_iter().find(|e| e.path.ends_with(&trigger) && !e.exiting).and_then(|e| e.text);
+        let shows = els.iter().find(|e| e.path.ends_with(&trigger) && !e.exiting).and_then(|e| e.text.clone());
         let theme = m.theme_sides().contains(&side).then(|| preset.get(side.appearances()[0]).theme.name());
         assert_eq!(shows.as_deref(), theme, "the Theme pop-up of {side:?} shows its half's theme");
     }
@@ -2374,7 +2410,7 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
     assert_eq!(rt.find("edit-theme-split").is_some(), m.theme_joined(), "the Theme row's Split splits it while it's joined");
     for (what, label) in [("split", "Split"), ("join", "Join")] {
         if rt.find(&format!("edit-theme-{what}")).is_some() {
-            assert_eq!(texts_in(rt, &format!("edit-theme-{what}")), [label], "its button says {label}");
+            assert_eq!(texts_of(els, &format!("edit-theme-{what}")), [label], "its button says {label}");
         }
     }
     assert_eq!(
@@ -2382,11 +2418,13 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
         m.same_theme() && !m.theme_joined(),
         "and joins it while it's split, one theme in both"
     );
-    let keys: BTreeSet<&str> = m.shown().iter().map(|s| s.key).collect();
+    let shown_all = m.shown();
+    let keys: BTreeSet<&str> = shown_all.iter().map(|s| s.key).collect();
     let preset = m.preset_edited();
+    let resolving = Resolving::new(preset.clone());
     let opened = rt.state.sheet.as_ref().and_then(|s| s.editor()).map(|e| e.open.clone()).unwrap_or_default();
     for key in keys {
-        let sides: Vec<Side> = m.shown().iter().filter(|s| s.key == key).map(|s| s.side).collect();
+        let sides: Vec<Side> = shown_all.iter().filter(|s| s.key == key).map(|s| s.side).collect();
         let setting = Appearance::BOTH.iter().find_map(|a| preset.get(*a).theme.settings().iter().find(|s| s.key == key)).unwrap();
         // A setting in a section that folds shows once it's opened; a color's control is its swatch.
         let shows = !setting.section.is_some_and(|s| s.folds && !opened.contains(s.key));
@@ -2395,7 +2433,7 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
             let control = format!("{prefix}-{key}-{}{swatch}", side.key());
             assert_eq!(rt.find(&control).is_some(), shows && sides.contains(&side), "{control} drawn");
         }
-        let joined = m.joined(key);
+        let joined = m.joined_in(&resolving, key);
         assert_eq!(rt.find(&format!("{prefix}-{key}-split")).is_some(), shows && m.same_theme() && joined, "{key}'s Split splits it");
         assert_eq!(
             rt.find(&format!("{prefix}-{key}-join")).is_some(),
@@ -2406,28 +2444,24 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
             continue;
         }
         for side in &sides {
-            let shown = m.shown().into_iter().find(|s| s.key == key && s.side == *side).unwrap();
+            let shown = shown_all.iter().find(|s| s.key == key && s.side == *side).unwrap();
             let control = format!("{prefix}-{key}-{}", side.key());
             match (shown.kind, m.value(*side, key)) {
                 (Kind::Choice { choices, show: Show::Segments, .. }, Value::Choice(id)) => {
                     let i = choices.iter().position(|c| c.id == id).unwrap();
-                    let x = |path: String| rt.elements().into_iter().find(|e| e.path.ends_with(&path) && !e.exiting).map(|e| e.rect[0]);
+                    let x = |path: String| els.iter().find(|e| e.path.ends_with(&path) && !e.exiting).map(|e| e.rect[0]);
                     let indicator = x(format!("{control}/#0/indicator"));
                     assert_eq!(indicator, x(format!("{control}/#0/segment{i}")), "{control} shows {id}");
                     // Accessible: a radio group named for the setting, a radio for each choice.
-                    let group =
-                        rt.elements().into_iter().find(|e| e.path.ends_with(&format!("{control}/#0")) && !e.exiting).expect("its group");
+                    let group = els.iter().find(|e| e.path.ends_with(&format!("{control}/#0")) && !e.exiting).expect("its group");
                     assert_eq!(
                         (group.role, group.label.as_deref()),
                         ("radiogroup", Some(shown_label(m, key))),
                         "{control}'s role and name"
                     );
                     for (j, choice) in choices.iter().enumerate() {
-                        let radio = rt
-                            .elements()
-                            .into_iter()
-                            .find(|e| e.path.ends_with(&format!("{control}/#0/segment{j}")) && !e.exiting)
-                            .expect("a radio");
+                        let radio =
+                            els.iter().find(|e| e.path.ends_with(&format!("{control}/#0/segment{j}")) && !e.exiting).expect("a radio");
                         // Under a color's open picker, which is modal, nothing else takes the focus.
                         let picking = rt.state.sheet.as_ref().and_then(|s| s.editor()).is_some_and(|e| e.picker.is_some());
                         assert_eq!(
@@ -2440,18 +2474,14 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
                 (Kind::Choice { choices, .. }, Value::Choice(id)) => {
                     let label = choices.iter().find(|c| c.id == id).unwrap().label;
                     // A combobox named for the setting, showing the chosen label.
-                    let trigger = rt
-                        .elements()
-                        .into_iter()
-                        .find(|e| e.path.ends_with(&format!("{control}-trigger")) && !e.exiting)
-                        .expect("its dropdown");
+                    let trigger = els.iter().find(|e| e.path.ends_with(&format!("{control}-trigger")) && !e.exiting).expect("its dropdown");
                     assert_eq!(
                         (trigger.role, trigger.label.as_deref()),
                         ("combobox", Some(shown_label(m, key))),
                         "{control}'s role and name"
                     );
                     let value = format!("{control}-trigger/value");
-                    let shows = rt.elements().into_iter().find(|e| e.path.ends_with(&value) && !e.exiting).and_then(|e| e.text);
+                    let shows = els.iter().find(|e| e.path.ends_with(&value) && !e.exiting).and_then(|e| e.text.clone());
                     assert_eq!(shows.as_deref(), Some(label), "{control} shows {id}");
                 }
                 (Kind::Color { .. }, _) => {
@@ -2466,9 +2496,8 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
         let refused = sides
             .iter()
             .any(|side| m.ed().colors.get(&(*side, key)).is_some_and(|(text, why)| why.as_ref().is_some_and(|(t, _)| t == text)));
-        let drawn = rt
-            .elements()
-            .into_iter()
+        let drawn = els
+            .iter()
             .any(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with(&format!("{prefix}-{key}-")) && k.ends_with("-refused")));
         assert_eq!(drawn, refused, "{key}'s refusal shows until its text changes");
     }
@@ -2478,10 +2507,10 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model) {
 /// as its look, named for what a press does or, in use (the Active look's half, value for value,
 /// ◐ when both), why it does nothing, and outlined; Edit… and Delete named for it; and Save as…:
 /// its button, or its field and refusal until its text changes, or its question.
-fn check_presets(rt: &Runtime<SettingsWindow>, m: &Model) {
+fn check_presets(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
     // A button's name is its control's, inside the element keyed for it.
-    let label = |key: &str| rt.elements().into_iter().find(|e| e.path.ends_with(&format!("{key}/#0")) && !e.exiting).and_then(|e| e.label);
-    let fill_of = |path: &str| rt.elements().into_iter().find(|e| e.path.ends_with(path) && !e.exiting).map(|e| e.fill);
+    let label = |key: &str| els.iter().find(|e| e.path.ends_with(&format!("{key}/#0")) && !e.exiting).and_then(|e| e.label.clone());
+    let fill_of = |path: &str| els.iter().find(|e| e.path.ends_with(path) && !e.exiting).map(|e| e.fill);
     let page = |half: Option<LookPreset>, appearance: Appearance| Look::build(half.expect("a preset").get(appearance)).ui.tokens().c.page;
     // The Active look: a chip for each half, which only shows it.
     for half in Appearance::BOTH {
@@ -2530,12 +2559,12 @@ fn check_presets(rt: &Runtime<SettingsWindow>, m: &Model) {
     assert_eq!(shown("save-as-field"), matches!(m.save_as, Some((_, None))), "its field");
     assert_eq!(shown("save-as-replace"), matches!(m.save_as, Some((_, Some(_)))), "its question");
     if let Some((_, Some(name))) = &m.save_as {
-        assert_eq!(text(rt, "save-as-replace-ask"), format!("Replace {name}?"));
+        assert_eq!(text_of(els, "save-as-replace-ask"), format!("Replace {name}?"));
     }
     let refused = m.name_refused.as_ref().filter(|(text, _)| matches!(&m.save_as, Some((typed, None)) if typed == text));
     assert_eq!(rt.find("save-as-refused").is_some(), refused.is_some(), "the name's refusal shows until its text changes");
     if let Some((_, why)) = refused {
-        assert_eq!(&text(rt, "save-as-refused"), why);
+        assert_eq!(&text_of(els, "save-as-refused"), why);
     }
 }
 
@@ -2756,12 +2785,22 @@ fn scroll_to_hovering(rt: &mut Runtime<SettingsWindow>, key: &str) {
 
 /// The fill of the element keyed `key`.
 fn fill<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<rune::Color> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.fill)
+    fill_of(&rt.elements(), key)
+}
+
+/// [`fill`], in elements already read.
+fn fill_of(els: &[ElementInfo], key: &str) -> Option<rune::Color> {
+    els.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.fill)
 }
 
 /// The text drawn in the element keyed `key`.
 fn text<S: 'static>(rt: &Runtime<S>, key: &str) -> String {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text).unwrap_or_default()
+    text_of(&rt.elements(), key)
+}
+
+/// [`text`], in elements already read.
+fn text_of(els: &[ElementInfo], key: &str) -> String {
+    els.iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text.clone()).unwrap_or_default()
 }
 
 proptest! {
@@ -3476,8 +3515,13 @@ fn halves(d: &Desk, key: &str) -> [Option<Value>; 2] {
 
 /// The texts drawn in the element keyed `key` and what it holds.
 fn texts_in<S: 'static>(rt: &Runtime<S>, key: &str) -> Vec<String> {
-    let Some(path) = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.path) else { return Vec::new() };
-    rt.elements().into_iter().filter(|e| e.path == path || e.path.starts_with(&format!("{path}/"))).filter_map(|e| e.text).collect()
+    texts_of(&rt.elements(), key)
+}
+
+/// [`texts_in`], in elements already read.
+fn texts_of(els: &[ElementInfo], key: &str) -> Vec<String> {
+    let Some(path) = els.iter().find(|e| e.key.as_deref() == Some(key)).map(|e| &e.path) else { return Vec::new() };
+    els.iter().filter(|e| e.path == *path || e.path.starts_with(&format!("{path}/"))).filter_map(|e| e.text.clone()).collect()
 }
 
 /// A row's Join and Split, small buttons named so: joined, one control across both columns, the

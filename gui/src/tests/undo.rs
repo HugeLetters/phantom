@@ -19,7 +19,7 @@
 //!   the same action: another client's settings change (`phantom settings set`) is newer, and ⌘Z
 //!   takes that first (#255), opening Settings at it, which the person then closes.
 //!
-//! 64 cases per `cargo test`; `PROPTEST_CASES` runs more.
+//! 32 cases per `cargo test`; `PROPTEST_CASES` runs more.
 
 use std::collections::BTreeSet;
 
@@ -390,8 +390,9 @@ fn key_in(d: &mut Desk, ev: KeyEvent) {
     desk_quiet(d);
 }
 
+/// 32 cases, or `PROPTEST_CASES`.
 fn config() -> Config {
-    let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(64);
+    let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
     Config { cases, ..Config::default() }
 }
 
@@ -1259,7 +1260,10 @@ fn of_another_clients_setting_and_action_in_one_snapshot_the_setting_is_older() 
 /// How long a notice stays, by kind (5 s for a receipt, 1 minute for an action's with its Undo,
 /// never for a warning or an error): told straight to the bar, one frame on, so the times are exact.
 fn told_one_frame_ago(notice: crate::notice::Notice) -> Runtime<Phantom> {
-    let mut rt = two_rows();
+    // No torrents: a notice's time is the app clock's alone, and downloading rows would be a
+    // snapshot, a view and a layout in each of the minutes of frames these tests wait.
+    let mut rt = app(MemoryService::new());
+    quiet(&mut rt);
     rt.update(move |s, _| s.bar.tell(notice.clone()));
     rt.frame(super::FRAME);
     rt

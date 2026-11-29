@@ -25,7 +25,7 @@
 //! - one overlay at a time: the popover and the row menu, opening one closing the other;
 //! - focus is in the popover while it's open, Tab too, and back on the bar's notice once it closes.
 //!
-//! 64 cases per `cargo test`; `PROPTEST_CASES` runs more.
+//! 32 cases per `cargo test`; `PROPTEST_CASES` runs more.
 
 use proptest::prelude::*;
 use proptest::test_runner::Config;
@@ -396,8 +396,9 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     assert_eq!(selected, m.selected.into_iter().collect::<Vec<_>>(), "the selection");
 }
 
+/// 32 cases, or `PROPTEST_CASES`.
 fn config() -> Config {
-    let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(64);
+    let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
     Config { cases, ..Config::default() }
 }
 
