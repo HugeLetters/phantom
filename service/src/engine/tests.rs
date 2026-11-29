@@ -716,8 +716,10 @@ async fn held_at_the_gate(gate: &super::trash::Gate) {
     panic!("the trash never waited at its gate");
 }
 
-/// The undo stack's actions, oldest first.
+/// The undo stack's actions, oldest first, once the actor has handled what was sent before: it
+/// publishes as it ends each, which a trash waiting at its gate, or an answer, can come before (#558).
 async fn stack(engine: &Engine) -> Vec<proto::UndoAction> {
+    engine.inspect(|_| ()).await;
     engine.subscribe().borrow().snapshot.undo.iter().map(|u| u.action).collect()
 }
 
