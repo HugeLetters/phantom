@@ -1617,7 +1617,7 @@ pub fn choose_icon(s: &mut SettingsWindow, choice: Option<Icons>) {
     if choice != s.app_icon.choice {
         let words = icon_change_words(&s.app_icon, s.app_icon.choice.as_ref(), choice.as_ref());
         let was = crate::changes::Was::Icon(s.app_icon.choice.clone(), words);
-        app_changed(s, crate::changes::machine::AppSetting::Icon, was);
+        app_changed(s, was);
     }
     show_icon(s, choice);
 }
@@ -1628,19 +1628,18 @@ fn icon_change_words(icon: &AppIcon, old: Option<&Icons>, new: Option<&Icons>) -
     display::app_icon_change(&icon_full_name(icon, old), &icon_full_name(icon, new))
 }
 
-/// The app setting `of` changed, from `was`: a change ⌘Z takes back, on the main window's list.
-pub(crate) fn app_changed(s: &SettingsWindow, of: crate::changes::machine::AppSetting, was: crate::changes::Was) {
-    s.main.post(move |s, _| crate::changes::app_changed(s, of, was));
+/// An app setting changed, from `was`: a change ⌘Z takes back, on the main window's list.
+pub(crate) fn app_changed(s: &SettingsWindow, was: crate::changes::Was) {
+    s.main.post(move |s, _| crate::changes::app_changed(s, was));
 }
 
-/// ⌘Z undid the app setting `of`, which was `was`: it's back, shown here at its control, opened if
+/// ⌘Z undid an app setting, which was `was`: it's back, shown here at its control, opened if
 /// Settings was closed, and the status bar tells what it went back to. A theme setting shows in
 /// the sheet of the Look Preset it's of, opened if it was closed.
-pub fn undo_app(s: &mut SettingsWindow, of: crate::changes::machine::AppSetting, was: crate::changes::Was, tx: &mut Tx) {
+pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, tx: &mut Tx) {
     use crate::changes::Was;
-    use crate::changes::machine::AppSetting;
-    let told = match (of, was) {
-        (AppSetting::Icon, Was::Icon(choice, _)) => {
+    let told = match was {
+        Was::Icon(choice, _) => {
             let undone = icon_name(&s.app_icon, s.app_icon.choice.as_ref());
             show_icon(s, choice.clone());
             // The App icon's sheet, open, shows the pick it went back to and stays open: ⌘Z in it
@@ -1652,7 +1651,7 @@ pub fn undo_app(s: &mut SettingsWindow, of: crate::changes::machine::AppSetting,
             }
             Notice::setting_undone(display::setting_short("app_icon"), &undone, &icon_name(&s.app_icon, choice.as_ref()))
         }
-        (AppSetting::Theme { key, label }, Was::Theme(was, target, side)) => {
+        Was::Theme { key, label, was, target, side } => {
             let value = |presets: &Presets| presets.get(&target).map(|p| theme_value(p, side, key)).unwrap_or_default();
             let undone = value(&Presets::of(&s.looks.borrow(), &s.saved));
             let back = value(&was);
@@ -1675,13 +1674,13 @@ pub fn undo_app(s: &mut SettingsWindow, of: crate::changes::machine::AppSetting,
                 None => told,
             }
         }
-        (AppSetting::Presets, Was::Presets(was, change)) => {
+        Was::Presets(was, change) => {
             restore(s, was);
             presets::show_change(s, &change, tx);
             Notice::new(display::look_preset_undone()).brief().with_names(change.words())
         }
         // An editor's Done: the Look Presets as it opened on them, shown at the Look Presets.
-        (AppSetting::Edit, Was::Edit(was, target)) => {
+        Was::Edit(was, target) => {
             restore(s, was);
             show_setting(s, presets::SETTING, Some(tx));
             // A saved Look Preset's name is the user's: the list's, not the line's.
@@ -1694,7 +1693,7 @@ pub fn undo_app(s: &mut SettingsWindow, of: crate::changes::machine::AppSetting,
         }
         // The App icon's colors back to `was`: Customize, open, shows them and stays open (⌘Z in it
         // is its own); else Settings shows them at the App icon's row.
-        (AppSetting::Tints, Was::Tints(was)) => {
+        Was::Tints(was) => {
             s.app_icon.put_tints(was);
             s.app_icon.redraw(&s.looks.borrow());
             if s.sheet.as_ref().is_some_and(|sheet| sheet.customize.is_some()) {
@@ -1705,12 +1704,6 @@ pub fn undo_app(s: &mut SettingsWindow, of: crate::changes::machine::AppSetting,
             }
             Notice::new(display::setting_undone_short(display::setting_short("app_icon_settings"))).brief()
         }
-        // A change's `was` is always of its setting (`app_changed`'s callers).
-        (AppSetting::Icon, Was::Theme(..) | Was::Presets(..) | Was::Edit(..) | Was::Tints(..))
-        | (AppSetting::Theme { .. }, Was::Icon(..) | Was::Presets(..) | Was::Edit(..) | Was::Tints(..))
-        | (AppSetting::Presets, Was::Icon(..) | Was::Theme(..) | Was::Edit(..) | Was::Tints(..))
-        | (AppSetting::Edit, Was::Icon(..) | Was::Theme(..) | Was::Presets(..) | Was::Tints(..))
-        | (AppSetting::Tints, Was::Icon(..) | Was::Theme(..) | Was::Presets(..) | Was::Edit(..)) => return,
     };
     s.main.post(move |s, _| s.bar.tell(told));
 }
@@ -1926,7 +1919,7 @@ fn edited(s: &mut SettingsWindow, was: Presets, target: Target, side: Side, key:
     let changed = Presets::of(&s.looks.borrow(), &s.saved) != was;
     looks_changed(s);
     if changed {
-        app_changed(s, crate::changes::machine::AppSetting::Theme { key, label }, crate::changes::Was::Theme(was, target, side));
+        app_changed(s, crate::changes::Was::Theme { key, label, was, target, side });
     }
 }
 
@@ -2365,17 +2358,14 @@ pub fn close_icons(s: &mut SettingsWindow) {
         let opened = s.app_icon.opened_now(opened);
         (s.app_icon.choice != opened).then(|| {
             let words = icon_change_words(&s.app_icon, opened.as_ref(), s.app_icon.choice.as_ref());
-            (crate::changes::machine::AppSetting::Icon, crate::changes::Was::Icon(opened, words))
+            crate::changes::Was::Icon(opened, words)
         })
     });
 }
 
 /// A sheet over Settings closed: `finish` runs once what was pressed before has
 /// ([`crate::changes::sheet_closing`]) and says the one step its visit folds into, if any.
-pub(crate) fn end_sheet(
-    s: &SettingsWindow,
-    finish: impl FnOnce(&mut SettingsWindow) -> Option<(crate::changes::machine::AppSetting, crate::changes::Was)> + 'static,
-) {
+pub(crate) fn end_sheet(s: &SettingsWindow, finish: impl FnOnce(&mut SettingsWindow) -> Option<crate::changes::Was> + 'static) {
     s.main.post(move |s, _| crate::changes::sheet_closing(s, Box::new(finish)));
 }
 

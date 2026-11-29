@@ -56,15 +56,41 @@ pub enum Was {
     /// The App icon as it was: before a pick, or when its sheet opened. With what Edit ▸ Undo
     /// says of it, "App icon: Dark Hour → Memento Mori".
     Icon(Option<Icons>, String),
-    /// A theme setting set on `side` of the Active look or a saved preset (`Target`): the Look
-    /// Presets as they were.
-    Theme(Presets, Target, Side),
+    /// The theme setting `key`, worded `label`, set on `side` of the Active look or a saved preset
+    /// (`Target`): the Look Presets as they were.
+    Theme { key: &'static str, label: &'static str, was: Presets, target: Target, side: Side },
     /// The Look Presets as they were before a change of the saved ones, or an Apply.
     Presets(Presets, PresetChange),
     /// The Look Presets as they were when the editor of `Target` opened: what its Done kept.
     Edit(Presets, Target),
     /// The App icon's colors as they were: before a pick in Customize, or when it opened.
     Tints(crate::theme::icon::IconSettings),
+}
+
+impl Was {
+    /// The app setting this is the `was` of, as the machine lists it.
+    pub fn kind(&self) -> AppSetting {
+        match self {
+            Was::Icon(..) => AppSetting::Icon,
+            Was::Theme { .. } => AppSetting::Theme,
+            Was::Presets(..) => AppSetting::Presets,
+            Was::Edit(..) => AppSetting::Edit,
+            Was::Tints(..) => AppSetting::Tints,
+        }
+    }
+
+    /// What Edit ▸ Undo says of undoing this change.
+    fn menu_title(&self) -> String {
+        match self {
+            Was::Presets(_, change) => display::undo_named(&change.words()),
+            Was::Edit(_, target) => display::undo_named(&edit_words(target)),
+            // A saved preset's: named with it, "Undo Tone of Evening".
+            Was::Theme { label, target: Target::Saved(name), .. } => display::undo_named(&display::of_preset(label, name.as_str())),
+            Was::Theme { label, .. } => display::undo_change(label),
+            Was::Icon(_, words) => display::undo_named(words),
+            Was::Tints(..) => display::undo_change(display::setting_short("app_icon_settings")),
+        }
+    }
 }
 
 /// The Active Look Preset and the saved ones: what an undo of a change of them puts back whole.
@@ -204,10 +230,11 @@ impl Changes {
     }
 }
 
-/// The app setting `of` changed; it was `was`.
-pub fn app_changed(s: &mut Phantom, of: AppSetting, was: Was) {
+/// An app setting changed; it was `was`.
+pub fn app_changed(s: &mut Phantom, was: Was) {
     let c = &mut s.changes;
     let id = c.id();
+    let of = was.kind();
     c.was.insert(id, was);
     match &mut c.session {
         Some(session) if session.owns(&of) => {
@@ -309,7 +336,7 @@ pub fn sheet_dropped(s: &mut Phantom) {
 /// what was pressed before it has (a ⌘Z just before it takes its step first, and shows), settles
 /// what's left of the visit and says the one step it folds into, if any: what it's a change of,
 /// and what it was before the sheet opened ([`fold_closed`]).
-pub fn sheet_closing(s: &mut Phantom, finish: Box<dyn FnOnce(&mut settings::SettingsWindow) -> Option<(AppSetting, Was)>>) {
+pub fn sheet_closing(s: &mut Phantom, finish: Box<dyn FnOnce(&mut settings::SettingsWindow) -> Option<Was>>) {
     let session = s.changes.session.take();
     s.changes.closing.push_back(session);
     s.settings.post(move |w, _| {
@@ -320,15 +347,16 @@ pub fn sheet_closing(s: &mut Phantom, finish: Box<dyn FnOnce(&mut settings::Sett
 
 /// What the oldest sheet that closed folds into: its steps leave the list, and `into`, if any,
 /// is the one step they become.
-fn fold_closed(s: &mut Phantom, into: Option<(AppSetting, Was)>) {
+fn fold_closed(s: &mut Phantom, into: Option<Was>) {
     let session = s.changes.closing.pop_front().flatten();
     fold(&mut s.changes, session, into);
 }
 
-fn fold(c: &mut Changes, session: Option<Session>, into: Option<(AppSetting, Was)>) {
+fn fold(c: &mut Changes, session: Option<Session>, into: Option<Was>) {
     let ids = session.map(Session::into_ids).unwrap_or_default();
-    let into = into.map(|(of, was)| {
+    let into = into.map(|was| {
         let id = c.id();
+        let of = was.kind();
         c.was.insert(id, was);
         (id, of)
     });
@@ -367,30 +395,9 @@ pub fn menu_title(s: &Phantom) -> String {
     };
     let named = match top.map(machine::Change::of) {
         _ if editing => None,
-        Some(Of::App(AppSetting::Presets)) => match top.and_then(|c| s.changes.was_of(c)) {
-            Some(Was::Presets(_, change)) => Some(display::undo_named(&change.words())),
-            Some(Was::Icon(..) | Was::Theme(..) | Was::Edit(..) | Was::Tints(..)) | None => None,
-        },
-        Some(Of::App(AppSetting::Edit)) => match top.and_then(|c| s.changes.was_of(c)) {
-            Some(Was::Edit(_, target)) => Some(display::undo_named(&edit_words(target))),
-            Some(Was::Icon(..) | Was::Theme(..) | Was::Presets(..) | Was::Tints(..)) | None => None,
-        },
-        // A saved preset's: named with it, "Undo Tone of Evening".
-        Some(Of::App(AppSetting::Theme { label, .. }))
-            if let Some(Was::Theme(_, Target::Saved(name), _)) = top.and_then(|c| s.changes.was_of(c)) =>
-        {
-            Some(display::undo_named(&display::of_preset(label, name.as_str())))
-        }
         Some(Of::Action(seq)) => s.undo.iter().find(|u| u.seq == seq).map(display::undo_entry),
         Some(Of::Service(name)) => Some(display::undo_change(display::setting_short(name.key()))),
-        Some(Of::App(AppSetting::Icon)) => match top.and_then(|c| s.changes.was_of(c)) {
-            Some(Was::Icon(_, words)) => Some(display::undo_named(words)),
-            Some(Was::Theme(..) | Was::Presets(..) | Was::Edit(..) | Was::Tints(..)) | None => {
-                Some(display::undo_change(display::setting_short("app_icon")))
-            }
-        },
-        Some(Of::App(AppSetting::Theme { label, .. })) => Some(display::undo_change(label)),
-        Some(Of::App(AppSetting::Tints)) => Some(display::undo_change(display::setting_short("app_icon_settings"))),
+        Some(Of::App(_)) => top.and_then(|c| s.changes.was_of(c)).map(Was::menu_title),
         // Sent, not listed yet: for a moment.
         Some(Of::Pending) | None => None,
     };
@@ -402,17 +409,9 @@ fn run(s: &mut Phantom) {
     while let Some(todo) = machine::next(&s.changes.state) {
         match todo {
             Do::Undo { id } => {
-                let of = s.changes.state.list.iter().find_map(|c| match c {
-                    machine::Change::App { id: i, of, .. } if *i == id => Some(*of),
-                    machine::Change::App { .. }
-                    | machine::Change::Sent { .. }
-                    | machine::Change::Listed { .. }
-                    | machine::Change::Action { .. }
-                    | machine::Change::Pending { .. } => None,
-                });
                 // The app settings are Settings', which shows them.
-                if let (Some(was), Some(of)) = (s.changes.was.remove(&id), of) {
-                    s.settings.post(move |w, tx| settings::undo_app(w, of, was, tx));
+                if let Some(was) = s.changes.was.remove(&id) {
+                    s.settings.post(move |w, tx| settings::undo_app(w, was, tx));
                 }
                 let _ = s.changes.decide(Event::Observed(Observed::AppUndone { id }));
             }

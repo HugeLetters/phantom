@@ -9,7 +9,6 @@ use rune::TextEdit;
 
 use super::{SettingsWindow, follow_focus};
 use crate::changes::Was;
-use crate::changes::machine::AppSetting;
 use crate::theme::icon::{IconSettings, ThemeIcon, Tint, find, of_theme};
 use crate::theme::oklab::Okhsl;
 use crate::theme::preset::Appearance;
@@ -72,8 +71,8 @@ pub fn open(s: &mut SettingsWindow) {
 }
 
 /// What a visit left of the sheet, which `opened` it: one step of Undo if it changed anything.
-fn visit(s: &SettingsWindow, opened: IconSettings) -> Option<(AppSetting, Was)> {
-    (s.app_icon.tints != opened).then_some((AppSetting::Tints, Was::Tints(opened)))
+fn visit(s: &SettingsWindow, opened: IconSettings) -> Option<Was> {
+    (s.app_icon.tints != opened).then_some(Was::Tints(opened))
 }
 
 /// Done, Return, ⌘W: it closes, keeping what was set (a hex typed in the picker too). What it
@@ -166,7 +165,7 @@ fn set(s: &mut SettingsWindow, tint: Tint, at: Option<Okhsl>) {
     s.app_icon.set_tint(icon, half, key, tint);
     s.app_icon.redraw(&s.looks.borrow());
     if s.app_icon.tints != was && open_sheet(s).and_then(|o| o.picker.as_ref()).is_some_and(|p| p.drag.is_none()) {
-        super::app_changed(s, AppSetting::Tints, Was::Tints(was));
+        super::app_changed(s, Was::Tints(was));
     }
     show_color(s, at);
 }
@@ -218,7 +217,7 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
             if let Some(was) = open_sheet(s).and_then(|o| o.picker.as_mut()).and_then(|p| p.drag.take())
                 && s.app_icon.tints != was
             {
-                super::app_changed(s, AppSetting::Tints, Was::Tints(was));
+                super::app_changed(s, Was::Tints(was));
             }
         }
         Pick::Cancelled => {
