@@ -185,7 +185,7 @@ pub fn cancel(s: &mut SettingsWindow) {
     });
 }
 
-/// The sheet closes (Done, ⌘W, the window closing): the field being edited in it applied first,
+/// The sheet closes keeping its changes (Done, or going elsewhere in Settings, [`super::close_over`]): the field being edited in it applied first,
 /// then the preview goes. What changed in it since it opened is one step of Undo.
 pub fn close(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };

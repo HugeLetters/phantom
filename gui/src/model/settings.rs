@@ -1490,7 +1490,9 @@ pub fn show_tab(s: &mut SettingsWindow, tab: Tab) {
     }
 }
 
-/// The sheet over the window closes (Escape, ⌘W): a Look Preset's, the App icon's, or its Customize.
+/// The sheet over the window closes keeping its changes, when Settings goes elsewhere (a tab, the
+/// App icon's sheet, another preset): a Look Preset's, the App icon's, or its Customize. The App
+/// icon's sheet is also closed this way by ⌘W; a Look Preset's is not (⌘W cancels it).
 pub fn close_over(s: &mut SettingsWindow) {
     presets::close(s);
     close_icons(s);
@@ -1504,7 +1506,8 @@ pub fn close(s: &mut SettingsWindow) {
 }
 
 /// ⌘W and File ▸ Close Window: a sheet over it first, then the window. A Look Preset's sheet drops
-/// its changes, as closing the window does; the App icon's and its Customize keep theirs, as Done does.
+/// its changes, as closing the window does. The App icon's and its Customize keep theirs, as they
+/// did before; whether that is the rule (Escape cancels Customize) is pending the user's ruling.
 pub fn close_front(s: &mut SettingsWindow) {
     if s.sheet.as_ref().is_some_and(|sheet| sheet.target().is_some()) {
         presets::cancel(s);
