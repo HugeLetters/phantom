@@ -8,9 +8,41 @@
 # The watchdog is a polling loop in this script, not a background `sleep`: a background sleep
 # outlives the script when killed out of order, keeps the script's stdout open, and so hangs any
 # `| grep` or `| tail` reading it until the sleep ends.
-set -m
+#
+# Refuses cargo build, test, nextest, clippy, run, check and bench unless scripts/heavy.sh started
+# it (PHANTOM_HEAVY is set): heavy.sh picks the laptop or a Mac slot, and a bare run takes no
+# slot and overloads the Mac. Cheap cargo (fmt, metadata) and everything else pass.
 secs=$1
 shift
+cargo_sub() {
+    local a
+    for a; do
+        case $a in
+        env | [A-Za-z_]*=* | +*) ;;
+        cargo) return 0 ;;
+        *) return 1 ;;
+        esac
+    done
+    return 1
+}
+if [[ -z ${PHANTOM_HEAVY:-} ]] && cargo_sub "$@"; then
+    sub=
+    seen=
+    for a; do
+        if [[ -n $seen ]]; then
+            [[ $a == +* ]] || { sub=$a; break; }
+        elif [[ $a == cargo ]]; then
+            seen=1
+        fi
+    done
+    case $sub in
+    build | b | test | t | nextest | clippy | run | r | check | c | bench)
+        echo "with-timeout: refusing 'cargo $sub' outside scripts/heavy.sh: run it as scripts/heavy.sh $secs cargo $sub ... (it picks the laptop or a Mac slot)" >&2
+        exit 2
+        ;;
+    esac
+fi
+set -m
 "$@" &
 pid=$!
 end=$((SECONDS + secs))
