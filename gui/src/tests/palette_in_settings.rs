@@ -6,7 +6,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::changes::Target;
-use crate::commands::{Command, OnSheet, Sheet};
+use crate::commands::{Command, InApp, OnSheet, Sheet};
 use crate::model::palette::{self, Group, Host, Kind, Place, SettingRef};
 use crate::model::settings::{SERVICE, Side, Tab};
 use crate::theme::ThemeLook;
@@ -301,6 +301,52 @@ fn restore_defaults_is_offered_for_the_halves_that_differ_from_their_defaults() 
     open(&mut d);
     let restore: Vec<String> = under(&d, "Active look").into_iter().filter(|n| n.starts_with("Restore")).collect();
     assert_eq!(restore, ["Restore Defaults ☀", "Restore Defaults"], "Dark has nothing left to restore");
+}
+
+/// The Look editor opening ends Save as… first, as Escape in it would: only the editor is open, and
+/// the palette offers its commands (#568). Settings' own palette stays shut under Save as…, so the
+/// way in is the main window's.
+#[test]
+fn opening_the_look_editor_from_the_palette_ends_save_as() {
+    let mut d = in_settings();
+    set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
+    show_tab(&mut d, Tab::Appearance);
+    d.settings.update(|s, _| crate::model::settings::presets::save_as(s));
+    d.settle();
+    assert!(d.settings.state.sheet.as_ref().unwrap().save_as.is_some(), "Save as… is open");
+    d.front(Which::Main);
+    d.key(crate::shortcuts::keys(InApp::Palette)[0].event());
+    d.settle();
+    type_in(&mut d, "edit");
+    press(&mut d, Key::Enter);
+    let sheet = d.settings.state.sheet.as_ref().unwrap();
+    assert!(sheet.save_as.is_none(), "Save as… ended");
+    assert!(sheet.editor().is_some(), "the editor is open");
+    open(&mut d);
+    let names = names(&d);
+    for want in ["Done", "Cancel", "Restore Defaults"] {
+        assert!(names.contains(&want.to_owned()), "{want} in {names:?}");
+    }
+}
+
+/// The same through the Edit… button.
+#[test]
+fn opening_the_look_editor_by_its_button_ends_save_as() {
+    let mut d = in_settings();
+    set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
+    show_tab(&mut d, Tab::Appearance);
+    d.settings.update(|s, _| crate::model::settings::presets::save_as(s));
+    d.settle();
+    d.settings.update(|s, _| crate::model::settings::presets::edit_active(s));
+    d.settle();
+    let sheet = d.settings.state.sheet.as_ref().unwrap();
+    assert!(sheet.save_as.is_none(), "Save as… ended");
+    assert!(sheet.editor().is_some(), "the editor is open");
+    open(&mut d);
+    let names = names(&d);
+    for want in ["Done", "Cancel", "Restore Defaults"] {
+        assert!(names.contains(&want.to_owned()), "{want} in {names:?}");
+    }
 }
 
 /// Restore Defaults from the palette is the sheet's own: previewed, kept by Done as one step of

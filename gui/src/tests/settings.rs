@@ -1610,6 +1610,8 @@ impl Model {
 
     /// A Look Preset's sheet opens on `target` (one open on another is done first).
     fn open_editor(&mut self, target: Target) {
+        // Save as… ends first, as Escape in it would.
+        (self.save_as, self.name_refused, self.name_focused) = (None, None, false);
         if self.sheet.as_ref().is_some_and(|(open, _)| *open == target) {
             return;
         }
