@@ -2978,6 +2978,27 @@ fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
     <EngineModel as StateMachineTest>::teardown(sut, model);
 }
 
+/// #563: the case the model failed on under load, shrunk. A Delete held at the gate is undone while
+/// its torrent is missing a file, and the engine restarts. Before #561 the torrent came back
+/// Missing files on some interleavings and checked in full (Paused) on others, which the model,
+/// which says the second, caught only on a loaded machine (about 4 runs in 10 there).
+#[test]
+fn an_undone_delete_of_a_torrent_missing_a_file_is_checked_in_full_however_the_restart_races_it() {
+    use Step::*;
+    replay(&[
+        PutBack { pack: 1, file: 2 },
+        Add { pack: Some(0), paused: false },
+        Pause(0),
+        Pause(1),
+        DeleteFile { pack: 0, file: 0 },
+        HoldTrash,
+        Delete(0),
+        CancelCheck(1),
+        Undo,
+        Restart,
+    ]);
+}
+
 /// #468: every command for a torrent whose aborted Delete waits at the gate is refused while it's
 /// put back, as nothing waits behind a put-back; once it's back each works: a Move to Trash among
 /// them, undone in its turn.
