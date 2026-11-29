@@ -1421,7 +1421,7 @@ pub fn ratio(ratio: Ratio) -> String {
 /// A seeding time, exactly, in the largest unit that holds it whole: "24 h", "90 min".
 pub fn seed_time(time: SeedTime) -> String {
     let m = time.minutes();
-    if m % 60 == 0 { format!("{} h", m / 60) } else { format!("{m} min") }
+    if m.is_multiple_of(60) { format!("{} h", m / 60) } else { format!("{m} min") }
 }
 
 /// What the ratio limit does, under its field.

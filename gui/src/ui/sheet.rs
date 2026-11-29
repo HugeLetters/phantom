@@ -212,9 +212,7 @@ impl Ui {
         let beside = |label: f32| label + s.s6 + needs[0] <= left && needs[1] + s.s6 + HALF_TOGGLE <= inner;
         if beside(HALF_LABEL) {
             Fit::Aligned
-        } else if beside(self.row_label_width(label)) {
-            Fit::Compact
-        } else if shrinks {
+        } else if beside(self.row_label_width(label)) || shrinks {
             Fit::Compact
         } else {
             Fit::Stacked
@@ -632,7 +630,7 @@ impl Ui {
     pub fn halves_card(&self, lines: Vec<(El, bool)>, looks: [&Ui; 2]) -> El {
         let k = &self.k;
         let mut card = col().key("halves-card").w_full().radius(k.radius.md).clip_rounded(k.radius.md).border(1.0, k.c.border_weak);
-        let [light, dark] = looks.map(|l| l.tokens().c.clone());
+        let [light, dark] = looks.map(|l| l.tokens().c);
         let ink = light.border_base.mix(dark.border_base, 0.5);
         let page = |c: rune::Color, cell: usize| el().grow(1.0).h(1.0).fill(c).grid_cell(cell).a11y_hidden();
         let mut after_header = true;
@@ -885,6 +883,7 @@ impl Ui {
     /// bottom-left to top-right (the light one top-left, the dark one bottom-right, as ◐ is), its
     /// name under them (no chips, so it's shorter than an icon's tile), its hover `help`; a press calls `on_press`, outlined while it's in use
     /// (keyed `in-use`), when a press does nothing.
+    #[allow(clippy::too_many_arguments)]
     pub fn pair_tile<S: 'static>(
         &self,
         key: String,

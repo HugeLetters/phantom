@@ -131,7 +131,7 @@ pub(super) fn reset_line(name: &str) -> Option<String> {
 fn reset_parts(name: &str) -> Option<(Option<String>, Option<String>)> {
     let rest = name.strip_prefix(SETTING)?;
     let Some(rest) = rest.strip_prefix('.') else {
-        return rest.is_empty().then(|| (None, None));
+        return rest.is_empty().then_some((None, None));
     };
     let mut stream = serde_json::Deserializer::from_str(rest).into_iter::<String>();
     let preset = stream.next()?.ok()?;

@@ -42,7 +42,7 @@ fn a_remove_is_undone_across_a_restart_of_the_service() {
     let unnumbered = |u: &Undoable| Undoable { seq: 0, ..u.clone() };
     client.command(added.id, proto::TorrentCommand::Remove).unwrap();
     let snapshot = Client::open().unwrap().snapshot(Vec::new()).unwrap();
-    assert_eq!(snapshot.undo.iter().map(unnumbered).collect::<Vec<_>>(), [removed.clone()], "the snapshot says what Undo would undo");
+    assert_eq!(snapshot.undo.iter().map(unnumbered).collect::<Vec<_>>(), std::slice::from_ref(&removed), "the snapshot says what Undo would undo");
 
     client.shutdown().unwrap();
     client.wait_closed().unwrap();

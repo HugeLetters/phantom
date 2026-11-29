@@ -1479,11 +1479,10 @@ mod tests {
                     }
                     // Moving, it's as unchecked as it was until it's back.
                     let left = !unchecked(&n.phase) && !matches!(&n.phase, Phase::Moving { was, .. } if unchecked(was));
-                    let leaves = match (command(e), observed(e)) {
-                        (Some(Action::Check | Action::Resume | Action::Delete), _) => true,
-                        (_, Some(Observation::DestinationGone { .. })) => true,
-                        _ => false,
-                    };
+                    let leaves = matches!(
+                        (command(e), observed(e)),
+                        (Some(Action::Check | Action::Resume | Action::Delete), _) | (_, Some(Observation::DestinationGone { .. }))
+                    );
                     left == leaves
                         && (!matches!(n.phase, Phase::Deleting { .. }) || n.phase == Phase::Deleting { was: Box::new(s.phase.clone()) })
                 },

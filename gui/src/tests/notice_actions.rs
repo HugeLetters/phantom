@@ -319,7 +319,7 @@ fn a_restart_that_could_not_start_offers_try_again_which_restarts() {
     }
     let mut rt = app(MemoryService::new());
     rt.state.relauncher = Box::new(Fails);
-    rt.update(|s, tx| crate::platform::restart(s, tx));
+    rt.update(crate::platform::restart);
     settle(&mut rt);
     let id = newest(&rt);
     assert_eq!(list_of(&mut rt, id).last().map(String::as_str), Some("Try again"));
@@ -720,7 +720,7 @@ fn every_notice_line_fits_whole_in_the_status_bar_at_the_minimum_width() {
             settle(&mut rt);
         }
         let bar = [texts_under(&rt, "notice"), texts_under(&rt, "totals"), texts_under(&rt, "connection")].concat();
-        assert!(bar.iter().any(|t| *t == line), "{line:?} whole in {bar:?}");
+        assert!(bar.contains(&line), "{line:?} whole in {bar:?}");
         assert!(bar.iter().all(|t| !t.contains('…')), "{line:?}: no ellipsis: {bar:?}");
         let (text, totals) = (super::generated::rect_of(&rt, "notice-text").unwrap(), super::generated::rect_of(&rt, "totals").unwrap());
         assert!(text[0] + text[2] <= totals[0], "{line:?}: {text:?} runs into the totals {totals:?}");

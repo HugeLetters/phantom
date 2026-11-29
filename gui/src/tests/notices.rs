@@ -737,7 +737,7 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
     dismiss(&mut rt);
 
     let from = at(&rt);
-    rt.paste(&format!("magnet:?xt=urn:btih:{:040x}&dn=Another+name", 0));
+    rt.paste(format!("magnet:?xt=urn:btih:{:040x}&dn=Another+name", 0));
     settle(&mut rt);
     only_fixed_words(&mut rt, from, &[LONG], "an add of one already in the list");
     dismiss(&mut rt);
@@ -916,7 +916,7 @@ fn a_restart_that_cannot_start_says_so_and_can_be_tried_again() {
     }
     let mut rt = app(MemoryService::new());
     rt.state.relauncher = Box::new(Fails);
-    rt.update(|s, tx| crate::platform::restart(s, tx));
+    rt.update(crate::platform::restart);
     let notice = &rt.state.bar.entries()[0].notice;
     assert_eq!(notice.short, client::display::cant_restart());
     assert_eq!(notice.severity, Severity::Error);
@@ -924,7 +924,7 @@ fn a_restart_that_cannot_start_says_so_and_can_be_tried_again() {
     assert!(why.contains("No such file"), "{why:?}");
     let relaunched = crate::platform::Relaunched::default();
     rt.state.relauncher = Box::new(relaunched.clone());
-    rt.update(|s, tx| crate::platform::restart(s, tx));
+    rt.update(crate::platform::restart);
     assert_eq!(relaunched.times(), 1, "a failed try doesn't lock Restart");
 }
 

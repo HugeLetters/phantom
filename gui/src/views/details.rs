@@ -342,6 +342,15 @@ fn files(s: &Phantom) -> &[File] {
     s.pane.details.as_ref().map_or(&[], |d| &d.files)
 }
 
+/// `~/Downloads/…` rather than `/Users/name/Downloads/…`.
+fn home_relative(path: &Path) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.display().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -362,19 +371,10 @@ mod tests {
                 prop_assert!(fits(&shown) || shown == "…");
                 prop_assert_eq!(shown.matches('…').count(), 1);
                 let last = &path[path.rfind('/').unwrap()..];
-                if last.chars().count() + 1 <= room {
+                if last.chars().count() < room {
                     prop_assert!(shown.ends_with(last), "{} keeps {}", shown, last);
                 }
             }
         }
-    }
-}
-
-/// `~/Downloads/…` rather than `/Users/name/Downloads/…`.
-fn home_relative(path: &Path) -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => path.display().to_string(),
     }
 }

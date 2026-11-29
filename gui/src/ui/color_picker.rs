@@ -97,6 +97,7 @@ impl Ui {
     /// The picker of `at`, in a popup beside the element keyed `anchor` (its swatch), keyed
     /// `<key>-popup`; it goes into `layer`, modal. `on_pick` hears what's picked, `on_close` a press
     /// outside, `on_escape` Escape. The square is keyed `<key>-square`, the bar `<key>-bar`.
+    #[allow(clippy::too_many_arguments)]
     pub fn color_popup<S: 'static>(
         &self,
         key: &str,

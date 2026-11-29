@@ -213,7 +213,7 @@ pub fn close(s: &mut SettingsWindow) {
         // Done keeps it: written once.
         s.looks.borrow_mut().release();
         s.saved.release();
-        (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened).then(|| Was::Edit(edit.opened, edit.target))
+        (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened).then_some(Was::Edit(edit.opened, edit.target))
     });
 }
 

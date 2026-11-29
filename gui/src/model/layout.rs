@@ -458,7 +458,7 @@ impl WindowPrefs {
     /// rest: it's fixed there, so it doesn't shrink as another column grows.
     pub fn resize_to(&mut self, column: Column, width: f32, name: Option<f32>) {
         let before = self.resizing.filter(|r| r.column == column).and_then(|r| r.name);
-        let name = (column != Column::Name && self.kept.widths.0.get(&Column::Name).is_none()).then(|| name.or(before)).flatten();
+        let name = (column != Column::Name && !self.kept.widths.0.contains_key(&Column::Name)).then(|| name.or(before)).flatten();
         self.resizing = Some(Resizing { column, width, name });
     }
 

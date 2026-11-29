@@ -71,6 +71,21 @@ impl Stored for Settings {
     }
 }
 
+fn path(dir: &Path) -> PathBuf {
+    dir.join("settings.json")
+}
+
+// librqbit listens on [::] (IPv4 and IPv6), so check the same address.
+fn port_is_free(port: NonZeroU16) -> bool {
+    TcpListener::bind((Ipv6Addr::UNSPECIFIED, port.get())).is_ok()
+}
+
+/// Lets the OS pick a free port from its ephemeral range (49152-65535 on macOS).
+fn random_free_port() -> Result<NonZeroU16> {
+    let port = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0))?.local_addr()?.port();
+    NonZeroU16::new(port).context("the OS gave port 0")
+}
+
 #[cfg(test)]
 mod tests {
     use lifecycle::settings::port::State as ListenPort;
@@ -237,19 +252,4 @@ mod tests {
             prop_assert_eq!(Settings::load(dir.path()).unwrap(), Decoded { value: Settings { keep_awake: false, ..settings }, reset: vec![] });
         }
     }
-}
-
-fn path(dir: &Path) -> PathBuf {
-    dir.join("settings.json")
-}
-
-// librqbit listens on [::] (IPv4 and IPv6), so check the same address.
-fn port_is_free(port: NonZeroU16) -> bool {
-    TcpListener::bind((Ipv6Addr::UNSPECIFIED, port.get())).is_ok()
-}
-
-/// Lets the OS pick a free port from its ephemeral range (49152-65535 on macOS).
-fn random_free_port() -> Result<NonZeroU16> {
-    let port = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0))?.local_addr()?.port();
-    NonZeroU16::new(port).context("the OS gave port 0")
 }

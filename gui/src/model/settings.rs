@@ -1861,9 +1861,8 @@ fn named(icon: &AppIcon, choice: Option<&Icons>, chars: usize) -> String {
 /// ([`theme_named`]).
 pub fn theme_value(preset: &LookPreset, side: Side, key: &str) -> String {
     let look = preset.get(side.appearances()[0]);
-    match key {
-        THEME => return look.theme.name().to_owned(),
-        _ => {}
+    if key == &THEME {
+        return look.theme.name().to_owned();
     }
     let Some((setting, value)) = look.settings.iter().find(|(s, _)| s.key == key) else { return String::new() };
     match (&setting.kind, value) {

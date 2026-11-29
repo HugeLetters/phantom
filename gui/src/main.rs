@@ -1058,7 +1058,7 @@ fn spec() -> AppSpec<Phantom> {
             }),
             ("notice-setting-failed", |s| {
                 s.service = Box::new(demo_service());
-                let list = display::Listing::new("Listen port", &display::sentence("the torrents didn't start again"));
+                let list = display::Listing::new("Listen port", display::sentence("the torrents didn't start again"));
                 s.bar.tell(
                     Notice::error(display::setting_not_changed())
                         .with_listing(list)

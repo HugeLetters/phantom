@@ -47,7 +47,6 @@ impl Ui {
     /// is too short for them; row `i` is keyed by `row_key(i)`. `choices`: the list's label while it
     /// lists one setting's choices ("Corners, 3 choices"). It is as wide as its widest row, between
     /// [`MIN_WIDTH`] and [`MAX_WIDTH`], inside the `window` (its width, when known), left edge fixed.
-
     #[allow(clippy::too_many_arguments)]
     pub fn palette<S: 'static>(
         &self,

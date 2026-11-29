@@ -138,7 +138,7 @@ mod tests {
             assert_eq!(t.field_sheen, (k.light(0.06), k.light(0.02)));
             // The palette's highlighted row: Hover in Light, stronger than it in Dark.
             assert_eq!(t.palette_selected, if dark { k.alpha(c.text_base, 0.09) } else { c.hover });
-            assert!(dark.then_some(t.palette_selected.a > c.hover.a).unwrap_or(t.palette_selected == c.hover));
+            assert!(if dark { t.palette_selected.a > c.hover.a } else { t.palette_selected == c.hover });
         }
     }
 }

@@ -421,7 +421,7 @@ fn route_rows() -> Vec<Row<State, Command, Route>> {
 #[test]
 fn a_request_routes_by_the_state() {
     table(
-        |s, c| route(s, c),
+        route,
         &route_rows(),
         &[Row::always("agrees with decide", |s, c, r| {
             decide(s, &Event::Command(c.clone()))
