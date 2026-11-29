@@ -1,0 +1,229 @@
+//! The header's main menu (☰), where the OS has no menu bar (`platform::header`): the menu bar's
+//! menus (`menu_bar::build`), each a submenu of one pull-down under its button, File, Edit,
+//! Torrent, View and Window, then the app menu's own items (Settings…, Quit Phantom). The items,
+//! their keys and their greying are the menu bar's, read from the same declaration; what's macOS's
+//! alone (About, Hide; Help, whose search is AppKit's) is left out, and so is a menu left empty.
+//! An item of macOS's does what AppKit does with it on the Mac (`menu_bar::Elsewhere`): Edit's send
+//! their key to the window.
+//!
+//! It takes the keyboard while open, so Edit acts on the list, not on a field: as the menu bar does
+//! with the list focused. A click on its button, F10 or a tap of Alt alone opens it; the kit closes
+//! it on Escape or a press outside.
+
+use rune::{El, Key, KeyEvent, Modifier, Tx};
+
+use crate::menu::{Event, Menu, Open};
+use crate::menu_bar::{self, Around, Elsewhere, Item, Keys, Own};
+use crate::model::Phantom;
+use crate::ui::{Entry, Icon, Ui};
+use crate::windows::Which;
+
+/// What the menu bar would be for the main window in front: the header's is the main window's.
+const AROUND: Around = Around { front: Some(Which::Main), panel: false };
+
+/// The main menu's open submenus: a menu (File ▸), and in it a submenu (View ▸ Columns ▸).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Subs {
+    top: Option<String>,
+    inner: Option<String>,
+    /// Alt went down on its own and nothing came since: its release opens the menu.
+    alt: bool,
+}
+
+/// The main menu's button's key.
+pub const BUTTON: &str = "header-menu-button";
+
+/// The main menu's button, in the header, with the menu under it while it's open.
+pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
+    let open = s.menu == Menu::Open(Open::Header);
+    let trigger = rune_kit::IconButton::new(ui.icon(Icon::Menu))
+        .variant(rune_kit::IconButtonVariant::Ghost)
+        .label(client::display::main_menu())
+        .on_press(|s: &mut Phantom| toggle(s));
+    let trigger = crate::ui::keyed_el(BUTTON, ui.glyph_el(trigger));
+    let entries = entries(&menu_bar::build(s, AROUND), &s.header_menu);
+    let on_sub = |s: &mut Phantom, id: &str, open: bool| s.header_menu.set(id, open);
+    let close = |s: &mut Phantom| close(s);
+    ui.pull_down("header-menu", trigger, open, entries, pick, on_sub, close, overlays)
+}
+
+/// Opens the main menu, over whatever else was open, or closes it.
+pub fn toggle(s: &mut Phantom) {
+    match s.menu == Menu::Open(Open::Header) {
+        true => close(s),
+        false => crate::overlay::open_menu(s, Open::Header),
+    }
+}
+
+fn close(s: &mut Phantom) {
+    s.menu = s.menu.then(Event::Close);
+    s.header_menu = Subs::default();
+}
+
+/// F10, or Alt pressed and let go with nothing between, opens the main menu where the header has
+/// one, and closes it; whether it was one of those. Any other key, before the main window's own
+/// keys see it, ends an Alt's tap ([`interrupt`]).
+pub fn on_key(s: &mut Phantom, ev: &KeyEvent) -> bool {
+    if !s.frame.menu() {
+        return false;
+    }
+    let alt = |m: &Modifier| matches!(m, Modifier::AltLeft | Modifier::AltRight);
+    match &ev.key {
+        Key::Function(10) if ev.mods == rune::Mods::default() => toggle(s),
+        Key::Modifier { modifier, pressed: true } if alt(modifier) => {
+            // Alone: no other modifier held with it.
+            let rune::Mods { shift, cmd, ctrl, logo, .. } = ev.mods;
+            s.header_menu.alt = !(shift || cmd || ctrl || logo);
+            return false;
+        }
+        Key::Modifier { modifier, pressed: false } if alt(modifier) && std::mem::take(&mut s.header_menu.alt) => toggle(s),
+        _ => {
+            s.header_menu.alt = false;
+            return false;
+        }
+    }
+    true
+}
+
+/// A key the window sees before anything takes it: one that isn't Alt's own ends its tap, so Alt+F
+/// typed into a field opens nothing.
+pub fn interrupt(s: &mut Phantom, ev: &KeyEvent) {
+    if !matches!(ev.key, Key::Modifier { .. }) {
+        s.header_menu.alt = false;
+    }
+}
+
+impl Subs {
+    /// `menu`'s submenu open (Torrent ▸), as a scene shows it.
+    pub fn at(menu: &str) -> Subs {
+        Subs { top: Some(format!("{MENU}{menu}")), ..Subs::default() }
+    }
+
+    /// What a submenu's row asks: open or close it. A menu's (File ▸) closes whatever was open in
+    /// the one before.
+    fn set(&mut self, id: &str, open: bool) {
+        let id = Some(id.to_owned());
+        if id.as_deref().is_some_and(|id| id.starts_with(MENU)) {
+            if open || self.top == id {
+                self.inner = None;
+                self.top = open.then_some(id).flatten();
+            }
+        } else if open || self.inner == id {
+            self.inner = open.then_some(id).flatten();
+        }
+    }
+}
+
+/// The ids of a menu's submenu (`menu:File`) and of a submenu in one (`sub:View:Columns`).
+const MENU: &str = "menu:";
+const SUB: &str = "sub:";
+
+/// The main menu for `menus`, the menu bar's: a submenu each, the app menu's items after them,
+/// each submenu open as `subs` says.
+pub fn entries(menus: &[menu_bar::Menu], subs: &Subs) -> Vec<Entry> {
+    let (app, rest): (Vec<_>, Vec<_>) = menus.iter().partition(|m| m.name == "Phantom");
+    let mut entries: Vec<Entry> = rest
+        .into_iter()
+        .filter_map(|menu| {
+            let items = items(menu, subs);
+            let id = format!("{MENU}{}", menu.name);
+            let open = subs.top.as_deref() == Some(&id);
+            (!items.is_empty()).then(|| Entry::Sub { id: id.into(), label: menu.name.into(), icon: None, entries: items, open })
+        })
+        .collect();
+    entries.push(Entry::Separator);
+    entries.extend(app.into_iter().flat_map(|menu| items(menu, subs)));
+    tidy(entries)
+}
+
+/// A menu's items as the main menu shows them, separators where the menu bar has them.
+fn items(menu: &menu_bar::Menu, subs: &Subs) -> Vec<Entry> {
+    let entries = menu.items.iter().filter_map(|item| match item {
+        Item::Separator => Some(Entry::Separator),
+        Item::Own(own) => Some(own_entry(own, None)),
+        Item::Submenu { title, enabled: false, .. } => {
+            Some(Entry::Disabled { id: format!("{SUB}{}:{title}", menu.name).into(), label: (*title).into(), hint: None, icon: None, checked: None })
+        }
+        Item::Submenu { title, enabled: true, items } => {
+            let id = format!("{SUB}{}:{title}", menu.name);
+            let open = subs.inner.as_deref() == Some(&id);
+            let entries = items.iter().map(|own| own_entry(own, Some(own.checked))).collect();
+            Some(Entry::Sub { id: id.into(), label: (*title).into(), icon: None, entries, open })
+        }
+        Item::Standard { shown: false, .. } | Item::Standard { elsewhere: Elsewhere::MacOnly, .. } => None,
+        Item::Standard { action, title, keys, enabled, .. } => Some(choice(action, title, Some(keys.hint()), *enabled, None)),
+        Item::System { elsewhere: Elsewhere::MacOnly, .. } => None,
+        Item::System { title, keys, .. } => Some(choice(title, title, keys.map(|k| k.hint()), true, None)),
+    });
+    tidy(entries.collect())
+}
+
+/// One of Phantom's own items: `checked`, in a submenu of ticks (View ▸ Columns), with the check in
+/// its gutter as Phantom's menus draw one.
+fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
+    let hint = match own.keys {
+        Keys::None => None,
+        Keys::Matched(k) | Keys::Shown(k) => Some(k.hint()),
+    };
+    choice(&own.id, &own.title, hint, own.enabled, checked)
+}
+
+fn choice(id: &str, label: &str, hint: Option<String>, enabled: bool, checked: Option<bool>) -> Entry {
+    let icon = checked.filter(|on| *on).map(|_| Icon::Check);
+    let (id, label) = (id.to_owned().into(), label.to_owned());
+    match enabled {
+        true => Entry::Choice { id, label, hint, icon, checked },
+        false => Entry::Disabled { id, label, hint, icon, checked },
+    }
+}
+
+/// No separator first, last, or next to another: what was between them was left out.
+fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let after_one = out.last().is_none_or(|e| matches!(e, Entry::Separator));
+        if !(matches!(entry, Entry::Separator) && after_one) {
+            out.push(entry);
+        }
+    }
+    if matches!(out.last(), Some(Entry::Separator)) {
+        out.pop();
+    }
+    out
+}
+
+/// What a pick in the main menu does: a submenu's row opens it; any other item runs as the menu
+/// bar's would, if the menu bar still offers it.
+fn pick(s: &mut Phantom, id: &str, tx: &mut Tx) {
+    if id.starts_with(MENU) || id.starts_with(SUB) {
+        return s.header_menu.set(id, true);
+    }
+    close(s);
+    let menus = menu_bar::build(s, AROUND);
+    let items = menus.iter().flat_map(|m| &m.items);
+    for item in items {
+        match item {
+            Item::Own(own) if own.id == id => return menu_bar::run(s, &own.pick, AROUND, tx),
+            Item::Submenu { items, .. } => {
+                if let Some(own) = items.iter().find(|own| own.id == id) {
+                    return menu_bar::run(s, &own.pick, AROUND, tx);
+                }
+            }
+            Item::Standard { action, keys, enabled, shown, elsewhere, .. } if *action == id => {
+                return elsewhere_does(s, elsewhere, *keys, *enabled && *shown, tx);
+            }
+            Item::System { title, keys: Some(keys), elsewhere, .. } if *title == id => return elsewhere_does(s, elsewhere, *keys, true, tx),
+            Item::System { title, elsewhere: Elsewhere::Pick(p), .. } if *title == id => return menu_bar::run(s, p, AROUND, tx),
+            Item::Own(_) | Item::Separator | Item::Standard { .. } | Item::System { .. } => {}
+        }
+    }
+}
+
+/// An item of macOS's, picked in the main menu: its key to the window, or its pick.
+fn elsewhere_does(s: &mut Phantom, elsewhere: &Elsewhere, keys: crate::shortcuts::Chord, enabled: bool, tx: &mut Tx) {
+    match elsewhere {
+        Elsewhere::Key if enabled => tx.send_key(keys.event()),
+        Elsewhere::Pick(pick) => menu_bar::run(s, pick, AROUND, tx),
+        Elsewhere::Key | Elsewhere::MacOnly => {}
+    }
+}

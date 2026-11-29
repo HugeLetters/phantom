@@ -87,8 +87,7 @@ pub fn around(s: &Phantom) -> Around {
     Around { front: Some(s.front), panel: false }
 }
 
-/// ⌘W with a panel of macOS's in front (About): it closes.
-#[cfg(any(target_os = "macos", test))]
+/// ⌘W with a panel of macOS's in front (About): it closes. Nothing elsewhere, which has none.
 pub fn close_panel() {
     #[cfg(target_os = "macos")]
     appkit::close_key_window();

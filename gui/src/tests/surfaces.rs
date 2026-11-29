@@ -45,13 +45,13 @@ fn menu_lines(menu: &Menu) -> Vec<String> {
                 lines.push(format!("    {title} ▸{}", if *enabled { "" } else { "  (greyed)" }));
                 lines.extend(items.iter().map(|i| own_line(i, "        ")));
             }
-            Item::Standard { action, title, keys, enabled, shown } => lines.push(format!(
+            Item::Standard { action, title, keys, enabled, shown, .. } => lines.push(format!(
                 "    {title}  {}{}{}  @{action}",
                 keys.hint(),
                 if *enabled { "" } else { "  (greyed)" },
                 if *shown { "" } else { "  (hidden)" }
             )),
-            Item::System { title, keys } => lines.push(format!("    {title}{}", keys.map_or(String::new(), |k| format!("  {}", k.hint())))),
+            Item::System { title, keys, .. } => lines.push(format!("    {title}{}", keys.map_or(String::new(), |k| format!("  {}", k.hint())))),
         }
     }
     lines
@@ -63,7 +63,7 @@ fn ui_entries(entries: &[ui::Entry], indent: &str, out: &mut Vec<String>) {
             ui::Entry::Choice { id, label, hint, icon, checked } => {
                 out.push(format!("{indent}{label}  {hint:?} {icon:?} {checked:?}  #{id}"))
             }
-            ui::Entry::Disabled { id, label, icon, checked } => out.push(format!("{indent}{label} (disabled) {icon:?} {checked:?}  #{id}")),
+            ui::Entry::Disabled { id, label, icon, checked, .. } => out.push(format!("{indent}{label} (disabled) {icon:?} {checked:?}  #{id}")),
             ui::Entry::Sub { id, label, icon, entries, open } => {
                 out.push(format!("{indent}{label} ▸ {icon:?} open: {open}  #{id}"));
                 ui_entries(entries, &format!("{indent}    "), out);

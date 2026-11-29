@@ -223,6 +223,27 @@ right-click menus and the palette leave out what doesn't apply, but the right-cl
 torrent's commands while an Undo puts it back (#468). Copy copies the selected torrents' magnet links and Paste
 adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text.
 
+**Header**:
+The band across the top of the main window, the same on every OS: the window buttons, the toolbar
+(the link field, Add, Add file…) and, off the Mac, the main menu, with no title bar of the system's
+above it. Its free room moves the window. What the OS puts in it is the header seam's
+(`platform::header`, `WindowFrame`: one adapter per OS); the layout, mirrored to the buttons' side,
+is the same everywhere.
+_Avoid_: title bar, toolbar (for the whole band), header bar
+
+**Window buttons**:
+The window's own close, minimize and maximize: the traffic lights on the Mac, GNOME's on Linux. They
+sit where the OS puts them, in its order (GNOME's `button-layout`: by default close alone at the
+right), in every theme; a theme may restyle them, never move them.
+_Avoid_: traffic lights (for every OS), caption buttons, decorations
+
+**Main menu**:
+The ☰ button in the header off the Mac, at the end away from the window buttons, and its menu: the
+menu bar's menus (File, Edit, Torrent, View, Window) as its submenus, then Settings… and Quit
+Phantom, with the menu bar's items, keys and greying, built from the same declaration. A tap of Alt
+or F10 opens it.
+_Avoid_: hamburger, app menu, primary menu
+
 **Menu entry**:
 Linux's way into Phantom from the app grid and the dock: `io.github.hugeletters.phantom.desktop`
 in `~/.local/share/applications`, named after the app id the windows report, and its icon in the

@@ -71,7 +71,7 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Ent
             };
             entries.push(match offer {
                 Offer::Enabled => Entry::Choice { id, label, hint: spec.hint(), icon, checked },
-                Offer::PutBack | Offer::Disabled | Offer::Hidden => Entry::Disabled { id, label, icon, checked },
+                Offer::PutBack | Offer::Disabled | Offer::Hidden => Entry::Disabled { id, label, hint: None, icon, checked },
             });
         }
     }

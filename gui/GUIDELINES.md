@@ -52,6 +52,14 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 | Delete: ⌘⌫ | Delete: Ctrl+Delete (Backspace is only text's) |
 | Reveal in Finder | Show in Files |
 
+- **The window buttons sit where the OS puts them, in its order, in every theme; a theme restyles
+  them, never moves them.** The header's layout mirrors to their side, the main menu (☰) at the
+  other end, nothing cut at the 640 pt minimum (`gui/src/tests/header.rs`,
+  `the_header_fits_whole_wherever_the_window_buttons_are`).
+- **Off the Mac the menu bar is the main menu (☰)**: the same items, keys and greying, from one
+  declaration (`menu_bar.rs`; `the_main_menu_shows_the_menu_bars_items_greyed_as_it_greys_them`).
+  What's the Mac's alone (About, Hide, Help's search) is left out.
+
 ## Sheets and windows
 
 - **One sheet over Settings at a time**; opening one ends the open one (`open_over`, #567). From

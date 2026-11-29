@@ -9,6 +9,7 @@ pub mod desktop_entry;
 pub mod dock_icon;
 #[cfg(target_os = "linux")]
 pub mod file_manager;
+pub mod header;
 pub mod instance;
 #[cfg(target_os = "linux")]
 pub mod launch_args;

@@ -31,6 +31,9 @@ pub enum Open {
     /// The list's columns, each ticked while it's wanted (#33), opened by a right-click on the
     /// list's header at the point `at`.
     Columns { at: (f32, f32) },
+    /// The header's main menu (☰), off the Mac: the menu bar's menus, under its button, opened by
+    /// a click on it, a tap of Alt or F10 (`views::header_menu`).
+    Header,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +73,7 @@ mod tests {
         Open::Row { .. } => [Open::Row { id: 1, at: (3.0, 4.0) }, Open::Row { id: 2, at: (5.0, 6.0) }],
         Open::File { .. } => [Open::File { at: (7.0, 8.0) }],
         Open::Columns { .. } => [Open::Columns { at: (9.0, 1.0) }],
+        Open::Header => [Open::Header],
     });
 
     every!(Menu {

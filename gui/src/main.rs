@@ -13,8 +13,7 @@ mod changes;
 mod commands;
 mod listed;
 mod menu;
-// The menu bar, as data: shown on macOS only; its tests run everywhere.
-#[cfg(any(target_os = "macos", test))]
+// The menu bar, as data: macOS shows it at the top of the screen, elsewhere the header's main menu.
 mod menu_bar;
 mod model;
 mod notice;
@@ -125,6 +124,9 @@ fn scripted_drag(now: f64, tx: &mut Tx) {
 /// setting's (through the shortcut table); Escape closes the status bar's popover, or else clears
 /// the selection, which closes the details pane.
 fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if views::header_menu::on_key(s, ev) {
+        return true;
+    }
     match ev.key {
         Key::Command(',') => s.settings.post(|w, _| model::settings::open(w)),
         // The popover first, as the bar's machine says: Escape closes it and nothing else.
@@ -515,6 +517,14 @@ fn kept_app_icon(
     .with_tints(tints)
 }
 
+/// The demo list, a torrent selected, under Linux's header with the window buttons as `layout`
+/// puts them.
+fn header_scene(s: &mut Phantom, layout: &str) {
+    s.service = Box::new(demo_service());
+    s.table.select("0");
+    s.frame = Box::new(platform::header::Still::gnome(layout));
+}
+
 fn spec() -> AppSpec<Phantom> {
     AppSpec {
         on_key: Some(on_key),
@@ -557,6 +567,22 @@ fn spec() -> AppSpec<Phantom> {
             ("single-file", |s| {
                 s.service = Box::new(demo_service());
                 s.table.select("0");
+            }),
+            // The header as Linux has it (`platform::header`), the window buttons where GNOME's
+            // `button-layout` puts them: close alone at the right (GNOME's default), all three at the
+            // right, all three at the left; the main menu open, and its Torrent menu. A still draws
+            // no window buttons, only their room.
+            ("header-linux", |s| header_scene(s, "appmenu:close")),
+            ("header-linux-right", |s| header_scene(s, ":minimize,maximize,close")),
+            ("header-linux-left", |s| header_scene(s, "close,minimize,maximize:")),
+            ("header-menu", |s| {
+                header_scene(s, "appmenu:close");
+                s.menu = menu::Menu::Open(menu::Open::Header);
+            }),
+            ("header-menu-torrent", |s| {
+                header_scene(s, "appmenu:close");
+                s.menu = menu::Menu::Open(menu::Open::Header);
+                s.header_menu = views::header_menu::Subs::at("Torrent");
             }),
             // The window (#33): a torrent in an error, at a seeding limit; a list of two torrents, one of many
             // files, the pane taking the room; the Info tab; the columns in another order.
@@ -1560,8 +1586,8 @@ fn main() {
     }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::data_dir().join("gui.json")) } else { Ok(vec![]) };
-    // The toolbar is in the titlebar band (#33): only its empty parts move the window.
-    let main_app = App::new(spec()).chrome(rune::Chrome { drag_regions: true, ..rune::Chrome::DEFAULT });
+    // The toolbar is in the header band (#33), framed as the OS frames it (`platform::header`).
+    let main_app = platform::header::os().install(App::new(spec()), theme::Spacing::phantom().toolbar);
     let mut app = main_app
         .standard_menus()
         .keep_running()

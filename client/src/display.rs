@@ -32,6 +32,11 @@ pub fn dismiss_glyph() -> &'static str {
     "×"
 }
 
+/// The header's ☰ button off the Mac, as a screen reader names it: GNOME's word for it.
+pub fn main_menu() -> &'static str {
+    "Main menu"
+}
+
 pub fn dismiss() -> &'static str {
     "Dismiss"
 }

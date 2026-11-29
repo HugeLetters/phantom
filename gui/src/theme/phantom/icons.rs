@@ -180,6 +180,12 @@ static NEXT: Drawing = Drawing {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/>"#,
 };
 
+static MENU: Drawing = Drawing {
+    name: "phantom-menu",
+    view: 24.0,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/>"#,
+};
+
 /// Phantom draws every icon.
 pub fn icon(icon: Icon) -> &'static Drawing {
     match icon {
@@ -213,5 +219,6 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::Next => &NEXT,
         Icon::ResumeSolid => &RESUME_SOLID,
         Icon::PauseSolid => &PAUSE_SOLID,
+        Icon::Menu => &MENU,
     }
 }

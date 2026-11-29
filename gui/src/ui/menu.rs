@@ -23,15 +23,18 @@ pub enum Entry {
         /// gutter), never the kit's own mark at the right edge, which is blanked.
         checked: Option<bool>,
     },
-    /// A choice that can't be picked now: drawn dimmed, `checked` as [`Entry::Choice`]'s.
+    /// A choice that can't be picked now: drawn dimmed, its shortcut too, `checked` as
+    /// [`Entry::Choice`]'s.
     Disabled {
         id: Cow<'static, str>,
         label: String,
+        hint: Option<String>,
         icon: Option<Icon>,
         checked: Option<bool>,
     },
     /// A choice that opens more to its right while `open` (Move to ▸): picking it calls the pick's
-    /// handler with `id`, to open or close it; its entries are picked as the menu's own.
+    /// handler with `id`, to open or close it, or in a [`Ui::pull_down`] its submenu handler; its
+    /// entries are picked as the menu's own.
     Sub {
         id: Cow<'static, str>,
         label: String,
@@ -52,6 +55,9 @@ const MIN_WIDTH: f32 = 280.0;
 /// An item's icon, and the kit's gap between an item's parts.
 const ICON: f32 = 14.0;
 const GAP: f32 = 8.0;
+
+/// A pull-down's submenu handler ([`Ui::pull_down`]).
+type OnSub<S> = std::rc::Rc<dyn Fn(&mut S, &str, bool)>;
 
 /// Where an open menu is.
 #[derive(Clone, Copy)]
@@ -92,6 +98,41 @@ impl Ui {
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) -> El {
+        self.built_menu(least, key, trigger, open, entries, on_pick, None, on_close, layer)
+    }
+
+    /// A pull-down under `trigger` (the header's main menu), whose submenus the kit opens and
+    /// closes, by the pointer resting on their row and by → and ←: `on_sub` hears a submenu's id
+    /// and whether it's to be open, which the next frame's entries say back (`Entry::Sub::open`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn pull_down<S: 'static>(
+        &self,
+        key: impl Into<String>,
+        trigger: El,
+        open: bool,
+        entries: Vec<Entry>,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_sub: impl Fn(&mut S, &str, bool) + 'static,
+        on_close: impl Fn(&mut S) + 'static,
+        layer: &mut Vec<El>,
+    ) -> El {
+        let open = open.then_some(At::Below);
+        self.built_menu(0.0, key, trigger, open, entries, on_pick, Some(std::rc::Rc::new(on_sub)), on_close, layer)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn built_menu<S: 'static>(
+        &self,
+        least: f32,
+        key: impl Into<String>,
+        trigger: El,
+        open: Option<At>,
+        entries: Vec<Entry>,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_sub: Option<OnSub<S>>,
+        on_close: impl Fn(&mut S) + 'static,
+        layer: &mut Vec<El>,
+    ) -> El {
         // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
         // Trash)"), and never narrower than a short menu has always been.
         let width = self.menu_width(&entries).max(least);
@@ -104,7 +145,7 @@ impl Ui {
             menu = match entry {
                 Entry::Title(title) => menu.group_label(title),
                 Entry::Separator => menu.separator(),
-                item => menu.item(self.menu_item(item, &on_pick)),
+                item => menu.item(self.menu_item(item, &on_pick, on_sub.as_ref())),
             };
         }
         // The kit draws a checked item's mark at the right edge; Phantom's is the icon in the gutter
@@ -115,7 +156,12 @@ impl Ui {
     }
 
     /// A choice, or a submenu with its own, as the kit draws it.
-    fn menu_item<S: 'static>(&self, entry: Entry, on_pick: &(impl Fn(&mut S, &str, &mut Tx) + Clone + 'static)) -> MenuItem {
+    fn menu_item<S: 'static>(
+        &self,
+        entry: Entry,
+        on_pick: &(impl Fn(&mut S, &str, &mut Tx) + Clone + 'static),
+        on_sub: Option<&OnSub<S>>,
+    ) -> MenuItem {
         let (id, label, icon) = match &entry {
             Entry::Choice { id, label, icon, .. } | Entry::Sub { id, label, icon, .. } | Entry::Disabled { id, label, icon, .. } => {
                 (id.clone(), label.clone(), *icon)
@@ -139,23 +185,33 @@ impl Ui {
                     None => item,
                 }
             }
-            Entry::Disabled { checked, .. } => {
-                let item = item.disabled(true);
+            Entry::Disabled { checked, hint, .. } => {
+                let mut item = item.disabled(true);
+                if let Some(hint) = hint {
+                    item = item.shortcut(hint);
+                }
                 match checked {
                     Some(on) => item.checked(on),
                     None => item,
                 }
             }
-            Entry::Sub { entries, open, .. } => {
+            Entry::Sub { id, entries, open, .. } => {
                 let sub = entries
                     .into_iter()
                     .map(|e| match e {
                         Entry::Title(title) => MenuEntry::Label(title),
                         Entry::Separator => MenuEntry::Separator,
-                        item => MenuEntry::item(self.menu_item(item, on_pick)),
+                        item => MenuEntry::item(self.menu_item(item, on_pick, on_sub)),
                     })
                     .collect();
-                item.submenu(sub, open)
+                let item = item.submenu(sub, open);
+                match on_sub {
+                    Some(on_sub) => {
+                        let on_sub = on_sub.clone();
+                        item.on_submenu(move |s: &mut S, open| on_sub(s, &id, open))
+                    }
+                    None => item,
+                }
             }
             Entry::Title(_) | Entry::Separator => unreachable!("not an item"),
         }
@@ -177,7 +233,7 @@ impl Ui {
         };
         let widest = entries.iter().map(|e| match e {
             Entry::Choice { label, hint, .. } => item(label, hint),
-            Entry::Disabled { label, .. } => item(label, &None),
+            Entry::Disabled { label, hint, .. } => item(label, hint),
             // Its chevron at the right edge, the width of a key's gap and a glyph.
             Entry::Sub { label, .. } => item(label, &None) + GAP + 16.0,
             Entry::Title(title) => 24.0 + measure(title, k.ty.small_medium),

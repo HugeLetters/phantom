@@ -680,9 +680,11 @@ fn the_selected_row_stays_in_view() {
 /// The link field, with Add at its end, sits in the window's middle in the titlebar band, Add file…
 /// after it, with free room either side to drag the window by; its placeholder shows whole at
 /// the default size and at the smallest window. In full screen (no traffic lights) it's in the middle too.
+/// The Mac's band, on every OS: the header's layout for Linux's is `tests/header.rs`.
 #[test]
 fn the_link_field_is_centred_in_the_band() {
     let mut rt = app(listed());
+    rt.state.frame = Box::new(crate::platform::header::Mac);
     for (inset, width, placeholder) in [(67.0, 960.0, PLACEHOLDERS[0]), (0.0, 960.0, PLACEHOLDERS[0]), (67.0, 640.0, PLACEHOLDERS[0])] {
         rt.set_titlebar_inset(inset);
         resize(&mut rt, width, 400.0);

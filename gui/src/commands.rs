@@ -160,14 +160,11 @@ pub enum Focus {
     /// As `List`, a text field of the window having the focus: ⌫ and ⌘⌫ are its own.
     Field,
     /// A dialog, a menu or the palette is over the window. This and the two below are only the
-    /// menu bar's to see.
-    #[cfg(any(target_os = "macos", test))]
+    /// menu bar's to see (the main menu's, off the Mac).
     Modal,
     /// A panel of macOS's (a file picker, About) has the keyboard.
-    #[cfg(any(target_os = "macos", test))]
     Panel,
     /// Another window is in front, or none.
-    #[cfg(any(target_os = "macos", test))]
     Away,
 }
 
@@ -791,10 +788,7 @@ impl InApp {
                 keywords: &["open", "torrent", "import", "new", "download"],
                 scope: Scope::MAIN,
                 // Also with Settings in front, or no window: the main one comes back for it.
-                #[cfg(any(target_os = "macos", test))]
                 when: Some(|ctx, _| !matches!(ctx.focus, Focus::Modal | Focus::Panel)),
-                #[cfg(not(any(target_os = "macos", test)))]
-                when: None,
                 run: |s, _, tx| crate::views::toolbar::add_torrent_file(s, tx),
             },
             InApp::Undo => Decl {

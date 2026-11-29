@@ -34,7 +34,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, shown: &[Column
         .map(|(c, wanted)| {
             let (id, label, icon, checked) = (c.id().into(), c.title().into(), wanted.then_some(Icon::Check), Some(wanted));
             if shown == [c] {
-                return Entry::Disabled { id, label, icon, checked };
+                return Entry::Disabled { id, label, hint: None, icon, checked };
             }
             Entry::Choice { id, label, hint: (wanted && !shown.contains(&c)).then(|| client::display::no_room().into()), icon, checked }
         })

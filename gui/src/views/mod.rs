@@ -7,6 +7,7 @@ pub(crate) mod columns_menu;
 pub(crate) mod details;
 mod empty;
 pub(crate) mod file_menu;
+pub(crate) mod header_menu;
 pub(crate) mod palette;
 pub(crate) mod row_menu;
 pub mod settings;
@@ -68,17 +69,22 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             ui.tooltip_under("rename-note", details::RENAME_FIELD, &client::display::name_problem(why), &mut overlays);
         }
     }
+    // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
+    cx.titlebar_height(sp.toolbar);
+    let header = crate::platform::header::Header::of(&*s.frame, cx);
     let inset = cx.titlebar_inset();
     // The band's room, as last laid out (the default window's before the first layout).
     let band = toolbar::Band {
         width: cx.layout_size("app").map_or(960.0, |[w, _]| w),
-        inset,
+        header,
         add: cx.layout_size("add-focus").map_or(50.0, |[w, _]| w),
         add_file: cx.layout_size("add-file").map_or(84.0, |[w, _]| w),
+        menu: cx.layout_size(header_menu::BUTTON).map_or(32.0, |[w, _]| w),
         edge: sp.s6,
         gap: sp.s3,
     };
-    let toolbar = toolbar::toolbar(s, ui, band, &mut overlays);
+    let menu = header.menu.then(|| header_menu::button(s, ui, &mut overlays));
+    let toolbar = toolbar::toolbar(s, ui, band, menu, &mut overlays);
     let page = ui.page().key("app").child(toolbar);
     let mut page = page.child(body);
     // The room above the status bar for its popover, from where it was last drawn: under the
@@ -96,7 +102,12 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     clash::overlay(s, ui, window, &mut overlays);
     // On the root, where Rune routes window-level pastes and drops: drop .torrent files
     // anywhere, or paste a magnet link with no field focused.
-    ui.root(page, overlays).on_drop_files(|s: &mut Phantom, files, _| add_files(s, files)).accepts_extensions(&["torrent"]).on_paste(
+    // Any key the window sees, before a field takes it, ends a tap of Alt (the main menu's).
+    let root = ui.root(page, overlays).on_key_preview(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut Tx| {
+        header_menu::interrupt(s, ev);
+        false
+    });
+    root.on_drop_files(|s: &mut Phantom, files, _| add_files(s, files)).accepts_extensions(&["torrent"]).on_paste(
         |s: &mut Phantom, pasted, _| match AddRequest::link(pasted) {
             Ok(request) => add(s, vec![request], Vec::new()),
             Err(problem) => add(s, Vec::new(), vec![AddFailure::not_a_link(pasted, problem)]),

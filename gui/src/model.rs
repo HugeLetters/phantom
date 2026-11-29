@@ -151,6 +151,11 @@ pub struct Phantom {
     pub service_settings: Option<proto::Settings>,
     /// The row menu whose Move to ▸ is open: its submenu shows while that menu is the one open.
     pub move_sub: Option<crate::menu::Open>,
+    /// How the OS frames the window, its header with it: where the window buttons are, and whether
+    /// the header has the main menu (`platform::header`).
+    pub frame: Box<dyn crate::platform::header::WindowFrame>,
+    /// The main menu's open submenus, while it's open (`views::header_menu`).
+    pub header_menu: crate::views::header_menu::Subs,
 }
 
 /// One batch of adds made with no control in the window (files dropped on it or opened from
@@ -409,6 +414,8 @@ impl Phantom {
             default_folder: None,
             service_settings: None,
             move_sub: None,
+            frame: crate::platform::header::os(),
+            header_menu: Default::default(),
         }
     }
 
@@ -580,7 +587,7 @@ pub fn close_empty_menu(s: &mut Phantom) {
         Menu::Closed => return,
         Menu::Open(MenuOpen::Row { .. }) => crate::commands::on_torrents_offered(s).is_empty(),
         Menu::Open(MenuOpen::File { .. }) => crate::commands::on_files_offered(s).is_empty(),
-        Menu::Open(MenuOpen::Columns { .. }) => false,
+        Menu::Open(MenuOpen::Columns { .. } | MenuOpen::Header) => false,
     };
     if empty {
         s.menu = s.menu.then(Event::Close);
