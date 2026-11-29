@@ -284,7 +284,9 @@ fn pick_choice_then(rt: &mut Runtime<Phantom>, menu: &str, label: &str, after: f
 /// sends at most one snapshot per [`proto::SNAPSHOTS_EVERY`], as the real service's does, so a
 /// change within that of its last waits for it.
 pub(crate) fn streamed<S: 'static>(rt: &mut Runtime<S>, probe: &Probe) {
-    frames_until_streamed(probe, || rt.frame(FRAME));
+    frames_until_streamed(probe, || {
+        rt.frame(FRAME);
+    });
 }
 
 /// [`streamed`], for `frame` advancing the app clock by a frame.
