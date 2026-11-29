@@ -1589,9 +1589,14 @@ pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
 }
 
 /// A failed command for one torrent called `name`, as an entry of an error notice's list: the name,
-/// and why under it, a path on a line of its own.
+/// and why under it, a path on a line of its own. A file used by another torrent of the same name
+/// says "Used by another torrent with the same name", not that name again.
 pub fn command_failure(name: &str, failure: &Failure) -> (String, Reason) {
     match failure {
+        // Two torrents of one name would read as the torrent itself: say it's another.
+        Failure::Refused(Refusal::Torrent { why: TorrentRefusal::UsedBy { other, path }, .. }) if other.name == name => {
+            (name.to_owned(), Reason::at("Used by another torrent with the same name", path))
+        }
         Failure::Refused(Refusal::Torrent { why, .. }) => (name.to_owned(), refused_why(why)),
         other => (name.to_owned(), Reason::new(sentence(&format!("{other:#}")))),
     }
@@ -1705,6 +1710,16 @@ mod tests {
 
     fn at(path: &str) -> AbsolutePath {
         AbsolutePath::new(path).unwrap()
+    }
+
+    #[test]
+    fn a_file_used_by_a_torrent_of_the_same_name_says_another_torrent() {
+        let used = |other: &str| {
+            let why = TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: other.into() }, path: at("/d/Album/a.mkv") };
+            command_failure("Album", &crate::Failure::Refused(Refusal::Torrent { id: 3, why })).1
+        };
+        assert_eq!(used("Album"), Reason::at("Used by another torrent with the same name", &at("/d/Album/a.mkv")), "the same name");
+        assert_eq!(used("Film"), Reason::at("Used by Film", &at("/d/Album/a.mkv")), "another name");
     }
 
     /// Reveal is Finder's on macOS and Files' elsewhere, and this build's is its platform's.

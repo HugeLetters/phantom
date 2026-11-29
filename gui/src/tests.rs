@@ -1075,7 +1075,7 @@ fn download_over_a_file_another_torrent_uses_is_refused_naming_it() {
     let notice = rt.state.bar.newest().cloned().expect("told");
     assert_eq!(notice.severity, crate::notice::Severity::Error);
     let told = format!("{} {:?}", notice.short, notice.more);
-    assert!(told.contains("Used by Zero"), "{told}");
+    assert!(told.contains("Used by another torrent with the same name"), "{told}");
     assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch, "nothing moved");
     assert_eq!(find_torrent(&rt, 0).status, Status::Downloading);
 }
