@@ -443,7 +443,7 @@ impl OnTorrents {
                 name: display::download_over(),
                 icon: Some(Icon::DownloadOver),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["overwrite", "replace", "redownload", "mismatch"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, _| send(s, Action::DownloadOver, TorrentCommand::DownloadOver),
