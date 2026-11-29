@@ -1121,7 +1121,7 @@ impl SettingName {
     ];
 
     /// Its name in `settings.json`.
-    pub fn key(self) -> &'static str {
+    pub const fn key(self) -> &'static str {
         match self {
             SettingName::DefaultDestination => "default_destination",
             SettingName::ListenPort => "listen_port",

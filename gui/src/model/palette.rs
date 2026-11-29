@@ -456,10 +456,8 @@ fn on_off(on: bool) -> String {
 }
 
 /// A service setting's value as the palette shows it: "On", "6881", "Unlimited", a folder's name.
-fn service_value(key: &str, settings: &proto::Settings) -> String {
-    let name = proto::SettingName::ALL.into_iter().find(|n| n.key() == key);
-    let Some(name) = name else { return String::new() };
-    match name {
+fn service_value(setting: &st::ServiceSetting, settings: &proto::Settings) -> String {
+    match setting.name {
         proto::SettingName::DefaultDestination => settings
             .default_destination
             .as_ref()
@@ -566,7 +564,7 @@ pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
         ..setting_entry(f.label.to_owned(), f.kind, String::new(), None, f.keywords)
     }));
     for setting in &SERVICE {
-        let value = s.service_settings().map(|settings| service_value(setting.key, settings));
+        let value = s.service_settings().map(|settings| service_value(setting, settings));
         out.push(Entry {
             tab: Some(setting.tab),
             scope: setting.scope,
@@ -1449,7 +1447,7 @@ impl Host for Phantom {
     fn flip_switch(&mut self, switch: Switch, name: &str) {
         let Some(on) = self.service_settings.as_ref().map(|settings| switch.stored(settings)) else { return };
         let words = format!("{name}: {}", on_off(!on));
-        st::send(self, st::Row::Switch(switch), switch.set(!on), move |s| s.tell(words));
+        st::send(self, switch.set(!on), move |s| s.tell(words));
     }
 
     fn set_theme(&mut self, side: Side, key: &'static str, value: Value) {

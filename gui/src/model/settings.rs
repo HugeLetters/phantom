@@ -18,11 +18,14 @@
 pub mod customize;
 pub mod palette;
 pub mod presets;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use client::setting::ValueProblem;
 use client::{Failure, display, setting};
 use proto::{Direction, SeedingLimit, Setting, SettingName, Settings};
 use rune::{FileDialogOptions, TextEdit, Tx};
@@ -137,7 +140,7 @@ pub struct SettingsSheet {
     /// The chip an undo of an Apply focuses, with `focus` naming the saved presets.
     pub chip: Option<Chip>,
     /// Changes sent and not answered yet, oldest first: a control shows what was last asked of it.
-    pub waiting: Vec<Waiting>,
+    pub waiting: Vec<Setting>,
     /// The setting, by its name in the settings file, whose control takes focus as the sheet opens.
     pub focus: Option<&'static str>,
     /// The text fields that had the focus when the last frame began, to see one let go of it.
@@ -214,29 +217,6 @@ pub struct SaveAs {
     pub replace: Option<Name>,
 }
 
-/// A change on its way to the service.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Waiting {
-    Folder,
-    Port,
-    /// The switch turned on or off.
-    Switch(Switch, bool),
-    Limit(Direction),
-    Seeding(SeedingLimit),
-}
-
-impl Waiting {
-    fn row(self) -> Row {
-        match self {
-            Waiting::Folder => Row::Folder,
-            Waiting::Port => Row::Port,
-            Waiting::Switch(switch, _) => Row::Switch(switch),
-            Waiting::Limit(direction) => Row::Limit(direction),
-            Waiting::Seeding(at) => Row::Seeding(at),
-        }
-    }
-}
-
 /// A service setting that's on or off, shown as a switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Switch {
@@ -245,11 +225,19 @@ pub enum Switch {
 }
 
 impl Switch {
-    /// Its name in the settings file.
-    pub fn name(self) -> &'static str {
-        match self {
-            Switch::KeepAwake => "keep_awake",
-            Switch::Upnp => "upnp",
+    /// What `setting`, sent, asks of this switch: on or off, if it's this switch's.
+    fn asked(self, setting: &Setting) -> Option<bool> {
+        match (self, setting) {
+            (Switch::KeepAwake, Setting::KeepAwake(on)) | (Switch::Upnp, Setting::Upnp(on)) => *on,
+            (
+                _,
+                Setting::DefaultDestination(_)
+                | Setting::ListenPort(_)
+                | Setting::Upnp(_)
+                | Setting::KeepAwake(_)
+                | Setting::SpeedLimit { .. }
+                | Setting::StopSeeding { .. },
+            ) => None,
         }
     }
 
@@ -301,25 +289,54 @@ impl Tab {
     }
 }
 
-/// How a service setting is changed: its control's kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a service setting is changed: its control.
+#[derive(Clone, Copy, Debug)]
 pub enum Control {
     /// A folder chosen in a picker, or cleared.
     Folder,
-    /// A text field: the listening port.
-    Port,
     Switch(Switch),
-    /// A text field: a speed limit.
-    Limit(Direction),
-    /// A text field: when seeding stops.
-    Seeding(SeedingLimit),
+    /// A text field, applied by Return or as it loses the focus.
+    Field(Field),
 }
 
-/// A service setting as the Settings screen draws it and the command palette lists it: one row of
-/// [`SERVICE`], so neither keeps a list of its own.
+/// A service setting's text field: how it's drawn, what it shows of the settings, and its text
+/// read as the change it asks for. Only the text is read here: what the change then does, and
+/// what's refused, the service's `lifecycle::settings` decides (the fake's too).
+#[derive(Clone, Copy, Debug)]
+pub struct Field {
+    /// The field's key: `port-field`.
+    pub key: &'static str,
+    /// How wide it is.
+    pub width: f32,
+    /// What it shows while empty: "Unlimited". `None` for one that's never empty.
+    pub placeholder: Option<&'static str>,
+    /// What it shows of `settings`: the value exactly, or empty for none.
+    pub text: fn(&Settings) -> String,
+    /// Its text as the change it asks for, or why the text can't be one.
+    pub parse: fn(&str) -> Result<Setting, ValueProblem>,
+    /// What the value means, under the row.
+    pub meaning: fn(&Settings) -> String,
+    /// A button beside it that sets it back to what the service picks, while that's not what it is.
+    pub reset: Option<Reset>,
+}
+
+/// A field's button that sets its setting back: the port's Pick automatically.
+#[derive(Clone, Copy, Debug)]
+pub struct Reset {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// Whether it shows, for `settings`.
+    pub shown: fn(&Settings) -> bool,
+    /// The change it asks for.
+    pub to: fn() -> Setting,
+}
+
+/// A service setting, declared once: what Settings draws its row from, what the palette lists it
+/// by, and how its control changes it. One row of [`SERVICE`], so no one keeps a list of their own.
 #[derive(Debug)]
 pub struct ServiceSetting {
-    /// Its name in the settings file, which its row is keyed by.
+    pub name: SettingName,
+    /// Its name in the settings file, which its row is keyed by: `name`'s.
     pub key: &'static str,
     /// The tab its row is on.
     pub tab: Tab,
@@ -331,75 +348,178 @@ pub struct ServiceSetting {
 }
 
 impl ServiceSetting {
+    const fn new(name: SettingName, tab: Tab, control: Control, keywords: &'static [&'static str]) -> Self {
+        Self { name, key: name.key(), tab, control, keywords, scope: Scope::CLOSED }
+    }
+
     /// What Settings calls it: "Keep awake".
     pub fn label(&self) -> &'static str {
         display::setting_label(self.key)
+    }
+
+    /// Its text field, if it has one.
+    pub fn field(&self) -> Option<&Field> {
+        match &self.control {
+            Control::Field(field) => Some(field),
+            Control::Folder | Control::Switch(_) => None,
+        }
     }
 }
 
 /// Every service setting, in the order the tabs show their rows.
 pub const SERVICE: [ServiceSetting; 8] = [
-    ServiceSetting {
-        key: "default_destination",
-        tab: Tab::General,
-        control: Control::Folder,
-        keywords: &["downloads", "destination", "save", "location", "directory", "path"],
-        scope: Scope::CLOSED,
-    },
-    ServiceSetting {
-        key: "keep_awake",
-        tab: Tab::General,
-        control: Control::Switch(Switch::KeepAwake),
-        keywords: &["sleep", "caffeinate", "wake", "power", "insomnia"],
-        scope: Scope::CLOSED,
-    },
-    ServiceSetting {
-        key: "seed_ratio",
-        tab: Tab::General,
-        control: Control::Seeding(SeedingLimit::Ratio),
-        keywords: &["share", "upload", "limit"],
-        scope: Scope::CLOSED,
-    },
-    ServiceSetting {
-        key: "seed_time",
-        tab: Tab::General,
-        control: Control::Seeding(SeedingLimit::Time),
-        keywords: &["share", "upload", "limit", "duration", "hours"],
-        scope: Scope::CLOSED,
-    },
-    ServiceSetting {
-        key: "listen_port",
-        tab: Tab::Network,
-        control: Control::Port,
-        keywords: &["incoming", "connection", "tcp"],
-        scope: Scope::CLOSED,
-    },
-    ServiceSetting {
-        key: "upnp",
-        tab: Tab::Network,
-        control: Control::Switch(Switch::Upnp),
-        keywords: &["forwarding", "nat", "router", "network", "connection"],
-        scope: Scope::CLOSED,
-    },
-    ServiceSetting {
-        key: "download_limit",
-        tab: Tab::Network,
-        control: Control::Limit(Direction::Download),
-        keywords: &["speed", "bandwidth", "throttle", "slow", "rate"],
-        scope: Scope::CLOSED,
-    },
-    ServiceSetting {
-        key: "upload_limit",
-        tab: Tab::Network,
-        control: Control::Limit(Direction::Upload),
-        keywords: &["speed", "bandwidth", "throttle", "slow", "rate"],
-        scope: Scope::CLOSED,
-    },
+    ServiceSetting::new(
+        SettingName::DefaultDestination,
+        Tab::General,
+        Control::Folder,
+        &["downloads", "destination", "save", "location", "directory", "path"],
+    ),
+    ServiceSetting::new(
+        SettingName::KeepAwake,
+        Tab::General,
+        Control::Switch(Switch::KeepAwake),
+        &["sleep", "caffeinate", "wake", "power", "insomnia"],
+    ),
+    ServiceSetting::new(
+        SettingName::SeedRatio,
+        Tab::General,
+        Control::Field(Field {
+            key: "seed-ratio-field",
+            width: 84.0,
+            placeholder: Some("Never"),
+            text: |settings| seeding_text(settings, SeedingLimit::Ratio),
+            parse: |text| seeding_change(SeedingLimit::Ratio, text),
+            meaning: |_| display::seed_ratio_rule().to_owned(),
+            reset: None,
+        }),
+        &["share", "upload", "limit"],
+    ),
+    ServiceSetting::new(
+        SettingName::SeedTime,
+        Tab::General,
+        Control::Field(Field {
+            key: "seed-time-field",
+            width: 100.0,
+            placeholder: Some("Never"),
+            text: |settings| seeding_text(settings, SeedingLimit::Time),
+            parse: |text| seeding_change(SeedingLimit::Time, text),
+            meaning: |_| display::seed_time_rule().to_owned(),
+            reset: None,
+        }),
+        &["share", "upload", "limit", "duration", "hours"],
+    ),
+    ServiceSetting::new(
+        SettingName::ListenPort,
+        Tab::Network,
+        Control::Field(Field {
+            key: "port-field",
+            width: 84.0,
+            placeholder: None,
+            text: port_text,
+            parse: |text| setting::port(text).map(|port| Setting::ListenPort(Some(port))),
+            meaning: |settings| display::sentence(&display::listen_port(settings.listen_port, settings.listening_on)),
+            reset: Some(Reset {
+                key: "pick-port",
+                label: "Pick automatically",
+                shown: |settings| matches!(settings.listen_port, proto::ListenPort::Pinned(_)),
+                to: || Setting::ListenPort(None),
+            }),
+        }),
+        &["incoming", "connection", "tcp"],
+    ),
+    ServiceSetting::new(
+        SettingName::Upnp,
+        Tab::Network,
+        Control::Switch(Switch::Upnp),
+        &["forwarding", "nat", "router", "network", "connection"],
+    ),
+    ServiceSetting::new(
+        SettingName::DownloadLimit,
+        Tab::Network,
+        Control::Field(Field {
+            key: "download-limit-field",
+            width: 120.0,
+            placeholder: Some("Unlimited"),
+            text: |settings| limit_text(settings, Direction::Download),
+            parse: |text| limit_change(Direction::Download, text),
+            meaning: |_| display::speed_limit_rule().to_owned(),
+            reset: None,
+        }),
+        &["speed", "bandwidth", "throttle", "slow", "rate"],
+    ),
+    ServiceSetting::new(
+        SettingName::UploadLimit,
+        Tab::Network,
+        Control::Field(Field {
+            key: "upload-limit-field",
+            width: 120.0,
+            placeholder: Some("Unlimited"),
+            text: |settings| limit_text(settings, Direction::Upload),
+            parse: |text| limit_change(Direction::Upload, text),
+            meaning: |_| display::speed_limit_rule().to_owned(),
+            reset: None,
+        }),
+        &["speed", "bandwidth", "throttle", "slow", "rate"],
+    ),
 ];
+
+/// A speed limit's text as its change: a speed, or unlimited when it's empty.
+fn limit_change(direction: Direction, text: &str) -> Result<Setting, ValueProblem> {
+    let limit = if text.trim().is_empty() { None } else { Some(setting::speed(text)?) };
+    Ok(Setting::SpeedLimit { direction, bytes_per_sec: limit.map(u64::from) })
+}
+
+/// A seeding limit's text as its change: a ratio or a time, or never when it's empty.
+fn seeding_change(at: SeedingLimit, text: &str) -> Result<Setting, ValueProblem> {
+    let value = match (text.trim().is_empty(), at) {
+        (true, _) => None,
+        (false, SeedingLimit::Ratio) => Some(setting::ratio(text)?.hundredths()),
+        (false, SeedingLimit::Time) => Some(setting::seed_time(text)?.minutes()),
+    };
+    Ok(Setting::StopSeeding { at, value })
+}
 
 /// The service setting keyed `key`.
 pub fn service_setting(key: &str) -> Option<&'static ServiceSetting> {
     SERVICE.iter().find(|s| s.key == key)
+}
+
+/// The service setting `name`.
+pub fn service(name: SettingName) -> &'static ServiceSetting {
+    SERVICE.iter().find(|s| s.name == name).expect("every service setting is in SERVICE")
+}
+
+/// The settings of the Appearance tab, by their names in `gui.json`, after the service's.
+const APPEARANCE: [&str; 3] = ["look_preset", "saved_presets", "app_icon"];
+
+/// Every setting the sheet shows, by its name in its settings file: the service's, then
+/// Appearance's.
+pub const SETTINGS: [&str; SERVICE.len() + APPEARANCE.len()] = {
+    let mut out = [""; SERVICE.len() + APPEARANCE.len()];
+    let mut i = 0;
+    while i < SERVICE.len() {
+        out[i] = SERVICE[i].key;
+        i += 1;
+    }
+    while i < out.len() {
+        out[i] = APPEARANCE[i - SERVICE.len()];
+        i += 1;
+    }
+    out
+};
+
+/// The tab a setting is on; a name of something in one (`look_preset.light.tone`), its tab.
+pub fn tab_of(setting: &str) -> Option<Tab> {
+    let setting = setting_of(setting);
+    match service_setting(setting) {
+        Some(service) => Some(service.tab),
+        None => (APPEARANCE.contains(&setting) || setting == "app_icon_settings").then_some(Tab::Appearance),
+    }
+}
+
+/// The setting a reset name is in: `look_preset` for `look_preset.light.tone`.
+pub fn setting_of(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
 }
 
 /// Which Theme Looks a theme setting's control sets: both, while they're the same theme and the
@@ -440,11 +560,8 @@ pub struct ColorField {
 pub enum Row {
     /// Reading the settings: under the sheet's title.
     All,
-    Folder,
-    Port,
-    Switch(Switch),
-    Limit(Direction),
-    Seeding(SeedingLimit),
+    /// A service setting's row.
+    Service(SettingName),
     /// A color theme setting's field, in the sheet's editor, on a side.
     Color(Side, &'static str),
     /// The name to save the active Look Preset as.
@@ -501,30 +618,49 @@ impl SettingsSheet {
     /// The text field of a row that has one.
     fn field(&self, row: Row) -> Option<&TextEdit> {
         match row {
-            Row::Port => Some(&self.port),
-            Row::Limit(direction) => Some(self.limit(direction)),
-            Row::Seeding(at) => Some(self.seeding(at)),
+            Row::Service(name) => self.text(name),
             Row::Color(side, key) => self.editor()?.color(side, key).map(|f| &f.text),
             Row::PresetName => self.save_as.as_ref().map(|a| &a.name),
-            Row::All | Row::Folder | Row::Switch(_) | Row::Image => None,
+            Row::All | Row::Image => None,
         }
     }
 
     fn field_mut(&mut self, row: Row) -> Option<&mut TextEdit> {
         match row {
-            Row::Port => Some(&mut self.port),
-            Row::Limit(direction) => Some(self.limit_mut(direction)),
-            Row::Seeding(at) => Some(self.seeding_mut(at)),
+            Row::Service(name) => self.text_mut(name),
             Row::Color(side, key) => self.editor_mut()?.color_mut(side, key).map(|f| &mut f.text),
             Row::PresetName => self.save_as.as_mut().map(|a| &mut a.name),
-            Row::All | Row::Folder | Row::Switch(_) | Row::Image => None,
+            Row::All | Row::Image => None,
+        }
+    }
+
+    /// The text field of the service setting `name`, if it has one ([`Control::Field`]).
+    pub fn text(&self, name: SettingName) -> Option<&TextEdit> {
+        match name {
+            SettingName::ListenPort => Some(&self.port),
+            SettingName::DownloadLimit => Some(self.limit(Direction::Download)),
+            SettingName::UploadLimit => Some(self.limit(Direction::Upload)),
+            SettingName::SeedRatio => Some(self.seeding(SeedingLimit::Ratio)),
+            SettingName::SeedTime => Some(self.seeding(SeedingLimit::Time)),
+            SettingName::DefaultDestination | SettingName::Upnp | SettingName::KeepAwake => None,
+        }
+    }
+
+    pub fn text_mut(&mut self, name: SettingName) -> Option<&mut TextEdit> {
+        match name {
+            SettingName::ListenPort => Some(&mut self.port),
+            SettingName::DownloadLimit => Some(self.limit_mut(Direction::Download)),
+            SettingName::UploadLimit => Some(self.limit_mut(Direction::Upload)),
+            SettingName::SeedRatio => Some(self.seeding_mut(SeedingLimit::Ratio)),
+            SettingName::SeedTime => Some(self.seeding_mut(SeedingLimit::Time)),
+            SettingName::DefaultDestination | SettingName::Upnp | SettingName::KeepAwake => None,
         }
     }
 
     /// The rows with a text field, in the order the tabs show them, then each color's.
     fn text_rows(&self) -> Vec<Row> {
         let colors = self.editor().into_iter().flat_map(|e| e.colors.iter().map(|f| Row::Color(f.side, f.key)));
-        TEXT_ROWS.into_iter().chain(colors).collect()
+        text_rows().chain(colors).collect()
     }
 
     /// The text of the color field of `key` on `side`, for its edits; one no longer shown edits
@@ -565,10 +701,8 @@ impl SettingsSheet {
         }
         let settings = self.service.as_ref()?;
         match row {
-            Row::Port => Some(port_text(settings)),
-            Row::Limit(direction) => Some(limit_text(settings, direction)),
-            Row::Seeding(at) => Some(seeding_text(settings, at)),
-            Row::All | Row::Folder | Row::Switch(_) | Row::Color(..) | Row::PresetName | Row::Image => None,
+            Row::Service(name) => service(name).field().map(|field| (field.text)(settings)),
+            Row::All | Row::Color(..) | Row::PresetName | Row::Image => None,
         }
     }
 
@@ -625,36 +759,21 @@ impl SettingsSheet {
     /// The setting as its switch shows it: as last asked while a change is on its way, else as
     /// stored.
     pub fn switch(&self, switch: Switch) -> Option<bool> {
-        let asked = self.waiting.iter().rev().find_map(|w| match *w {
-            Waiting::Switch(which, on) if which == switch => Some(on),
-            Waiting::Switch(..) | Waiting::Folder | Waiting::Port | Waiting::Limit(_) | Waiting::Seeding(_) => None,
-        });
+        let asked = self.waiting.iter().rev().find_map(|setting| switch.asked(setting));
         asked.or(self.service.as_ref().map(|settings| switch.stored(settings)))
     }
 
-    /// The service's answer to a change of `row`: the settings now. The port field shows the port
-    /// once it's the port that changed, so what's typed there stays through other changes.
+    /// The service's answer to a change of `row`: the settings now. A field shows the value once
+    /// it's its setting that changed, so what's typed there stays through other changes.
     fn answered(&mut self, row: Row, settings: Settings) {
-        if matches!(row, Row::All | Row::Port) {
-            self.port = TextEdit::new(port_text(&settings));
-            // A field asks for focus through its text, which is selected to be typed over.
-            self.port.focused = row == Row::All && self.focus == Some("listen_port");
-            select_all(&mut self.port);
-        }
-        for at in [SeedingLimit::Ratio, SeedingLimit::Time] {
-            if matches!(row, Row::All) || row == Row::Seeding(at) {
-                let mut field = TextEdit::new(seeding_text(&settings, at));
-                field.focused = row == Row::All && self.focus == Some(seeding_name(at));
+        for setting in &SERVICE {
+            let Some(shows) = setting.field() else { continue };
+            if row == Row::All || row == Row::Service(setting.name) {
+                let mut field = TextEdit::new((shows.text)(&settings));
+                // A field asks for focus through its text, which is selected to be typed over.
+                field.focused = row == Row::All && self.focus == Some(setting.key);
                 select_all(&mut field);
-                *self.seeding_mut(at) = field;
-            }
-        }
-        for direction in Direction::BOTH {
-            if matches!(row, Row::All) || row == Row::Limit(direction) {
-                let mut field = TextEdit::new(limit_text(&settings, direction));
-                field.focused = row == Row::All && self.focus == Some(limit_name(direction));
-                select_all(&mut field);
-                *self.limit_mut(direction) = field;
+                *self.text_mut(setting.name).expect("a field's setting has its text") = field;
             }
         }
         self.refused.retain(|r| r.row != row);
@@ -672,12 +791,10 @@ impl SettingsSheet {
                 field.focused = focused;
             }
         };
-        follow(&mut self.port, port_text(&old), port_text(&settings));
-        for direction in Direction::BOTH {
-            follow(self.limit_mut(direction), limit_text(&old, direction), limit_text(&settings, direction));
-        }
-        for at in [SeedingLimit::Ratio, SeedingLimit::Time] {
-            follow(self.seeding_mut(at), seeding_text(&old, at), seeding_text(&settings, at));
+        for setting in &SERVICE {
+            let Some(shows) = setting.field() else { continue };
+            let field = self.text_mut(setting.name).expect("a field's setting has its text");
+            follow(field, (shows.text)(&old), (shows.text)(&settings));
         }
         self.service = Some(settings);
     }
@@ -691,7 +808,7 @@ impl SettingsSheet {
     /// The service's answer to an undo of `name`: its row shows the value it went back to, whatever
     /// was typed in its field.
     pub fn answered_undo(&mut self, name: SettingName, settings: Settings) {
-        self.answered(row_of(name), settings);
+        self.answered(Row::Service(name), settings);
     }
 }
 
@@ -703,27 +820,10 @@ fn select_all(field: &mut TextEdit) {
     }
 }
 
-/// The rows with a text field that applies when it loses focus, in the order the tabs show them.
-const TEXT_ROWS: [Row; 5] = [
-    Row::Port,
-    Row::Limit(Direction::Download),
-    Row::Limit(Direction::Upload),
-    Row::Seeding(SeedingLimit::Ratio),
-    Row::Seeding(SeedingLimit::Time),
-];
-
-/// The row of the service setting `name`.
-pub fn row_of(name: SettingName) -> Row {
-    match name {
-        SettingName::DefaultDestination => Row::Folder,
-        SettingName::ListenPort => Row::Port,
-        SettingName::Upnp => Row::Switch(Switch::Upnp),
-        SettingName::KeepAwake => Row::Switch(Switch::KeepAwake),
-        SettingName::DownloadLimit => Row::Limit(Direction::Download),
-        SettingName::UploadLimit => Row::Limit(Direction::Upload),
-        SettingName::SeedRatio => Row::Seeding(SeedingLimit::Ratio),
-        SettingName::SeedTime => Row::Seeding(SeedingLimit::Time),
-    }
+/// The service settings' rows with a text field that applies when it loses focus, in the order the
+/// tabs show them.
+fn text_rows() -> impl Iterator<Item = Row> {
+    SERVICE.iter().filter(|setting| setting.field().is_some()).map(|setting| Row::Service(setting.name))
 }
 
 /// After an undo, the setting `key` in Settings (#255): an open sheet shows it at once
@@ -741,7 +841,7 @@ pub fn show_service(s: &mut SettingsWindow, key: &'static str, tx: &mut Tx) {
     let control = match service_setting(key).map(|setting| setting.control) {
         Some(Control::Switch(switch)) => Some(switch.key()),
         Some(Control::Folder) => Some("choose-folder"),
-        Some(Control::Port | Control::Limit(_) | Control::Seeding(_)) | None => None,
+        Some(Control::Field(_)) | None => None,
     };
     if let Some(control) = control {
         tx.focus_when_shown(control, true);
@@ -770,7 +870,6 @@ pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
 /// [`show_setting`], with `chip` the one of the saved Look Presets that takes the focus, if the
 /// setting is them.
 fn show(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Option<&mut Tx>) {
-    use crate::views::settings::tab_of;
     // It's not in a sheet over the window: that closes, so it shows.
     let sheet_open = s.sheet.as_ref().is_some_and(SettingsSheet::over);
     close_over(s);
@@ -797,26 +896,16 @@ fn show(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Optio
 /// focuses once nothing has the focus; `chip`, the saved Look Presets' one that takes it. With the
 /// sheet closed, nothing.
 fn focus_setting(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Option<&mut Tx>) {
-    use crate::views::settings::tab_of;
     let Some(sheet) = &mut s.sheet else { return };
     sheet.tab = tab_of(key).unwrap_or(Tab::Appearance);
-    let fields: Vec<&mut TextEdit> =
-        [&mut sheet.port, &mut sheet.download_limit, &mut sheet.upload_limit, &mut sheet.seed_ratio, &mut sheet.seed_time]
-            .into_iter()
-            .chain(sheet.save_as.as_mut().map(|a| &mut a.name))
-            .collect();
-    for field in fields {
-        field.focused = false;
+    for row in text_rows() {
+        sheet.field_mut(row).expect("a text row has a field").focused = false;
     }
-    let field = match key {
-        "listen_port" => Some(&mut sheet.port),
-        "download_limit" => Some(&mut sheet.download_limit),
-        "upload_limit" => Some(&mut sheet.upload_limit),
-        "seed_ratio" => Some(&mut sheet.seed_ratio),
-        "seed_time" => Some(&mut sheet.seed_time),
-        _ => None,
-    };
+    if let Some(save_as) = &mut sheet.save_as {
+        save_as.name.focused = false;
+    }
     sheet.chip = chip;
+    let field = service_setting(key).and_then(|setting| sheet.text_mut(setting.name));
     match field {
         Some(field) => {
             field.focused = true;
@@ -846,20 +935,16 @@ pub fn seeding_text(settings: &Settings, at: SeedingLimit) -> String {
     .unwrap_or_default()
 }
 
-/// A seeding limit's name in the settings file.
+/// A seeding limit's name in the settings file: for tests, which find its row by it.
+#[cfg(test)]
 pub fn seeding_name(at: SeedingLimit) -> &'static str {
-    match at {
-        SeedingLimit::Ratio => "seed_ratio",
-        SeedingLimit::Time => "seed_time",
-    }
+    Setting::StopSeeding { at, value: None }.name().key()
 }
 
-/// A limit's name in the settings file.
+/// A limit's name in the settings file: for tests, which find its row by it.
+#[cfg(test)]
 pub fn limit_name(direction: Direction) -> &'static str {
-    match direction {
-        Direction::Download => "download_limit",
-        Direction::Upload => "upload_limit",
-    }
+    Setting::SpeedLimit { direction, bytes_per_sec: None }.name().key()
 }
 
 /// The port a person set or the service picked; while a pinned one is taken, still that one.
@@ -1290,7 +1375,6 @@ pub fn reset_notice(reset: &[String], file: &str) -> Option<Notice> {
 /// Opens Settings, or raises it, on the tab of the first setting in `reset`, focusing the control of
 /// the first one reset there, in the order the tab shows them.
 pub fn open_reset(s: &mut SettingsWindow, reset: &[String]) {
-    use crate::views::settings::{SETTINGS, setting_of, tab_of};
     let tab = reset.iter().find_map(|name| tab_of(name));
     open(s);
     if let (Some(sheet), Some(tab)) = (&mut s.sheet, tab) {
@@ -1383,40 +1467,27 @@ pub fn tell_editing(s: &mut SettingsWindow) {
 
 /// What a text field's text is, once it's a value.
 enum Change {
-    Send(Waiting, Setting),
+    Send(Setting),
     Color(Rgb),
 }
 
 /// A row's text field as a change: what's to be made of it, or why its text can't be.
 fn change_of(sheet: &SettingsSheet, row: Row) -> Option<Result<Change, String>> {
     let text = &sheet.field(row)?.text;
-    let problem = |problem| display::value_problem(problem).to_owned();
-    let send = |waiting, setting| Change::Send(waiting, setting);
     Some(match row {
-        Row::Port => setting::port(text).map(|port| send(Waiting::Port, Setting::ListenPort(Some(port)))).map_err(problem),
-        Row::Limit(direction) => {
-            let limit = if text.trim().is_empty() { Ok(None) } else { setting::speed(text).map(Some) };
-            limit
-                .map(|limit| send(Waiting::Limit(direction), Setting::SpeedLimit { direction, bytes_per_sec: limit.map(u64::from) }))
-                .map_err(problem)
-        }
-        Row::Seeding(at) => {
-            let value = match (text.trim().is_empty(), at) {
-                (true, _) => Ok(None),
-                (false, SeedingLimit::Ratio) => setting::ratio(text).map(|r| Some(r.hundredths())),
-                (false, SeedingLimit::Time) => setting::seed_time(text).map(|t| Some(t.minutes())),
-            };
-            value.map(|value| send(Waiting::Seeding(at), Setting::StopSeeding { at, value })).map_err(problem)
+        Row::Service(name) => {
+            let field = service(name).field()?;
+            (field.parse)(text).map(Change::Send).map_err(|problem| display::value_problem(problem).to_owned())
         }
         Row::Color(..) => Rgb::parse(text).map(Change::Color).ok_or_else(|| NOT_A_COLOR.to_owned()),
-        Row::All | Row::Folder | Row::Switch(_) | Row::PresetName | Row::Image => return None,
+        Row::All | Row::PresetName | Row::Image => return None,
     })
 }
 
 /// Makes the change: sent to the service, or set in the theme.
 fn apply(s: &mut SettingsWindow, row: Row, change: Change) {
     match (change, row) {
-        (Change::Send(waiting, setting), _) => send_field(s, waiting, setting),
+        (Change::Send(setting), _) => send_field(s, setting),
         (Change::Color(rgb), Row::Color(side, key)) => {
             if let Some(sheet) = &mut s.sheet {
                 sheet.refused.retain(|r| r.row != row);
@@ -1447,18 +1518,7 @@ pub fn submit(s: &mut SettingsWindow, row: Row) {
 
 /// Sends the port field's port, or says why its text isn't one.
 pub fn submit_port(s: &mut SettingsWindow) {
-    submit(s, Row::Port);
-}
-
-/// Sends a limit's field: its speed, or unlimited when it's empty; or says why its text isn't one.
-pub fn submit_limit(s: &mut SettingsWindow, direction: Direction) {
-    submit(s, Row::Limit(direction));
-}
-
-/// Sends a seeding limit's field: its ratio or time, or never when it's empty; or says why its
-/// text isn't one.
-pub fn submit_seeding(s: &mut SettingsWindow, at: SeedingLimit) {
-    submit(s, Row::Seeding(at));
+    submit(s, Row::Service(SettingName::ListenPort));
 }
 
 /// Sets a color field's color, or says why its text isn't one.
@@ -1504,7 +1564,7 @@ fn leave_all(s: &mut SettingsWindow) {
 fn leave(s: &mut SettingsWindow, row: Row) {
     let Some(sheet) = &mut s.sheet else { return };
     let (Some(stored), Some(field)) = (sheet.stored_text(row, &s.looks.borrow(), &s.saved), sheet.field(row)) else { return };
-    if field.text == stored || sheet.waiting.iter().any(|w| w.row() == row) {
+    if field.text == stored || sheet.waiting.iter().any(|w| Row::Service(w.name()) == row) {
         return;
     }
     // What's refused already (Return in it, or the service) isn't sent again.
@@ -1582,16 +1642,17 @@ impl SettingsSheet {
     }
 }
 
-/// Lets the service pick the port: it keeps the one it has until another program takes it.
-pub fn pick_port_automatically(s: &mut SettingsWindow) {
-    ask(s, Waiting::Port, Setting::ListenPort(None));
+/// A field's [`Reset`] pressed: the port's Pick automatically lets the service pick the port, which
+/// it keeps until another program takes it.
+pub fn reset(s: &mut SettingsWindow, reset: Reset) {
+    ask(s, (reset.to)());
 }
 
 /// Flips the setting from what its switch shows, so a second toggle before the first is answered
 /// asks the opposite of the first.
 pub fn toggle(s: &mut SettingsWindow, switch: Switch) {
     let Some(on) = s.sheet.as_ref().and_then(|sheet| sheet.switch(switch)) else { return };
-    ask(s, Waiting::Switch(switch, !on), switch.set(!on));
+    ask(s, switch.set(!on));
 }
 
 /// Asks for a folder, starting at the current one, and sets it as the default destination.
@@ -1607,10 +1668,10 @@ pub fn choose_folder(s: &mut SettingsWindow, tx: &mut Tx) {
             Err(e) => Err(format!("can't ask for a folder: {e}")),
         };
         match folder {
-            Ok(folder) => ask(s, Waiting::Folder, Setting::DefaultDestination(Some(folder))),
+            Ok(folder) => ask(s, Setting::DefaultDestination(Some(folder))),
             Err(why) => {
                 if let Some(sheet) = &mut s.sheet {
-                    sheet.refuse(Row::Folder, display::sentence(&why));
+                    sheet.refuse(Row::Service(SettingName::DefaultDestination), display::sentence(&why));
                 }
             }
         }
@@ -1619,7 +1680,7 @@ pub fn choose_folder(s: &mut SettingsWindow, tx: &mut Tx) {
 
 /// No default destination: every add asks where.
 pub fn clear_folder(s: &mut SettingsWindow) {
-    ask(s, Waiting::Folder, Setting::DefaultDestination(None));
+    ask(s, Setting::DefaultDestination(None));
 }
 
 /// Shows and keeps `choice`; `None` follows the theme. Another than chosen is a change to undo.
@@ -2501,14 +2562,14 @@ pub fn remove_image(s: &mut SettingsWindow, id: &str) {
     }
 }
 
-/// Return in a field: `setting` sent, unless it's what's stored and no change of the row is on its
-/// way, when the field only shows it again: nothing changes, so there's no step for ⌘Z to take.
-fn send_field(s: &mut SettingsWindow, waiting: Waiting, setting: Setting) {
+/// Return in a field: `setting` sent, unless it's what's stored and no change of its setting is on
+/// its way, when the field only shows it again: nothing changes, so there's no step for ⌘Z to take.
+fn send_field(s: &mut SettingsWindow, setting: Setting) {
     let Some(sheet) = &mut s.sheet else { return };
     let stored = sheet.service.clone().filter(|stored| holds(stored, &setting));
     match stored {
-        Some(stored) if !sheet.waiting.iter().any(|w| w.row() == waiting.row()) => sheet.answered(waiting.row(), stored),
-        Some(_) | None => ask(s, waiting, setting),
+        Some(stored) if !sheet.waiting.iter().any(|w| w.name() == setting.name()) => sheet.answered(Row::Service(setting.name()), stored),
+        Some(_) | None => ask(s, setting),
     }
 }
 
@@ -2523,21 +2584,22 @@ fn holds(settings: &Settings, setting: &Setting) -> bool {
     }
 }
 
-/// Sends `setting`, waiting for its answer as `waiting`: a change to undo, if it changes anything.
-fn ask(s: &mut SettingsWindow, waiting: Waiting, setting: Setting) {
+/// Sends `setting`, its control showing it as asked until it's answered: a change to undo, if it
+/// changes anything.
+fn ask(s: &mut SettingsWindow, setting: Setting) {
     // A field this change took the focus from is applied first: the order a person made them in.
     follow_focus(s);
     if let Some(sheet) = &mut s.sheet {
-        sheet.waiting.push(waiting);
+        sheet.waiting.push(setting.clone());
     }
-    s.main.post(move |s, _| send(s, waiting.row(), setting, |_| {}));
+    s.main.post(move |s, _| send(s, setting, |_| {}));
 }
 
-/// Sends `setting` from the main window, the change of `row`: Settings shows its answer if it's
-/// open, and `told` runs once it's made a change. The palette's (#434) and Settings' own.
-pub fn send(s: &mut Phantom, row: Row, setting: Setting, told: impl FnOnce(&mut Phantom) + Send + 'static) {
+/// Sends `setting` from the main window: Settings shows its answer at its row if it's open, and
+/// `told` runs once it's made a change. The palette's (#434) and Settings' own.
+pub fn send(s: &mut Phantom, setting: Setting, told: impl FnOnce(&mut Phantom) + Send + 'static) {
     let by = crate::changes::sent(s, setting.name());
-    let done = answer(row);
+    let done = answer(Row::Service(setting.name()));
     s.service.set_setting(
         setting,
         Some(by),
@@ -2557,16 +2619,10 @@ pub fn send(s: &mut Phantom, row: Row, setting: Setting, told: impl FnOnce(&mut 
 /// The setting a row of the sheet changes, by its key in the settings file; none for a row that
 /// isn't one setting's (reading them all, a Look Preset's field).
 fn row_setting(row: Row) -> Option<&'static str> {
-    Some(match row {
-        Row::Folder => "default_destination",
-        Row::Port => "listen_port",
-        Row::Switch(switch) => switch.name(),
-        Row::Limit(Direction::Download) => "download_limit",
-        Row::Limit(Direction::Upload) => "upload_limit",
-        Row::Seeding(SeedingLimit::Ratio) => "seed_ratio",
-        Row::Seeding(SeedingLimit::Time) => "seed_time",
-        Row::All | Row::Color(..) | Row::PresetName | Row::Image => return None,
-    })
+    match row {
+        Row::Service(name) => Some(name.key()),
+        Row::All | Row::Color(..) | Row::PresetName | Row::Image => None,
+    }
 }
 
 /// The answer to a change of `row`, or to opening: shown while the sheet's open. A refusal shows
@@ -2583,7 +2639,7 @@ fn answer(row: Row) -> Done<Result<Settings, Failure>> {
         }
         s.settings.post(move |s, _| {
             let Some(sheet) = &mut s.sheet else { return };
-            if let Some(at) = sheet.waiting.iter().position(|w| w.row() == row) {
+            if let Some(at) = sheet.waiting.iter().position(|w| Row::Service(w.name()) == row) {
                 sheet.waiting.remove(at);
             }
             match result {

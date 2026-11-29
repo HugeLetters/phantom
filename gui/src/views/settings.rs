@@ -5,72 +5,65 @@
 //! App icon's row, whose Edit… opens a sheet of every icon, each with ◐ ☀ ☾ chips). A tab shows at once: nothing on it
 //! animates into place (#342).
 //! Each setting's row is keyed by its name in the settings file, and is on exactly one tab
-//! ([`tab_of`]).
+//! ([`crate::model::settings::tab_of`]); the service's are drawn from their declarations
+//! ([`SERVICE`]).
 
 use client::display;
-use proto::{Direction, ListenPort, SeedingLimit, Settings};
+use proto::{SettingName, Settings};
 use rune::{Cx, El, col, el, row, text};
 
 mod customize;
 
 use crate::changes::Target;
-use crate::model::settings::SERVICE;
 use crate::model::settings::presets;
 use crate::model::settings::{
     AppIcon, Chip, Control, Editor, Row, SettingsSheet, SettingsWindow, Side, Switch, Tab, add_image, chip_in_use, choose_chip,
     choose_folder, choose_image, choose_pair, choose_theme, clear_folder, close, close_icons, close_menu, edit_icons, escape,
-    icon_full_name, icon_name, pair_in_use, pick_port_automatically, remove_image, set_theme, show_tab, submit_color, submit_limit,
-    submit_port, submit_seeding, toggle, toggle_menu,
+    icon_full_name, icon_name, pair_in_use, remove_image, reset as reset_setting, set_theme, show_tab, submit, submit_color, toggle,
+    toggle_menu,
 };
+use crate::model::settings::{Field, SERVICE, ServiceSetting};
 use crate::model::settings::{Held, THEME, ThemeRow, ThemeRows, focused_side, join_row, split_row, theme_rows};
 use crate::model::settings::{close_picker, escape_picker, follow_color, follow_label, open_picker, pick, toggle_section};
 use crate::theme::preset::{Appearance, LookPreset};
 use crate::theme::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, Halves, Icon, LookChip, PopupParts, Tone, Ui};
 
-/// Every setting the sheet shows, by its name in its settings file.
-pub const SETTINGS: [&str; 11] = [
-    "default_destination",
-    "keep_awake",
-    "seed_ratio",
-    "seed_time",
-    "listen_port",
-    "upnp",
-    "download_limit",
-    "upload_limit",
-    "look_preset",
-    "saved_presets",
-    "app_icon",
-];
+/// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
+#[cfg(test)]
+pub use crate::model::settings::{SETTINGS, tab_of};
 
-/// Every field in the sheet: its key, how wide it is, and its tab. A field takes its width from
-/// here ([`width_of`]); the layout check finds every field the sheet draws and fails on one not
-/// listed here, so none goes unchecked.
-pub const FIELDS: [(&str, f32, Tab); 5] = [
-    ("seed-ratio-field", 84.0, Tab::General),
-    ("seed-time-field", 100.0, Tab::General),
-    ("port-field", 84.0, Tab::Network),
-    ("download-limit-field", 120.0, Tab::Network),
-    ("upload-limit-field", 120.0, Tab::Network),
-];
+/// Every field in the sheet: its key, how wide it is, and its tab, from each service setting's
+/// [`Field`]. A field takes its width from here ([`width_of`]); the layout check finds every field
+/// the sheet draws and fails on one not listed here, so none goes unchecked.
+pub const FIELDS: [(&str, f32, Tab); fields()] = {
+    let mut out = [("", 0.0, Tab::General); fields()];
+    let (mut i, mut n) = (0, 0);
+    while i < SERVICE.len() {
+        if let Control::Field(field) = &SERVICE[i].control {
+            out[n] = (field.key, field.width, SERVICE[i].tab);
+            n += 1;
+        }
+        i += 1;
+    }
+    out
+};
+
+/// How many service settings have a text field.
+const fn fields() -> usize {
+    let (mut i, mut n) = (0, 0);
+    while i < SERVICE.len() {
+        if let Control::Field(_) = &SERVICE[i].control {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
 
 /// How wide the field keyed `key` is.
 fn width_of(key: &str) -> f32 {
     FIELDS.iter().find(|(k, ..)| *k == key).map(|(_, width, _)| *width).expect("every field is in FIELDS")
-}
-
-/// The tab a setting is on; a name of something in one (`look_preset.light.tone`), its tab.
-pub fn tab_of(setting: &str) -> Option<Tab> {
-    let setting = setting_of(setting);
-    match crate::model::settings::service_setting(setting) {
-        Some(service) => Some(service.tab),
-        None => matches!(setting, "look_preset" | "saved_presets" | "app_icon" | "app_icon_settings").then_some(Tab::Appearance),
-    }
-}
-
-/// The setting a reset name is in: `look_preset` for `look_preset.light.tone`.
-pub fn setting_of(name: &str) -> &str {
-    name.split('.').next().unwrap_or(name)
 }
 
 /// The window, in the look of the system's Appearance; empty while it's closed.
@@ -152,12 +145,10 @@ fn service_rows(tab: Tab, settings: &Settings, s: &SettingsWindow, sheet: &Setti
     SERVICE
         .iter()
         .filter(|setting| setting.tab == tab)
-        .map(|setting| match setting.control {
+        .map(|setting| match &setting.control {
             Control::Folder => default_destination(settings, s.default_unavailable.as_ref(), sheet, ui),
-            Control::Switch(which) => switch(which, sheet, ui),
-            Control::Port => listen_port(settings, sheet, ui),
-            Control::Seeding(at) => seeding(at, sheet, ui),
-            Control::Limit(direction) => limit(direction, sheet, ui),
+            Control::Switch(which) => switch(setting, *which, sheet, ui),
+            Control::Field(field) => text_field(setting, field, settings, sheet, ui),
         })
         .collect()
 }
@@ -181,25 +172,9 @@ fn default_destination(settings: &Settings, unavailable: Option<&proto::Unavaila
         .gap(ui.spacing().s3)
         .child(ui.button("choose-folder", "Choose…").first_focus(first(sheet, "default_destination")).on_press_tx(choose_folder).build())
         .child(ui.button("clear-folder", "Clear").disabled(settings.default_destination.is_none()).on_press(clear_folder).build());
-    let mut notes = notes(sheet, Row::Folder, Some(folder));
+    let mut notes = notes(sheet, Row::Service(SettingName::DefaultDestination), Some(folder));
     notes.extend(unavailable.filter(|_| settings.default_destination.is_some()).map(|why| (display::unavailable(why), Tone::Warning)));
     ui.setting_row("default_destination", display::setting_label("default_destination"), controls, notes)
-}
-
-fn listen_port(settings: &Settings, sheet: &SettingsSheet, ui: &Ui) -> El {
-    let field = ui
-        .text_field("port-field", &sheet.port, display::setting_label("listen_port"))
-        .on_edit(|s: &mut SettingsWindow| &mut s.sheet.as_mut().expect("the sheet is open").port)
-        .on_submit(|s: &mut SettingsWindow, _| submit_port(s))
-        .on_key(escape_key)
-        .width(width_of("port-field"))
-        .build();
-    let mut controls = row().gap(ui.spacing().s3).center_y().child(field);
-    if matches!(settings.listen_port, ListenPort::Pinned(_)) {
-        controls = controls.child(ui.button("pick-port", "Pick automatically").on_press(pick_port_automatically).build());
-    }
-    let meaning = display::sentence(&display::listen_port(settings.listen_port, settings.listening_on));
-    ui.setting_row("listen_port", display::setting_label("listen_port"), controls, notes(sheet, Row::Port, Some(meaning)))
 }
 
 /// Escape in a text setting's field being edited puts the stored value back, before the sheet's own
@@ -208,49 +183,39 @@ fn escape_key(s: &mut SettingsWindow, ev: &rune::KeyEvent, _: &mut rune::Tx) -> 
     ev.key == rune::Key::Escape && escape(s)
 }
 
-/// A speed limit's field: what's set, or empty for unlimited; Return or leaving it sends it.
-fn limit(direction: Direction, sheet: &SettingsSheet, ui: &Ui) -> El {
-    let name = crate::model::settings::limit_name(direction);
-    let key = match direction {
-        Direction::Download => "download-limit-field",
-        Direction::Upload => "upload-limit-field",
-    };
-    let field = ui
-        .text_field(key, sheet.limit(direction), display::setting_label(name))
-        .placeholder("Unlimited")
-        .on_edit(move |s: &mut SettingsWindow| s.sheet.as_mut().expect("the sheet is open").limit_mut(direction))
-        .on_submit(move |s: &mut SettingsWindow, _| submit_limit(s, direction))
+/// A text setting's field (the port, a speed or seeding limit): what's set, or empty for none (its
+/// placeholder); Return or leaving it sends it. With a [`Reset`], the field and its button.
+fn text_field(setting: &ServiceSetting, field: &Field, settings: &Settings, sheet: &SettingsSheet, ui: &Ui) -> El {
+    let name = setting.name;
+    let mut input = ui
+        .text_field(field.key, sheet.text(name).expect("a field's setting has its text"), setting.label())
+        .on_edit(move |s: &mut SettingsWindow| s.sheet.as_mut().expect("the sheet is open").text_mut(name).expect("its text"))
+        .on_submit(move |s: &mut SettingsWindow, _| submit(s, Row::Service(name)))
         .on_key(escape_key)
-        .width(width_of(key))
-        .build();
-    let meaning = display::speed_limit_rule().to_owned();
-    ui.setting_row(name, display::setting_label(name), field, notes(sheet, Row::Limit(direction), Some(meaning)))
-}
-
-/// A seeding limit's field: what's set, or empty for never; Return or leaving it sends it.
-fn seeding(at: SeedingLimit, sheet: &SettingsSheet, ui: &Ui) -> El {
-    let name = crate::model::settings::seeding_name(at);
-    let (key, meaning) = match at {
-        SeedingLimit::Ratio => ("seed-ratio-field", display::seed_ratio_rule()),
-        SeedingLimit::Time => ("seed-time-field", display::seed_time_rule()),
+        .width(width_of(field.key));
+    if let Some(placeholder) = field.placeholder {
+        input = input.placeholder(placeholder);
+    }
+    let input = input.build();
+    let controls = match field.reset {
+        Some(reset) => {
+            let mut controls = row().gap(ui.spacing().s3).center_y().child(input);
+            if (reset.shown)(settings) {
+                controls = controls.child(ui.button(reset.key, reset.label).on_press(move |s| reset_setting(s, reset)).build());
+            }
+            controls
+        }
+        None => input,
     };
-    let field = ui
-        .text_field(key, sheet.seeding(at), display::setting_label(name))
-        .placeholder("Never")
-        .on_edit(move |s: &mut SettingsWindow| s.sheet.as_mut().expect("the sheet is open").seeding_mut(at))
-        .on_submit(move |s: &mut SettingsWindow, _| submit_seeding(s, at))
-        .on_key(escape_key)
-        .width(width_of(key))
-        .build();
-    ui.setting_row(name, display::setting_label(name), field, notes(sheet, Row::Seeding(at), Some(meaning.to_owned())))
+    ui.setting_row(setting.key, setting.label(), controls, notes(sheet, Row::Service(name), Some((field.meaning)(settings))))
 }
 
 /// A setting that's on or off, and what it does.
-fn switch(which: Switch, sheet: &SettingsSheet, ui: &Ui) -> El {
-    let (name, label) = (which.name(), display::setting_label(which.name()));
+fn switch(setting: &ServiceSetting, which: Switch, sheet: &SettingsSheet, ui: &Ui) -> El {
+    let (name, label) = (setting.key, setting.label());
     let on = sheet.switch(which).unwrap_or_default();
     let control = ui.switch(which.key(), label, on, first(sheet, name), move |s: &mut SettingsWindow| toggle(s, which));
-    ui.setting_row(name, label, control, notes(sheet, Row::Switch(which), display::setting_note(name).map(str::to_owned)))
+    ui.setting_row(name, label, control, notes(sheet, Row::Service(setting.name), display::setting_note(name).map(str::to_owned)))
 }
 
 /// A section of a tab: `title` over `content`.
