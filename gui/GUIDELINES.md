@@ -41,6 +41,17 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   never stacks (`tests/settings/fit.rs`).
 - **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`).
 
+## Gestures
+
+- **The same gesture does the same thing in every list.** A double-click or Return opens: a torrent
+  in the torrent list, a file in the Files list, each only where Open is offered (a file that isn't
+  on disk does nothing in the Files list; a torrent's location that's gone says so, #312). A field
+  keeps its own Return. Enforced: `a_double_click_on_a_file_opens_it`,
+  `return_in_the_files_list_opens_the_selected_file`,
+  `return_in_a_field_does_not_open_the_selected_file` and
+  `a_file_not_on_disk_is_not_opened_by_a_double_click_or_return` in `gui/src/tests/files.rs`, and
+  the generated test's `FileOpen` step.
+
 ## Platforms
 
 Off macOS the app says what that platform says (`shortcuts.rs`, `client::display::reveal`):

@@ -361,6 +361,13 @@ fn reveal_place(finder: &dyn Finder, location: &Path) -> (PathBuf, Show) {
     }
 }
 
+/// Return's or a double-click's Open in the Files list: the selected file, looked at on the disk
+/// first, done only where the file menu offers Open (one file, on disk): nothing otherwise.
+pub fn open_file(s: &mut Phantom) {
+    crate::model::look_at_file(s);
+    show_file(s, Show::Open);
+}
+
 /// Restarts the app, as the status bar's "Phantom was updated" offers: a relaunch is started that
 /// waits for this process to exit, then the app quits. A second press before it has quit starts
 /// nothing more. If the relaunch can't start the app stays and says why.

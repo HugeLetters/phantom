@@ -548,6 +548,22 @@ fn spec() -> AppSpec<Phantom> {
                 s.table.select("4");
                 s.pane.files.select("1");
             }),
+            // The Files list of a torrent of many files, with a Finder that can't start: headless runs
+            // open nothing, so a double-click or Return that opens a file shows as the failure it tells.
+            ("files-open", |s| {
+                struct CantStart;
+                impl platform::Finder for CantStart {
+                    fn show(&mut self, _: &std::path::Path, _: platform::Show) -> Result<(), platform::ShowError> {
+                        Err(platform::ShowError::NoFinder("No such application".into()))
+                    }
+                    fn exists(&self, _: &std::path::Path) -> bool {
+                        true
+                    }
+                }
+                s.service = Box::new(demo_service());
+                s.finder = Box::new(CantStart);
+                s.table.select("4");
+            }),
             // A downloaded file set Off, then moved to the Trash (#276): it shows none of it, and its
             // menu (right-click it) offers no Move to Trash.
             ("trashed-off", |s| {

@@ -15,7 +15,7 @@ use proptest::test_runner::Config;
 use proto::{File, Priority, TorrentCommand};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{MIB, REVEAL, app, pick_choice, settle, shift, tap, torrent};
+use super::{MIB, REVEAL, app, pick_choice, row_pick, settle, shift, tap, torrent};
 use crate::commands::{InApp, OnTorrents};
 use crate::model::Phantom;
 use crate::platform::{Show, Shown};
@@ -423,4 +423,68 @@ fn an_off_file_deleted_by_hand_and_put_back_shows_none_of_it() {
     }
     let back = file(&rt);
     assert!(back.on_disk && back.progress_bytes == 0, "put back: let go of till a check: {back:?}");
+}
+
+/// What a double-click on file row `row` does.
+fn double_click_file(rt: &mut Runtime<Phantom>, row: usize) {
+    let (x, y) = rt.find(&format!("files/viewport/rows/{row}/path")).unwrap_or_else(|| panic!("no file row {row}"));
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
+    settle(rt);
+}
+
+fn press_return(rt: &mut Runtime<Phantom>) {
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    settle(rt);
+}
+
+/// As in the torrent list, a double-click on a file opens it, selecting it first.
+#[test]
+fn a_double_click_on_a_file_opens_it() {
+    let mut rt = selected(album([false; 3], [false; 3], None), 0, 1);
+    let shown = Shown::default();
+    rt.state.finder = Box::new(shown.clone());
+    let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
+    double_click_file(&mut rt, 1);
+    assert_eq!(shown.all(), [(folder.join(NAMES[1]), Show::Open)]);
+    assert!(rt.state.pane.files.is_selected("1") && !rt.state.pane.files.is_selected("0"), "the file clicked is the selection");
+}
+
+/// As in the torrent list, Return opens the selected file.
+#[test]
+fn return_in_the_files_list_opens_the_selected_file() {
+    let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
+    let shown = Shown::default();
+    rt.state.finder = Box::new(shown.clone());
+    let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
+    press_return(&mut rt);
+    assert_eq!(shown.all(), [(folder.join(NAMES[1]), Show::Open)], "the file, never the torrent");
+}
+
+/// A field keeps its Return: with a file selected, Return in the rename field renames, and opens nothing.
+#[test]
+fn return_in_a_field_does_not_open_the_selected_file() {
+    let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
+    let shown = Shown::default();
+    rt.state.finder = Box::new(shown.clone());
+    row_pick(&mut rt, 1, "Rename");
+    assert!(rt.elements().iter().any(|e| e.focused && e.path.contains("rename-field")), "the field has the focus");
+    press_return(&mut rt);
+    assert_eq!(shown.all(), [], "Return went to the field");
+}
+
+/// Open is for what's on disk: a file that isn't, double-clicked or at Return, does nothing.
+#[test]
+fn a_file_not_on_disk_is_not_opened_by_a_double_click_or_return() {
+    let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
+    let shown = Shown::default();
+    rt.state.finder = Box::new(shown.clone());
+    let file = rt.state.pane.details.as_ref().unwrap().location.join(NAMES[1]);
+    shown.lose(&file);
+    press_return(&mut rt);
+    double_click_file(&mut rt, 1);
+    assert_eq!(shown.all(), [], "nothing opened");
+    assert_eq!(super::notice(&rt), None, "and nothing said");
 }

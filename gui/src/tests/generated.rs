@@ -240,6 +240,12 @@ enum Action {
     FileMenu {
         row: usize,
     },
+    /// Click the album's file at this row (selecting it alone), then Return, or double-click it
+    /// instead: as in the torrent list, that opens the file, only while it's on disk.
+    FileOpen {
+        row: usize,
+        double: bool,
+    },
     /// The album's file at this row, selected, set Off (if it isn't), deleted by hand, then set Normal
     /// again or put back (#276): Off and gone, it shows none of it and its menu has no Move to Trash;
     /// Normal again, it's made at its path and downloaded from nothing, not Missing files.
@@ -750,6 +756,7 @@ impl ReferenceStateMachine for Screen {
             4 => windows,
             3 => (0..3usize, any::<bool>()).prop_map(|(row, select)| Action::SetFile { row, select }),
             2 => (0..3usize).prop_map(|row| Action::FileMenu { row }),
+            2 => (0..3usize, any::<bool>()).prop_map(|(row, double)| Action::FileOpen { row, double }),
             2 => (id.clone(), files.clone()).prop_map(|(id, files)| Action::FilesDeleted { id, files }),
             album => (0..3usize, any::<bool>()).prop_map(|(row, back)| Action::OffGoneNormal { row, back }),
             2 => (id.clone(), files).prop_map(|(id, files)| Action::FilesPutBack { id, files }),
@@ -835,7 +842,9 @@ impl ReferenceStateMachine for Screen {
                 }
             }
             Action::Select(id) | Action::DoubleClick(id) => rows.selected = Some(*id),
-            Action::SetFile { .. } | Action::FileMenu { .. } if rows.rows.contains_key(&ALBUM) => rows.selected = Some(ALBUM),
+            Action::SetFile { .. } | Action::FileMenu { .. } | Action::FileOpen { .. } if rows.rows.contains_key(&ALBUM) => {
+                rows.selected = Some(ALBUM)
+            }
             Action::OffGoneNormal { .. } => rows.selected = Some(ALBUM),
             Action::RowMenu { id, leave, .. } => {
                 rows.selected = Some(*id);
@@ -1336,6 +1345,40 @@ impl StateMachineTest for Screen {
                     && reachable
                 {
                     assert!(now.on_disk && !now.missing && now.progress_bytes == 0, "set Normal, made again from nothing: {now:?}");
+                }
+            }
+            Action::FileOpen { row, double } => {
+                if rows.rows.contains_key(&ALBUM) {
+                    press(rt, &format!("rows/{ALBUM}"));
+                }
+                let key = format!("files/viewport/rows/{row}");
+                let file = |rt: &Runtime<Phantom>| {
+                    rt.state
+                        .pane
+                        .details
+                        .as_ref()
+                        .filter(|d| d.id == ALBUM)
+                        .and_then(|d| d.files.get(*row).map(|f| (f.clone(), d.location.clone())))
+                };
+                // Its details may be on their way still: then there's no file to click.
+                if let Some((file, location)) = file(rt).filter(|_| rt.find(&key).is_some()) {
+                    let before = sut.shown.all().len();
+                    if *double {
+                        double_click(rt, &format!("{key}/path"));
+                    } else {
+                        press(rt, &key);
+                        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+                        step(rt);
+                    }
+                    let torrent = shown_torrent(&rt.state.table, &rt.state.torrents, &rt.state.pane).expect("a torrent shown");
+                    let opens = file.on_disk && !file.missing && torrent.actions.does(Do::Open);
+                    let want = if opens { vec![(location.join(&file.path), Show::Open)] } else { Vec::new() };
+                    assert_eq!(
+                        sut.shown.all()[before..],
+                        want,
+                        "what {} on file {row} opens",
+                        if *double { "a double-click" } else { "Return" }
+                    );
                 }
             }
             Action::OffGoneNormal { row, back } => {
