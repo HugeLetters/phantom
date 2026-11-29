@@ -1503,10 +1503,16 @@ pub fn close(s: &mut SettingsWindow) {
     s.window.close();
 }
 
-/// ⌘W and File ▸ Close Window: a sheet over it (a Look Preset's, the App icon's) first, then the
-/// window.
+/// ⌘W and File ▸ Close Window: a sheet over it first, then the window. A Look Preset's sheet drops
+/// its changes, as closing the window does; the App icon's and its Customize keep theirs, as Done does.
 pub fn close_front(s: &mut SettingsWindow) {
-    if s.sheet.as_ref().is_some_and(SettingsSheet::over) { close_over(s) } else { close(s) }
+    if s.sheet.as_ref().is_some_and(|sheet| sheet.target().is_some()) {
+        presets::cancel(s);
+    } else if s.sheet.as_ref().is_some_and(SettingsSheet::over) {
+        close_over(s);
+    } else {
+        close(s);
+    }
 }
 
 /// The window closed, also by its close button: the field being edited is applied first.

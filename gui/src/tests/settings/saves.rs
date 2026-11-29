@@ -122,6 +122,33 @@ fn cmd_w_with_the_look_sheet_open_discards_its_changes() {
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step for ⌘Z");
 }
 
+/// How a sheet with a change made ends: Done keeps it as one undo step; Cancel, Escape, ⌘W and the
+/// close button put the look back and leave no step.
+#[test]
+fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
+    for end in ["done", "cancel", "escape", "cmd-w", "close-button"] {
+        let (_dir, path) = gui_json();
+        let mut d = look_sheet(&path);
+        let old = shown_accent(&d);
+        edit_color(&mut d);
+        match end {
+            "done" => press(&mut d, "edit-done"),
+            "cancel" => press(&mut d, "edit-cancel"),
+            "escape" => d.key(KeyEvent { key: Key::Escape, mods: Mods::default() }),
+            "cmd-w" => d.key(super::cmd('w')),
+            _ => d.close_button(Which::Settings),
+        }
+        d.settle();
+        if end == "done" {
+            assert_ne!(shown_accent(&d), old, "{end}: kept");
+            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of Active Look", "{end}: one step");
+        } else {
+            assert_eq!(shown_accent(&d), old, "{end}: put back");
+            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{end}: no step");
+        }
+    }
+}
+
 #[test]
 fn closing_the_settings_window_with_the_look_sheet_open_keeps_nothing() {
     let (_dir, path) = gui_json();
