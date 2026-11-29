@@ -392,6 +392,45 @@ async fn a_crash_as_a_check_drops_the_pieces_saved_keeps_its_bar() {
     engine.stop().await;
 }
 
+/// A torrent checked at a start because files not its own sit at its paths, which leave before its
+/// check ends: the check found nothing there, so nothing is had of them and nothing names them, and
+/// it downloads its own into the empty paths, as after any check (ADR 0014: Check decides; the gate
+/// makes a file where none is). Missing files is for a file had and gone as no check has read it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_check_of_files_not_its_own_that_leave_before_it_ends_downloads_its_own_into_the_empty_paths() {
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.stop().await;
+    drop(engine);
+    for name in ["a.bin", "b.bin"] {
+        let (path, theirs) = (file(dir.path(), name), dir.path().join("theirs.bin"));
+        std::fs::write(&theirs, bytes(3 * PIECE, 0x5a)).unwrap();
+        std::fs::rename(&theirs, &path).unwrap();
+    }
+    let (trash, checks) = (super::super::trash::Gate::default(), Arc::new(super::super::files::Gate::default()));
+    checks.hold(true);
+    let engine = engine_held(dir.path(), &trash, &checks).await;
+    for _ in 0..2000 {
+        if checks.waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(checks.waiting(), "never checked at the start");
+    for name in ["a.bin", "b.bin"] {
+        std::fs::remove_file(file(dir.path(), name)).unwrap();
+    }
+    checks.hold(false);
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a && std::fs::read(file(dir.path(), "b.bin")).unwrap() == b);
+    let noted = notes(&engine, id).await;
+    assert!(noted.values().all(|n| n.why == Why::Made), "made anew: {noted:?}");
+    engine.stop().await;
+}
+
 /// The gate's fifth case: Download over them moves the person's file to the Trash, whole, makes an
 /// empty one in its place noted Chosen, and the torrent downloads its own into it. Then it's refused:
 /// its files match.
