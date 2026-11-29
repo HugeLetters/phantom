@@ -7,8 +7,8 @@
 # the Mac's. The script takes a free slot of SLOTS (flock(1) on /tmp/phantom-heavy.N, the Mac's lockf
 # names), checks COMMIT out in the branch's worktree DIR/wt/<BRANCH> (made if missing), then runs the
 # command from SUBDIR of it under `nice -n NICE`, for at most SECONDS, with CARGO_TARGET_DIR
-# DIR/target.<slot>. Exits 75 when no slot is free (or the branch's worktree is busy with another
-# run) and 76 when the run couldn't be set up, else with the command's status.
+# DIR/target.<slot> (files touched first if the slot last built another commit). Exits 75 when no
+# slot is free (or the branch's worktree is busy with another run) and 76 when the run couldn't be set up, else with the command's status.
 #
 # The slot's lock is held on fd 9, which the command and everything it starts inherit: the lock
 # goes only once the last of them has exited. The command runs in a session of its own, so killing
@@ -110,6 +110,20 @@ cd "$wt/$subdir" || fail "no $subdir in $wt"
 # rebuild each other's branches, and overwrite each other's test binaries between nextest's
 # build and its runs.
 export CARGO_TARGET_DIR=$dir/target.$slot
+# Cargo keys a workspace crate's build by its path inside the workspace, so every worktree shares
+# the slot's fingerprints, and it rebuilds a crate only when a source file is newer than the last
+# build. A worktree moved back to an older commit has sources older than another branch's build in
+# the slot: cargo calls them fresh and links that branch's crates (the tests run against the wrong
+# code). So when the slot's last build wasn't of this commit, every tracked file gets the current
+# time: the workspace's crates rebuild, the dependencies (outside the worktree) don't. The stamp
+# is dropped first and written once the touching is done, so an interrupted touch is redone.
+stamp=$CARGO_TARGET_DIR/.phantom-commit
+if [[ $(cat "$stamp" 2>/dev/null) != "$commit" ]]; then
+    rm -f "$stamp"
+    mkdir -p "$CARGO_TARGET_DIR" && (cd "$wt" && git ls-files -z | xargs -0 touch -c --) ||
+        fail "couldn't refresh the file times in $wt"
+    echo "$commit" >"$stamp"
+fi
 echo "heavy: on $(hostname) (slot $slot), $branch at ${commit:0:10}: $*" >&2
 
 setsid nice -n "$niceness" env ${vars[@]+"${vars[@]}"} "$@" </dev/null &
