@@ -235,6 +235,10 @@ struct Model {
     last_inode: u32,
     /// The number of each file a Move to Trash took, by item.
     trashed_inodes: BTreeMap<usize, u32>,
+    /// The files put back from the Trash during the step under way, by pack and index: each is the file
+    /// that went, not one made (an undo's, or a rollback's that the Trash's gate opening or a stop
+    /// lets finish).
+    put_back: BTreeSet<(usize, usize)>,
     /// The note the torrent had of each file a Move to Trash took, by item: its undo notes it again,
     /// put back as the file it was (#374).
     trashed_notes: BTreeMap<usize, Note>,
@@ -1173,6 +1177,7 @@ impl Model {
         for t in items.iter().rev() {
             for &(f, on_disk) in &t.files {
                 self.disk[t.pack][f] = on_disk;
+                self.put_back.insert((t.pack, f));
                 self.moved.remove(&(t.pack, f));
             }
             self.folder[t.pack] = true;
@@ -1272,6 +1277,7 @@ impl Model {
         for t in items.iter().rev() {
             for &(f, on_disk) in &t.files {
                 self.disk[t.pack][f] = on_disk;
+                self.put_back.insert((t.pack, f));
                 self.moved.remove(&(t.pack, f));
                 if let Some(&inode) = self.trashed_inodes.get(&t.n) {
                     self.inodes[t.pack][f] = inode;
@@ -1722,6 +1728,7 @@ impl ReferenceStateMachine for EngineModel {
             inodes: [[0; FILES]; PACKS],
             last_inode: 0,
             trashed_inodes: BTreeMap::new(),
+            put_back: BTreeSet::new(),
             trashed_notes: BTreeMap::new(),
         })
         .boxed()
@@ -2292,8 +2299,7 @@ impl ReferenceStateMachine for EngineModel {
             }
         }
         model.let_go_off_and_gone();
-        // An undo puts files back, and so does a rollback the trash's gate opening or a stop lets finish.
-        model.open_files(disk_before, matches!(step, Step::Undo | Step::ReleaseTrash | Step::Restart | Step::Kill));
+        model.open_files(disk_before);
         model
     }
 }
@@ -2307,13 +2313,15 @@ impl Model {
 
     /// What librqbit has open once a step settled: a torrent added again, or added back as it let go of
     /// pieces, has its files as they are now, and one missing is closed. A file made during the step is
-    /// another than any before, but one a step that `puts_back` brought back from the Trash.
-    fn open_files(&mut self, disk_before: [[OnDisk; FILES]; PACKS], puts_back: bool) {
+    /// another than any before, but one the step put back from the Trash ([`Model::put_back`]): the
+    /// file that went.
+    fn open_files(&mut self, disk_before: [[OnDisk; FILES]; PACKS]) {
+        let put_back = std::mem::take(&mut self.put_back);
         for (k, f) in (0..PACKS).flat_map(|k| (0..FILES).map(move |f| (k, f))) {
             // Not one a grant made during the step: that one has its inode, and is open.
             let granted =
                 self.torrents.values().any(|t| matches!(t, Torrent::Pack(p) if p.pack == k && p.open[f] == Some(self.inodes[k][f])));
-            if !puts_back && !granted && disk_before[k][f] == OnDisk::Absent && self.disk[k][f] == OnDisk::Sparse {
+            if !put_back.contains(&(k, f)) && !granted && disk_before[k][f] == OnDisk::Absent && self.disk[k][f] == OnDisk::Sparse {
                 self.new_inode(k, f);
             }
         }
