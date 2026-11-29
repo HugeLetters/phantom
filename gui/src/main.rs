@@ -467,6 +467,7 @@ fn kept_app_icon(
             IconChange::Chose(choice) => settings::file::keep_logged_at(&at, SETTING, *choice),
             IconChange::Added(added) => settings::file::keep_logged_at(&at, ADDED, Some(added)),
             IconChange::Tints(tints) => settings::file::keep_logged_at(&at, theme::icon::SETTING, Some(*tints)),
+            #[cfg(any(target_os = "macos", test))]
             IconChange::Theme(_) | IconChange::Loaded(_) => {}
         }
         show(change);
