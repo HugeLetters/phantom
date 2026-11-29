@@ -3,6 +3,9 @@
 //! from older versions load ([`proto::tolerant`]). The ones reset are reported, and the bad file
 //! is kept as `settings.invalid.json`. What a change does is [`lifecycle::settings`]'s, the
 //! machine the GUI's fake runs too; this is where they're kept, and the port probed at a start.
+//! One [`actor`] owns them.
+
+pub mod actor;
 
 use std::net::{Ipv6Addr, TcpListener};
 use std::num::NonZeroU16;
