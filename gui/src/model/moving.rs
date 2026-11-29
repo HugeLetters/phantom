@@ -390,10 +390,10 @@ fn send(s: &mut Phantom, asking: Asking) {
     }
     if moves.is_empty() {
         // The only torrent, its Move cancelled in its dialog: as asked, nothing to tell.
-        return if selected == 1 {
-        } else {
-            tell_selection(s, selected, 0, skipped, &to)
-        };
+        if selected != 1 {
+            tell_selection(s, selected, 0, skipped, &to);
+        }
+        return;
     }
     // Sent, even if only some: the notice's buttons were for the whole, and what's not sent was
     // answered for in a dialog.
