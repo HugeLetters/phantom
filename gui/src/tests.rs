@@ -310,6 +310,7 @@ fn with_an_album() -> MemoryService {
         progress_bytes: 0,
         priority: Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     MemoryService::new()
@@ -993,6 +994,101 @@ fn a_torrent_missing_files_says_so_and_marks_each_missing_file() {
         assert!(!texts(&rt, other).contains(&"Missing".to_owned()), "{other} isn't");
     }
     assert!(row_menu(&mut rt, 1).contains(&"Check".to_owned()));
+}
+
+/// The album with the person's own file at its first song's path, and its second gone (#374), selected.
+fn album_not_matching() -> Runtime<Phantom> {
+    let mut rt = app(with_an_album().with_missing(1, &[1]).with_not_its_own(1, &[0]));
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    rt
+}
+
+/// #374: files that aren't the torrent's say so in its row, its pane's line and each file's progress,
+/// beside the one missing; Download over them, Check and Reveal in Finder are offered.
+#[test]
+fn a_torrent_whose_files_dont_match_says_so_and_marks_each_file() {
+    let mut rt = album_not_matching();
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
+    assert!(texts(&rt, "rows/1").contains(&"Files don't match".to_owned()), "in the list");
+    assert_eq!(texts(&rt, "details-reason"), ["1 file doesn't match, 1 is gone"]);
+    assert!(texts(&rt, "files/viewport/rows/0").contains(&"Doesn't match".to_owned()), "the person's is marked");
+    assert!(texts(&rt, "files/viewport/rows/1").contains(&"Missing".to_owned()), "the one gone, as it was");
+    assert!(!texts(&rt, "files/viewport/rows/2").iter().any(|t| t == "Doesn't match" || t == "Missing"), "the rest aren't");
+    let menu = row_menu(&mut rt, 1);
+    for offered in ["Download over them", "Check", REVEAL] {
+        assert!(menu.contains(&offered.to_owned()), "{offered} in {menu:?}");
+    }
+}
+
+/// Download over them: the person's file goes, the torrent is checked and downloads its own from
+/// nothing, the one gone too, as a check of one missing files does; then it's offered no more.
+#[test]
+fn download_over_them_checks_the_torrent_and_downloads_its_files() {
+    let mut rt = album_not_matching();
+    row_pick(&mut rt, 1, "Download over them");
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 1).status, Status::Checking);
+    wait(&mut rt, 1.5);
+    assert_eq!(find_torrent(&rt, 1).status, Status::Downloading, "checked: the one gone is got from nothing too");
+    let details = rt.state.pane.details.as_ref().unwrap();
+    assert!(details.files.iter().all(|f| !f.missing && !f.mismatched), "nothing marked");
+    assert!(!row_menu(&mut rt, 1).contains(&"Download over them".to_owned()), "nothing more to download over");
+}
+
+/// The fake decides as the engine (#374, both through `lifecycle::gate`): a Delete of a torrent whose
+/// file doesn't match leaves the person's file at its path, as the engine's
+/// `delete_of_a_torrent_whose_files_dont_match_leaves_the_persons` does, so the torrent added there
+/// again finds theirs, and its file doesn't match.
+#[test]
+fn a_delete_leaves_the_persons_file_which_the_torrent_added_again_doesnt_match() {
+    // Of the size the fake gives a torrent added from a file, so the same torrent is added again.
+    let zero = TorrentInfo {
+        content: Some(Content { size_bytes: 700 * MIB, full_size_bytes: 700 * MIB, progress_bytes: 0 }),
+        ..torrent(0, "Zero")
+    };
+    let mut rt = app(MemoryService::new().with_torrents(vec![zero]).with_not_its_own(0, &[0]));
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 0).status, Status::FilesDontMatch);
+    tap(&mut rt, "rows/0");
+    rt.key(shortcuts::keys(OnTorrents::Delete)[0].event());
+    wait(&mut rt, 1.0);
+    assert!(rt.state.torrents.is_empty(), "deleted");
+    tap(&mut rt, "add-file");
+    rt.resolve_file_dialog(Some("/tmp/Zero.torrent".into())).unwrap();
+    wait(&mut rt, 1.5);
+    let added = rt.state.torrents.first().expect("added again");
+    assert_eq!(added.status, Status::FilesDontMatch, "the person's file is still at its path");
+}
+
+/// Two torrents with a file at one path: the second's doesn't match, and its Download over them is
+/// refused, as the engine refuses it, naming the first, whose file it is. Nothing moves.
+#[test]
+fn download_over_a_file_another_torrent_uses_is_refused_naming_it() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero"), torrent(1, "Zero")]).with_not_its_own(1, &[0]));
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    row_pick(&mut rt, 1, "Download over them");
+    settle(&mut rt);
+    let notice = rt.state.bar.newest().cloned().expect("told");
+    assert_eq!(notice.severity, crate::notice::Severity::Error);
+    let told = format!("{} {:?}", notice.short, notice.more);
+    assert!(told.contains("Used by Zero"), "{told}");
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch, "nothing moved");
+    assert_eq!(find_torrent(&rt, 0).status, Status::Downloading);
+}
+
+/// Offered only where files don't match: neither on a torrent that's well, nor on one missing files.
+#[test]
+fn download_over_them_is_offered_only_where_files_dont_match() {
+    let mut rt = album_missing_a_song();
+    assert!(!row_menu(&mut rt, 1).contains(&"Download over them".to_owned()), "missing files only");
+    let mut rt = app(with_an_album());
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    assert!(!row_menu(&mut rt, 1).contains(&"Download over them".to_owned()), "all well");
 }
 
 #[test]

@@ -9,7 +9,7 @@
 //! person chooses; one a move [`fails into`](MemoryService::move_failing) fails it halfway, and it's
 //! back where it was.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use lifecycle::moving::{self as stages, Stage};
@@ -259,10 +259,10 @@ impl MemoryService {
                 let done = if self.move_secs > 0.0 { ((now - since) / self.move_secs).min(1.0) } else { 1.0 };
                 let total = self.files.get(&id).into_iter().flatten().map(|f| f.progress_bytes).sum::<u64>();
                 let failing = self.move_failing.get(&*mover.to).cloned();
-                let adopted = mover.adopted.clone();
+                let (adopted, to) = (mover.adopted.clone(), mover.to.clone());
                 let event = match (failing, done) {
                     (Some(why), d) if d >= 0.5 => stages::Event::Failed(why),
-                    (_, d) if d >= 1.0 => stages::Event::Placed { adopted },
+                    (_, d) if d >= 1.0 => stages::Event::Placed { adopted, left: self.left_by_move(id, &to) },
                     (_, d) => stages::Event::Copied { done: (total as f64 * d) as u64, total },
                 };
                 self.event(id, Event::Observed(Observation::Move(event)));
@@ -283,6 +283,18 @@ impl MemoryService {
         let failed = match stage {
             Stage::Restoring { why } => Some((id, Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotMoved { name, why } }))),
             Stage::TakingOut | Stage::Copying { .. } | Stage::RemovingOld { .. } => {
+                // The person's files it left stay where they are, on the pretend disk; not at its paths.
+                if let Stage::RemovingOld { left, .. } = &stage {
+                    let from = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
+                    let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get(&id)) else { return };
+                    for f in files.iter().filter(|f| left.contains_key(&f.index)) {
+                        if let Some(Some(stamp)) = m.on_disk.insert(f.index, None) {
+                            self.left_behind.insert(from.join(&f.path), stamp);
+                        }
+                        m.theirs.remove(&f.index);
+                        m.found.remove(&f.index);
+                    }
+                }
                 self.destinations.insert(id, mover.to.to_path_buf());
                 if let Some(name) = &mover.name {
                     self.take_name(id, name);
@@ -294,6 +306,28 @@ impl MemoryService {
         self.refresh(id);
         self.decide(lifecycle::undo::Observed::Finished(mover.seq, id, None));
         self.step_answered(mover.seq, id, failed);
+    }
+
+    /// The files torrent `id`'s move into `to` leaves where they are, as the engine's decides
+    /// (`lifecycle::gate::takes`): the person's, each missing at its new path, none of it had.
+    fn left_by_move(&self, id: TorrentId, to: &AbsolutePath) -> BTreeMap<usize, lifecycle::disk::Gone> {
+        let (Some(m), Some(files)) = (self.machines.get(&id), self.files.get(&id)) else { return BTreeMap::new() };
+        let noted: BTreeSet<usize> = m.on_disk.iter().filter(|(i, at)| at.is_some() && !m.theirs.contains(i)).map(|(i, _)| *i).collect();
+        let lifecycle::gate::Takes::Only(taken) = lifecycle::gate::takes(&m.state.phase, &m.found, &noted) else { return BTreeMap::new() };
+        let there = |f: &proto::File| m.on_disk.get(&f.index).is_some_and(Option::is_some);
+        files
+            .iter()
+            .filter(|f| !taken.contains(&f.index) && there(f))
+            .map(|f| {
+                let gone = lifecycle::disk::Gone {
+                    path: to.join(&f.path),
+                    size_bytes: f.size_bytes,
+                    progress_bytes: 0,
+                    seen: lifecycle::disk::Seen::NotYet,
+                };
+                (f.index, gone)
+            })
+            .collect()
     }
 
     fn stage(&self, id: TorrentId) -> Option<Stage> {

@@ -964,7 +964,10 @@ async fn one_torrent_back_is_usable_while_anothers_put_back_of_the_same_undo_is_
     let downloads = dir.path().join("downloads");
     let fast = add(&engine, &downloads, torrent_file("fast.bin"), false).await.unwrap().id;
     let slow = add(&engine, &downloads, torrent_file("slow.bin"), false).await.unwrap().id;
-    for name in ["fast.bin", "slow.bin"] {
+    // Written into once Phantom made each (noted its own, #374), not before: one of the person's
+    // there would be left by the Delete.
+    for (id, name) in [(fast, "fast.bin"), (slow, "slow.bin")] {
+        wait_for(&engine, id, Status::Downloading).await;
         std::fs::write(downloads.join(name), vec![0u8; PIECE]).unwrap();
     }
     assert!(engine.commands(vec![fast, slow], TorrentCommand::Delete).await.unwrap().is_empty());
@@ -1346,7 +1349,8 @@ async fn checking_torrent(engine: &Engine, dir: &Path) -> u64 {
     let downloads = dir.join("downloads/pack");
     std::fs::create_dir_all(&downloads).unwrap();
     for name in ["a.bin", "b.bin"] {
-        std::fs::File::create(downloads.join(name)).unwrap().set_len((PIECES as u64 / 2) << 20).unwrap();
+        // Empty: the torrent's to write (#374), as a file of zeros wouldn't be.
+        std::fs::File::create(downloads.join(name)).unwrap();
     }
     let mut file = format!(
         "d4:infod5:filesld6:lengthi{len}e4:pathl5:a.bineed6:lengthi{len}e4:pathl5:b.bineee4:name4:pack12:piece lengthi1048576e6:pieces{}:",
@@ -1544,8 +1548,13 @@ async fn a_cancelled_check_leaves_the_torrent_not_checked_until_it_is_checked_ag
     settled(&engine).await;
     assert_eq!(find(&engine, id).await.status, Status::Unchecked, "and it stays so");
     assert!(!librqbit_live(&engine, id).await);
+    let added = engine.inspect(move |a| a.torrents[&id].added).await;
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    assert_eq!(find(&engine, id).await.status, Status::Checking, "Resume checks it");
+    // Resume checks it: added to librqbit to check. A small torrent's check can be over by the time
+    // the answer comes, librqbit telling the actor as it ends: Checking, or past it already.
+    let status = find(&engine, id).await.status;
+    assert!(matches!(status, Status::Checking | Status::Downloading), "Resume checks it: {status:?}");
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].added).await, added + 1, "added to librqbit to check");
     wait_for(&engine, id, Status::Downloading).await;
     assert_eq!(librqbit_only_files(&engine, id).await, Some([0].into()), "the check applied it");
     engine.stop().await;
@@ -1958,7 +1967,8 @@ async fn setting_the_missing_file_off_of_a_paused_torrent_leaves_it_paused() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let source = complete_torrent(dir.path()).await;
-    std::fs::write(file(dir.path(), "c.bin"), vec![0; 2 * PIECE]).unwrap();
+    // Empty: the torrent's to download into (#374), as a file of zeros wouldn't be.
+    std::fs::write(file(dir.path(), "c.bin"), []).unwrap();
     let id = add(&engine, &dir.path().join("downloads"), source, true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
     std::fs::remove_file(file(dir.path(), "a.bin")).unwrap();
@@ -2164,21 +2174,11 @@ async fn a_torrent_removed_before_a_restart_can_be_added_again() {
     engine.stop().await;
 }
 
-/// A .torrent of `done.bin`: 16 KiB of zeros, placed in the downloads folder, so it's complete.
-fn complete_zeros_torrent(dir: &Path) -> AddSource {
-    std::fs::create_dir_all(dir.join("downloads")).unwrap();
-    std::fs::write(dir.join("downloads/done.bin"), vec![0u8; 16384]).unwrap();
-    let mut file = b"d4:infod6:lengthi16384e4:name8:done.bin12:piece lengthi16384e6:pieces20:".to_vec();
-    // The SHA-1 of the zeros.
-    file.extend([137, 114, 86, 182, 112, 158, 26, 77, 169, 218, 186, 146, 182, 189, 227, 156, 207, 204, 216, 193]);
-    file.extend(b"ee");
-    AddSource::TorrentFile(file)
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_complete_torrent_can_be_added_again_with_its_file_kept() {
     let dir = temp();
-    let source = complete_zeros_torrent(dir.path());
+    // Not of zeros alone: a piece of zeros proves nothing of whose a file is (#374).
+    let source = complete_torrent(dir.path()).await;
     let again = |source: &AddSource| source.clone();
     let engine_a = engine(dir.path()).await;
     let first = add(&engine_a, &dir.path().join("downloads"), again(&source), false).await.unwrap();
@@ -5663,6 +5663,7 @@ mod absent_file;
 mod checks;
 mod counted;
 mod crashed;
+mod deny;
 mod letgo;
 mod links;
 mod moving;

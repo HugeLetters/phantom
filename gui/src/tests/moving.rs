@@ -603,6 +603,7 @@ fn rename_selects_the_stem_of_a_single_file_and_all_of_a_folders_name_in_either_
                 progress_bytes: 0,
                 priority: proto::Priority::Normal,
                 missing: false,
+                mismatched: false,
                 on_disk: false,
             })
             .collect();
@@ -850,6 +851,7 @@ fn several_files_show_three_paths_then_how_many_more() {
         progress_bytes: 0,
         priority: proto::Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     let files = (0..5).map(|i| file(i, &format!("0{i} Song.flac"))).collect();
@@ -1044,6 +1046,7 @@ fn album_clash(n: usize) -> Runtime<Phantom> {
         progress_bytes: 0,
         priority: proto::Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     let service =
@@ -1117,4 +1120,22 @@ fn the_reveal_buttons_take_tab_and_press_with_space_and_return() {
         ],
         "Return and Space each reveal the focused button's file"
     );
+}
+
+/// A Move of a torrent whose file doesn't match takes only its own (#374, decided, through
+/// `lifecycle::gate` as the engine's): the person's file stays where it was, so at the new place
+/// it's missing, and Resume checks it and downloads it there.
+#[test]
+fn a_move_of_a_torrent_whose_file_doesnt_match_leaves_it_and_is_missing_it_there() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "A")]).with_not_its_own(0, &[0]);
+    let mut rt = app(service);
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 0).status, Status::FilesDontMatch);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Volumes/Big")));
+    wait(&mut rt, 1.0);
+    assert_eq!(find_torrent(&rt, 0).status, Status::MissingFiles, "the person's didn't come along");
+    assert_eq!(find_torrent(&rt, 0).location, Some(to("/Volumes/Big/A")));
+    tap(&mut rt, "rows/0/toggle");
+    wait(&mut rt, 1.5);
+    assert_eq!(find_torrent(&rt, 0).status, Status::Downloading, "Resume checks it, and downloads it there");
 }

@@ -202,6 +202,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         progress_bytes: 0,
         priority: Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk,
     };
     let service = MemoryService::new()

@@ -303,7 +303,7 @@ fn sort_by(s: &mut Phantom, c: Column) {
 /// Statuses that need the user look like errors; the rest are secondary.
 fn status_tone(status: &Status) -> Tone {
     match status {
-        Status::Error { .. } | Status::MissingFiles | Status::DestinationUnavailable { .. } => Tone::Error,
+        Status::Error { .. } | Status::MissingFiles | Status::FilesDontMatch | Status::DestinationUnavailable { .. } => Tone::Error,
         _ => Tone::Muted,
     }
 }

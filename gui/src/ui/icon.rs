@@ -31,6 +31,8 @@ pub enum Icon {
     CancelCheck,
     /// A folder with a cross: Cancel move.
     CancelMove,
+    /// A page with an arrow down into it: Download over them.
+    DownloadOver,
     /// A box with an arrow out of it: Open.
     Open,
     /// A folder with a magnifier: Reveal in Finder.
@@ -80,6 +82,7 @@ every!(Icon {
     Icon::Verify => [Icon::Verify],
     Icon::CancelCheck => [Icon::CancelCheck],
     Icon::CancelMove => [Icon::CancelMove],
+    Icon::DownloadOver => [Icon::DownloadOver],
     Icon::Open => [Icon::Open],
     Icon::Reveal => [Icon::Reveal],
     Icon::MoveTo => [Icon::MoveTo],

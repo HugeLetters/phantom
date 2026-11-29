@@ -1,0 +1,851 @@
+//! #374, gate PR 6: the gate denies by default. A file at a torrent's path is opened for writing only
+//! if its note names it, nothing was there and it's made now, it's empty with no note, the check that
+//! opened it found enough of it, or the person chose Download over them. Anything else stops the
+//! torrent in Files don't match, and nothing writes into it. One named test per case, against a real
+//! engine and a local seeder.
+
+use super::super::notes::Why;
+use super::checks::{as_it_is, bytes, pack};
+use super::*;
+
+const PIECE: usize = 16384;
+
+/// The torrent's `file` (three pieces), with its first piece only and the person's bytes after it.
+fn one_piece_of(file: &[u8]) -> Vec<u8> {
+    [&file[..PIECE], &bytes(2 * PIECE, 0xa5)].concat()
+}
+
+async fn notes(engine: &Engine, id: u64) -> std::collections::BTreeMap<usize, super::super::notes::Note> {
+    engine.inspect(move |a| a.torrents[&id].record.notes.clone()).await
+}
+
+/// Each file's (path, missing, mismatched), by path.
+async fn marks(engine: &Engine, id: u64) -> Vec<(String, bool, bool)> {
+    let mut marks: Vec<_> =
+        engine.details(id).await.unwrap().files.iter().map(|f| (f.path.to_string_lossy().into_owned(), f.missing, f.mismatched)).collect();
+    marks.sort();
+    marks
+}
+
+/// The files the trash in `dir` holds, by their bytes.
+fn trashed(dir: &Path) -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.join("trash")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => folders.push(entry.path()),
+                Ok(_) => found.push(std::fs::read(entry.path()).unwrap()),
+                Err(_) => {}
+            }
+        }
+    }
+    found
+}
+
+/// An add over the person's files of the torrent's size, none of their pieces the torrent's: Files
+/// don't match, both marked, and nothing is written, after Check and Resume too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_over_files_that_dont_match_stops_and_writes_nothing() {
+    let dir = temp();
+    let (_seeder, source, _, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    for name in ["a.bin", "b.bin"] {
+        std::fs::write(downloads.join("pack").join(name), bytes(3 * PIECE, 0x5a)).unwrap();
+    }
+    let was = [as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))];
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(marks(&engine, id).await, [("a.bin".into(), false, true), ("b.bin".into(), false, true)]);
+    assert!(notes(&engine, id).await.is_empty(), "neither is noted");
+    for command in [TorrentCommand::Check, TorrentCommand::Resume] {
+        engine.command(id, command.clone()).await.unwrap();
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+        settled(&engine).await;
+        assert_eq!([as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))], was, "{command:?}: as they were");
+    }
+    engine.stop().await;
+}
+
+/// The gate's first case: the file its note names is written. Noted Matched by the check that read
+/// it whole, it seeds; downloaded, the one it made is noted Made and written as it runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_writes_the_file_its_note_names() {
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let (ia, ib) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    let noted = notes(&engine, id).await;
+    assert_eq!((noted[&ia].why, noted[&ib].why), (Why::Matched, Why::Made), "a read whole, b made");
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a && std::fs::read(file(dir.path(), "b.bin")).unwrap() == b);
+    engine.stop().await;
+}
+
+/// An engine whose adds reach the actor only once librqbit's first check of them is over, as on a
+/// loaded machine, where a small torrent's check can end before the actor first sees it.
+async fn engine_seeing_adds_checked(dir: &Path) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: SIZE_CHECK_EVERY,
+        poll_every: super::super::POLL_EVERY,
+        trash: super::super::trash::into(dir.join("trash"), Default::default(), Default::default()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+        Box::pin(async move {
+            let added = super::super::actor::add_into(session, id, add, destination, download_dir, guard).await?;
+            if let librqbit::AddTorrentResponse::Added(_, handle) = &added {
+                let deadline = std::time::Instant::now() + Duration::from_secs(20);
+                while matches!(handle.stats().state, librqbit::TorrentStatsState::Initializing { .. }) {
+                    assert!(std::time::Instant::now() < deadline, "librqbit's check never ended");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+            Ok(added)
+        })
+    });
+    Engine::start_with(config, add_into, Default::default(), super::super::Looks::real()).await.unwrap()
+}
+
+/// An add whose check librqbit ended before the actor first saw it (its info arrives with the check
+/// over) notes the files that check read, as any check's end does: the torrent's own complete files
+/// are written, and it seeds, rather than its files not matching.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_add_whose_check_ended_before_the_actor_saw_it_notes_the_files_it_read() {
+    let dir = temp();
+    let source = complete_torrent(dir.path()).await;
+    let engine = engine_seeing_adds_checked(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let noted = notes(&engine, id).await;
+    assert!(noted.len() == 3 && noted.values().all(|n| n.why == Why::Matched), "each read whole: {noted:?}");
+    engine.stop().await;
+}
+
+/// An engine that never polls librqbit (once an hour): it learns of a check's end from librqbit alone.
+async fn engine_never_polling(dir: &Path) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: SIZE_CHECK_EVERY,
+        poll_every: Duration::from_secs(3600),
+        trash: super::super::trash::into(dir.join("trash"), Default::default(), Default::default()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    });
+    Engine::start_with(config, add_into, Default::default(), super::super::Looks::real()).await.unwrap()
+}
+
+/// Whether torrent `id` was started in librqbit with each of its files noted Matched.
+async fn started_matched(engine: &Engine, id: u64, starts: u32) -> bool {
+    engine
+        .inspect(move |a| {
+            let t = &a.torrents[&id];
+            t.started >= starts && t.record.notes.len() == 3 && t.record.notes.values().all(|n| n.why == Why::Matched)
+        })
+        .await
+}
+
+/// The class behind four bugs: the files a check reads are noted as librqbit's check ends, not as the
+/// actor sees the torrent go from Checking to done, which a small torrent's check on a fast disk can
+/// be over before. With no poll to see either, each check (an add's first, a Check, one librqbit runs
+/// by itself as nothing of the torrent is saved at a start) notes the torrent's own complete files,
+/// and it's let run.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_check_notes_what_it_read_as_librqbit_ends_it_unseen() {
+    let dir = temp();
+    let source = complete_torrent(dir.path()).await;
+    let engine = engine_never_polling(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    started(&engine, id, 1).await;
+    // Noted again from nothing: a Check notes each file it reads.
+    engine.inspect(move |a| a.torrents.get_mut(&id).unwrap().record.notes.clear()).await;
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    started(&engine, id, 2).await;
+    let hash = engine.inspect(move |a| a.torrents[&id].record.info_hash.clone()).await;
+    engine.stop().await;
+    // Nothing of it saved at the next start: librqbit checks it by itself.
+    super::super::bitv::forget(&super::super::bitv::path(&dir.path().join("data/session"), &hash));
+    let engine = engine_never_polling(dir.path()).await;
+    started(&engine, id, 1).await;
+    engine.stop().await;
+}
+
+/// Waits until torrent `id` was started in librqbit `starts` times, with each of its files noted
+/// Matched.
+async fn started(engine: &Engine, id: u64, starts: u32) {
+    for _ in 0..2000 {
+        if started_matched(engine, id, starts).await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never started with its files noted (start {starts})");
+}
+
+/// A check ends with librqbit writing a file (its slot busy) as the person's file takes its place:
+/// what's at the path now isn't the file the check read, so it's neither noted nor found not the
+/// torrent's. The next check must clear the bar: holding one piece of three, it doesn't match, and
+/// nothing writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.inspect(|a| a.noting_held = true).await;
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    for _ in 0..2000 {
+        if engine.inspect(move |a| a.check_over_unnoted(id)).await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended");
+    let trashed = engine.inspect(move |a| (a.guard.trashed().clone(), a.torrents[&id].record.info_hash.clone())).await;
+    let (writing, held) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let busy = std::thread::spawn(move || {
+        trashed.0.writing(&trashed.1, || {
+            writing.send(()).unwrap();
+            let _ = released.recv();
+        })
+    });
+    held.recv().unwrap();
+    let (path, theirs) = (file(dir.path(), "a.bin"), dir.path().join("theirs.bin"));
+    std::fs::write(&theirs, one_piece_of(&a)).unwrap();
+    std::fs::rename(&theirs, &path).unwrap();
+    let was = as_it_is(&path);
+    // Noted with the file still busy, which librqbit lets go of right after.
+    engine
+        .inspect(move |a| {
+            a.release_noting(id, move || {
+                let _ = release.send(());
+            })
+        })
+        .await;
+    busy.join().unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(as_it_is(&path), was, "the person's file as it was");
+    engine.stop().await;
+}
+
+/// The gate's second case: nothing at its path, the file is made there (`O_EXCL`), noted Made, and
+/// downloaded into.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_makes_a_file_where_none_is() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    assert_eq!(notes(&engine, id).await[&ia].why, Why::Made);
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
+    engine.stop().await;
+}
+
+/// The gate's third case: an empty file at its path, with no note, is the torrent's to write: it's
+/// downloaded into, and noted Made.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_downloads_into_an_empty_file_with_no_note() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), []).unwrap();
+    let ino = as_it_is(&file(dir.path(), "a.bin")).unwrap().0;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    assert_eq!(as_it_is(&file(dir.path(), "a.bin")).unwrap().0, ino, "the same file, written");
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
+    assert_eq!(notes(&engine, id).await[&ia].why, Why::Made);
+    engine.stop().await;
+}
+
+/// The gate's fourth case, where none was had: a check that finds one piece of the torrent's in a
+/// file at its path takes it for the torrent's (noted Matched), and it's downloaded into.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_writes_a_file_a_check_found_a_piece_of_where_none_was_had() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), one_piece_of(&a)).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    assert_eq!(notes(&engine, id).await[&ia].why, Why::Matched);
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "downloaded into");
+    engine.stop().await;
+}
+
+/// A piece made of zero bytes alone proves nothing of whose a file is: any file of zeros holds it.
+/// The person's file of zeros at the path of a torrent's file whose first piece is zeros: the check
+/// finds that piece, but it doesn't count, so the file doesn't match, and nothing writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_of_zeros_doesnt_match_a_torrent_with_a_piece_of_zeros() {
+    let dir = temp();
+    let seeded = dir.path().join("seed/pack");
+    std::fs::create_dir_all(&seeded).unwrap();
+    let a = [vec![0; PIECE], bytes(2 * PIECE, 3)].concat();
+    std::fs::write(seeded.join("a.bin"), &a).unwrap();
+    std::fs::write(seeded.join("b.bin"), bytes(3 * PIECE, 5)).unwrap();
+    let (_seeder, torrent, _, _) = seed(dir.path(), &seeded, PIECE as u32).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), vec![0; 3 * PIECE]).unwrap();
+    let was = as_it_is(&file(dir.path(), "a.bin"));
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(as_it_is(&file(dir.path(), "a.bin")), was, "the person's file of zeros as it was");
+    assert_eq!(marks(&engine, id).await[0], ("a.bin".into(), false, true));
+    engine.stop().await;
+}
+
+/// The gate's fourth case, where some was had: a file replaced by hand by one holding less of the
+/// torrent's than it had (one piece of three) isn't its own, though that piece matches: Files don't
+/// match, and nothing is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_holding_less_than_was_had_doesnt_match() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    let new = dir.path().join("new.bin");
+    std::fs::write(&new, one_piece_of(&a)).unwrap();
+    std::fs::rename(&new, file(dir.path(), "a.bin")).unwrap();
+    let was = as_it_is(&file(dir.path(), "a.bin"));
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(as_it_is(&file(dir.path(), "a.bin")), was, "as the person left it");
+    assert_eq!(marks(&engine, id).await[0], ("a.bin".into(), false, true));
+    engine.stop().await;
+}
+
+/// A torrent downloaded whole, the person's file put in place of one of its own while it's paused:
+/// Resume finds it isn't the file open, and checks again, its pieces file gone. A crash right then
+/// keeps the bar, saved first: after the restart, holding one piece of three, it doesn't match.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_as_a_check_drops_the_pieces_saved_keeps_its_bar() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    let (path, new) = (file(dir.path(), "a.bin"), dir.path().join("new.bin"));
+    std::fs::write(&new, one_piece_of(&a)).unwrap();
+    std::fs::rename(&new, &path).unwrap();
+    let was = as_it_is(&path);
+    let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let armed = crashed.clone();
+    engine.inspect(move |a| a.crash_after_forgetting_pieces = Some((id, armed))).await;
+    let _ = engine.command(id, TorrentCommand::Resume).await;
+    for _ in 0..2000 {
+        if crashed.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(crashed.load(std::sync::atomic::Ordering::SeqCst), "never checked again");
+    engine.kill().await;
+    drop(engine);
+    let engine = super::engine(dir.path()).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(as_it_is(&path), was, "as the person left it");
+    engine.stop().await;
+}
+
+/// A torrent checked at a start because files not its own sit at its paths, which leave before its
+/// check ends: the check found nothing there, so nothing is had of them and nothing names them, and
+/// it downloads its own into the empty paths, as after any check (ADR 0014: Check decides; the gate
+/// makes a file where none is). Missing files is for a file had and gone as no check has read it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_check_of_files_not_its_own_that_leave_before_it_ends_downloads_its_own_into_the_empty_paths() {
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.stop().await;
+    drop(engine);
+    for name in ["a.bin", "b.bin"] {
+        let (path, theirs) = (file(dir.path(), name), dir.path().join("theirs.bin"));
+        std::fs::write(&theirs, bytes(3 * PIECE, 0x5a)).unwrap();
+        std::fs::rename(&theirs, &path).unwrap();
+    }
+    let (trash, checks) = (super::super::trash::Gate::default(), Arc::new(super::super::files::Gate::default()));
+    checks.hold(true);
+    let engine = engine_held(dir.path(), &trash, &checks).await;
+    for _ in 0..2000 {
+        if checks.waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(checks.waiting(), "never checked at the start");
+    for name in ["a.bin", "b.bin"] {
+        std::fs::remove_file(file(dir.path(), name)).unwrap();
+    }
+    checks.hold(false);
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a && std::fs::read(file(dir.path(), "b.bin")).unwrap() == b);
+    let noted = notes(&engine, id).await;
+    assert!(noted.values().all(|n| n.why == Why::Made), "made anew: {noted:?}");
+    engine.stop().await;
+}
+
+/// The gate's fifth case: Download over them moves the person's file to the Trash, whole, makes an
+/// empty one in its place noted Chosen, and the torrent downloads its own into it. Then it's refused:
+/// its files match.
+#[tokio::test(flavor = "multi_thread")]
+async fn download_over_them_moves_the_persons_file_to_the_trash_and_downloads_the_torrents() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    let theirs = bytes(3 * PIECE, 0x5a);
+    std::fs::write(downloads.join("pack/a.bin"), &theirs).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::DownloadOver).await.unwrap();
+    assert_eq!(trashed(dir.path()), [theirs], "the person's, whole, in the Trash");
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
+    assert_eq!(notes(&engine, id).await[&ia].why, Why::Chosen);
+    let again = engine.command(id, TorrentCommand::DownloadOver).await.unwrap_err();
+    assert_eq!(refusal_of(again), TorrentRefusal::NothingToDownloadOver);
+    engine.stop().await;
+}
+
+/// An engine whose Trash waits at `trash` while it's held, and whose checks wait at `checks` before
+/// each read while it's held.
+async fn engine_held(dir: &Path, trash: &super::super::trash::Gate, checks: &Arc<super::super::files::Gate>) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: SIZE_CHECK_EVERY,
+        poll_every: super::super::POLL_EVERY,
+        trash: super::super::trash::into(dir.join("trash"), Default::default(), trash.clone()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    });
+    let guard = super::super::files::Guard::default().with_gate(super::super::files::At::Read, checks.clone());
+    Engine::start_with(config, add_into, guard, super::super::Looks::real()).await.unwrap()
+}
+
+/// Waits until something waits at the Trash's `gate`.
+async fn trash_waits(gate: &super::super::trash::Gate) {
+    for _ in 0..2000 {
+        if super::super::trash::waiting(gate) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nothing reached the Trash");
+}
+
+/// Download over them runs off the actor: while its trashing waits at a slow Trash, the engine answers
+/// as ever, and once it's over the torrent downloads its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn download_over_them_leaves_the_engine_free_while_it_trashes() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), bytes(3 * PIECE, 0x5a)).unwrap();
+    let (gate, checks) = (super::super::trash::Gate::default(), Arc::new(super::super::files::Gate::default()));
+    let engine = engine_held(dir.path(), &gate, &checks).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    super::super::trash::hold(&gate, true);
+    let over = engine.sent(id, TorrentCommand::DownloadOver).await;
+    trash_waits(&gate).await;
+    let answered = tokio::time::timeout(Duration::from_secs(10), engine.inspect(|_| ())).await;
+    super::super::trash::hold(&gate, false);
+    assert!(answered.is_ok(), "the actor was held up by the Trash");
+    over.await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
+    engine.stop().await;
+}
+
+/// The person puts a file at a path again as Download over them took theirs to the Trash: it can't be
+/// made again there, so it's still not the torrent's, and a Delete before the check ends leaves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_download_over_them_couldnt_make_again_is_left_by_a_delete() {
+    let dir = temp();
+    let (_seeder, source, _, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), bytes(3 * PIECE, 0x5a)).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let (gate, checks) = (super::super::trash::Gate::default(), Arc::new(super::super::files::Gate::default()));
+    let _opens = super::Opens(checks.clone());
+    let engine = engine_held(dir.path(), &gate, &checks).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    super::super::trash::hold(&gate, true);
+    checks.hold(true);
+    let over = engine.sent(id, TorrentCommand::DownloadOver).await;
+    trash_waits(&gate).await;
+    let again = bytes(PIECE, 0x33);
+    std::fs::write(file(dir.path(), "a.bin"), &again).unwrap();
+    super::super::trash::hold(&gate, false);
+    over.await.unwrap();
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), again, "the person's stays");
+    assert!(!file(dir.path(), "b.bin").exists(), "its own went");
+    checks.hold(false);
+    engine.stop().await;
+}
+
+/// Two torrents whose files share a path: the second's, added over the first's, doesn't match, and its
+/// Download over them is refused, naming the first, whose file it is (its note names it). Nothing
+/// moves: the first's file stays, and it still seeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn download_over_a_file_another_torrent_uses_is_refused_naming_it() {
+    let dir = temp();
+    let (_seeder, first, a, _) = pack(dir.path()).await;
+    let other = dir.path().join("other/pack");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("a.bin"), bytes(3 * PIECE, 0x77)).unwrap();
+    std::fs::write(other.join("c.bin"), bytes(PIECE, 0x79)).unwrap();
+    let (_other_seeder, second, _, _) = seed(&dir.path().join("other"), &other, PIECE as u32).await;
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    let first = add(&engine, &downloads, first, false).await.unwrap().id;
+    wait_for(&engine, first, Status::Seeding).await;
+    let second = add(&engine, &downloads, AddSource::TorrentFile(second), false).await.unwrap().id;
+    wait_for(&engine, second, Status::FilesDontMatch).await;
+    let why = engine.command(second, TorrentCommand::DownloadOver).await.unwrap_err();
+    let name = find(&engine, first).await.name.unwrap();
+    let path = proto::AbsolutePath::new(file(dir.path(), "a.bin")).unwrap();
+    assert_eq!(refusal_of(why), TorrentRefusal::UsedBy { other: proto::Named { id: first, name }, path });
+    assert!(trashed(dir.path()).is_empty(), "nothing moved");
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "the first's file as it was");
+    assert_eq!(find(&engine, second).await.status, Status::FilesDontMatch);
+    assert_eq!(find(&engine, first).await.status, Status::Seeding);
+    engine.stop().await;
+}
+
+/// Delete of a torrent whose files don't match moves to the Trash only its own files, those noted: the
+/// person's stays where it is (#361's decision, #374).
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_of_a_torrent_whose_files_dont_match_leaves_the_persons() {
+    let dir = temp();
+    let (_seeder, source, _, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    let theirs = bytes(3 * PIECE, 0x5a);
+    std::fs::write(downloads.join("pack/a.bin"), &theirs).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(engine.listing().await.iter().all(|t| t.id != id), "deleted");
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "the person's stays");
+    assert!(!file(dir.path(), "b.bin").exists(), "its own went");
+    assert_eq!(trashed(dir.path()), [b], "only its own, in the Trash");
+    engine.stop().await;
+}
+
+fn refusal_of(failure: Failure) -> TorrentRefusal {
+    match failure {
+        Failure::Refused(proto::Refusal::Torrent { why, .. }) => why,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// A Delete moves only the files whose note names the file at their path (#374), whatever came
+/// before it. Here the person's file replaced one of the torrent's by hand, and was set Off while the
+/// Check that read it was under way: that check found too little of it, but as it's Off it didn't
+/// stop the torrent, which was Ready again. The Delete still leaves the person's file where it is.
+/// That an Off landing after the check ended left it, and one landing before trashed the folder
+/// whole, made `a_file_not_its_own_set_off_stops_it_no_more_and_a_delete_still_leaves_it` flaky.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_ran() {
+    let temp = temp();
+    let dir = temp.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_gated(dir, &gate).await;
+    let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let theirs = bytes(2 * PIECE, 0x5a);
+    let a = file(dir, "a.bin");
+    std::fs::remove_file(&a).unwrap();
+    std::fs::write(&a, &theirs).unwrap();
+    gate.hold(true);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![ia], priority: Priority::Off }).await.unwrap();
+    gate.hold(false);
+    until(&engine, id, |s| *s != Status::Checking).await;
+    settled(&engine).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(std::fs::read(&a).ok().as_ref() == Some(&theirs), "the person's file stays where it was");
+    assert!(!trashed(dir).contains(&theirs), "nothing of the person's in the Trash");
+    assert!(!file(dir, "b.bin").exists() && !file(dir, "c.bin").exists(), "the torrent's own files went");
+    engine.stop().await;
+}
+
+/// As above, with the person's file seen while it was being written, empty: the torrent was Missing
+/// files for it, and the check that read it in full began with it returning, so it ended still
+/// missing. Set Off, it isn't missing any more, and the torrent is Ready again; the Delete still
+/// leaves the person's file where it is. That a missing file was judged by none of the check, Off or
+/// not, made `a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_ran` flaky on a
+/// loaded Mac, where a size check caught the file half written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_leaves_a_file_set_off_that_was_missing_as_the_check_that_found_it_not_its_own_ran() {
+    let temp = temp();
+    let dir = temp.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_gated(dir, &gate).await;
+    let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let theirs = bytes(2 * PIECE, 0x5a);
+    let a = file(dir, "a.bin");
+    std::fs::remove_file(&a).unwrap();
+    std::fs::write(&a, b"").unwrap();
+    wait_for(&engine, id, Status::MissingFiles).await;
+    std::fs::write(&a, &theirs).unwrap();
+    gate.hold(true);
+    // Its own size check finds the file back, which makes the check due with it returning.
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![ia], priority: Priority::Off }).await.unwrap();
+    gate.hold(false);
+    until(&engine, id, |s| *s != Status::Checking).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(std::fs::read(&a).ok().as_ref() == Some(&theirs), "the person's file stays where it was");
+    assert!(!trashed(dir).contains(&theirs), "nothing of the person's in the Trash");
+    assert!(!file(dir, "b.bin").exists() && !file(dir, "c.bin").exists(), "the torrent's own files went");
+    engine.stop().await;
+}
+
+/// Two Moves to Trash undone one after the other: the first's check is under way, its files opened
+/// before the second puts its file back and has it got again. That check found nothing at the file's
+/// path, but the file there as it ends is the one noted (Phantom made it): it keeps its note, and the
+/// next check takes it for the torrent's own, though it holds no piece yet. With the note dropped, a
+/// file of zeros is no one's proof (#374), and the torrent stopped in Files don't match: what made
+/// `restore::any_undoable_actions_then_as_many_undos_restore_the_start` flaky under load.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_put_back_while_the_check_before_runs_keeps_its_note() {
+    let temp = temp();
+    let dir = temp.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_gated(dir, &gate).await;
+    let id = add_made(&engine, &dir.join("downloads"), multi_file_torrent(&["a.bin", "b.bin"]), true).await.unwrap().id;
+    let (ia, ib) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    let made = notes(&engine, id).await;
+    assert!(made.contains_key(&ia) && made.contains_key(&ib), "both made: {made:?}");
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![ia] }).await.unwrap();
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![ib] }).await.unwrap();
+    gate.hold(true);
+    engine.undo().await.unwrap();
+    for _ in 0..2000 {
+        if gate.waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(gate.waiting(), "b.bin's check reads");
+    engine.undo().await.unwrap();
+    assert!(file(dir, "a.bin").exists(), "a.bin back while that check runs");
+    gate.hold(false);
+    until(&engine, id, |s| *s != Status::Checking).await;
+    settled(&engine).await;
+    assert_eq!(notes(&engine, id).await.get(&ia), made.get(&ia), "a.bin keeps its note");
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    until(&engine, id, |s| *s != Status::Checking).await;
+    assert_eq!(find(&engine, id).await.status, Status::Paused, "its own files");
+    engine.stop().await;
+}
+
+/// Removed, then added again: the torrent is new, with no notes, and its first check decides. Its own
+/// complete files, left by the Remove, are read whole, taken for its own (Matched) and seeded,
+/// untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_and_added_again_its_complete_files_are_its_own() {
+    let dir = temp();
+    let (_seeder, source, _, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source.clone(), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    let was = [as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))];
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let noted = notes(&engine, id).await;
+    assert!(noted.len() == 2 && noted.values().all(|n| n.why == Why::Matched), "each read whole: {noted:?}");
+    assert_eq!([as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))], was, "only read");
+    engine.stop().await;
+}
+
+/// Removed, then added again over what was there: a file partly downloaded, with a piece that checks,
+/// is taken for its own (Matched); one of its full length with none that does isn't, and the torrent
+/// stops in Files don't match, writing into neither.
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_and_added_again_a_partly_downloaded_file_is_its_own_and_a_full_one_with_no_piece_isnt() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source.clone(), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    // a.bin as a download cut short leaves it: its first piece, the rest not written yet. b.bin of
+    // its length, none of it the torrent's.
+    std::fs::write(file(dir.path(), "a.bin"), [&a[..PIECE], &vec![0; 2 * PIECE]].concat()).unwrap();
+    std::fs::write(file(dir.path(), "b.bin"), bytes(3 * PIECE, 0x5a)).unwrap();
+    let was = [as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))];
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(marks(&engine, id).await, [("a.bin".into(), false, false), ("b.bin".into(), false, true)]);
+    let (ia, ib) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    let noted = notes(&engine, id).await;
+    assert_eq!(noted.get(&ia).map(|n| n.why), Some(Why::Matched), "a piece of it checks: its own");
+    assert!(!noted.contains_key(&ib), "none of it checks: not its own");
+    assert_eq!([as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))], was, "neither written");
+    engine.stop().await;
+}
+
+/// The pack with the person's file at a.bin's path and its own b.bin, Files don't match: the engine,
+/// the torrent, the person's bytes and b.bin's.
+async fn not_matching(dir: &Path) -> (Arc<librqbit::Session>, Engine, u64, Vec<u8>, Vec<u8>, Vec<u8>) {
+    let (seeder, source, a, b) = pack(dir).await;
+    let downloads = dir.join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    let theirs = bytes(3 * PIECE, 0x5a);
+    std::fs::write(downloads.join("pack/a.bin"), &theirs).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let engine = engine(dir).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    (seeder, engine, id, theirs, a, b)
+}
+
+/// A Move of a torrent whose files don't match takes only its own (#374, decided): the person's
+/// file stays where it is, and at the new place it's missing; Resume downloads the torrent's own
+/// there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_of_a_torrent_whose_files_dont_match_leaves_the_persons_file() {
+    let dir = temp();
+    let (_seeder, engine, id, theirs, a, b) = not_matching(dir.path()).await;
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
+    super::moving::moved(&engine, id).await;
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "the person's stays where it was");
+    assert!(std::fs::read(elsewhere.join("pack/b.bin")).unwrap() == b, "its own moved");
+    assert!(!elsewhere.join("pack/a.bin").exists(), "the person's didn't");
+    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(elsewhere.join("pack/a.bin")).unwrap() == a, "downloaded there");
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs);
+    engine.stop().await;
+}
+
+/// A Rename (a Move within its destination under a new name) of a torrent whose files don't match
+/// takes only its own too: the person's file stays at the old name, where they put it. Its undo is
+/// refused while the old name holds it, as a Rename into anything there is (never merged into a
+/// folder): nothing moves, and the person's file is as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rename_of_a_torrent_whose_files_dont_match_leaves_the_persons_file_at_the_old_name() {
+    let dir = temp();
+    let (_seeder, engine, id, theirs, _, b) = not_matching(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap() }).await.unwrap();
+    super::moving::moved(&engine, id).await;
+    assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), theirs, "the person's stays at the old name");
+    assert!(std::fs::read(downloads.join("renamed/b.bin")).unwrap() == b, "its own renamed");
+    assert!(!downloads.join("renamed/a.bin").exists());
+    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    let refused = engine.undo().await.unwrap_err();
+    let Failure::Refused(proto::Refusal::Undo { why, .. }) = refused else { panic!("{refused:?}") };
+    assert_eq!(why, proto::CantUndo::PathTaken { path: AbsolutePath::new(downloads.join("pack")).unwrap() });
+    assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), theirs, "the person's as it was");
+    assert!(std::fs::read(downloads.join("renamed/b.bin")).unwrap() == b, "nothing moved");
+    engine.stop().await;
+}
+
+/// A crash once a Move of a torrent whose files don't match has moved its own, before the record
+/// says it's over: the start finishes it as it was planned, the person's file left where it was and
+/// missing at the new place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_mid_move_of_a_torrent_whose_files_dont_match_leaves_the_persons_file() {
+    let dir = temp();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let (_seeder, id, theirs, b) = {
+        let (seeder, engine, id, theirs, _, b) = not_matching(dir.path()).await;
+        let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hold = crashed.clone();
+        engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), engine.command(id, super::moving::move_to(&elsewhere))).await;
+        assert!(crashed.load(std::sync::atomic::Ordering::SeqCst), "it crashed there");
+        (seeder, id, theirs, b)
+    };
+    let engine = engine(dir.path()).await;
+    super::moving::moved(&engine, id).await;
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "the person's stays where it was");
+    assert!(std::fs::read(elsewhere.join("pack/b.bin")).unwrap() == b);
+    assert!(!elsewhere.join("pack/a.bin").exists());
+    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    engine.stop().await;
+}

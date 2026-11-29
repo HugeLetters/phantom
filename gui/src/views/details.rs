@@ -62,8 +62,9 @@ fn info_lines(t: &TorrentInfo) -> Vec<(&'static str, String, &'static str)> {
 
 /// The problem it has, short, with its longer wording if there's one.
 fn reason(s: &Phantom, t: &TorrentInfo) -> Option<(String, Option<String>)> {
-    let missing = s.pane.details.as_ref().filter(|d| d.id == t.id).map_or(0, |d| d.files.iter().filter(|f| f.missing).count());
-    display::pane_reason(&t.status, missing)
+    let files = s.pane.details.as_ref().filter(|d| d.id == t.id).map_or(&[][..], |d| &d.files[..]);
+    let count = |marked: fn(&proto::File) -> bool| files.iter().filter(|f| marked(f)).count();
+    display::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched))
 }
 
 /// The name and the path stop at this share of the header's width, however wide it is: shortened
@@ -308,6 +309,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         match column {
             "path" => cui.cell(cui.cell_text(f.path.to_string_lossy(), Tone::Normal, false), Align::Start),
             "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
+            "progress" if f.mismatched => cui.cell(cui.cell_text(display::doesnt_match(), Tone::Error, false), Align::Start),
             "progress" => cui.cell(cui.progress_bar(f.progress()), Align::Start),
             "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
             _ => {

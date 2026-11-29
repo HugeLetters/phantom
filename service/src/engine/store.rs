@@ -133,6 +133,12 @@ pub struct Saved {
     /// where librqbit's saved pieces are gone (they go as it's taken out). None: nothing is known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
+    /// What librqbit had of each file, by index, as a check began (#374): a check must find at least as
+    /// much of a file (a piece, of one it had none of) for it to be the torrent's. Kept for a file till a
+    /// check finds it the torrent's, across a crash or a cancel too; never lowered by what a check read
+    /// of a file that wasn't (`notes::bar`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before_check: Vec<u64>,
     /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again
     /// ([`Phase::DeleteFailed`](super::machine::Phase::DeleteFailed)): it comes back so at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -164,6 +170,11 @@ pub struct Saved {
     /// rest of the record, so it outlasts a restart, and kept with it for Undo.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<usize, Note>,
+    /// The files the last check found at their paths that aren't the torrent's (#374), by index, and any the
+    /// gate refused since: a Delete leaves them where they are, whatever comes meanwhile (a check under
+    /// way, a restart). The next check that ends says which are, again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub theirs: BTreeSet<usize>,
 }
 
 /// A missing file, as the record keeps it.
@@ -247,6 +258,7 @@ pub struct Record {
     pub round: lifecycle::seeding::Round,
     pub missing: BTreeMap<usize, Missing>,
     pub had: Vec<u64>,
+    pub before_check: Vec<u64>,
     pub delete_failed: Vec<proto::Kept>,
     pub deleting: Vec<PathBuf>,
     pub trashed: Vec<Trashed>,
@@ -254,6 +266,7 @@ pub struct Record {
     pub letting_go: letgo::State,
     pub moving: Option<Moving>,
     pub notes: BTreeMap<usize, Note>,
+    pub theirs: BTreeSet<usize>,
 }
 
 /// The files a torrent gets (those Normal).
@@ -374,6 +387,7 @@ impl Record {
             round,
             missing,
             had,
+            before_check,
             delete_failed,
             deleting,
             trashed,
@@ -381,6 +395,7 @@ impl Record {
             letting_go,
             moving,
             notes,
+            theirs,
         } = saved;
         let gets = match normal {
             Some(only) => Gets::Only(only),
@@ -400,6 +415,7 @@ impl Record {
             round,
             missing,
             had,
+            before_check,
             delete_failed,
             deleting,
             trashed,
@@ -407,6 +423,7 @@ impl Record {
             letting_go,
             moving,
             notes,
+            theirs,
         }
     }
 
@@ -433,6 +450,7 @@ impl Record {
             round: Default::default(),
             missing: BTreeMap::new(),
             had: Vec::new(),
+            before_check: Vec::new(),
             delete_failed: Vec::new(),
             deleting: Vec::new(),
             trashed: Vec::new(),
@@ -440,6 +458,7 @@ impl Record {
             letting_go: letgo::State::Holding,
             moving: None,
             notes: BTreeMap::new(),
+            theirs: BTreeSet::new(),
         }
     }
 
@@ -460,6 +479,7 @@ impl Record {
             round: self.round,
             missing: self.missing.clone(),
             had: self.had.clone(),
+            before_check: self.before_check.clone(),
             delete_failed: self.delete_failed.clone(),
             deleting: self.deleting.clone(),
             trashed: self.trashed.clone(),
@@ -467,6 +487,7 @@ impl Record {
             letting_go: self.letting_go.clone(),
             moving: self.moving.clone(),
             notes: self.notes.clone(),
+            theirs: self.theirs.clone(),
         }
     }
 

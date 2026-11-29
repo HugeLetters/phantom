@@ -86,7 +86,7 @@ fn files() -> Vec<(usize, PathBuf)> {
 /// The person's `choice` for what's at the new paths of [`files`] in `to` now, as a clash found it
 /// (none there: an answer for nothing).
 fn answered(to: &Path, name: Option<&str>, choice: Clash) -> Answered {
-    let found = match plan(Path::new("/nowhere"), to, name, "h", &files(), None, true) {
+    let found = match plan(Path::new("/nowhere"), to, name, "h", &files(), &BTreeSet::new(), None, true) {
         Err(Refused::Clash(found)) => found,
         Ok(_) | Err(_) => Vec::new(),
     };
@@ -161,7 +161,7 @@ cases::proptest! {
             std::fs::write(to.join(new_path(n)), b"theirs").unwrap();
         }
         let answer = c.clash.map(|choice| answered(&to, name, choice));
-        let planned = plan(&from, &to, name, "h", &files(), answer.as_ref(), c.renames);
+        let planned = plan(&from, &to, name, "h", &files(), &BTreeSet::new(), answer.as_ref(), c.renames);
         let mut plan = match (planned, c.theirs, c.clash) {
             (Err(Refused::Clash(taken)), Some(n), None) => {
                 prop_assert_eq!(Found::paths(&taken), vec![AbsolutePath::new(to.join(new_path(n))).unwrap()]);
@@ -339,7 +339,7 @@ fn nothing_moves_through_a_link_on_the_way() {
         std::fs::create_dir_all(d).unwrap();
     }
     std::os::unix::fs::symlink(&elsewhere, to.join("t")).unwrap();
-    assert_eq!(plan(&from, &to, None, "h", &files(), None, true), Err(Refused::NotAFolder(to.join("t"))));
+    assert_eq!(plan(&from, &to, None, "h", &files(), &BTreeSet::new(), None, true), Err(Refused::NotAFolder(to.join("t"))));
 }
 
 /// The same folder, however it's spelled: through a link, with `..`, in another case (the temp
@@ -379,7 +379,7 @@ fn set_up(dir: &Path, clash: Option<Clash>, theirs: Option<&[u8]>, renames: bool
         std::fs::write(to.join("t/a.bin"), theirs).unwrap();
     }
     let answer = clash.map(|choice| answered(&to, None, choice));
-    let plan = plan(&from, &to, None, "h", &files(), answer.as_ref(), renames).unwrap();
+    let plan = plan(&from, &to, None, "h", &files(), &BTreeSet::new(), answer.as_ref(), renames).unwrap();
     (plan, trash::into(trash_dir.clone(), Arc::default(), Arc::default()), trash_dir)
 }
 
@@ -609,9 +609,9 @@ fn an_answer_holds_only_for_the_files_it_was_given_as_they_were() {
             std::fs::create_dir_all(to.join("t")).unwrap();
             std::fs::write(to.join("t/a.bin"), b"theirs").unwrap();
             let answer = answered(&to, None, choice);
-            assert!(plan(&from, &to, None, "h", &files(), Some(&answer), true).is_ok(), "{choice:?}: as asked, it moves");
+            assert!(plan(&from, &to, None, "h", &files(), &BTreeSet::new(), Some(&answer), true).is_ok(), "{choice:?}: as asked, it moves");
             make(&to);
-            let planned = plan(&from, &to, None, "h", &files(), Some(&answer), true);
+            let planned = plan(&from, &to, None, "h", &files(), &BTreeSet::new(), Some(&answer), true);
             match change {
                 "the file gone" => assert!(planned.is_ok_and(|p| p.adopted().is_empty()), "{choice:?}, {change}"),
                 "a new file at another path" => assert_eq!(planned, Err(Refused::Changed(to.join("t/c.bin"))), "{choice:?}, {change}"),
@@ -634,7 +634,7 @@ fn replace_onto_a_hard_link_of_its_own_file_leaves_nothing_staged() {
     std::fs::create_dir_all(to.join("t")).unwrap();
     std::fs::hard_link(from.join("t/a.bin"), to.join("t/a.bin")).unwrap();
     let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
-    let mut plan = plan(&from, &to, None, "h", &files(), Some(&answered(&to, None, Clash::Replace)), true).unwrap();
+    let mut plan = plan(&from, &to, None, "h", &files(), &BTreeSet::new(), Some(&answered(&to, None, Clash::Replace)), true).unwrap();
     staged(&mut plan);
     assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
     assert!(!plan.staging.exists(), "nothing staged");
@@ -657,7 +657,7 @@ fn a_file_put_at_a_new_path_during_the_copy_blocks_the_end_and_stays() {
         std::fs::create_dir_all(from.join(&path).parent().unwrap()).unwrap();
         std::fs::write(from.join(path), bytes(n)).unwrap();
     }
-    let mut plan = plan(&from, &to, None, "h", &files(), None, false).unwrap();
+    let mut plan = plan(&from, &to, None, "h", &files(), &BTreeSet::new(), None, false).unwrap();
     let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| true).unwrap();
     plan.staged_as(&staged);
     std::fs::create_dir_all(to.join("t/sub")).unwrap();

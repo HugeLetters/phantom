@@ -34,6 +34,12 @@ Two things still happen without a press, as neither can lose data: a destination
 
 **Undo after re-downloading a trashed file is allowed.** A file the user trashed and then set Normal again is downloaded anew at its path. If the thing at the path is Phantom's own new download (the gate's file note says Phantom made it), ⌘Z moves that new copy to the Trash (never erased), puts the old copy back, restores the priorities and runs a Check. Anything else at the path (the user's own file, or one Phantom can't vouch for) refuses the undo, and the old copy stays in the Trash for Finder's Put Back.
 
+**Three rules of the gate, decided in gate PR 6's review:**
+
+- **A piece made of zero bytes alone isn't proof.** A check takes a file for the torrent's when it finds enough of it, but a piece of zeros proves nothing of whose a file is: any file of zeros holds it (a disk image, a preallocated file). Such pieces count for nothing, so a file whose only matching pieces are zeros has none, and doesn't match (or, empty with no note, is the torrent's to download into, as any empty file). Phantom's storage sees every piece a check reads, so it tells them without reading anything again. The cost: a torrent whose own file is all zeros, added over it, doesn't match until Download over them.
+- **Download over them is refused for a file another torrent in the list owns** (its note names it), naming that torrent ("Used by …"): moving it to the Trash would take a file another torrent seeds or downloads. Refused whole, naming the first, when only some are: a press that did part of what it says would need its own wording, and the person can move the other torrent first.
+- **A Move or a Rename of a torrent known to have files not its own takes only Phantom's**, as a Delete does: the person's stay where they are, and at the new place they're missing (Missing files, which Resume checks and downloads). A Move that carried them along would relocate the person's files, which they never asked. A Rename leaves the person's file at the old name, so its undo is refused while it's there, as any Rename into a name that's taken. A file replaced by hand and never checked is still unknown, and goes with the rest, as #374 decided.
+
 ## Consequences
 
 What users see in each removed case:

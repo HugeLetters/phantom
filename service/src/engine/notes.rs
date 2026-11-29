@@ -3,8 +3,11 @@
 //! outlasts a restart and comes back with an Undo.
 //!
 //! - A file is noted **Made** as Phantom makes it at its path (as the torrent is let run, or a write
-//!   into a file set Off that isn't there), and **Matched** as a check that read it ends. Nothing
-//!   notes **Chosen** yet: it's for a file the person chose to download over (gate PR 6).
+//!   into a file set Off that isn't there, or an empty one at its path let write), **Matched** as a
+//!   check that read it ends having found enough of it ([`enough`]), and **Chosen** as the person
+//!   chose to download over the file there (`actor/over.rs`): theirs went to the Trash, and an empty
+//!   one was made in its place. The gate (`slots.rs`) writes only into a file its note names, or an
+//!   empty one with none (gate PR 6, closed by default).
 //! - A file let go of (set Off and gone from its path, or moved to the Trash), or set Normal while it
 //!   isn't there, has no note any more: it's downloaded from nothing, not missing.
 //! - A torrent added back with the pieces librqbit saved (at a start, a let-go, an undo, a move) is
@@ -116,6 +119,26 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
     }
 }
 
+/// The bar a check must clear for each file, by index, as it begins: what was had of it now, `had`,
+/// and never less than the bar a check left it (`kept`), which a file that wasn't the torrent's keeps:
+/// what a check read of the person's file doesn't lower it.
+pub fn bar(kept: &[u64], had: &[u64]) -> Vec<u64> {
+    (0..kept.len().max(had.len())).map(|i| kept.get(i).copied().unwrap_or(0).max(had.get(i).copied().unwrap_or(0))).collect()
+}
+
+/// The check that ended took the files `own` (by index) for the torrent's: their bar is met, and goes.
+/// None left, there's no bar.
+pub fn met(bar: &mut Vec<u64>, own: &BTreeSet<usize>) {
+    for i in own {
+        if let Some(b) = bar.get_mut(*i) {
+            *b = 0;
+        }
+    }
+    if bar.iter().all(|b| *b == 0) {
+        bar.clear();
+    }
+}
+
 /// `notes` with the files Phantom made, `made` (by index), noted Made.
 pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
     for (i, file) in made {
@@ -162,6 +185,19 @@ mod tests {
         assert!(!notes.contains_key(&3), "read, not kept: missing again");
         checked(&mut notes, &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::from([0]));
         assert!(!notes.contains_key(&0), "none there as it was checked");
+    }
+
+    /// A file that wasn't the torrent's keeps the bar it had: the pieces a check read of the person's
+    /// file don't lower it for the next check. One taken for the torrent's has met it.
+    #[test]
+    fn the_bar_is_kept_for_a_file_that_wasnt_the_torrents() {
+        let mut kept = bar(&[], &[300, 300]);
+        assert_eq!(kept, [300, 300]);
+        met(&mut kept, &BTreeSet::from([1]));
+        assert_eq!(kept, [300, 0], "file 0 wasn't its own");
+        assert_eq!(bar(&kept, &[100, 200]), [300, 200], "a check that read 100 of the person's file");
+        met(&mut kept, &BTreeSet::from([0, 1]));
+        assert!(kept.is_empty(), "every one met it");
     }
 
     #[test]

@@ -19,6 +19,7 @@ fn with_a_movie() -> MemoryService {
         progress_bytes: 0,
         priority: Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     MemoryService::new()
@@ -35,6 +36,7 @@ fn with_an_album_files() -> Vec<File> {
         progress_bytes: 0,
         priority: Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     vec![file(0, "01 Intro.flac"), file(1, "02 Song.flac"), file(2, "Cover/front.jpg")]

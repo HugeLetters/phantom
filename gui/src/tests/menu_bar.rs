@@ -136,6 +136,7 @@ fn the_menus_with_a_torrent_selected() {
             "Check",
             "Cancel Check",
             "Cancel Move",
+            "Download Over Them",
             "—",
             "Move To…",
             "Rename…",
@@ -144,7 +145,9 @@ fn the_menus_with_a_torrent_selected() {
             "Delete  ⌘⌫"
         ]
     );
-    for (id, on) in [("pause", true), ("cancel-check", false), ("cancel-move", false), ("rename", true), ("remove", true)] {
+    for (id, on) in
+        [("pause", true), ("cancel-check", false), ("cancel-move", false), ("download-over", false), ("rename", true), ("remove", true)]
+    {
         assert_eq!(enabled(s, MAIN, id), on, "{id}");
     }
     assert_eq!(menu(s, MAIN, "View").last().map(String::as_str), Some("Command Palette…  ⌘P"));
@@ -272,6 +275,7 @@ fn the_file_lists_focus_takes_removes_keys_off_its_items() {
         progress_bytes: 0,
         priority: proto::Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     let mut rt = app(MemoryService::new()

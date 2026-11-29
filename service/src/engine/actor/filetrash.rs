@@ -10,7 +10,7 @@
 //! into the step as it moves, as a Delete's are: a crash in between ends the step with what it
 //! moved, which Undo puts back, and the next start lets go of what moved (`letgo::clear_at_start`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -18,6 +18,7 @@ use std::sync::atomic::AtomicBool;
 use anyhow::Context;
 use proto::{KeptWhy, Priority, TorrentId, UndoAction};
 
+use super::super::notes::Note;
 use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, trash};
 use super::steps::{Fact, Over};
@@ -29,6 +30,8 @@ use super::{Actor, Event, Kept, Refusal, ToTrash, Trashed, to_trash};
 pub(super) struct Pending {
     pub seq: u64,
     previous: Vec<(usize, Priority, PathBuf)>,
+    /// Their notes as they went, for the undo to note each again that comes back as it went (#374).
+    notes: BTreeMap<usize, Note>,
     pub stop: Arc<AtomicBool>,
 }
 
@@ -43,7 +46,7 @@ impl Actor {
     /// others.
     pub(super) async fn trash_files(&mut self, id: TorrentId, seq: u64, indices: Vec<usize>) {
         match self.start_trashing_files(id, seq, indices).await {
-            Ok((previous, stop)) => drop(self.file_trashes.insert(id, Pending { seq, previous, stop })),
+            Ok((previous, notes, stop)) => drop(self.file_trashes.insert(id, Pending { seq, previous, notes, stop })),
             Err(e) => self.step_ended(seq, id, Over::Failed, Err(e)),
         }
     }
@@ -54,7 +57,7 @@ impl Actor {
         id: TorrentId,
         step: u64,
         indices: Vec<usize>,
-    ) -> Result<(Vec<(usize, Priority, PathBuf)>, Arc<AtomicBool>), Failure> {
+    ) -> Result<(Vec<(usize, Priority, PathBuf)>, BTreeMap<usize, Note>, Arc<AtomicBool>), Failure> {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
         #[cfg(test)]
@@ -77,6 +80,7 @@ impl Actor {
             .filter(|f| indices.contains(&f.index) && there.contains(&f.index))
             .filter_map(|f| Some((f.index, f.priority, paths.get(f.index)?.clone())))
             .collect();
+        let notes = record.notes.iter().filter(|(i, _)| previous.iter().any(|(p, _, _)| p == *i)).map(|(&i, n)| (i, *n)).collect();
         // Written ahead with the step: what its undo sets them back to.
         self.log(step, id, |running| running.previous = previous.clone());
         let chosen: Vec<PathBuf> = previous.iter().map(|(_, _, path)| path.clone()).collect();
@@ -99,7 +103,7 @@ impl Actor {
             let carried = carried.unwrap_or_else(|_| trash::Carried { moved: Vec::new(), kept: chosen.iter().map(failed).collect() });
             Ended { id, carried }
         });
-        Ok((previous, stop))
+        Ok((previous, notes, stop))
     }
 
     /// Changes what running action `seq`'s part on torrent `id` holds, written ahead.
@@ -124,7 +128,7 @@ impl Actor {
     /// torrent's lane goes on.
     pub(super) async fn files_trashed(&mut self, ended: Ended) {
         let Ended { id, carried: trash::Carried { moved, kept } } = ended;
-        let Some(Pending { seq, previous, .. }) = self.file_trashes.remove(&id) else { return };
+        let Some(Pending { seq, previous, notes, .. }) = self.file_trashes.remove(&id) else { return };
         let running = self.action_part(seq, id).cloned();
         // Closed as they went: their pieces are let go of, written ahead before the step ends.
         let gone: BTreeSet<usize> =
@@ -136,7 +140,7 @@ impl Actor {
             (Some(name), Some(info_hash), Some(running)) if aborted || !moved.is_empty() => {
                 // An aborted one is told as it was asked, whatever moved before it stopped.
                 let action = if aborted { running.action } else { UndoAction::TrashFiles { count: moved.len() } };
-                let back = Back::Files { previous, replacing: Vec::new() };
+                let back = Back::Files { previous, replacing: Vec::new(), notes };
                 Over::Finished(Some(Entry { action, name, info_hash, id, back, put_back: moved, listed: running.listed }))
             }
             _ => Over::Failed,

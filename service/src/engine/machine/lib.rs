@@ -96,7 +96,7 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
             P::FetchingInfo
             | P::FetchFailed { .. }
             | P::Unchecked { .. }
-            | P::MissingFiles { .. }
+            | P::FilesDontMatch { .. }
             | P::DestinationUnavailable { .. }
             | P::Error { .. }
             | P::DeleteFailed { .. }
@@ -122,7 +122,7 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
                     | P::CheckDue { .. }
                     | P::Checking { .. }
                     | P::Ready
-                    | P::MissingFiles { .. }
+                    | P::FilesDontMatch { .. }
                     | P::Error { .. }
                     | P::DeleteFailed { .. }
                     | P::Deleting { .. }

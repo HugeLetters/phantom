@@ -149,6 +149,7 @@ pub fn status(status: &Status) -> &'static str {
         Status::Paused => "Paused",
         Status::Done { .. } => "Done",
         Status::MissingFiles => "Missing files",
+        Status::FilesDontMatch => "Files don't match",
         Status::DestinationUnavailable { .. } => "Destination unavailable",
         Status::Moving { .. } => "Moving",
         Status::WaitingToMove => "Waiting to move",
@@ -194,6 +195,17 @@ pub fn move_to() -> &'static str {
 /// The row menu's item that takes a Move out of the queue: "Cancel move".
 pub fn cancel_move() -> &'static str {
     "Cancel move"
+}
+
+/// The command that moves the files at a torrent's paths that aren't its own to the Trash and
+/// downloads its own (#374). It acts at once: no "…".
+pub fn download_over() -> &'static str {
+    "Download over them"
+}
+
+/// A file at its path that isn't the torrent's, in the details' Files list (#374).
+pub fn doesnt_match() -> &'static str {
+    "Doesn't match"
 }
 
 /// The title of the folder picker of a Move: "Move Album to".
@@ -1335,6 +1347,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
             .still("", files.iter().map(|f| f.display().to_string()).collect()),
         TorrentRefusal::NameTaken { path } => Reason::at("Something is already at", path),
         TorrentRefusal::NameOfAnother { path, other } => Reason::at(format!("{other} keeps its files at"), path),
+        TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
         TorrentRefusal::NotMoved { why, .. } | TorrentRefusal::NotRenamed { why, .. } => not_moved_reason(why),
         TorrentRefusal::DestinationUnavailable { reason, .. } => unavailable_reason(reason),
         TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => Reason::new("The drive has no Trash"),
@@ -1364,6 +1377,8 @@ fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::NotInList => "Not in the list".into(),
         TorrentRefusal::NoInfoYet => "No info yet".into(),
         TorrentRefusal::NotChecking => "Not being checked".into(),
+        TorrentRefusal::NothingToDownloadOver => "Its files match".into(),
+        TorrentRefusal::UsedBy { other, path } => format!("Used by {}: {}", other.name, path.display()),
         TorrentRefusal::FetchFailed => "No info: fetching it failed".into(),
         TorrentRefusal::Deleting => "Being deleted".into(),
         TorrentRefusal::PartlyDeleted => "Partly in the Trash: delete it again, or remove it".into(),
@@ -1563,6 +1578,7 @@ pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
         Action::Move => "move",
         Action::Rename => "rename",
         Action::CancelMove => "cancel the move of",
+        Action::DownloadOver => "download over the files of",
         Action::Open => "open",
         Action::Reveal => "show",
     };
@@ -1625,6 +1641,10 @@ fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::NotInList => format!("{name} isn't in the list"),
         TorrentRefusal::NoInfoYet => format!("{name} has no info yet"),
         TorrentRefusal::NotChecking => format!("{name} isn't being checked"),
+        TorrentRefusal::NothingToDownloadOver => format!("{name}'s files match: nothing is to download over"),
+        TorrentRefusal::UsedBy { other, path } => {
+            format!("{name} can't download over {}: {} uses it", path.display(), other.name)
+        }
         TorrentRefusal::FetchFailed => format!("{name} has no info: fetching it failed"),
         TorrentRefusal::Deleting => format!("{name} is being deleted"),
         TorrentRefusal::PartlyDeleted => format!("{name} is partly in the Trash: delete it again, or remove it"),
@@ -1667,6 +1687,7 @@ fn torrent(name: &str, why: &TorrentRefusal) -> String {
                 Action::Move => "be moved",
                 Action::Rename => "be renamed",
                 Action::CancelMove => "have its move cancelled",
+                Action::DownloadOver => "download over its files",
                 Action::Open => "be opened",
                 Action::Reveal if cfg!(target_os = "macos") => "be shown in Finder",
                 Action::Reveal => "be shown in Files",
@@ -2101,12 +2122,16 @@ mod label_tests {
             TorrentRefusal::OnlyCase,
             TorrentRefusal::OnlyNormalization,
             TorrentRefusal::NotRenamed { name: "Album".into(), why: NotMoved::DiskFull },
+            TorrentRefusal::NothingToDownloadOver,
+            TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: "Theirs".into() }, path: path() },
         ];
         for r in &refusals {
             match r {
                 TorrentRefusal::NotInList
                 | TorrentRefusal::NoInfoYet
                 | TorrentRefusal::NotChecking
+                | TorrentRefusal::NothingToDownloadOver
+                | TorrentRefusal::UsedBy { .. }
                 | TorrentRefusal::FetchFailed
                 | TorrentRefusal::Deleting
                 | TorrentRefusal::PartlyDeleted
@@ -2291,11 +2316,13 @@ pub fn off(c: &proto::Content) -> Option<String> {
 }
 
 /// The problem a torrent has, as the details header's second line says it (#33): short, the path
-/// being on its left. `missing` is how many of its files are gone. The longer wording, where
+/// being on its left. `missing` is how many of its files are gone, `mismatched` how many aren't its own
+/// (#374). The longer wording, where
 /// there's one, is its hover: `(line, hover)`. `None` when there's nothing to say.
-pub fn pane_reason(status: &Status, missing: usize) -> Option<(String, Option<String>)> {
+pub fn pane_reason(status: &Status, missing: usize, mismatched: usize) -> Option<(String, Option<String>)> {
     match status {
         Status::MissingFiles => Some((files_gone(missing), None)),
+        Status::FilesDontMatch => Some((files_dont_match(mismatched, missing), None)),
         Status::DestinationUnavailable { reason } => Some((short_unavailable(reason), Some(unavailable(reason)))),
         Status::Error { failure } => Some(short_failure(failure)),
         _ => None,
@@ -2318,6 +2345,21 @@ fn files_gone(n: usize) -> String {
         0 => "Files are gone from disk".into(),
         1 => "1 file is gone from disk".into(),
         n => format!("{n} files are gone from disk"),
+    }
+}
+
+/// "2 files don't match", "1 file doesn't match", and how many are gone beside them: "1 file doesn't match, 2
+/// are gone"; "Files don't match" before the files are known.
+fn files_dont_match(n: usize, gone: usize) -> String {
+    let line = match n {
+        0 => "Files don't match".into(),
+        1 => "1 file doesn't match".into(),
+        n => format!("{n} files don't match"),
+    };
+    match gone {
+        0 => line,
+        1 => format!("{line}, 1 is gone"),
+        n => format!("{line}, {n} are gone"),
     }
 }
 

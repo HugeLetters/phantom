@@ -196,6 +196,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         progress_bytes: 0,
         priority: proto::Priority::Normal,
         missing: false,
+        mismatched: false,
         on_disk: true,
     };
     let service = MemoryService::new()
@@ -325,6 +326,22 @@ fn return_runs_the_highlighted_command() {
     assert!(probe.commands().contains(&(vec![1], TorrentCommand::Pause)), "{:?}", probe.commands());
     assert_eq!(find_torrent(&rt, 1).status, proto::Status::Paused);
     assert_eq!(find_torrent(&rt, 0).status, proto::Status::Downloading, "the other untouched");
+}
+
+/// #374: a torrent whose files don't match has Download over them in the palette, and Return sends it
+/// for that torrent only.
+#[test]
+fn download_over_them_from_the_palette_is_sent_for_the_selected_torrent() {
+    let service = with_an_album().with_not_its_own(1, &[0]);
+    let probe = service.probe();
+    let mut rt = app(service);
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    type_text(&mut rt, "download over");
+    assert_eq!(labels(&rt).first().map(String::as_str), Some("Download over them"));
+    press(&mut rt, Key::Enter);
+    assert!(probe.commands().contains(&(vec![1], TorrentCommand::DownloadOver)), "{:?}", probe.commands());
+    assert_eq!(find_torrent(&rt, 1).status, proto::Status::Checking);
 }
 
 /// Select a torrent, ⌘P, "ren", Return: its Name cell is the field, focused, with its name; a name

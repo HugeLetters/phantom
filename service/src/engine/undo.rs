@@ -18,7 +18,7 @@
 
 pub mod machine;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use super::machine::letgo;
+use super::notes::Note;
 use super::store::{Record, Saved};
 use super::trash::{Identity, Trashed, identity};
 
@@ -175,6 +176,10 @@ pub enum Back {
         previous: Vec<(usize, Priority, PathBuf)>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         replacing: Vec<PathBuf>,
+        /// The notes of the files as they went (#374): each put back as the same file is the torrent's
+        /// again, as it was, before the check, which would take one it had nothing of for the person's.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        notes: BTreeMap<usize, Note>,
     },
     /// A Rename (#331): the torrent never left the list, and its undo renames it back to `name` on
     /// disk, where it is then, as a Rename does: never over anything at that name. It does so only
@@ -249,6 +254,8 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::NoInfoYet
             | R::FetchFailed
             | R::NotChecking
+            | R::NothingToDownloadOver
+            | R::UsedBy { .. }
             | R::NoFile { .. }
             | R::NotTrashed { .. }
             | R::FilesNotTrashed { .. }
@@ -564,7 +571,7 @@ mod tests {
                 | P::Checking { .. }
                 | P::Ready
                 | P::Unchecked { .. }
-                | P::MissingFiles { .. }
+                | P::FilesDontMatch { .. }
                 | P::Error { .. }
                 | P::Moving { .. } => Ok(()),
             };

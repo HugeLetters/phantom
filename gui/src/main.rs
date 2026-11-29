@@ -182,28 +182,33 @@ fn demo_service() -> MemoryService {
             t(3, "Sintel (4K)", Status::FetchingInfo, 0, 0, 0, 0, 0),
             TorrentInfo { uploaded_bytes: 960 * mib, ..t(4, "Big Buck Bunny (2008)", Status::Downloading, 0, 0, 24 * mib, 0, 18) },
         ])
-        .with_files(4, {
-            let kib = 1024;
-            let f = |index, path: &str, size, progress, priority| File {
-                index,
-                path: path.into(),
-                size_bytes: size,
-                progress_bytes: progress,
-                priority,
-                missing: false,
-                on_disk: false,
-            };
-            vec![
-                f(0, "Big Buck Bunny (2008) 1080p.mkv", 1430 * mib, 862 * mib, Priority::Normal),
-                f(1, "Big Buck Bunny (2008) 2160p.mkv", 4210 * mib, 0, Priority::Off),
-                f(2, "Making of/Interview with the director.mp4", 312 * mib, 0, Priority::Normal),
-                f(3, "Making of/Storyboards.pdf", 38 * mib, 0, Priority::Normal),
-                f(4, "Subtitles/Deutsch.srt", 51 * kib, 51 * kib, Priority::Normal),
-                f(5, "Subtitles/English.srt", 48 * kib, 48 * kib, Priority::Normal),
-                f(6, "Subtitles/Français.srt", 50 * kib, 50 * kib, Priority::Normal),
-                f(7, "poster.jpg", 820 * kib, 820 * kib, Priority::Normal),
-            ]
-        })
+        .with_files(4, bunny_files())
+}
+
+/// Big Buck Bunny's files in the demo, some downloaded, one set Off.
+fn bunny_files() -> Vec<File> {
+    let mib = MIB;
+    let kib = 1024;
+    let f = |index, path: &str, size, progress, priority| File {
+        index,
+        path: path.into(),
+        size_bytes: size,
+        progress_bytes: progress,
+        priority,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+    };
+    vec![
+        f(0, "Big Buck Bunny (2008) 1080p.mkv", 1430 * mib, 862 * mib, Priority::Normal),
+        f(1, "Big Buck Bunny (2008) 2160p.mkv", 4210 * mib, 0, Priority::Off),
+        f(2, "Making of/Interview with the director.mp4", 312 * mib, 0, Priority::Normal),
+        f(3, "Making of/Storyboards.pdf", 38 * mib, 0, Priority::Normal),
+        f(4, "Subtitles/Deutsch.srt", 51 * kib, 51 * kib, Priority::Normal),
+        f(5, "Subtitles/English.srt", 48 * kib, 48 * kib, Priority::Normal),
+        f(6, "Subtitles/Français.srt", 50 * kib, 50 * kib, Priority::Normal),
+        f(7, "poster.jpg", 820 * kib, 820 * kib, Priority::Normal),
+    ]
 }
 
 /// The demo with a torrent in each status that needs the user, and a check under way (#33).
@@ -242,6 +247,7 @@ fn few_rows_files() -> Vec<File> {
         progress_bytes: (index as u64 % 3) * 20 * MIB,
         priority: if index % 7 == 6 { Priority::Off } else { Priority::Normal },
         missing: false,
+        mismatched: false,
         on_disk: false,
     };
     (0..24).map(file).collect()
@@ -277,6 +283,12 @@ fn slow_adds() -> MemoryService {
         .with_torrents(vec![t(0, "debian-13.7.0-amd64-netinst.iso", Status::Seeding, 756 * MIB, 756 * MIB, 0, MIB, 4)])
         .adds_after(1.0, 3.0)
         .rejecting(nobody)
+}
+
+/// The demo's torrents, Big Buck Bunny's files not matching (#374): the person's own interview at its
+/// path, its storyboards gone.
+fn dont_match() -> MemoryService {
+    demo_service().with_missing(4, &[3]).with_not_its_own(4, &[2])
 }
 
 /// An app talking to `service`, its list in already: what a scene acts on at once.
@@ -631,6 +643,29 @@ fn spec() -> AppSpec<Phantom> {
                 s.service = Box::new(demo_service().with_missing(4, &[0]));
                 s.table.select("4");
             }),
+            // Its files don't match (#374): the person's own at one file's path, another gone. Right-click its
+            // row (a script) for Download over them.
+            ("dont-match", |s| {
+                listed(s, dont_match());
+                s.table.select("4");
+            }),
+            // The same with another torrent of that name listed at its place, complete, whose own the
+            // interview is: a script presses Download over them, which is refused naming it (#374).
+            ("dont-match-used-by", |s| {
+                let copy = t(5, "Big Buck Bunny (2008)", Status::Seeding, 0, 0, 0, 0, 0);
+                let whole =
+                    bunny_files().into_iter().map(|f| File { progress_bytes: f.size_bytes, priority: Priority::Normal, ..f }).collect();
+                listed(s, demo_service().with_torrents(vec![copy]).with_files(5, whole).with_missing(4, &[3]).with_not_its_own(4, &[2]));
+                s.table.select("4");
+            }),
+            // The same, the palette open on it.
+            ("dont-match-palette", |s| {
+                listed(s, dont_match());
+                s.table.select("4");
+                model::palette::open(s);
+                s.palette.query = rune::TextEdit::new("download");
+                s.palette.query.focused = true;
+            }),
             ("unavailable", |s| {
                 let reason = Unavailable::DriveNotConnected { name: "MyDisk".into() };
                 s.service = Box::new(demo_service().at(0.0, DiskChange::DestinationGone { id: 4, reason }));
@@ -689,6 +724,7 @@ fn spec() -> AppSpec<Phantom> {
                     progress_bytes: 412 * MIB,
                     priority: Priority::Normal,
                     missing: false,
+                    mismatched: false,
                     on_disk: false,
                 };
                 listed(s, demo_service().with_files(0, vec![iso]));
@@ -773,6 +809,7 @@ fn spec() -> AppSpec<Phantom> {
                     progress_bytes: 6100 * MIB,
                     priority: Priority::Normal,
                     missing: false,
+                    mismatched: false,
                     on_disk: false,
                 };
                 let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);

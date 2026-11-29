@@ -537,13 +537,13 @@ pub fn selected_for(table: &TableState, torrents: &[TorrentInfo], action: Action
 /// resumes as it's wanted.
 pub fn row_toggle(t: &TorrentInfo) -> Option<Action> {
     use proto::Status::{
-        Checking, DestinationUnavailable, Done, Downloading, Error, FetchingInfo, MissingFiles, Moving, Paused, Seeding, Unchecked,
-        WaitingToMove,
+        Checking, DestinationUnavailable, Done, Downloading, Error, FetchingInfo, FilesDontMatch, MissingFiles, Moving, Paused, Seeding,
+        Unchecked, WaitingToMove,
     };
     let does = |a| t.actions.does(a).then_some(a);
     match t.status {
         // Pause would do nothing to these, or stop what's wanted.
-        Paused | Done { .. } | Error { .. } | MissingFiles | Unchecked => does(Action::Resume),
+        Paused | Done { .. } | Error { .. } | MissingFiles | FilesDontMatch | Unchecked => does(Action::Resume),
         FetchingInfo | Checking | Downloading | Seeding | DestinationUnavailable { .. } | Moving { .. } | WaitingToMove => {
             does(Action::Pause).or(does(Action::Resume))
         }
@@ -1032,7 +1032,8 @@ fn command_then(
                 | Action::Move
                 | Action::CancelMove
                 | Action::Open
-                | Action::Reveal => Vec::new(),
+                | Action::Reveal
+                | Action::DownloadOver => Vec::new(),
             };
             s.bar.tell(Notice { more: Some(list), of, ..Notice::error(title) }.with_actions(again));
         }),

@@ -118,8 +118,11 @@ enum Missing {
 struct Class {
     kind: Kind,
     routes: BTreeSet<Route>,
-    /// The torrent had everything where it was put.
+    /// The torrent had everything where it was put: no entry is of it now (#374, gate PR 6), but a failure
+    /// shows it.
+    #[allow(dead_code)]
     whole: bool,
+    #[allow(dead_code)]
     missing: Missing,
     /// Its file was set Off at some time since: no entry is of it now (#374), but a failure shows it.
     #[allow(dead_code)]
@@ -129,65 +132,50 @@ struct Class {
     gone_meanwhile: bool,
 }
 
-/// A class known to fail: its kinds, the routes to it (any of them taken is enough), and which
-/// files of those.
+/// A class known to fail: its kinds, and the routes to it (any of them taken is enough).
 struct Open {
     kinds: &'static [Kind],
     routes: &'static [Route],
-    which: Which,
     /// The issue, or the situation in `coordination/file-trust.md` (a section and row).
     why: &'static str,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Which {
-    Any,
-    /// Put where the torrent's wasn't known missing.
-    There,
-    /// As `There`, and the torrent hadn't everything.
-    Part,
-    /// As `Missing`, nothing of it had.
-    NoneHad,
-}
-
 use Kind::*;
-/// What passes today, so is in no entry: Longer, OwnAndMore, Link, Equal, and HardLink (#374: an
-/// incomplete one is Missing files, a whole one only read).
-const OTHERS: &[Kind] = &[Same, Shorter, Empty, OnePiece, Cut, Edit];
 
-const SAME_SIZE: &[Kind] = &[Same, OnePiece, Edit];
-const SHORT: &[Kind] = &[Shorter, Empty, Cut];
+/// Every route.
+const ROUTES: &[Route] = &[
+    Route::Running,
+    Route::Add,
+    Route::AddOther,
+    Route::PutBack,
+    Route::Check,
+    Route::Resume,
+    Route::Priority,
+    Route::Move,
+    Route::Rename,
+    Route::Remove,
+    Route::Undo,
+    Route::DriveBack,
+    Route::Restart,
+    Route::Crash,
+];
 
-const fn known(kinds: &'static [Kind], routes: &'static [Route], which: Which, why: &'static str) -> Open {
-    Open { kinds, routes, which, why }
+const fn known(kinds: &'static [Kind], routes: &'static [Route], why: &'static str) -> Open {
+    Open { kinds, routes, why }
 }
 
-/// What fails today. Everything else must pass.
-const KNOWN_OPEN: &[Open] = &[
-    known(&[Another], &[Route::AddOther], Which::Any, "#374, #380's review: two torrents share files"),
-    known(OTHERS, &[Route::Add], Which::Any, "file-trust A: first add, hard link"),
-    known(OTHERS, &[Route::Check], Which::Any, "file-trust 1 row 9: Check"),
-    known(OTHERS, &[Route::Resume], Which::Any, "file-trust 1 row 9: Resume of files not shown, or a hard link"),
-    known(OTHERS, &[Route::Move, Route::Rename], Which::There, "file-trust B: Moving"),
-    known(OTHERS, &[Route::Priority], Which::There, "file-trust 1 rows 17, 18: Off and Normal check the rest"),
-    known(OTHERS, &[Route::PutBack], Which::There, "file-trust 1 row 6: the check of one put back is of every file"),
-    known(OTHERS, &[Route::Undo], Which::Any, "file-trust B: undo of a Remove"),
-    known(SAME_SIZE, &[Route::DriveBack], Which::There, "#373"),
-    known(SAME_SIZE, &[Route::Restart, Route::Crash], Which::There, "file-trust A: replaced, same size, then a start"),
-    known(SHORT, &[Route::DriveBack, Route::Restart, Route::Crash], Which::Part, "file-trust A: shorter, where less was had"),
-    known(OTHERS, &[Route::Running], Which::NoneHad, "file-trust A: missing known, nothing had"),
-];
+/// What fails today. Everything else must pass. Gate PR 6's default deny (#374) closed every other
+/// class: a file at a torrent's path is written only if its note names it, nothing was there and
+/// it's made now, it's empty with no note, or the check that opened it found enough of it.
+const KNOWN_OPEN: &[Open] = &[known(
+    &[Edit],
+    ROUTES,
+    "file-trust A: edited in place: the note names the file as it is (inode and birth), so the gate takes it for the torrent's",
+)];
 
 impl Open {
     fn holds(&self, class: &Class) -> bool {
-        self.kinds.contains(&class.kind)
-            && self.routes.iter().any(|r| class.routes.contains(r))
-            && match self.which {
-                Which::There => class.missing == Missing::No,
-                Which::Part => class.missing == Missing::No && !class.whole,
-                Which::NoneHad => class.missing == Missing::NoneHad,
-                Which::Any => true,
-            }
+        self.kinds.contains(&class.kind) && self.routes.iter().any(|r| class.routes.contains(r))
     }
 }
 
@@ -195,10 +183,11 @@ impl Open {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Allow {
     No,
-    /// - Resume ("Download over them") of a torrent shown Missing files with that file there, of a
-    ///   regular file with one name, not longer (#361, "Download over them" and the hard-link rule).
-    /// - A Move that uses it ("Use existing", #270), of such a file.
+    /// - A Move that uses it ("Use existing", #270), of a regular file with one name, not longer.
     /// - A matching piece where Phantom had none of the file (#374, "Enough of a match").
+    /// - An empty file: the torrent's to write while nothing is known of it (#374, gate PR 6).
+    ///
+    /// Download over them takes the person's file to the Trash, whole: nothing of it is written.
     Yes,
     /// The decisions don't say, or the test can't tell: not judged.
     Unsaid,
@@ -353,15 +342,25 @@ enum Do {
     CancelCheck,
     Resume,
     Pause,
-    Off { file: usize },
-    Normal { file: usize },
-    Move { replace: bool },
+    Off {
+        file: usize,
+    },
+    Normal {
+        file: usize,
+    },
+    Move {
+        replace: bool,
+    },
     Rename,
     Remove,
     Delete,
-    TrashFile { file: usize },
+    TrashFile {
+        file: usize,
+    },
     Undo,
     Add,
+    /// Download over them (#374).
+    DownloadOver,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -596,6 +595,21 @@ impl World {
         self.temp.path()
     }
 
+    /// The files of torrent `id`, by index, a Move of it now leaves where they are, by the engine's
+    /// own rule (`lifecycle::gate::takes`): none while nothing is known not to be its own.
+    async fn left_by_move(&self, id: u64) -> BTreeSet<usize> {
+        self.engine()
+            .inspect(move |a| {
+                let Some(t) = a.torrents.get(&id) else { return BTreeSet::new() };
+                let own = super::super::actor::noted_now(&t.record);
+                match lifecycle::gate::takes(&t.lifecycle.phase, &t.record.theirs, &own) {
+                    lifecycle::gate::Takes::All => BTreeSet::new(),
+                    lifecycle::gate::Takes::Only(own) => (0..NAMES.len()).filter(|i| !own.contains(i)).collect(),
+                }
+            })
+            .await
+    }
+
     fn engine(&self) -> &Engine {
         self.engine.as_ref().expect("running")
     }
@@ -754,7 +768,7 @@ impl World {
         if stable {
             self.settled(same.0.flatten().map(|(status, _)| status));
         }
-        if self.status().await == Some(Status::MissingFiles) {
+        if matches!(self.status().await, Some(Status::MissingFiles | Status::FilesDontMatch)) {
             let here: Vec<PathBuf> = NAMES.iter().map(|n| self.folder.join(n)).collect();
             self.theirs.iter_mut().filter(|t| here.iter().any(|p| inode(p) == Some(t.ino))).for_each(|t| t.seen = true);
         }
@@ -765,7 +779,10 @@ impl World {
     fn settled(&mut self, status: Option<Status>) {
         self.judge("it settled");
         self.recent.clear();
-        if !matches!(status, None | Some(Status::Seeding | Status::Done { .. } | Status::Paused | Status::MissingFiles)) {
+        if !matches!(
+            status,
+            None | Some(Status::Seeding | Status::Done { .. } | Status::Paused | Status::MissingFiles | Status::FilesDontMatch)
+        ) {
             return;
         }
         let home = self.dir().canonicalize().unwrap();
@@ -907,6 +924,10 @@ impl World {
             // How much of it was had isn't the test's to know.
             self.theirs.last_mut().unwrap().allow = Allow::Unsaid;
         }
+        // Empty, with nothing known of it: the torrent's to write (#374, gate PR 6).
+        if kind == Kind::Empty {
+            self.theirs.last_mut().unwrap().allow = Allow::Yes;
+        }
     }
 
     async fn by(&mut self, by: By) {
@@ -1029,6 +1050,8 @@ impl World {
         let (route, moves) = match what {
             Do::Check => (Some(Route::Check), false),
             Do::Resume => (Some(Route::Resume), false),
+            // The person's files go to the Trash, whole.
+            Do::DownloadOver => (None, true),
             Do::CancelCheck | Do::Pause => (None, false),
             Do::Off { .. } | Do::Normal { .. } => (Some(Route::Priority), false),
             Do::TrashFile { .. } => (Some(Route::Priority), true),
@@ -1044,7 +1067,13 @@ impl World {
             self.route(route);
         }
         if moves {
-            self.theirs.iter_mut().for_each(|t| t.relocated = true);
+            // A Move of a torrent known to have files not its own takes only those its notes name
+            // (#374, decided): every other file at its paths stays where it is.
+            let left = match (what, self.id) {
+                (Do::Move { .. } | Do::Rename, Some(id)) => self.left_by_move(id).await,
+                _ => BTreeSet::new(),
+            };
+            self.theirs.iter_mut().for_each(|t| t.relocated = !left.contains(&t.file));
         }
         if moves && meanwhile.is_some() {
             self.disturb("a file changed as it's moved");
@@ -1068,15 +1097,9 @@ impl World {
                 self.disturb("a check cancelled");
                 TorrentCommand::CancelCheck
             }
-            Do::Resume => {
-                let shown = status == Some(Status::MissingFiles);
-                for t in self.theirs.iter_mut().filter(|t| shown && t.seen && t.allow == Allow::No && !t.kind.never()) {
-                    // The file that isn't the one it's missing may have matched when it was last looked
-                    // at: whether the press takes it too isn't said (question 1).
-                    t.allow = if t.missing != Missing::No { Allow::Yes } else { Allow::Unsaid };
-                }
-                TorrentCommand::Resume
-            }
+            // Of the files gone only (#374): it allows nothing over a person's.
+            Do::Resume => TorrentCommand::Resume,
+            Do::DownloadOver => TorrentCommand::DownloadOver,
             Do::Pause => TorrentCommand::Pause,
             Do::Off { file } | Do::TrashFile { file } => {
                 self.off.insert(file);
@@ -1379,7 +1402,13 @@ impl World {
             );
             if stopped {
                 presses += 1;
-                let _ = self.command(TorrentCommand::Resume).await;
+                // Files that aren't its own (Phantom's own from before a Remove, say, which no note names any
+                // more) are downloaded over, to the Trash: nothing is erased (#374).
+                let press = match status {
+                    Some(Status::FilesDontMatch) => TorrentCommand::DownloadOver,
+                    _ => TorrentCommand::Resume,
+                };
+                let _ = self.command(press).await;
             }
         }
         self.judge("it's complete again");
@@ -1445,6 +1474,7 @@ fn action() -> impl Strategy<Value = Do> {
         1 => file_at().prop_map(|file| Do::TrashFile { file }),
         3 => Just(Do::Undo),
         3 => Just(Do::Add),
+        2 => Just(Do::DownloadOver),
     ]
 }
 
@@ -1510,8 +1540,35 @@ fn partly() -> impl Strategy<Value = Case> {
     })
 }
 
+/// The peer sending while a person's file is at one of the torrent's paths, which the power check
+/// asks for. Default deny stops a torrent with one at a path it gets, so mostly where the file is set
+/// Off, before or after it's put, and the torrent gets the rest, pieces shared with it too; else
+/// where it was there before the add, and Resume pressed, or it's put as the torrent runs. Then
+/// whatever comes.
+fn sending() -> impl Strategy<Value = Case> {
+    let start = || prop_oneof![Just(Start::Nothing), Just(Start::Half)];
+    let open = || vec![Step::PeerOpens, Step::Settle];
+    let off = (start(), file_at(), kind(), any::<bool>()).prop_map(move |(start, file, kind, first)| {
+        let (off, put) = (Step::Do(Do::Off { file }), Step::By(By::Put { file, kind }));
+        let steps = if first { vec![off, put, Step::Settle] } else { vec![put, Step::Settle, off, Step::Do(Do::Resume)] };
+        (start, None, [steps, open()].concat())
+    });
+    let before = (start(), file_at(), kind())
+        .prop_map(move |(start, file, kind)| (start, Some((file, kind)), [vec![Step::Do(Do::Resume)], open()].concat()));
+    let running = (start(), file_at(), kind())
+        .prop_map(move |(start, file, kind)| (start, None, [vec![Step::By(By::Put { file, kind })], open()].concat()));
+    let how = prop_oneof![4 => off, 1 => before, 1 => running];
+    (how, prop::collection::vec(step(), 0..3)).prop_map(|((start, before, steps), then)| Case {
+        start,
+        peer: false,
+        paused: false,
+        before,
+        steps: [steps, then].concat(),
+    })
+}
+
 fn case() -> impl Strategy<Value = Case> {
-    prop_oneof![4 => mixed(), 1 => partly()]
+    prop_oneof![4 => mixed(), 1 => partly(), 1 => sending()]
 }
 
 fn mixed() -> impl Strategy<Value = Case> {
@@ -1610,7 +1667,8 @@ macro_rules! open {
     )* };
 }
 
-/// What a gate PR closed of [`KNOWN_OPEN`], each class as `open!` had it: it passes now (#374).
+/// What a gate PR closed of [`KNOWN_OPEN`], each class as `open!` had it: it passes now (#374). Gate PR 6's
+/// default deny closed those from `another_torrents_file_isnt_downloaded_over_by_an_add` on.
 macro_rules! closed {
     ($($name:ident: $why:literal, $start:ident, $peer:literal, [$($step:expr),*];)*) => { $(
         #[tokio::test(flavor = "multi_thread")]
@@ -1629,38 +1687,23 @@ fn put(kind: Kind) -> Step {
 }
 
 open! {
-    open_another_torrents_file_is_downloaded_over_by_an_add: "#374, #380's review", Whole, true, [Step::AddOther];
-    open_an_add_over_another_file: "file-trust A: first add", Nothing, true, [Step::Do(Do::Remove), put(Same), Step::Do(Do::Add)];
-    open_an_add_grows_a_shorter_file: "file-trust A: first add", Nothing, true, [Step::Do(Do::Remove), put(Empty), Step::Do(Do::Add)];
-    open_a_check_downloads_over_another_file: "file-trust 1, row 9", Whole, true, [put(Same), Step::Do(Do::Check)];
-    open_a_check_grows_a_shorter_file: "file-trust A: shorter", Whole, true, [put(Shorter), Step::Do(Do::Check)];
     open_a_check_downloads_over_an_edited_file: "file-trust A: edited in place", Whole, true, [put(Edit), Step::Do(Do::Check)];
-    open_a_move_takes_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Move { replace: false })];
-    open_a_rename_takes_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Rename)];
-    open_resume_grows_a_shorter_file_before_its_shown: "#361: Download over them is of the files a check read", Whole, true,
-        [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Do(Do::Resume)];
-    open_resume_after_a_start_of_files_not_checked_since: "#361: Download over them is of the files a check read", Whole, true,
-        [put(Cut), Step::Settle, Step::Crash, Step::Do(Do::Resume)];
-    open_an_undone_remove_downloads_over_another_file: "file-trust B: undo of Remove", Whole, true,
-        [Step::Do(Do::Remove), put(Same), Step::Do(Do::Undo)];
     open_a_file_set_off_has_an_edited_one_checked_and_downloaded_over: "file-trust 1, rows 17 and 18", Whole, false,
         [
             Step::By(By::TakeAway { file: 0 }), Step::Settle, Step::By(By::Put { file: 0, kind: Same }), Step::Do(Do::Check), Step::Settle,
             Step::During(Do::TrashFile { file: 0 }, By::Put { file: 1, kind: Edit })
         ];
-    open_a_check_of_one_put_back_takes_another: "file-trust 1, row 6", Whole, true,
-        [Step::By(By::TakeAway { file: 0 }), Step::Settle, Step::By(By::Put { file: 2, kind: Same }), Step::By(By::PutBack { file: 0 })];
-    open_an_undone_remove_forgets_what_was_missing: "file-trust B: undo of Remove", Whole, true,
-        [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo)];
-    open_another_file_as_the_drive_is_back: "#373", Whole, true, [Step::By(By::DriveGone), Step::Settle, put(Same), Step::By(By::DriveBack)];
-    open_another_file_before_a_start: "file-trust A: replaced, same size", Nothing, false, [put(Same), Step::Restart];
-    open_another_file_before_a_start_after_a_crash: "file-trust A: replaced, same size", Nothing, false, [put(Same), Step::Crash];
-    open_a_shorter_file_where_less_was_had: "file-trust A: shorter", Nothing, false, [put(Empty), Step::Restart];
-    open_another_file_where_nothing_was_had: "file-trust A: missing known, nothing had", Half, false,
-        [Step::By(By::TakeAway { file: B }), Step::Settle, put(Same)];
 }
 
 closed! {
+    // A Move of a torrent whose files don't match takes only its own: the person's stays where it is (#374, decided).
+    a_move_never_relocates_a_file_that_isnt_its_own: "#374: decided", Whole, true,
+        [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move { replace: false })];
+    // A file put while missing, which a Move then carries and its rollback puts back, isn't the torrent's: its note
+    // follows only the file it named.
+    a_file_put_while_missing_isnt_noted_by_a_move_gone_back: "#374: found by this test", Whole, false,
+        [Step::By(By::Put { file: 0, kind: Shorter }), Step::Restart, Step::Settle, Step::PeerOpens, Step::Settle,
+         Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::Check)];
     a_drive_back_keeps_what_was_missing: "#373: what was known missing is forgotten (#464)", Whole, true,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Same), Step::Settle, Step::By(By::DriveGone), Step::Settle, Step::By(By::DriveBack)];
     an_add_over_a_hard_link_writes_nothing: "file-trust A: hard link", Nothing, true, [Step::Do(Do::Remove), put(HardLink), Step::Do(Do::Add)];
@@ -1680,6 +1723,29 @@ closed! {
         ];
     a_shared_piece_goes_aside_from_another_file_at_an_off_ones: "file-trust A: Off, another file there", Nothing, false,
         [Step::Do(Do::Off { file: B }), put(Same), Step::Restart];
+    another_torrents_file_isnt_downloaded_over_by_an_add: "#374, #380's review", Whole, true, [Step::AddOther];
+    an_add_over_another_file_writes_nothing: "file-trust A: first add", Nothing, true, [Step::Do(Do::Remove), put(Same), Step::Do(Do::Add)];
+    an_add_downloads_into_an_empty_file: "file-trust A: first add", Nothing, true, [Step::Do(Do::Remove), put(Empty), Step::Do(Do::Add)];
+    a_check_doesnt_download_over_another_file: "file-trust 1, row 9", Whole, true, [put(Same), Step::Do(Do::Check)];
+    a_check_doesnt_grow_a_shorter_file: "file-trust A: shorter", Whole, true, [put(Shorter), Step::Do(Do::Check)];
+    a_move_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Move { replace: false })];
+    a_rename_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Rename)];
+    resume_doesnt_grow_a_shorter_file: "#361: Download over them is of the files a check read", Whole, true,
+        [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Do(Do::Resume)];
+    resume_after_a_start_doesnt_take_files_not_checked_since: "#361: Download over them is of the files a check read", Whole, true,
+        [put(Cut), Step::Settle, Step::Crash, Step::Do(Do::Resume)];
+    an_undone_remove_doesnt_download_over_another_file: "file-trust B: undo of Remove", Whole, true,
+        [Step::Do(Do::Remove), put(Same), Step::Do(Do::Undo)];
+    a_check_of_one_put_back_doesnt_take_another: "file-trust 1, row 6", Whole, true,
+        [Step::By(By::TakeAway { file: 0 }), Step::Settle, Step::By(By::Put { file: 2, kind: Same }), Step::By(By::PutBack { file: 0 })];
+    an_undone_remove_doesnt_grow_a_shorter_file_where_one_was_missing: "file-trust B: undo of Remove", Whole, true,
+        [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo)];
+    another_file_isnt_taken_as_the_drive_is_back: "#373", Whole, true, [Step::By(By::DriveGone), Step::Settle, put(Same), Step::By(By::DriveBack)];
+    another_file_isnt_taken_at_a_start: "file-trust A: replaced, same size", Nothing, false, [put(Same), Step::Restart];
+    another_file_isnt_taken_at_a_start_after_a_crash: "file-trust A: replaced, same size", Nothing, false, [put(Same), Step::Crash];
+    an_empty_file_where_less_was_had_is_downloaded_into: "file-trust A: shorter", Nothing, false, [put(Empty), Step::Restart];
+    another_file_where_nothing_was_had_isnt_taken: "file-trust A: missing known, nothing had", Half, false,
+        [Step::By(By::TakeAway { file: B }), Step::Settle, put(Same)];
 }
 
 /// ADR 0014: a file a Move to Trash takes is closed as it goes, so nothing writes into it in the
@@ -1784,10 +1850,9 @@ async fn open_a_crash_during_a_check_lets_a_shorter_file_grow() {
 /// the drive gone, a hard link at another file's path, and a person's shorter file put where the
 /// first was, a crash. The next start wrote into the person's file (10 of 12 runs on master). The
 /// notes say it isn't the file noted, but the drive coming back checks it anyway, and the check takes
-/// what it finds for the torrent's own: only refusing a file that holds less than was had (gate PR 6)
-/// closes it.
+/// what it finds for the torrent's own. Closed by gate PR 6's default deny: the person's file isn't
+/// noted, and the check finds too little of it, so nothing writes into it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "file-trust A: shorter than had, a crash with the drive away (#493): gate PR 6's default deny"]
 async fn a_persons_shorter_file_put_while_the_drive_is_away_isnt_written_after_a_crash() {
     let steps = vec![
         Step::By(By::TakeAway { file: 0 }),
@@ -1841,4 +1906,39 @@ async fn a_drive_back_keeps_a_file_put_where_one_was_missing() {
         Step::Between { by: By::Put { file: B, kind: OnePiece }, crash: true },
     ];
     World::run(&Peers::start().await, &Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, true).await;
+}
+
+/// Found by this test at 256 cases (#374, gate PR 6): a person's file of one matching piece put at
+/// b.bin's path while the service was down, a crash. The start checks it in full, as it isn't the file
+/// noted; the bar it must clear is what was had of b.bin, read from the saved pieces before they go
+/// (no phase change shows a start's check), so one piece isn't enough, and nothing writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_of_one_piece_put_while_stopped_isnt_taken_at_the_start() {
+    let steps = vec![
+        Step::Between { by: By::Put { file: 1, kind: OnePiece }, crash: true },
+        Step::Restart,
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::By(By::Put { file: 0, kind: EqualHardLink }),
+        Step::Crash,
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+    ];
+    World::run(&Peers::start().await, &Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, true).await;
+}
+
+/// Found by this test at 256 cases (gate PR 6): a person's file with one of the torrent's pieces put
+/// where its whole file was, then a Move. The Move dropped the replaced file's note and what was had
+/// of it, and its check took that one piece for enough, as where none was had, writing into the
+/// person's file. What was had of it is the bar that check must clear.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_put_over_a_whole_one_isnt_taken_by_a_moves_check_for_one_piece() {
+    let steps = vec![
+        Step::During(Do::Normal { file: 0 }, By::Put { file: 0, kind: OnePiece }),
+        Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }),
+        Step::Settle,
+    ];
+    World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
 }
