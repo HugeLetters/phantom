@@ -2429,8 +2429,10 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo])
         let (width, height) = SETTINGS_SIZE;
         assert!(x >= 0.0 && y >= 0.0 && x + w <= width && y + h <= height, "{control}'s picker at {:?} is in the window", [x, y, w, h]);
         let [_, top, _, tall] = super::generated::rect_of(rt, "body").expect("the sheet's body");
+        // Its middle, at least: a swatch at the body's edge, partly shown, can be pressed.
         let [_, y, _, h] = super::generated::rect_of(rt, &format!("{control}-swatch")).expect("its swatch");
-        assert!(y >= top && y + h <= top + tall, "{control}'s swatch at y {y} shows in the sheet's body, {top} to {}", top + tall);
+        let middle = y + h / 2.0;
+        assert!(middle >= top && middle <= top + tall, "{control}'s swatch at y {y} shows in the sheet's body, {top} to {}", top + tall);
     }
     let shown_all = m.shown();
     let keys: BTreeSet<&str> = shown_all.iter().map(|s| s.key).collect();
@@ -3367,6 +3369,16 @@ fn cmd_z_in_the_sheet_reopens_a_colors_picker_in_sight() {
             Step::Undo(Which::Settings),
         ],
     );
+}
+
+/// A swatch at the bottom edge of the sheet, partly shown, opens its picker where it is: the sheet
+/// opened again shows Focus ring's swatch cut by its edge.
+#[test]
+fn a_swatch_partly_shown_opens_its_picker_where_it_is() {
+    let mut m = on_appearance(LookPreset::fresh());
+    m.open_editor(Target::Active);
+    let light = Side::Only(Appearance::Light);
+    replay(m, &[Step::Done, Step::EditActive, Step::TypeColor(light, "focus_ring", "#3366ff".into())]);
 }
 
 /// The label a theme setting is shown under.
