@@ -141,7 +141,7 @@ fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
         d.settle();
         if end == "done" {
             assert_ne!(shown_accent(&d), old, "{end}: kept");
-            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of Active Look", "{end}: one step");
+            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the Active look", "{end}: one step");
         } else {
             assert_eq!(shown_accent(&d), old, "{end}: put back");
             assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{end}: no step");
