@@ -982,6 +982,31 @@ async fn one_torrent_back_is_usable_while_anothers_put_back_of_the_same_undo_is_
     engine.stop().await;
 }
 
+/// #468's review, #553: an undo bringing a torrent back to run, its start put off by files busy (as
+/// on a loaded machine; librqbit samples what it saved, nothing missing), is over only once the
+/// start is. A Pause sent the moment it's over doesn't overtake the start: it starts, then pauses.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_the_moment_a_put_back_is_over_doesnt_overtake_a_start_put_off() {
+    let dir = temp();
+    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    engine
+        .inspect(move |actor| {
+            // More than the Pause's own handling tries again, so it would find one still busy.
+            actor.busy_grants = 6;
+            actor.pause_once_back = Some(id);
+        })
+        .await;
+    engine.undo().await.unwrap();
+    // Complete, it shows Done once paused.
+    wait_for(&engine, id, Status::Done { reached: None }).await;
+    let (started, busy) = engine.inspect(move |actor| (actor.torrents[&id].started, actor.busy_grants)).await;
+    assert_eq!((started, busy), (1, 0), "it started, each grant busy tried again first, before the Pause");
+    engine.stop().await;
+}
+
 /// #468's review: an aborted Delete's rollback that can't finish (something of the user's where a
 /// file goes back) leaves the torrent listed, partly deleted, and no longer being put back: its row
 /// lists nothing refused so, and its commands are refused for what it is (Resume, as partly

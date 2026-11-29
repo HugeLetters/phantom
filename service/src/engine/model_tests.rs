@@ -155,9 +155,6 @@ enum Step {
     HoldTrash,
     /// The gate opens: a Delete waiting goes on, and is answered.
     ReleaseTrash,
-    /// The gate opens, and torrent `id` is paused the moment its undo's part is over, by a Pause sent
-    /// right after the put-back (#468's review). Only in named tests.
-    ReleaseTrashThenPause(TorrentId),
     /// These, one after another, each as on its own: ⌘Z on a Delete waiting at the gate and what's
     /// asked of its torrent next (#217's third review), a path too rare one step at a time.
     Burst(Vec<Step>),
@@ -1909,7 +1906,7 @@ impl ReferenceStateMachine for EngineModel {
                 !model.held && model.pending.is_empty() && model.in_trash.iter().any(|t| t.pack == *pack && t.item == Item::File(*file))
             }
             Step::HoldTrash => !model.held,
-            Step::ReleaseTrash | Step::ReleaseTrashThenPause(_) => model.held,
+            Step::ReleaseTrash => model.held,
             Step::DeleteFile { pack, .. } | Step::PutBack { pack, .. } | Step::Overwrite { pack, .. } => !model.unavailable[*pack],
             Step::DestinationGone { pack } => !model.unavailable[*pack],
             Step::WriteMine { pack } => !model.unavailable[*pack] && !model.mine[*pack],
@@ -2053,13 +2050,6 @@ impl ReferenceStateMachine for EngineModel {
                     Answer::None
                 }
                 Step::ReleaseTrash => model.release(),
-                Step::ReleaseTrashThenPause(id) => {
-                    // Back, it starts, making what it's missing, before the Pause.
-                    let released = model.release();
-                    model.grant_running();
-                    model.command(*id, &Step::Pause(*id));
-                    released
-                }
                 Step::Burst(_) => unreachable!("applied step by step above"),
                 Step::Kill => {
                     let aborted = model.kill();
@@ -2770,11 +2760,7 @@ impl StateMachineTest for EngineModel {
                 Answer::None
             }
             Step::Burst(_) => unreachable!("carried out step by step above"),
-            Step::ReleaseTrash | Step::ReleaseTrashThenPause(_) => {
-                if let Step::ReleaseTrashThenPause(id) = &step {
-                    let id = *id;
-                    sut.rt.block_on(engine.inspect(move |actor| actor.pause_once_back = Some(id)));
-                }
+            Step::ReleaseTrash => {
                 super::trash::hold(&sut.gate, false);
                 if sut.pending.is_empty() {
                     Answer::None
@@ -3814,9 +3800,10 @@ fn a_pause_while_a_delete_is_rolled_back_is_refused() {
 
 /// #468: the same, with the start after the rollback put off by a file being read (its grant busy,
 /// as on a loaded machine), which once let the Pause overtake it: refused, it overtakes nothing, and
-/// the grant tried again makes the file. #468's review: the rollback is over only once that start
-/// is, so a Pause sent the moment it's over (next in the engine's inbox, before any grant is tried
-/// again) doesn't overtake the start either: the file is made, then the torrent paused.
+/// the grant tried again makes the file. No Pause the moment it's back (#553): missing a file,
+/// librqbit checks it in full as it's back, and the rollback is over as that check begins (#217's
+/// third review), so a Pause then is a check's, which may come before the start or after it.
+/// `a_pause_the_moment_a_put_back_is_over_doesnt_overtake_a_start_put_off` pins that one.
 #[test]
 fn a_pause_while_a_delete_is_rolled_back_is_refused_with_files_busy() {
     use Step::*;
@@ -3829,10 +3816,10 @@ fn a_pause_while_a_delete_is_rolled_back_is_refused_with_files_busy() {
         Delete(1),
         Undo,
         Pause(1),
-        ReleaseTrashThenPause(1),
+        ReleaseTrash,
     ];
     replay_with(&steps, |n, sut| {
-        if matches!(steps[n], ReleaseTrashThenPause(_)) {
+        if n == steps.len() - 1 {
             sut.rt.block_on(sut.engine().inspect(|actor| actor.busy_grants = 3));
         }
     });
