@@ -8,10 +8,11 @@
 # slot is held. Slots are lockf(1) locks on /tmp/phantom-heavy.N, released when the command ends,
 # however it ends.
 #
-# An optional remote Linux worker takes the overflow: a command Linux can run (cargo nextest, build,
-# check, clippy, and cargo test unless it may reach gui's appkit or open_events) goes there when the
-# Mac's slots are all taken, if the worker answers and has a free slot of its own; until one of
-# either frees, it waits. The worker runs the branch's pushed commit (scripts/remote.sh), so the
+# An optional remote Linux worker comes first: a command Linux can run (cargo nextest, build,
+# check, clippy, and cargo test unless it may reach gui's appkit or open_events) goes there when it
+# answers and has a free slot; if its slots are all busy the Mac's free slot takes it, and if
+# neither is free it waits for whichever frees first. A worker that doesn't answer (a 3 s probe,
+# remembered for a minute) leaves the run to the Mac. Mac-only commands stay on the Mac. The worker runs the branch's pushed commit (scripts/remote.sh), so the
 # working tree must match it: no changes to tracked files, HEAD pushed as origin's branch. heavy.sh
 # pushes nothing itself, since a push publishes work in progress to the PR and its reviewers; a
 # tree that doesn't match keeps the run on the Mac. Output streams back; the exit status is the
@@ -23,6 +24,8 @@
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
 #   PHANTOM_HEAVY_SLOTS              the Mac's slots (2)
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
+# The marker with-timeout.sh wants before it runs cargo: its commands come through here.
+export PHANTOM_HEAVY=1
 here=$(cd "$(dirname "$0")" && pwd)
 host= dir= slots= nice=
 main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
@@ -132,6 +135,7 @@ on_remote() {
     for name in $(compgen -e); do
         case $name in PROPTEST_* | NEXTEST_* | RUST_BACKTRACE | RUST_LOG | CARGO_TERM_COLOR) vars+=("$name=${!name}") ;; esac
     done
+    vars+=(PHANTOM_HEAVY=1)
     q="bash -c $(printf %q "$(cat "$here/remote.sh")") remote"
     for a in "$remote_slots" "$remote_nice" "$remote_dir" "$secs" "$branch" "$commit" "${subdir:-.}" ${vars[@]+"${vars[@]}"} -- "$@"; do
         q+=" $(printf %q "$a")"
@@ -151,18 +155,24 @@ on_mac() {
     done
 }
 
-# The worker, if it can take the run: sets use_remote to yes or no, the first time it matters.
-use_remote=
-if [[ -z $remote ]]; then
-    use_remote=no
-elif ! linux_ok "$@"; then
-    if [[ $where == remote ]]; then
-        echo "heavy: this command runs on the Mac only: ${*:2}" >&2
-        exit 2
+# The worker, if it can take the run: sets use_remote to yes or no. A worker that failed its probe
+# in the last minute (down_file) is skipped without even the git check: the run goes to the Mac.
+down_file=/tmp/phantom-heavy.down.${remote//[^A-Za-z0-9]/_}
+up=
+next_probe=0
+use_remote=no
+if [[ -n $remote && $where != mac ]]; then
+    if ! linux_ok "$@"; then
+        if [[ $where == remote ]]; then
+            echo "heavy: this command runs on the Mac only: ${*:2}" >&2
+            exit 2
+        fi
+    else
+        use_remote=yes
+        if [[ $where != remote && -n $(find "$down_file" -mmin -1 2>/dev/null) ]]; then
+            next_probe=$((SECONDS + 60))
+        fi
     fi
-    use_remote=no
-elif [[ $where == mac ]]; then
-    use_remote=no
 fi
 if [[ -n $remote && -z $remote_dir ]]; then
     echo "heavy: a remote host ($remote) needs its folder too: dir= in scripts/remote.local, or PHANTOM_REMOTE_DIR" >&2
@@ -181,25 +191,30 @@ if [[ $where == remote ]]; then
         echo "heavy: $remote doesn't answer" >&2
         exit 2
     fi
-    use_remote=yes
     slots=0
+elif [[ $use_remote == yes ]] && ((next_probe == 0)) && ! pushed; then
+    echo "heavy: running on the Mac, not $remote: $why" >&2
+    use_remote=no
 fi
 
+# The worker comes first for what Linux can run; the Mac takes the overflow, or everything when the
+# worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
+# offline worker costs one 3 s probe a minute, not one per run.
 waited=0
-next_probe=0
 while :; do
-    on_mac "$@"
-    if [[ -z $use_remote ]]; then
-        if pushed; then use_remote=yes; else
-            echo "heavy: the Mac's slots are taken; not using $remote: $why" >&2
-            use_remote=no
-        fi
-    fi
     if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
-        if [[ $where != remote ]] && ! reachable; then
-            ((next_probe == 0)) && echo "heavy: $remote doesn't answer; trying it again each minute" >&2
+        if [[ $where != remote && -z $up ]] && ! reachable; then
+            [[ -e $down_file ]] || echo "heavy: $remote doesn't answer; using the Mac, trying it again each minute" >&2
+            touch "$down_file"
             next_probe=$((SECONDS + 60))
         else
+            up=yes
+            rm -f "$down_file"
+            if [[ -z ${commit:-} ]] && ! pushed; then
+                echo "heavy: running on the Mac, not $remote: $why" >&2
+                use_remote=no
+                continue
+            fi
             on_remote "$@"
             rc=$?
             case $rc in
@@ -212,6 +227,7 @@ while :; do
             esac
         fi
     fi
+    on_mac "$@"
     if ((waited % 60 == 0)); then echo "heavy: waiting for a free slot (${waited}s)" >&2; fi
     sleep 5
     waited=$((waited + 5))

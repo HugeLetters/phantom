@@ -52,22 +52,15 @@
    process group and leaves nothing behind. A home-made wrapper with a background `sleep` as its
    watchdog can orphan that sleep, which keeps a `| grep` hanging long after the tests finished.
 
-   **Heavy runs take a slot:** a whole suite, a long property run or a release build goes through
-   `scripts/heavy.sh <seconds> <command>` instead, which waits for one of the machine's two slots
-   and then runs it under `with-timeout.sh`. Several agents share this 8-core Mac; three suites at
-   once drove the load past 300 and every timing-sensitive test failed. A single test or a
-   filtered handful needs no slot.
-
-   **A remote Linux worker** (optional, set up in the git-ignored `scripts/remote.local`; see
-   `scripts/remote.local.example`) takes the overflow: when both Mac slots are taken, a run Linux
-   can do (`cargo nextest`, `build`, `check`, `clippy`, a `cargo test` that can't reach `appkit` or
-   `open_events`) goes there for the branch's pushed commit, with its output and exit status
-   streamed back. A tree with uncommitted changes or unpushed commits stays on the Mac: commit and
-   push to use the worker. Mac-only runs (`appkit`, `open_events`, `cargo fmt`, stills, anything
-   with `codesign` or `hdiutil`) always stay. `PHANTOM_HEAVY_WHERE=mac|remote` forces either. A
-   test failing only on Linux is a real bug unless it's a macOS assumption in the test (then gate
-   the test to macOS). Heavy runs may go to another machine; if `coordination/machines.md` exists,
-   it says which and when.
+   **Every cargo build and test goes through `scripts/heavy.sh <seconds> cargo …`** (`build`,
+   `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. Anything
+   Linux can run goes to the Linux laptop first, when it answers and has a free slot; the Mac's two
+   slots take macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) or the
+   overflow, and a run waits for whichever frees first. The laptop runs the branch's pushed commit:
+   commit and push first, or the run stays on the Mac. `cargo fmt` and `cargo metadata` need
+   neither. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
+   `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
+   a real bug unless it's a macOS assumption in the test (then gate the test to macOS).
 
    **How long a run, when:**
    - *While changing code:* the default suite (16–32 generated cases per property) plus the
