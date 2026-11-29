@@ -1540,8 +1540,35 @@ fn partly() -> impl Strategy<Value = Case> {
     })
 }
 
+/// The peer sending while a person's file is at one of the torrent's paths, which the power check
+/// asks for. Default deny stops a torrent with one at a path it gets, so mostly where the file is set
+/// Off, before or after it's put, and the torrent gets the rest, pieces shared with it too; else
+/// where it was there before the add, and Resume pressed, or it's put as the torrent runs. Then
+/// whatever comes.
+fn sending() -> impl Strategy<Value = Case> {
+    let start = || prop_oneof![Just(Start::Nothing), Just(Start::Half)];
+    let open = || vec![Step::PeerOpens, Step::Settle];
+    let off = (start(), file_at(), kind(), any::<bool>()).prop_map(move |(start, file, kind, first)| {
+        let (off, put) = (Step::Do(Do::Off { file }), Step::By(By::Put { file, kind }));
+        let steps = if first { vec![off, put, Step::Settle] } else { vec![put, Step::Settle, off, Step::Do(Do::Resume)] };
+        (start, None, [steps, open()].concat())
+    });
+    let before = (start(), file_at(), kind())
+        .prop_map(move |(start, file, kind)| (start, Some((file, kind)), [vec![Step::Do(Do::Resume)], open()].concat()));
+    let running = (start(), file_at(), kind())
+        .prop_map(move |(start, file, kind)| (start, None, [vec![Step::By(By::Put { file, kind })], open()].concat()));
+    let how = prop_oneof![4 => off, 1 => before, 1 => running];
+    (how, prop::collection::vec(step(), 0..3)).prop_map(|((start, before, steps), then)| Case {
+        start,
+        peer: false,
+        paused: false,
+        before,
+        steps: [steps, then].concat(),
+    })
+}
+
 fn case() -> impl Strategy<Value = Case> {
-    prop_oneof![4 => mixed(), 1 => partly()]
+    prop_oneof![4 => mixed(), 1 => partly(), 1 => sending()]
 }
 
 fn mixed() -> impl Strategy<Value = Case> {
