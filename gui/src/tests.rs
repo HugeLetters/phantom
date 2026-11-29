@@ -12,6 +12,7 @@ mod palette;
 mod palette_in_settings;
 mod palette_settings;
 mod renaming;
+mod reveal_destination;
 mod settings;
 mod space;
 mod surfaces;
@@ -881,7 +882,10 @@ fn the_row_menu_and_keys_open_and_reveal_only_a_location_on_disk_now() {
     let has = |menu: &[String]| (menu.contains(&"Open".to_owned()), menu.contains(&REVEAL.to_owned()));
     assert_eq!(has(&row_menu(&mut rt, 1)), (true, true), "there");
 
+    // Its folder gone with it, Reveal shows the destination instead (`tests::reveal_destination`).
+    let destination = location.parent().expect("a destination").to_owned();
     shown.lose(&location);
+    shown.lose(&destination);
     assert_eq!(has(&row_menu(&mut rt, 1)), (false, false), "gone");
     assert!(row_menu(&mut rt, 1).contains(&"Copy magnet link".to_owned()), "the rest stays");
     shortcut(&mut rt, OnTorrents::Open);
@@ -891,6 +895,7 @@ fn the_row_menu_and_keys_open_and_reveal_only_a_location_on_disk_now() {
     assert_eq!(shown.all(), [], "nothing for a location that's gone");
 
     shown.restore(&location);
+    shown.restore(&destination);
     assert_eq!(has(&row_menu(&mut rt, 1)), (true, true), "back");
     shortcut(&mut rt, OnTorrents::Open);
     assert_eq!(shown.all(), [(location, Show::Open)]);
@@ -909,6 +914,8 @@ fn return_and_a_double_click_on_a_row_whose_location_is_gone_say_so_and_the_comm
     tap(&mut rt, "rows/1");
     settle(&mut rt);
     shown.lose(&location);
+    // Reveal would show the destination (`tests::reveal_destination`): it's gone too.
+    shown.lose(location.parent().expect("a destination"));
 
     shortcut(&mut rt, OnTorrents::Open);
     shortcut(&mut rt, OnTorrents::Reveal);

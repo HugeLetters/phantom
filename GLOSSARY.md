@@ -153,11 +153,14 @@ _Avoid_: Open… (for adding)
 
 **Open**:
 Open a torrent's content: its file in its default app, or its folder in Finder for a torrent of
-several files (⌘O, Return, a double-click).
+several files (⌘O, Return, a double-click). Offered only while that file or folder is on disk.
 _Avoid_: open (for adding a .torrent file)
 
 **Reveal in Finder**:
-Show a torrent's content in Finder, selected in its folder (⇧⌘O).
+Show a torrent's content in Finder, selected in its folder (⇧⌘O). Where the torrent's own file or folder isn't on
+disk yet (paused at 0%), it opens the torrent's **destination** folder instead, where the files will go; with the
+destination gone too (a drive not connected) it isn't offered. In the Files list a file that isn't on disk shows
+its folder, else the torrent's place.
 _Avoid_: show, locate
 
 **Remove**:

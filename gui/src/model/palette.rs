@@ -212,7 +212,7 @@ pub fn heading<H: Host>(s: &H, group: Group) -> String {
 fn main_heading(s: &Phantom, group: Group) -> String {
     match group {
         Group::Torrents => {
-            let selected = Selected::of(&s.table, &s.torrents, s.target_there);
+            let selected = Selected::of(&s.table, &s.torrents, s.target_there, s.target_beside);
             match selected.torrents.as_slice() {
                 [t] => t.display_name().to_owned(),
                 many => format!("{} torrents", many.len()),
@@ -380,7 +380,7 @@ pub trait Host: Sized + 'static {
 /// (while the Files list shows some selected), then the app's. Move to… (which asks for a folder)
 /// is followed by "Move to <folder>" for each folder Move to ▸ offers.
 pub fn offered(s: &Phantom) -> Vec<Entry> {
-    let selected = Selected::of(&s.table, &s.torrents, s.target_there);
+    let selected = Selected::of(&s.table, &s.torrents, s.target_there, s.target_beside);
     let offered = on_torrents(s);
     let can_delete = offered.contains(&OnTorrents::Delete);
     let n = selected.torrents.len();

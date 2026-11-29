@@ -25,7 +25,7 @@ use crate::shortcuts;
 const NAMES: [&str; 3] = ["01 Intro.flac", "02 Song.flac", "Cover/front.jpg"];
 
 /// The album, its files with these priorities, one of them maybe missing (which stops the torrent).
-fn album(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>) -> MemoryService {
+pub(super) fn album(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>) -> MemoryService {
     let file = |index: usize| File {
         index,
         path: NAMES[index].into(),
@@ -44,7 +44,7 @@ fn album(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>) -> Memory
 }
 
 /// The album's pane open with files `start..start + len` selected, the file list focused.
-fn selected(service: MemoryService, start: usize, len: usize) -> Runtime<Phantom> {
+pub(super) fn selected(service: MemoryService, start: usize, len: usize) -> Runtime<Phantom> {
     let mut rt = app(service);
     tap(&mut rt, "rows/1");
     settle(&mut rt);
@@ -87,7 +87,7 @@ fn a_right_click_on_a_file_rows_padding_opens_the_file_menu() {
 type Item = (String, Option<String>, Option<bool>);
 
 /// What the open file menu draws: each item, `None` for a separator.
-fn drawn(rt: &Runtime<Phantom>) -> Vec<Option<Item>> {
+pub(super) fn drawn(rt: &Runtime<Phantom>) -> Vec<Option<Item>> {
     let elements = rt.elements();
     let surface = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("file-menu-menu")).expect("a file menu");
     let inside = format!("{}/", surface.path);
@@ -140,19 +140,24 @@ fn expected(
 ) -> Vec<Option<(&'static str, Option<String>, Option<bool>)>> {
     // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent, which Open and
     // Reveal then don't offer. On disk is what's at a file's path, whatever it downloaded (#276): every
-    // file but the one deleted, Off or not.
+    // file but the one deleted, Off or not. Open needs the file; Reveal, with its destination there,
+    // shows its folder for a file that isn't.
     let _ = progress;
     let torrent_missing = missing.is_some_and(|i| !offs[i]);
     let on_disk = |i: usize| missing != Some(i);
-    let one_on_disk = len == 1 && on_disk(start) && !torrent_missing;
+    let one = len == 1 && !torrent_missing;
+    let one_on_disk = one && on_disk(start);
     let any_on_disk = (start..start + len).any(on_disk);
     let all = |off: bool| offs[start..start + len].iter().all(|o| *o == off);
     let mut items = Vec::new();
     if one_on_disk {
-        items.extend([Some(("Open", Some(shortcuts::shown("⌘O")), None)), Some((REVEAL, Some(shortcuts::shown("⇧⌘O")), None)), None]);
+        items.push(Some(("Open", Some(shortcuts::shown("⌘O")), None)));
+    }
+    if one {
+        items.extend([Some((REVEAL, Some(shortcuts::shown("⇧⌘O")), None)), None]);
     }
     items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
-    // Hidden with no selected file on disk, as Open and Reveal are.
+    // Hidden with no selected file on disk, as Open is.
     if any_on_disk {
         items.extend([None, Some(("Move to Trash", Some(shortcuts::hint(OnTorrents::Delete)), None))]);
     }
@@ -309,14 +314,14 @@ fn the_file_menu_offers_open_and_reveal_only_for_a_file_on_disk_now() {
     close(&mut rt);
 
     right_click_file(&mut rt, 1);
-    assert!(!labels(&rt).iter().any(|l| l == "Open" || l == REVEAL), "gone: {:?}", labels(&rt));
+    assert!(!labels(&rt).iter().any(|l| l == "Open"), "gone: {:?}", labels(&rt));
+    assert!(labels(&rt).contains(&REVEAL.to_owned()), "its folder is shown instead (`tests::reveal_destination`)");
     assert!(labels(&rt).contains(&"Normal".to_owned()), "the rest stays");
     close(&mut rt);
 
     rt.key(shortcuts::keys(OnTorrents::Open)[0].event());
-    rt.key(shortcuts::keys(OnTorrents::Reveal)[0].event());
     settle(&mut rt);
-    assert_eq!(shown.all(), [], "the shortcuts do nothing for a file that's gone");
+    assert_eq!(shown.all(), [], "Open's shortcut does nothing for a file that's gone");
 
     shown.restore(&file);
     rt.key(shortcuts::keys(OnTorrents::Open)[0].event());
@@ -372,7 +377,7 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_it_back() 
     assert!(!gone.on_disk && gone.progress_bytes == 0, "in the Trash, it shows none of it: {gone:?}");
     right_click_file(&mut rt, 0);
     let menu: Vec<String> = drawn(&rt).into_iter().flatten().map(|(label, ..)| label).collect();
-    assert_eq!(menu, ["Normal", "Off"], "nothing to move or open");
+    assert_eq!(menu, [REVEAL, "Normal", "Off"], "nothing to move or open, its folder to show");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     tap(&mut rt, "files/viewport/rows/0/priority");

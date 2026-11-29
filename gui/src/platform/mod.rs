@@ -266,8 +266,40 @@ pub fn show_file(s: &mut Phantom, how: Show) {
         return;
     }
     let Some(path) = crate::model::file_target(&s.table, &s.torrents, &s.pane) else { return };
-    let of = s.pane.details.as_ref().map(|d| d.id);
-    show_of(s, &path, how, of);
+    let Some(details) = s.pane.details.as_ref() else { return };
+    let (of, location) = (details.id, details.location.to_path_buf());
+    let (shown, as_) = match how {
+        Show::Open => (path, how),
+        Show::Reveal => file_reveal_place(&*s.finder, &path, &location),
+    };
+    show_as(s, &shown, as_, how, Some(of));
+}
+
+/// What Reveal shows for a file that's at `path` in the torrent at `location`: the file itself if
+/// it's there; else its folder, opened; else where the torrent goes ([`reveal_place`]).
+fn file_reveal_place(finder: &dyn Finder, path: &Path, location: &Path) -> (PathBuf, Show) {
+    if finder.exists(path) {
+        return (path.to_owned(), Show::Reveal);
+    }
+    match path.parent().filter(|folder| finder.exists(folder)) {
+        Some(folder) => (folder.to_owned(), Show::Open),
+        None => reveal_place(finder, location),
+    }
+}
+
+/// What Reveal shows for a torrent at `location`: that, highlighted in its folder, if it's on disk;
+/// else its destination (the folder it's in), opened: where its files will go.
+fn reveal_place(finder: &dyn Finder, location: &Path) -> (PathBuf, Show) {
+    match crate::model::destination(location) {
+        Some(destination) if !finder.exists(location) => (destination.to_owned(), Show::Open),
+        _ => (location.to_owned(), Show::Reveal),
+    }
+}
+
+/// Whether a torrent at `location` has what `how` shows: Open its location, Reveal that or the
+/// destination it goes to.
+fn shows(finder: &dyn Finder, location: &Path, how: Show) -> bool {
+    finder.exists(location) || (how == Show::Reveal && crate::model::destination(location).is_some_and(|folder| finder.exists(folder)))
 }
 
 /// Restarts the app, as the status bar's "Phantom was updated" offers: a relaunch is started that
@@ -367,8 +399,13 @@ pub fn show(s: &mut Phantom, path: &Path, how: Show) {
 
 /// [`show`] for a file of torrent `of`: a failure for want of the file offers to Check it.
 pub fn show_of(s: &mut Phantom, path: &Path, how: Show, of: Option<TorrentId>) {
+    show_as(s, path, how, how, of);
+}
+
+/// [`show_of`] for `asked`, shown as `how`: a Reveal of what isn't there opens its folder.
+fn show_as(s: &mut Phantom, path: &Path, how: Show, asked: Show, of: Option<TorrentId>) {
     let Err(e) = s.finder.show(path, how) else { return };
-    cant_show(s, path, how, e, of);
+    cant_show(s, path, asked, e, of);
 }
 
 /// Tells why `path` couldn't be shown: Phantom's few words in the bar, the path and the reason in
@@ -386,9 +423,10 @@ fn cant_show(s: &mut Phantom, path: &Path, how: Show, e: ShowError, of: Option<T
 }
 
 /// A command key's Open or Reveal for torrent `id` (⌘O, ⇧⌘O): done only if its location is on
-/// disk now, as for any item not offered nothing happens otherwise (#307).
+/// disk now (Reveal also if its destination is), as for any item not offered nothing happens
+/// otherwise (#307).
 pub fn press_torrent(s: &mut Phantom, id: TorrentId, how: Show) {
-    if located(s, id, how).is_some_and(|p| s.finder.exists(&p)) {
+    if located(s, id, how).is_some_and(|p| shows(&*s.finder, &p, how)) {
         show_torrent(s, id, how);
     }
 }
@@ -409,12 +447,17 @@ fn located(s: &Phantom, id: TorrentId, how: Show) -> Option<PathBuf> {
     s.torrents.iter().find(|t| t.id == id).filter(|t| t.actions.does(how.action())).and_then(reveal_target).map(Path::to_owned)
 }
 
-/// Opens or reveals torrent `id`'s location, if the service lists that action for it; a failure
-/// shows in the status bar.
+/// Opens or reveals torrent `id`'s location, if the service lists that action for it; a Reveal of
+/// a location that isn't on disk shows its destination ([`reveal_place`]). A failure shows in the
+/// status bar.
 pub fn show_torrent(s: &mut Phantom, id: TorrentId, how: Show) {
     let Some(t) = s.torrents.iter().find(|t| t.id == id).filter(|t| t.actions.does(how.action())) else { return };
     let Some(path) = reveal_target(t).map(Path::to_owned) else { return };
-    show_of(s, &path, how, Some(id));
+    let (shown, as_) = match how {
+        Show::Open => (path, how),
+        Show::Reveal => reveal_place(&*s.finder, &path),
+    };
+    show_as(s, &shown, as_, how, Some(id));
 }
 
 #[cfg(test)]
