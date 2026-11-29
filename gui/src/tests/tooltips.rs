@@ -4,7 +4,7 @@
 use crate::model::Phantom;
 use crate::service::MemoryService;
 use rune::Runtime;
-use rune::render::{Instance, KIND_RECT};
+use rune::render::{Instance, KIND_GLYPH, KIND_RECT};
 
 use super::window::tears;
 use super::{app_in, wait};
@@ -85,9 +85,10 @@ fn every_tooltip_is_one_look_with_a_visible_edge_in_both_appearances() {
     assert_ne!(seen[0].fill, seen[1].fill, "Dark and Light each have their own");
 }
 
-/// A tooltip is as wide as its text needs, up to the window's width less its margins: a long path
-/// is one line in a 960-wide window, wraps (whole, inside the window) in a 480-wide one, and a short
-/// tooltip stays short.
+/// A tooltip is as wide as its text needs, up to the window's width less its margins: a short
+/// tooltip hugs its text, a long path is one line in a 1400-wide window, and wraps (whole, inside
+/// the window, as wide as it leaves) in a 480-wide one. Measured against the text as drawn and the
+/// window, not in points: a shortcut's label is longer off the Mac ("Ctrl+Shift+A" for "⇧⌘A", #522).
 #[test]
 fn a_tooltip_is_as_wide_as_its_text_up_to_the_window() {
     for dark in [true, false] {
@@ -97,20 +98,54 @@ fn a_tooltip_is_as_wide_as_its_text_up_to_the_window() {
         let on = |rt: &mut Runtime<Phantom>, width: f32, key| {
             rt.set_viewport((width, 700.0), 2.0);
             wait(rt, 0.3);
-            card_on(rt, key)
+            let (text, tip, card, ink) = text_in_card(rt, key);
+            // The space either side of the text: as wide as its text needs, the two are the padding.
+            let (left, right) = (ink[0] - tip[0], tip[0] + tip[2] - ink[1]);
+            assert!(tip[0] >= 0.0 && tip[0] + tip[2] <= width, "{key} at {width}: inside the window: {tip:?}");
+            (text, tip, card, left, right)
         };
-        let (short, short_box, _) = on(&mut rt, 960.0, "add-file");
-        assert!(short.contains("Add") && short_box[2] < 200.0, "stays short: {short:?} {short_box:?}");
-        let (text, wide, _) = on(&mut rt, 1400.0, "details-location");
+        let (short, short_box, _, left, right) = on(&mut rt, 960.0, "add-file");
+        assert!(short.contains("Add"), "{short:?}");
+        assert!((right - left).abs() < 2.0, "as wide as its text: {left} before it, {right} after it: {short:?} {short_box:?}");
+        let (text, wide, _, left, right) = on(&mut rt, 1400.0, "details-location");
         assert!(text.contains(PATH), "whole, not cut: {text:?}");
-        assert!(wide[2] > 320.5 && wide[2] < 1400.0, "wider than a note, inside the window: {wide:?}");
         assert!(wide[3] < short_box[3] * 1.5, "one line at 1400: {wide:?} against {short_box:?}");
-        let (text, narrow, _) = on(&mut rt, 480.0, "details-location");
+        assert!((right - left).abs() < 2.0, "as wide as its line: {left} before it, {right} after it: {wide:?}");
+        let (text, narrow, _, left, right) = on(&mut rt, 480.0, "details-location");
         assert!(text.contains(PATH), "whole, not cut: {text:?}");
-        assert!(narrow[0] >= 0.0 && narrow[0] + narrow[2] <= 480.0, "inside the window: {narrow:?}");
-        assert!(narrow[2] > 400.0, "as wide as the window leaves: {narrow:?}");
         assert!(narrow[3] > short_box[3] * 1.5, "wrapped at 480: {narrow:?}");
+        // Wrapped where the window ends, not where a note would (`MAX_WIDTH`, 320): its widest line
+        // takes most of what the window leaves, a word at most short of it.
+        assert!(narrow[2] > 0.8 * 480.0, "as wide as the window leaves: {narrow:?}");
+        assert!(right - left < 0.2 * 480.0, "its widest line, {left} before it, {right} after it: {narrow:?}");
     }
+}
+
+/// [`card_on`], and the left and right ends (points) of the text drawn on the card: its glyphs,
+/// drawn after it and inside it.
+fn text_in_card(rt: &mut Runtime<Phantom>, key: &str) -> (String, [f32; 4], Instance, [f32; 2]) {
+    let at = super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("no {key}"));
+    rt.pointer_move(at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+    wait(rt, 0.1);
+    wait(rt, 0.9);
+    let (text, tip) = rt.help_tooltip().map(|(t, r)| (t.to_owned(), r)).unwrap_or_else(|| panic!("{key}: no tooltip"));
+    let scale = 2.0;
+    let on_card = |i: &&Instance| (i.rect[0] - tip[0] * scale).abs() < 1.0 && (i.rect[1] - tip[1] * scale).abs() < 1.0;
+    let at = rt.instances.iter().rposition(|i| i.params[1] == KIND_RECT && on_card(&i)).unwrap_or_else(|| panic!("{key}: no card"));
+    let card = rt.instances[at];
+    let inside = |i: &Instance| {
+        i.rect[0] >= card.rect[0]
+            && i.rect[0] + i.rect[2] <= card.rect[0] + card.rect[2]
+            && i.rect[1] >= card.rect[1]
+            && i.rect[1] + i.rect[3] <= card.rect[1] + card.rect[3]
+    };
+    let glyphs: Vec<&Instance> = rt.instances[at + 1..].iter().filter(|i| i.params[1] == KIND_GLYPH && inside(i)).collect();
+    assert!(!glyphs.is_empty(), "{key}: its text is drawn on its card");
+    let x0 = glyphs.iter().map(|g| g.rect[0]).fold(f32::INFINITY, f32::min);
+    let x1 = glyphs.iter().map(|g| g.rect[0] + g.rect[2]).fold(f32::NEG_INFINITY, f32::max);
+    rt.pointer_move(1.0, 1.0);
+    wait(rt, 0.3);
+    (text, tip, card, [x0 / scale, x1 / scale])
 }
 
 /// WCAG's contrast ratio of two opaque colors, as Rune holds them (linear).
