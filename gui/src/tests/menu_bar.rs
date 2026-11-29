@@ -35,7 +35,7 @@ fn dump(menu: &Menu) -> Vec<String> {
             Item::Standard { title, keys, enabled, .. } => {
                 lines.push(format!("{title}  {}{}", keys.hint(), if *enabled { "" } else { "  (greyed)" }))
             }
-            Item::System { title, keys } => lines.push(format!("{title}{}", keys.map_or(String::new(), |k| format!("  {}", k.hint())))),
+            Item::System { title, keys, .. } => lines.push(format!("{title}{}", keys.map_or(String::new(), |k| format!("  {}", k.hint())))),
         }
     }
     lines

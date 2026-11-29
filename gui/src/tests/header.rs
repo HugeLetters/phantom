@@ -83,7 +83,16 @@ fn rows(rt: &Runtime<Phantom>, menu: &str) -> Vec<Row> {
     let Some(surface) = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(&format!("{menu}-menu"))) else {
         panic!("no menu {menu:?} drawn")
     };
-    let inside = |e: &&rune::ElementInfo| !e.exiting && e.path.starts_with(&format!("{}/", surface.path)) && e.role == "menuitem";
+    let within = |e: &&rune::ElementInfo| !e.exiting && e.path.starts_with(&format!("{}/", surface.path));
+    // Each label shown whole: its text's box as wide as the label set whole.
+    let ui = crate::ui::Ui::phantom(true);
+    for text in elements.iter().filter(within).filter(|e| e.role == "menuitem") {
+        let label = text.label.clone().unwrap_or_default();
+        let shown = elements.iter().find(|e| !e.exiting && e.path.starts_with(&text.path) && e.text.as_deref() == Some(label.as_str()));
+        let width = shown.map_or(0.0, |e| e.rect[2]);
+        assert!(width + 0.5 >= ui.label_width(&label), "{menu}: {label:?} cut to {width} of {}", ui.label_width(&label));
+    }
+    let inside = |e: &&rune::ElementInfo| within(e) && e.role == "menuitem";
     elements
         .iter()
         .filter(inside)

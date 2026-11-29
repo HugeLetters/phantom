@@ -52,6 +52,8 @@ static BLANK: rune::Icon = rune::Icon { name: "phantom-blank", view: 16.0, body:
 
 /// The narrowest a menu is, however short its items.
 const MIN_WIDTH: f32 = 280.0;
+/// The narrowest a submenu is, as the kit has it.
+const SUB_MIN_WIDTH: f32 = 160.0;
 /// An item's icon, and the kit's gap between an item's parts.
 const ICON: f32 = 14.0;
 const GAP: f32 = 8.0;
@@ -196,6 +198,8 @@ impl Ui {
                 }
             }
             Entry::Sub { id, entries, open, .. } => {
+                // As wide as its widest item, as the menu itself is: no label cut.
+                let width = self.menu_width(&entries).max(SUB_MIN_WIDTH);
                 let sub = entries
                     .into_iter()
                     .map(|e| match e {
@@ -204,7 +208,7 @@ impl Ui {
                         item => MenuEntry::item(self.menu_item(item, on_pick, on_sub)),
                     })
                     .collect();
-                let item = item.submenu(sub, open);
+                let item = item.submenu(sub, open).submenu_min_width(width);
                 match on_sub {
                     Some(on_sub) => {
                         let on_sub = on_sub.clone();
