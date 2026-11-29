@@ -9,7 +9,6 @@
 use rune::{TextEdit, Tx};
 
 use super::{Chip, EditSheet, Row, SaveAs, SettingsWindow, Side, Tab, app_changed, follow_focus, leave, looks_changed};
-use crate::changes::machine::AppSetting;
 use crate::changes::{PresetChange, PresetVerb, Presets, Target, Was};
 use crate::theme::preset::Appearance;
 use crate::theme::saved::{Name, NameProblem, SavedPreset};
@@ -129,7 +128,7 @@ pub fn cancel_replace(s: &mut SettingsWindow) {
 fn changed(s: &mut SettingsWindow, was: Presets, verb: PresetVerb, name: Name) {
     looks_changed(s);
     if Presets::of(&s.looks.borrow(), &s.saved) != was {
-        app_changed(s, AppSetting::Presets, Was::Presets(was, PresetChange { verb, name }));
+        app_changed(s, Was::Presets(was, PresetChange { verb, name }));
     }
 }
 
@@ -214,8 +213,7 @@ pub fn close(s: &mut SettingsWindow) {
         // Done keeps it: written once.
         s.looks.borrow_mut().release();
         s.saved.release();
-        (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened)
-            .then(|| (crate::changes::machine::AppSetting::Edit, Was::Edit(edit.opened, edit.target)))
+        (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened).then(|| Was::Edit(edit.opened, edit.target))
     });
 }
 

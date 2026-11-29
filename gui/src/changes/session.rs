@@ -29,10 +29,7 @@ pub enum Sheet {
 impl Sheet {
     /// Whether a change of `of` made while the sheet is open is a step of it.
     fn owns(self, of: &AppSetting) -> bool {
-        matches!(
-            (self, of),
-            (Sheet::Editor, AppSetting::Theme { .. }) | (Sheet::Icons, AppSetting::Icon) | (Sheet::Customize, AppSetting::Tints)
-        )
+        matches!((self, of), (Sheet::Editor, AppSetting::Theme) | (Sheet::Icons, AppSetting::Icon) | (Sheet::Customize, AppSetting::Tints))
     }
 }
 

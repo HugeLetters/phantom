@@ -66,16 +66,13 @@ use proto::{SettingChange, SettingName};
 /// service's stack lists, as many as it keeps.
 pub const KEPT: usize = SettingChange::KEPT;
 
-/// An app setting: the App icon, a theme setting, by its key and label, the Look Presets (a
-/// pick from a saved one, or a change of the saved ones), named by what the change kept, or a
-/// Look Preset's editor's changes, folded into one by its Done.
+/// Which app setting a change is of, as the machine lists it ([`super::Was::kind`]): the App
+/// icon, a theme setting, the Look Presets (a pick from a saved one, or a change of the saved
+/// ones), or a Look Preset's editor's changes, folded into one by its Done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppSetting {
     Icon,
-    Theme {
-        key: &'static str,
-        label: &'static str,
-    },
+    Theme,
     Presets,
     Edit,
     /// The App icon's colors (Customize), a step of its sheet, or its Done folded into one.
