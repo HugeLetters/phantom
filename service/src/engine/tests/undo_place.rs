@@ -50,7 +50,8 @@ async fn removed_then(dir: &Path, engine: &Engine, delete: bool, other: Other) -
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         }
-        Other::Stopped => {}
+        // Its add's check over: what the undo must leave as it is.
+        Other::Stopped => until(engine, b, |s| matches!(s, Status::Done { .. })).await,
     }
     if matches!(other, Other::InsideItsFolder) {
         until(engine, b, |s| matches!(s, Status::Downloading { .. })).await;
