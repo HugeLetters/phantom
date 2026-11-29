@@ -84,7 +84,8 @@ The App icon's sheet has the same chips under each icon, ☀ on a light page and
 _Avoid_: swatch, badge, pill
 
 **App icon**:
-The icon Phantom shows in the Dock, Finder and launchers. It is not part of a Look Preset. Either it
+The icon Phantom shows in the Dock, Finder and launchers (on Linux, the dock and the app grid,
+through the menu entry's icon). It is not part of a Look Preset. Either it
 follows the active Theme Look, or it's one icon always, or a light icon and a dark icon that swap with
 the Appearance; any icon from any theme can be picked for either half (its ☀ or ☾ chip), and so can
 an image a person adds, or either half can follow the theme alone (Follow theme's ☀ or ☾). Following
@@ -220,10 +221,13 @@ adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text.
 
 **Menu entry**:
 Linux's way into Phantom from the app grid and the dock: `io.github.hugeletters.phantom.desktop`
-in `~/.local/share/applications`, named after the app id the windows report, and its icon, the
-default App icon in the hicolor theme. The GUI writes both at each launch (not a headless one, nor
-one on another data dir) unless they're already as it would write them, so they point at
-wherever it last ran from; `scripts/install-linux.sh` has it write them too.
+in `~/.local/share/applications`, named after the app id the windows report, and its icon in the
+hicolor theme: the default App icon's SVG, or, while another is chosen or the default customized,
+that one drawn into PNGs (256 and 512 px) in its place, for the half the Appearance shows. The GUI
+writes them at each launch (not a headless one, nor one on another data dir) unless they're already
+as it would write them, so they point at wherever it last ran from, and the icon again whenever
+the App icon or the Appearance changes; GNOME's dock shows a new icon from Phantom's next launch,
+as the line under the App icon's row says. `scripts/install-linux.sh` has it write them too.
 _Avoid_: launcher, shortcut
 
 **Restoring**:

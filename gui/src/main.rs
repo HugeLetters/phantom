@@ -366,7 +366,17 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     model::settings::tell_editing(s);
     // An image file added as an icon that's been read.
     let loaded = model::settings::poll_icons(s);
+    #[cfg(target_os = "linux")]
+    offer_dock(s);
     posted || loaded
+}
+
+/// Linux: the dock's icon follows what the App icon shows (`app_icon::freedesktop`).
+#[cfg(target_os = "linux")]
+fn offer_dock(s: &SettingsWindow) {
+    if let Some([light, dark]) = s.app_icon.shown() {
+        platform::app_icon::freedesktop::offer(light, dark);
+    }
 }
 
 /// Settings' keys: ⌘W closes it (a Look Preset's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises
@@ -422,6 +432,8 @@ fn setup(s: &mut SettingsWindow, waker: Waker) {
     s.app_icon.load();
     model::settings::poll_icons(s);
     s.app_icon.redraw(&s.looks.borrow());
+    #[cfg(target_os = "linux")]
+    offer_dock(s);
     if headless {
         for image in s.app_icon.images.iter().map(|(_, image)| image).chain(s.app_icon.drawn_images()) {
             let _ = image.wait();
@@ -1461,9 +1473,13 @@ fn main() {
     }
     // Linux: the app menu has Phantom from its first launch, pointing at wherever it runs from. Not
     // for a GUI on another data dir (a test's, an agent's): the entry would start the user's own.
+    // Its icon is the App icon's, written as it changes, from the next launch on (#564).
     #[cfg(target_os = "linux")]
     if !headless && std::env::var_os("PHANTOM_DATA_DIR").is_none() {
         platform::desktop_entry::at_launch();
+        if let Some(home) = platform::desktop_entry::data_home() {
+            platform::app_icon::freedesktop::install(home);
+        }
     }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::data_dir().join("gui.json")) } else { Ok(vec![]) };

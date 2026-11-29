@@ -1,6 +1,7 @@
 //! The App icon: which icon the user chose, which icon that means right now, and whether the
 //! bundle's own icon needs changing. Everything here is pure; [`appkit`] shows the result in the
-//! Dock and on the bundle (Finder, Spotlight, Launchpad, launchers).
+//! Dock and on the bundle (Finder, Spotlight, Launchpad, launchers), and on Linux [`freedesktop`]
+//! in the icon files the menu entry names (the dock and the app grid, from the next launch).
 //!
 //! The icons and their manifest come from `design/icons/app/` (see its README, "App icons"), which
 //! `scripts/install-mac.sh` copies into the bundle's Resources, and Linux's scripts into `icons/`
@@ -19,6 +20,7 @@
 
 #[cfg(target_os = "macos")]
 pub mod appkit;
+pub mod freedesktop;
 
 use std::path::{Path, PathBuf};
 
@@ -216,7 +218,6 @@ impl Manifest {
         &self.icons[self.default]
     }
 
-    #[cfg(any(target_os = "macos", test))]
     pub fn is_default(&self, icon: &Icon) -> bool {
         std::ptr::eq(icon, self.default())
     }

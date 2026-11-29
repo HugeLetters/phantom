@@ -4506,6 +4506,19 @@ fn the_app_icon_rows_previews_are_centred_with_edit() {
     }
 }
 
+/// On Linux a line under the App icon's row says when the dock shows a new one (#564); the Mac's
+/// Dock shows it at once, and its row has no such line.
+#[test]
+fn the_app_icon_row_says_when_the_dock_shows_it_on_linux() {
+    let mut d = appearance_tab();
+    d.settle();
+    let line = texts_in(&d.settings, "app_icon-dock").concat();
+    match cfg!(target_os = "linux") {
+        true => assert_eq!(line, "The dock shows it from Phantom's next launch."),
+        false => assert_eq!(line, ""),
+    }
+}
+
 /// What the App icon row's caption says: a designed pair's name; an icon's, when both halves have
 /// it; else both, the Light's first, each shortened in the middle when long (#87).
 #[test]
