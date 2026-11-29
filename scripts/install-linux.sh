@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Builds Phantom in release mode and installs it for the current user on Linux:
-#   ~/.local/lib/phantom/                      phantom-gui, phantom-service, phantom (the CLI), the icon
+#   ~/.local/lib/phantom/                      phantom-gui, phantom-service, phantom (the CLI)
 #   ~/.local/bin/phantom                       a link to the CLI
-#   ~/.local/share/applications/io.github.hugeletters.phantom.desktop
-#                                              the launcher the desktop's app list shows, named
-#                                              after the app id the windows report
-#                                              (gui/src/platform/instance.rs), so the dock
-#                                              matches them to it
+#   ~/.local/share/applications/io.github.hugeletters.phantom.desktop and its icon
+#                                              the menu entry the desktop's app list shows, which
+#                                              the GUI writes (gui/src/platform/desktop_entry.rs)
+#                                              as it does at each launch
 # Rerun to update: a running Phantom (and its service) is stopped, replaced and reopened. Torrents
 # resume where they were; the service saves its state. The data dir (~/.local/share/phantom) is
 # never touched. Honours CARGO_TARGET_DIR; run it under `nice` on a busy machine.
@@ -28,8 +27,6 @@ trap 'rm -rf "$stage"' EXIT
 # Every client finds the service next to its own executable (client::sibling_service_exe), so the
 # three stay together; the CLI's link resolves to here, as /proc/self/exe does.
 cp "$TARGET/release/phantom-gui" "$TARGET/release/phantom-service" "$TARGET/release/phantom" "$stage/"
-# The default App icon (design/icons/README.md, "App icons"), as the launcher's.
-cp design/icons/picks/phantom.png "$stage/phantom.png"
 chmod 755 "$stage"
 
 # Stop the running app and the service it started, so the new versions take over. Matched by
@@ -57,24 +54,10 @@ trap - EXIT
 
 mkdir -p "$BIN" "$APPS"
 ln -sfn "$LIB/phantom" "$BIN/phantom"
-APP_ID=io.github.hugeletters.phantom
 # The launcher's old name, from before it took the app id's.
 rm -f "$APPS/phantom.desktop"
-cat > "$APPS/$APP_ID.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Phantom
-GenericName=BitTorrent Client
-Comment=Download and share files over BitTorrent
-Exec=$LIB/phantom-gui
-TryExec=$LIB/phantom-gui
-Icon=$LIB/phantom.png
-Terminal=false
-Categories=Network;FileTransfer;P2P;
-Keywords=torrent;bittorrent;magnet;
-StartupNotify=true
-StartupWMClass=$APP_ID
-EOF
+# The same entry the GUI writes at its launch, so it is in the menu before that.
+"$LIB/phantom-gui" --write-desktop-entry
 # Tell the desktop now rather than whenever it next scans (the tool is optional).
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" || true
 

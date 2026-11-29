@@ -5,8 +5,8 @@
 
 use std::ffi::OsStr;
 
-/// The app's id, the macOS bundle's too (`scripts/install-mac.sh`), and on Linux the launcher's
-/// name without `.desktop` (`scripts/install-linux.sh`).
+/// The app's id, the macOS bundle's too (`scripts/install-mac.sh`), and on Linux the menu entry's
+/// name without `.desktop` (`desktop_entry`).
 pub const APP_ID: &str = "io.github.hugeletters.phantom";
 
 /// The id a GUI claims to be the only one by: the app's, unless `PHANTOM_DATA_DIR` points
@@ -41,11 +41,11 @@ mod tests {
     const INSTALL_LINUX: &str = include_str!("../../../scripts/install-linux.sh");
     const INSTALL_MAC: &str = include_str!("../../../scripts/install-mac.sh");
 
+    /// The installed GUI writes the menu entry (`desktop_entry`), named after this id.
     #[test]
-    fn the_launcher_is_named_after_the_app_id() {
-        assert!(INSTALL_LINUX.contains(&format!("\nAPP_ID={APP_ID}\n")), "install-linux.sh's APP_ID is {APP_ID}");
-        assert!(INSTALL_LINUX.contains("cat > \"$APPS/$APP_ID.desktop\""), "it writes the launcher as <APP_ID>.desktop");
-        assert!(INSTALL_LINUX.contains("\nStartupWMClass=$APP_ID\n"), "and names the X11 class");
+    fn the_install_script_has_the_gui_write_the_menu_entry() {
+        let flag = crate::platform::desktop_entry::WRITE_FLAG;
+        assert!(INSTALL_LINUX.contains(&format!("\n\"$LIB/phantom-gui\" {flag}\n")), "install-linux.sh runs phantom-gui {flag}");
     }
 
     #[test]

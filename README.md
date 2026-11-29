@@ -21,9 +21,10 @@ On Linux:
 scripts/install-linux.sh
 ```
 
-This builds a release into `~/.local/lib/phantom/`, links the CLI as `~/.local/bin/phantom` and
-adds Phantom to the desktop's app list (`~/.local/share/applications/io.github.hugeletters.phantom.desktop`). Rerun it
-to update. The service keeps its state and log in `~/.local/share/phantom`.
+This builds a release into `~/.local/lib/phantom/` and links the CLI as `~/.local/bin/phantom`.
+Rerun it to update. Phantom adds itself to the desktop's app list
+(`~/.local/share/applications/io.github.hugeletters.phantom.desktop`) at each launch, pointing at
+wherever it runs from. The service keeps its state and log in `~/.local/share/phantom`.
 
 ## Sharing a build
 
@@ -40,6 +41,16 @@ It runs on Apple silicon only and needs macOS 13 or newer. Their steps:
 
 Each new version needs **Open Anyway** again. To update: quit Phantom, drag the new app over the
 old one in Applications and open it; the new app replaces the old background service itself.
+
+On Linux, with [Zig](https://ziglang.org/download/) and `cargo install cargo-zigbuild`:
+
+```sh
+scripts/package-linux.sh
+```
+
+This writes `dist/phantom-<version>-linux-x86_64.tar.gz`, built against glibc 2.31, so it runs on
+Ubuntu 20.04, Debian 11 and newer. Unpacked, `./phantom-gui` run once puts Phantom in the app
+menu; the `README.txt` inside says how to update and remove it.
 
 ## Command line
 

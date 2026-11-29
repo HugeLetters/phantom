@@ -218,6 +218,14 @@ right-click menus and the palette leave out what doesn't apply, but the right-cl
 torrent's commands while an Undo puts it back (#468). Copy copies the selected torrents' magnet links and Paste
 adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text.
 
+**Menu entry**:
+Linux's way into Phantom from the app grid and the dock: `io.github.hugeletters.phantom.desktop`
+in `~/.local/share/applications`, named after the app id the windows report, and its icon, the
+default App icon in the hicolor theme. The GUI writes both at each launch (not a headless one, nor
+one on another data dir) unless they're already as it would write them, so they point at
+wherever it last ran from; `scripts/install-linux.sh` has it write them too.
+_Avoid_: launcher, shortcut
+
 **Restoring**:
 The Status column's word for a torrent an undo has been putting back for half a second (#468): a
 quick put-back never shows it. The app times it from when it first sees the torrent being put back,
