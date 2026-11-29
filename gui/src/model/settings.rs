@@ -931,9 +931,8 @@ pub enum Arrival {
 
 /// What changed about the App icon, for the Dock and the bundle.
 pub enum IconChange<'a> {
-    /// A new choice, to keep; `None` follows the theme. This, `Theme` and `Loaded` are only the
-    /// Dock's and the bundle's, macOS's (the tests watch the other two).
-    #[cfg(target_os = "macos")]
+    /// A new choice, to keep; `None` follows the theme. `Theme` and `Loaded` are only the
+    /// Dock's and the bundle's, macOS's (the tests watch them).
     Chose(Option<&'a Icons>),
     /// What following the theme shows.
     #[cfg(any(target_os = "macos", test))]
@@ -1732,7 +1731,6 @@ pub fn undone(s: &mut SettingsWindow, name: SettingName, settings: Settings, tx:
 
 /// Shows and keeps `choice`, as an undo does.
 pub fn show_icon(s: &mut SettingsWindow, choice: Option<Icons>) {
-    #[cfg(target_os = "macos")]
     (s.app_icon.show)(IconChange::Chose(choice.as_ref()));
     s.app_icon.choice = choice;
 }
