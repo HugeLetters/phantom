@@ -289,7 +289,10 @@ fn the_header_fits_whole_wherever_the_window_buttons_are() {
                 let rects: Vec<[f32; 4]> = controls.iter().map(|k| rect(&rt, k)).collect();
                 for (key, r) in controls.iter().zip(&rects) {
                     assert!(!overlap(*r, room), "{at}: {key} {r:?} in the buttons' room {room:?}");
-                    assert!(r[0] >= 0.0 && r[0] + r[2] <= w + 0.5 && r[1] >= 0.0 && r[1] + r[3] <= band[3] + 0.5, "{at}: {key} {r:?} in the band");
+                    assert!(
+                        r[0] >= 0.0 && r[0] + r[2] <= w + 0.5 && r[1] >= 0.0 && r[1] + r[3] <= band[3] + 0.5,
+                        "{at}: {key} {r:?} in the band"
+                    );
                     for (other, o) in controls.iter().zip(&rects) {
                         assert!(key == other || !overlap(*r, *o), "{at}: {key} {r:?} over {other} {o:?}");
                     }
@@ -342,4 +345,46 @@ fn the_gnome_frame_reads_the_buttons_side_from_rune() {
     settle(&mut full);
     let menu = rect(&full, crate::views::header_menu::BUTTON);
     assert!(menu[0] < 40.0, "no buttons: ☰ at the band's left edge: {menu:?}");
+}
+
+/// The Mac's band is as it was before the header seam: its controls where master drew them, with
+/// the traffic lights in (67 pt) and in full screen, at the default size and the minimum. The
+/// figures are master's, which the Mac's stills match pixel for pixel.
+#[test]
+fn the_macs_band_is_as_it_was() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a")]));
+    rt.state.frame = Box::new(Mac);
+    let keys = ["band-left", "magnet-field", "add-focus", "add-file", "band-right"];
+    let mut seen = Vec::new();
+    for (inset, w) in [(67.0, 960.0), (0.0, 960.0), (67.0, 640.0)] {
+        rt.set_titlebar_inset(inset);
+        resize(&mut rt, w, 400.0);
+        let at: Vec<[f32; 4]> = keys.iter().map(|k| rect(&rt, k).map(|v| (v * 4.0).round() / 4.0)).collect();
+        seen.push(at);
+    }
+    let master = [
+        [
+            [79.0, 0.0, 137.5, 40.0],
+            [222.5, 6.0, 460.0, 28.0],
+            [688.5, 8.0, 49.25, 24.0],
+            [743.5, 8.0, 83.75, 24.0],
+            [833.25, 0.0, 114.75, 40.0],
+        ],
+        [
+            [12.0, 0.0, 204.5, 40.0],
+            [222.5, 6.0, 460.0, 28.0],
+            [688.5, 8.0, 49.25, 24.0],
+            [743.5, 8.0, 83.75, 24.0],
+            [833.25, 0.0, 114.75, 40.0],
+        ],
+        [
+            [79.0, 0.0, 34.75, 40.0],
+            [119.75, 6.0, 345.5, 28.0],
+            [471.25, 8.0, 49.25, 24.0],
+            [526.25, 8.0, 83.75, 24.0],
+            [616.0, 0.0, 12.0, 40.0],
+        ],
+    ];
+    assert_eq!(seen, master.map(|r| r.to_vec()).to_vec());
+    assert!(element(&rt, crate::views::header_menu::BUTTON).is_none(), "no main menu on the Mac");
 }

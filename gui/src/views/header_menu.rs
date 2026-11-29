@@ -141,9 +141,13 @@ fn items(menu: &menu_bar::Menu, subs: &Subs) -> Vec<Entry> {
     let entries = menu.items.iter().filter_map(|item| match item {
         Item::Separator => Some(Entry::Separator),
         Item::Own(own) => Some(own_entry(own, None)),
-        Item::Submenu { title, enabled: false, .. } => {
-            Some(Entry::Disabled { id: format!("{SUB}{}:{title}", menu.name).into(), label: (*title).into(), hint: None, icon: None, checked: None })
-        }
+        Item::Submenu { title, enabled: false, .. } => Some(Entry::Disabled {
+            id: format!("{SUB}{}:{title}", menu.name).into(),
+            label: (*title).into(),
+            hint: None,
+            icon: None,
+            checked: None,
+        }),
         Item::Submenu { title, enabled: true, items } => {
             let id = format!("{SUB}{}:{title}", menu.name);
             let open = subs.inner.as_deref() == Some(&id);
@@ -212,7 +216,9 @@ fn pick(s: &mut Phantom, id: &str, tx: &mut Tx) {
             Item::Standard { action, keys, enabled, shown, elsewhere, .. } if *action == id => {
                 return elsewhere_does(s, elsewhere, *keys, *enabled && *shown, tx);
             }
-            Item::System { title, keys: Some(keys), elsewhere, .. } if *title == id => return elsewhere_does(s, elsewhere, *keys, true, tx),
+            Item::System { title, keys: Some(keys), elsewhere, .. } if *title == id => {
+                return elsewhere_does(s, elsewhere, *keys, true, tx);
+            }
             Item::System { title, elsewhere: Elsewhere::Pick(p), .. } if *title == id => return menu_bar::run(s, p, AROUND, tx),
             Item::Own(_) | Item::Separator | Item::Standard { .. } | Item::System { .. } => {}
         }
