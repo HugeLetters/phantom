@@ -155,16 +155,13 @@ fn the_arrows_move_the_highlight_and_wrap_around_at_the_ends() {
     cmd_p(&mut rt);
     let n = labels(&rt).len();
     assert!(n >= 3);
+    let rows: Vec<String> = (0..n).map(row_key).collect();
     let highlighted = |rt: &Runtime<Phantom>| {
         let elements = rt.elements();
-        let hover = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some(row_key(crate::model::palette::highlighted(&rt.state)).as_str()))
-            .map(|e| e.fill);
-        (
-            crate::model::palette::highlighted(&rt.state),
-            (0..n).filter(|i| elements.iter().any(|e| e.key.as_deref() == Some(row_key(*i).as_str()) && Some(e.fill) == hover)).count(),
-        )
+        let at = crate::model::palette::highlighted(&rt.state);
+        let key = row_key(at);
+        let hover = elements.iter().find(|e| e.key.as_deref() == Some(key.as_str())).map(|e| e.fill);
+        (at, rows.iter().filter(|row| elements.iter().any(|e| e.key.as_deref() == Some(row.as_str()) && Some(e.fill) == hover)).count())
     };
     assert_eq!(highlighted(&rt), (0, 1), "the first, alone");
     press(&mut rt, Key::Up);

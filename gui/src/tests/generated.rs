@@ -1523,8 +1523,9 @@ impl StateMachineTest for Screen {
             .filter(|v| v.short())
             .flat_map(|v| v.needs.iter().filter_map(|n| Some((n.id, client::display::short_on_space(v, n.id)?))))
             .collect();
-        let mut drawn: Vec<TorrentId> = rt
-            .elements()
+        // What's drawn, read once: nothing changes it while the checks look.
+        let els = rt.elements();
+        let mut drawn: Vec<TorrentId> = els
             .iter()
             .filter(|e| e.role == "icon")
             .filter_map(|e| e.key.as_deref()?.strip_prefix("short-on-space/")?.parse().ok())
@@ -1533,8 +1534,7 @@ impl StateMachineTest for Screen {
         let mut want: Vec<TorrentId> = expected.iter().map(|(id, _)| *id).collect();
         want.sort();
         assert_eq!(drawn, want, "the ⚠ on every torrent that needs space on a disk that's short");
-        let mut hovers: Vec<String> =
-            rt.elements().iter().filter_map(|e| e.help.clone()).filter(|h| h.contains(" is short on space: ")).collect();
+        let mut hovers: Vec<String> = els.iter().filter_map(|e| e.help.clone()).filter(|h| h.contains(" is short on space: ")).collect();
         hovers.sort();
         let mut said: Vec<String> = expected.into_iter().map(|(_, why)| why).collect();
         said.sort();
@@ -1580,9 +1580,8 @@ impl StateMachineTest for Screen {
         // A row's toggle says what a click does: Pause while the service lists it, else Resume; where
         // it lists neither it's the same button disabled, its tip the status word.
         for t in &s.torrents {
-            let button = rt
-                .elements()
-                .into_iter()
+            let button = els
+                .iter()
                 .find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains(&format!("/rows/{}/", t.id)));
             if rt.find(&format!("rows/{}", t.id)).is_some() {
                 let button = button.unwrap_or_else(|| panic!("torrent {} has a toggle", t.id));
@@ -1616,7 +1615,7 @@ impl StateMachineTest for Screen {
         if !matches!(t.status, Status::Checking) {
             // The name line's right side: the Size first, then what room leaves of the rest, all
             // of it on hover when some gave way.
-            let side = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("details-side")).expect("a side");
+            let side = els.iter().find(|e| e.key.as_deref() == Some("details-side")).expect("a side");
             let shown = text(rt, "details-side");
             let all = side.help.clone().unwrap_or_else(|| shown.clone());
             assert!(all.starts_with(&size_label(t)) && all.starts_with(&shown), "the pane's size is the list's: {shown:?} of {all:?}");
