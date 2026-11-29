@@ -485,7 +485,10 @@ async fn an_undo_a_crash_cut_short_once_files_were_back_is_refused_with_them_in_
 
     let engine = super::engine(dir.path()).await;
     undos_over(&engine).await;
-    assert!(!downloads.join("A").exists(), "nothing of A's at the other's place");
+    // The other torrent is checked at the start, A's files being at its paths; if they've gone back to
+    // the Trash before its check ends it found nothing there, and makes its own: none of them A's.
+    let there: Vec<Vec<u8>> = bytes_in(&downloads.join("A")).into_values().collect();
+    assert!(trash.values().all(|a| !there.contains(a)), "nothing of A's at the other's place");
     assert_eq!(bytes_in(&dir.path().join("trash")), trash, "in the Trash again, as it went");
     assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [b]);
     engine.stop().await;
