@@ -28,7 +28,7 @@ flowchart TD
 An arrow means "uses" (imports, at compile time), not "talks to" at runtime. Every crate also uses
 `proto`; only `lifecycle`'s arrow to it is drawn. `proto`, `machine` and `lifecycle` are the only
 crates both sides share, and `client` uses no `lifecycle`; clients never depend on `service`, and nothing but the engine, a module of `service`,
-uses librqbit.
+uses librqbit (our fork, and what we know of it: [docs/research/librqbit.md](docs/research/librqbit.md)).
 
 Why each one:
 

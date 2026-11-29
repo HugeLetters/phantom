@@ -1,0 +1,199 @@
+# What we know about librqbit
+
+Everything Phantom has learnt about [librqbit](https://github.com/ikatson/rqbit), in one file, so nobody
+rediscovers it. Only the service's engine talks to librqbit ([ARCHITECTURE.md](../../ARCHITECTURE.md),
+[ADR 0002](../adr/0002-librqbit-in-our-own-service.md)).
+
+**Keeping it true:** whoever learns something new about librqbit, or changes the fork or its pin,
+updates this file in the same PR. Drop a fact when its workaround goes.
+
+## Which librqbit
+
+librqbit **9.1.0** plus one commit, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `session-stop-waits`, rev `4111daa11463c25e21ecf053fae8fac91935c788`. The root `Cargo.toml`
+pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
+off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
+upstream's `v9.1.0` tag (`4309d387`) and one commit. Cargo takes librqbit's sibling crates (core, dht,
+peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
+
+**Why the fork** (PR #503): upstream's `Session::stop` sleeps a fixed second after cancelling its tasks
+([rqbit#780](https://github.com/ikatson/rqbit/issues/780)), so every engine stop, quit, settings restart
+and engine test paid it. The fork waits for the tasks instead. **Drop it** when rqbit#780 is fixed
+upstream: bump `librqbit` in `service/Cargo.toml` to the fixed release and remove the line from
+`[patch.crates-io]`. If upstream fixes it differently, check that `Engine::stop`'s wait and
+`bitv::wait_for_saves` still cover the `.bitv` save (neither depends on the sleep).
+
+Source paths below are under `crates/librqbit/src/` at that rev (in
+`~/.cargo/git/checkouts/rqbit-*/4111daa/` after a build). **Unverified** marks what we couldn't check
+there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
+
+## Adding and checking
+
+- **librqbit numbers torrents itself, unless the add names an id.** With a persistence store it takes
+  the highest saved id plus one, so two adds at once get the same number and the second comes back as
+  `AlreadyManaged`; `AddTorrentOptions::preferred_id` overrides it (`session.rs:1350-1356`,
+  `session_persistence/json.rs:244`, `session.rs:1370`). *Phantom:* gives every add its own id
+  (`add_into` in `service/src/engine/actor.rs`; ids are owned in `engine/mod.rs`).
+- **A torrent already managed, by hash or id, is not added again**: `add_torrent` returns
+  `AlreadyManaged` (`session.rs:1363-1371`). *Phantom:* decides duplicates itself, by info hash, before
+  librqbit sees an add (`engine/machine/add.rs`).
+- **With no `output_folder`, files go into the session's folder plus a subfolder named after the
+  torrent; with one, straight into it** (`session.rs:1321-1331`). To put a multi-file torrent in its
+  own folder inside a chosen destination, Phantom first fetches the info without adding (`list_only`),
+  then adds with the peers found meanwhile. *Phantom:* `add_into` in `engine/actor.rs`. The session's
+  own folder (`download_dir()` in `service/src/main.rs`) never holds a file.
+- **Initialising a torrent's storage creates every file.** With `allow_overwrite` it opens each file
+  read/write without truncating, making it if absent; without it, an existing file is an error
+  (`storage/filesystem/fs.rs:125-165`). So an add makes a missing file again, empty, and a torrent
+  resumed into files that exist needs `overwrite`. *Phantom:* size-checks the files from its record
+  before adding, and does not add a torrent missing files (`engine/files.rs`); its own storage opens
+  files read-only and grants writing later (`engine/slots.rs`, #374, #430).
+- **Fastresume trusts the `.bitv` after sampling a few pieces.** With `fastresume: true` librqbit loads
+  the saved bitfield, hashes the first had piece of each file plus a random sample of at most 64 more,
+  drops the bitfield and checks in full on any mismatch, and otherwise trusts the rest
+  (`torrent_state/initializing.rs:24`, `:86-186`). A torrent that errored before skips it (`:198`).
+  *Phantom:* a torrent added back with its pieces is `Lib::Resuming` while librqbit samples
+  (`engine/machine/lib.rs`); one whose files may have changed is added with its `.bitv` deleted
+  (`bitv::forget`), so librqbit checks it in full.
+- **A check ends by setting each selected file to its full length**, through the file it opened
+  (`torrent_state/initializing.rs:~275`; `ensure_file_length` is `fs.rs:94`). That moves the file's
+  modification time. *Phantom:* a file already in the Trash must stay as it went, so
+  `Guard::keep_untouched` stops the storage librqbit already has touching files once a Delete begins
+  (`engine/files.rs`, #186).
+- **librqbit counts what a torrent has of each file in `per_file_bytes`, apart from the have bits, and
+  can get it wrong.** A pause between a piece's hash passing and its per-file update leaves the piece
+  out for good; a piece got twice (its file deselected and reselected while it's hashed) is added
+  twice, so a file counts more than its size (`chunk_tracker.rs:395-407`,
+  `torrent_state/live/mod.rs:~1937-1973`). The queue skips a file whose count equals its length
+  (`chunk_tracker.rs:244`), so an overcount could stall a download one piece short (from reading, not
+  run). Upstream: [rqbit PR #656](https://github.com/ikatson/rqbit/pull/656) fixes the count (open
+  when last looked; **unverified** now). *Phantom:* `Held::stats` recounts each file from the saved
+  pieces (`engine/held.rs`, #414, #416); remove it when librqbit counts right.
+- **A torrent paused while a piece's hash is being checked never asks for that piece again.** The piece
+  is neither in flight, nor had, nor queued, so `into_chunks` doesn't requeue it, and its hash result
+  then fails with `ChunkTrackerEmpty` (`torrent_state/live/mod.rs:144-152`, `:780-793`). Pausing,
+  deselecting and reselecting the files, then unpausing heals it. Upstream:
+  [rqbit#773](https://github.com/ikatson/rqbit/issues/773), open when last looked (**unverified** now).
+  *Phantom:* `ask_for_all_not_had` does the deselect and reselect after a pause (`engine/actor.rs`,
+  #375, #390).
+- **A failed check or write reaches us as text**, so a full disk is told by its message ("No space
+  left on device", "(os error 28)"). *Phantom:* `broke` in `engine/actor.rs` (#142, #154). Not checked
+  against librqbit's error types: **unverified**.
+
+## Files and storage
+
+- **librqbit opens each file once, in `init`, and keeps it open**, so it never notices a file deleted,
+  renamed or replaced by hand: it keeps writing into the old file and reports the torrent complete
+  (`fs.rs:125-165`; nothing re-opens). *Phantom:* size-checks every torrent's files by name and size,
+  every few seconds and on file-watcher events; the result decides Missing files
+  (`engine/files.rs`, `machine/`, #15).
+- **Storage is a seam**: `StorageFactory` and `TorrentStorage` (`init`, `pread_exact`, `pwrite_all`,
+  `ensure_file_length`, `remove_file`, `take`), set per session (`default_storage_factory`) or per
+  add. *Phantom:* its own storage, `Guard` and `Slots`, is the gate every write to a torrent's files
+  passes through (`engine/files.rs`, `engine/slots.rs`, #374,
+  [ADR 0014](../adr/0014-surprises-stop-check-decides.md)). What librqbit writes into a file the gate
+  has closed is kept aside and written in at the grant (`engine/parts.rs`).
+- **The JSON persistence saves only torrents whose storage factory is `FilesystemStorageFactory`**
+  (`session_persistence/json.rs:135`, checked by `is_type_id`). *Phantom:* its `Guard` answers
+  `is_type_id` as if it were that factory (`engine/files.rs`), so librqbit keeps saving the `.bitv`.
+- **No file priorities beyond selected or not** (`only_files`; `update_only_files`, `session.rs:1654`).
+  *Phantom:* Normal and Off map to it; High and Low (#10) aren't built
+  ([ADR 0002](../adr/0002-librqbit-in-our-own-service.md)).
+
+## Pausing
+
+- **`Session::pause` pauses at once and does not save the `.bitv`** (`session.rs:1641`;
+  `torrent_state/live/mod.rs:780-802` hands the chunk tracker on with no flush). What was verified
+  since the last save is saved later or lost: see Shutdown.
+- **Pieces in flight at a pause are requeued** (`PieceTracker::into_chunks`), except the one being
+  hashed, above.
+- **A paused or checked torrent hands its storage on through `take`**, so reads and writes under way
+  may still use the old one. *Phantom:* `Handle::hand_on` waits for them (`engine/slots.rs`).
+- **The upload counter starts again with the torrent.** *Phantom:* keeps a seeding round's own count
+  (`engine/actor.rs`, `lifecycle::seeding`). Not checked in the source: **unverified**.
+
+## Deleting and taking out
+
+- **`Session::delete(id, delete_files)` removes the torrent from librqbit's list, pauses it and, with
+  `false`, leaves the files** (`session.rs:1460-1540`). It also deletes the persistence row, and with
+  it the saved `.torrent` and `.bitv` of that hash (`session_persistence/json.rs:257-280`). *Phantom:*
+  always passes `false`; its own Delete moves files to the Trash and only then takes the torrent out
+  (`take_out` in `engine/actor.rs`, `engine/trash.rs`). Undo needs the `.bitv`, so it is hard-linked
+  into a folder kept aside before librqbit deletes it ([ADR 0008](../adr/0008-undo-is-inverse-commands-in-the-service.md),
+  `engine/undo.rs`).
+- **librqbit's delete drops a `.torrent` copy only for a torrent it has.** One a crash leaves behind
+  would pass, at a start, for librqbit having had the next torrent of that hash. *Phantom:*
+  `store::forget_librqbits` removes it when a torrent leaves the list (`engine/store.rs`, #334, #336).
+- **Taking a torrent out clears its saved pieces**, so adding it back checks it in full. *Phantom* uses
+  that on purpose for a torrent that must be checked, and keeps the `.bitv` aside when it must come
+  back with its pieces (Move, Undo, let-go: `engine/moving.rs`, `engine/letgo.rs`).
+- **librqbit can't withdraw a piece it has.** To let go of a file's pieces (a file moved to the Trash,
+  or deleted while Off), Phantom clears their bits in the saved `.bitv` and adds the torrent back
+  (`engine/actor/letgo.rs`, `bitv::cleared`, #234, #276).
+
+## The session and persistence
+
+- **Persistence is JSON in a folder**: `session.json` (the torrent list), and per torrent
+  `<info hash>.torrent` and `<info hash>.bitv`, one bit per piece, most significant bit first
+  (`session_persistence/json.rs:44`, `:116-121`; `bitv.rs`). *Phantom:* sets
+  `persistence: Json { folder: <data dir>/session }` only for the `.bitv` files, because the torrents
+  are Phantom's own record (`records.db`, [ADR 0012](../adr/0012-the-record-in-a-database.md)). It
+  deletes `session.json` at every start so librqbit restores nothing (`forget_librqbits_list` in
+  `engine/mod.rs`) and adds each torrent from its record. A record missing its `.torrent` takes
+  librqbit's copy from that folder (`engine/store.rs`). Only `engine/bitv.rs` knows the layout.
+- **`fastresume: true`** is what makes librqbit save and use the `.bitv` (`session.rs:443`, `:663`).
+- **A running session can't change its listener.** A new listening port or UPnP setting restarts the
+  engine (`service/src/main.rs`, `Engine::stop_as` in `engine/mod.rs`). **Unverified** in the source.
+- **The DHT keeps its state, port included, in a folder shared by every librqbit program.** *Phantom:*
+  sets `dht.json` in its own data dir, so two services, or the rqbit CLI, never fight over it
+  (`engine/mod.rs`). **Unverified** in the source.
+- **librqbit listens on `[::]`** (IPv4 and IPv6), so the service tests a port on the same address
+  (`port_is_free` in `service/src/settings.rs`). **Unverified** in the source.
+- **Speed limits swap at once through the session's limiter**, no restart (`Engine::set_limits`,
+  `engine/mod.rs`, #124). The options exist (`session.rs:145`, `:291`); that a swap is immediate is
+  **unverified**.
+
+## Shutdown
+
+- **The `.bitv` is saved every 16 MiB of verified pieces, when the torrent finishes, and when its
+  bitfield drops; not on pause** (`torrent_state/live/mod.rs:173`, `:879-886`; `bitv.rs:28`, `Drop for
+  DiskBackedBitV`, which only queues the write on a flusher task and logs "error flushing bitv on
+  drop" if that task is dead).
+- **`Session::stop` pauses every torrent and cancels the session's tasks, but drops no torrent**
+  (`session.rs:1082-1107`), so the pieces since the last save aren't saved by it. Upstream:
+  [rqbit#735](https://github.com/ikatson/rqbit/issues/735) (tracked in #90, #26); whether it's still
+  open is **unverified**. *Phantom:* `Engine::stop` drops the session, waits for every `Arc` to go,
+  then `bitv::wait_for_saves` polls each `.bitv` (every 20 ms, up to 2 s) until it holds the pieces
+  the torrent had (`engine/mod.rs`, `engine/bitv.rs`, #92, #94). Delete both when #735 is fixed, and
+  keep the test that progress survives a stop.
+- **The fork's `Session::stop`** closes a `TaskTracker` and waits up to 5 s for it, instead of
+  sleeping 1 s (`session.rs:1098-1107`). Tasks the DHT, LSD, UDP-tracker and uTP crates spawn with
+  the token themselves aren't tracked, only cancelled. A task stuck in blocking code (a hash check)
+  can make a stop take up to 5 s. The `.bitv` is written when a torrent is dropped, after `stop`
+  returns, so this wait isn't what keeps pieces (PR #503).
+
+## Quirks and bugs we work around
+
+Each is described above; this is the list to scan, with what removes it.
+
+| Quirk | Workaround | Goes when |
+|---|---|---|
+| `Session::stop` sleeps 1 s | the fork | rqbit#780 fixed |
+| `.bitv` not saved on pause or stop | drop the session, `wait_for_saves` | rqbit#735 fixed |
+| a piece hashing at a pause is never asked for again | `ask_for_all_not_had` | rqbit#773 fixed |
+| `per_file_bytes` drifts from the have bits | `Held::stats` recounts | rqbit PR #656 or an equivalent is released |
+| files kept open, never re-checked | size checks, file watcher | not expected |
+| an add makes missing files again, empty | check first, never add a torrent missing files; read-only storage | not expected |
+| a check sets each file to full length | `keep_untouched` | not expected |
+| a late write through an old storage | `Slots` and the gate refuse it; `parts.rs` keeps it aside | not expected |
+| ids come from saved torrents | `preferred_id` from Phantom's ids | not expected |
+| one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
+| errors arrive as text | `broke` matches the message | typed errors upstream |
+| `session.json` restores torrents on its own | delete it at each start | not expected |
+
+## Upstream reports
+
+Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
+sleep) is open upstream; the fork is our fix. The `per_file_bytes` races have a reproduction drafted
+for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
+user's approval.
