@@ -21,12 +21,13 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 
 ## Layout
 
-- **Names and labels are never cut or shortened: wrap first, before any shortening.** A path or a
-  link wraps whole on a line of its own. Enforced: `gui/src/tests/settings/fit.rs` (Settings and
-  the Look sheet, at every width, both Tones), `notice_actions.rs` (paths and reasons in the
-  notice list), `moving.rs` (a clash's path), `tooltips.rs`.
-  Where the code still cuts with "…" (a table cell with its tooltip, `ui/table.rs`; the palette's
-  labels, `ui/palette.rs`; a dropdown's trigger), the full text is in a tooltip or a menu.
+- **A name or label is shown whole somewhere you can reach.** Where it's the only place the text
+  appears, it's never cut or shortened: it wraps, and a path or a link wraps whole on a line of
+  its own. Enforced: `gui/src/tests/settings/fit.rs` (Settings and the Look sheet, at every width,
+  both Tones), `notice_actions.rs` (paths and reasons in the notice list), `moving.rs` (a clash's
+  path), `tooltips.rs`. A compact view may cut with "…" when the full text is one step away: a
+  table cell has its tooltip (`ui/table.rs`), the palette's labels theirs (`ui/palette.rs`), a
+  dropdown's trigger its open menu.
 - **A notice's line fits whole in the status bar** at the 640 pt minimum width; the totals give
   way first (`views/status_bar.rs`). Anything from outside (paths, names, errors) goes in the list.
 - **Settings rows** put their controls after the label; where they don't fit, the row is compact,
