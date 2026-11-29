@@ -32,7 +32,9 @@ fn settings_keeps_the_size_it_was_left_at_and_the_next_start_opens_at_it() {
     assert_eq!(kept(&path), Some(serde_json::json!([720.0, 510.0])), "kept once it stopped");
 
     d.settings.set_viewport((800.5, 520.0), 2.0);
-    d.frame(1.0 / 60.0);
+    // Laid out at it, well before it would be kept.
+    d.settle();
+    assert_eq!(kept(&path), Some(serde_json::json!([720.0, 510.0])));
     d.close_button(Which::Settings);
     assert_eq!(kept(&path), Some(serde_json::json!([801.0, 520.0])), "closing keeps it at once, to the point");
 
