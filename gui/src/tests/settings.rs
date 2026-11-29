@@ -29,7 +29,8 @@
 //! - the sheet shows each row joined or split as the model says (with a theme in each half, each
 //!   column its own theme's settings, and no setting row joining), each control with its value,
 //!   Join or Split where it applies, each Theme pop-up its half's theme, and a color's field what's typed in it and its
-//!   refusal until its text changes; a choice is a dropdown (a combobox named for its setting, showing
+//!   refusal until its text changes; a color's picker opens in the window beside its swatch, which
+//!   shows, one an undo reopens too (the sheet scrolled to it, #539); a choice is a dropdown (a combobox named for its setting, showing
 //!   the chosen label whole), Tone's two a radio group, its segments radios (Tab reaches it and an
 //!   arrow key picks the next or previous, #247); and ⌘Z focuses it like any other control;
 //! - the windows that show and the one in front are the model's: ⌘W closes the one in front, the
@@ -99,6 +100,8 @@ fn reasons() -> [Unavailable; 3] {
 }
 /// A port another program has.
 const TAKEN: u16 = 40_000;
+/// The Settings window's size.
+const SETTINGS_SIZE: (f32, f32) = (600.0, 900.0);
 
 fn manifest() -> Manifest {
     Manifest::load(&manifest_dir()).expect("the shipped icons")
@@ -1962,7 +1965,7 @@ impl StateMachineTest for Sheet {
         let keep = kept_saved.clone();
         d.settings.state.saved = Saved::new(m.saved.clone(), move |list: &[SavedPreset]| *keep.borrow_mut() = Some(list.to_vec()));
         d.main.set_viewport((960.0, 900.0), 2.0);
-        d.settings.set_viewport((600.0, 900.0), 2.0);
+        d.settings.set_viewport(SETTINGS_SIZE, 2.0);
         d.settle();
         if m.open {
             open_with_shortcut(&mut d);
@@ -2418,6 +2421,19 @@ fn check_theme_tab(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo])
         m.same_theme() && !m.theme_joined(),
         "and joins it while it's split, one theme in both"
     );
+    // A color's picker opens in the window beside its swatch, which shows in the sheet, however the
+    // sheet was scrolled: an undo that reopens it scrolls to it (#539).
+    if let Some(picker) = rt.state.sheet.as_ref().and_then(|s| s.editor()).and_then(|e| e.picker.as_ref()) {
+        let control = format!("edit-{}-{}", picker.key, picker.side.key());
+        let [x, y, w, h] = super::generated::rect_of(rt, &format!("{control}-popup")).expect("its picker drawn");
+        let (width, height) = SETTINGS_SIZE;
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= width && y + h <= height, "{control}'s picker at {:?} is in the window", [x, y, w, h]);
+        let [_, top, _, tall] = super::generated::rect_of(rt, "body").expect("the sheet's body");
+        // Its middle, at least: a swatch at the body's edge, partly shown, can be pressed.
+        let [_, y, _, h] = super::generated::rect_of(rt, &format!("{control}-swatch")).expect("its swatch");
+        let middle = y + h / 2.0;
+        assert!(middle >= top && middle <= top + tall, "{control}'s swatch at y {y} shows in the sheet's body, {top} to {}", top + tall);
+    }
     let shown_all = m.shown();
     let keys: BTreeSet<&str> = shown_all.iter().map(|s| s.key).collect();
     let preset = m.preset_edited();
@@ -3327,6 +3343,42 @@ prop_state_machine! {
 
     #[test]
     fn the_settings_sheet_shows_what_is_stored_and_refusals_change_nothing(sequential 1..24 => Sheet);
+}
+
+/// Settings open on Appearance, with the Active look `preset` and nothing saved.
+fn on_appearance(preset: LookPreset) -> Model {
+    start_model(false, preset, Vec::new(), false, 0)
+}
+
+/// #539: in the Active look's sheet (a theme in each half, so the Light column is Phantom's long
+/// list), a color set low down, then one higher up, both taken back by ⌘Z: the first's picker opens
+/// again in sight, the sheet scrolled to it from where it was left.
+#[test]
+fn cmd_z_in_the_sheet_reopens_a_colors_picker_in_sight() {
+    let light = Side::Only(Appearance::Light);
+    let sample = &crate::theme::tests::SAMPLE;
+    let dark =
+        crate::theme::ThemeLook { theme: sample, settings: crate::theme::setting::Values::defaults(crate::theme::Theme::settings(sample)) };
+    replay(
+        on_appearance(LookPreset { light: crate::theme::phantom::theme_look(false), dark }),
+        &[
+            Step::EditActive,
+            Step::TypeColor(light, "danger_fill", "#3366ff".into()),
+            Step::SendColor(light, "accent"),
+            Step::Undo(Which::Settings),
+            Step::Undo(Which::Settings),
+        ],
+    );
+}
+
+/// A swatch at the bottom edge of the sheet, partly shown, opens its picker where it is: the sheet
+/// opened again shows Focus ring's swatch cut by its edge.
+#[test]
+fn a_swatch_partly_shown_opens_its_picker_where_it_is() {
+    let mut m = on_appearance(LookPreset::fresh());
+    m.open_editor(Target::Active);
+    let light = Side::Only(Appearance::Light);
+    replay(m, &[Step::Done, Step::EditActive, Step::TypeColor(light, "focus_ring", "#3366ff".into())]);
 }
 
 /// The label a theme setting is shown under.
