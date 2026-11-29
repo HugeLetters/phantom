@@ -52,16 +52,22 @@ StartupWMClass={APP_ID}
     ))
 }
 
-/// One argument of `Exec`, quoted as the Desktop Entry spec says: inside double quotes, with `"`,
-/// `` ` ``, `$` and `\` escaped by a backslash, and `%` doubled so no field code is read in it.
+/// One argument of `Exec`, as the Desktop Entry spec says: `%` doubled so no field code is read
+/// in it, and, when it holds a character the spec reserves (a space, a quote, `$`, ...), inside
+/// double quotes with `"`, `` ` ``, `$` and `\` escaped by a backslash. Quoted only then: GLib's
+/// `g_app_info_get_executable` takes `Exec` up to the first space, quotes and all.
 fn exec_arg(arg: &str) -> String {
+    const RESERVED: &[char] = &[' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')', '`'];
+    let doubled = arg.replace('%', "%%");
+    if !doubled.contains(RESERVED) {
+        return doubled;
+    }
     let mut out = String::from("\"");
-    for c in arg.chars() {
-        match c {
-            '"' | '`' | '$' | '\\' => out.extend(['\\', c]),
-            '%' => out.push_str("%%"),
-            c => out.push(c),
+    for c in doubled.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            out.push('\\');
         }
+        out.push(c);
     }
     out.push('"');
     out
@@ -170,7 +176,7 @@ mod tests {
         assert!(entry.starts_with("[Desktop Entry]\n"));
         assert_eq!(value(&entry, "StartupWMClass"), APP_ID);
         assert_eq!(value(&entry, "Icon"), APP_ID, "the icon theme's name, not a path");
-        assert_eq!(value(&entry, "Exec"), "\"/opt/phantom/phantom-gui\"");
+        assert_eq!(value(&entry, "Exec"), "/opt/phantom/phantom-gui", "nothing to quote");
         assert_eq!(value(&entry, "TryExec"), "/opt/phantom/phantom-gui");
     }
 
@@ -182,6 +188,8 @@ mod tests {
         let entry = entry(Path::new("/home/u/My Apps/50% \"off\" $x `y` a\\b/phantom-gui")).unwrap();
         assert_eq!(value(&entry, "Exec"), r#""/home/u/My Apps/50%% \\"off\\" \\$x \\`y\\` a\\\\b/phantom-gui""#);
         assert_eq!(value(&entry, "TryExec"), r#"/home/u/My Apps/50% "off" $x `y` a\\b/phantom-gui"#);
+        let entry = super::entry(Path::new("/opt/100%/phantom-gui")).unwrap();
+        assert_eq!(value(&entry, "Exec"), "/opt/100%%/phantom-gui", "unquoted, `%` still doubled");
         let entry = super::entry(Path::new("/tmp/a\nb/phantom-gui")).unwrap();
         assert_eq!(value(&entry, "TryExec"), "/tmp/a\\nb/phantom-gui", "a line break can't end the line");
     }
@@ -214,7 +222,7 @@ mod tests {
 
         let moved = Path::new("/home/u/Apps/Phantom/phantom-gui");
         assert_eq!(write(home.path(), moved).unwrap(), Wrote::Written);
-        assert_eq!(value(&std::fs::read_to_string(&desktop).unwrap(), "Exec"), "\"/home/u/Apps/Phantom/phantom-gui\"");
+        assert_eq!(value(&std::fs::read_to_string(&desktop).unwrap(), "Exec"), "/home/u/Apps/Phantom/phantom-gui");
 
         // A missing icon (or one changed by hand) is written again, the entry left as it is.
         std::fs::remove_file(&icon).unwrap();
