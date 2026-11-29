@@ -1481,13 +1481,14 @@ pub fn connection_why(state: &State) -> Option<String> {
     }
 }
 
-/// Why a link is stuck, as a sentence, with why the service couldn't be told to quit on a line of
-/// its own when it couldn't.
+/// Why a link is stuck, as one sentence: the service didn't stop when asked, nor when told to quit,
+/// or (`refused`, why) couldn't be told.
 pub fn stuck(refused: Option<&str>) -> String {
-    let why = sentence(&lost(&Why::StillRunning));
     match refused {
-        Some(refused) => format!("{why}\nIt couldn't be told to quit: {refused}"),
-        None => why,
+        Some(refused) => format!(
+            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit ({refused}). End phantom-service, then try again"
+        ),
+        None => sentence(&lost(&Why::StillRunning)),
     }
 }
 
@@ -1723,6 +1724,24 @@ mod tests {
     use proto::AbsolutePath;
 
     use super::*;
+
+    /// The signal was sent and the service still runs: the approved words, on one line.
+    #[test]
+    fn stuck_after_a_signal_that_was_sent() {
+        assert_eq!(
+            stuck(None),
+            "A Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again"
+        );
+    }
+
+    /// The signal couldn't be sent: the reason is in the one sentence, not on a line of its own.
+    #[test]
+    fn stuck_after_a_signal_that_could_not_be_sent() {
+        assert_eq!(
+            stuck(Some("it isn't phantom-service")),
+            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit (it isn't phantom-service). End phantom-service, then try again"
+        );
+    }
 
     fn at(path: &str) -> AbsolutePath {
         AbsolutePath::new(path).unwrap()
