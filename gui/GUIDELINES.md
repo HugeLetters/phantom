@@ -1,0 +1,69 @@
+# GUI guidelines
+
+How the app must look and read. What its words mean is in [GLOSSARY.md](GLOSSARY.md). A rule names
+what enforces it; where the code differs from a ruling, the line says so. When the user corrects the
+GUI's wording or behaviour, the PR that applies it adds the rule here.
+
+## Wording
+
+- **What happens, not why.** The window says what happens, never why Phantom is designed that way.
+  A dialog asks its question in its title and names what each choice does in that choice's
+  tooltip. A notice does the same: a Remove says no word of its files.
+- **"…" asks first.** It ends a command's label only when the command needs more input before
+  acting (Edit…, Save as…, Add…, Move to…), never one that acts at once (Apply, Delete). Enforced:
+  `an_ellipsis_ends_only_a_command_that_asks_first` in `gui/src/commands.rs`.
+- **US spelling:** "color", "gray", "behavior".
+- **Case:** menu titles in title case; buttons and the window's own menus in sentence case.
+- **Undo titles keep "Change …":** a setting's is "Undo Port Change" (`display::undo_change`); a
+  Look Preset's names the act ("Undo Apply Evening", `display::undo_named`). Titles are built in
+  `menu_title` (`gui/src/changes/mod.rs`).
+- **Words come from `client::display`**, one place for every line the GUI and the CLI share.
+
+## Layout
+
+- **Names and labels are never cut or shortened: wrap first, before any shortening.** A path or a
+  link wraps whole on a line of its own. Enforced: `gui/src/tests/settings/fit.rs` (Settings and
+  the Look sheet, at every width, both Tones), `notice_actions.rs` (paths and reasons in the
+  notice list), `moving.rs` (a clash's path), `tooltips.rs`.
+  Where the code still cuts with "…" (a table cell with its tooltip, `ui/table.rs`; the palette's
+  labels, `ui/palette.rs`; a dropdown's trigger), the full text is in a tooltip or a menu.
+- **A notice's line fits whole in the status bar** at the 640 pt minimum width; the totals give
+  way first (`views/status_bar.rs`). Anything from outside (paths, names, errors) goes in the list.
+- **Settings rows** put their controls after the label; where they don't fit, the row is compact,
+  then stacked. A segmented control never cuts: too long even stacked, it becomes a dropdown, which
+  never stacks (`tests/settings/fit.rs`).
+- **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`).
+
+## Platforms
+
+Off macOS the app says what that platform says (`shortcuts.rs`, `client::display::reveal`):
+
+| macOS | elsewhere |
+|-------|-----------|
+| ⌘ | Ctrl |
+| Remove: ⌫ | Remove: Delete |
+| Delete: ⌘⌫ | Delete: Ctrl+Delete (Backspace is only text's) |
+| Reveal in Finder | Show in Files |
+
+## Sheets and windows
+
+- **One sheet over Settings at a time**; opening one ends the open one (#567, #568). Not yet
+  enforced on master: #567 (open) makes it one state, `Over`, with a test for it, and #568 asks
+  whether Save as… ends too.
+- **The Look sheet** (a Look Preset's editor): Done keeps its changes as one undo step. Cancel and
+  Esc put everything back (`presets::cancel`); closing Settings does too (`settings::closed`).
+  Restore Defaults is a footer button (`tests/settings/restore.rs`).
+  *The code differs:* ⌘W on the sheet closes it keeping its changes, as Done does
+  (`presets::close`), and ⌘Q quits without a step of its own: what happens to an open sheet's
+  changes there isn't pinned by a test.
+- **The App icon's sheet** keeps its picks when closed by Esc or ⌘W, as one undo step
+  (`changes/session.rs`).
+
+## Palette
+
+- **Every command is declared once**, in `gui/src/commands.rs`; the menu bar, the menus, the palette,
+  tooltips and keys read that declaration.
+- **Recent comes first** when nothing is typed (`RECENT` in `model/palette.rs`).
+  *The code differs:* Recent holds 3 entries, not 10.
+- **Ten rows show at a time** (`VISIBLE_ROWS` in `ui/palette.rs`); the rest scroll.
+  *The code differs:* ten is the panel's height, not a cap on the entries.
