@@ -456,7 +456,7 @@ impl Socket {
     /// build installed since: one of ours may have started since the last look. Told when it
     /// answers as another build, refuses (stopping) or doesn't answer in time.
     fn terminate(&mut self) -> Observed {
-        self.terminate_target(|stream| peer::Target::of(stream))
+        self.terminate_target(peer::Target::of)
     }
 
     /// [`terminate`](Self::terminate), whom to tell found by `target_of`.
