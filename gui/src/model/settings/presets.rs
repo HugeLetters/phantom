@@ -289,6 +289,9 @@ pub fn show_setting(s: &mut SettingsWindow, target: Target, key: &'static str, s
             if let (Some(section), Some(editor)) = (section, s.sheet.as_mut().and_then(|sheet| sheet.editor_mut())) {
                 editor.open.insert(section.key);
             }
+            // The picker opens beside its swatch: the sheet scrolls to it, wherever it was left,
+            // or the picker would open out of sight (#539).
+            tx.scroll_into_view(format!("edit-{key}-{}-swatch", side.key()));
         }
         None => {
             edit.focus = Some((key, side));
