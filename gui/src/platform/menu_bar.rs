@@ -10,6 +10,7 @@ pub mod appkit;
 
 use rune::Tx;
 
+#[cfg(target_os = "macos")]
 use crate::menu_bar::{self, Around};
 use crate::model::Phantom;
 
@@ -78,8 +79,8 @@ pub fn sync(s: &Phantom, tx: &mut Tx) {
 }
 
 /// The window in front and whether a panel of macOS's is up; in a headless run, as the windows said.
+#[cfg(target_os = "macos")]
 pub fn around(s: &Phantom) -> Around {
-    #[cfg(target_os = "macos")]
     if live() {
         return Around { front: appkit::window_showing().then_some(s.front), panel: appkit::panel_up() };
     }
@@ -87,6 +88,7 @@ pub fn around(s: &Phantom) -> Around {
 }
 
 /// ⌘W with a panel of macOS's in front (About): it closes.
+#[cfg(any(target_os = "macos", test))]
 pub fn close_panel() {
     #[cfg(target_os = "macos")]
     appkit::close_key_window();

@@ -41,6 +41,7 @@ pub fn read_image(id: &str) -> Result<Icon, String> {
 
 /// The longest side of an added image as it's kept, in pixels: enough for the Dock, the bundle's
 /// icon and the tiles, so a photo's full size is never kept, nor decoded again.
+#[cfg(target_os = "macos")]
 pub const ICON_SIZE: u32 = 1024;
 
 /// `bytes` decoded once and scaled to [`ICON_SIZE`] (a PNG); `None` if they aren't an image.
@@ -214,6 +215,7 @@ impl Manifest {
         &self.icons[self.default]
     }
 
+    #[cfg(any(target_os = "macos", test))]
     pub fn is_default(&self, icon: &Icon) -> bool {
         std::ptr::eq(icon, self.default())
     }
@@ -240,8 +242,10 @@ pub struct Written {
 }
 
 /// The key of [`Written`] in `gui.json`.
+#[cfg(any(target_os = "macos", test))]
 pub const WRITTEN: &str = "app_icon_written";
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum BundleStep<'m> {
     Set(&'m Icon),
@@ -252,6 +256,7 @@ pub enum BundleStep<'m> {
 
 /// What to do to the bundle's custom icon. `current` is the [`fingerprint`] of the one it has,
 /// `written` the last one Phantom wrote. An icon still in place isn't written again.
+#[cfg(any(target_os = "macos", test))]
 pub fn bundle_step<'m>(target: Option<&'m Icon>, current: Option<u64>, written: Option<&Written>) -> BundleStep<'m> {
     let ours = current.is_some() && current == written.map(|w| w.fingerprint);
     match target {
@@ -263,6 +268,7 @@ pub fn bundle_step<'m>(target: Option<&'m Icon>, current: Option<u64>, written: 
 }
 
 /// FNV-1a: stable across builds, which `std`'s hasher isn't promised to be.
+#[cfg(any(target_os = "macos", test))]
 pub fn fingerprint(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
@@ -281,6 +287,7 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
 }
 
 /// Where a bundle's custom icon lives: the resource fork of the hidden `Icon\r` in its root.
+#[cfg(target_os = "macos")]
 pub fn custom_icon_data(bundle: &Path) -> PathBuf {
     bundle.join("Icon\r/..namedfork/rsrc")
 }
