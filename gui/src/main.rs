@@ -1432,6 +1432,12 @@ fn main() {
     if headless {
         isolate_headless();
     }
+    // Linux: a second launch brings back the running GUI's main window and exits here, before it
+    // reads `gui.json` (macOS keeps one process per bundle itself).
+    #[cfg(not(target_os = "macos"))]
+    if !headless && !platform::instance::claim() {
+        return;
+    }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::data_dir().join("gui.json")) } else { Ok(vec![]) };
     // The toolbar is in the titlebar band (#33): only its empty parts move the window.

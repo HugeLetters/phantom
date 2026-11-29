@@ -2,7 +2,11 @@
 # Builds Phantom in release mode and installs it for the current user on Linux:
 #   ~/.local/lib/phantom/                      phantom-gui, phantom-service, phantom (the CLI), the icon
 #   ~/.local/bin/phantom                       a link to the CLI
-#   ~/.local/share/applications/phantom.desktop  the launcher the desktop's app list shows
+#   ~/.local/share/applications/io.github.hugeletters.phantom.desktop
+#                                              the launcher the desktop's app list shows, named
+#                                              after the app id the windows report
+#                                              (gui/src/platform/instance.rs), so the dock
+#                                              matches them to it
 # Rerun to update: a running Phantom (and its service) is stopped, replaced and reopened. Torrents
 # resume where they were; the service saves its state. The data dir (~/.local/share/phantom) is
 # never touched. Honours CARGO_TARGET_DIR; run it under `nice` on a busy machine.
@@ -53,7 +57,10 @@ trap - EXIT
 
 mkdir -p "$BIN" "$APPS"
 ln -sfn "$LIB/phantom" "$BIN/phantom"
-cat > "$APPS/phantom.desktop" <<EOF
+APP_ID=io.github.hugeletters.phantom
+# The launcher's old name, from before it took the app id's.
+rm -f "$APPS/phantom.desktop"
+cat > "$APPS/$APP_ID.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Phantom
@@ -66,6 +73,7 @@ Terminal=false
 Categories=Network;FileTransfer;P2P;
 Keywords=torrent;bittorrent;magnet;
 StartupNotify=true
+StartupWMClass=$APP_ID
 EOF
 # Tell the desktop now rather than whenever it next scans (the tool is optional).
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" || true

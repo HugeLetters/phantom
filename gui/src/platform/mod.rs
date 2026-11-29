@@ -4,6 +4,7 @@
 //! the Settings window's frame, kept from one run to the next ([`remember_frame`]).
 
 pub mod app_icon;
+pub mod instance;
 pub mod looks;
 pub mod menu_bar;
 
