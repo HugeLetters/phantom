@@ -155,7 +155,11 @@ on_mac() {
     done
 }
 
-# The worker, if it can take the run: sets use_remote to yes or no.
+# The worker, if it can take the run: sets use_remote to yes or no. A worker that failed its probe
+# in the last minute (down_file) is skipped without even the git check: the run goes to the Mac.
+down_file=/tmp/phantom-heavy.down.${remote//[^A-Za-z0-9]/_}
+up=
+next_probe=0
 use_remote=no
 if [[ -n $remote && $where != mac ]]; then
     if ! linux_ok "$@"; then
@@ -165,6 +169,9 @@ if [[ -n $remote && $where != mac ]]; then
         fi
     else
         use_remote=yes
+        if [[ $where != remote && -n $(find "$down_file" -mmin -1 2>/dev/null) ]]; then
+            next_probe=$((SECONDS + 60))
+        fi
     fi
 fi
 if [[ -n $remote && -z $remote_dir ]]; then
@@ -185,7 +192,7 @@ if [[ $where == remote ]]; then
         exit 2
     fi
     slots=0
-elif [[ $use_remote == yes ]] && ! pushed; then
+elif [[ $use_remote == yes ]] && ((next_probe == 0)) && ! pushed; then
     echo "heavy: running on the Mac, not $remote: $why" >&2
     use_remote=no
 fi
@@ -193,12 +200,6 @@ fi
 # The worker comes first for what Linux can run; the Mac takes the overflow, or everything when the
 # worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
 # offline worker costs one 3 s probe a minute, not one per run.
-down_file=/tmp/phantom-heavy.down.${remote//[^A-Za-z0-9]/_}
-up=
-next_probe=0
-if [[ $use_remote == yes && $where != remote && -n $(find "$down_file" -mmin -1 2>/dev/null) ]]; then
-    next_probe=$((SECONDS + 60))
-fi
 waited=0
 while :; do
     if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
@@ -209,6 +210,11 @@ while :; do
         else
             up=yes
             rm -f "$down_file"
+            if [[ -z ${commit:-} ]] && ! pushed; then
+                echo "heavy: running on the Mac, not $remote: $why" >&2
+                use_remote=no
+                continue
+            fi
             on_remote "$@"
             rc=$?
             case $rc in
