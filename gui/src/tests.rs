@@ -30,7 +30,7 @@ use crate::commands::{InApp, OnTorrents};
 use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::model::{Phantom, details_torrent, reveal_target, selected_for, selected_torrents, shown_torrent, sort};
 use crate::platform::{open_files, open_link, open_torrent_files, open_url};
-use crate::service::{DiskChange, MemoryService};
+use crate::service::{DiskChange, MemoryService, Probe};
 use crate::shortcuts;
 use crate::windows::{self, Which, Window};
 use crate::{on_key, poll, views};
@@ -168,6 +168,11 @@ impl Desk {
         self.frame(FRAME);
     }
 
+    /// [`streamed`], with frames of both windows.
+    pub fn streamed(&mut self, probe: &Probe) {
+        frames_until_streamed(probe, || self.frame(FRAME));
+    }
+
     /// Frames for `secs` of the app clock.
     pub fn wait(&mut self, secs: f64) {
         for _ in 0..(secs / FRAME) as usize {
@@ -273,6 +278,27 @@ fn pick_choice_then(rt: &mut Runtime<Phantom>, menu: &str, label: &str, after: f
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     after(rt);
+}
+
+/// Frames until the fake's stream has sent what changed so far, and a frame more to draw it: it
+/// sends at most one snapshot per [`proto::SNAPSHOTS_EVERY`], as the real service's does, so a
+/// change within that of its last waits for it.
+pub(crate) fn streamed<S: 'static>(rt: &mut Runtime<S>, probe: &Probe) {
+    frames_until_streamed(probe, || rt.frame(FRAME));
+}
+
+/// [`streamed`], for `frame` advancing the app clock by a frame.
+fn frames_until_streamed(probe: &Probe, mut frame: impl FnMut()) {
+    let before = probe.streamed();
+    let most = (proto::SNAPSHOTS_EVERY.as_secs_f64() / FRAME).ceil() as usize + 2;
+    for _ in 0..most {
+        let sent = !probe.holding() || probe.streamed() > before;
+        frame();
+        if sent {
+            return;
+        }
+    }
+    panic!("the stream sent nothing in {most} frames, holding a change back");
 }
 
 fn wait<S: 'static>(rt: &mut Runtime<S>, secs: f64) {

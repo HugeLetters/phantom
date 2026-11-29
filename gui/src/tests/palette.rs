@@ -704,6 +704,7 @@ fn return_runs_the_highlighted_command_when_rows_above_it_go_away() {
     let folder = proto::AbsolutePath::new("/Films").unwrap();
     rt.update(|s, _| crate::model::moving::start(s, vec![1], folder));
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     let after = labels(&rt);
     assert!(!after.iter().any(|l| l == "Rename…"), "a moving torrent can't be renamed: {after:?}");
     assert!(after[crate::model::palette::highlighted(&rt.state)].starts_with("Remove"), "the highlight followed Remove");
@@ -729,6 +730,7 @@ fn return_runs_the_row_highlighted_when_the_highlighted_command_goes_away() {
     let folder = proto::AbsolutePath::new("/Films").unwrap();
     rt.update(|s, _| crate::model::moving::start(s, vec![1], folder));
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     let after = labels(&rt);
     let shown = after[crate::model::palette::highlighted(&rt.state)].clone();
     assert_ne!(shown, "Rename…");

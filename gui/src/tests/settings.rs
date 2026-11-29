@@ -962,6 +962,7 @@ struct Sheet;
 struct Sut {
     d: Desk,
     disk: crate::service::Disk,
+    probe: crate::service::Probe,
     kept: Rc<RefCell<Option<LookPreset>>>,
     /// The saved presets last kept.
     kept_saved: Rc<RefCell<Option<Vec<SavedPreset>>>>,
@@ -1949,7 +1950,7 @@ impl StateMachineTest for Sheet {
             .unreachable(FOLDERS[GONE], Unavailable::DriveNotConnected { name: "MyDisk".into() })
             .port_taken(TAKEN);
         let service = if m.restarts_fail { service.failing_restarts() } else { service };
-        let disk = service.disk();
+        let (disk, probe) = (service.disk(), service.probe());
         let mut d = desk(service);
         let kept = Rc::new(RefCell::new(None));
         let keep = kept.clone();
@@ -1981,7 +1982,7 @@ impl StateMachineTest for Sheet {
         if m.icons_open {
             press(&mut d, "app-icon-edit");
         }
-        Sut { d, disk, kept, kept_saved, dock }
+        Sut { d, disk, probe, kept, kept_saved, dock }
     }
 
     fn apply(mut sut: Sut, _: &Model, step: Step) -> Sut {
@@ -2214,6 +2215,13 @@ impl StateMachineTest for Sheet {
             Step::Restarts { fail } => sut.disk.change(DiskChange::RestartsFailing(*fail)),
         }
         d.settle();
+        // What changed on the service's side streams in.
+        if matches!(
+            step,
+            Step::FolderGone(_) | Step::FolderBack | Step::OtherRemove(_) | Step::OtherUndoAction | Step::Other(_) | Step::OtherUndo
+        ) {
+            d.streamed(&sut.probe);
+        }
         sut
     }
 

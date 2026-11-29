@@ -79,6 +79,13 @@ const ALBUM: TorrentId = 1;
 /// How many frames a move takes (and a half, so it never ends on a frame's edge).
 const MOVE_FRAMES: u32 = 47;
 
+/// The frames a person's step takes after what they did, but for a `Wait`'s: the service's stream
+/// sends a change at most one snapshot per [`proto::SNAPSHOTS_EVERY`] after its last, so by then
+/// the screen shows what the step changed. Answers land in them as in a `Wait`'s.
+fn step_frames() -> u64 {
+    (proto::SNAPSHOTS_EVERY.as_secs_f64() / FRAME).ceil() as u64
+}
+
 /// Where a move goes: a folder of its own, one holding a file of every torrent's already (a clash),
 /// and one whose disk is full (it fails halfway).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -913,6 +920,9 @@ impl ReferenceStateMachine for Screen {
             Action::Wait(secs) => rows.frame += (secs / FRAME) as u64,
             _ => {}
         }
+        if !matches!(action, Action::Wait(_)) {
+            rows.frame += step_frames();
+        }
         rows.land();
         rows.move_lands();
         rows
@@ -1432,6 +1442,16 @@ impl StateMachineTest for Screen {
             }
         }
         step(rt);
+        // The rest of the person's step: what it changed streams in meanwhile.
+        if !matches!(action, Action::Wait(_)) {
+            check_landed(rt, rows, rows.frame_before);
+            for frame in rows.frame_before + 1..=rows.frame {
+                rt.frame(FRAME);
+                check_landed(rt, rows, frame);
+                on_the_latest(rt, &sut.probe);
+            }
+            step(rt);
+        }
         // An add sent by a click on Add landed: the link field takes the focus if it was on Add
         // just before (a click on Add leaves it there, the add turns Add off), and leaves it where
         // the person put it otherwise, nowhere included. The click's own step lands with the

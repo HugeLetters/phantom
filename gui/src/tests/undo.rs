@@ -29,7 +29,7 @@ use proptest::test_runner::Config;
 use proto::{Named, TorrentId, UndoAction, Undoable};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{Desk, Showing, app, desk, drawn_menu, right_click_row, settle, tap, torrent, wait};
+use super::{Desk, Showing, app, desk, drawn_menu, right_click_row, settle, streamed, tap, torrent, wait};
 use crate::bar::machine::{MAX_TOLD, Way};
 use crate::commands::{InApp, Offer, OnTorrents};
 use crate::model::{Phantom, selected_torrents};
@@ -535,6 +535,7 @@ fn cmd_z_after_the_same_torrent_was_added_again_tells_so_and_touches_nothing() {
 #[test]
 fn cmd_z_pressed_twice_while_undos_run_lists_both_at_once() {
     let service = MemoryService::new().with_torrents(vec![torrent(0, "Zero"), torrent(1, "One")]).undo_takes(3.0);
+    let probe = service.probe();
     let mut rt = app(service);
     quiet(&mut rt);
     remove_row(&mut rt, 0);
@@ -546,6 +547,7 @@ fn cmd_z_pressed_twice_while_undos_run_lists_both_at_once() {
         rt.key(cmd_z.clone());
         settle(&mut rt);
     }
+    streamed(&mut rt, &probe);
     assert_eq!(listed(&rt), [0, 1], "both back in the list at once");
     assert!(shorts(&rt).is_empty(), "the Removes' notices went when ⌘Z was pressed, and \"back\" comes when each undo is answered");
     wait(&mut rt, 3.5);
@@ -563,12 +565,14 @@ fn cmd_z_pressed_twice_while_undos_run_lists_both_at_once() {
 #[test]
 fn delete_a_delete_b_cmd_z_cmd_z_changes_the_list_at_once() {
     let service = MemoryService::new().with_torrents(vec![torrent(0, "Zero"), torrent(1, "One")]).trash_takes(2.0).undo_takes(1.0);
+    let probe = service.probe();
     let mut rt = app(service);
     quiet(&mut rt);
     let delete = |rt: &mut Runtime<Phantom>, id: TorrentId| {
         tap(rt, &format!("rows/{id}"));
         key(rt, shortcuts::keys(OnTorrents::Delete)[0].event());
         settle(rt);
+        streamed(rt, &probe);
     };
     delete(&mut rt, 0);
     assert_eq!(listed(&rt), [1], "A leaves at once");
@@ -578,9 +582,11 @@ fn delete_a_delete_b_cmd_z_cmd_z_changes_the_list_at_once() {
     rt.update(|_, tx| tx.blur());
     rt.key(cmd_z.clone());
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     assert_eq!(listed(&rt), [1], "B is back at once");
     rt.key(cmd_z);
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     assert_eq!(listed(&rt), [0, 1], "then A, in its place");
     let told = shorts(&rt).len();
     wait(&mut rt, 4.0);
