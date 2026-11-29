@@ -171,6 +171,7 @@ impl Desk {
     /// [`streamed`], with frames of both windows.
     pub fn streamed(&mut self, probe: &Probe) {
         frames_until_streamed(probe, || self.frame(FRAME));
+        self.settle();
     }
 
     /// Frames for `secs` of the app clock.
@@ -280,25 +281,26 @@ fn pick_choice_then(rt: &mut Runtime<Phantom>, menu: &str, label: &str, after: f
     after(rt);
 }
 
-/// Frames until the fake's stream has sent what changed so far, and a frame more to draw it: it
-/// sends at most one snapshot per [`proto::SNAPSHOTS_EVERY`], as the real service's does, so a
-/// change within that of its last waits for it.
+/// Frames until the fake's stream has sent what changed so far, then [`settle`]: it sends at most
+/// one snapshot per [`proto::SNAPSHOTS_EVERY`], as the real service's does, so a change within that
+/// of its last waits for it.
 pub(crate) fn streamed<S: 'static>(rt: &mut Runtime<S>, probe: &Probe) {
     frames_until_streamed(probe, || {
         rt.frame(FRAME);
     });
+    settle(rt);
 }
 
-/// [`streamed`], for `frame` advancing the app clock by a frame.
+/// Calls `frame`, advancing the app clock a frame, until the fake's stream has sent what changed
+/// before.
 fn frames_until_streamed(probe: &Probe, mut frame: impl FnMut()) {
     let before = probe.streamed();
-    let most = (proto::SNAPSHOTS_EVERY.as_secs_f64() / FRAME).ceil() as usize + 2;
+    let most = (proto::SNAPSHOTS_EVERY.as_secs_f64() / FRAME).ceil() as usize + 1;
     for _ in 0..most {
-        let sent = !probe.holding() || probe.streamed() > before;
-        frame();
-        if sent {
+        if !probe.holding() || probe.streamed() > before {
             return;
         }
+        frame();
     }
     panic!("the stream sent nothing in {most} frames, holding a change back");
 }
@@ -1518,7 +1520,7 @@ fn a_torrent_paused_before_or_while_its_destination_is_away_stays_paused_once_it
 #[test]
 fn files_deleted_outside_phantom_stop_the_torrent_and_putting_them_back_checks_it() {
     let service = with_an_album();
-    let disk = service.disk();
+    let (disk, probe) = (service.disk(), service.probe());
     let mut rt = app(service);
     tap(&mut rt, "rows/1");
     wait(&mut rt, 1.0);
@@ -1527,6 +1529,7 @@ fn files_deleted_outside_phantom_stop_the_torrent_and_putting_them_back_checks_i
 
     disk.change(DiskChange::FilesDeleted { id: 1, files: vec![0, 1] });
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     assert_eq!(find_torrent(&rt, 1).status, Status::MissingFiles);
     assert!(texts(&rt, "files/viewport/rows/0").contains(&"Missing".to_owned()));
 
@@ -1536,6 +1539,7 @@ fn files_deleted_outside_phantom_stop_the_torrent_and_putting_them_back_checks_i
 
     disk.change(DiskChange::FilesPutBack { id: 1, files: vec![1] });
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     assert_eq!(find_torrent(&rt, 1).status, Status::Checking, "checked once they're all back");
     wait(&mut rt, 1.5);
     let t = find_torrent(&rt, 1);
