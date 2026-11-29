@@ -10,7 +10,7 @@ The service writes one log, `service.log`, in the data dir. Read it when somethi
 | Linux | `$XDG_DATA_HOME/phantom/service.log`, else `~/.local/share/phantom/service.log` |
 | A test or render | `$PHANTOM_DATA_DIR/service.log` |
 
-The path comes from `proto::data_dir` (`proto/src/lib.rs:1669`). The client opens the file for append and gives it to the service as stdout and stderr (`client/src/lib.rs:393`); the service's `tracing` writes to stderr (`service/src/main.rs:185`).
+The path comes from `proto::data_dir` (`proto/src/lib.rs:1674`). The client opens the file for append and gives it to the service as stdout and stderr (`client/src/lib.rs:396`); the service's `tracing` writes to stderr (`service/src/run.rs:179`).
 
 - **Read it, never start a service on the user's data dir.**
 - **No rotation, no size cap:** it only grows, across every service run, so the last run starts after the last `service listening` line.
@@ -18,7 +18,7 @@ The path comes from `proto::data_dir` (`proto/src/lib.rs:1669`). The client open
 
 ## Verbosity
 
-The filter is `RUST_LOG`, default `info,librqbit=warn,librqbit_dht=warn` (`service/src/main.rs:187`). The service inherits the environment of the client that started it, so set `RUST_LOG` on the first client.
+The filter is `RUST_LOG`, default `info,librqbit=warn,librqbit_dht=warn` (`service/src/run.rs:181`). The service inherits the environment of the client that started it, so set `RUST_LOG` on the first client.
 
 - `RUST_LOG=info,service=debug`: nothing in the code logs at `debug` or `trace` today (unverified for dependencies), so this adds little.
 - `RUST_LOG=info,librqbit=info`: librqbit's own lines, per torrent and per peer; noisy. `librqbit_dht` is the noisiest.
@@ -36,14 +36,14 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 
 | Meaning | Shape | Where |
 |---|---|---|
-| Start | `service listening socket=/…/service.sock pid=4242` | `service/src/main.rs:214` |
-| Peer port | `peer listener port=51413 upnp=true` | `service/src/main.rs:81` |
-| Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/main.rs:202` |
-| Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/main.rs:263`, `:272` |
-| Stop done | `stopped`, the last line of a run | `service/src/main.rs:284` |
-| Idle stop (no client for `IDLE_GRACE`, 10 s) | `Stopping: Tick`, the state decided and what was observed | `service/src/main.rs:273` |
+| Start | `service listening socket=/…/service.sock pid=4242` | `service/src/run.rs:208` |
+| Peer port | `peer listener port=51413 upnp=true` | `service/src/run.rs:74` |
+| Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/run.rs:196` |
+| Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/run.rs:257`, `:266` |
+| Stop done | `stopped`, the last line of a run | `service/src/run.rs:278` |
+| Idle stop (no client for `IDLE_GRACE`, 10 s) | `Stopping: Tick`, the state decided and what was observed | `service/src/run.rs:267` |
 | Engine restart for a new port or UPnP | `restarting the engine with new settings port=… upnp=…` | `service/src/settings/actor.rs:179` |
-| Restart failed | `the engine didn't start again: stopping error=…` | `service/src/main.rs:176` |
+| Restart failed | `the engine didn't start again: stopping error=…` | `service/src/run.rs:170` |
 | Speed limits set | `speed limits download_bps=… upload_bps=…` | `service/src/engine/mod.rs:561` |
 | Settings file reset | `invalid settings reset to their defaults reset=…` | `service/src/settings.rs:38` |
 | A check, after a Delete's undo | `its files changed since it was kept aside: checked in full id=7`, or `a file it has pieces of is gone: checked in full id=7` | `service/src/engine/actor/undoing.rs:670`, `:673` |
@@ -53,7 +53,7 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 | A move left files behind | `a move left something behind id=7 warning=…` | `service/src/engine/actor/moving.rs:633` |
 | The gate (files open for writing) refused or deferred | `a write into file 3, which the torrent gets, before it was granted: kept aside`; `its files aren't the ones its check read, or not its own to write id=7 refused=…` | `service/src/engine/trashed.rs:418`, `service/src/engine/actor.rs:1177` |
 | Lost a torrent | `failed to follow librqbit id=7 error=…`; `failed to add a torrent to librqbit at start id=7 error=…` | `service/src/engine/actor.rs:1571`, `:547` |
-| Client trouble | `accept failed error=…`; `client connection failed error=…` | `service/src/main.rs:340`, `:348` |
+| Client trouble | `accept failed error=…`; `client connection failed error=…` | `service/src/run.rs:334`, `:342` |
 | Mac asleep guard | `keeping the Mac awake: a torrent is downloading`; `letting the Mac sleep` | `service/src/awake.rs:83`, `:96` |
 
 Every `warn!` is a line worth reading first: `grep -n WARN service.log`. The full list is `grep -rn 'warn!(' service/src`.

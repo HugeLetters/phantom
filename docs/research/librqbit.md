@@ -41,7 +41,7 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   torrent; with one, straight into it** (`session.rs:1321-1331`). To put a multi-file torrent in its
   own folder inside a chosen destination, Phantom first fetches the info without adding (`list_only`),
   then adds with the peers found meanwhile. *Phantom:* `add_into` in `engine/actor.rs`. The session's
-  own folder (`download_dir()` in `service/src/main.rs`) never holds a file.
+  own folder (`download_dir()` in `service/src/run.rs`) never holds a file.
 - **Initialising a torrent's storage creates every file.** With `allow_overwrite` it opens each file
   read/write without truncating, making it if absent; without it, an existing file is an error
   (`storage/filesystem/fs.rs:125-165`). So an add makes a missing file again, empty, and a torrent
@@ -143,7 +143,7 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   librqbit's copy from that folder (`engine/store.rs`). Only `engine/bitv.rs` knows the layout.
 - **`fastresume: true`** is what makes librqbit save and use the `.bitv` (`session.rs:443`, `:663`).
 - **A running session can't change its listener.** A new listening port or UPnP setting restarts the
-  engine (`service/src/main.rs`, `Engine::stop_as` in `engine/mod.rs`). **Unverified** in the source.
+  engine (`service/src/run.rs`, `Engine::stop_as` in `engine/mod.rs`). **Unverified** in the source.
 - **The DHT keeps its state, port included, in a folder shared by every librqbit program.** *Phantom:*
   sets `dht.json` in its own data dir, so two services, or the rqbit CLI, never fight over it
   (`engine/mod.rs`). **Unverified** in the source.

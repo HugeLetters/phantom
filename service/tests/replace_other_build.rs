@@ -1,4 +1,5 @@
 //! A client that meets a service from another build replaces it with the real one.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;

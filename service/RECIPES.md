@@ -16,7 +16,7 @@ app alone keeps is [gui/RECIPES.md](../gui/RECIPES.md). The matches over `Settin
 2. **The rules**, `lifecycle/src/settings.rs`: a field of `Settings` with its `Default`, of `File`
    and in both `From` impls; its arm in `set`, in `Command::set` and in `restored`. If the engine
    or the OS must be told, a `Do` variant, its place in `next` and its arm in `carried_out`.
-3. **The service**, `service/src/main.rs` `Service::view` (the field of `proto::Settings`) and
+3. **The service**, `service/src/run.rs` `Service::view` (the field of `proto::Settings`) and
    `service/src/settings/actor.rs` `apply` (the arm for a new `Do`; the engine method it calls is
    in `service/src/engine/mod.rs`).
 4. **The words**, `client/src/display.rs`: `setting_label`, `setting_short` (when the label is

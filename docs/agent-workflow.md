@@ -42,6 +42,11 @@
    fixed, once the gate PRs (#494/#511) land (Clippy part 2, #586). `lifecycle` and `machine` deny
    `clippy::wildcard_enum_match_arm`, so a `decide` stays one written decision per state and
    event.
+
+   - **Windows type-check**, with the laptop up: `PHANTOM_HEAVY_WHERE=remote scripts/heavy.sh 1500 scripts/windows-check.sh`.
+     A new failure means code outside the seam, or a new gap to list in
+     [docs/platform-parity.md](platform-parity.md#windows-gaps).
+
    **Read failures from a log, don't rerun to see them.** Send a suite's output to a file in your
    scratchpad and read the failures there. A docs-only or test-only change reruns only what it
    touched. Before adding a test, look for one that already covers the behaviour and extend it.

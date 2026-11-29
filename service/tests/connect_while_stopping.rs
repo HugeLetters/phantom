@@ -1,6 +1,7 @@
 //! A client that meets a service as it stops waits for it to go, then starts a new one (#113).
 //! An example rather than generated: it's the real service starting once the old one has gone,
 //! which `client::machine`'s generated tests drive against a fake.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 

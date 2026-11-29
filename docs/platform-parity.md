@@ -1,7 +1,8 @@
-# Linux next to the Mac
+# Linux and Windows next to the Mac
 
-What the Mac build has and the Linux build doesn't yet. [ADR 0005](adr/0005-macos-only-for-now.md)
-is out of date; this is where the state is.
+What the Mac build has and the Linux build doesn't yet, and, last, the **Windows gaps**: Windows
+has no build, only a type-check. [ADR 0005](adr/0005-macos-only-for-now.md) is out of date; this
+is where the state is.
 
 **Keeping it true:** a PR that changes what Linux does (adds, fixes or deliberately differs) updates
 this file in the same PR. An item moves to *Carried over* only with the test or code that shows it
@@ -53,3 +54,39 @@ works there.
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::data_dir` |
 | Settings keeps its size and place (AppKit's frame autosave) | Settings keeps its size; GNOME places it, as Wayland lets no app place its windows | `platform::remember_frame`; `model::settings::size` |
+
+## Windows gaps
+
+Nothing runs on Windows, and nothing is meant to yet. What exists is a **type-check**: with the
+laptop up, `scripts/windows-check.sh` checks that the workspace compiles for
+`x86_64-pc-windows-msvc` (through `heavy.sh`; [step 4 of the workflow](agent-workflow.md)), so code
+outside the seam that only works on Unix or macOS shows up as a failure, and what's missing for
+Windows is the list below.
+
+**A new failure of that check means code outside the seam, or a new gap to list here.**
+Fix the first (put it behind `platform` or add the `cfg`); list the second in this table.
+
+**The check catches only what fails to compile.** Code that compiles but is wrong on Windows (a
+path, an environment variable, a shell) is listed by hand, in the second table.
+
+**This is step 1.** The service is gated off whole, as the first table says. The follow-up
+ungates it: librqbit declared for Windows, a `service/src/platform/windows.rs` arm, and the
+Unix-only engine code behind the seam, so the check then type-checks the service too.
+
+### Fails to compile (found by the check)
+
+| Gap | Where | Stand-in on Windows |
+|---|---|---|
+| **The whole service**: its socket is a Unix socket (`tokio::net::UnixListener`, `tokio::signal::unix`); the engine's file handling uses inodes (`MetadataExt`), `O_NOFOLLOW`/`O_DIRECTORY`, positioned reads and writes (`FileExt`), `statvfs`; and `platform` has no Windows arm (keep-awake, the Recycle Bin, a rename that never replaces, flushing a folder, free space). The first run counted 63 errors here, in `engine`, `main` and `awake`; **19 of them come from librqbit, which `service/Cargo.toml` declares only for macOS and Linux** (the rest: 23 `std::os::unix`/tokio unix, 9 `libc`, 12 missing `platform` functions) | `service/src/main.rs` (`#[cfg(unix)]` on every module), `service/src/run.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) | `main` fails with "unsupported on Windows"; no module is type-checked, so **the engine's Windows gaps beyond these are not listed yet** |
+| The client's connection: a Unix socket to the service, and starting the service in its own process group | `client/src/transport.rs` (`Stream`, `detached`) | `Stream::connect` fails with `Unsupported`, as its reads and writes would; the process isn't detached |
+| The GUI's non-macOS arms are Linux's, taken as they are: the single-instance claim (`rune::single_instance`), the launcher's `.desktop` file, no menu bar, no App icon | `gui/src/platform/` | they type-check; none is known to work on Windows |
+| Dependencies with C parts that need a Windows C toolchain: `aws-lc-sys`, `libsql-ffi`, `blake3`, `stacker`/`psm`. The check compiles no C: `scripts/windows-check.sh` stubs the C compiler and archiver for the target, which is fine because a check never links. The crates' Rust is still checked, under the cfgs a successful C build would set | `scripts/windows-check.sh` | a real Windows build needs MSVC; none is attempted |
+
+### Compiles, but is wrong on Windows (found by reading)
+
+| Gap | Where |
+|---|---|
+| The data folder: `data_dir` panics without `HOME` and uses the XDG layout, not `%APPDATA%` | `proto/src/lib.rs` `data_dir` |
+| The default Downloads folder is `HOME/Downloads` | `gui/src/model.rs` (~1096), `gui/src/model/settings.rs` (~2744), `gui/src/views/details.rs` (~347) |
+| Opening and revealing run macOS's `open` | `gui/src/platform/mod.rs` (~197) |
+| The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` (~301) |

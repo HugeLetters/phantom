@@ -18,7 +18,7 @@ The compiler lists what is left: `Service::handle` and the matches over `Action`
    `Actions` (`new`, `get`) and its row in `Action::ALL`.
 2. **The rules**, when the service decides anything: `lifecycle` (`decide`, `answer` in
    `lifecycle/src/lib.rs` for a torrent's action), so the engine and the fake decide the same.
-3. **The service**: the arm in `Service::handle` (`service/src/main.rs`); for a request the engine
+3. **The service**: the arm in `Service::handle` (`service/src/run.rs`); for a request the engine
    answers, a variant of `Message` (`service/src/engine/actor.rs`), its arm in the actor's loop and
    its method on `Engine` (`service/src/engine/mod.rs`).
 4. **The client**: one method on `Client` (`client/src/lib.rs`) for the request; the words of each

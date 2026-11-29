@@ -16,7 +16,6 @@
 //! restart; then a torrent downloading, the setting turned off and on again, and a stop. So whatever
 //! was generated, each case shows a limit applied and kept, the actor hearing of the setting, and
 //! releasing at a stop.
-
 // macOS only: it reads the power assertion with `pmset` and the listening ports with `lsof`.
 #![cfg(target_os = "macos")]
 
