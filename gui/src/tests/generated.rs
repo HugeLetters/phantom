@@ -59,7 +59,7 @@ enum Link {
     /// A link the service can't add: nobody has it.
     Unknown,
     /// Not a link: Add is off for it.
-    NotALink,
+    PlainText,
     /// A magnet link without an info hash: Add is off for it too.
     NoInfoHash,
     /// Nothing: the field cleared.
@@ -126,7 +126,7 @@ impl Link {
             Link::Magnet(n) => magnet(n),
             Link::TorrentUrl => TORRENT_URL.into(),
             Link::Unknown => UNKNOWN.into(),
-            Link::NotALink => "hello".into(),
+            Link::PlainText => "hello".into(),
             Link::NoInfoHash => "magnet:?dn=Big+Buck+Bunny".into(),
             Link::Empty => String::new(),
             Link::File(n) => format!("/tmp/phantom-generated/file-{n}.torrent"),
@@ -160,7 +160,7 @@ impl Link {
     }
 
     fn of(text: &str) -> Option<Link> {
-        let links = (0..MAGNETS).map(Link::Magnet).chain([Link::TorrentUrl, Link::Unknown, Link::NotALink, Link::NoInfoHash, Link::Empty]);
+        let links = (0..MAGNETS).map(Link::Magnet).chain([Link::TorrentUrl, Link::Unknown, Link::PlainText, Link::NoInfoHash, Link::Empty]);
         links.into_iter().find(|l| l.text() == text.trim())
     }
 }
@@ -646,7 +646,7 @@ impl ReferenceStateMachine for Screen {
             3 => (0..MAGNETS).prop_map(Link::Magnet),
             1 => Just(Link::TorrentUrl),
             3 => Just(Link::Unknown),
-            1 => Just(Link::NotALink),
+            1 => Just(Link::PlainText),
             1 => Just(Link::NoInfoHash),
             1 => Just(Link::Empty),
         ];
@@ -992,7 +992,7 @@ impl StateMachineTest for Screen {
         match &action {
             Action::PasteMagnet(n) => {
                 rt.update(|_, tx| tx.blur());
-                rt.paste(&magnet(*n));
+                rt.paste(magnet(*n));
             }
             Action::AddAll(links) if links.iter().all(|l| l.is_file()) => {
                 rt.drop_files(links.iter().map(|l| l.text().into()).collect(), None);
@@ -1064,7 +1064,7 @@ impl StateMachineTest for Screen {
                 rt.key(KeyEvent { key: Key::Command('a'), mods: Mods { cmd: true, ..Default::default() } });
                 match link {
                     Link::Empty => rt.key(KeyEvent { key: Key::Backspace, mods: Mods::default() }),
-                    link => rt.paste(&link.text()),
+                    link => rt.paste(link.text()),
                 }
             }
             Action::Send { button: true } => press(rt, "add"),

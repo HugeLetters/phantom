@@ -104,7 +104,7 @@ pub(crate) fn desk(service: MemoryService) -> Desk {
         inbox: main_inbox,
         ..Phantom::new(Box::new(service))
     };
-    let mut main = Runtime::new(main, views::view, (960.0, 540.0), env.clone());
+    let mut main = Runtime::new(main, views::view, (960.0, 540.0), env);
     main.poll = Some(poll);
     main.on_key = Some(on_key);
     let state = SettingsWindow::new(looks, Default::default(), AppIcon::default(), to_main, settings_inbox, settings_window);
@@ -458,7 +458,7 @@ fn adding_a_magnet_already_in_the_list_selects_that_torrent() {
     tap(&mut rt, "rows/0");
     assert!(!on_screen(&rt, "rows/29"), "the last row starts out of view");
 
-    rt.paste(&format!("magnet:?xt=urn:btih:{hash}&dn=Another+name"));
+    rt.paste(format!("magnet:?xt=urn:btih:{hash}&dn=Another+name"));
     settle(&mut rt);
     wait(&mut rt, 1.0);
     assert_eq!(rt.state.torrents.len(), 30, "no second row");
@@ -1209,7 +1209,7 @@ fn return_in_an_invalid_field_says_why_too() {
 fn a_bare_info_hash_is_added() {
     let mut rt = app(MemoryService::new());
     tap(&mut rt, "magnet-field");
-    rt.paste(&"0".repeat(40));
+    rt.paste("0".repeat(40));
     settle(&mut rt);
     assert!(enabled(&rt, "add"));
     tap(&mut rt, "add");
@@ -1427,7 +1427,7 @@ fn copying_says_so_in_the_status_bar() {
 
 /// A copied magnet link's notice, told with the first torrent selected; one frame on, so its clock has started.
 fn copy_magnet_notice(rt: &mut Runtime<Phantom>) {
-    rt.update(|s, tx| crate::model::copy_magnet(s, tx));
+    rt.update(crate::model::copy_magnet);
     rt.frame(FRAME);
 }
 

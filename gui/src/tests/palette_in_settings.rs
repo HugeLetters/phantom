@@ -500,7 +500,7 @@ fn the_main_windows_palette_is_unchanged() {
     assert!(!all.iter().any(|n| matches!(n.as_str(), "Done" | "Cancel") || n.starts_with("Split") || n.starts_with("Restore")));
     let groups: Vec<Group> = palette::listed(&d.main.state).iter().map(|e| e.group).collect();
     assert!(!groups.contains(&Group::Here) && !groups.contains(&Group::Sheet));
-    d.main.update(|s, tx| palette::dismiss(s, tx));
+    d.main.update(palette::dismiss);
     d.settle();
     // A place opens Settings there.
     d.main.update(|s, _| palette::open(s));

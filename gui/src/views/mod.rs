@@ -94,9 +94,9 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // On the root, where Rune routes window-level pastes and drops: drop .torrent files
     // anywhere, or paste a magnet link with no field focused.
     ui.root(page, overlays).on_drop_files(|s: &mut Phantom, files, _| add_files(s, files)).accepts_extensions(&["torrent"]).on_paste(
-        |s: &mut Phantom, pasted, _| match AddRequest::link(&pasted) {
+        |s: &mut Phantom, pasted, _| match AddRequest::link(pasted) {
             Ok(request) => add(s, vec![request], Vec::new()),
-            Err(problem) => add(s, Vec::new(), vec![AddFailure::not_a_link(&pasted, problem)]),
+            Err(problem) => add(s, Vec::new(), vec![AddFailure::not_a_link(pasted, problem)]),
         },
     )
 }

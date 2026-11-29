@@ -637,9 +637,9 @@ fn the_arrows_skip_headings_and_wrap() {
     let commands: Vec<String> = groups.iter().flat_map(|(_, l)| l.clone()).collect();
     let highlighted = |rt: &Runtime<Phantom>| labels(rt)[crate::model::palette::highlighted(&rt.state)].clone();
     assert_eq!(highlighted(&rt), commands[0], "the first command, under the first heading");
-    for i in 1..commands.len() {
+    for command in &commands[1..] {
         press(&mut rt, Key::Down);
-        assert_eq!(highlighted(&rt), commands[i], "↓ lands on the next command, across a heading");
+        assert_eq!(highlighted(&rt), *command, "↓ lands on the next command, across a heading");
     }
     press(&mut rt, Key::Down);
     assert_eq!(highlighted(&rt), commands[0], "↓ on the last wraps to the first");

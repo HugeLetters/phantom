@@ -230,7 +230,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     key(&mut d, Key::Escape, false);
     d.main.update(|s, _| palette::open(s));
     step(&mut d, "the main palette open", &mut at);
-    d.main.update(|s, tx| palette::dismiss(s, tx));
+    d.main.update(palette::dismiss);
     d.main.state.clash = Some(crate::model::moving::Clash {
         id: 1,
         name: "Album".into(),

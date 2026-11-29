@@ -390,7 +390,10 @@ fn send(s: &mut Phantom, asking: Asking) {
     }
     if moves.is_empty() {
         // The only torrent, its Move cancelled in its dialog: as asked, nothing to tell.
-        return if selected == 1 { () } else { tell_selection(s, selected, 0, skipped, &to) };
+        if selected != 1 {
+            tell_selection(s, selected, 0, skipped, &to);
+        }
+        return;
     }
     // Sent, even if only some: the notice's buttons were for the whole, and what's not sent was
     // answered for in a dialog.
@@ -436,7 +439,7 @@ fn unmoved_by(s: &Phantom, id: TorrentId, failure: &Failure) -> Unmoved {
     match failure {
         _ if cancelled(failure) => Unmoved { id, name: name(s, id), why: display::not_moved(&NotMoved::Cancelled).into() },
         Failure::Refused(Refusal::Torrent { why, .. }) => Unmoved { id, name: name(s, id), why: display::refused_why(why) },
-        _ => {
+        Failure::Refused(_) | Failure::Failed(_) | Failure::Error(_) => {
             let (what, why) = display::command_failure(&name(s, id), failure);
             Unmoved { id, name: what, why }
         }

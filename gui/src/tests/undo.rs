@@ -429,7 +429,7 @@ fn shorts(rt: &Runtime<Phantom>) -> Vec<String> {
 }
 
 /// 6. ⌘Z with the link field focused and holding text: the field has the key, so the Remove stays;
-/// the text is the field's own to undo. With the field left, ⌘Z undoes the Remove.
+///    the text is the field's own to undo. With the field left, ⌘Z undoes the Remove.
 #[test]
 fn cmd_z_in_the_link_field_is_the_fields_and_leaves_the_remove() {
     let mut rt = two_rows();
@@ -452,7 +452,7 @@ fn cmd_z_in_the_link_field_is_the_fields_and_leaves_the_remove() {
 }
 
 /// 7. The Undo in an old notice, after a newer Remove: off, and pressed it says why, in
-/// `display`'s words; nothing comes back. The newer notice's Undo is on, and after it the older's.
+///    `display`'s words; nothing comes back. The newer notice's Undo is on, and after it the older's.
 #[test]
 fn an_old_notices_undo_is_off_after_a_newer_remove_and_says_why() {
     let mut rt = two_rows();

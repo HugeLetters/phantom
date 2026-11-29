@@ -7,6 +7,9 @@ edition.workspace = true
 name = "phantom"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 proto.workspace = true
 client.workspace = true

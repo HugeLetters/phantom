@@ -2304,7 +2304,7 @@ impl StateMachineTest for Sheet {
         assert_eq!(*sut.dock.borrow(), m.theme_icons(), "and the Dock and the bundle are told");
         if let Some(key) = &m.focus {
             let focused = els.iter().find(|e| e.focused).map(|e| &e.path);
-            assert!(focused.as_deref().is_some_and(|p| p.contains(key.as_str())), "{key} is focused, not {focused:?}");
+            assert!(focused.is_some_and(|p| p.contains(key.as_str())), "{key} is focused, not {focused:?}");
         }
         let Some(sheet) = &w.sheet else { return };
         assert_eq!(sheet.tab, m.tab);
@@ -3234,7 +3234,7 @@ fn a_tone_change_in_settings_redraws_both_windows_at_once() {
     // The Active look's Edit…, whose edits are the real settings. A fresh install's Tone is split:
     // Dark for the Light Appearance.
     press(&mut d, "active-edit");
-    let dark = Look::build(&crate::theme::preset::LookPreset::fresh().dark).ui.tokens().c.clone();
+    let dark = Look::build(&crate::theme::preset::LookPreset::fresh().dark).ui.tokens().c;
     assert_ne!(fill(&d.main, "app"), Some(dark.page), "light to start with");
     // Frames only, as time passes, no springs settled by hand, which would build the main window
     // again anyway.
@@ -3612,7 +3612,7 @@ fn the_editors_halves_are_drawn_each_in_its_halfs_look() {
     d.settings.set_system_dark(false);
     press(&mut d, "active-edit");
     let preset = d.main.state.looks.borrow().preset().clone();
-    let [light, dark] = Appearance::BOTH.map(|a| Look::build(preset.get(a)).ui.tokens().c.clone());
+    let [light, dark] = Appearance::BOTH.map(|a| Look::build(preset.get(a)).ui.tokens().c);
     assert_ne!(light.bg_base, dark.bg_base, "a fresh install's halves look apart");
     let texts = |d: &Desk, key: &str| -> Vec<rune::Color> {
         let Some(path) = d.settings.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.path) else { return vec![] };
@@ -3639,7 +3639,7 @@ fn the_editors_halves_are_drawn_each_in_its_halfs_look() {
     let (card, right) = (rect("halves-card"), rect("edit-tone-right"));
     assert!((right[0] - (card[0] + card[2] / 2.0)).abs() <= 1.0, "the seam in the middle: {right:?} of {card:?}");
     assert!((right[0] + right[2] - (card[0] + card[2])).abs() <= 2.0, "the Dark half to the end");
-    let system = Look::build(preset.get(Appearance::Light)).ui.tokens().c.clone();
+    let system = Look::build(preset.get(Appearance::Light)).ui.tokens().c;
     assert_eq!(fill(&d.settings, "edit-sheet"), Some(system.layer_01), "the sheet itself in the system's");
 }
 
@@ -4303,7 +4303,7 @@ fn a_kept_image_shows_the_themes_icon_until_it_is_read() {
     icon.hold_loads();
     icon.load();
     assert!(icon.poll().is_empty(), "nothing read yet: the first frame doesn't wait for it");
-    assert_eq!(icon.added, [id.clone()], "its tile is there, a placeholder");
+    assert_eq!(icon.added, std::slice::from_ref(&id), "its tile is there, a placeholder");
     assert!(icon.image(&id).is_none() && icon.manifest.as_ref().unwrap().icon(&id).is_none(), "no image yet");
     assert_eq!(icon.choice, Some(choice), "the choice is kept");
     assert_eq!(icon.sides(), Some(["phantom".to_owned(), "full-moon".to_owned()]), "the theme's icon in the half naming it");
@@ -4337,7 +4337,7 @@ fn a_shipped_icons_id_is_not_an_added_image() {
         "phantom".into(),
         file_id(0),
         "phantom".into(),
-        format!("{}", crate::platform::app_icon::FILE),
+        crate::platform::app_icon::FILE.to_string(),
     ]);
     assert_eq!(icon.added, [file_id(0)]);
 }
@@ -4378,7 +4378,7 @@ fn the_app_icon_row_shows_both_halves() {
     assert!(d.settings.find("app-icon-preview-light/mark").is_some() && d.settings.find("app-icon-preview-dark/mark").is_some());
     // ☀ light and ☾ dark, as the chips are: the Light page with its ink, the Dark page with its.
     let fresh = LookPreset::fresh();
-    let [light, dark] = Appearance::BOTH.map(|a| Look::build(fresh.get(a)).ui.tokens().c.clone());
+    let [light, dark] = Appearance::BOTH.map(|a| Look::build(fresh.get(a)).ui.tokens().c);
     let drawn = |half: &str, part: &str| {
         let end = format!("app-icon-preview-{half}/mark{part}");
         d.settings.elements().into_iter().find(|e| e.path.ends_with(&end) && !e.exiting).unwrap_or_else(|| panic!("{end}"))
@@ -4411,7 +4411,7 @@ fn pair_tiles_are_on_the_icons_grid() {
     let icons: Vec<[f32; 4]> =
         std::iter::once("icon-follow".to_owned()).chain((0..8).map(|i| format!("icon-i{i}"))).map(|k| rect(&k)).collect();
     let columns = icons.iter().take_while(|r| r[1] == icons[0][1]).count();
-    assert!(columns >= 2 && columns < 7, "the icons wrap too, in {columns} columns");
+    assert!((2..7).contains(&columns), "the icons wrap too, in {columns} columns");
     let pairs: Vec<[f32; 4]> = (0..7).map(|i| rect(&format!("icon-pair-{i}"))).collect();
     for (i, pair) in pairs.iter().enumerate() {
         assert_eq!(pair[2], icons[0][2], "pair {i} is as wide as an icon's tile");

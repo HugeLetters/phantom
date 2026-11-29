@@ -17,6 +17,9 @@ harness = false
 name = "open_events"
 harness = false
 
+[lints]
+workspace = true
+
 [dependencies]
 proto.workspace = true
 lifecycle.workspace = true

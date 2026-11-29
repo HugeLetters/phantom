@@ -476,7 +476,7 @@ impl State {
         self.list.push(change);
         let counts = |c: &Change| c.is_setting() && !self.held.iter().any(|id| matches!(c, Change::App { id: i, .. } if i == id));
         if self.list.iter().filter(|c| counts(c)).count() > KEPT
-            && let Some(oldest) = self.list.iter().position(|c| counts(c))
+            && let Some(oldest) = self.list.iter().position(counts)
         {
             self.list.remove(oldest);
         }

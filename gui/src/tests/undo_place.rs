@@ -128,7 +128,7 @@ fn the_refusal_offers_no_retry_buttons_and_pressing_copy_keeps_its_notice() {
     undo(&mut rt);
     let id = rt.state.bar.entries().last().expect("a notice").id;
     super::generated::show_notice(&mut rt, id);
-    let drawn = super::generated::texts_under(&mut rt, &format!("notice/{id}"));
+    let drawn = super::generated::texts_under(&rt, &format!("notice/{id}"));
     for other in ["Try again", "Move to…", "Rename…", "Check"] {
         assert!(!drawn.iter().any(|l| l == other), "{other} isn't for a refusal: {drawn:?}");
     }
