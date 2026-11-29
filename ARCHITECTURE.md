@@ -139,6 +139,11 @@ Both run the same machines, so the GUI can't drift from the engine's rules.
 - Tests go through interfaces: GUI behaviour through `model` and the views against the fake
   service, the engine against a real session in a temp dir, the protocol end to end through
   `client`.
+- A fake fakes only the mechanics: where data lives, IO, time. Every decision it makes (what an
+  action does now, what's refused and why, what clients are shown) comes from the same code the
+  real implementation calls, never from a copy of its own, so tests against the fake prove the
+  real rules. A rule the fake needs and can't reach is moved into shared code first (for the
+  service, `lifecycle`); a fake that has to decide something on its own is a design bug.
 - Tests assert properties rather than hand-written outcomes: a machine's table over every
   state × event pair, each in exactly one row with its property, and generated event sequences
   checked against the same rows (`machine`'s harness: events from `every!` samples, or from the type's `generated:` strategy beside them, weighted to boundaries; tables use samples only), the engine and the GUI over generated sequences against a reference model
