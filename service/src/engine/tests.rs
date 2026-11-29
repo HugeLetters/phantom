@@ -1548,8 +1548,13 @@ async fn a_cancelled_check_leaves_the_torrent_not_checked_until_it_is_checked_ag
     settled(&engine).await;
     assert_eq!(find(&engine, id).await.status, Status::Unchecked, "and it stays so");
     assert!(!librqbit_live(&engine, id).await);
+    let added = engine.inspect(move |a| a.torrents[&id].added).await;
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    assert_eq!(find(&engine, id).await.status, Status::Checking, "Resume checks it");
+    // Resume checks it: added to librqbit to check. A small torrent's check can be over by the time
+    // the answer comes, librqbit telling the actor as it ends: Checking, or past it already.
+    let status = find(&engine, id).await.status;
+    assert!(matches!(status, Status::Checking | Status::Downloading), "Resume checks it: {status:?}");
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].added).await, added + 1, "added to librqbit to check");
     wait_for(&engine, id, Status::Downloading).await;
     assert_eq!(librqbit_only_files(&engine, id).await, Some([0].into()), "the check applied it");
     engine.stop().await;
