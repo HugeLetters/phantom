@@ -27,9 +27,10 @@
 //! still running. The torrent comes back as it was before the command, under its id; refused while
 //! one with its info hash is in the list.
 //!
-//! Its settings change as the real service's do, answered by the next poll: a default destination
-//! [`unreachable`](MemoryService::unreachable) is refused, and a pinned port another program
-//! [`has taken`](MemoryService::port_taken) is listened on through a temporary one.
+//! Its settings change by the real service's machine ([`lifecycle::settings`]), answered by the
+//! next poll: a default destination [`unreachable`](MemoryService::unreachable) is refused, and a
+//! pinned port another program [`has taken`](MemoryService::port_taken) is listened on through a
+//! temporary one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
@@ -39,10 +40,11 @@ use std::time::Duration;
 
 use lifecycle::disk::{Disk as Found, Expected, Stamp};
 use lifecycle::seeding::Meter;
+use lifecycle::settings::{self as rules, port};
 use lifecycle::{Do, Event, Lib as Librqbit, Observation, Phase, State, Wants};
 use proto::{
-    AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, ListenPort, Needs, Priority, Refusal, Setting, Settings,
-    Snapshot, Status, TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,
+    AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, Needs, Priority, Refusal, Setting, Settings, Snapshot, Status,
+    TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,
 };
 
 use client::Failure;
@@ -51,6 +53,8 @@ use super::{AddError, AddRequest, Connection, Done, Incoming, Live, Service, ans
 
 mod moving;
 mod renaming;
+#[cfg(test)]
+mod settings_tests;
 mod steps;
 
 const MIB: u64 = 1024 * 1024;
@@ -134,21 +138,17 @@ pub struct MemoryService {
     /// What the next poll hands over, after the listing: answers, in the order they were asked.
     incoming: Vec<Incoming>,
     changed: bool,
-    default_destination: Option<PathBuf>,
-    listen_port: ListenPort,
-    upnp: bool,
-    keep_awake: bool,
-    speed_limits: proto::SpeedLimits,
-    seeding: proto::SeedingLimits,
+    /// The settings and their changes, as the service's machine decides them (#221), and what the
+    /// pretend engine was last made to run with.
+    settings: rules::State,
+    running_with: rules::Settings,
     /// Folders a default destination can't be set to, and why.
     unreachable: BTreeMap<PathBuf, Unavailable>,
     /// Ports another program listens on.
     taken: BTreeSet<NonZeroU16>,
     /// A new port or UPnP fails, as when the torrents don't start again with them.
     restarts_fail: bool,
-    /// The settings changes an `UndoSetting` takes back, each with the settings before it, as the
-    /// real service's (#221); and its count of changes of the settings ([`proto::Configured::at`]).
-    setting_changes: lifecycle::settings::Changes<Settings>,
+    /// Its count of changes of the settings ([`proto::Configured::at`]).
     settings_at: u64,
     /// Each torrent's destination, unless it's the default one.
     destinations: BTreeMap<TorrentId, PathBuf>,
@@ -442,16 +442,11 @@ impl Default for MemoryService {
             last_poll: None,
             incoming: vec![Incoming::Live(Live::Connection(Connection::Connected { since: std::time::Instant::now() }))],
             changed: true,
-            default_destination: Some(downloads()),
-            listen_port: ListenPort::Picked(NonZeroU16::new(51413).unwrap()),
-            upnp: true,
-            keep_awake: false,
-            speed_limits: proto::SpeedLimits::default(),
-            seeding: proto::SeedingLimits::default(),
+            settings: rules::State::new(initial_settings(), 1),
+            running_with: initial_settings(),
             unreachable: BTreeMap::new(),
             taken: BTreeSet::new(),
             restarts_fail: false,
-            setting_changes: lifecycle::settings::Changes::new(1),
             settings_at: 1,
             destinations: BTreeMap::new(),
             disk: Disk::default(),
@@ -662,6 +657,7 @@ impl MemoryService {
     fn change(&mut self, change: DiskChange) {
         let id = match change {
             DiskChange::Restarted => {
+                self.started();
                 self.epoch += 1;
                 (self.version, self.published) = (0, None);
                 self.changed = true;
@@ -694,7 +690,7 @@ impl MemoryService {
                 return;
             }
             DiskChange::DefaultGone { reason } => {
-                self.unreachable.extend(self.default_destination.clone().map(|folder| (folder, reason)));
+                self.unreachable.extend(self.stored().default_destination.clone().map(|folder| (folder.into_path_buf(), reason)));
                 self.changed = true;
                 return;
             }
@@ -704,8 +700,8 @@ impl MemoryService {
                 return;
             }
             DiskChange::DefaultBack => {
-                if let Some(folder) = &self.default_destination {
-                    self.unreachable.remove(folder);
+                if let Some(folder) = self.stored().default_destination.clone() {
+                    self.unreachable.remove(&*folder);
                 }
                 self.changed = true;
                 return;
@@ -775,9 +771,21 @@ impl MemoryService {
 
     /// Where adds that name no destination go; `None`: they're refused, so the app asks first.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub fn with_default_destination(mut self, folder: Option<PathBuf>) -> Self {
-        self.default_destination = folder;
+    pub fn with_default_destination(self, folder: Option<PathBuf>) -> Self {
+        let folder = folder.map(|f| AbsolutePath::new(f).expect("absolute"));
+        self.configured(|settings| settings.default_destination = folder)
+    }
+
+    /// Settings as `settings.json` had them at the start: the engine runs with them.
+    fn configured(mut self, set: impl FnOnce(&mut rules::Settings)) -> Self {
+        set(&mut self.settings.settings);
+        self.running_with = self.settings.settings.clone();
         self
+    }
+
+    /// The settings as kept.
+    fn stored(&self) -> &rules::Settings {
+        &self.settings.settings
     }
 
     /// `bytes` free on the disk every torrent downloads to (500 GiB unless said).
@@ -810,9 +818,8 @@ impl MemoryService {
     }
 
     /// When a finished torrent stops seeding, as if set.
-    pub fn with_seeding(mut self, limits: proto::SeedingLimits) -> Self {
-        self.seeding = limits;
-        self
+    pub fn with_seeding(self, limits: proto::SeedingLimits) -> Self {
+        self.configured(|settings| settings.seeding = limits)
     }
 
     /// Setting `folder` as the default destination is refused, for `reason`; an undo back to it
@@ -836,20 +843,25 @@ impl MemoryService {
         self
     }
 
-    /// Its settings as the real service answers them. It listens on the port, or, while another
-    /// program has a pinned one, on a temporary port.
+    /// Its settings as the real service answers them: the port it listens on is what the engine
+    /// started with decided, on the port, or, while another program has a pinned one, on a
+    /// temporary port.
     fn current_settings(&self) -> Settings {
-        let port = self.listen_port.port();
-        let listening_on = if self.taken.contains(&port) { NonZeroU16::new(54321).unwrap() } else { port };
+        let stored = self.stored();
+        let started = self.starting(self.running_with.listen_port);
+        let listening_on = match port::next(&self.running_with.listen_port, &started) {
+            Some(port::Do::Listen(port) | port::Do::ListenTemporarily(port)) => port,
+            None => unreachable!("the fake's port is picked from the start"),
+        };
         Settings {
-            default_destination: self.default_destination.clone().map(|f| AbsolutePath::new(f).expect("absolute")),
+            default_destination: stored.default_destination.clone(),
             default_destination_unavailable: self.default_unavailable(),
-            listen_port: self.listen_port,
+            listen_port: self.running_with.listen_port.sent().expect("picked from the start"),
             listening_on,
-            upnp: self.upnp,
-            keep_awake: self.keep_awake,
-            speed_limits: self.speed_limits,
-            seeding: self.seeding,
+            upnp: stored.upnp,
+            keep_awake: stored.keep_awake,
+            speed_limits: stored.speed_limits,
+            seeding: stored.seeding,
             reset: Vec::new(),
             records_set_aside: None,
         }
@@ -857,47 +869,22 @@ impl MemoryService {
 
     /// Why the default destination can't be reached, while there is one and it can't.
     fn default_unavailable(&self) -> Option<Unavailable> {
-        self.default_destination.as_ref().and_then(|folder| self.unreachable.get(folder).cloned())
+        self.stored().default_destination.as_ref().and_then(|folder| self.unreachable.get(&**folder).cloned())
     }
 
-    /// As the real service: a port set is pinned, unset keeps it as picked; a picked port another
-    /// program has is replaced.
-    fn set(&mut self, setting: Setting) -> Result<(), Refusal> {
-        match setting {
-            // A folder set is one that can be reached.
-            Setting::DefaultDestination(Some(folder)) => match self.unreachable.get(&*folder) {
-                Some(reason) => return Err(Refusal::DefaultDestination { reason: reason.clone() }),
-                None => {
-                    self.default_destination = Some(folder.into_path_buf());
-                    self.changed = true;
-                }
-            },
-            Setting::DefaultDestination(None) => {
-                self.default_destination = None;
-                self.changed = true;
-            }
-            Setting::ListenPort(Some(port)) => self.listen_port = ListenPort::Pinned(port),
-            Setting::ListenPort(None) => {
-                let port = self.listen_port.port();
-                let free = (1..=u16::MAX).rev().filter_map(NonZeroU16::new).find(|p| !self.taken.contains(p));
-                let port = if self.taken.contains(&port) { free.expect("a free port") } else { port };
-                self.listen_port = ListenPort::Picked(port);
-            }
-            Setting::Upnp(upnp) => self.upnp = upnp.unwrap_or(true),
-            Setting::KeepAwake(on) => self.keep_awake = on.unwrap_or(false),
-            Setting::StopSeeding { at, value } => {
-                let refused = |problem| Refusal::StopSeeding { at, problem };
-                match at {
-                    proto::SeedingLimit::Ratio => self.seeding.ratio = value.map(proto::Ratio::new).transpose().map_err(refused)?,
-                    proto::SeedingLimit::Time => self.seeding.time = value.map(proto::SeedTime::new).transpose().map_err(refused)?,
-                }
-            }
-            Setting::SpeedLimit { direction, bytes_per_sec } => {
-                let limit = bytes_per_sec.map(proto::SpeedLimit::new).transpose();
-                self.speed_limits.set(direction, limit.map_err(|problem| Refusal::SpeedLimit { direction, problem })?);
-            }
-        }
-        Ok(())
+    /// What an engine starting finds of `port`: whether another program has it, and the port the
+    /// OS would give, the highest one free.
+    fn starting(&self, port: port::State) -> port::Observed {
+        let free = port.port().is_some_and(|p| !self.taken.contains(&p));
+        let fresh = (1..=u16::MAX).rev().filter_map(NonZeroU16::new).find(|p| !self.taken.contains(p)).expect("a free port");
+        port::Observed::Starting { free, fresh }
+    }
+
+    /// The engine started (again): its port decided, as the service's.
+    fn started(&mut self) {
+        let started = rules::Observed::Started(self.starting(self.stored().listen_port));
+        self.settings = rules::decide(&self.settings, &rules::Event::Observed(started)).expect("never refused");
+        self.running_with.listen_port = self.stored().listen_port;
     }
 
     /// Decides `event` for torrent `id`, then makes the pretend librqbit match; once its phase
@@ -1015,7 +1002,7 @@ impl MemoryService {
             settings: Some(proto::Configured {
                 at: self.settings_at,
                 settings: self.current_settings(),
-                changes: self.setting_changes.listed(),
+                changes: self.settings.changes.listed(),
             }),
         };
         #[cfg(test)]
@@ -1034,37 +1021,47 @@ impl MemoryService {
         assert_eq!(*first, torrents, "two different snapshots for one (epoch, version, watching)");
     }
 
-    /// `setting`, as `SetSetting` `by` the client's id: one that restarts fails while restarts do,
-    /// changing nothing; one that changes the value is a settings change. The settings now.
+    /// `setting`, as `SetSetting` `by` the client's id, decided by the service's machine. The
+    /// settings now.
     fn change_setting(&mut self, setting: Setting, by: Option<u64>) -> Result<proto::SettingSet, Failure> {
-        let name = setting.name();
-        let restarts = matches!(name, proto::SettingName::ListenPort | proto::SettingName::Upnp);
-        if restarts && self.restarts_fail {
-            return Err(Failure::Failed(proto::ServiceError::NotRestarted { detail: "no room".into() }));
-        }
-        let was = self.current_settings();
-        self.set(setting).map_err(Failure::Refused)?;
-        let now = self.current_settings();
-        let change = (with_field(name, &now, &was) != now).then(|| self.setting_changes.push(name, by, was));
-        self.settings_changed(restarts);
-        Ok(proto::SettingSet { settings: now, change, at: self.settings_at })
+        let before = self.settings.clone();
+        let set = rules::Command::set(setting, by, |folder| self.unreachable.get(&**folder).cloned());
+        let after = rules::decide(&before, &rules::Event::Command(set)).map_err(Failure::Refused)?;
+        self.run_with(after)?;
+        Ok(proto::SettingSet { settings: self.current_settings(), change: self.settings.made_since(&before), at: self.settings_at })
     }
 
-    /// Takes back the newest settings change, as `UndoSetting`: refused, as its value set by hand
-    /// would be, it's dropped all the same; a default folder goes back reachable or not.
+    /// Takes back the newest settings change, as `UndoSetting`: taken off first, so one whose
+    /// restart fails is dropped all the same.
     fn undo_setting_now(&mut self) -> Result<proto::SettingUndone, Failure> {
-        let (change, was) = self.setting_changes.take_newest().ok_or(Failure::Refused(Refusal::NothingToUndo))?;
-        let restarts = matches!(change.name, proto::SettingName::ListenPort | proto::SettingName::Upnp);
-        if restarts && self.restarts_fail {
+        let after = rules::decide(&self.settings, &rules::Event::Command(rules::Command::Undo)).map_err(Failure::Refused)?;
+        let change = self.settings.changes.newest().cloned().expect("an undo decided takes the newest");
+        if let Err(failed) = self.run_with(after.clone()) {
+            self.settings.changes = after.changes;
             self.settings_changed(false);
-            return Err(Failure::Failed(proto::ServiceError::NotRestarted { detail: "no room".into() }));
+            return Err(failed);
         }
-        let back = with_field(change.name, &self.current_settings(), &was);
-        self.default_destination = back.default_destination.map(AbsolutePath::into_path_buf);
-        (self.listen_port, self.upnp, self.keep_awake) = (back.listen_port, back.upnp, back.keep_awake);
-        (self.speed_limits, self.seeding) = (back.speed_limits, back.seeding);
-        self.settings_changed(restarts);
         Ok(proto::SettingUndone { change, settings: self.current_settings() })
+    }
+
+    /// Carries out what the machine says makes the pretend engine run with `after`, which then
+    /// are the settings. A restart fails while [`failing_restarts`](Self::failing_restarts), and
+    /// leaves them as they were: the real service stops instead, which the fake doesn't.
+    fn run_with(&mut self, after: rules::State) -> Result<(), Failure> {
+        let mut world = self.running_with.clone();
+        let mut restarted = false;
+        while let Some(todo) = rules::next(&after, &world) {
+            if todo == rules::Do::Restart {
+                if self.restarts_fail {
+                    return Err(Failure::Failed(proto::ServiceError::NotRestarted { detail: "no room".into() }));
+                }
+                restarted = true;
+            }
+            world = rules::carried_out(&world, &todo, &after);
+        }
+        (self.settings, self.running_with) = (after, world);
+        self.settings_changed(restarted);
+        Ok(())
     }
 
     /// The settings changed: every client hears of it; a new port or UPnP started the engine again,
@@ -1205,7 +1202,7 @@ impl MemoryService {
         }
 
         // Seeding is counted, and stops at a limit, as the engine does it.
-        let limits = lifecycle::seeding::Limits::from(self.seeding);
+        let limits = lifecycle::seeding::Limits::from(self.running_with.seeding);
         let mut reached = Vec::new();
         for t in &self.torrents {
             let Some(m) = self.machines.get_mut(&t.id) else { continue };
@@ -1399,7 +1396,7 @@ impl MemoryService {
             }
         };
         let (id, added) = (torrent.id, Added { id: torrent.id, name: torrent.name.clone(), already_existed: false });
-        if let Some(folder) = destination.map(AbsolutePath::into_path_buf).or_else(|| self.default_destination.clone()) {
+        if let Some(folder) = destination.or_else(|| self.stored().default_destination.clone()).map(AbsolutePath::into_path_buf) {
             self.destinations.insert(id, folder);
         }
         self.torrents.push(torrent);
@@ -1436,7 +1433,7 @@ impl MemoryService {
         let (due, waiting) = std::mem::take(&mut self.adds).into_iter().partition(|a| a.sent_at.is_some_and(|at| now - at >= a.secs));
         self.adds = waiting;
         for PendingAdd { sources, destination, done, .. } in due {
-            let results = if destination.is_none() && self.default_destination.is_none() {
+            let results = if destination.is_none() && self.stored().default_destination.is_none() {
                 sources.into_iter().map(|source| Err(AddError::NoDestination(source))).collect()
             } else {
                 sources.into_iter().map(|source| self.add_one(source, destination.clone())).collect()
@@ -1676,6 +1673,15 @@ fn downloads() -> PathBuf {
     PathBuf::from(DOWNLOADS)
 }
 
+/// The settings a fake starts with: its port picked, adds into [`DOWNLOADS`].
+fn initial_settings() -> rules::Settings {
+    rules::Settings {
+        listen_port: port::State::Picked(NonZeroU16::new(51413).unwrap()),
+        default_destination: Some(AbsolutePath::new(downloads()).expect("absolute")),
+        ..rules::Settings::default()
+    }
+}
+
 impl Service for MemoryService {
     fn add(&mut self, sources: Vec<AddRequest>, destination: Option<AbsolutePath>, done: Done<Vec<Result<Added, AddError>>>) {
         // Together, one batch is answered when its slowest add is.
@@ -1830,23 +1836,6 @@ impl Service for MemoryService {
             || self.torrents.iter().any(|t| matches!(t.status, Status::Downloading | Status::Seeding));
         active.then_some(Duration::from_millis(500))
     }
-}
-
-/// `now` with the setting `name` as it is in `was`, as the real service's.
-fn with_field(name: proto::SettingName, now: &Settings, was: &Settings) -> Settings {
-    use proto::SettingName;
-    let mut back = now.clone();
-    match name {
-        SettingName::DefaultDestination => back.default_destination = was.default_destination.clone(),
-        SettingName::ListenPort => back.listen_port = was.listen_port,
-        SettingName::Upnp => back.upnp = was.upnp,
-        SettingName::KeepAwake => back.keep_awake = was.keep_awake,
-        SettingName::DownloadLimit => back.speed_limits.download = was.speed_limits.download,
-        SettingName::UploadLimit => back.speed_limits.upload = was.speed_limits.upload,
-        SettingName::SeedRatio => back.seeding.ratio = was.seeding.ratio,
-        SettingName::SeedTime => back.seeding.time = was.seeding.time,
-    }
-    back
 }
 
 /// The display name, info hash and trackers an add's source implies, as the real service reports

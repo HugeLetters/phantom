@@ -1,117 +1,35 @@
 //! Service settings persisted as `settings.json` in the data dir. Settings are the defaults plus
 //! whatever the file overrides: a setting that is missing, or invalid, has its default, so files
 //! from older versions load ([`proto::tolerant`]). The ones reset are reported, and the bad file
-//! is kept as `settings.invalid.json`.
-
-pub mod machine;
+//! is kept as `settings.invalid.json`. What a change does is [`lifecycle::settings`]'s, the
+//! machine the GUI's fake runs too; this is where they're kept, and the port probed at a start.
 
 use std::net::{Ipv6Addr, TcpListener};
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use lifecycle::settings::INTERNAL;
+pub use lifecycle::settings::Settings;
+use lifecycle::settings::port::{self as machine, Do, Event, Observed};
 use proto::tolerant::{self, Decoded};
-use proto::{AbsolutePath, Ratio, SeedTime, SeedingLimits, SpeedLimit, SpeedLimits};
-use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use machine::{Do, Event, Observed, State as ListenPort};
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(from = "File", into = "File")]
-pub struct Settings {
-    /// Port for incoming peer connections ([`machine`]).
-    pub listen_port: ListenPort,
-    /// Ask the router to forward the port to us.
-    pub upnp: bool,
-    /// Where an add that names no destination goes. None: clients ask on every add.
-    pub default_destination: Option<AbsolutePath>,
-    /// Keep the Mac awake while a torrent downloads ([`crate::awake`]).
-    pub keep_awake: bool,
-    /// For all torrents together, set on the running engine.
-    pub speed_limits: SpeedLimits,
-    /// When a finished torrent stops seeding (#123).
-    pub seeding: SeedingLimits,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            listen_port: ListenPort::Unpicked,
-            upnp: true,
-            default_destination: None,
-            keep_awake: false,
-            speed_limits: SpeedLimits::default(),
-            seeding: SeedingLimits::default(),
-        }
-    }
-}
-
-/// `settings.json` as written, the same since before [`ListenPort`]: its port is two fields, 0
-/// meaning not picked yet. A file pinning 0 is unpicked.
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-struct File {
-    listen_port: u16,
-    listen_port_pinned: bool,
-    upnp: bool,
-    default_destination: Option<AbsolutePath>,
-    keep_awake: bool,
-    /// Bytes per second; one that isn't a [`SpeedLimit`] doesn't decode, so it's reset.
-    download_limit: Option<SpeedLimit>,
-    upload_limit: Option<SpeedLimit>,
-    /// In hundredths, and minutes; one out of range doesn't decode, so it's reset.
-    seed_ratio: Option<Ratio>,
-    seed_time: Option<SeedTime>,
-}
-
-impl Default for File {
-    fn default() -> Self {
-        Settings::default().into()
-    }
-}
-
-impl From<File> for Settings {
-    fn from(file: File) -> Self {
-        let listen_port = match (NonZeroU16::new(file.listen_port), file.listen_port_pinned) {
-            (None, _) => ListenPort::Unpicked,
-            (Some(port), false) => ListenPort::Picked(port),
-            (Some(port), true) => ListenPort::Pinned(port),
-        };
-        Self {
-            listen_port,
-            upnp: file.upnp,
-            default_destination: file.default_destination,
-            keep_awake: file.keep_awake,
-            speed_limits: SpeedLimits { download: file.download_limit, upload: file.upload_limit },
-            seeding: SeedingLimits { ratio: file.seed_ratio, time: file.seed_time },
-        }
-    }
-}
-
-impl From<Settings> for File {
-    fn from(settings: Settings) -> Self {
-        Self {
-            listen_port: settings.listen_port.port().map_or(0, NonZeroU16::get),
-            listen_port_pinned: matches!(settings.listen_port, ListenPort::Pinned(_)),
-            upnp: settings.upnp,
-            default_destination: settings.default_destination,
-            keep_awake: settings.keep_awake,
-            download_limit: settings.speed_limits.download,
-            upload_limit: settings.speed_limits.upload,
-            seed_ratio: settings.seeding.ratio,
-            seed_time: settings.seeding.time,
-        }
-    }
-}
-
-/// Kept by the service itself: a person doesn't set whether a port is pinned.
-const INTERNAL: [&str; 1] = ["listen_port_pinned"];
-
-impl Settings {
+/// The settings as `settings.json` keeps them, and the port a start listens on.
+pub trait Stored: Sized {
     /// The settings in `dir`, and the names of those reset. A file with resets is repaired: the
     /// settings are written over it, after a copy of it is kept.
-    pub fn load(dir: &Path) -> Result<Decoded<Self>> {
+    fn load(dir: &Path) -> Result<Decoded<Self>>;
+
+    fn save(&self, dir: &Path) -> Result<()>;
+
+    /// The port to listen on as the engine starts, and the port setting as clients see it, decided
+    /// by the [`machine`] from whether the port is free; a port newly picked is saved.
+    fn start_listening(&mut self, dir: &Path) -> Result<(NonZeroU16, proto::ListenPort)>;
+}
+
+impl Stored for Settings {
+    fn load(dir: &Path) -> Result<Decoded<Self>> {
         let decoded = tolerant::load::<Self>(&path(dir), &INTERNAL)?;
         if !decoded.reset.is_empty() {
             warn!(reset = ?decoded.reset, "invalid settings reset to their defaults, the file is kept as settings.invalid.json");
@@ -120,19 +38,16 @@ impl Settings {
         Ok(decoded)
     }
 
-    pub fn save(&self, dir: &Path) -> Result<()> {
+    fn save(&self, dir: &Path) -> Result<()> {
         std::fs::write(path(dir), serde_json::to_vec_pretty(self)?)?;
         Ok(())
     }
 
-    /// The port to listen on as the engine starts, and the port setting as clients see it, decided
-    /// by the [`machine`] from whether the port is free; a port newly picked is saved.
-    //
     // Port policy: a random port is picked once and kept, so a forward the user set up by hand
     // on their router keeps working across restarts. A port the user set (pinned) is never
     // changed. UPnP is on by default, as in Transmission and qBittorrent, so most routers
     // forward the port without the user doing anything.
-    pub fn start_listening(&mut self, dir: &Path) -> Result<(NonZeroU16, proto::ListenPort)> {
+    fn start_listening(&mut self, dir: &Path) -> Result<(NonZeroU16, proto::ListenPort)> {
         let free = self.listen_port.port().is_some_and(port_is_free);
         let observed = Observed::Starting { free, fresh: random_free_port()? };
         let Ok(decided) = machine::decide(&self.listen_port, &Event::Observed(observed));
@@ -155,7 +70,9 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    use lifecycle::settings::port::State as ListenPort;
     use proptest::prelude::*;
+    use proto::{AbsolutePath, Ratio, SeedTime, SeedingLimits, SpeedLimit, SpeedLimits};
 
     use super::*;
 

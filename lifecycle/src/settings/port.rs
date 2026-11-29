@@ -1,6 +1,6 @@
-//! The listening port (#65): a port picked once and kept, or one the user pinned. The service
-//! decides it at every start of the engine, from whether the port is free, and on the user's set
-//! and unset.
+//! The listening port (#65): a port picked once and kept, or one the user pinned, the service's
+//! and the GUI's fake's. Decided at every start of the engine, from whether the port is free, and
+//! on the user's set and unset.
 //!
 //! | State | At start | Becomes | Listens on |
 //! |---|---|---|---|
@@ -104,8 +104,7 @@ pub fn next(state: &State, observed: &Observed) -> Option<Do> {
 }
 
 /// The listening port as a [`Machine`](::machine::Machine): [`decide`] and [`next`],
-/// given the start that was decided. Only ever named, as a type.
-#[allow(dead_code)]
+/// given the start that was decided.
 pub struct Port;
 
 impl ::machine::Machine for Port {
