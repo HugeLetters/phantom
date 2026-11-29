@@ -5,6 +5,9 @@ edition.workspace = true
 
 # What every machine is: the `Machine` trait, `Every` and `every!`, and the table and sequence
 # harness for tests.
+[lints]
+workspace = true
+
 [dependencies]
 proptest = { version = "1.12", optional = true }
 
