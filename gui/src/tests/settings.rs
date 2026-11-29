@@ -2214,14 +2214,14 @@ impl StateMachineTest for Sheet {
             Step::OtherUndo => sut.disk.change(DiskChange::UndoneByAnother),
             Step::Restarts { fail } => sut.disk.change(DiskChange::RestartsFailing(*fail)),
         }
-        d.settle();
-        // What changed on the service's side streams in.
+        // What changed on the service's side streams in before the frames that settle it.
         if matches!(
             step,
             Step::FolderGone(_) | Step::FolderBack | Step::OtherRemove(_) | Step::OtherUndoAction | Step::Other(_) | Step::OtherUndo
         ) {
-            d.streamed(&sut.probe);
+            d.stream_in(&sut.probe);
         }
+        d.settle();
         sut
     }
 

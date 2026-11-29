@@ -168,10 +168,11 @@ impl Desk {
         self.frame(FRAME);
     }
 
-    /// [`streamed`], with frames of both windows.
-    pub fn streamed(&mut self, probe: &Probe) {
+    /// A frame of both windows, so the service takes what was done, then more until its stream has
+    /// sent what that changed, as [`streamed`] does; the caller settles after.
+    pub fn stream_in(&mut self, probe: &Probe) {
+        self.frame(FRAME);
         frames_until_streamed(probe, || self.frame(FRAME));
-        self.settle();
     }
 
     /// Frames for `secs` of the app clock.
