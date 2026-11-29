@@ -935,15 +935,85 @@ struct Sut {
     dock: Rc<RefCell<Icons>>,
 }
 
+/// The model at the start: restarts failing or not, the Look Preset, the saved ones (`current`: the
+/// active one among them, as "Current"), and where it starts (below 5: Settings open on
+/// Appearance; 2, with the App icon's sheet open; 3, the first saved preset's editor; 4, the
+/// Active look's).
+fn start_model(restarts_fail: bool, preset: LookPreset, mut saved: Vec<SavedPreset>, current: bool, start: u8) -> Model {
+    let manifest = manifest();
+    let ids: Vec<String> = manifest.icons().iter().map(|i| i.id.clone()).collect();
+    let pairs: Vec<Icons> = manifest.pairs().iter().map(|p| p.icons()).collect();
+    let name = Name::parse("Current").unwrap();
+    if current && saved.iter().all(|s| s.name != name) {
+        saved.push(SavedPreset { name, preset: preset.clone() });
+    }
+    let mut m = Model {
+        stored: Stored {
+            folder: Some(PathBuf::from(crate::service::DOWNLOADS)),
+            port: ListenPort::Picked(NonZeroU16::new(51413).unwrap()),
+            upnp: true,
+            keep_awake: false,
+            speed_limits: SpeedLimits::default(),
+            seeding: SeedingLimits::default(),
+        },
+        open: false,
+        main: true,
+        front: Some(Which::Main),
+        tab: Tab::General,
+        field: String::new(),
+        port_refused: None,
+        folder_refused: false,
+        gone: BTreeMap::new(),
+        limit_fields: Default::default(),
+        limits_refused: Default::default(),
+        seeding_fields: Default::default(),
+        seeding_refused: Default::default(),
+        choice: None,
+        icons_open: false,
+        visit: 0,
+        icons_was: None,
+        added: Vec::new(),
+        ids,
+        pairs,
+        restarts_fail,
+        errors: 0,
+        focus: None,
+        preset: preset.clone(),
+        dark: true,
+        sheet: None,
+        opened: None,
+        kept: Presets { active: preset.clone(), saved: saved.clone() },
+        focused: None,
+        changes: Vec::new(),
+        told: Vec::new(),
+        rows: TORRENTS.iter().map(|(id, _)| *id).collect(),
+        saved: saved.clone(),
+        save_as: None,
+        name_refused: None,
+        name_focused: false,
+    };
+    if start < 5 {
+        m.opened();
+        m.tab = Tab::Appearance;
+    }
+    // The App icon's sheet open.
+    if start == 2 {
+        m.open_icons();
+    }
+    if start == 3 && !m.saved.is_empty() {
+        m.open_editor(Target::Saved(m.saved[0].name.clone()));
+    }
+    if start == 4 {
+        m.open_editor(Target::Active);
+    }
+    m
+}
+
 impl ReferenceStateMachine for Sheet {
     type State = Model;
     type Transition = Step;
 
     fn init_state() -> BoxedStrategy<Model> {
-        let manifest = manifest();
-        let ids: Vec<String> = manifest.icons().iter().map(|i| i.id.clone()).collect();
-        let pairs: Vec<Icons> = manifest.pairs().iter().map(|p| p.icons()).collect();
-        let home = Some(PathBuf::from(crate::service::DOWNLOADS));
         // A fresh install's; one theme in both halves, its values the same, so its fields start
         // joined; or any.
         let same = crate::theme::tests::theme_look().prop_map(|look| LookPreset { light: look.clone(), dark: look });
@@ -964,72 +1034,7 @@ impl ReferenceStateMachine for Sheet {
         // of those with a sheet open, the first saved preset's or the Active look's, as after
         // their Edit…: the most controls, reached in fewer steps.
         (0..4u8, preset, crate::theme::saved::tests::saved(), any::<bool>(), 0..7u8)
-            .prop_map(move |(n, preset, mut saved, current, start)| {
-                let name = Name::parse("Current").unwrap();
-                if current && saved.iter().all(|s| s.name != name) {
-                    saved.push(SavedPreset { name, preset: preset.clone() });
-                }
-                let mut m = Model {
-                    stored: Stored {
-                        folder: home.clone(),
-                        port: ListenPort::Picked(NonZeroU16::new(51413).unwrap()),
-                        upnp: true,
-                        keep_awake: false,
-                        speed_limits: SpeedLimits::default(),
-                        seeding: SeedingLimits::default(),
-                    },
-                    open: false,
-                    main: true,
-                    front: Some(Which::Main),
-                    tab: Tab::General,
-                    field: String::new(),
-                    port_refused: None,
-                    folder_refused: false,
-                    gone: BTreeMap::new(),
-                    limit_fields: Default::default(),
-                    limits_refused: Default::default(),
-                    seeding_fields: Default::default(),
-                    seeding_refused: Default::default(),
-                    choice: None,
-                    icons_open: false,
-                    visit: 0,
-                    icons_was: None,
-                    added: Vec::new(),
-                    ids: ids.clone(),
-                    pairs: pairs.clone(),
-                    restarts_fail: n == 0,
-                    errors: 0,
-                    focus: None,
-                    preset: preset.clone(),
-                    dark: true,
-                    sheet: None,
-                    opened: None,
-                    kept: Presets { active: preset.clone(), saved: saved.clone() },
-                    focused: None,
-                    changes: Vec::new(),
-                    told: Vec::new(),
-                    rows: TORRENTS.iter().map(|(id, _)| *id).collect(),
-                    saved: saved.clone(),
-                    save_as: None,
-                    name_refused: None,
-                    name_focused: false,
-                };
-                if start < 5 {
-                    m.opened();
-                    m.tab = Tab::Appearance;
-                }
-                // The App icon's sheet open.
-                if start == 2 {
-                    m.open_icons();
-                }
-                if start == 3 && !m.saved.is_empty() {
-                    m.open_editor(Target::Saved(m.saved[0].name.clone()));
-                }
-                if start == 4 {
-                    m.open_editor(Target::Active);
-                }
-                m
-            })
+            .prop_map(|(n, preset, saved, current, start)| start_model(n == 0, preset, saved, current, start))
             .boxed()
     }
 
@@ -1741,11 +1746,12 @@ fn act(mut m: Model, step: &Step) -> Model {
             m.field = m.port_text();
             m.port_refused = None;
         }
+        // With restarts failing, the first press fails and changes nothing, so a second, back to
+        // what's stored, is no change: nothing restarts, and only the first is listed.
         Step::Toggle { switch: Switch::Upnp, twice } => {
-            let times = if *twice { 2 } else { 1 };
             if m.restarts_fail {
-                m.errors += times;
-            } else if times == 1 {
+                m.errors += 1;
+            } else if !*twice {
                 m.stored.upnp = !m.stored.upnp;
             }
         }
@@ -3254,6 +3260,27 @@ fn every_setting_is_on_exactly_one_tab() {
 fn config() -> Config {
     let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
     Config { cases, max_shrink_iters: 1024, ..Config::default() }
+}
+
+/// Runs `steps` from `m` as the property test does, each checked after.
+fn replay(m: Model, steps: &[Step]) {
+    let mut sut = Sheet::init_test(&m);
+    Sheet::check_invariants(&sut, &m);
+    let mut m = m;
+    for step in steps {
+        assert!(<Sheet as ReferenceStateMachine>::preconditions(&m, step), "{step:?} can be taken");
+        m = <Sheet as ReferenceStateMachine>::apply(m, step);
+        sut = <Sheet as StateMachineTest>::apply(sut, &m, step.clone());
+        Sheet::check_invariants(&sut, &m);
+    }
+}
+
+/// #545: the first press fails and stores nothing; the second, back to what's stored, is no
+/// change, so it tries no restart.
+#[test]
+fn upnp_pressed_twice_with_restarts_failing_lists_one_failure() {
+    let m = start_model(true, LookPreset::fresh(), Vec::new(), false, 0);
+    replay(m, &[Step::Tab(Tab::Network), Step::Toggle { switch: Switch::Upnp, twice: true }]);
 }
 
 prop_state_machine! {
