@@ -28,7 +28,7 @@ mkdir -p "$stubs"
 : > "$stubs/empty.c"
 zig cc -target "x86_64-linux-gnu.$GLIBC" -shared -o "$stubs/libxkbcommon.so" "$stubs/empty.c"
 
-# Stripped: a third of the size, for a file sent around (a crash's backtrace loses its names).
+# Stripped: about a quarter smaller, for a file sent around (a crash's backtrace loses its names).
 CARGO_PROFILE_RELEASE_STRIP=symbols \
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-L native=$(cd "$stubs" && pwd)" \
   cargo zigbuild --release --target "$TRIPLE.$GLIBC" --bin phantom-gui --bin phantom-service --bin phantom
