@@ -163,7 +163,7 @@
    sensitive (a new dependency, data formats on disk, anything hard to undo); the rest merge
    once the coordinator's review passes.
 
-   **Review depth follows risk.** Engine, gate and data-format PRs get an adversarial review. Every
+   **Review depth follows risk.** Engine, gate and data-format PRs get an adversarial review (its passes, per area: [docs/review.md](review.md)). Every
    other PR gets one review, whose reviewer fixes small findings itself rather than reporting
    them back. A new mechanism (a new state, a new stored file, a new way the engine and the gate
    talk) gets a short design note on the desk before it's built, so a design the user would drop
