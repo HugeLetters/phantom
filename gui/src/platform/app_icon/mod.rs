@@ -217,6 +217,7 @@ impl Manifest {
         &self.icons[self.default]
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     pub fn is_default(&self, icon: &Icon) -> bool {
         std::ptr::eq(icon, self.default())
     }
