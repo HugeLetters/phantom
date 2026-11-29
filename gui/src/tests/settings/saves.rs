@@ -134,7 +134,13 @@ fn the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise() {
         match end {
             "done" => press(&mut d, "edit-done"),
             "cancel" => press(&mut d, "edit-cancel"),
-            "escape" => d.key(KeyEvent { key: Key::Escape, mods: Mods::default() }),
+            "escape" => {
+                // The color's picker, open, closes first; then the sheet.
+                for _ in 0..2 {
+                    d.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+                    d.settle();
+                }
+            }
             "cmd-w" => d.key(super::cmd('w')),
             _ => d.close_button(Which::Settings),
         }
