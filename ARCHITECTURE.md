@@ -97,6 +97,8 @@ Both run the same machines, so the GUI can't drift from the engine's rules.
 | `gui/src/platform/` | macOS integration: magnet links, files opened from Finder, Reveal in Finder, the App icon (choice and manifest resolved purely; AppKit sets the Dock and bundle icons), the menu bar (`menu_bar.rs` shows what `gui/src/menu_bar.rs` builds: Rune's custom items, and through `menu_bar/appkit.rs` the standard Edit items' wording and greying, keys shown only while their menu is open, and Help), the Settings window's size and place kept from one run to the next (AppKit's frame autosave). |
 | `design/` | Icons and theme references. |
 
+The service's log, `service.log` in the data dir: [docs/service-log.md](docs/service-log.md).
+
 ## Principles
 
 - **A right model makes edge cases disappear.** Many special cases mean the model is wrong or too
