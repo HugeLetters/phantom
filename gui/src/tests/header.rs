@@ -318,11 +318,9 @@ fn the_header_fits_whole_wherever_the_window_buttons_are() {
                 }
                 let placeholder = generated::texts_under(&rt, "magnet-field").concat();
                 assert!(PLACEHOLDERS.contains(&placeholder.as_str()), "{at}: {placeholder:?}");
-                let cut = rt.elements().into_iter().filter(|e| !e.exiting && e.path.contains("magnet-field") && e.text.is_some());
-                for text in cut {
-                    let size = text.text_size.unwrap_or_default();
-                    assert!(size[0] <= text.rect[2] + 0.5, "{at}: {:?} cut: {size:?} in {:?}", text.text, text.rect);
-                }
+                let ui = crate::ui::Ui::phantom(dark);
+                assert!(ui.placeholder_fits(&placeholder, field[2] + 0.5), "{at}: {placeholder:?} cut in {field:?}");
+                // In the window's middle wherever that leaves the placeholder whole: at the default size.
                 if w >= 960.0 {
                     let add = rect(&rt, "add-focus");
                     let middle = (field[0] + add[0] + add[2]) / 2.0;

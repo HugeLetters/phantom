@@ -20,7 +20,12 @@ pub struct TextField<'a> {
 impl Ui {
     /// Whether `placeholder` fits a field `width` points wide, whole.
     pub fn placeholder_fits(&self, placeholder: &str, width: f32) -> bool {
-        rune::text::measure(placeholder, &[], self.k.ty.ui_compact, None).0 <= width - 2.0 * PLACEHOLDER_INSET
+        self.placeholder_width(placeholder) <= width
+    }
+
+    /// How wide a field must be to show `placeholder` whole.
+    pub fn placeholder_width(&self, placeholder: &str) -> f32 {
+        rune::text::measure(placeholder, &[], self.k.ty.ui_compact, None).0 + 2.0 * PLACEHOLDER_INSET
     }
 
     /// `label` names the field for accessibility; `edit` is its text in the app's state.

@@ -40,6 +40,8 @@ pub struct Band {
     pub add: f32,
     pub add_file: f32,
     pub menu: f32,
+    /// How wide the field must be for its shortest placeholder to show whole.
+    pub least: f32,
     pub edge: f32,
     pub gap: f32,
 }
@@ -75,13 +77,15 @@ impl Band {
     }
 
     /// The field's width: as wide as keeping it (with Add at its end) in the window's middle
-    /// leaves, up to [`FIELD_MAX`].
+    /// leaves, up to [`FIELD_MAX`]; where that would cut even its shortest placeholder (the window
+    /// buttons at one end, the main menu at the other), as wide as that placeholder needs, off the
+    /// middle, while the band has the room.
     pub fn field(self) -> f32 {
         let left = self.lead() + self.gap + DRAG_MIN;
         let right = 2.0 * self.gap + self.add_file + DRAG_MIN + self.trail();
         let centred = self.width - 2.0 * left.max(right) - self.gap - self.add;
         let room = self.width - self.fixed() - 2.0 * DRAG_MIN;
-        centred.min(room).clamp(FIELD_LEAST, FIELD_MAX)
+        centred.max(self.least).min(room).clamp(FIELD_LEAST, FIELD_MAX)
     }
 
     /// The free room left and right of the field, each [`DRAG_MIN`] at least: as much on the left as

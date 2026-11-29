@@ -80,6 +80,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         add: cx.layout_size("add-focus").map_or(50.0, |[w, _]| w),
         add_file: cx.layout_size("add-file").map_or(84.0, |[w, _]| w),
         menu: cx.layout_size(header_menu::BUTTON).map_or(32.0, |[w, _]| w),
+        least: ui.placeholder_width(toolbar::PLACEHOLDERS[toolbar::PLACEHOLDERS.len() - 1]),
         edge: sp.s6,
         gap: sp.s3,
     };
