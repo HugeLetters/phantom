@@ -584,6 +584,13 @@ fn spec() -> AppSpec<Phantom> {
                 band_scene(s, "appmenu:close");
                 s.menu = menu::Menu::Open(menu::Open::Main);
             }),
+            // Its Window menu while Settings is open: Phantom and Settings.
+            ("main-menu-window", |s| {
+                band_scene(s, "appmenu:close");
+                s.settings_shown = true;
+                s.menu = menu::Menu::Open(menu::Open::Main);
+                s.main_menu = views::main_menu::Subs::at("Window");
+            }),
             ("main-menu-torrent", |s| {
                 band_scene(s, "appmenu:close");
                 s.menu = menu::Menu::Open(menu::Open::Main);
