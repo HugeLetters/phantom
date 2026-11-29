@@ -1,12 +1,15 @@
 //! macOS integration: what the system hands Phantom from outside its window, the magnet links
 //! clicked anywhere and the .torrent files opened from Finder (the bundle declares both), and
 //! what Phantom hands it: Open and Reveal in Finder, the App icon, the menu bar's own items, and
-//! the Settings window's frame, kept from one run to the next ([`remember_frame`]).
+//! the Settings window's frame, kept from one run to the next ([`remember_frame`]). On Linux the
+//! same two hooks get a launch's magnet link or file from its arguments ([`launch_args`]).
 
 pub mod app_icon;
 pub mod desktop_entry;
 pub mod dock_icon;
 pub mod instance;
+#[cfg(target_os = "linux")]
+pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
 
@@ -26,6 +29,9 @@ use crate::service::AddRequest;
 /// Rune's `on_open_url`: macOS hands us a link; bring the window back and add it (asking where,
 /// without a default destination: the picker shows with the window).
 pub fn open_url(s: &mut Phantom, url: &str, _: &mut Tx) {
+    // Linux: a launch's magnet reaches Rune as `magnet://?…` (`launch_args`).
+    #[cfg(target_os = "linux")]
+    let url = &*launch_args::magnet(url);
     match open_link(url) {
         Ok(request) => {
             s.window.raise();
@@ -312,6 +318,10 @@ pub fn relaunch_command(pid: u32, exe: &Path, args: &[String], env: &[(String, S
             }
             sh.arg(app)
         }
+        // Linux: what this launch was opened with (`launch_args`) stays behind.
+        #[cfg(target_os = "linux")]
+        None => sh.arg(exe).args(launch_args::without_routed(args)),
+        #[cfg(not(target_os = "linux"))]
         None => sh.arg(exe).args(args),
     };
     sh
@@ -454,6 +464,21 @@ mod tests {
         let a = args(&bare);
         assert!(a[1].starts_with("while kill -0 7 ") && a[1].ends_with("exec \"$@\""), "{a:?}");
         assert_eq!(a[3..], ["/tmp/target/debug/phantom-gui", "--flag"], "a bare binary keeps the environment by itself");
+    }
+
+    /// Linux: the launch's magnet or file reached this process as `magnet://?…` and `file://…`
+    /// (`launch_args`); a restart after an update must not add them again, so they stay behind.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_restart_does_not_pass_on_the_launchs_magnet_or_file() {
+        let args = |c: &std::process::Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let launch = ["magnet://?xt=urn:btih:1".to_owned(), "file:///tmp/a.torrent".to_owned(), "https://x.test/a".to_owned()];
+        let a = args(&relaunch_command(7, Path::new("/opt/phantom/phantom-gui"), &launch, &[]));
+        assert_eq!(a[3..], ["/opt/phantom/phantom-gui"], "{a:?}");
+        let kept = ["--flag".to_owned(), "value".to_owned()];
+        let mixed: Vec<String> = kept.iter().cloned().chain(launch).collect();
+        let a = args(&relaunch_command(7, Path::new("/opt/phantom/phantom-gui"), &mixed, &[]));
+        assert_eq!(a[3..], ["/opt/phantom/phantom-gui", "--flag", "value"], "{a:?}");
     }
 
     /// The environment forwarded is the two folders, when set.

@@ -4,6 +4,11 @@
 //! place finds them as it would write them and leaves them alone; one from elsewhere rewrites
 //! them. `scripts/install-linux.sh` has the installed GUI write them ([`WRITE_FLAG`]), so this
 //! file is the only source of their content.
+//!
+//! The entry says Phantom opens magnet links and .torrent files (`MimeType`, and `%u` in `Exec`:
+//! one link or file per launch, see `launch_args`), so the desktop lists it among the apps for
+//! them. It never makes itself their default: that stays what the user chose, in Settings ▸
+//! Default Applications or "Open With".
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::io;
@@ -42,6 +47,9 @@ pub fn chosen(data_home: &Path) -> bool {
     PNG_SIZES.iter().any(|&size| png_file(data_home, size).exists())
 }
 
+/// What the entry says it opens: magnet links and .torrent files.
+const MIME_TYPES: &str = "x-scheme-handler/magnet;application/x-bittorrent;";
+
 /// The entry for the GUI at `exe`, or `None` when the path isn't UTF-8, as a `.desktop` file
 /// must be.
 pub fn entry(exe: &Path) -> Option<String> {
@@ -52,12 +60,13 @@ Type=Application
 Name=Phantom
 GenericName=BitTorrent Client
 Comment=Download and share files over BitTorrent
-Exec={exec}
+Exec={exec} %u
 TryExec={try_exec}
 Icon={APP_ID}
 Terminal=false
 Categories=Network;FileTransfer;P2P;
 Keywords=torrent;bittorrent;magnet;
+MimeType={MIME_TYPES}
 StartupNotify=true
 StartupWMClass={APP_ID}
 ",
@@ -157,7 +166,23 @@ fn write_for_this_exe() -> io::Result<Wrote> {
     if !exe.is_file() {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is gone", exe.display())));
     }
-    write(&home, &exe)
+    let wrote = write(&home, &exe)?;
+    if wrote == Wrote::Written {
+        refresh_mime_cache(&home);
+    }
+    Ok(wrote)
+}
+
+/// Has the desktop know the entry's `MimeType` now (`update-desktop-database` rewrites
+/// `mimeinfo.cache` beside it), rather than at its next scan. The tool is optional (it comes with
+/// `desktop-file-utils`) and a failure costs only that wait.
+fn refresh_mime_cache(data_home: &Path) {
+    let _ = std::process::Command::new("update-desktop-database")
+        .arg(data_home.join("applications"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 /// At a GUI launch: the entry points here from now on. A failure only costs the menu entry, so
@@ -201,7 +226,7 @@ mod tests {
         assert!(entry.starts_with("[Desktop Entry]\n"));
         assert_eq!(value(&entry, "StartupWMClass"), APP_ID);
         assert_eq!(value(&entry, "Icon"), APP_ID, "the icon theme's name, not a path");
-        assert_eq!(value(&entry, "Exec"), "/opt/phantom/phantom-gui", "nothing to quote");
+        assert_eq!(value(&entry, "Exec"), "/opt/phantom/phantom-gui %u", "nothing to quote");
         assert_eq!(value(&entry, "TryExec"), "/opt/phantom/phantom-gui");
     }
 
@@ -211,12 +236,27 @@ mod tests {
     #[test]
     fn exec_quotes_the_path_and_escapes_what_the_spec_reserves() {
         let entry = entry(Path::new("/home/u/My Apps/50% \"off\" $x `y` a\\b/phantom-gui")).unwrap();
-        assert_eq!(value(&entry, "Exec"), r#""/home/u/My Apps/50%% \\"off\\" \\$x \\`y\\` a\\\\b/phantom-gui""#);
+        assert_eq!(value(&entry, "Exec"), r#""/home/u/My Apps/50%% \\"off\\" \\$x \\`y\\` a\\\\b/phantom-gui" %u"#);
         assert_eq!(value(&entry, "TryExec"), r#"/home/u/My Apps/50% "off" $x `y` a\\b/phantom-gui"#);
         let entry = super::entry(Path::new("/opt/100%/phantom-gui")).unwrap();
-        assert_eq!(value(&entry, "Exec"), "/opt/100%%/phantom-gui", "unquoted, `%` still doubled");
+        assert_eq!(value(&entry, "Exec"), "/opt/100%%/phantom-gui %u", "unquoted, `%` still doubled");
         let entry = super::entry(Path::new("/tmp/a\nb/phantom-gui")).unwrap();
         assert_eq!(value(&entry, "TryExec"), "/tmp/a\\nb/phantom-gui", "a line break can't end the line");
+    }
+
+    /// The desktop lists Phantom for magnet links and .torrent files, one link or file per launch
+    /// (`%u`), and Phantom claims nothing: no default is set by what it writes.
+    #[test]
+    fn the_entry_is_offered_for_magnet_links_and_torrent_files_and_sets_no_default() {
+        let entry = entry(Path::new("/opt/phantom/phantom-gui")).unwrap();
+        assert_eq!(value(&entry, "MimeType"), "x-scheme-handler/magnet;application/x-bittorrent;");
+        assert!(value(&entry, "Exec").ends_with(" %u"), "one link or file per launch");
+        assert!(!entry.contains("%U") && !entry.contains("%f") && !entry.contains("%F"));
+        // A default is `mimeapps.list`'s, which `xdg-mime default` writes: nothing is written there.
+        let home = tempfile::tempdir().unwrap();
+        write(home.path(), Path::new("/opt/phantom/phantom-gui")).unwrap();
+        let apps: Vec<_> = std::fs::read_dir(home.path().join("applications")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(apps, [desktop_file(home.path()).file_name().unwrap()], "no mimeapps.list beside the entry");
     }
 
     #[cfg(unix)]
@@ -247,7 +287,7 @@ mod tests {
 
         let moved = Path::new("/home/u/Apps/Phantom/phantom-gui");
         assert_eq!(write(home.path(), moved).unwrap(), Wrote::Written);
-        assert_eq!(value(&std::fs::read_to_string(&desktop).unwrap(), "Exec"), "/home/u/Apps/Phantom/phantom-gui");
+        assert_eq!(value(&std::fs::read_to_string(&desktop).unwrap(), "Exec"), "/home/u/Apps/Phantom/phantom-gui %u");
 
         // A missing icon (or one changed by hand) is written again, the entry left as it is.
         std::fs::remove_file(&icon).unwrap();
