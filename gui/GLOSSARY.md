@@ -1,7 +1,7 @@
 # GUI
 
 The words of the Phantom app's own look and messages: its themes, their Look Presets and the App
-icon, and the Notices in its status bar. Global words are in the [root glossary](../GLOSSARY.md).
+icon, and the Notices in its status bar. Global words are in the [root glossary](../GLOSSARY.md); the rules for how the UI looks and reads are in [GUIDELINES.md](GUIDELINES.md).
 
 ## Look
 
@@ -58,8 +58,7 @@ theme is in both halves; with a theme in each half the columns are two lists, ea
 pop-up first, nothing joined). A row's controls sit in one column after the label; where they don't fit whole
 there the row is **compact** (the control right after the label's text, the halves alike), and where
 not even that, **stacked**: a line of their own under it, both halves together, the Join or Split
-staying on the label's line. Segments never cut: if too long even stacked they are a dropdown, and a
-dropdown never stacks: its trigger cuts the value with "…" (the menu and the tooltip read it whole). Its **Cancel** (and Escape) puts the preset back
+staying on the label's line. Too long even stacked, a segmented control is a dropdown (Layout in [GUIDELINES.md](GUIDELINES.md)). Its **Cancel** (and Escape) puts the preset back
 as it was when the sheet opened; its **Done** keeps what changed as one undo step ("Edit of Night"),
 while inside the sheet ⌘Z steps back one change at a time. Save as… keeps the Active look under a name; a name one has asks
 whether to replace it. A name is never blank, and no two saved ones share one.
@@ -119,9 +118,7 @@ window and is shown there while it holds, from the latest update, so there's not
 The notice list is only for what has no such place.
 A notice's **line** (in the status bar) holds only words Phantom writes, short and known in advance:
 "Added the torrent", "Can't open the file", "Download limit undone" (a setting's name is Phantom's).
-Every line Phantom writes fits whole in the bar at the 640 pt minimum width, and the totals (the
-speeds first, then the count) give way to it; the bar's "…" is only the last resort, for a line that
-can't be shortened. A reason, however long, is the list's ("Couldn't add the
+A line fits the bar whole (Layout in [GUIDELINES.md](GUIDELINES.md)). A reason, however long, is the list's ("Couldn't add the
 torrent"; "The folder it was going into was moved, renamed or deleted while it waited" under it).
 Anything from outside goes in the **list** behind it: file paths, file names, torrent names (and
 names a user gave a Look Preset), errors from macOS or a peer, a change as "old → new" ("10 MB/s →
@@ -130,8 +127,7 @@ names a user gave a Look Preset), errors from macOS or a peer, a change as "old 
 sentence; a failed magnet add shows the link's name (`dn=`) if it has one, else the
 link so. A **reason** is short words under the name that never repeat the line ("The new
 destination's disk is full", not "Not moved: …"), with the path under it ("Something is already
-at"). A notice tells what happened, never why Phantom works so: a Remove says no word of its files
-(a Delete says "Its files are in the Trash"). A notice whose path is on disk has **Reveal in
+at"). A notice whose path is on disk has **Reveal in
 Finder** (the torrent list kept aside, a part not saved, files a refused Delete's undo left in
 place); a failed Open of a file that isn't there has **Show folder** while its folder is. A
 warning or error offers what the person would do next, when Phantom can do it: at most three buttons,
@@ -186,17 +182,9 @@ too ("No peers have this torrent"). What's known before anything is sent stays o
 **Tooltip**:
 Why something can't be done, known before anything is sent, on the control clicked: a disabled
 button's (Resume with nothing paused), Add's with text that isn't a link, a name the Rename field
-can't take (under the field, until the next keystroke). Neutral, the same in Light and Dark: one
-shape, a raised surface with a single hairline, the text's own color, never the error color. A
+can't take (under the field, until the next keystroke). One shape, a raised surface with a single hairline (Layout in [GUIDELINES.md](GUIDELINES.md)). A
 hover's explanation (what a clash's choice does, once the pointer rests on it for 0.5 s) is one too. It's Phantom's own block (`ui/popover.rs`), not the system's tooltip, so it looks the same everywhere.
 _Avoid_: error note, red bubble, alert
-
-## Wording
-
-**What happens, not why**:
-The window says what happens, never why Phantom is designed that way. A dialog asks its question in
-its title and names what each choice does in that choice's tooltip; a rule behind it ("A torrent's
-files are never replaced or used by another's") goes unsaid.
 
 ## Commands
 
@@ -228,8 +216,7 @@ macOS's, at the top of the screen: Phantom, File, Edit, Torrent, View, Window, H
 apply is greyed there; Redo and Cut are left out instead when no field has the focus. The
 right-click menus and the palette leave out what doesn't apply, but the right-click menus grey a
 torrent's commands while an Undo puts it back (#468). Copy copies the selected torrents' magnet links and Paste
-adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text. Titles are in title case;
-buttons and the window's own menus are in sentence case.
+adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text.
 
 **Restoring**:
 The Status column's word for a torrent an undo has been putting back for half a second (#468): a

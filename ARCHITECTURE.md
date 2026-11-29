@@ -1,7 +1,8 @@
 # Phantom architecture
 
 A map of the code. Words follow [GLOSSARY.md](GLOSSARY.md) and, per domain, [gui](gui/GLOSSARY.md) and [service](service/GLOSSARY.md); the reasons behind the big choices
-are in [docs/adr/](docs/adr/). Each module's interface is documented at the top of its own
+are in [docs/adr/](docs/adr/). The GUI's rules (wording, layout, platforms, sheets, palette) are in
+[gui/GUIDELINES.md](gui/GUIDELINES.md). Each module's interface is documented at the top of its own
 source file.
 
 ```mermaid
