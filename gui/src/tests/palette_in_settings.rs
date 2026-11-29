@@ -319,7 +319,7 @@ fn restore_defaults_from_the_palette_follows_done_and_cancel() {
     open(&mut d);
     type_in(&mut d, "cancel");
     press(&mut d, Key::Enter);
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.edit.is_none()), "Cancel closed the sheet");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.edit().is_none()), "Cancel closed the sheet");
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "Cancel put it back");
     assert_eq!(look(&d, Appearance::Dark, "corners"), Some(Value::Choice("round")));
 
@@ -332,7 +332,7 @@ fn restore_defaults_from_the_palette_follows_done_and_cancel() {
     type_in(&mut d, "done");
     press(&mut d, Key::Enter);
     d.settle();
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.edit.is_none()), "Done closed the sheet");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.edit().is_none()), "Done closed the sheet");
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "Done kept it");
     assert_eq!(d.main.state.changes.state.list.len(), steps + 1, "one step");
     undo(&mut d);

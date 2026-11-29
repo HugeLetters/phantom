@@ -8,7 +8,7 @@
 
 use rune::{TextEdit, Tx};
 
-use super::{Chip, EditSheet, Row, SaveAs, SettingsWindow, Side, Tab, app_changed, follow_focus, leave, looks_changed};
+use super::{Chip, EditSheet, Over, Row, SaveAs, SettingsWindow, Side, Tab, app_changed, follow_focus, leave, looks_changed};
 use crate::changes::{PresetChange, PresetVerb, Presets, Target, Was};
 use crate::theme::preset::Appearance;
 use crate::theme::saved::{Name, NameProblem, SavedPreset};
@@ -152,14 +152,13 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
     if sheet.target() == Some(&target) {
         return;
     }
-    close(s);
-    let opened = Presets::of(&s.looks.borrow(), &s.saved);
-    let Some(sheet) = &mut s.sheet else { return };
-    sheet.edit = Some(EditSheet { target, editor: Default::default(), opened, focus: None });
-    // What it changes is shown, and kept once Done.
-    s.looks.borrow_mut().hold();
-    s.saved.hold();
-    s.main.post(|s, _| crate::changes::sheet_opened(s, crate::changes::session::Sheet::Editor));
+    super::open_over(s, |s| {
+        let opened = Presets::of(&s.looks.borrow(), &s.saved);
+        // What it changes is shown, and kept once Done.
+        s.looks.borrow_mut().hold();
+        s.saved.hold();
+        Over::Look(EditSheet { target, editor: Default::default(), opened, focus: None })
+    });
     looks_changed(s);
 }
 
@@ -167,7 +166,7 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
 /// typed in it dropped, and none of its changes left for ⌘Z.
 pub fn cancel(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };
-    let Some(edit) = sheet.edit.take() else { return };
+    let Some(Over::Look(edit)) = sheet.take_over(|over| matches!(over, Over::Look(_))) else { return };
     sheet.had_focus.retain(|row| !matches!(row, Row::Color(..)));
     sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     preview(s);
@@ -187,7 +186,7 @@ pub fn cancel(s: &mut SettingsWindow) {
 /// then the preview goes. What changed in it since it opened is one step of Undo.
 pub fn close(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };
-    if sheet.edit.is_none() {
+    if sheet.edit().is_none() {
         return;
     }
     let rows: Vec<Row> = sheet
@@ -203,7 +202,9 @@ pub fn close(s: &mut SettingsWindow) {
         }
         leave(s, row);
     }
-    let Some(edit) = s.sheet.as_mut().and_then(|sheet| sheet.edit.take()) else { return };
+    let Some(Over::Look(edit)) = s.sheet.as_mut().and_then(|sheet| sheet.take_over(|over| matches!(over, Over::Look(_)))) else {
+        return;
+    };
     if let Some(sheet) = &mut s.sheet {
         sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     }
@@ -245,7 +246,7 @@ pub fn show_setting(s: &mut SettingsWindow, target: Target, key: &'static str, s
     sheet.tab = Tab::Appearance;
     super::close_icons(s);
     open_sheet(s, target);
-    let Some(edit) = s.sheet.as_mut().and_then(|sheet| sheet.edit.as_mut()) else { return };
+    let Some(edit) = s.sheet.as_mut().and_then(|sheet| sheet.edit_mut()) else { return };
     edit.focus = None;
     edit.editor.menu = None;
     // Its row as it was set: joined, or split.
@@ -255,7 +256,7 @@ pub fn show_setting(s: &mut SettingsWindow, target: Target, key: &'static str, s
         (Side::Only(_), _) => edit.editor.split.insert(key),
     };
     looks_changed(s);
-    let Some(edit) = s.sheet.as_mut().and_then(|sheet| sheet.edit.as_mut()) else { return };
+    let Some(edit) = s.sheet.as_mut().and_then(|sheet| sheet.edit_mut()) else { return };
     for field in &mut edit.editor.colors {
         field.text.focused = false;
     }
@@ -315,7 +316,7 @@ pub fn show_setting(s: &mut SettingsWindow, target: Target, key: &'static str, s
 /// the one for both, if the row is joined; else that side's.
 fn control_of(s: &SettingsWindow, key: &str, side: Side) -> Option<String> {
     let presets = Presets::of(&s.looks.borrow(), &s.saved);
-    let edit = s.sheet.as_ref().and_then(|sheet| sheet.edit.as_ref())?;
+    let edit = s.sheet.as_ref().and_then(|sheet| sheet.edit())?;
     let preset = presets.get(&edit.target)?;
     let controls = super::theme_rows(preset, &edit.editor).controls();
     let sides: Vec<Side> = controls.into_iter().filter(|(_, setting, _)| setting.key == key).map(|(at, ..)| at).collect();

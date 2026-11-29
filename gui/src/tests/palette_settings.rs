@@ -189,7 +189,7 @@ fn a_place_opens_settings_there() {
     press(&mut d, Key::Enter);
     let sheet = d.settings.state.sheet.as_ref().expect("open");
     assert_eq!(sheet.tab, Tab::Appearance);
-    assert_eq!(sheet.edit.as_ref().map(|e| e.target.clone()), Some(crate::changes::Target::Active));
+    assert_eq!(sheet.edit().map(|e| e.target.clone()), Some(crate::changes::Target::Active));
 }
 
 /// An action still runs as before: its entry is the selection's, and Return runs it.
@@ -741,5 +741,24 @@ fn app_icon_opens_its_sheet_in_settings() {
     assert!(!palette_open(&d));
     let sheet = d.settings.state.sheet.as_ref().expect("Settings is open");
     assert_eq!(sheet.tab, Tab::Appearance);
-    assert!(sheet.icons.is_some(), "the sheet of every icon is open");
+    assert!(sheet.icons().is_some(), "the sheet of every icon is open");
+}
+
+/// One sheet is over Settings at a time: Edit… from the main window's palette, with the App icon's
+/// sheet open, ends that visit as Done does and opens the Look's in its place. Four `Option`s let
+/// both be open at once, the App icon's drawn over the editor, its undo session lost.
+#[test]
+fn a_sheet_over_settings_opens_in_the_place_of_the_one_open() {
+    let mut d = desk_with_palette();
+    search(&mut d, "app icon");
+    press(&mut d, Key::Enter);
+    d.settle();
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.icons().is_some()), "the App icon's sheet is open");
+    search(&mut d, "edit");
+    assert_eq!(names(&d)[0], "Edit…");
+    press(&mut d, Key::Enter);
+    d.settle();
+    let sheet = d.settings.state.sheet.as_ref().expect("Settings is open");
+    assert!(sheet.edit().is_some(), "the Look's sheet is open");
+    assert!(sheet.icons().is_none(), "in the App icon's place");
 }

@@ -5436,7 +5436,7 @@ fn return_presses_done_on_the_look_sheet() {
 /// On the App icon's sheet, Return presses Done too, with nothing focused or with a tile focused.
 #[test]
 fn return_presses_done_on_the_app_icons_sheet() {
-    let icons = |d: &Desk| d.settings.state.sheet.as_ref().is_some_and(|s| s.icons.is_some());
+    let icons = |d: &Desk| d.settings.state.sheet.as_ref().is_some_and(|s| s.icons().is_some());
     for tab in [false, true] {
         let mut d = appearance_tab();
         press(&mut d, "app-icon-edit");

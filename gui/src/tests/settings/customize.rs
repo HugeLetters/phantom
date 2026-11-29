@@ -36,13 +36,13 @@ pub(super) fn tab(width: f32) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
 fn sheet(width: f32) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
     let (mut d, kept) = tab(width);
     press(&mut d, "app-icon-customize");
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize.is_some()), "it opens");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "it opens");
     (d, kept)
 }
 
 /// Presses `key`; an open picker that `key` isn't in is closed first, as a press outside it does.
 pub(super) fn press(d: &mut Desk, key: &str) {
-    let open = d.settings.state.sheet.as_ref().and_then(|s| s.customize.as_ref()).and_then(|c| c.picker.as_ref()).map(|p| p.half);
+    let open = d.settings.state.sheet.as_ref().and_then(|s| s.customize()).and_then(|c| c.picker.as_ref()).map(|p| p.half);
     if let Some(half) = open
         && !key.starts_with(&format!("customize-tile-{}", half.key()))
     {
@@ -57,7 +57,7 @@ fn tint(d: &Desk, half: Appearance) -> Tint {
 }
 
 fn picker_open(d: &Desk) -> bool {
-    d.settings.state.sheet.as_ref().and_then(|s| s.customize.as_ref()).is_some_and(|c| c.picker.is_some())
+    d.settings.state.sheet.as_ref().and_then(|s| s.customize()).is_some_and(|c| c.picker.is_some())
 }
 
 fn key(d: &mut Desk, key: Key) {
@@ -147,7 +147,7 @@ fn a_pick_sets_the_tile_by_hand_and_it_sticks() {
     key(&mut d, Key::Enter);
     assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb([0x69, 0x33, 0xc2])), "the hex typed");
     press(&mut d, "customize-done");
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize.is_none()), "Done closes it");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Done closes it");
     assert_eq!(tint(&d, Appearance::Light), Tint::Color(rgb), "and keeps what was set");
     d.settle();
     let kept = kept.borrow();
@@ -243,14 +243,14 @@ fn the_keyboard_reaches_and_presses_everything() {
     assert_eq!(tint(&d, Appearance::Dark), Tint::Follow, "Space presses Follow the look");
     key(&mut d, Key::Escape);
     assert!(!picker_open(&d), "Escape closes the picker first");
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize.is_some()), "the sheet stays");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "the sheet stays");
     assert_eq!(element(&d, "customize-tile-dark-swatch").label.as_deref(), Some("Dark Tile"));
     key(&mut d, Key::Enter);
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize.is_none()), "Return presses Done");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Return presses Done");
     assert_eq!(tint(&d, Appearance::Dark), Tint::Follow, "kept");
     press(&mut d, "app-icon-customize");
     key(&mut d, Key::Escape);
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize.is_none()), "Escape cancels it");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Escape cancels it");
 }
 
 /// Nothing in the sheet or its picker is cut, at the widest and at the 640 pt minimum, and the
@@ -321,7 +321,7 @@ fn a_drag_is_one_step_and_cancel_leaves_none() {
     d.settings.key(super::cmd('z'));
     d.settle();
     assert_eq!(tint(&d, Appearance::Light), Tint::Original, "one ⌘Z takes the whole drag");
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize.is_some()), "the sheet stays open");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "the sheet stays open");
     // Cancel: put back, none of its steps left.
     press(&mut d, "customize-tile-dark-swatch");
     press(&mut d, "customize-tile-dark-follow");

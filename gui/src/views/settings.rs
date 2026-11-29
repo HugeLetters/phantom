@@ -98,7 +98,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     };
     let mut overlays = edit_sheet(s, sheet, ui, room);
     overlays.extend(icon_sheet(&s.app_icon, sheet, ui, appearance));
-    if let Some(open) = &sheet.customize {
+    if let Some(open) = sheet.customize() {
         overlays.extend(customize::sheet(s, open, ui));
     }
     // Last, over the sheets: the command palette (#434), the main window's panel.
@@ -770,7 +770,7 @@ fn active_row(
 /// The sheet over Settings of the Look Preset being edited: its name ("Active look" for the Active
 /// one), the editor, and Done; then the Theme pop-up's list, while it's open.
 fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) -> Vec<El> {
-    let Some(open) = &sheet.edit else { return Vec::new() };
+    let Some(open) = sheet.edit() else { return Vec::new() };
     let (title, preset) = match &open.target {
         Target::Active => ("Active look".to_owned(), s.looks().preset().clone()),
         Target::Saved(name) => match s.saved.get(name) {
@@ -900,7 +900,7 @@ fn chip_faces() -> [(rune::Color, rune::Color); 2] {
 /// added image's tile has an × on hover. An image file dropped on the sheet is added too. Done
 /// closes it.
 fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> Vec<El> {
-    if sheet.icons.is_none() {
+    if sheet.icons().is_none() {
         return Vec::new();
     }
     let Some(manifest) = &icon.manifest else { return Vec::new() };
