@@ -3,11 +3,13 @@
 #
 # Builds Phantom for x86-64 Linux against glibc 2.31, so it runs on Ubuntu 20.04, Debian 11 and
 # newer, and writes dist/phantom-<version>-linux-x86_64.tar.gz to send to friends: the GUI,
-# phantom-service and the CLI side by side, with a README. Installs nothing; the GUI adds itself
-# to the app menu when it's first run (gui/src/platform/desktop_entry.rs).
+# phantom-service and the CLI side by side, the App icons in icons/, and a README. Installs
+# nothing; the GUI adds itself to the app menu when it's first run
+# (gui/src/platform/desktop_entry.rs).
 #
-# Runs on Linux (GNU tar, objdump). Needs `zig` and `cargo-zigbuild` (`cargo install cargo-zigbuild`) on PATH: Zig's linker targets
-# the older glibc. Honours CARGO_TARGET_DIR; run it under `nice` on a busy machine.
+# Runs on Linux (GNU tar, objdump). Needs `zig` and `cargo-zigbuild` (`cargo install
+# cargo-zigbuild`) on PATH: Zig's linker targets the older glibc. Honours CARGO_TARGET_DIR; run it
+# under `nice` on a busy machine.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,6 +39,10 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$NAME"
 # Every client finds the service next to its own executable (client::sibling_service_exe).
 cp "$out/phantom-gui" "$out/phantom-service" "$out/phantom" "$stage/$NAME/"
+# The App icons the user can choose and their manifest, which the GUI looks for beside itself
+# (gui/src/platform/app_icon/mod.rs, manifest_dir_of).
+mkdir "$stage/$NAME/icons"
+cp design/icons/app/* "$stage/$NAME/icons/"
 cat > "$stage/$NAME/README.txt" <<EOF
 Phantom $VERSION, a BitTorrent client, for 64-bit Linux (Ubuntu 20.04, Debian 11 or newer).
 
@@ -55,7 +61,7 @@ The command line
       ln -s "\$PWD/phantom" ~/.local/bin/phantom
 
 Update
-  Quit Phantom (Ctrl+Q), replace the three programs in this folder with the new ones and run
+  Quit Phantom (Ctrl+Q), replace this folder's contents with the new version's and run
   ./phantom-gui again. Your torrents carry on where they were. A new version unpacked
   somewhere else works too: run it once, and the menu entry points at it.
 

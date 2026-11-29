@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Phantom in release mode and installs it for the current user on Linux:
-#   ~/.local/lib/phantom/                      phantom-gui, phantom-service, phantom (the CLI)
+#   ~/.local/lib/phantom/                      phantom-gui, phantom-service, phantom (the CLI),
+#                                              icons/ (the App icons)
 #   ~/.local/bin/phantom                       a link to the CLI
 #   ~/.local/share/applications/io.github.hugeletters.phantom.desktop and its icon
 #                                              the menu entry the desktop's app list shows, which
@@ -27,6 +28,10 @@ trap 'rm -rf "$stage"' EXIT
 # Every client finds the service next to its own executable (client::sibling_service_exe), so the
 # three stay together; the CLI's link resolves to here, as /proc/self/exe does.
 cp "$TARGET/release/phantom-gui" "$TARGET/release/phantom-service" "$TARGET/release/phantom" "$stage/"
+# The App icons the user can choose and their manifest (design/icons/README.md, "App icons"), which
+# the GUI looks for beside itself (gui/src/platform/app_icon/mod.rs, manifest_dir_of).
+mkdir "$stage/icons"
+cp design/icons/app/* "$stage/icons/"
 chmod 755 "$stage"
 
 # Stop the running app and the service it started, so the new versions take over. Matched by

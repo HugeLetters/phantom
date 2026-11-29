@@ -3,7 +3,8 @@
 //! Dock and on the bundle (Finder, Spotlight, Launchpad, launchers).
 //!
 //! The icons and their manifest come from `design/icons/app/` (see its README, "App icons"), which
-//! `scripts/install-mac.sh` copies into the bundle's Resources. The manifest's `default` (Phantom)
+//! `scripts/install-mac.sh` copies into the bundle's Resources, and Linux's scripts into `icons/`
+//! beside the executables ([`manifest_dir_of`]). The manifest's `default` (Phantom)
 //! is also the bundle's compiled icon, so choosing it touches nothing.
 //!
 //! The choice is stored in the GUI's `gui.json` in the data dir under `app_icon`, as
@@ -273,12 +274,26 @@ pub fn fingerprint(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// Where the icons and their manifest are: the bundle's Resources, or, run from the source tree,
-/// `design/icons/app`.
+/// Where the icons and their manifest are, for the running executable ([`manifest_dir_of`]).
 pub fn manifest_dir() -> PathBuf {
-    let bundle = std::env::current_exe().ok().and_then(|exe| bundle_of(&exe));
-    bundle.map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../design/icons/app"), |b| b.join("Contents/Resources"))
+    manifest_dir_of(std::env::current_exe().ok().as_deref())
 }
+
+/// Where the icons and their manifest are for the executable at `exe`: the bundle's Resources;
+/// else `icons/` beside it when that has the manifest, as on Linux (the tarball,
+/// `scripts/install-linux.sh`); else, run from the source tree, `design/icons/app`.
+pub fn manifest_dir_of(exe: Option<&Path>) -> PathBuf {
+    if let Some(bundle) = exe.and_then(bundle_of) {
+        return bundle.join("Contents/Resources");
+    }
+    let beside = exe.and_then(Path::parent).map(|dir| dir.join(ICONS_BESIDE));
+    beside
+        .filter(|dir| dir.join("app-icons.json").is_file())
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../design/icons/app"))
+}
+
+/// The folder beside a bare executable that holds `design/icons/app`'s files.
+pub const ICONS_BESIDE: &str = "icons";
 
 /// The `.app` an executable at `Contents/MacOS/<name>` is in.
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
