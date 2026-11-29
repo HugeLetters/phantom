@@ -11,7 +11,6 @@
 //! running one) both go through it. The hooks are the Mac's: a `file://` URI reaches
 //! `platform::open_files`, and a `magnet://?…` reaches `platform::open_url`, which writes it back
 //! as the magnet it was ([`magnet`]).
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};

@@ -8,6 +8,7 @@ pub mod app_icon;
 pub mod desktop_entry;
 pub mod dock_icon;
 pub mod instance;
+#[cfg(target_os = "linux")]
 pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
