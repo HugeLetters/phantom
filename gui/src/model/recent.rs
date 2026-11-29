@@ -4,9 +4,12 @@
 //! "Move to <folder>". The recent ones are kept in `gui.json` ([`SETTING`]); a headless run keeps
 //! them nowhere.
 
+use std::path::Path;
+
 use proto::AbsolutePath;
 
 use super::Phantom;
+use crate::settings::file;
 
 /// The key in `gui.json`.
 pub const SETTING: &str = "recent_folders";
@@ -30,6 +33,13 @@ impl RecentFolders {
             recent.push(folder);
         }
         RecentFolders { keep: Some(Box::new(keep)), ..recent }
+    }
+
+    /// The folders the `gui.json` at `path` keeps (an invalid list is none), each change kept there.
+    pub fn kept_in(path: &Path) -> Self {
+        let kept: Vec<AbsolutePath> = file::read_at(path, SETTING).unwrap_or_default();
+        let path = path.to_owned();
+        Self::new(kept, move |list| file::keep_logged_at(&path, SETTING, Some(list)))
     }
 
     pub fn list(&self) -> &[AbsolutePath] {

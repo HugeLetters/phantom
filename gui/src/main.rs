@@ -46,8 +46,8 @@ use notice::Notice;
 use platform::app_icon::{Icons, Manifest};
 use service::{AddRequest, Connection, DiskChange, Incoming, MemoryService, Service, SocketService};
 use theme::icon::Tint;
-use theme::preset::{self, LookPreset, Looks};
-use theme::saved::{self, Saved};
+use theme::preset::{self, LookPreset};
+use theme::saved;
 use windows::{Inbox, Which, Window};
 
 /// Rune calls this before every frame: drain what the service sent since the last one, in order:
@@ -455,52 +455,6 @@ fn app_icon(theme: Icons) -> AppIcon {
     })
     .with_added(added)
     .with_tints(tints)
-}
-
-/// The Active Look Preset kept in `gui.json` (repaired already), each change kept there;
-/// headless, the one in the run's own (temp) data dir's `gui.json`, a fresh install's when it has
-/// none, so a still can show a setting; a change is kept nowhere.
-fn looks(headless: bool) -> Looks {
-    let stored: preset::Stored = settings::file::read(preset::SETTING).unwrap_or_default();
-    let preset = LookPreset::read(&stored).0;
-    if headless {
-        return Looks::new(preset, |_| {});
-    }
-    Looks::new(preset, |preset: &LookPreset| settings::file::keep(preset::SETTING, Some(&preset.stored())))
-}
-
-/// The folders Move to ▸ offers, as `gui.json` keeps them (repaired already), each change kept there.
-fn recent_folders() -> model::recent::RecentFolders {
-    let kept: Vec<AbsolutePath> = settings::file::read(model::recent::SETTING).unwrap_or_default();
-    model::recent::RecentFolders::new(kept, |list: &[AbsolutePath]| settings::file::keep(model::recent::SETTING, Some(list)))
-}
-
-/// The saved Look Presets kept in `gui.json` (repaired already), each change kept there; headless,
-/// none, kept nowhere.
-fn saved(headless: bool) -> Saved {
-    if headless {
-        return Saved::default();
-    }
-    let entries: Vec<serde_json::Value> = settings::file::read(saved::SETTING).unwrap_or_default();
-    Saved::new(saved::read(&entries).0, |list: &[saved::SavedPreset]| settings::file::keep(saved::SETTING, Some(&saved::stored(list))))
-}
-
-/// The columns' order, those hidden and the widths dragged, the pane's height and its tab, kept in `gui.json` (#33),
-/// each change kept there; headless, none, kept nowhere.
-fn window_prefs(headless: bool) -> model::layout::WindowPrefs {
-    use model::layout::{COLUMN_ORDER, COLUMN_WIDTHS, Column, HIDDEN_COLUMNS, Kept, PANE_HEIGHT, PANE_TAB, WindowPrefs};
-    if headless {
-        return WindowPrefs::default();
-    }
-    let hidden: Vec<Column> = settings::file::read(HIDDEN_COLUMNS).unwrap_or_default();
-    let kept = Kept {
-        order: settings::file::read(COLUMN_ORDER).unwrap_or_default(),
-        hidden: hidden.into_iter().collect(),
-        widths: settings::file::read(COLUMN_WIDTHS).unwrap_or_default(),
-        pane_height: settings::file::read::<model::layout::PaneHeight>(PANE_HEIGHT).map(f32::from),
-        tab: settings::file::read(PANE_TAB).unwrap_or_default(),
-    };
-    WindowPrefs::new(kept, |key, value| settings::file::keep(key, Some(&value)))
 }
 
 fn spec() -> AppSpec<Phantom> {
@@ -1487,7 +1441,8 @@ fn main() {
         .on_focus(on_focus)
         .on_reopen(on_reopen);
     let handle = app.handle();
-    let looks = looks(headless);
+    // Each value of `gui.json` read and kept by its own type, repaired above; the tests open it the same way.
+    let settings::Stores { looks, saved, recent, prefs } = settings::Stores::open(&settings::file::path(), headless);
     #[cfg(target_os = "macos")]
     if !headless {
         platform::menu_bar::install(handle.clone());
@@ -1510,7 +1465,7 @@ fn main() {
     let shared = looks.clone();
     let settings_app = settings_app.init(move || {
         let icons = shared.borrow().app_icons();
-        SettingsWindow::new(shared, saved(headless), app_icon(icons), to_main, settings_inbox, settings_window)
+        SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window)
     });
     let options = WindowOptions { visible: false, min_size: Some(SETTINGS_MIN), ..Default::default() };
     app.window(WindowSpec::from_app("settings", settings_app).options(options));
@@ -1529,13 +1484,12 @@ fn main() {
         } else {
             Box::new(MemoryService::new())
         };
-        let prefs = window_prefs(rune::tooling::headless_run().is_some());
         let mut app = Phantom { window, looks, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
         // Headless runs keep the fake finder (nothing opens) and keep no recent folders.
         if rune::tooling::headless_run().is_none() {
             app.finder = Box::new(platform::SystemFinder::new(move || wake_for_disk.wake()));
             app.relauncher = Box::new(platform::SystemRelauncher);
-            app.recent = recent_folders();
+            app.recent = recent;
         }
         match &reset {
             Ok(reset) => {

@@ -14,11 +14,12 @@ use std::path::Path;
 use proto::tolerant;
 use serde::{Deserialize, Serialize};
 
-use crate::model::layout::{Column, ColumnOrder, ColumnWidths, PaneHeight, PaneTab};
+use crate::model::layout::{Column, ColumnOrder, ColumnWidths, PaneHeight, PaneTab, WindowPrefs};
+use crate::model::recent::RecentFolders;
 use crate::platform::app_icon::{Icons, Written};
 use crate::theme::icon::IconSettings;
-use crate::theme::preset::{LookPreset, Stored};
-use crate::theme::saved;
+use crate::theme::preset::{LookPreset, Looks, Stored};
+use crate::theme::saved::{self, Saved};
 
 /// Every key of `gui.json`: [`crate::platform::app_icon::SETTING`],
 /// [`crate::platform::app_icon::WRITTEN`], [`crate::theme::icon::SETTING`], [`crate::theme::preset::SETTING`],
@@ -48,6 +49,37 @@ pub struct GuiSettings {
     pub details_tab: PaneTab,
     /// The folders Move to ▸ offers ([`crate::model::recent::SETTING`]).
     pub recent_folders: Vec<proto::AbsolutePath>,
+}
+
+/// What `gui.json` keeps, as the stores that read and keep each value: the one path the app and
+/// its tests both open it through. Each value is read as its own type reads it (an invalid one is
+/// its default; [`repair`] has already reset it and told) and keeps its own changes in the file.
+pub struct Stores {
+    pub looks: Looks,
+    pub saved: Saved,
+    pub recent: RecentFolders,
+    pub prefs: WindowPrefs,
+}
+
+impl Stores {
+    /// The stores of the `gui.json` at `path`. Headless, only the Active Look Preset is read (so a
+    /// still can show a setting); nothing is kept anywhere, and the rest are as a fresh install's.
+    pub fn open(path: &Path, headless: bool) -> Stores {
+        if headless {
+            return Stores {
+                looks: Looks::read_in(path),
+                saved: Saved::default(),
+                recent: RecentFolders::default(),
+                prefs: WindowPrefs::default(),
+            };
+        }
+        Stores {
+            looks: Looks::kept_in(path),
+            saved: Saved::kept_in(path),
+            recent: RecentFolders::kept_in(path),
+            prefs: WindowPrefs::kept_in(path),
+        }
+    }
 }
 
 /// Phantom's own records (the icon it wrote, the folders last moved to), not something a person
@@ -89,7 +121,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::model::layout::{COLUMN_ORDER, COLUMN_WIDTHS, HIDDEN_COLUMNS, PANE_HEIGHT, PANE_TAB};
+    use crate::model::layout::{COLUMN_ORDER, COLUMN_WIDTHS, HIDDEN_COLUMNS, Kept, PANE_HEIGHT, PANE_TAB};
     use crate::model::recent::SETTING as RECENT;
     use crate::platform::app_icon::{SETTING, WRITTEN};
     use crate::theme::icon::SETTING as TINTS;
@@ -306,5 +338,43 @@ mod tests {
             prop_assert_eq!(&repaired, &expected);
             prop_assert!(decode(&std::fs::read(&path).unwrap()).1.is_empty(), "the repaired file reads clean");
         }
+    }
+
+    /// The one path the app and its tests open `gui.json` through (`main` calls [`Stores::open`] with
+    /// the data dir's file): each store reads its value as its own type does, so what [`repair`]
+    /// resets (a pane height not above zero, which the tests once read raw) is its default here too,
+    /// and each change is kept in the file, beside the others.
+    #[test]
+    fn the_stores_read_each_value_as_its_type_and_keep_their_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gui.json");
+        let file = json!({
+            (HIDDEN_COLUMNS): ["size"],
+            (PANE_HEIGHT): 0.0,
+            (PANE_TAB): "info",
+            (RECENT): ["/Volumes/Films"],
+            (SAVED): [],
+        });
+        std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+
+        let mut stores = Stores::open(&path, false);
+        assert_eq!(stores.prefs.kept.hidden, [Column::Size].into(), "a valid value is read");
+        assert_eq!(stores.prefs.tab(), PaneTab::Info);
+        assert_eq!(stores.prefs.kept.pane_height, None, "a height of 0 is no height, as `repair` resets it");
+        assert_eq!(stores.recent.list(), [proto::AbsolutePath::new("/Volumes/Films").unwrap()]);
+
+        stores.prefs.set_pane_height(240.0);
+        stores.recent.record(proto::AbsolutePath::new("/Volumes/Music").unwrap());
+        assert_eq!(Kept::read_at(&path).pane_height, Some(240.0), "a change is kept");
+        let reopened = Stores::open(&path, false);
+        assert_eq!(reopened.prefs.kept, Kept::read_at(&path), "what's kept is what the next start reads");
+        assert_eq!(reopened.recent.list().len(), 2);
+        assert_eq!(reopened.looks.preset(), &LookPreset::fresh(), "no Look Preset kept is a fresh install's");
+        let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(kept[HIDDEN_COLUMNS], json!(["size"]), "the other keys stay");
+
+        let mut headless = Stores::open(&path, true);
+        headless.prefs.set_pane_height(500.0);
+        assert_eq!(Kept::read_at(&path).pane_height, Some(240.0), "headless keeps nothing");
     }
 }

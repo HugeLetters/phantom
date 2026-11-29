@@ -26,7 +26,12 @@ pub fn read<T: DeserializeOwned>(key: &str) -> Option<T> {
 
 /// Keeps `value` under `key` in the file at [`path`], `None` removing it; a failure is logged.
 pub fn keep<T: Serialize + ?Sized>(key: &str, value: Option<&T>) {
-    if let Err(e) = keep_at(&path(), key, value) {
+    keep_logged_at(&path(), key, value);
+}
+
+/// [`keep`], in the file at `path`.
+pub fn keep_logged_at<T: Serialize + ?Sized>(path: &Path, key: &str, value: Option<&T>) {
+    if let Err(e) = keep_at(path, key, value) {
         eprintln!("phantom: can't keep {key} in gui.json: {e}");
     }
 }

@@ -12,8 +12,12 @@
 //!
 //! [ADR 0011]: ../../../../docs/adr/0011-look-presets.md
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
+
+use crate::settings::file;
 
 use super::preset::{Appearance, LookPreset, Stored, StoredLook, half_label};
 
@@ -151,6 +155,13 @@ pub struct Saved {
 }
 
 impl Saved {
+    /// The saved presets the `gui.json` at `path` keeps, each repaired ([`read`]), each change kept there.
+    pub fn kept_in(path: &Path) -> Saved {
+        let entries: Vec<Json> = file::read_at(path, SETTING).unwrap_or_default();
+        let path = path.to_owned();
+        Saved::new(read(&entries).0, move |list| file::keep_logged_at(&path, SETTING, Some(&stored(list))))
+    }
+
     pub fn new(list: Vec<SavedPreset>, keep: impl FnMut(&[SavedPreset]) + 'static) -> Saved {
         Saved { kept: list.clone(), list, keep: Box::new(keep), held: 0 }
     }

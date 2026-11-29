@@ -12,10 +12,10 @@ use super::{FRAME, MIB, app, on_screen, settle, tap, toggle, torrent};
 use crate::model::Phantom;
 use crate::model::layout::{
     self, COLUMN_ORDER, COLUMN_WIDTHS, Column, ColumnOrder, ColumnWidths, HIDDEN_COLUMNS, Header, INFO_LINE, INFO_PAD, Kept, NAME_MIN,
-    PANE_HEIGHT, PANE_TAB, PaneTab, ROW, TABLE_HEADER, TABS, WindowPrefs,
+    PaneTab, ROW, TABLE_HEADER, TABS, WindowPrefs,
 };
 use crate::service::{DiskChange, MemoryService};
-use crate::settings::file;
+use crate::settings::{Stores, file};
 use crate::views::toolbar::{self, PLACEHOLDERS};
 use proto::{Content, File, Priority, Status, TorrentFailure, TorrentInfo, Unavailable};
 
@@ -72,21 +72,14 @@ impl Kept_ {
         Self { _dir: dir, path }
     }
 
-    fn prefs(&self, kept: Kept) -> WindowPrefs {
-        let path = self.path.clone();
-        WindowPrefs::new(kept, move |key, value: serde_json::Value| file::keep_at(&path, key, Some(&value)).unwrap())
+    /// The window's choices as the app opens them: read from the file, each change kept there.
+    fn prefs(&self) -> WindowPrefs {
+        Stores::open(&self.path, false).prefs
     }
 
     /// What the next start reads.
     fn read(&self) -> Kept {
-        let hidden: Vec<Column> = file::read_at(&self.path, HIDDEN_COLUMNS).unwrap_or_default();
-        Kept {
-            order: file::read_at(&self.path, COLUMN_ORDER).unwrap_or_default(),
-            hidden: hidden.into_iter().collect(),
-            widths: file::read_at(&self.path, COLUMN_WIDTHS).unwrap_or_default(),
-            pane_height: file::read_at(&self.path, PANE_HEIGHT),
-            tab: file::read_at(&self.path, PANE_TAB).unwrap_or_default(),
-        }
+        Kept::read_at(&self.path)
     }
 }
 
@@ -222,7 +215,7 @@ proptest! {
 fn a_column_drags_to_another_place_and_is_kept() {
     let kept = Kept_::new();
     let mut rt = app(listed());
-    rt.state.prefs = kept.prefs(Kept::default());
+    rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
     assert_eq!(shown(&rt), Column::ALL);
     let size = rect(&rt, "grips/size")[0];
@@ -238,7 +231,7 @@ fn a_column_drags_to_another_place_and_is_kept() {
     assert_eq!(kept.read().order.columns(), expected);
 
     let mut again = app(listed());
-    again.state.prefs = kept.prefs(kept.read());
+    again.state.prefs = kept.prefs();
     resize(&mut again, 1400.0, 540.0);
     assert_eq!(shown(&again), expected, "the same after a restart");
     tap(&mut again, "grips/peers/grip");
@@ -250,7 +243,7 @@ fn a_column_drags_to_another_place_and_is_kept() {
 fn a_cancelled_drag_puts_the_column_back() {
     let kept = Kept_::new();
     let mut rt = app(listed());
-    rt.state.prefs = kept.prefs(Kept::default());
+    rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
     let (x, y) = rt.find("grips/eta/grip").unwrap();
     rt.pointer_down(x, y);
@@ -292,7 +285,7 @@ fn narrowing_hides_from_the_right_end() {
 fn the_header_menu_hides_any_column_but_the_last() {
     let kept = Kept_::new();
     let mut rt = app(listed());
-    rt.state.prefs = kept.prefs(Kept::default());
+    rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
 
     let menu = |rt: &mut Runtime<Phantom>| -> Vec<(String, bool)> {
@@ -341,7 +334,7 @@ fn the_header_menu_hides_any_column_but_the_last() {
     settle(&mut rt);
 
     let mut again = app(listed());
-    again.state.prefs = kept.prefs(kept.read());
+    again.state.prefs = kept.prefs();
     resize(&mut again, 1400.0, 540.0);
     assert!(!shown(&again).contains(&Column::Name), "hidden after a restart");
     for c in ["Progress", "Status", "Size", "Down", "Up", "Peers"] {
@@ -407,7 +400,7 @@ fn the_divider_drags_and_its_height_is_kept() {
     let kept = Kept_::new();
     let service = || long_list(20, 30);
     let mut rt = app(service());
-    rt.state.prefs = kept.prefs(Kept::default());
+    rt.state.prefs = kept.prefs();
     resize(&mut rt, 960.0, 700.0);
     tap(&mut rt, "rows/1");
     settle(&mut rt);
@@ -427,7 +420,7 @@ fn the_divider_drags_and_its_height_is_kept() {
     assert!(rect(&rt, "list")[3] >= layout::LIST_MIN - 0.5);
 
     let mut again = app(service());
-    again.state.prefs = kept.prefs(kept.read());
+    again.state.prefs = kept.prefs();
     resize(&mut again, 960.0, 700.0);
     tap(&mut again, "rows/1");
     settle(&mut again);
@@ -473,7 +466,7 @@ fn a_one_file_torrent_has_no_blank_under_it() {
 fn the_tabs_switch_and_the_last_is_kept() {
     let kept = Kept_::new();
     let mut rt = app(album(3));
-    rt.state.prefs = kept.prefs(Kept::default());
+    rt.state.prefs = kept.prefs();
     resize(&mut rt, 960.0, 700.0);
     tap(&mut rt, "rows/1");
     settle(&mut rt);
@@ -492,7 +485,7 @@ fn the_tabs_switch_and_the_last_is_kept() {
     assert!(copied.starts_with(&format!("magnet:?xt=urn:btih:{:040x}", 1)), "copied {}", &*copied);
 
     let mut again = app(album(3));
-    again.state.prefs = kept.prefs(kept.read());
+    again.state.prefs = kept.prefs();
     resize(&mut again, 960.0, 700.0);
     tap(&mut again, "rows/1");
     settle(&mut again);
@@ -1299,7 +1292,7 @@ fn width_of(rt: &Runtime<Phantom>, column: Column) -> f32 {
 fn dragged_widths_are_kept_and_restored() {
     let kept = Kept_::new();
     let mut rt = app(listed());
-    rt.state.prefs = kept.prefs(Kept::default());
+    rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
     assert_eq!(file::read_at::<ColumnWidths>(&kept.path, COLUMN_WIDTHS), None, "nothing kept before");
     resize_column(&mut rt, Column::Size, 50.0);
@@ -1308,7 +1301,7 @@ fn dragged_widths_are_kept_and_restored() {
     assert!(kept_widths != ColumnWidths::default(), "kept");
 
     let mut again = app(listed());
-    again.state.prefs = kept.prefs(kept.read());
+    again.state.prefs = kept.prefs();
     resize(&mut again, 1400.0, 540.0);
     assert!((width_of(&again, Column::Size) - size).abs() < 0.5, "Size as it was");
     assert_eq!(again.state.prefs.width(Column::Name), rt.state.prefs.width(Column::Name), "Name's width too");
@@ -1332,7 +1325,7 @@ fn dragged_widths_are_kept_and_restored() {
 fn a_cancelled_resize_keeps_nothing() {
     let kept = Kept_::new();
     let mut rt = app(listed());
-    rt.state.prefs = kept.prefs(Kept::default());
+    rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
     let own = width_of(&rt, Column::Size);
     let (x, y) = rt.find("grips/size/resize").unwrap();

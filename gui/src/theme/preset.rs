@@ -11,6 +11,7 @@
 //!
 //! [ADR 0011]: ../../../../docs/adr/0011-look-presets.md
 
+use std::path::Path;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ use serde_json::{Map, Value as Json};
 
 use super::{Look, ThemeLook, find, phantom};
 use crate::platform::app_icon::Icons;
+use crate::settings::file;
 use crate::theme::setting::Values;
 
 /// The key of the Active Look Preset in `gui.json`.
@@ -197,6 +199,23 @@ struct Preview {
 }
 
 impl Looks {
+    /// The Active Look Preset the `gui.json` at `path` keeps, repaired ([`LookPreset::read`]; a
+    /// fresh install's when there's none), each change kept there.
+    pub fn kept_in(path: &Path) -> Looks {
+        let path = path.to_owned();
+        Looks::new(Self::read_at(&path), move |preset| file::keep_logged_at(&path, SETTING, Some(&preset.stored())))
+    }
+
+    /// As [`Self::kept_in`], and a change kept nowhere.
+    pub fn read_in(path: &Path) -> Looks {
+        Looks::new(Self::read_at(path), |_| {})
+    }
+
+    fn read_at(path: &Path) -> LookPreset {
+        let stored: Stored = file::read_at(path, SETTING).unwrap_or_default();
+        LookPreset::read(&stored).0
+    }
+
     /// `preset`'s looks, with `keep` to keep each change.
     pub fn new(preset: LookPreset, keep: impl FnMut(&LookPreset) + 'static) -> Looks {
         let light = Rc::new(Look::build(&preset.light));

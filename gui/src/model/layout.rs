@@ -18,9 +18,12 @@
 //! to); the list always keeps its header and [`LIST_ROWS`] rows.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
+
+use crate::settings::file;
 
 /// One of the torrent list's columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -346,6 +349,21 @@ pub struct Kept {
     pub tab: PaneTab,
 }
 
+impl Kept {
+    /// What the `gui.json` at `path` keeps of the main window, each value as its own type reads it:
+    /// one that's missing or invalid (a pane height not above zero) is its default.
+    pub fn read_at(path: &Path) -> Kept {
+        let hidden: Vec<Column> = file::read_at(path, HIDDEN_COLUMNS).unwrap_or_default();
+        Kept {
+            order: file::read_at(path, COLUMN_ORDER).unwrap_or_default(),
+            hidden: hidden.into_iter().collect(),
+            widths: file::read_at(path, COLUMN_WIDTHS).unwrap_or_default(),
+            pane_height: file::read_at::<PaneHeight>(path, PANE_HEIGHT).map(f32::from),
+            tab: file::read_at(path, PANE_TAB).unwrap_or_default(),
+        }
+    }
+}
+
 /// A column's edge being dragged: the width it's dragged to so far, and, while Name was taking
 /// the rest, the width it was fixed at as another column's drag began.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -390,6 +408,12 @@ impl WindowPrefs {
     /// As `kept` says, each change kept through `keep`.
     pub fn new(kept: Kept, keep: impl Fn(&'static str, serde_json::Value) + 'static) -> Self {
         Self { kept, dragging: None, moving: None, moved: false, resizing: None, keep: Some(Rc::new(keep)) }
+    }
+
+    /// As the `gui.json` at `path` says ([`Kept::read_at`]), each change kept there.
+    pub fn kept_in(path: &Path) -> Self {
+        let path = path.to_owned();
+        Self::new(Kept::read_at(&path), move |key, value| file::keep_logged_at(&path, key, Some(&value)))
     }
 
     /// As `kept` says, kept nowhere.
