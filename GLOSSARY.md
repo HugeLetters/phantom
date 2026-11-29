@@ -60,15 +60,17 @@ _Avoid_: cancelled, unverified, stopped
 **Files don't match**:
 A torrent stopped because a file at one of its paths isn't its own: Phantom never made it there, and
 the check that read it found too little of it (none of its pieces where the torrent had none of the
-file, else less than it had), or it's another file's too (a hard link) while the torrent hasn't all
-of it. Nothing writes into such a file; only an empty file with nothing known of it is downloaded
+file, else less than it had; a piece made of zero bytes alone counts for nothing, as any file of
+zeros holds it), or it's another file's too (a hard link) while the torrent hasn't all of it. Nothing writes into such a file; only an empty file with nothing known of it is downloaded
 into. Its Status reads **Files don't match** while any file doesn't, else **Missing files** for
 those gone; the details pane marks each file "Doesn't match" or "Missing". No notice is told, then
 or at a launch: the row and the pane say it. **Check** checks it again, **Download over them** puts
 the torrent's own in their place, **Reveal in Finder** shows them, and **Resume** downloads only the
 files gone, so it stops here again while the others don't match. **Delete** moves to the Trash only
-the files that are the torrent's, and leaves the others where they are. An add over files that
-don't match, and a Move's Use existing of files it then finds too little of, end here too.
+the files that are the torrent's, and leaves the others where they are; so does **Move to…**, or
+**Rename…**, which takes only the torrent's own: the person's stay where they are, and at the new place
+they're **Missing files**, which **Resume** checks and downloads. An add over files that don't match,
+and a Move's Use existing of files it then finds too little of, end here too.
 _Avoid_: mismatch, conflict, corrupt, foreign files
 
 **Size**:
@@ -172,7 +174,9 @@ For a torrent whose **Files don't match** (in the row menu, the Torrent menu and
 file at its paths that isn't its own goes to the Trash (nothing is erased; Finder's Put Back brings it
 back), an empty one is made in its place for the torrent, and the torrent is checked: wanted running,
 it downloads them from nothing; paused, it stays paused. Refused, saying its files match, anywhere
-else. Not undone by ⌘Z. One that couldn't go to the Trash stays, and is named.
+else; and refused whole, naming it ("Used by …"), when one of those files is another torrent's own in
+the list (its note names it): moving it to the Trash would take it from that one. Not undone by ⌘Z.
+One that couldn't go to the Trash stays, and is named.
 _Avoid_: overwrite, replace (for this command), force download
 
 **Cancel check**:
@@ -247,7 +251,9 @@ path it shows also has a **Reveal in Finder** icon button for that file. A folde
 nothing moves, and it says so. One that fails (the disk is full, a drive goes, something put where
 a file goes while it copied) is back where it was, always, with nothing left of what was copied,
 and says why; a file of it deleted by hand meanwhile stays deleted (what was copied of it goes to
-the Trash), and the torrent is Missing files. A Remove or Delete meanwhile cancels it first; Pause
+the Trash), and the torrent is Missing files. A torrent whose **Files don't match** (or whose last
+check found a file not its own) takes only its own files: the person's stay where they are, and the
+torrent is Missing files at the new place. A Remove or Delete meanwhile cancels it first; Pause
 and Resume, and a priority, apply once it's moved. With files of the torrent in the Trash for an
 undo it moves all the same: those Moves to Trash can't be undone any more (their undo would put
 the files back in the old folder), and the files stay in the Trash. Quitting puts back a move
@@ -293,6 +299,8 @@ or `:`, `.` or `..`, too long) keeps the field open, said in a tooltip under it 
 keystroke. Its files are renamed as a Move on the same drive does,
 and it keeps what it had, without a check. Something at the new name (a file, a folder, a link) or
 another torrent in the list keeping its files there refuses it: nothing is written over or merged.
+A torrent whose **Files don't match** renames only its own files: the person's stay at the old
+name, and its undo is refused while they're there (the old name is taken).
 The list, search and sort go by the new name; its details show its info's own as **Original
 name**. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
 start.
