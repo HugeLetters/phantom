@@ -449,6 +449,9 @@ struct Rows {
     /// An add sent by a click on Add landed in the last step, the field still holding its link:
     /// the field takes the focus if it was on Add just before, and nothing moves it otherwise.
     refocus_due: bool,
+    /// It landed after what the person did in the step, as they paused ([`step_frames`]): just
+    /// before is then once that was done, not before it.
+    refocus_after: bool,
     /// The frame the last step started on, and the one an answer being taken lands on.
     frame_before: u64,
     frame_of_landing: u64,
@@ -485,6 +488,7 @@ impl Rows {
             dismissed: None,
             landed: Vec::new(),
             refocus_due: false,
+            refocus_after: false,
             frame_before: 0,
             frame_of_landing: 0,
             removed: Vec::new(),
@@ -591,7 +595,10 @@ impl Rows {
             } else {
                 note.total += 1;
                 // A click on Add left the focus on the button: the field may take it back.
-                self.refocus_due |= holds && button;
+                if holds && button {
+                    self.refocus_due = true;
+                    self.refocus_after = self.frame_of_landing > self.frame_before;
+                }
                 Said::Added(self.added(link, holds))
             };
             self.landed.push(Landed { frame: self.frame_of_landing, said });
@@ -801,6 +808,7 @@ impl ReferenceStateMachine for Screen {
     fn apply(mut rows: Rows, action: &Action) -> Rows {
         rows.landed.clear();
         rows.refocus_due = false;
+        rows.refocus_after = false;
         rows.dismissed = None;
         rows.frame_before = rows.frame;
         match action {
@@ -924,6 +932,8 @@ impl ReferenceStateMachine for Screen {
             rows.frame += step_frames();
         }
         rows.land();
+        // A `Wait` does nothing before what lands in it.
+        rows.refocus_after &= !matches!(action, Action::Wait(_));
         rows.move_lands();
         rows
     }
@@ -1442,6 +1452,8 @@ impl StateMachineTest for Screen {
             }
         }
         step(rt);
+        // What the person did is done: an add landing from here on lands after it.
+        let (focus_done, selected_done) = (focused_path(rt), selected_torrents(&rt.state.table).last().copied());
         // The rest of the person's step: what it changed streams in meanwhile.
         if !matches!(action, Action::Wait(_)) {
             check_landed(rt, rows, rows.frame_before);
@@ -1460,12 +1472,17 @@ impl StateMachineTest for Screen {
         if rows.refocus_due {
             let on_add = |path: &Option<String>| path.as_deref().is_some_and(|p| p.split('/').any(|part| part == "add"));
             let focused = focused_path(rt);
-            if matches!(action, Action::Send { button: true }) || on_add(&focus_before) {
+            // Landed as the person paused after the step: what was just before is what the step left.
+            let (focus_before, clicked_add, selected_before) = match rows.refocus_after {
+                true => (focus_done, false, selected_done),
+                false => (focus_before, matches!(action, Action::Send { button: true }), rows_before.selected),
+            };
+            if clicked_add || on_add(&focus_before) {
                 assert!(
                     focused.as_deref().is_some_and(|p| p.split('/').any(|part| part == "magnet-field")),
                     "the focus after a click on Add landed is in the link field, not {focused:?} (it was {focus_before:?})"
                 );
-            } else if rows.selected != rows_before.selected && focus_before.as_deref().is_some_and(|p| p.contains("/details/")) {
+            } else if rows.selected != selected_before && focus_before.as_deref().is_some_and(|p| p.contains("/details/")) {
                 assert!(
                     focused == focus_before || focused.as_deref().is_some_and(in_the_list),
                     "the focus in the pane an add switched stays or goes to the list, not to {focused:?} (it was {focus_before:?})"
