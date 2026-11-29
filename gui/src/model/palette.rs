@@ -823,6 +823,12 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
     scored.into_iter().map(|(_, _, e)| e).collect()
 }
 
+/// [`matched`]'s rank alone, for the tests.
+#[cfg(test)]
+pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<i64> {
+    matched(query, name, keywords, section).map(|(rank, _)| rank)
+}
+
 /// How `query` matches an entry, if it does: the one function for commands and settings.
 ///
 /// The query is split into words; each must match something of the entry or it isn't listed. A word
@@ -838,12 +844,8 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
 ///
 /// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many were
 /// whole words; then the name's letters score ([`score`]), then the shorter name. A typo adds
-/// nothing: it never outranks a real match. `Some(0)` for no words.
-pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<i64> {
-    matched(query, name, keywords, section).map(|(rank, _)| rank)
-}
-
-/// [`matching`], and whether it took a [`typo`] for some word.
+/// nothing: it never outranks a real match. `Some((0, false))` for no words. The bool says whether
+/// a word took a [`typo`].
 pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<(i64, bool)> {
     let words = |text: &str| -> Vec<String> {
         text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
