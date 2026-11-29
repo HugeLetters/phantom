@@ -1016,7 +1016,7 @@ fn a_torrent_whose_files_dont_match_says_so_and_marks_each_file() {
     assert!(texts(&rt, "files/viewport/rows/1").contains(&"Missing".to_owned()), "the one gone, as it was");
     assert!(!texts(&rt, "files/viewport/rows/2").iter().any(|t| t == "Doesn't match" || t == "Missing"), "the rest aren't");
     let menu = row_menu(&mut rt, 1);
-    for offered in ["Download over them", "Check", "Reveal in Finder"] {
+    for offered in ["Download over them", "Check", REVEAL] {
         assert!(menu.contains(&offered.to_owned()), "{offered} in {menu:?}");
     }
 }
