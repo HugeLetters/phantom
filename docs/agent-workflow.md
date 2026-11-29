@@ -35,6 +35,9 @@
 4. **Checks:** `cargo fmt --check` clean, `cargo build` without warnings and the default suite
    green: `cargo nextest run --workspace`, then `cargo test -p gui --test appkit --test open_events` (their own
    harness, which nextest can't list; seconds).
+   **Read failures from a log, don't rerun to see them.** Send a suite's output to a file in your
+   scratchpad and read the failures there. A docs-only or test-only change reruns only what it
+   touched. Before adding a test, look for one that already covers the behaviour and extend it.
    **How the tests run.** nextest runs every test binary from its own folder,
    `target/debug/run/<binary>/` (a hard link, relinked after each rebuild: `scripts/own-folder.sh`,
    set up as a nextest wrapper in `.config/nextest.toml`). A process reads the directory its
@@ -140,7 +143,9 @@
    an existing screen is built directly and its stills go in the PR.
 
    Publish them with `scripts/pr-artifacts.sh <branch> <files>…`, which prints the Markdown.
-6. **Pull request:** push the branch and open it as a draft (`gh pr create --draft`). The body
+6. **Pull request:** docs change in the same PR: a glossary for a new word, the domain's doc when
+   a module's job changes, an ADR for a choice a later change might undo, `README.md` when the
+   install or the CLI changes. Push the branch and open it as a draft (`gh pr create --draft`). The body
    shows rather than tells: short, visual, focused on interfaces and architecture. In order:
    1. *Open questions*: one line, "On the desk (N)", or "None"; the questions themselves live
       only on the desk.
