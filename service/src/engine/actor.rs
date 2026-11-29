@@ -169,6 +169,8 @@ pub(super) struct Setup {
     /// How often librqbit is polled, and the destinations' disks looked at.
     pub poll_every: Duration,
     pub trash: Trash,
+    /// Counted up as a stop goes ([`super::Progress`]).
+    pub progress: super::Progress,
     /// For add tasks and the watcher to report back.
     pub inbox: mpsc::WeakSender<Message>,
     pub add_into: AddInto,
@@ -199,6 +201,15 @@ pub(super) struct Actor {
     poll_every: Duration,
     /// Where Delete moves files.
     trash: Trash,
+    /// Counted up as a stop goes: each turn of its loop.
+    progress: super::Progress,
+    /// As if the process died during the stop once this is sent: a test's.
+    #[cfg(test)]
+    pub(super) dies_while_stopping: Option<oneshot::Receiver<()>>,
+    /// Where a test holds the actor itself as its stop begins, in a call that doesn't return, as
+    /// a read waiting on a privacy prompt held it.
+    #[cfg(test)]
+    pub(super) stop_gate: Arc<files::Gate>,
     /// Regular size checks of every torrent run so far, for tests to wait on one.
     pub(super) size_checks: u64,
     /// Polls of librqbit run so far, for tests to wait on one.
@@ -391,8 +402,21 @@ impl Actor {
         mut unavailable: BTreeMap<String, Unavailable>,
         unreadable: BTreeMap<String, String>,
     ) -> Self {
-        let Setup { session, data_dir, download_dir, guard, size_check_every, poll_every, trash, inbox, add_into, looks, seeding, undo } =
-            setup;
+        let Setup {
+            session,
+            data_dir,
+            download_dir,
+            guard,
+            size_check_every,
+            poll_every,
+            trash,
+            progress,
+            inbox,
+            add_into,
+            looks,
+            seeding,
+            undo,
+        } = setup;
         let mut ended = Vec::new();
         let mut torrents = BTreeMap::new();
         for mut record in records {
@@ -518,6 +542,11 @@ impl Actor {
             size_check_every,
             poll_every,
             trash,
+            progress,
+            #[cfg(test)]
+            dies_while_stopping: None,
+            #[cfg(test)]
+            stop_gate: Arc::default(),
             size_checks: 0,
             polls: 0,
             changes_seen: 0,
@@ -932,6 +961,8 @@ impl Actor {
         // only for the one under way, and those waiting go on once the engine is back (ADR 0008).
         #[cfg(test)]
         self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(test)]
+        self.stop_gate.wait();
         match ending {
             Ending::Shutdown => self.report(steps::Fact::Stopping),
             Ending::Restart => self.report(steps::Fact::Restarting),
@@ -948,14 +979,28 @@ impl Actor {
         self.ending = true;
         self.end_started();
         self.start_held().await;
+        #[cfg(test)]
+        let mut dies = self.dies_while_stopping.take();
+        #[cfg(not(test))]
+        let mut dies: Option<oneshot::Receiver<()>> = None;
         loop {
+            self.progress.made();
             tokio::select! {
+                // As if the process died here (a test's): nothing more is saved.
+                true = asked(&mut dies), if dies.is_some() => {
+                    self.session.stop().await;
+                    return Default::default();
+                }
                 // The runtime ending cancelled a task: nothing more is saved, as at a crash.
                 Some(done) = self.trashing.join_next(), if !self.trashing.is_empty() => {
                     let Some((id, carried, planned)) = came_to(done) else { return Default::default() };
                     self.trashed(id, carried, planned).await;
                     self.run_steps().await;
                 }
+                // Each item a trashing moves is saved as it goes, as before the stop: a stop cut
+                // short (past its deadline, a power cut) still knows where it went.
+                Some((id, moved)) = self.went.recv(), if !self.trashing.is_empty() => self.went(id, moved),
+                Some((seq, id, moved)) = self.files_went.recv(), if !self.file_trashing.is_empty() => self.files_went(seq, id, moved),
                 Some(done) = self.file_trashing.join_next(), if !self.file_trashing.is_empty() => {
                     let Some(ended) = came_to(done) else { return Default::default() };
                     self.files_trashed(ended).await;
@@ -1021,6 +1066,7 @@ impl Actor {
         }
         self.save();
         for handle in running {
+            self.progress.made();
             if let Err(e) = self.session.pause(&handle).await {
                 warn!(error = %e, "failed to pause a torrent while stopping");
             }
@@ -2525,6 +2571,14 @@ fn librqbit_seen(stats: &TorrentStats) -> Observation {
 /// ends: tokio then cancels a blocking task not started yet, and one spawned after (#442). Each task
 /// catches its own panic, so that's the only error. The actor ends then too, as at a crash, and the
 /// next start finishes what the task was doing: each step is written ahead.
+/// Whether `asked` was sent; it's gone once it was, or once its sender is. Never with none.
+async fn asked(asked: &mut Option<oneshot::Receiver<()>>) -> bool {
+    let Some(receiver) = asked else { return std::future::pending().await };
+    let sent = receiver.await.is_ok();
+    *asked = None;
+    sent
+}
+
 fn came_to<T>(done: Result<T, tokio::task::JoinError>) -> Option<T> {
     match done {
         Ok(came) => Some(came),

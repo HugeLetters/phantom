@@ -146,6 +146,29 @@ pub struct Engine {
     /// The actor's: set as its stop begins.
     #[cfg(test)]
     stopping: Arc<std::sync::atomic::AtomicBool>,
+    /// What the actor's stop has done so far.
+    progress: Progress,
+    /// The actor's: where a test holds it as its stop begins.
+    #[cfg(test)]
+    stop_gate: Arc<files::Gate>,
+}
+
+/// How far a stop got, counted up as it goes: each turn of its loop and each item a trashing or a
+/// put-back moves (a move's chunks copied are turns). The service's watchdog reads it to tell a
+/// long stop that goes on from one held by a call that never returns.
+#[derive(Clone, Default)]
+pub struct Progress(Arc<std::sync::atomic::AtomicU64>);
+
+impl Progress {
+    /// One more thing done.
+    pub fn made(&self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// How many so far.
+    pub fn so_far(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// An add, checked and ready to hand to librqbit.
@@ -252,6 +275,7 @@ impl Engine {
         log_limits(speed_limits);
 
         let (tx, inbox) = mpsc::channel(64);
+        let progress = Progress::default();
         let actor = Actor::new(
             actor::Setup {
                 session: session.clone(),
@@ -260,7 +284,8 @@ impl Engine {
                 guard,
                 size_check_every,
                 poll_every,
-                trash,
+                trash: trash::counted(trash, progress.clone()),
+                progress: progress.clone(),
                 inbox: tx.downgrade(),
                 add_into,
                 looks,
@@ -275,7 +300,7 @@ impl Engine {
         .await;
         let snapshot = actor.subscribe();
         #[cfg(test)]
-        let stopping = actor.stopping.clone();
+        let (stopping, stop_gate) = (actor.stopping.clone(), actor.stop_gate.clone());
         let ran = tokio::spawn(actor.run(inbox));
         #[cfg(not(test))]
         drop(ran);
@@ -289,7 +314,22 @@ impl Engine {
             ran,
             #[cfg(test)]
             stopping,
+            progress,
+            #[cfg(test)]
+            stop_gate,
         })
+    }
+
+    /// Where a test holds the actor itself as its stop begins: it waits there, answering nothing,
+    /// while the gate is held.
+    #[cfg(test)]
+    pub fn stop_gate(&self) -> Arc<files::Gate> {
+        self.stop_gate.clone()
+    }
+
+    /// How far its stop got, as it goes ([`Progress`]).
+    pub fn progress(&self) -> Progress {
+        self.progress.clone()
     }
 
     /// Whether the actor has begun a stop (a restart's, a kill's): it answers nothing more then.

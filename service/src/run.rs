@@ -1,8 +1,8 @@
 //! The service: runs the [`Engine`] and serves `proto` requests on a Unix socket, one per data
 //! dir, and keeps the settings. `run`'s loop owns its lifetime, a [`machine`]: it stops
 //! [`IDLE_GRACE`](machine::IDLE_GRACE) after the last client disconnects, or when asked to, and
-//! refuses every request while it stops; a stop the engine can't finish in
-//! [`STOP_WITHIN`] exits without it, logged as an error. A new listening port or UPnP setting restarts the engine,
+//! refuses every request while it stops; a stop that makes no progress for
+//! [`proto::STOP_WITHIN`] exits without it, logged as an error ([`watch_stop`]). A new listening port or UPnP setting restarts the engine,
 //! as librqbit can't change its listener while it runs: the machine's `Restarting`, during which
 //! requests that need the engine wait and the others are answered. While a torrent downloads it
 //! keeps the Mac awake, when the setting is on ([`awake`]).
@@ -237,17 +237,7 @@ pub async fn main() -> Result<()> {
     while state != State::Exiting {
         let event = match machine::next(&state) {
             Some(Do::StopEngine) => {
-                let socket = socket.clone();
-                let (watchdog, _) = exit_unless_stopped_within(STOP_WITHIN, move || {
-                    let _ = fs::remove_file(&socket);
-                    std::process::exit(1);
-                });
-                service.awake.stop().await;
-                let running = service.running.send_replace(None);
-                if let Some(running) = running {
-                    running.engine.stop().await;
-                }
-                drop(watchdog);
+                service.stop_engine(&socket, Patience::SHUTDOWN, every(LOOK_EVERY), || crate::platform::exit_now(1)).await;
                 observed(Observed::EngineStopped)
             }
             // Meanwhile `serve` tasks read the published state: they answer what needs no engine,
@@ -288,33 +278,112 @@ pub async fn main() -> Result<()> {
     Ok(())
 }
 
-/// How long a Shutdown may take to stop the engine before the service exits without it. A client
-/// replacing the service waits 30 s for it to go (`client::machine::REPLACE_WITHIN`); a stop
-/// ends within about a second unless something holds it.
-const STOP_WITHIN: Duration = Duration::from_secs(20);
+/// How often a stop's watchdog looks at its progress.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-/// Calls `exit`, logging it as an error, unless the guard it returns is dropped within `within`;
-/// with the thread that waits, which ends either way.
+/// How long a stop may go without progress before the watchdog logs it.
+const WARN_AFTER: Duration = Duration::from_secs(10);
+
+const _: () = assert!(WARN_AFTER.as_secs() < proto::STOP_WITHIN.as_secs(), "logged before it exits");
+
+/// What a stop's watchdog goes by ([`watch_stop`]): how many looks in a row without progress make
+/// it warn, and then exit.
+#[derive(Clone, Copy)]
+pub(crate) struct Patience {
+    pub(crate) warn_after: u64,
+    pub(crate) exit_after: u64,
+}
+
+impl Patience {
+    /// A Shutdown's: [`WARN_AFTER`], then [`proto::STOP_WITHIN`], without progress.
+    const SHUTDOWN: Self =
+        Self { warn_after: WARN_AFTER.as_secs() / LOOK_EVERY.as_secs(), exit_after: proto::STOP_WITHIN.as_secs() / LOOK_EVERY.as_secs() };
+}
+
+/// Each look of a watchdog on the wall clock: `every` apart, until the stop is over.
+fn every(every: Duration) -> impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static {
+    move |over| matches!(over.recv_timeout(every), Err(std::sync::mpsc::RecvTimeoutError::Timeout))
+}
+
+/// Looks a test makes one at a time: each sent is one, and a send returns only once the watchdog
+/// is done with the look before it (it fails once the watchdog has exited).
+#[cfg(test)]
+pub(crate) fn looks_by_hand() -> (std::sync::mpsc::SyncSender<()>, impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static) {
+    let (look, looks) = std::sync::mpsc::sync_channel(0);
+    (look, move |_: &std::sync::mpsc::Receiver<()>| looks.recv().is_ok())
+}
+
+/// A stop being watched ([`watch_stop`]): it's over once this is dropped.
+#[must_use = "dropping it says the stop is over"]
+pub(crate) struct Watched {
+    _over: std::sync::mpsc::Sender<()>,
+}
+
+/// Watches a stop from its own thread: at each `look` (which waits for the next, given what says
+/// the stop is over, and is false once it is) it reads `progress`; once it stays the same for
+/// `patience`'s looks in a row it logs a warning, then an error, and calls `exit`.
 /// It exists for a stop held up by a call that never returns, such as a read that waits in the
-/// kernel on a macOS privacy prompt nobody answers. Exiting then leaves the disk as a crash
-/// would, and the next start recovers from that. It runs on its own thread and the wall clock: a
-/// runtime worker held in such a call can keep the runtime's timers from firing.
-#[must_use = "dropping the guard is what says the stop is over"]
-fn exit_unless_stopped_within(
-    within: Duration,
+/// kernel on a macOS privacy prompt nobody answers. A long stop that goes on (a Delete of many
+/// files, a slow trash) keeps making progress, so it isn't cut short. Exiting leaves the disk as a
+/// crash would, and the next start recovers from that. Its own thread and the wall clock: a runtime
+/// worker held in such a call can keep the runtime's timers from firing.
+pub(crate) fn watch_stop(
+    progress: engine::Progress,
+    patience: Patience,
+    mut look: impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static,
     exit: impl FnOnce() + Send + 'static,
-) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
-    let (stopped, waited) = std::sync::mpsc::channel::<()>();
-    let waits = std::thread::spawn(move || {
-        if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = waited.recv_timeout(within) {
-            tracing::error!(
-                within_secs = within.as_secs(),
-                "the engine didn't stop in time: exiting without it, which leaves its torrents as after a crash"
-            );
-            exit();
+) -> Watched {
+    let (over, watched) = std::sync::mpsc::channel::<()>();
+    let watches = move || {
+        let (mut seen, mut still) = (progress.so_far(), 0);
+        while look(&watched) {
+            let now = progress.so_far();
+            if now != seen {
+                (seen, still) = (now, 0);
+                continue;
+            }
+            still += 1;
+            let secs = still * LOOK_EVERY.as_secs();
+            if still == patience.warn_after {
+                warn!(secs, "the engine's stop has made no progress for a while");
+            }
+            if still >= patience.exit_after {
+                tracing::error!(secs, "the engine's stop made no progress: exiting without it, which leaves its torrents as after a crash");
+                exit();
+                return;
+            }
         }
-    });
-    (stopped, waits)
+    };
+    if let Err(e) = std::thread::Builder::new().name("phantom-stop-watch".into()).spawn(watches) {
+        warn!(error = %e, "the stop goes unwatched");
+    }
+    Watched { _over: over }
+}
+
+impl Service {
+    /// A Shutdown's stop of the engine, under [`watch_stop`]: one that makes no progress for
+    /// `patience`'s looks has the service exit without it (`exit`), its socket removed first, so a
+    /// client starts another service rather than wait on this one.
+    async fn stop_engine(
+        &self,
+        socket: &std::path::Path,
+        patience: Patience,
+        look: impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static,
+        exit: impl FnOnce() + Send + 'static,
+    ) {
+        let progress = self.running.borrow().as_ref().map(|r| r.engine.progress()).unwrap_or_default();
+        let socket = socket.to_owned();
+        let watched = watch_stop(progress, patience, look, move || {
+            let _ = fs::remove_file(&socket);
+            exit();
+        });
+        self.awake.stop().await;
+        let running = self.running.send_replace(None);
+        if let Some(running) = running {
+            running.engine.stop().await;
+        }
+        drop(watched);
+    }
 }
 
 /// Tells [`awake`] whether some torrent is downloading, from every snapshot the engine publishes,
@@ -625,7 +694,7 @@ mod set_tests {
     }
 
     /// A service with an offline engine running, and that engine.
-    async fn with_engine(dir: &std::path::Path) -> (Arc<Service>, Arc<Running>) {
+    pub(super) async fn with_engine(dir: &std::path::Path) -> (Arc<Service>, Arc<Running>) {
         let engine = Engine::start(engine::Config {
             data_dir: dir.to_owned(),
             download_dir: dir.join("downloads"),
@@ -960,33 +1029,60 @@ mod set_tests {
 
 #[cfg(test)]
 mod stop_tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     use super::*;
 
-    /// A stop that never ends, as one held by a read waiting on a macOS privacy prompt: once the
-    /// deadline passes the service exits anyway.
-    #[test]
-    fn a_stop_that_never_ends_exits_once_its_deadline_passes() {
-        let exited = Arc::new(AtomicBool::new(false));
-        let exits = exited.clone();
-        let (_stopping, waits) = exit_unless_stopped_within(Duration::from_millis(50), move || exits.store(true, Ordering::SeqCst));
-        waits.join().unwrap();
-        assert!(exited.load(Ordering::SeqCst), "exited past the deadline");
+    /// `main`'s stop of the engine is watched: an engine whose actor is held as its stop begins, in
+    /// a call that never returns (as a read waiting on a privacy prompt held it), makes no progress,
+    /// so once the deadline passes the service removes its socket and exits, the engine still held.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_held_in_a_call_that_never_returns_removes_the_socket_and_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (service, running) = set_tests::with_engine(dir.path()).await;
+        let gate = running.engine.stop_gate();
+        gate.hold(true);
+        let _opens = OnDrop({
+            let gate = gate.clone();
+            move || gate.hold(false)
+        });
+        drop(running);
+        let socket = dir.path().join("service.sock");
+        fs::write(&socket, b"").unwrap();
+        let (look, looks) = looks_by_hand();
+        let (exits, exited) = std::sync::mpsc::channel();
+        let patience = Patience { warn_after: 1, exit_after: 3 };
+        let stopping = tokio::spawn({
+            let (service, socket) = (service.clone(), socket.clone());
+            async move { service.stop_engine(&socket, patience, looks, move || exits.send(()).unwrap()).await }
+        });
+        for _ in 0..1000 {
+            if gate.waiting() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(gate.waiting(), "the engine's actor is held");
+        let mut looked = 0;
+        while look.send(()).is_ok() {
+            looked += 1;
+            assert!(looked <= 10, "it never exits");
+        }
+        exited.recv_timeout(Duration::from_secs(5)).expect("exited");
+        assert_eq!(looked, patience.exit_after, "after its looks without progress");
+        assert!(!socket.exists(), "its socket removed first");
+        assert!(gate.waiting(), "while the engine is still held");
+        gate.hold(false);
+        stopping.await.unwrap();
     }
 
-    /// A stop over in time exits nothing: the service goes on to remove its socket and say it stopped.
-    #[test]
-    fn a_stop_over_in_time_exits_nothing() {
-        let exited = Arc::new(AtomicBool::new(false));
-        let exits = exited.clone();
-        let (stopping, waits) = exit_unless_stopped_within(Duration::from_secs(20), move || exits.store(true, Ordering::SeqCst));
-        drop(stopping);
-        waits.join().unwrap();
-        assert!(!exited.load(Ordering::SeqCst));
+    /// Runs its closure when the test ends, however it ends.
+    struct OnDrop<F: FnMut()>(F);
+
+    impl<F: FnMut()> Drop for OnDrop<F> {
+        fn drop(&mut self) {
+            (self.0)();
+        }
     }
 }
-
 #[cfg(test)]
 mod reach_tests {
     use proto::{AbsolutePath, Unavailable};

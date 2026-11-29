@@ -18,11 +18,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// together, so a client replaces a service whose id isn't that of the `phantom-service` it would
 /// start. A Mach-O executable (macOS) has the UUID its linker gave the code (`LC_UUID`), which a
 /// signature leaves alone: the app's copy, signed again as it's packaged, is the same build as
-/// the one `cargo build` made. Anything else is known by a hash of its bytes.
+/// the one `cargo build` made. Anything else is known by a hash of its bytes, a fat (universal)
+/// binary too, whose header lists one Mach-O per architecture rather than load commands.
 pub fn exe_id(exe: &Path) -> std::io::Result<String> {
     use std::hash::Hasher;
     use std::io::Read;
-    if let Some(uuid) = macho_uuid(&mut std::fs::File::open(exe)?) {
+    let mut file = std::fs::File::open(exe)?;
+    let len = file.metadata()?.len();
+    if let Some(uuid) = macho_uuid(&mut file, len) {
         return Ok(uuid.iter().map(|b| format!("{b:02x}")).collect());
     }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -38,8 +41,9 @@ pub fn exe_id(exe: &Path) -> std::io::Result<String> {
 }
 
 /// The `LC_UUID` of a 64-bit little-endian Mach-O file (what Apple silicon and Intel Macs run),
-/// read from its load commands; `None` for any other file, or one without it.
-fn macho_uuid(file: &mut impl std::io::Read) -> Option<[u8; 16]> {
+/// read from its load commands; `None` for any other file, or one without it. `len` is the file's
+/// length, which its load commands can't be longer than.
+fn macho_uuid(file: &mut impl std::io::Read, len: u64) -> Option<[u8; 16]> {
     const MH_MAGIC_64: u32 = 0xfeed_facf;
     const LC_UUID: u32 = 0x1b;
     let word = |bytes: &[u8], at: usize| bytes.get(at..at + 4).map(|w| u32::from_le_bytes(w.try_into().expect("4 bytes")));
@@ -49,6 +53,9 @@ fn macho_uuid(file: &mut impl std::io::Read) -> Option<[u8; 16]> {
         return None;
     }
     let (count, size) = (word(&header, 16)?, word(&header, 20)?);
+    if u64::from(size) > len.saturating_sub(header.len() as u64) {
+        return None;
+    }
     let mut commands = vec![0; size as usize];
     file.read_exact(&mut commands).ok()?;
     let mut at = 0;
@@ -532,6 +539,17 @@ pub enum Fault {
     Refused { refusal: Refusal },
     Error { error: ServiceError },
 }
+
+/// How long a client waits for a service it asked to go, or saw stopping, before it tells it to
+/// quit (`client::machine`).
+pub const REPLACE_WITHIN: Duration = Duration::from_secs(30);
+
+/// How long a service's stop may go without progress before the service exits without finishing
+/// it, leaving its torrents as after a crash. Shorter than [`REPLACE_WITHIN`], so a service held by
+/// a call that never returns is gone by itself before a client would tell it to quit.
+pub const STOP_WITHIN: Duration = Duration::from_secs(20);
+
+const _: () = assert!(STOP_WITHIN.as_secs() < REPLACE_WITHIN.as_secs(), "a stuck stop ends before a client tells it to quit");
 
 /// How many actions the undo stack holds: the oldest goes past it.
 pub const UNDO_DEPTH: usize = 20;
