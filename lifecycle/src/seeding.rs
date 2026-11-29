@@ -105,6 +105,7 @@ pub fn reached(round: &Round, size: u64, limits: &Limits) -> Option<Reached> {
 }
 
 #[cfg(test)]
+#[cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 mod tests {
     use proptest::prelude::*;
 

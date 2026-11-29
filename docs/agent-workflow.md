@@ -35,7 +35,13 @@
    corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.
 4. **Checks:** `cargo fmt --check` clean, `cargo build` without warnings and the default suite
    green: `cargo nextest run --workspace`, then `cargo test -p gui --test appkit --test open_events` (their own
-   harness, which nextest can't list; seconds).
+   harness, which nextest can't list; seconds). Also
+   `scripts/heavy.sh <seconds> cargo clippy --workspace --all-targets`: it must stay warning-free
+   (the workspace's lints are in the root `Cargo.toml`; allow one in code with a reason, not by
+   ignoring it). It is not yet run with `-D warnings`: that comes after the engine's lints are
+   fixed, once the gate PRs (#494/#511) land. `lifecycle` and `machine` deny
+   `clippy::wildcard_enum_match_arm`, so a `decide` stays one written decision per state and
+   event.
    **Read failures from a log, don't rerun to see them.** Send a suite's output to a file in your
    scratchpad and read the failures there. A docs-only or test-only change reruns only what it
    touched. Before adding a test, look for one that already covers the behaviour and extend it.

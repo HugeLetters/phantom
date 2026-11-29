@@ -118,7 +118,11 @@ impl Service {
             match admitted {
                 Admit::Refused(refusal) => return Err(refusal),
                 // Between the state and the slot, a restart may just have taken it.
-                Admit::Now => if let Some(running) = self.running.borrow().clone() { return Ok(running) },
+                Admit::Now => {
+                    if let Some(running) = self.running.borrow().clone() {
+                        return Ok(running);
+                    }
+                }
                 Admit::Wait => {}
             }
             if lifetime.changed().await.is_err() {

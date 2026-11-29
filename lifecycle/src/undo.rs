@@ -752,4 +752,5 @@ impl<R: Clone, E: Undoes, C: Serial> machine::Machine for Steps<R, E, C> {
 }
 
 #[cfg(test)]
+#[cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 mod tests;

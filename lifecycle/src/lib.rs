@@ -18,6 +18,8 @@
 //! [ADR 0006]: ../../docs/adr/0006-torrent-lifecycle-as-an-actor.md
 //! [#95]: https://github.com/HugeLetters/phantom/issues/95
 
+#![deny(clippy::wildcard_enum_match_arm)]
+
 pub mod disk;
 pub mod moving;
 #[cfg(any(test, feature = "harness"))]
@@ -779,7 +781,14 @@ fn moved(was: &Phase, stage: &moving::Stage) -> Phase {
         Phase::MissingFiles { gone } => still_gone(gone, adopted).map_or_else(check_due, |gone| Phase::MissingFiles { gone }),
         Phase::Unchecked { gone } => still_gone(gone, adopted).map_or_else(check_due, |gone| Phase::Unchecked { gone }),
         Phase::DestinationUnavailable { reason, gone } => away(reason, &still_gone(gone, adopted).unwrap_or_default()),
-        _ => check_due(),
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::Ready
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleting { .. }
+        | Phase::Deleted
+        | Phase::Moving { .. } => check_due(),
     }
 }
 
@@ -914,6 +923,7 @@ impl Machine for Torrent {
 }
 
 #[cfg(test)]
+#[cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 mod tests {
 
     use proptest::prelude::*;

@@ -11,6 +11,8 @@
 //! they reach. "Every" comes from [`Every`], made with [`every!`](crate::every): a new variant
 //! doesn't compile until it has samples, so a new state or event can't skip the table.
 
+#![deny(clippy::wildcard_enum_match_arm)]
+
 /// A state machine: pure, the actor that owns its state carries out what it says.
 pub trait Machine {
     type State;
@@ -227,6 +229,7 @@ mod harness {
 }
 
 #[cfg(all(test, feature = "harness"))]
+#[cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 mod tests {
     use std::fmt::Debug;
     use std::path::Path;
