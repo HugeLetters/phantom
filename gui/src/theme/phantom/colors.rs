@@ -138,11 +138,19 @@ pub static DERIVED: [Derived; 18] = [
 ];
 
 /// The settings Phantom's colors add: the bases, then every derived color.
+/// What a color is also found by: the Look it belongs to.
+const COLOR_KEYWORDS: &[&str] = &["theme", "palette", "skin"];
+
 pub fn settings() -> impl Iterator<Item = Setting> {
-    let bases = Base::ALL.into_iter().map(|b| Setting::new(b.key(), b.label(), Kind::Color { follows: None }).in_section(&COLORS));
-    let derived = DERIVED
-        .iter()
-        .map(|d| Setting::new(d.key, d.label, Kind::Color { follows: Some(d.follows) }).in_section(&EVERY_COLOR).in_group(d.group));
+    let bases = Base::ALL
+        .into_iter()
+        .map(|b| Setting::new(b.key(), b.label(), Kind::Color { follows: None }).in_section(&COLORS).with_keywords(COLOR_KEYWORDS));
+    let derived = DERIVED.iter().map(|d| {
+        Setting::new(d.key, d.label, Kind::Color { follows: Some(d.follows) })
+            .in_section(&EVERY_COLOR)
+            .in_group(d.group)
+            .with_keywords(COLOR_KEYWORDS)
+    });
     bases.chain(derived)
 }
 

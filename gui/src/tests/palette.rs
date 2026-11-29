@@ -7,7 +7,7 @@ use proto::{TorrentCommand, TorrentId};
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::commands::{InApp, OnTorrents};
+use crate::commands::{Command, InApp, OnTorrents};
 use crate::model::palette::row_key;
 
 fn press(rt: &mut Runtime<Phantom>, key: Key) {
@@ -138,7 +138,7 @@ fn typing_filters_by_name_best_first() {
     type_text(&mut rt, "ren");
     let listed = labels(&rt);
     assert_eq!(listed.first().map(String::as_str), Some("Rename…"));
-    let matching: Vec<&String> = all.iter().filter(|l| crate::model::palette::score("ren", l).is_some()).collect();
+    let matching: Vec<&String> = all.iter().filter(|l| crate::model::palette::name_score("ren", l).is_some()).collect();
     assert_eq!(listed.len(), matching.len(), "every match and only those: {listed:?}");
     assert!(listed.iter().all(|l| matching.contains(&l)));
     type_text(&mut rt, "zzz");
@@ -623,7 +623,7 @@ fn a_heading_is_hidden_once_nothing_under_it_matches() {
     assert_eq!(headings(&rt), ["front.jpg", "Album"], "{:?}", drawn_groups(&rt));
     type_text(&mut rt, "rash");
     assert_eq!(headings(&rt), ["front.jpg"], "the torrent's group has nothing left: its heading goes");
-    type_text(&mut rt, "x");
+    type_text(&mut rt, "zzz");
     assert!(headings(&rt).is_empty());
 }
 
@@ -821,4 +821,126 @@ fn a_palette_row_is_28_points_and_a_heading_24() {
     assert!((option.1[3] - 28.0).abs() < 0.5, "{:?}", option.1);
     let heading = rects.iter().find(|(r, _)| r == "heading").expect("a heading");
     assert!((heading.1[3] - 24.0).abs() < 0.5, "{:?}", heading.1);
+}
+
+/// Every entry's keywords (#434) are single lowercase words, none twice, none already a word of its
+/// name: commands, places and every setting.
+#[test]
+fn keywords_are_single_lowercase_words_new_to_the_name() {
+    let rt = app(with_an_album());
+    let mut all: Vec<(String, &'static [&'static str])> = Command::all().map(|c| (c.spec().name.to_owned(), c.spec().keywords)).collect();
+    all.extend(crate::model::palette::registry(&rt.state).into_iter().map(|e| (e.label, e.keywords)));
+    assert!(all.len() > 40);
+    for (name, keywords) in all {
+        let name_words: Vec<String> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+        for (i, k) in keywords.iter().enumerate() {
+            assert!(!k.is_empty() && k.chars().all(|c| c.is_lowercase() || c.is_ascii_digit()), "{name}: {k:?} is a lowercase word");
+            assert!(!keywords[..i].contains(k), "{name}: {k:?} twice");
+            assert!(!name_words.contains(&k.to_string()), "{name}: {k:?} is already in its name");
+        }
+    }
+}
+
+/// Words people type, not ours: "remove" lists Remove, then Delete, and "delete" the reverse; "copy
+/// torrent" finds Copy magnet link; "sto" finds Pause; "re" lists no Check; a word nothing matches
+/// leaves the entry out.
+#[test]
+fn a_command_is_found_by_keywords_across_our_words() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    let search = |rt: &mut Runtime<Phantom>, text: &str| {
+        if rt.state.palette.is_open() {
+            press(rt, Key::Escape);
+        }
+        cmd_p(rt);
+        type_text(rt, text);
+        labels(rt)
+    };
+    let found = search(&mut rt, "remove");
+    assert!(found[0].starts_with("Remove") && found[1].starts_with("Delete"), "{found:?}");
+    let found = search(&mut rt, "delete");
+    assert!(found[0].starts_with("Delete") && found[1].starts_with("Remove"), "{found:?}");
+    let found = search(&mut rt, "copy torrent");
+    assert_eq!(found.first().map(String::as_str), Some("Copy magnet link"), "{found:?}");
+    let found = search(&mut rt, "sto");
+    assert!(found.iter().any(|l| l == "Pause"), "{found:?}");
+    let found = search(&mut rt, "re");
+    assert!(!found.iter().any(|l| l == "Check"), "recheck isn't a keyword: {found:?}");
+    let found = search(&mut rt, "pause zzz");
+    assert!(found.is_empty(), "an entry missing one word isn't listed: {found:?}");
+    let found = search(&mut rt, "torrent");
+    assert!(found.iter().any(|l| l == "Pause") && found.iter().any(|l| l == "Copy magnet link"), "the section: {found:?}");
+    // "halt" is only Pause's: Return runs it, and Resume then answers "start".
+    let found = search(&mut rt, "halt");
+    assert_eq!(found, ["Pause"]);
+    press(&mut rt, Key::Enter);
+    assert_eq!(find_torrent(&rt, 1).status, proto::Status::Paused);
+    let found = search(&mut rt, "start");
+    assert_eq!(found.first().map(String::as_str), Some("Resume"), "the keyword over letters scattered in Stop seeding at ratio: {found:?}");
+    let found = search(&mut rt, "resmue");
+    assert_eq!(found, ["Resume"], "a typo");
+}
+
+/// A typo is forgiven only where nothing matches as typed: "pasue" finds Pause, "verfy" Check,
+/// "stp" nothing, and "stop" lists no entry one edit away.
+#[test]
+fn a_typo_finds_a_command_only_where_nothing_matches_as_typed() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    let search = |rt: &mut Runtime<Phantom>, text: &str| {
+        if rt.state.palette.is_open() {
+            press(rt, Key::Escape);
+        }
+        cmd_p(rt);
+        type_text(rt, text);
+        labels(rt)
+    };
+    assert_eq!(search(&mut rt, "pasue"), ["Pause"]);
+    assert_eq!(search(&mut rt, "verfy"), ["Check"]);
+    let found = search(&mut rt, "stp");
+    assert!(!found.iter().any(|l| l == "Pause"), "3 letters, no typo: {found:?}");
+    search(&mut rt, "stop");
+    for e in crate::model::palette::listed(&rt.state) {
+        let typo = crate::model::palette::matched("stop", &e.label, e.keywords, &e.section());
+        assert_eq!(typo.map(|(_, typo)| typo), Some(false), "{} matches as typed", e.label);
+    }
+}
+
+/// A match on a command's name ranks above a match on another's keyword: "open" lists Open before
+/// Add file… (keyword "open").
+#[test]
+fn a_name_match_ranks_above_a_keyword_match() {
+    let mut rt = app(with_an_album());
+    rt.update(|s, _| s.target_there = true);
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    type_text(&mut rt, "open");
+    let found = labels(&rt);
+    let at = |name: &str| found.iter().position(|l| l == name);
+    assert!(at("Open").is_some() && at("Add file…").is_some(), "{found:?}");
+    assert!(at("Open") < at("Add file…"), "{found:?}");
+}
+
+/// Names match as in VS Code (#434): the letters in order, the first starting a word: "cp", "cml" and
+/// "comli" put Copy magnet link first, "opy" finds it by no letters.
+#[test]
+fn a_name_is_found_by_letters_in_order_from_a_word_start() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    for query in ["cp", "cml", "comli", "COML"] {
+        if rt.state.palette.is_open() {
+            press(&mut rt, Key::Escape);
+        }
+        cmd_p(&mut rt);
+        type_text(&mut rt, query);
+        let found = labels(&rt);
+        assert_eq!(found.first().map(String::as_str), Some("Copy magnet link"), "{query:?}: {found:?}");
+    }
+    press(&mut rt, Key::Escape);
+    cmd_p(&mut rt);
+    type_text(&mut rt, "opy");
+    assert!(!labels(&rt).iter().any(|l| l == "Copy magnet link"), "the first letter starts no word: {:?}", labels(&rt));
 }

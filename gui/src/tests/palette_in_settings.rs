@@ -212,7 +212,7 @@ fn the_entries_follow_the_tab_shown() {
 fn a_tab_entry_switches_the_tab_in_place() {
     let mut d = in_settings();
     search(&mut d, "network");
-    assert_eq!(names(&d), ["Network"]);
+    assert_eq!(names(&d)[0], "Network", "the tab by its name, then its settings by their section");
     press(&mut d, Key::Enter);
     assert!(!is_open(&d));
     assert_eq!(tab(&d), Some(Tab::Network));

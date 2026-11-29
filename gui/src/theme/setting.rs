@@ -28,18 +28,18 @@ pub struct Setting {
     pub group: Option<&'static str>,
     /// Other names a person might type for it ("radius" for Corners): the command palette matches
     /// them, and never shows them.
-    pub synonyms: &'static [&'static str],
+    pub keywords: &'static [&'static str],
 }
 
 impl Setting {
     /// A setting outside every section.
     pub const fn new(key: &'static str, label: &'static str, kind: Kind) -> Setting {
-        Setting { key, label, kind, section: None, group: None, synonyms: &[] }
+        Setting { key, label, kind, section: None, group: None, keywords: &[] }
     }
 
-    /// Also found in the command palette by `synonyms`.
-    pub const fn with_synonyms(mut self, synonyms: &'static [&'static str]) -> Setting {
-        self.synonyms = synonyms;
+    /// Also found in the command palette by `keywords`.
+    pub const fn with_keywords(mut self, keywords: &'static [&'static str]) -> Setting {
+        self.keywords = keywords;
         self
     }
 

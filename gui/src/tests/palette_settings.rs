@@ -6,7 +6,7 @@
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::model::palette::{Group, Kind, Place, SettingRef, strict};
+use crate::model::palette::{Group, Kind, Place, SettingRef, name_score};
 use crate::model::settings::{Side, Tab};
 use crate::theme::preset::Appearance;
 use crate::theme::setting::Value;
@@ -100,39 +100,47 @@ fn notice(d: &Desk) -> Option<(String, bool)> {
     d.main.state.bar.newest().map(|n| (n.short.clone(), n.undo().is_some()))
 }
 
-/// Settings are matched strictly: each letter starts a word or follows the one before it, so "tone"
-/// finds Tone and not "Stop seeding after"; a synonym ranks under a name.
+/// A name is matched by its letters in order, the first starting a word, for settings as for
+/// commands: "tone" finds Tone and not "Stop seeding after".
 #[test]
-fn a_setting_matches_strictly_and_a_synonym_ranks_under_a_name() {
-    assert!(strict("tone", "Tone").is_some());
-    assert_eq!(strict("tone", "Stop seeding after"), None);
-    assert!(strict("tone", "Stop seeding at ratio").is_none());
-    assert!(strict("ka", "Keep awake").is_some(), "word starts");
-    assert!(strict("keepa", "Keep awake").is_some(), "a run, then a word start");
-    assert_eq!(strict("kw", "Keep awake"), None, "w is neither a word start nor after k");
-    assert!(strict("ab", "a ab").is_some(), "the later a, which ab follows");
-    assert!(strict("", "Anything").is_some());
-    assert!(strict("keep", "Keep awake") > strict("keep", "Keep awake").map(|s| s - 3), "a synonym is a little under");
+fn a_setting_matches_by_its_letters_with_the_first_at_a_word_start() {
+    assert!(name_score("tone", "Tone").is_some());
+    assert_eq!(name_score("tone", "Stop seeding after"), None, "no word starts with t");
+    assert!(name_score("ka", "Keep awake").is_some());
+    assert!(name_score("kw", "Keep awake").is_some(), "the letters in order, any case");
+    assert!(name_score("dlf", "Default download folder").is_some());
+    assert_eq!(name_score("eep", "Keep awake"), None, "the first letter starts no word");
+    assert!(name_score("", "Anything").is_none() || name_score("", "Anything") == Some(0));
 }
 
-/// "tone" lists Tone in each half, found by its name; "radius" finds Corners by a synonym; not
+/// "tone" lists Tone in each half, found by its name; "radius" finds Corners by a keyword; not
 /// "Stop seeding after". Typing puts the Settings group first, over the selection's commands.
 #[test]
-fn typing_finds_settings_by_name_and_synonym_and_puts_the_best_group_first() {
+fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
     let mut d = desk(with_an_album());
     d.settle();
     search(&mut d, "tone");
     assert_eq!(names(&d), ["Tone ☀", "Tone ☾"]);
     assert_eq!(headings(&d), ["Settings"]);
-    type_in(&mut d, "x");
+    type_in(&mut d, "zzz");
     assert!(names(&d).is_empty());
-    press(&mut d, Key::Backspace);
+    for _ in 0..3 {
+        press(&mut d, Key::Backspace);
+    }
     press(&mut d, Key::Escape);
     search(&mut d, "radius");
-    assert_eq!(names(&d), ["Corners"], "by a synonym");
+    assert_eq!(names(&d), ["Corners"], "by a keyword");
+    press(&mut d, Key::Escape);
+    search(&mut d, "dlf");
+    assert!(names(&d).contains(&"Default download folder".to_owned()), "{:?}", names(&d));
+    press(&mut d, Key::Escape);
+    search(&mut d, "theme");
+    assert!(names(&d).contains(&"Corners".to_owned()), "the Look's settings answer to theme: {:?}", names(&d));
     press(&mut d, Key::Escape);
     search(&mut d, "seed");
-    assert_eq!(names(&d), ["Stop seeding at ratio", "Stop seeding after"]);
+    let found = names(&d);
+    assert_eq!(found[..2], ["Stop seeding after", "Stop seeding at ratio"], "a word's start over letters inside words: {found:?}");
+    assert!(found.iter().skip(2).all(|n| !n.starts_with("Stop")));
     press(&mut d, Key::Escape);
     // Every setting has an entry: the service's from the table, the theme's from what it declares.
     open(&mut d);
@@ -177,7 +185,7 @@ fn a_place_opens_settings_there() {
     assert!(d.shown().settings);
     assert_eq!(d.settings.state.sheet.as_ref().map(|s| s.tab), Some(Tab::Network));
     search(&mut d, "edit");
-    assert_eq!(names(&d), ["Edit…"]);
+    assert_eq!(names(&d)[0], "Edit…", "by its name, then the settings under it");
     press(&mut d, Key::Enter);
     let sheet = d.settings.state.sheet.as_ref().expect("open");
     assert_eq!(sheet.tab, Tab::Appearance);

@@ -1,5 +1,5 @@
 //! Every command the app offers, each declared once (#33, #486): its name, the icon a theme draws
-//! for it, its keys, its synonyms, where it can appear at all ([`Scope`]), when it can be done there
+//! for it, its keys, its keywords, where it can appear at all ([`Scope`]), when it can be done there
 //! (`when`) and what it does (`run`), in one [`Decl`]. The menu bar (`menu_bar`), the row menu, the
 //! file menu, the command palette, the empty list's hint, the tooltips and the keys (`shortcuts`)
 //! all read it, so a name, an icon, a key or a rule can't differ between two places. A new command
@@ -63,7 +63,7 @@ pub struct Decl<C: 'static, H: 'static> {
     /// Its keys, the one shown first; none for most. A few are others off macOS.
     pub keys: Keys,
     /// Other names the palette finds it by, never shown.
-    pub synonyms: &'static [&'static str],
+    pub keywords: &'static [&'static str],
     /// Where it can appear at all.
     pub scope: Scope,
     /// Whether it can be done now, where it appears; none: always.
@@ -74,7 +74,7 @@ pub struct Decl<C: 'static, H: 'static> {
 
 impl<C, H> Decl<C, H> {
     pub fn spec(&self) -> Spec {
-        Spec { id: self.id, name: self.name, icon: self.icon, keys: self.keys.on(PLATFORM), synonyms: self.synonyms }
+        Spec { id: self.id, name: self.name, icon: self.icon, keys: self.keys.on(PLATFORM), keywords: self.keywords }
     }
 }
 
@@ -86,7 +86,7 @@ pub struct Spec {
     pub icon: Option<Icon>,
     /// Its keys on this platform.
     pub keys: &'static [Chord],
-    pub synonyms: &'static [&'static str],
+    pub keywords: &'static [&'static str],
 }
 
 impl Spec {
@@ -364,6 +364,13 @@ fn single(s: &Phantom) -> Option<proto::TorrentId> {
     details_torrent(&s.table, &s.torrents).map(|t| t.id)
 }
 
+/// What Reveal is also found by: the other word for the name its platform gives it ("Reveal in
+/// Finder", "Show in Files").
+#[cfg(target_os = "macos")]
+const REVEAL_KEYWORDS: &[&str] = &["show", "locate", "find", "folder", "browse"];
+#[cfg(not(target_os = "macos"))]
+const REVEAL_KEYWORDS: &[&str] = &["reveal", "locate", "find", "folder", "browse"];
+
 impl OnTorrents {
     /// Pause, Resume, Check, Cancel check, Cancel move and Move to… (#270: those that can't move
     /// are skipped) are offered for the selected torrents they apply to; Remove and Delete only
@@ -373,14 +380,14 @@ impl OnTorrents {
     pub fn decl(self) -> Decl<OnTorrents, Phantom> {
         use crate::platform::{Show, show_torrent};
         use client::display;
-        let (scope, synonyms) = (Scope::MAIN, &[] as &[&str]);
+        let scope = Scope::MAIN;
         match self {
             OnTorrents::Resume => Decl {
                 id: "resume",
                 name: "Resume",
                 icon: Some(Icon::Resume),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["start", "continue", "play", "unpause"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, _| send(s, Action::Resume, TorrentCommand::Resume),
@@ -390,7 +397,7 @@ impl OnTorrents {
                 name: "Pause",
                 icon: Some(Icon::Pause),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["stop", "halt", "suspend", "hold"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, _| send(s, Action::Pause, TorrentCommand::Pause),
@@ -400,7 +407,7 @@ impl OnTorrents {
                 name: "Check",
                 icon: Some(Icon::Verify),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["verify", "integrity", "hash", "validate"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, _| send(s, Action::Check, TorrentCommand::Check),
@@ -410,7 +417,7 @@ impl OnTorrents {
                 name: display::cancel_check(),
                 icon: Some(Icon::CancelCheck),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["abort"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, _| send(s, Action::CancelCheck, TorrentCommand::CancelCheck),
@@ -420,7 +427,7 @@ impl OnTorrents {
                 name: display::cancel_move(),
                 icon: Some(Icon::CancelMove),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["abort"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, _| send(s, Action::CancelMove, TorrentCommand::CancelMove),
@@ -430,7 +437,7 @@ impl OnTorrents {
                 name: "Open",
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
-                synonyms,
+                keywords: &["launch", "view", "run"],
                 scope,
                 when: Some(|ctx, c| ctx.selected.there && ctx.one(c)),
                 run: |s, _, _| single(s).into_iter().for_each(|id| show_torrent(s, id, Show::Open)),
@@ -440,7 +447,7 @@ impl OnTorrents {
                 name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
-                synonyms,
+                keywords: REVEAL_KEYWORDS,
                 scope,
                 when: Some(|ctx, c| ctx.selected.there && ctx.one(c)),
                 run: |s, _, _| single(s).into_iter().for_each(|id| show_torrent(s, id, Show::Reveal)),
@@ -450,7 +457,7 @@ impl OnTorrents {
                 name: display::move_to(),
                 icon: Some(Icon::MoveTo),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["relocate", "change", "folder", "directory", "location"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, tx| crate::model::moving::move_to(s, tx),
@@ -460,7 +467,7 @@ impl OnTorrents {
                 name: display::rename(),
                 icon: Some(Icon::Rename),
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["name", "retitle", "change", "title"],
                 scope,
                 when: Some(|ctx, c| ctx.one(c)),
                 run: |s, _, _| single(s).into_iter().for_each(|id| crate::model::renaming::open(s, id)),
@@ -470,7 +477,7 @@ impl OnTorrents {
                 name: "Copy magnet link",
                 icon: Some(Icon::Copy),
                 keys: COPY_KEYS,
-                synonyms,
+                keywords: &["share", "uri", "url", "clipboard"],
                 scope,
                 when: Some(|ctx, c| ctx.one(c)),
                 run: |s, _, tx| crate::model::copy_magnet(s, tx),
@@ -480,7 +487,7 @@ impl OnTorrents {
                 name: "Remove",
                 icon: Some(Icon::Remove),
                 keys: REMOVE_KEYS,
-                synonyms,
+                keywords: &["forget", "delete", "untrack", "clear"],
                 scope,
                 when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.all(c)),
                 run: |s, _, _| crate::model::remove_selected(s, false),
@@ -490,7 +497,7 @@ impl OnTorrents {
                 name: "Delete",
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
-                synonyms,
+                keywords: &["erase", "remove", "trash", "bin"],
                 scope,
                 when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.all(c)),
                 run: |s, _, _| crate::model::remove_selected(s, true),
@@ -633,14 +640,14 @@ impl OnFiles {
         use crate::model::{set_selected_files, trash_selected_files};
         use crate::platform::{Show, show_file};
         use client::display;
-        let (scope, synonyms) = (Scope::MAIN, &[] as &[&str]);
+        let scope = Scope::MAIN;
         match self {
             OnFiles::Open => Decl {
                 id: "open",
                 name: "Open",
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
-                synonyms,
+                keywords: &["launch", "view", "run"],
                 scope,
                 when: Some(|ctx, c| ctx.file_there && ctx.one_file_on_disk() && ctx.pane(c)),
                 run: |s, _, _| show_file(s, Show::Open),
@@ -650,7 +657,7 @@ impl OnFiles {
                 name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
-                synonyms,
+                keywords: REVEAL_KEYWORDS,
                 scope,
                 when: Some(|ctx, c| ctx.file_there && ctx.one_file_on_disk() && ctx.pane(c)),
                 run: |s, _, _| show_file(s, Show::Reveal),
@@ -660,7 +667,7 @@ impl OnFiles {
                 name: display::priority(Priority::Normal),
                 icon: None,
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["download", "include", "high", "default"],
                 scope,
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Normal),
@@ -670,7 +677,7 @@ impl OnFiles {
                 name: display::priority(Priority::Off),
                 icon: None,
                 keys: Keys::NONE,
-                synonyms,
+                keywords: &["skip", "exclude", "ignore", "disable"],
                 scope,
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Off),
@@ -680,7 +687,7 @@ impl OnFiles {
                 name: display::move_to_trash(),
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
-                synonyms,
+                keywords: &["delete", "erase", "bin", "discard"],
                 scope,
                 when: Some(|ctx, c| ctx.some_file_on_disk() && ctx.pane(c)),
                 run: |s, _, _| trash_selected_files(s),
@@ -740,14 +747,13 @@ listed_enum! {
 
 impl InApp {
     pub fn decl(self) -> Decl<InApp, Phantom> {
-        let synonyms = &[] as &[&str];
         match self {
             InApp::AddFile => Decl {
                 id: "add-file",
                 name: "Add file…",
                 icon: Some(Icon::AddFile),
                 keys: ADD_FILE_KEYS,
-                synonyms,
+                keywords: &["open", "torrent", "import", "new", "download"],
                 scope: Scope::MAIN,
                 // Also with Settings in front, or no window: the main one comes back for it.
                 when: Some(|ctx, _| !matches!(ctx.focus, Focus::Modal | Focus::Panel)),
@@ -758,7 +764,7 @@ impl InApp {
                 name: client::display::undo(),
                 icon: Some(Icon::Undo),
                 keys: UNDO_KEYS,
-                synonyms,
+                keywords: &["revert", "back", "rollback", "restore"],
                 scope: Scope::MAIN,
                 when: Some(|ctx, _| ctx.undo),
                 run: |s, _, _| crate::changes::press(s),
@@ -769,7 +775,7 @@ impl InApp {
                 name: "Command palette…",
                 icon: Some(Icon::Search),
                 keys: PALETTE_KEYS,
-                synonyms,
+                keywords: &[],
                 scope: Scope::EVERYWHERE,
                 when: Some(|ctx, _| ctx.live() && ctx.palette),
                 run: |s, _, _| crate::model::palette::open(s),
@@ -817,14 +823,14 @@ impl OnSheet {
     /// theme is in each; Split and Join for each row the sheet shows, with one theme in both halves.
     pub fn decl(self) -> Decl<OnSheet, SettingsWindow> {
         use crate::model::settings::{self as st, presets};
-        let (scope, synonyms, keys, icon) = (Scope::LOOK_SHEET, &[] as &[&str], Keys::NONE, None);
+        let (scope, keys, icon) = (Scope::LOOK_SHEET, Keys::NONE, None);
         match self {
             OnSheet::Done => Decl {
                 id: "done",
                 name: "Done",
                 icon,
                 keys,
-                synonyms,
+                keywords: &["save", "apply", "ok", "close", "finish"],
                 scope,
                 when: Some(|ctx, _| ctx.look.is_some()),
                 run: |w, _, _| presets::close(w),
@@ -834,7 +840,7 @@ impl OnSheet {
                 name: "Cancel",
                 icon,
                 keys,
-                synonyms,
+                keywords: &["discard", "dismiss", "revert"],
                 scope,
                 when: Some(|ctx, _| ctx.look.is_some()),
                 run: |w, _, _| presets::cancel(w),
@@ -844,7 +850,7 @@ impl OnSheet {
                 name: "Restore Defaults",
                 icon,
                 keys,
-                synonyms,
+                keywords: &["reset", "factory", "original"],
                 scope,
                 when: Some(|ctx, _| ctx.restorable(Side::Both)),
                 run: |w, _, _| st::restore_defaults(w, Side::Both),
@@ -854,7 +860,7 @@ impl OnSheet {
                 name: "Restore Defaults ☀",
                 icon,
                 keys,
-                synonyms,
+                keywords: &["reset", "factory", "original", "light", "sun"],
                 scope,
                 when: Some(|ctx, _| ctx.two_themes() && ctx.restorable(Side::Only(Appearance::Light))),
                 run: |w, _, _| st::restore_defaults(w, Side::Only(Appearance::Light)),
@@ -864,7 +870,7 @@ impl OnSheet {
                 name: "Restore Defaults ☾",
                 icon,
                 keys,
-                synonyms,
+                keywords: &["reset", "factory", "original", "dark", "moon"],
                 scope,
                 when: Some(|ctx, _| ctx.two_themes() && ctx.restorable(Side::Only(Appearance::Dark))),
                 run: |w, _, _| st::restore_defaults(w, Side::Only(Appearance::Dark)),
@@ -874,7 +880,7 @@ impl OnSheet {
                 name: "Split",
                 icon,
                 keys,
-                synonyms,
+                keywords: &["separate", "unlink", "divide", "detach"],
                 scope,
                 when: Some(|ctx, c| matches!(c, OnSheet::Split(key) if ctx.joined(key) == Some(true))),
                 run: |w, c, _| {
@@ -888,7 +894,7 @@ impl OnSheet {
                 name: "Join",
                 icon,
                 keys,
-                synonyms,
+                keywords: &["merge", "combine", "unify", "link"],
                 scope,
                 when: Some(|ctx, c| matches!(c, OnSheet::Join(key) if ctx.joined(key) == Some(false))),
                 run: |w, c, _| {
@@ -1140,6 +1146,14 @@ mod tests {
             [(OnFiles::Open, OnTorrents::Open), (OnFiles::Reveal, OnTorrents::Reveal), (OnFiles::MoveToTrash, OnTorrents::Delete)]
         {
             assert_eq!((file.spec().icon, file.spec().keys), (torrent.spec().icon, torrent.spec().keys), "{file:?}");
+        }
+    }
+
+    /// Every command but the palette itself (never listed) has some.
+    #[test]
+    fn every_listed_command_has_keywords() {
+        for c in Command::all() {
+            assert_eq!(c.spec().keywords.is_empty(), c == Command::App(InApp::Palette), "{c:?}");
         }
     }
 }

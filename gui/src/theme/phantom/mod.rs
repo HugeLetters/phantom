@@ -45,7 +45,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
                 show: Show::Segments,
             },
         )
-        .with_synonyms(&["theme", "dark mode", "light mode", "night"]),
+        .with_keywords(&["theme", "appearance", "colors", "palette", "skin", "dark", "light", "mode", "night"]),
         Setting::new(
             CORNERS,
             "Corners",
@@ -60,7 +60,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
             },
         )
         .in_section(&LOOK)
-        .with_synonyms(&["radius", "rounded", "round", "square"]),
+        .with_keywords(&["theme", "appearance", "radius", "rounded", "edges", "shape", "skin"]),
         Setting::new(
             MOTION,
             "Motion",
@@ -75,7 +75,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
             },
         )
         .in_section(&LOOK)
-        .with_synonyms(&["animation", "reduce motion", "animations"]),
+        .with_keywords(&["theme", "appearance", "animation", "animations", "reduce", "accessibility", "transitions"]),
     ];
     settings.extend(colors::settings());
     settings
