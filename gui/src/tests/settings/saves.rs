@@ -250,6 +250,83 @@ fn the_customize_sheet_keeps_on_done_only() {
     }
 }
 
+/// What the main window's palette is asked for: ⌘P, `text`, Return, as a person goes elsewhere in
+/// Settings from the main window with a sheet open.
+fn from_the_palette(d: &mut Desk, text: &str) {
+    d.front(Which::Main);
+    d.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
+    d.settle();
+    for c in text.chars() {
+        d.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+    }
+    d.settle();
+    d.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
+}
+
+/// Going elsewhere with the Look sheet open (a tab, App icon…, another preset's Edit…) ends it as
+/// Cancel does: the look is back, `gui.json` is as it was, and there's no step for ⌘Z. Only Done
+/// keeps.
+#[test]
+fn going_elsewhere_with_the_look_sheet_open_discards_its_changes() {
+    for place in ["a tab", "App icon…", "another preset"] {
+        let (_dir, path) = gui_json();
+        let mut d = look_sheet(&path);
+        let before = std::fs::read(&path).unwrap();
+        let old = shown_accent(&d);
+        edit_color(&mut d);
+        assert_ne!(shown_accent(&d), old, "{place}: shown while open");
+        match place {
+            "a tab" => from_the_palette(&mut d, "network"),
+            "App icon…" => from_the_palette(&mut d, "app icon"),
+            _ => {
+                let list = ["System", "Night"]
+                    .map(|n| crate::theme::saved::SavedPreset {
+                        name: crate::theme::saved::Name::parse(n).unwrap(),
+                        preset: LookPreset::fresh(),
+                    })
+                    .to_vec();
+                d.settings.state.saved.set(list);
+                d.settings.update(|s, _| crate::model::settings::presets::edit(s, 1));
+                d.settle();
+            }
+        }
+        assert_eq!(shown_accent(&d), old, "{place}: the look is back");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{place}: nothing written");
+        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{place}: no step");
+    }
+}
+
+/// The same for the Customize sheet: a tab or App icon… from the palette discards its picks.
+#[test]
+fn going_elsewhere_with_the_customize_sheet_open_discards_its_changes() {
+    for place in ["network", "app icon"] {
+        let (_dir, path) = gui_json();
+        let mut d = customize_sheet(&path);
+        let before = d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile");
+        pick(&mut d);
+        from_the_palette(&mut d, place);
+        assert_eq!(kept_tints(&path).filter(|k| !k.is_empty()), None, "{place}: nothing kept");
+        assert_eq!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), before, "{place}: the icon as before");
+        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{place}: no step");
+    }
+}
+
+/// ⌘W closes the front-most thing: a sheet over Settings first (discarding), then, pressed again,
+/// Settings.
+#[test]
+fn a_second_cmd_w_closes_settings_after_the_look_sheet() {
+    let (_dir, path) = gui_json();
+    let mut d = look_sheet(&path);
+    edit_color(&mut d);
+    d.key(super::cmd('w'));
+    d.settle();
+    assert!(d.shown().settings, "the sheet went, Settings stays");
+    d.key(super::cmd('w'));
+    d.settle();
+    assert!(!d.shown().settings, "a second ⌘W closes Settings");
+}
+
 /// An App icon picked is kept in `gui.json` as the app keeps it, on every platform, and is the
 /// choice again when Settings next reads the file.
 #[test]
