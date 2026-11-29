@@ -19,9 +19,19 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 TARGET="${CARGO_TARGET_DIR:-target}"
 NAME="phantom-$VERSION-linux-x86_64"
 
+# Rune links libxkbcommon for code Phantom never calls (its layer shell), so the linker drops it
+# (`--as-needed`) but still wants to read it, and Zig doesn't search the system's library folders.
+# An empty stub stands in, so no -dev package is needed; a symbol really used from it would fail
+# the link rather than tie the build to this machine's library.
+stubs="$TARGET/zigbuild-stubs"
+mkdir -p "$stubs"
+: > "$stubs/empty.c"
+zig cc -target "x86_64-linux-gnu.$GLIBC" -shared -o "$stubs/libxkbcommon.so" "$stubs/empty.c"
+
 # Stripped: a third of the size, for a file sent around (a crash's backtrace loses its names).
-CARGO_PROFILE_RELEASE_STRIP=symbols cargo zigbuild --release --target "$TRIPLE.$GLIBC" \
-  --bin phantom-gui --bin phantom-service --bin phantom
+CARGO_PROFILE_RELEASE_STRIP=symbols \
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-L native=$(cd "$stubs" && pwd)" \
+  cargo zigbuild --release --target "$TRIPLE.$GLIBC" --bin phantom-gui --bin phantom-service --bin phantom
 out="$TARGET/$TRIPLE/release"
 
 # A symbol from a newer glibc would make it refuse to start on the older systems.
