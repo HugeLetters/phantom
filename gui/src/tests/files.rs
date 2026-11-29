@@ -463,7 +463,8 @@ fn return_in_the_files_list_opens_the_selected_file() {
     assert_eq!(shown.all(), [(folder.join(NAMES[1]), Show::Open)], "the file, never the torrent");
 }
 
-/// A field keeps its Return: with a file selected, Return in the rename field renames, and opens nothing.
+/// A field keeps its Return: with a file selected, Return in the rename field opens nothing (it went
+/// to the field, which still has the focus).
 #[test]
 fn return_in_a_field_does_not_open_the_selected_file() {
     let mut rt = selected(album([false; 3], [false; 3], None), 1, 1);
@@ -473,6 +474,19 @@ fn return_in_a_field_does_not_open_the_selected_file() {
     assert!(rt.elements().iter().any(|e| e.focused && e.path.contains("rename-field")), "the field has the focus");
     press_return(&mut rt);
     assert_eq!(shown.all(), [], "Return went to the field");
+}
+
+/// Open is for one file, as the menu has it: with several selected, Return opens none of them (and
+/// not the torrent either).
+#[test]
+fn return_with_several_files_selected_opens_nothing() {
+    let mut rt = selected(album([false; 3], [false; 3], None), 0, 2);
+    let shown = Shown::default();
+    rt.state.finder = Box::new(shown.clone());
+    assert_eq!(crate::model::selected_files(&rt.state.pane).len(), 2, "two files selected");
+    press_return(&mut rt);
+    assert_eq!(shown.all(), [], "nothing opened");
+    assert_eq!(super::notice(&rt), None, "and nothing said");
 }
 
 /// Open is for what's on disk: a file that isn't, double-clicked or at Return, does nothing.

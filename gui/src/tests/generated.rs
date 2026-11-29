@@ -241,10 +241,12 @@ enum Action {
         row: usize,
     },
     /// Click the album's file at this row (selecting it alone), then Return, or double-click it
-    /// instead: as in the torrent list, that opens the file, only while it's on disk.
+    /// instead: that opens the file, only while it's on disk. With `more`, the selection is
+    /// extended to a neighbouring file before Return: with several selected, Return opens nothing.
     FileOpen {
         row: usize,
         double: bool,
+        more: bool,
     },
     /// The album's file at this row, selected, set Off (if it isn't), deleted by hand, then set Normal
     /// again or put back (#276): Off and gone, it shows none of it and its menu has no Move to Trash;
@@ -756,7 +758,7 @@ impl ReferenceStateMachine for Screen {
             4 => windows,
             3 => (0..3usize, any::<bool>()).prop_map(|(row, select)| Action::SetFile { row, select }),
             2 => (0..3usize).prop_map(|row| Action::FileMenu { row }),
-            2 => (0..3usize, any::<bool>()).prop_map(|(row, double)| Action::FileOpen { row, double }),
+            2 => (0..3usize, any::<bool>(), any::<bool>()).prop_map(|(row, double, more)| Action::FileOpen { row, double, more }),
             2 => (id.clone(), files.clone()).prop_map(|(id, files)| Action::FilesDeleted { id, files }),
             album => (0..3usize, any::<bool>()).prop_map(|(row, back)| Action::OffGoneNormal { row, back }),
             2 => (id.clone(), files).prop_map(|(id, files)| Action::FilesPutBack { id, files }),
@@ -1347,7 +1349,7 @@ impl StateMachineTest for Screen {
                     assert!(now.on_disk && !now.missing && now.progress_bytes == 0, "set Normal, made again from nothing: {now:?}");
                 }
             }
-            Action::FileOpen { row, double } => {
+            Action::FileOpen { row, double, more } => {
                 if rows.rows.contains_key(&ALBUM) {
                     press(rt, &format!("rows/{ALBUM}"));
                 }
@@ -1367,11 +1369,20 @@ impl StateMachineTest for Screen {
                         double_click(rt, &format!("{key}/path"));
                     } else {
                         press(rt, &key);
+                        if *more {
+                            // A neighbour too: the one below, the last file having the one above.
+                            let to = if *row < 2 { Key::Down } else { Key::Up };
+                            rt.key(KeyEvent { key: to, mods: Mods { shift: true, ..Default::default() } });
+                            step(rt);
+                        }
                         rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
                         step(rt);
                     }
                     let torrent = shown_torrent(&rt.state.table, &rt.state.torrents, &rt.state.pane).expect("a torrent shown");
-                    let opens = file.on_disk && !file.missing && torrent.actions.does(Do::Open);
+                    // One file selected only: several, Return opens nothing.
+                    let lone = selected_files(&rt.state.pane).len() == 1;
+                    assert_eq!(lone, !*more || *double, "the selection after the gesture");
+                    let opens = lone && file.on_disk && !file.missing && torrent.actions.does(Do::Open);
                     let want = if opens { vec![(location.join(&file.path), Show::Open)] } else { Vec::new() };
                     assert_eq!(
                         sut.shown.all()[before..],

@@ -44,8 +44,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 ## Gestures
 
 - **The same gesture does the same thing in every list.** A double-click or Return opens: a torrent
-  in the torrent list, a file in the Files list, each only where Open is offered (a file that isn't
-  on disk does nothing in the Files list; a torrent's location that's gone says so, #312). A field
+  in the torrent list, a file in the Files list. Where nothing can be opened, a file that isn't on
+  disk does nothing in the Files list, while a torrent's location that's gone says so (#312). A field
   keeps its own Return. Enforced: `a_double_click_on_a_file_opens_it`,
   `return_in_the_files_list_opens_the_selected_file`,
   `return_in_a_field_does_not_open_the_selected_file` and
