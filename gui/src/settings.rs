@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::layout::{Column, ColumnOrder, ColumnWidths, PaneHeight, PaneTab, WindowPrefs};
 use crate::model::recent::RecentFolders;
+use crate::model::settings::size::{Size, WindowSize};
 use crate::platform::app_icon::{Icons, Written};
 use crate::theme::icon::IconSettings;
 use crate::theme::preset::{LookPreset, Looks, Stored};
@@ -26,7 +27,7 @@ use crate::theme::saved::{self, Saved};
 /// [`crate::theme::saved::SETTING`], and the main window's [`crate::model::layout::COLUMN_ORDER`],
 /// [`crate::model::layout::HIDDEN_COLUMNS`], [`crate::model::layout::COLUMN_WIDTHS`],
 /// [`crate::model::layout::PANE_HEIGHT`] and
-/// [`crate::model::layout::PANE_TAB`].
+/// [`crate::model::layout::PANE_TAB`], and Settings' [`crate::model::settings::size::SETTING`].
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
 #[serde(default)]
 pub struct GuiSettings {
@@ -49,6 +50,8 @@ pub struct GuiSettings {
     pub details_tab: PaneTab,
     /// The folders Move to ▸ offers ([`crate::model::recent::SETTING`]).
     pub recent_folders: Vec<proto::AbsolutePath>,
+    /// The size Settings' window was left at, off macOS ([`crate::model::settings::size`]).
+    pub settings_window_size: Option<Size>,
 }
 
 /// What `gui.json` keeps, as the stores that read and keep each value: the one path the app and
@@ -59,6 +62,7 @@ pub struct Stores {
     pub saved: Saved,
     pub recent: RecentFolders,
     pub prefs: WindowPrefs,
+    pub settings_size: WindowSize,
 }
 
 impl Stores {
@@ -71,6 +75,7 @@ impl Stores {
                 saved: Saved::default(),
                 recent: RecentFolders::default(),
                 prefs: WindowPrefs::default(),
+                settings_size: WindowSize::default(),
             };
         }
         Stores {
@@ -78,13 +83,14 @@ impl Stores {
             saved: Saved::kept_in(path),
             recent: RecentFolders::kept_in(path),
             prefs: WindowPrefs::kept_in(path),
+            settings_size: WindowSize::kept_in(path),
         }
     }
 }
 
-/// Phantom's own records (the icon it wrote, the folders last moved to), not something a person
-/// sets: reset silently.
-const INTERNAL: [&str; 2] = ["app_icon_written", "recent_folders"];
+/// Phantom's own records (the icon it wrote, the folders last moved to, the size Settings was left
+/// at), not something a person sets: reset silently.
+const INTERNAL: [&str; 3] = ["app_icon_written", "recent_folders", "settings_window_size"];
 
 /// Reads `path` and, if some of it was invalid, keeps a copy and writes the repaired file. Returns
 /// the names reset; the file not being there is none.
@@ -123,6 +129,7 @@ mod tests {
     use super::*;
     use crate::model::layout::{COLUMN_ORDER, COLUMN_WIDTHS, HIDDEN_COLUMNS, Kept, PANE_HEIGHT, PANE_TAB};
     use crate::model::recent::SETTING as RECENT;
+    use crate::model::settings::size::SETTING as SETTINGS_SIZE;
     use crate::platform::app_icon::{SETTING, WRITTEN};
     use crate::theme::icon::SETTING as TINTS;
     use crate::theme::preset::SETTING as LOOK;
@@ -170,8 +177,18 @@ mod tests {
     fn settings() -> impl Strategy<Value = GuiSettings> {
         let recent = proptest::collection::vec("/[a-z]{1,6}(/[a-z]{1,6})?", 0..=5)
             .prop_map(|paths| paths.into_iter().map(|p| proto::AbsolutePath::new(p).unwrap()).collect::<Vec<_>>());
-        (icons(), written(), tints(), preset(), saved(), layout(), recent).prop_map(
-            |(app_icon, app_icon_written, app_icon_settings, preset, presets, (order, hidden, widths, height, tab), recent_folders)| {
+        let size = proptest::option::of((1u16..4000, 1u16..4000).prop_map(|(w, h)| Size::try_from([f32::from(w), f32::from(h)]).unwrap()));
+        (icons(), written(), tints(), preset(), saved(), layout(), recent, size).prop_map(
+            |(
+                app_icon,
+                app_icon_written,
+                app_icon_settings,
+                preset,
+                presets,
+                (order, hidden, widths, height, tab),
+                recent_folders,
+                settings_window_size,
+            )| {
                 GuiSettings {
                     app_icon,
                     app_icon_written,
@@ -184,6 +201,7 @@ mod tests {
                     pane_height: height,
                     details_tab: tab,
                     recent_folders,
+                    settings_window_size,
                 }
             },
         )
@@ -194,7 +212,7 @@ mod tests {
         fn the_fields_are_the_keys_the_stores_use(settings in settings()) {
             let value = serde_json::to_value(settings).unwrap();
             let keys: std::collections::BTreeSet<_> = value.as_object().unwrap().keys().cloned().collect();
-            let expected = [SETTING, WRITTEN, TINTS, LOOK, SAVED, COLUMN_ORDER, HIDDEN_COLUMNS, COLUMN_WIDTHS, PANE_HEIGHT, PANE_TAB, RECENT].map(String::from).into_iter().collect();
+            let expected = [SETTING, WRITTEN, TINTS, LOOK, SAVED, COLUMN_ORDER, HIDDEN_COLUMNS, COLUMN_WIDTHS, PANE_HEIGHT, PANE_TAB, RECENT, SETTINGS_SIZE].map(String::from).into_iter().collect();
             prop_assert_eq!(keys, expected);
         }
 
@@ -209,6 +227,20 @@ mod tests {
             std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
             prop_assert!(repair(&path).unwrap().is_empty());
             prop_assert_eq!(decode(&std::fs::read(&path).unwrap()).0, GuiSettings { recent_folders: Vec::new(), ..settings });
+        }
+
+        /// The size Settings was left at is Phantom's record: one that's no size is forgotten,
+        /// silently, and the window opens at its default.
+        #[test]
+        fn an_invalid_settings_window_size_is_reset_silently(settings in settings(), bad in prop_oneof![Just(json!([0.0, 400.0])), Just(json!("big")), Just(json!([600.0]))]) {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("gui.json");
+            let mut file = serde_json::to_value(&settings).unwrap();
+            file[SETTINGS_SIZE] = bad;
+            std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+            prop_assert!(repair(&path).unwrap().is_empty());
+            prop_assert!(!tolerant::invalid_copy(&path).exists());
+            prop_assert_eq!(decode(&std::fs::read(&path).unwrap()).0, GuiSettings { settings_window_size: None, ..settings });
         }
 
         #[test]

@@ -14,7 +14,6 @@ works there.
 | Magnet links and `.torrent` files from the file manager: the hooks are wired, but the launcher declares no `x-scheme-handler/magnet` or `application/x-bittorrent` | `platform::open_url`, `platform::open_files`; the `.desktop` in `scripts/install-linux.sh` | none |
 | Open and Show in Files: `SystemFinder` runs macOS's `open`, so on Linux the command fails | `platform::SystemFinder::show` | none |
 | The menu bar: Rune's native menu is macOS-only, so Undo, Settings…, Quit and the App icon picker have no place in the window | `platform::menu_bar::sync` (does nothing off macOS) | #175 (parked) |
-| The Settings window's size and place kept between runs | `platform::remember_frame` (AppKit's frame autosave) | none |
 | The App icon you pick shows in the dock; the choice itself is kept | `platform::app_icon`; `main::app_icon` has no `show` off macOS | #564 |
 | A menu entry the app writes itself, and a tarball to share | `scripts/package-linux.sh` (not on master) | #506, PR #546 |
 | Keep-awake on a real session: `keepawake` is called, but no test holds the inhibitor | `service/src/platform/linux.rs` `prevent_idle_sleep` | none |
@@ -30,6 +29,7 @@ works there.
 | A rename that never replaces | `platform::rename_excl` (`renameat2`); `service/src/engine/tests/moving.rs` |
 | One GUI at a time; a second launch brings the main window back (#521) | `gui/src/platform/instance.rs`, `a_gui_on_another_data_dir_is_another_instance`; `on_reopen` in `gui/src/main.rs` |
 | One window in the dock at launch: Settings' window is made when it first opens, not hidden (#584) | `main`'s `windowless()` off macOS; `gui/tests/settings_window.rs`; the PR's `WAYLAND_DEBUG` trace |
+| Settings opens at the size it was left at | `model::settings::size`; `gui/src/tests/settings/size.rs` |
 | The app id, the launcher's name and the bundle id are one | `instance.rs`, `the_launcher_is_named_after_the_app_id`, `the_app_id_is_the_bundle_id` |
 | Ctrl as the primary key; the palette on Ctrl+P (#516) | `gui/src/shortcuts.rs`, `hints_read_with_ctrl_on_linux`; `gui/src/tests/palette.rs`, `ctrl_p_opens_the_palette` |
 | The App icon choice, added images and tints kept in `gui.json` (#544) | `gui/src/main.rs` `kept_app_icon`; `gui/src/tests/settings.rs` |
@@ -52,3 +52,4 @@ works there.
 | Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::normalized`, `platform::full_fsync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::data_dir` |
+| Settings keeps its size and place (AppKit's frame autosave) | Settings keeps its size; GNOME places it, as Wayland lets no app place its windows | `platform::remember_frame`; `model::settings::size` |
