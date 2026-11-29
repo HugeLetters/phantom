@@ -18,6 +18,7 @@
 pub mod customize;
 pub mod palette;
 pub mod presets;
+pub mod size;
 #[cfg(test)]
 mod tests;
 
@@ -74,6 +75,8 @@ pub struct SettingsWindow {
     /// Whether the palette has something to offer, as last told to the main window, for View ▸
     /// Command Palette….
     told_palette: bool,
+    /// The size the window was left at, kept off macOS ([`size`]).
+    pub size: size::WindowSize,
 }
 
 impl SettingsWindow {
@@ -98,7 +101,13 @@ impl SettingsWindow {
             told_editing: false,
             told_field: false,
             told_palette: false,
+            size: Default::default(),
         }
+    }
+
+    /// The window's size kept by `size`.
+    pub fn with_size(self, size: size::WindowSize) -> Self {
+        Self { size, ..self }
     }
 
     /// Settings alone, linked to no main window, as in a scene of it or a test of one window.

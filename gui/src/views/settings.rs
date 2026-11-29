@@ -106,7 +106,16 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     // Last, over the sheets: the command palette (#434), the main window's panel.
     let window = cx.layout(&format!("{key}-sheet")).map(|at| (at[2], at[3]));
     super::palette::overlay(s, ui, window, &mut overlays);
-    ui.root(page, overlays)
+    let root = ui.root(page, overlays);
+    // Off macOS the size it's left at is kept (`model::settings::size`); AppKit keeps the Mac's.
+    #[cfg(not(target_os = "macos"))]
+    let root = root.on_layout_tx(|s: &mut SettingsWindow, [_, _, width, height], tx| {
+        if s.size.resized((width, height), tx.clock()) {
+            tx.wake_after(std::time::Duration::from_secs_f64(crate::model::settings::size::SETTLE));
+        }
+        tx.live_only();
+    });
+    root
 }
 
 /// How wide the Look Preset's editor is, as laid out last: its halves ([`Ui::halves_row`]) while

@@ -368,6 +368,7 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     let loaded = model::settings::poll_icons(s);
     #[cfg(target_os = "linux")]
     offer_dock(s);
+    s.size.settle(tx.clock());
     posted || loaded
 }
 
@@ -413,6 +414,7 @@ fn settings_on_focus(s: &mut SettingsWindow, focused: bool, _: &mut Tx) {
 /// Settings' close button (and any close Rune runs it for): the field being edited is applied.
 fn settings_on_close(s: &mut SettingsWindow, _: &mut Tx) {
     model::settings::closed(s);
+    s.size.flush();
 }
 
 /// Settings open on `tab`, as already answered.
@@ -1494,14 +1496,21 @@ fn main() {
         .on_reopen(on_reopen);
     let handle = app.handle();
     // Each value of `gui.json` read and kept by its own type, repaired above; the tests open it the same way.
-    let settings::Stores { looks, saved, recent, prefs } = settings::Stores::open(&settings::file::path(), headless);
+    let settings::Stores { looks, saved, recent, prefs, settings_size } = settings::Stores::open(&settings::file::path(), headless);
     #[cfg(target_os = "macos")]
     if !headless {
         platform::menu_bar::install(handle.clone());
         platform::app_icon::appkit::install(looks.app_icons());
     }
     // The two windows, each with its own state, and the ways from one to the other (`windows`).
-    let settings_app = App::new(settings_spec())
+    #[cfg_attr(target_os = "macos", allow(unused_mut))]
+    let mut spec = settings_spec();
+    // Off macOS Settings opens at the size it was left at (AppKit keeps its frame on the Mac).
+    #[cfg(not(target_os = "macos"))]
+    {
+        spec.size = settings_size.opening(SETTINGS_SIZE, SETTINGS_MIN);
+    }
+    let settings_app = App::new(spec)
         .chrome(rune::Chrome { traffic_lights: Some(ui::TRAFFIC_LIGHTS), ..rune::Chrome::DEFAULT })
         .on_close(settings_on_close)
         .on_focus(settings_on_focus);
@@ -1522,7 +1531,7 @@ fn main() {
     let shared = looks.clone();
     let settings_app = settings_app.init(move || {
         let icons = shared.borrow().app_icons();
-        SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window)
+        SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window).with_size(settings_size)
     });
     let options = WindowOptions { visible: false, min_size: Some(SETTINGS_MIN), ..Default::default() };
     app.window(WindowSpec::from_app("settings", settings_app).options(options));
