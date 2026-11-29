@@ -1181,6 +1181,9 @@ impl ReferenceStateMachine for Sheet {
                 // Saving what's typed matters once something is.
                 (if text_typed(m) { 2 } else { 6 }, proptest::sample::select(name_texts(m)).prop_map(Step::TypeName).boxed()),
                 (if text_typed(m) { 6 } else { 1 }, any::<bool>().prop_map(|by_return| Step::SaveName { by_return }).boxed()),
+                // Elsewhere from the main window's palette while the name is edited: the field goes
+                // off screen or under the App icon's sheet, and so does its focus.
+                (1, prop_oneof![Just(Step::PaletteTab(Tab::General)), Just(Step::PaletteAppIcon)].boxed()),
             ],
         };
         presets.push((3, Just(Step::EditActive).boxed()));
@@ -1247,9 +1250,7 @@ impl ReferenceStateMachine for Sheet {
             // The notice is in the main window's status bar.
             Step::OpenReset(_) => m.main && !m.open,
             Step::Close { .. } | Step::Tab(_) | Step::Blur => m.open,
-            // Not while Save as…'s name is being edited: where the focus is after the palette's round
-            // trip (Edit ▸ Undo names a field's own while one is) isn't what this model is about.
-            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main && !m.name_focused,
+            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main,
             Step::TypePort(_) | Step::SendPort | Step::Toggle { switch: Switch::Upnp, .. } => on(Tab::Network),
             Step::TypeLimit(..) | Step::SendLimit(_) => on(Tab::Network),
             Step::TypeSeeding(..) | Step::SendSeeding(_) => on(Tab::General),
@@ -3391,6 +3392,25 @@ fn replay(m: Model, steps: &[Step]) {
 fn upnp_pressed_twice_with_restarts_failing_lists_one_failure() {
     let m = start_model(true, LookPreset::fresh(), Vec::new(), false, 0);
     replay(m, &[Step::Tab(Tab::Network), Step::Toggle { switch: Switch::Upnp, twice: true }]);
+}
+
+/// Save as…'s name typed, then another tab from the main window's palette: the name field goes
+/// off screen and gives up the focus, as a click on the tab takes it, so Edit ▸ Undo names the
+/// port's change made next. It used to keep it, unseen, and Edit ▸ Undo said only "Undo".
+#[test]
+fn a_tab_from_the_palette_takes_the_focus_from_save_as_name() {
+    let m = on_appearance(LookPreset::fresh());
+    replay(
+        m,
+        &[
+            Step::EditActive,
+            Step::CmdW,
+            Step::SaveAs,
+            Step::TypeName("Calm".into()),
+            Step::PaletteTab(Tab::General),
+            Step::Other(Other::Port(40_001)),
+        ],
+    );
 }
 
 prop_state_machine! {

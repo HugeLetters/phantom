@@ -967,12 +967,7 @@ fn show(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Optio
 fn focus_setting(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Option<&mut Tx>) {
     let Some(sheet) = &mut s.sheet else { return };
     sheet.tab = tab_of(key).unwrap_or(Tab::Appearance);
-    for row in text_rows() {
-        sheet.field_mut(row).expect("a text row has a field").focused = false;
-    }
-    if let Some(save_as) = &mut sheet.save_as {
-        save_as.name.focused = false;
-    }
+    unfocus_fields(sheet);
     sheet.chip = chip;
     let field = service_setting(key).and_then(|setting| sheet.text_mut(setting.name));
     match field {
@@ -1484,9 +1479,27 @@ pub fn open(s: &mut SettingsWindow) {
     s.main.post(|s, _| s.service.settings(answer(Row::All)));
 }
 
+/// Settings at `tab`, from its tabs or a palette. Another tab takes the focus from the fields the
+/// old one drew, as a click on a tab does: Rune drops the focus of a field that leaves the screen
+/// in its own copy only, so the field's would stay, unseen (Edit ▸ Undo then says only "Undo"),
+/// and take the focus back once its tab shows again. A text row applies its text then
+/// ([`follow_focus`]).
 pub fn show_tab(s: &mut SettingsWindow, tab: Tab) {
     if let Some(sheet) = &mut s.sheet {
+        if sheet.tab != tab {
+            unfocus_fields(sheet);
+        }
         sheet.tab = tab;
+    }
+}
+
+/// No text field of the sheet has the focus: the text rows' nor Save as…'s name.
+fn unfocus_fields(sheet: &mut SettingsSheet) {
+    for row in text_rows() {
+        sheet.field_mut(row).expect("a text row has a field").focused = false;
+    }
+    if let Some(save_as) = &mut sheet.save_as {
+        save_as.name.focused = false;
     }
 }
 
