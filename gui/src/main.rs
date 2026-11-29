@@ -13,6 +13,8 @@ mod changes;
 mod commands;
 mod listed;
 mod menu;
+// The menu bar, as data: shown on macOS only; its tests run everywhere.
+#[cfg(any(target_os = "macos", test))]
 mod menu_bar;
 mod model;
 mod notice;
@@ -451,6 +453,7 @@ fn app_icon(theme: Icons) -> AppIcon {
     AppIcon::new(manifest, choice, theme, |change| match change {
         IconChange::Added(added) => settings::file::keep(platform::app_icon::ADDED, Some(&added)),
         IconChange::Tints(tints) => settings::file::keep(theme::icon::SETTING, Some(tints)),
+        #[cfg(test)]
         _ => {}
     })
     .with_added(added)

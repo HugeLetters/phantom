@@ -931,13 +931,17 @@ pub enum Arrival {
 
 /// What changed about the App icon, for the Dock and the bundle.
 pub enum IconChange<'a> {
-    /// A new choice, to keep; `None` follows the theme.
+    /// A new choice, to keep; `None` follows the theme. This, `Theme` and `Loaded` are only the
+    /// Dock's and the bundle's, macOS's (the tests watch the other two).
+    #[cfg(target_os = "macos")]
     Chose(Option<&'a Icons>),
     /// What following the theme shows.
+    #[cfg(any(target_os = "macos", test))]
     Theme(&'a Icons),
     /// The images added as icons, to keep.
     Added(&'a [String]),
     /// An added image has been read: the Dock and the bundle show it if they were waiting for it.
+    #[cfg(any(target_os = "macos", test))]
     Loaded(&'a crate::platform::app_icon::Icon),
     /// The icons' own settings, to keep.
     Tints(&'a IconSettings),
@@ -1142,6 +1146,7 @@ impl AppIcon {
                     {
                         self.images.push((id.clone(), cache.load(icon.bytes.clone())));
                     }
+                    #[cfg(any(target_os = "macos", test))]
                     (self.show)(IconChange::Loaded(&icon));
                     if !adding {
                         arrived.push(Arrival::Loaded);
@@ -1199,6 +1204,7 @@ impl AppIcon {
     pub fn follow(&mut self, theme: Icons) {
         if theme != self.theme {
             self.theme = theme;
+            #[cfg(any(target_os = "macos", test))]
             (self.show)(IconChange::Theme(&self.theme));
         }
     }
@@ -1726,6 +1732,7 @@ pub fn undone(s: &mut SettingsWindow, name: SettingName, settings: Settings, tx:
 
 /// Shows and keeps `choice`, as an undo does.
 pub fn show_icon(s: &mut SettingsWindow, choice: Option<Icons>) {
+    #[cfg(target_os = "macos")]
     (s.app_icon.show)(IconChange::Chose(choice.as_ref()));
     s.app_icon.choice = choice;
 }
