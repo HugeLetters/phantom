@@ -39,6 +39,7 @@ works there.
 | The GUI builds without warnings (#550) | macOS-only code is `cfg`-gated; the Linux build is the check |
 | Magnet links and `.torrent` files: Phantom is offered for them in the file manager and "Open With" (the entry's `MimeType`, `Exec=… %u`), never made the default; `phantom-gui 'magnet:?…'` and `phantom-gui a.torrent` add them at launch and to a running Phantom | `gui/src/platform/launch_args.rs` (Rune drops a bare `magnet:?…` and a plain path, so the GUI re-executes with them as `magnet://?…` and `file://…`), `desktop_entry.rs`; tests there, `a_magnet_in_a_launchs_arguments_is_added_as_a_link_event_is`, `gui/tests/desktop_entry.rs` |
 | A menu entry the app writes itself, and a tarball to share (#506) | `gui/src/platform/desktop_entry.rs`, `gui/tests/desktop_entry.rs`; `scripts/package-linux.sh` |
+| Phantom among the apps for magnet links and .torrent files, with no default set by it | `gio mime x-scheme-handler/magnet` lists it with another client still the default when `mimeapps.list` names one. **Where it names none**, GLib takes the first registered app and the user's own `~/.local/share/applications` comes first, so Phantom is then the one that opens them | checked on the laptop, in a temporary `XDG_DATA_HOME` and `XDG_CONFIG_HOME` |
 | Installing for the current user | `scripts/install-linux.sh` (the Mac's is `scripts/install-mac.sh`) |
 
 ## Different on purpose
