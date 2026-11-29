@@ -36,6 +36,8 @@ pub fn exe_id(exe: &Path) -> std::io::Result<String> {
 /// as the torrent is in the list, across restarts of the service.
 pub type TorrentId = u64;
 
+/// What a client asks of the service, one JSON line each; the service answers with a [`Response`].
+/// A new request: `proto/RECIPES.md`.
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
@@ -351,6 +353,8 @@ pub enum AddSource {
     TorrentFile(Vec<u8>),
 }
 
+/// What the service sends back: the answer to a [`Request`], or a [`Snapshot`] pushed to a
+/// subscribed connection.
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
@@ -1109,6 +1113,7 @@ pub enum SettingName {
 }
 
 impl SettingName {
+    /// Every setting: a new one is a row here (`service/RECIPES.md`).
     pub const ALL: [SettingName; 8] = [
         SettingName::DefaultDestination,
         SettingName::ListenPort,

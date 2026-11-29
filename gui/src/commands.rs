@@ -3,7 +3,7 @@
 //! (`when`) and what it does (`run`), in one [`Decl`]. The menu bar (`menu_bar`), the row menu, the
 //! file menu, the command palette, the empty list's hint, the tooltips and the keys (`shortcuts`)
 //! all read it, so a name, an icon, a key or a rule can't differ between two places. A new command
-//! is a variant and its arm in its kind's `decl`, in this file alone.
+//! is a variant and its arm in its kind's `decl`; `gui/RECIPES.md` lists the other places it touches.
 //!
 //! There are four kinds, each its own type, so a place offers only its own kind (the row menu holds
 //! [`OnTorrents`], the file menu [`OnFiles`]):
