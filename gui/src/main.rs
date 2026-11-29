@@ -1442,6 +1442,11 @@ fn isolate_headless() {
 }
 
 fn main() {
+    // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else.
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|a| a == platform::desktop_entry::WRITE_FLAG) {
+        platform::desktop_entry::write_and_exit();
+    }
     // Before `run`, where `headless_run()` is still `None`: only the arguments say whether this
     // run is headless, and it must never read or write the user's own data.
     let headless = rune::is_headless();
@@ -1453,6 +1458,12 @@ fn main() {
     #[cfg(not(target_os = "macos"))]
     if !headless && !platform::instance::claim() {
         return;
+    }
+    // Linux: the app menu has Phantom from its first launch, pointing at wherever it runs from. Not
+    // for a GUI on another data dir (a test's, an agent's): the entry would start the user's own.
+    #[cfg(target_os = "linux")]
+    if !headless && std::env::var_os("PHANTOM_DATA_DIR").is_none() {
+        platform::desktop_entry::at_launch();
     }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::data_dir().join("gui.json")) } else { Ok(vec![]) };

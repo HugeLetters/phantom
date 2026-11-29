@@ -151,3 +151,31 @@ fn only_an_executable_in_a_bundle_has_one() {
     assert_eq!(bundle_of(Path::new("/repo/target/debug/phantom-gui")), None);
     assert_eq!(bundle_of(Path::new("/A/Phantom/Contents/MacOS/Phantom")), None);
 }
+
+/// A bundle reads its Resources; a bare executable with the icons beside it (Linux's tarball and
+/// install) reads those, whatever tree it was built in; one without, the source tree's.
+#[test]
+fn the_icons_are_looked_up_beside_the_executable_before_the_source_tree() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../design/icons/app");
+    let app = Path::new("/A/Phantom.app/Contents/MacOS/Phantom");
+    assert_eq!(manifest_dir_of(Some(app)), Path::new("/A/Phantom.app/Contents/Resources"));
+
+    let unpacked = tempfile::tempdir().unwrap();
+    let exe = unpacked.path().join("phantom-gui");
+    assert_eq!(manifest_dir_of(Some(&exe)), source, "no icons beside it yet");
+    let beside = unpacked.path().join(ICONS_BESIDE);
+    std::fs::create_dir(&beside).unwrap();
+    assert_eq!(manifest_dir_of(Some(&exe)), source, "a folder without the manifest isn't the icons");
+    std::fs::write(beside.join("app-icons.json"), "{}").unwrap();
+    assert_eq!(manifest_dir_of(Some(&exe)), beside);
+    assert_eq!(manifest_dir_of(None), source);
+}
+
+/// Linux's install and tarball put the App icons where [`manifest_dir_of`] looks for them.
+#[test]
+fn the_linux_scripts_ship_the_icons_beside_the_executables() {
+    let install = include_str!("../../../../scripts/install-linux.sh");
+    let package = include_str!("../../../../scripts/package-linux.sh");
+    assert!(install.contains(&format!("\ncp design/icons/app/* \"$stage/{ICONS_BESIDE}/\"\n")));
+    assert!(package.contains(&format!("\ncp design/icons/app/* \"$stage/$NAME/{ICONS_BESIDE}/\"\n")));
+}

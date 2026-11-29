@@ -1,0 +1,64 @@
+//! Linux: `phantom-gui --write-desktop-entry`, as `scripts/install-linux.sh` runs it, writes the
+//! menu entry for the executable it is into `$XDG_DATA_HOME`, and nothing else there.
+#![cfg(target_os = "linux")]
+
+use std::path::Path;
+use std::process::Command;
+
+const APP_ID: &str = "io.github.hugeletters.phantom";
+
+/// The files under `dir`, relative to it, sorted.
+fn files(dir: &Path) -> Vec<String> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                out.push(path.strip_prefix(root).unwrap().display().to_string());
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn the_gui_writes_its_menu_entry_into_the_data_home() {
+    // A copy in a folder with a space, as a friend's unpacked tarball may be.
+    let apps = tempfile::tempdir().unwrap();
+    let dir = apps.path().join("My Apps");
+    std::fs::create_dir(&dir).unwrap();
+    let exe = dir.join("phantom-gui");
+    std::fs::copy(env!("CARGO_BIN_EXE_phantom-gui"), &exe).unwrap();
+
+    let home = tempfile::tempdir().unwrap();
+    let data_home = tempfile::tempdir().unwrap();
+    let run = || {
+        Command::new(&exe)
+            .arg("--write-desktop-entry")
+            .env("HOME", home.path())
+            .env("XDG_DATA_HOME", data_home.path())
+            .env_remove("PHANTOM_DATA_DIR")
+            .status()
+            .unwrap()
+    };
+    assert!(run().success());
+
+    let desktop = format!("applications/{APP_ID}.desktop");
+    let icon = format!("icons/hicolor/scalable/apps/{APP_ID}.svg");
+    assert_eq!(files(data_home.path()), [desktop.clone(), icon.clone()], "the entry and its icon, nothing else");
+    let entry = std::fs::read_to_string(data_home.path().join(&desktop)).unwrap();
+    assert!(entry.contains(&format!("\nExec=\"{}\"\n", exe.display())), "{entry}");
+    assert!(entry.contains(&format!("\nTryExec={}\n", exe.display())), "{entry}");
+    assert!(entry.contains(&format!("\nIcon={APP_ID}\n")) && entry.contains(&format!("\nStartupWMClass={APP_ID}\n")), "{entry}");
+    assert!(std::fs::read_to_string(data_home.path().join(&icon)).unwrap().starts_with("<svg"));
+    assert!(files(home.path()).is_empty(), "HOME untouched: XDG_DATA_HOME is where the entry goes");
+
+    // Run again from the same place: nothing is rewritten.
+    let modified = std::fs::metadata(data_home.path().join(&desktop)).unwrap().modified().unwrap();
+    assert!(run().success());
+    assert_eq!(std::fs::metadata(data_home.path().join(&desktop)).unwrap().modified().unwrap(), modified);
+}
