@@ -239,7 +239,7 @@ fn the_customize_sheet_keeps_on_done_only() {
         let kept = kept_tints(&path);
         if end == "done" {
             assert!(kept.is_some_and(|k| !k.is_empty()), "Done keeps it");
-            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Customize App Icon", "{end}: one step");
+            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo App Icon Colors Change", "{end}: one step");
         } else if end != "quit" {
             assert_eq!(kept.filter(|k| !k.is_empty()), None, "{end}: nothing kept");
             assert_eq!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), before, "{end}: the icon as before");
