@@ -1,0 +1,66 @@
+# Reading the service's log
+
+The service writes one log, `service.log`, in the data dir. Read it when something went wrong in a real install; a test never needs it unless it spawns a service.
+
+## Where it is
+
+| Run | Path |
+|---|---|
+| macOS app | `~/Library/Application Support/Phantom/service.log` |
+| Linux | `$XDG_DATA_HOME/phantom/service.log`, else `~/.local/share/phantom/service.log` |
+| A test or render | `$PHANTOM_DATA_DIR/service.log` |
+
+The path comes from `proto::data_dir` (`proto/src/lib.rs:1669`). The client opens the file for append and gives it to the service as stdout and stderr (`client/src/lib.rs:393`); the service's `tracing` writes to stderr (`service/src/main.rs:185`).
+
+- **Read it, never start a service on the user's data dir.**
+- **No rotation, no size cap:** it only grows, across every service run, so the last run starts after the last `service listening` line.
+- **GUI and CLI write no log.** Neither initialises `tracing`; the GUI shows the file through Show log (`gui/src/views/status_bar.rs:78`), and the CLI's start errors point at it (`client/src/display.rs:1485`).
+
+## Verbosity
+
+The filter is `RUST_LOG`, default `info,librqbit=warn,librqbit_dht=warn` (`service/src/main.rs:187`). The service inherits the environment of the client that started it, so set `RUST_LOG` on the first client.
+
+- `RUST_LOG=info,service=debug`: nothing in the code logs at `debug` or `trace` today (unverified for dependencies), so this adds little.
+- `RUST_LOG=info,librqbit=info`: librqbit's own lines, per torrent and per peer; noisy. `librqbit_dht` is the noisiest.
+- Our code has no `ERROR` lines: failures are `WARN`.
+
+## Following one torrent
+
+Lines about a torrent carry `id=<n>`, the torrent's id (`TorrentId`), or `hash=<info hash>` where the record is read (`service/src/engine/store.rs:670`). `grep 'id=7 '` follows torrent 7. Lines without either are about the service or every torrent. A few put the id inside the message instead, as `torrent 7` (`service/src/engine/actor/undoing.rs:607`) or `file 3` (`service/src/engine/trashed.rs:418`).
+
+Info lines are few: **a command received is not logged** (only a Shutdown is, below). Most of the log is `WARN`s for something that failed or was left behind, so an empty stretch means nothing went wrong, not nothing happened.
+
+## Lines and what they mean
+
+Shapes as the code emits them; `…` stands for the timestamp and level prefix. Field order is the code's.
+
+| Meaning | Shape | Where |
+|---|---|---|
+| Start | `service listening socket=/…/service.sock pid=4242` | `service/src/main.rs:214` |
+| Peer port | `peer listener port=51413 upnp=true` | `service/src/main.rs:81` |
+| Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/main.rs:202` |
+| Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/main.rs:263`, `:272` |
+| Stop done | `stopped`, the last line of a run | `service/src/main.rs:284` |
+| Idle stop (no client for `IDLE_GRACE`, 10 s) | `Stopping: Tick`, the state decided and what was observed | `service/src/main.rs:273` |
+| Engine restart for a new port or UPnP | `restarting the engine with new settings port=… upnp=…` | `service/src/settings/actor.rs:179` |
+| Restart failed | `the engine didn't start again: stopping error=…` | `service/src/main.rs:176` |
+| Speed limits set | `speed limits download_bps=… upload_bps=…` | `service/src/engine/mod.rs:561` |
+| Settings file reset | `invalid settings reset to their defaults reset=…` | `service/src/settings.rs:38` |
+| A check, after a Delete's undo | `its files changed since it was kept aside: checked in full id=7`, or `a file it has pieces of is gone: checked in full id=7` | `service/src/engine/actor/undoing.rs:670`, `:673` |
+| Delete, undo, put back failing | `failed to keep the torrent aside for Undo`, `its Delete can't be undone`, `failed to finish a Remove cut short`, `failed to finish an undo cut short`, `failed to save the undo stack` | `undoing.rs:178`, `:66`, `:735`, `actor/steps.rs:326`, `undoing.rs:867` |
+| `undo.json` unreadable | `can't read undo.json: nothing to undo`; `… had what this build can't read: dropped, the file kept as undo.invalid.json` | `service/src/engine/undo.rs:357`, `:363` |
+| Records unreadable | `the torrents' records can't be read: kept aside …`; `a torrent's record can't be read: left out of the list …` | `service/src/engine/store.rs:599`, `:670` |
+| A move left files behind | `a move left something behind id=7 warning=…` | `service/src/engine/actor/moving.rs:633` |
+| The gate (files open for writing) refused or deferred | `a write into file 3, which the torrent gets, before it was granted: kept aside`; `its files aren't the ones its check read, or not its own to write id=7 refused=…` | `service/src/engine/trashed.rs:418`, `service/src/engine/actor.rs:1177` |
+| Lost a torrent | `failed to follow librqbit id=7 error=…`; `failed to add a torrent to librqbit at start id=7 error=…` | `service/src/engine/actor.rs:1571`, `:547` |
+| Client trouble | `accept failed error=…`; `client connection failed error=…` | `service/src/main.rs:340`, `:348` |
+| Mac asleep guard | `keeping the Mac awake: a torrent is downloading`; `letting the Mac sleep` | `service/src/awake.rs:83`, `:96` |
+
+Every `warn!` is a line worth reading first: `grep -n WARN service.log`. The full list is `grep -rn 'warn!(' service/src`.
+
+## When a test fails
+
+- **In-process tests** (the engine against a temp dir, the GUI's fake) install no subscriber: there is no log, and `RUST_LOG` does nothing. Debug them with `eprintln!` or `dbg!`; nextest shows a failing test's captured output.
+- **Tests that spawn a real service** (`service/tests/`, `client` tests) set `PHANTOM_DATA_DIR` to a temp dir (`service/tests/fake/mod.rs:20`), so the log is `service.log` there, and the service's output never reaches nextest's capture. The dir goes when the test ends: to read it, keep the dir for the run (e.g. `tempfile`'s `keep`, temporarily), or read it from inside the test as `service/tests/settings.rs:200` does (`std::fs::read_to_string(proto::data_dir().join("service.log"))`).
+- No helper dumps the log on failure (none found).
+- `RUST_LOG` set on a `scripts/heavy.sh` run reaches the test and its spawned service (`scripts/heavy.sh:133`).
