@@ -1247,7 +1247,9 @@ impl ReferenceStateMachine for Sheet {
             // The notice is in the main window's status bar.
             Step::OpenReset(_) => m.main && !m.open,
             Step::Close { .. } | Step::Tab(_) | Step::Blur => m.open,
-            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main,
+            // Not while Save as…'s name is being edited: where the focus is after the palette's round
+            // trip (Edit ▸ Undo names a field's own while one is) isn't what this model is about.
+            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main && !m.name_focused,
             Step::TypePort(_) | Step::SendPort | Step::Toggle { switch: Switch::Upnp, .. } => on(Tab::Network),
             Step::TypeLimit(..) | Step::SendLimit(_) => on(Tab::Network),
             Step::TypeSeeding(..) | Step::SendSeeding(_) => on(Tab::General),
