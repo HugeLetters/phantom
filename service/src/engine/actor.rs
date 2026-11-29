@@ -2341,7 +2341,14 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
     let read = |gets: bool| -> BTreeMap<usize, notes::Identity> {
         identities.iter().filter(|(i, _)| normal.contains(i) == gets).filter_map(|(&i, at)| Some((i, (*at)?))).collect()
     };
-    let absent: BTreeSet<usize> = identities.iter().filter(|(i, at)| at.is_none() && normal.contains(i)).map(|(i, _)| *i).collect();
+    // One it found none at loses its note, but not if the file noted is at its path as it ends: put
+    // back meanwhile (an undo of a Move to Trash, while the check of another's ran), it's the one that
+    // went, and the next check reads it.
+    let noted_there = |i: usize| {
+        paths.get(i).is_some_and(|p| notes::noted(record.notes.get(&i), notes::Identity::at(p).as_ref()) == lifecycle::disk::Noted::Same)
+    };
+    let absent: BTreeSet<usize> =
+        identities.iter().filter(|(i, at)| at.is_none() && normal.contains(i) && !noted_there(**i)).map(|(i, _)| *i).collect();
     let kept: BTreeSet<usize> = judged.own.iter().copied().filter(|i| normal.contains(i)).collect();
     notes::checked(&mut torrent.record.notes, &read(true), &kept, &absent);
     // A file set Off that it read and found its own is noted too, so it's the torrent's once it's set

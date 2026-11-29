@@ -674,6 +674,46 @@ async fn a_delete_leaves_a_file_set_off_that_was_missing_as_the_check_that_found
     engine.stop().await;
 }
 
+/// Two Moves to Trash undone one after the other: the first's check is under way, its files opened
+/// before the second puts its file back and has it got again. That check found nothing at the file's
+/// path, but the file there as it ends is the one noted (Phantom made it): it keeps its note, and the
+/// next check takes it for the torrent's own, though it holds no piece yet. With the note dropped, a
+/// file of zeros is no one's proof (#374), and the torrent stopped in Files don't match: what made
+/// `restore::any_undoable_actions_then_as_many_undos_restore_the_start` flaky under load.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_put_back_while_the_check_before_runs_keeps_its_note() {
+    let temp = temp();
+    let dir = temp.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_gated(dir, &gate).await;
+    let id = add_made(&engine, &dir.join("downloads"), multi_file_torrent(&["a.bin", "b.bin"]), true).await.unwrap().id;
+    let (ia, ib) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
+    let made = notes(&engine, id).await;
+    assert!(made.contains_key(&ia) && made.contains_key(&ib), "both made: {made:?}");
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![ia] }).await.unwrap();
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![ib] }).await.unwrap();
+    gate.hold(true);
+    engine.undo().await.unwrap();
+    for _ in 0..2000 {
+        if gate.waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(gate.waiting(), "b.bin's check reads");
+    engine.undo().await.unwrap();
+    assert!(file(dir, "a.bin").exists(), "a.bin back while that check runs");
+    gate.hold(false);
+    until(&engine, id, |s| *s != Status::Checking).await;
+    settled(&engine).await;
+    assert_eq!(notes(&engine, id).await.get(&ia), made.get(&ia), "a.bin keeps its note");
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    until(&engine, id, |s| *s != Status::Checking).await;
+    assert_eq!(find(&engine, id).await.status, Status::Paused, "its own files");
+    engine.stop().await;
+}
+
 /// Removed, then added again: the torrent is new, with no notes, and its first check decides. Its own
 /// complete files, left by the Remove, are read whole, taken for its own (Matched) and seeded,
 /// untouched.
