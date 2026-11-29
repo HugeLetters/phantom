@@ -8,7 +8,7 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::super::Desk;
 use super::customize;
-use super::{accent_sheet_keeping, from_the_palette, manifest, press, type_into};
+use super::{accent_sheet_keeping, from_the_palette, manifest, press, press_now, select_all, type_into};
 use crate::model::settings::{AppIcon, IconChange};
 use crate::platform::app_icon::{self, Icons};
 use crate::settings::file;
@@ -300,28 +300,101 @@ fn another_sheet_opening_ends_the_look_sheet_open_and_the_one_that_opens_starts_
     }
 }
 
+/// The same, acting on the sheet that opens before the main window has run a frame since: what's
+/// done in it is done to the look as it was before the first sheet opened. Done with nothing
+/// changed leaves no step; an edit is kept as it's made, and its ⌘Z takes it back to that look,
+/// not to the first sheet's edits.
+#[test]
+fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
+    for edit in [false, true] {
+        let (_dir, path) = gui_json();
+        let mut d = look_sheet(&path);
+        press(&mut d, "edit-cancel");
+        press(&mut d, "save-as-open");
+        press(&mut d, "save-as-field");
+        d.settings.paste("Night");
+        press(&mut d, "save-as-save");
+        d.settle();
+        let (saved, steps_after_save, file) = (d.settings.state.saved.list().to_vec(), steps(&d), std::fs::read(&path).unwrap());
+        let old = shown_accent(&d);
+        press(&mut d, "preset-0-edit");
+        edit_color(&mut d);
+        // Edit… (the Active look's) from the palette: the main window asks, Settings runs it, and
+        // the main window runs nothing Settings posted since.
+        d.front(Which::Main);
+        d.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
+        d.settle();
+        for c in "edit".chars() {
+            d.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+        }
+        d.settle();
+        d.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        d.main.frame(super::super::FRAME);
+        // Settings alone runs its frames, the sheet laid out; what it posts the main window waits.
+        for _ in 0..10 {
+            d.settings.frame(super::super::FRAME);
+        }
+        let on = d.settings.state.sheet.as_ref().and_then(|sheet| sheet.target().cloned());
+        assert_eq!(on, Some(crate::changes::Target::Active), "edit {edit}: the Active look's sheet is open");
+        assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "edit {edit}: Night is as it was at once");
+        if edit {
+            // A color typed and applied, in Settings alone.
+            press_now(&mut d, "edit-accent-both-swatch");
+            for _ in 0..10 {
+                d.settings.frame(super::super::FRAME);
+            }
+            press_now(&mut d, "edit-accent-both");
+            d.settings.key(select_all());
+            d.settings.paste("#ff0000");
+            d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+            // Settings runs its handlers in a frame, after what was posted to it.
+            d.settings.frame(super::super::FRAME);
+            d.settle();
+            assert_eq!(shown_accent(&d), "Color(Some(Rgb([255, 0, 0])))", "the edit is kept as it's made");
+            assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "the edit is the Active look's alone");
+            d.settings.key(super::cmd('z'));
+            d.settle();
+            assert_eq!(shown_accent(&d), old, "⌘Z takes it back to the look before either sheet");
+            assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "⌘Z leaves Night as it was");
+            press(&mut d, "edit-done");
+        } else {
+            // Done, in Settings alone.
+            press_now(&mut d, "edit-done");
+            d.settings.frame(super::super::FRAME);
+        }
+        d.settle();
+        assert_eq!(shown_accent(&d), old, "edit {edit}: the Active look is as before");
+        assert_eq!(std::fs::read(&path).unwrap(), file, "edit {edit}: nothing written");
+        assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "edit {edit}: Night is as it was");
+        assert_eq!(steps(&d), steps_after_save, "edit {edit}: no step but the save's");
+    }
+}
+
 /// ⌘Z and ⌘W pressed before a frame runs: the ⌘Z's undo shows its setting in a Look sheet of its
-/// own while the first one's put-back is still to come. Cancelling that one leaves the look,
-/// `gui.json` and the steps as they were before the first opened.
+/// own while the first one's put-back is still to come. Ending that one, by Cancel or by Done with
+/// nothing changed in it, leaves the look, `gui.json` and the steps as they were before the first
+/// opened: the field the undo focused shows the color put back, not the one it undid to.
 #[test]
 fn cmd_z_then_cmd_w_before_the_next_frame_leaves_nothing_of_either_sheet() {
-    let (_dir, path) = gui_json();
-    let mut d = look_sheet(&path);
-    let before = std::fs::read(&path).unwrap();
-    let old = shown_accent(&d);
-    edit_color(&mut d);
-    type_into(&mut d, "edit-accent-both", "#ff0000");
-    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-    d.settle();
-    d.settings.key(super::cmd('z'));
-    d.settings.key(super::cmd('w'));
-    d.settle();
-    press(&mut d, "edit-cancel");
-    d.settle();
-    assert_eq!(shown_accent(&d), old, "the look is as before");
-    assert_eq!(std::fs::read(&path).unwrap(), before, "nothing written");
-    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
-    assert_eq!(steps(&d), 0);
+    for end in ["edit-cancel", "edit-done"] {
+        let (_dir, path) = gui_json();
+        let mut d = look_sheet(&path);
+        let before = std::fs::read(&path).unwrap();
+        let old = shown_accent(&d);
+        edit_color(&mut d);
+        type_into(&mut d, "edit-accent-both", "#ff0000");
+        d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        d.settle();
+        d.settings.key(super::cmd('z'));
+        d.settings.key(super::cmd('w'));
+        d.settle();
+        press(&mut d, end);
+        d.settle();
+        assert_eq!(shown_accent(&d), old, "{end}: the look is as before");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{end}: nothing written");
+        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{end}: no step");
+        assert_eq!(steps(&d), 0, "{end}");
+    }
 }
 
 /// The same for the Customize sheet: a tab or App icon… from the palette discards its picks.

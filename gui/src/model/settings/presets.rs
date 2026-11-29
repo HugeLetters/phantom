@@ -155,8 +155,8 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
     if sheet.target() == Some(&target) {
         return;
     }
-    // One open is ended first, as Cancel ends it: only Done keeps. Its Look Presets are put back a
-    // step later, which hands this sheet what they go back to as the state it opened on.
+    // One open is ended first, as Cancel ends it: only Done keeps. Its Look Presets are put back
+    // then, so this sheet opens on what they go back to.
     super::open_over(s, |s| {
         let opened = Presets::of(&s.looks.borrow(), &s.saved);
         // What it changes is shown, and kept once Done.
@@ -176,17 +176,26 @@ pub fn cancel(s: &mut SettingsWindow) {
     sheet.had_focus.retain(|row| !matches!(row, Row::Color(..)));
     sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     preview(s);
-    // Put back once a ⌘Z pressed just before has taken its step, which would otherwise come last.
-    // By then a Look sheet may be open again (that ⌘Z's undo shows its setting in one; going
-    // elsewhere opens another): it opened on what was shown meanwhile, so it takes this sheet's
-    // opening state as its own, and its editor is left as it is.
-    let opened = edit.opened;
+    let EditSheet { target, opened, .. } = edit;
+    // Put back at once: a sheet that opens in its place (going elsewhere) opens on it, and what's
+    // done in it is done to it.
+    if Presets::of(&s.looks.borrow(), &s.saved) != opened {
+        super::restore(s, opened.clone());
+    }
+    // And again once a ⌘Z pressed just before has taken its step, which would otherwise come last:
+    // its undo shows its setting in a sheet on this one's preset, opened on what the undo put back.
+    // That sheet takes this one's opening state as its own, and shows it: its fields, the one the
+    // undo focused too, and its picker closed. A sheet open on another preset opened on what was
+    // put back here at once, and what's done in it since is its own.
     super::end_sheet(s, move |s| {
-        if Presets::of(&s.looks.borrow(), &s.saved) != opened {
-            super::restore_presets(s, opened.clone(), false);
-        }
-        if let Some(open) = s.sheet.as_mut().and_then(|sheet| sheet.edit_mut()) {
-            open.opened = opened;
+        let open = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned());
+        if open.as_ref().is_none_or(|open| *open == target) {
+            if Presets::of(&s.looks.borrow(), &s.saved) != opened {
+                super::restore(s, opened.clone());
+            }
+            if let Some(open) = s.sheet.as_mut().and_then(|sheet| sheet.edit_mut()) {
+                open.opened = opened;
+            }
         }
         s.looks.borrow_mut().release();
         s.saved.release();

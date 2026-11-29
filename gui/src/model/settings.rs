@@ -1904,24 +1904,16 @@ pub fn show_icon(s: &mut SettingsWindow, choice: Option<Icons>) {
 /// rebuilt and kept, the App icon the looks give shown, and the fields showing the values they went
 /// back to, whatever was typed in them. A saved preset's sheet whose preset is gone closes.
 pub fn restore(s: &mut SettingsWindow, was: Presets) {
-    restore_presets(s, was, true);
-}
-
-/// [`restore`]; with `reset_sheet` false, the open Look sheet's editor and refusals are left as
-/// they are (a cancelled sheet's put-back, when another is open by then).
-pub(super) fn restore_presets(s: &mut SettingsWindow, was: Presets, reset_sheet: bool) {
     for appearance in Appearance::BOTH {
         s.looks.borrow_mut().set(appearance, was.active.get(appearance).clone());
     }
     s.saved.set(was.saved);
     if let Some(sheet) = &mut s.sheet {
-        if reset_sheet {
-            if let Some(edit) = sheet.edit_mut() {
-                edit.editor.colors.clear();
-                edit.editor.refocus |= edit.editor.picker.take().is_some();
-            }
-            sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
+        if let Some(edit) = sheet.edit_mut() {
+            edit.editor.colors.clear();
+            edit.editor.refocus |= edit.editor.picker.take().is_some();
         }
+        sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
         // A saved preset that's gone has its sheet closed.
         if let Some(Target::Saved(name)) = sheet.target()
             && s.saved.get(name).is_none()
