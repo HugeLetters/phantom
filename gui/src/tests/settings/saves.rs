@@ -91,12 +91,35 @@ fn the_look_sheets_cancel_and_escape_keep_nothing() {
 fn quitting_with_the_look_sheet_open_keeps_nothing() {
     let (_dir, path) = gui_json();
     let mut d = look_sheet(&path);
-    let before = kept_accents(&path);
+    let before = std::fs::read(&path).unwrap();
+    let accents_before = kept_accents(&path);
     edit_color(&mut d);
-    // ⌘Q writes nothing of the sheet: the file is what a start finds.
-    assert_eq!(kept_accents(&path), before);
+    // ⌘Q, as the window in front gets it: what's kept is the look from before the sheet opened.
+    d.settings.key(super::cmd('q'));
+    d.settle();
+    assert_eq!(std::fs::read(&path).unwrap(), before, "nothing written by the quit");
     drop(d);
-    assert_eq!(kept_accents(&path), before);
+    assert_eq!(std::fs::read(&path).unwrap(), before, "nor by the app going");
+    // The next launch reads that look back: the sheet's color isn't in it.
+    assert_eq!(kept_accents(&path), accents_before, "the look from before");
+}
+
+/// ⌘W with the sheet open, a change made: the sheet closes as the window's close button closes it,
+/// putting the look back, writing nothing and leaving no step for ⌘Z.
+#[test]
+fn cmd_w_with_the_look_sheet_open_discards_its_changes() {
+    let (_dir, path) = gui_json();
+    let mut d = look_sheet(&path);
+    let before = std::fs::read(&path).unwrap();
+    let old = shown_accent(&d);
+    edit_color(&mut d);
+    assert_ne!(shown_accent(&d), old, "shown while open");
+    d.key(super::cmd('w'));
+    d.settle();
+    assert!(d.settings.state.sheet.as_ref().is_none_or(|sheet| sheet.target().is_none()), "the sheet is closed");
+    assert_eq!(shown_accent(&d), old, "the look is as before");
+    assert_eq!(std::fs::read(&path).unwrap(), before, "nothing written");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step for ⌘Z");
 }
 
 #[test]
