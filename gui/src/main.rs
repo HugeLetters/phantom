@@ -435,26 +435,42 @@ fn app_icon(theme: Icons) -> AppIcon {
     if rune::tooling::headless_run().is_some() {
         return AppIcon::new(manifest, None, theme, |_| {});
     }
-    let choice = settings::file::read(platform::app_icon::SETTING);
-    let added: Vec<String> = settings::file::read(platform::app_icon::ADDED).unwrap_or_default();
-    let tints = settings::file::read(theme::icon::SETTING).unwrap_or_default();
     #[cfg(target_os = "macos")]
-    return AppIcon::new(manifest, choice, theme, |change| match change {
+    let show = |change: IconChange<'_>| match change {
         IconChange::Chose(choice) => platform::app_icon::appkit::choose(choice),
         IconChange::Theme(theme) => platform::app_icon::appkit::follow(theme),
-        IconChange::Added(added) => settings::file::keep(platform::app_icon::ADDED, Some(&added)),
         IconChange::Loaded(icon) => platform::app_icon::appkit::loaded(icon),
         // The Dock and the bundle still show the shipped picture (#70, #71).
-        IconChange::Tints(tints) => settings::file::keep(theme::icon::SETTING, Some(tints)),
-    })
-    .with_added(added)
-    .with_tints(tints);
+        IconChange::Added(_) | IconChange::Tints(_) => {}
+    };
+    // Nothing shows the App icon elsewhere yet: it's only kept.
     #[cfg(not(target_os = "macos"))]
-    AppIcon::new(manifest, choice, theme, |change| match change {
-        IconChange::Added(added) => settings::file::keep(platform::app_icon::ADDED, Some(&added)),
-        IconChange::Tints(tints) => settings::file::keep(theme::icon::SETTING, Some(tints)),
-        #[cfg(test)]
-        _ => {}
+    let show = |_: IconChange<'_>| {};
+    kept_app_icon(&settings::file::path(), manifest, theme, show)
+}
+
+/// The App icon as the `gui.json` at `path` keeps it, keeping each change there before `show`
+/// shows it: the choice, the images added and the icons' own settings, on every platform.
+fn kept_app_icon(
+    path: &std::path::Path,
+    manifest: Option<Manifest>,
+    theme: Icons,
+    mut show: impl FnMut(IconChange<'_>) + 'static,
+) -> AppIcon {
+    use platform::app_icon::{ADDED, SETTING};
+    let choice = settings::file::read_at(path, SETTING);
+    let added: Vec<String> = settings::file::read_at(path, ADDED).unwrap_or_default();
+    let tints = settings::file::read_at(path, theme::icon::SETTING).unwrap_or_default();
+    let at = path.to_owned();
+    AppIcon::new(manifest, choice, theme, move |change| {
+        match &change {
+            IconChange::Chose(choice) => settings::file::keep_logged_at(&at, SETTING, *choice),
+            IconChange::Added(added) => settings::file::keep_logged_at(&at, ADDED, Some(added)),
+            IconChange::Tints(tints) => settings::file::keep_logged_at(&at, theme::icon::SETTING, Some(*tints)),
+            #[cfg(any(target_os = "macos", test))]
+            IconChange::Theme(_) | IconChange::Loaded(_) => {}
+        }
+        show(change);
     })
     .with_added(added)
     .with_tints(tints)
