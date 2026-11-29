@@ -213,10 +213,12 @@ fn kept_tints(path: &Path) -> Option<IconSettings> {
 
 #[test]
 fn the_customize_sheet_keeps_on_done_only() {
-    // Done keeps; Cancel, Escape, the window closing and quitting keep nothing.
-    for end in ["done", "cancel", "escape", "window", "quit"] {
+    // Done keeps; Cancel, Escape, ⌘W, the window closing and quitting keep nothing, put the icon
+    // back and leave no step for ⌘Z.
+    for end in ["done", "cancel", "escape", "cmd-w", "window", "quit"] {
         let (_dir, path) = gui_json();
         let mut d = customize_sheet(&path);
+        let before = d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile");
         pick(&mut d);
         file::keep_at(&path, OTHER, Some(&vec!["/tmp"])).unwrap();
         assert_eq!(kept_tints(&path), None, "{end}: not kept while the sheet is open, nor by another write");
@@ -229,6 +231,7 @@ fn the_customize_sheet_keeps_on_done_only() {
                 d.settle();
                 d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
             }
+            "cmd-w" => d.key(super::cmd('w')),
             "window" => d.close_button(Which::Settings),
             _ => {}
         }
@@ -236,6 +239,11 @@ fn the_customize_sheet_keeps_on_done_only() {
         let kept = kept_tints(&path);
         if end == "done" {
             assert!(kept.is_some_and(|k| !k.is_empty()), "Done keeps it");
+            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Customize App Icon", "{end}: one step");
+        } else if end != "quit" {
+            assert_eq!(kept.filter(|k| !k.is_empty()), None, "{end}: nothing kept");
+            assert_eq!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), before, "{end}: the icon as before");
+            assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{end}: no step");
         } else {
             assert_eq!(kept.filter(|k| !k.is_empty()), None, "{end}: nothing kept");
         }
