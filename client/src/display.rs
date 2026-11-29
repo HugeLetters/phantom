@@ -600,10 +600,10 @@ pub fn cant_open_folder() -> &'static str {
     "Can't open the folder"
 }
 
-/// What the status bar says when Finder itself can't be started: "Can't open Finder". The reason
-/// is the list's.
+/// What the status bar says when Finder itself can't be started: "Can't open Finder" (Linux:
+/// "Can't open Files"). The reason is the list's.
 pub fn cant_start_finder() -> &'static str {
-    "Can't open Finder"
+    if cfg!(target_os = "macos") { "Can't open Finder" } else { "Can't open Files" }
 }
 
 /// The list of a failed Open or Reveal: the path on a line of its own, then why.
