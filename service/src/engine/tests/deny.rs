@@ -636,6 +636,44 @@ async fn a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_r
     engine.stop().await;
 }
 
+/// As above, with the person's file seen while it was being written, empty: the torrent was Missing
+/// files for it, and the check that read it in full began with it returning, so it ended still
+/// missing. Set Off, it isn't missing any more, and the torrent is Ready again; the Delete still
+/// leaves the person's file where it is. That a missing file was judged by none of the check, Off or
+/// not, made `a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_ran` flaky on a
+/// loaded Mac, where a size check caught the file half written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_leaves_a_file_set_off_that_was_missing_as_the_check_that_found_it_not_its_own_ran() {
+    let temp = temp();
+    let dir = temp.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_gated(dir, &gate).await;
+    let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let theirs = bytes(2 * PIECE, 0x5a);
+    let a = file(dir, "a.bin");
+    std::fs::remove_file(&a).unwrap();
+    std::fs::write(&a, b"").unwrap();
+    wait_for(&engine, id, Status::MissingFiles).await;
+    std::fs::write(&a, &theirs).unwrap();
+    gate.hold(true);
+    // Its own size check finds the file back, which makes the check due with it returning.
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![ia], priority: Priority::Off }).await.unwrap();
+    gate.hold(false);
+    until(&engine, id, |s| *s != Status::Checking).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(std::fs::read(&a).ok().as_ref() == Some(&theirs), "the person's file stays where it was");
+    assert!(!trashed(dir).contains(&theirs), "nothing of the person's in the Trash");
+    assert!(!file(dir, "b.bin").exists() && !file(dir, "c.bin").exists(), "the torrent's own files went");
+    engine.stop().await;
+}
+
 /// Removed, then added again: the torrent is new, with no notes, and its first check decides. Its own
 /// complete files, left by the Remove, are read whole, taken for its own (Matched) and seeded,
 /// untouched.

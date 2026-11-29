@@ -13,7 +13,7 @@ use crate::disk::Noted;
 pub struct Read {
     /// The torrent gets it (Normal), rather than it being set Off.
     pub gets: bool,
-    /// The torrent says it's missing.
+    /// The torrent says it's missing. Only one it gets is: set Off, it isn't (its next size check).
     pub missing: bool,
     /// What's at its path, as the check read it.
     pub at: At,
@@ -56,12 +56,14 @@ pub fn enough(had: u64, has: u64) -> bool {
     if had == 0 { has > 0 } else { has >= had }
 }
 
-/// What a check's end makes of each of a torrent's `files`, by index. A file missing, or busy, is
-/// judged by none of it; an empty one with no note is no one's yet: the gate makes it the torrent's.
+/// What a check's end makes of each of a torrent's `files`, by index. A file it gets that's missing,
+/// or one busy, is judged by none of it; an empty one with no note is no one's yet: the gate makes it
+/// the torrent's. One set Off isn't missing: what the check read of it is judged as any, so a Delete
+/// leaves it if it isn't the torrent's own, however it was missing as the check began.
 pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
     let mut judged = Judged::default();
     for (&i, read) in files {
-        if read.missing {
+        if read.missing && read.gets {
             continue;
         }
         let found = enough(read.bar, read.have);
@@ -134,7 +136,7 @@ mod tests {
     /// A check's end, file by file: each kind of fact and what it makes of it.
     #[test]
     fn a_checks_end_judges_each_file_by_its_note_and_its_bar() {
-        let cases: [(&str, Read, bool, bool, bool); 10] = [
+        let cases: [(&str, Read, bool, bool, bool); 11] = [
             ("noted, whatever it holds", read(true, NOTED, 3, 0), true, false, false),
             ("one piece where none was had", read(true, UNNOTED, 0, 1), true, false, false),
             ("nothing where none was had", read(true, UNNOTED, 0, 0), false, true, true),
@@ -145,6 +147,7 @@ mod tests {
             ("busy: judged by none of it", read(true, At::Busy, 0, 5), false, false, false),
             ("nothing there, enough had: its bar is met", read(true, At::Nothing, 0, 1), true, false, false),
             ("missing", Read { missing: true, ..read(true, UNNOTED, 3, 0) }, false, false, false),
+            ("missing, set Off: judged as any", Read { missing: true, ..read(false, UNNOTED, 3, 0) }, false, false, true),
         ];
         for (says, read, own, dont_match, theirs) in cases {
             let judged = judged(&BTreeMap::from([(0, read)]));

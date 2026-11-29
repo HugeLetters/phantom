@@ -496,8 +496,14 @@ impl Pack {
         self.checking = None;
         self.uncounted.clear();
         self.have = read(disk);
-        self.missing =
-            returning.into_iter().filter(|(f, g)| g.had && !self.have[*f]).map(|(f, g)| (f, Gone { back: false, ..g })).collect();
+        // Not one set Off meanwhile: it doesn't get it, so it isn't missing (the engine's next size
+        // check).
+        let off = self.off;
+        self.missing = returning
+            .into_iter()
+            .filter(|(f, g)| !off[*f] && g.had && !self.have[*f])
+            .map(|(f, g)| (f, Gone { back: false, ..g }))
+            .collect();
         // What it read of the files it gets is noted, those noted as they are, or it found whole (the
         // model's files are whole or nothing: enough of each, #374); one it found none at, or missing
         // again, isn't. One there it found none of, no note naming it, isn't its own.
@@ -4301,6 +4307,25 @@ fn a_file_set_off_during_the_check_that_finds_it_not_its_own_is_left_by_a_delete
         Add { pack: Some(0), paused: false },
         Overwrite { pack: 0, file: 0 },
         HoldChecks,
+        Check(0),
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        ReleaseChecks,
+        Delete(0),
+    ]);
+}
+
+/// As above, with the file missing first, then the person's at its path: the check that read it began
+/// with it returning and ended with it still missing. Set Off, it isn't missing, and the Delete
+/// leaves it all the same: the engine's check judged no missing file, Off or not, and the model kept
+/// one set Off missing.
+#[test]
+fn a_file_set_off_while_missing_during_the_check_that_finds_it_not_its_own_is_left_by_a_delete() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 0 },
+        HoldChecks,
+        Overwrite { pack: 0, file: 0 },
         Check(0),
         SetPriority { id: 0, file: 0, priority: Priority::Off },
         ReleaseChecks,
