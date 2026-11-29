@@ -154,9 +154,10 @@ and × on its own line, the names, why, and its buttons, the first the default. 
 on every page (it changes when a notice arrives or leaves): a path counts for its real width, and at 480 pt it wraps whole, never cut; never under about 240 pt, which fits the pager and Dismiss all. Its Undo is in the
 bar too, and "Undo ⌘Z" in the list.
 The connection's words beside it are short and fixed too ("Connecting…", "Service unavailable",
-"Phantom was updated"), with no ›, red while the dot is, as an error notice's line is; while the
-connection is wrong a button follows them (Show log; Restart, which starts the app again once this
-one has quit).
+"Another Phantom is still running", "Phantom was updated"), with no ›, red while the dot is, as an
+error notice's line is; while the connection is wrong a button follows them (Show log; Try again,
+which connects anew once the service of another build that wouldn't go is ended; Restart, which
+starts the app again once this one has quit).
 _Avoid_: alert, message (the thing is a notice; its button says Dismiss all), live notice
 
 **Timed notice**:

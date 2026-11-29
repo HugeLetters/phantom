@@ -21,8 +21,13 @@ struct Service {
     up_at: Instant,
     /// Asked to stop, or stopping on its own: gone then.
     gone_at: Option<Instant>,
-    /// How long it takes to stop once asked.
-    stops_in: Duration,
+    /// Asked to stop: it refuses hellos from then on.
+    asked: bool,
+    /// How long it takes to stop once asked; `None`: it never does (it refuses hellos, as one
+    /// stopping does, but holds on).
+    stops_in: Option<Duration>,
+    /// How long it takes to quit once told to (SIGTERM); `None`: it never does.
+    terms_in: Option<Duration>,
 }
 
 /// Which build a service is: ours, the one installed before ours, or one installed after we
@@ -74,6 +79,8 @@ struct Fake {
     last: Option<Observed>,
     /// The services the link asked to stop.
     asked: Vec<usize>,
+    /// The services the link told to quit.
+    signalled: Vec<usize>,
     /// Services so far, for the next's id.
     services: usize,
 }
@@ -108,10 +115,16 @@ impl Fake {
     /// Whether the services in this world do what's asked in time.
     fn works(&self) -> bool {
         let margin = 2 * TICK;
-        // Gone within the deadline from when the link first sees it: once up and asked to stop.
-        let gone = |s: &Service| s.gone_at.unwrap_or(s.up_at.max(self.now) + s.stops_in);
-        let stops = |s: &Service| {
-            s.build == Is::Ours && s.gone_at.is_none() || s.build != Is::Newer && gone(s) + margin < self.now + REPLACE_WITHIN
+        // Gone within the deadline from when the link first sees it: once up and asked to stop, or
+        // else once told to quit, at that deadline.
+        let gone = |s: &Service| s.gone_at.or(s.stops_in.map(|d| s.up_at.max(self.now) + d));
+        let asked = |s: &Service| gone(s).is_some_and(|gone| gone + margin < self.now + REPLACE_WITHIN);
+        let told = |s: &Service| s.terms_in.is_some_and(|d| d + margin < TERMINATE_WITHIN);
+        // Only one of another build is told to quit: one seen stopping (ours too) only waited for.
+        let stops = |s: &Service| match s.build {
+            Is::Ours => s.gone_at.is_none() || asked(s),
+            Is::Older => asked(s) || s.gone_at.is_none() && told(s),
+            Is::Newer => false,
         };
         let starts = matches!(self.start, Start::Starts { build: Is::Ours, locks_in, up_in } if locks_in + up_in + margin < START_WITHIN);
         starts
@@ -132,19 +145,42 @@ impl World for Fake {
             Do::Hello => match self.service() {
                 Some(s) if now < s.locks_at => Observed::Gone,
                 None => Observed::Gone,
-                Some(s) if s.gone_at.is_some() || now < s.up_at => Observed::Going,
+                Some(s) if s.gone_at.is_some() || s.asked || now < s.up_at => Observed::Going,
                 Some(s) => Observed::Hello { build: s.build.seen() },
             },
             Do::Shutdown => {
                 assert_eq!(self.last, Some(Observed::Hello { build: Build::Other }), "Shutdown only after a hello from another build");
                 if let Some(s) = self.service() {
                     let id = s.id;
-                    s.gone_at.get_or_insert(now + s.stops_in);
+                    s.asked = true;
+                    if let Some(d) = s.stops_in {
+                        s.gone_at.get_or_insert(now + d);
+                    }
                     assert!(!self.asked.contains(&id), "asks each service to stop at most once");
                     self.asked.push(id);
                 }
                 Observed::Closed
             }
+            // The process on the socket, said hello to first: one of ours, or of the build
+            // installed since, is answered as such, untold.
+            Do::Terminate => match self.service() {
+                Some(s) if now >= s.up_at && s.gone_at.is_none() && !s.asked && s.build != Is::Older => {
+                    Observed::Hello { build: s.build.seen() }
+                }
+                Some(s) if now >= s.up_at => {
+                    let id = s.id;
+                    if let Some(d) = s.terms_in {
+                        s.gone_at = Some(s.gone_at.map_or(now + d, |gone| gone.min(now + d)));
+                    }
+                    assert!(!self.signalled.contains(&id), "tells each service to quit at most once");
+                    self.signalled.push(id);
+                    Observed::Signalled
+                }
+                // Nothing on the socket to tell: as a hello finds it.
+                Some(s) if now < s.locks_at => Observed::Gone,
+                None => Observed::Gone,
+                Some(_) => Observed::Going,
+            },
             Do::Spawn => match self.start {
                 Start::Fails => Observed::Failed("can't start".into()),
                 Start::Exits => Observed::Spawned,
@@ -155,7 +191,8 @@ impl World for Fake {
                         let up_at = locks_at + up_in;
                         self.services += 1;
                         let id = self.services;
-                        self.service = Some(Service { id, build, locks_at, up_at, gone_at: None, stops_in: Duration::ZERO });
+                        let (stops_in, terms_in) = (Some(Duration::ZERO), Some(Duration::ZERO));
+                        self.service = Some(Service { id, build, locks_at, up_at, gone_at: None, asked: false, stops_in, terms_in });
                     }
                     Observed::Spawned
                 }
@@ -183,16 +220,23 @@ fn fake() -> impl Strategy<Value = Fake> {
     let now = Instant::now();
     let service = prop_oneof![
         Just(None),
-        (prop_oneof![Just(Is::Ours), Just(Is::Older), Just(Is::Newer)], secs(15), prop::option::of(secs(40)), secs(40)).prop_map(
-            move |(build, up_in, gone_in, stops_in)| Some(Service {
+        (
+            prop_oneof![Just(Is::Ours), Just(Is::Older), Just(Is::Newer)],
+            secs(15),
+            prop::option::of(secs(40)),
+            prop::option::weighted(0.8, secs(40)),
+            prop::option::of(secs(15)),
+        )
+            .prop_map(move |(build, up_in, gone_in, stops_in, terms_in)| Some(Service {
                 id: 0,
                 build,
                 locks_at: now,
                 up_at: now + up_in,
                 gone_at: gone_in.map(|d| now + d),
-                stops_in
-            })
-        ),
+                asked: false,
+                stops_in,
+                terms_in,
+            })),
     ];
     let start = prop_oneof![
         1 => Just(Start::Fails),
@@ -208,13 +252,15 @@ fn fake() -> impl Strategy<Value = Fake> {
         troubles,
         last: None,
         asked: Vec::new(),
+        signalled: Vec::new(),
         services: 0,
     })
 }
 
 /// Enough turns to replace a service and start one, each to its deadline, looking every tick.
-const TURNS: usize =
-    (2 * (REPLACE_WITHIN.as_millis() + START_WITHIN.as_millis() + RETRY_AFTER.as_millis()) / TICK.as_millis()) as usize + 10;
+const TURNS: usize = (2 * (REPLACE_WITHIN.as_millis() + TERMINATE_WITHIN.as_millis() + START_WITHIN.as_millis() + RETRY_AFTER.as_millis())
+    / TICK.as_millis()) as usize
+    + 10;
 
 /// One turn: the state before, what was done at `at` (`None`: trouble while connected), what
 /// came of it, and the state after.
@@ -225,6 +271,8 @@ struct Turn {
     act: Option<Do>,
     what: Observed,
     after: State,
+    /// The service in the world after it, if any.
+    service: Option<usize>,
 }
 
 /// The link in `world` from Connecting, until it's connected with no trouble left, outdated, or
@@ -244,7 +292,8 @@ fn run(world: &mut Fake, turns: usize) -> Vec<Turn> {
             None => break,
         };
         let after = decide(&state, &Event::Observed { what: what.clone(), at: world.now() }).unwrap();
-        trace.push(Turn { before: state, at, act, what, after: after.clone() });
+        let service = world.service().map(|s| s.id);
+        trace.push(Turn { before: state, at, act, what, after: after.clone(), service });
         state = after;
     }
     trace
@@ -254,9 +303,9 @@ fn connected(state: &State) -> bool {
     matches!(state, State::Connected { .. })
 }
 
-/// Where a link settles: connected, lost or outdated, after the turns in between.
+/// Where a link settles: connected, lost, stuck or outdated, after the turns in between.
 fn settles(state: &State) -> bool {
-    matches!(state, State::Connected { .. } | State::Lost { .. } | State::Outdated)
+    matches!(state, State::Connected { .. } | State::Lost { .. } | State::Stuck { .. } | State::Outdated)
 }
 
 proptest! {
@@ -270,7 +319,7 @@ proptest! {
             if connected(&after) && !connected(&before) {
                 prop_assert_eq!(&what, &Observed::Hello { build: Build::Ours });
             }
-            if !matches!(before, State::Lost { .. } | State::Outdated | State::Connected { .. }) {
+            if !matches!(before, State::Lost { .. } | State::Stuck { .. } | State::Outdated | State::Connected { .. }) {
                 prop_assert_eq!(after == State::Outdated, what == Observed::Hello { build: Build::Updated });
             }
             if matches!(before, State::Spawning { .. }) && what == (Observed::Hello { build: Build::Other }) {
@@ -279,7 +328,7 @@ proptest! {
         }
     }
 
-    /// At most one service started on each way to Connected, Lost or Outdated.
+    /// At most one service started on each way to Connected, Lost, Stuck or Outdated.
     #[test]
     fn at_most_one_spawn_per_way_to_connected(mut world in fake()) {
         let mut spawns = 0;
@@ -320,10 +369,92 @@ proptest! {
         let trace = run(&mut world, 10 * TURNS);
         let mut since = 0;
         for Turn { after, .. } in &trace {
-            prop_assert!(!matches!(after, State::Lost { .. } | State::Outdated), "{:?}", after);
+            prop_assert!(!matches!(after, State::Lost { .. } | State::Stuck { .. } | State::Outdated), "{:?}", after);
             since = if connected(after) { 0 } else { since + 1 };
             prop_assert!(since <= TURNS);
         }
+        prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
+    }
+
+    /// A service is asked to make way once at most between two connections: a link never goes
+    /// round Replacing, Lost and Connecting back to asking the same service again, waiting again
+    /// for as long as it runs. (One only seen stopping is waited for, Lost and looked at again, as
+    /// long as it takes: that's no asking.)
+    #[test]
+    fn a_service_is_replaced_once_at_most(mut world in fake()) {
+        let mut replaced = Vec::new();
+        let asking = |s: &State| matches!(s, State::Replacing { asked: true, .. });
+        for Turn { before, after, service, .. } in run(&mut world, 10 * TURNS) {
+            if connected(&after) {
+                replaced.clear();
+            }
+            if asking(&after) && !asking(&before) {
+                let service = service.expect("replacing a service that's there");
+                prop_assert!(!replaced.contains(&service), "replacing service {} again, from {:?}", service, before);
+                replaced.push(service);
+            }
+        }
+    }
+
+    /// A service of another build that goes neither when asked nor when told to quit: told once
+    /// the asking's deadline passed, then stuck, where the link does nothing more (no retry by
+    /// itself), and never lost.
+    #[test]
+    fn a_service_that_wont_go_is_told_to_quit_then_stuck(mut world in fake().prop_map(older_that_stays)) {
+        let start = world.now();
+        let trace = run(&mut world, 10 * TURNS);
+        let acts = |act: Do| trace.iter().filter(|t| t.act.as_ref() == Some(&act)).count();
+        prop_assert_eq!(acts(Do::Shutdown), 1);
+        prop_assert_eq!(acts(Do::Terminate), 1);
+        let told = trace.iter().find(|t| t.act == Some(Do::Terminate)).unwrap();
+        prop_assert!(told.at >= start + REPLACE_WITHIN, "told to quit {:?} after asked", told.at - start);
+        let never_lost = trace.iter().all(|t| !matches!(t.after, State::Lost { .. }));
+        prop_assert!(never_lost, "lost on the way");
+        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck { refused: None }));
+        prop_assert_eq!(next(&State::Stuck { refused: None }, world.now()), None);
+        prop_assert!(trace.len() < TURNS, "stuck within the turns");
+    }
+
+    /// Only a service asked to stop, as another build, is ever told to quit: one seen stopping,
+    /// ours finishing a long Delete too, is only waited for. Half the worlds have a service of
+    /// another build that won't go, which is what reaches a Terminate at all.
+    #[test]
+    fn only_a_service_asked_to_stop_is_told_to_quit(mut world in prop_oneof![fake(), fake().prop_map(older_that_stays)]) {
+        let trace = run(&mut world, 10 * TURNS);
+        eprintln!("TALLY {}", trace.iter().any(|t| t.act == Some(Do::Terminate) && t.service.is_some()));
+        for Turn { act, service, .. } in &trace {
+            if *act == Some(Do::Terminate) && let Some(service) = service {
+                prop_assert!(world.asked.contains(service), "told service {} to quit, never asked", service);
+            }
+        }
+    }
+
+    /// Ours, stopping for longer than the deadline (a Delete's trashing that takes minutes): never
+    /// told to quit nor stuck; lost while it stops, and connected to the one started once it's gone.
+    #[test]
+    fn a_slow_stop_of_ours_is_waited_for(mut world in fake().prop_map(|mut w| {
+        let gone_at = Some(w.now + 3 * REPLACE_WITHIN);
+        w.service = Some(Service {
+            id: 0,
+            build: Is::Ours,
+            locks_at: w.now,
+            up_at: w.now,
+            gone_at,
+            asked: false,
+            stops_in: None,
+            terms_in: Some(Duration::ZERO),
+        });
+        w.start = Start::Starts { build: Is::Ours, locks_in: Duration::ZERO, up_in: Duration::ZERO };
+        w.troubles.clear();
+        w
+    })) {
+        let trace = run(&mut world, 10 * TURNS);
+        for Turn { act, after, .. } in &trace {
+            prop_assert_ne!(act.as_ref(), Some(&Do::Terminate));
+            prop_assert!(!matches!(after, State::Stuck { .. }), "stuck");
+        }
+        let lost = trace.iter().any(|t| matches!(t.after, State::Lost { why: Why::OldDidNotStop, .. }));
+        prop_assert!(lost, "lost while it stops");
         prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
     }
 
@@ -339,6 +470,21 @@ proptest! {
     }
 }
 
+/// `w` with a service of another build that never stops, nor ends when told to quit.
+fn older_that_stays(mut w: Fake) -> Fake {
+    w.service = Some(Service {
+        id: 0,
+        build: Is::Older,
+        locks_at: w.now,
+        up_at: w.now,
+        gone_at: None,
+        asked: false,
+        stops_in: None,
+        terms_in: None,
+    });
+    w
+}
+
 // Requests (#121).
 
 fn base() -> Instant {
@@ -347,19 +493,22 @@ fn base() -> Instant {
 }
 
 fn whys() -> Vec<Why> {
-    vec![Why::OldDidNotStop, Why::DidNotStart, Why::StoppedEarly, Why::Taken, Why::Outdated, Why::Failed("x".into())]
+    vec![Why::OldDidNotStop, Why::StillRunning, Why::DidNotStart, Why::StoppedEarly, Why::Taken, Why::Outdated, Why::Failed("x".into())]
 }
 
 every!(State {
     State::Connecting => [State::Connecting],
-    State::Replacing { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Replacing { deadline: base(), step }),
+    State::Replacing { .. } => [(Step::Act, true), (Step::LookAt(base()), true), (Step::LookAt(base()), false)]
+        .map(|(step, asked)| State::Replacing { deadline: base(), step, asked }),
+    State::Terminating { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Terminating { deadline: base(), step }),
+    State::Stuck { .. } => [None, Some("x".to_owned())].map(|refused| State::Stuck { refused }),
     State::Spawning { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Spawning { deadline: base(), step }),
     State::Connected { .. } => [State::Connected { since: base() }],
     State::Lost { .. } => whys().into_iter().map(|why| State::Lost { why, retry_at: base() }),
     State::Outdated => [State::Outdated],
 });
 
-every!(Command { Command::Request => [Command::Request] });
+every!(Command { Command::Request => [Command::Request], Command::Retry => [Command::Retry] });
 
 every!(Observed {
     Observed::Hello { .. } => [Build::Ours, Build::Updated, Build::Other].map(|build| Observed::Hello { build }),
@@ -367,6 +516,7 @@ every!(Observed {
     Observed::Gone => [Observed::Gone],
     Observed::Closed => [Observed::Closed],
     Observed::Spawned => [Observed::Spawned],
+    Observed::Signalled => [Observed::Signalled],
     Observed::Failed(_) => [Observed::Failed("x".into())],
     Observed::Tick => [Observed::Tick],
 });
@@ -379,14 +529,15 @@ every!(Event {
 });
 
 fn waiting(s: &State) -> bool {
-    matches!(s, State::Connecting | State::Replacing { .. } | State::Spawning { .. })
+    matches!(s, State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. })
 }
 
 fn why_of(s: &State) -> Option<Why> {
     match s {
         State::Lost { why, .. } => Some(why.clone()),
+        State::Stuck { .. } => Some(Why::StillRunning),
         State::Outdated => Some(Why::Outdated),
-        State::Connecting | State::Replacing { .. } | State::Spawning { .. } | State::Connected { .. } => None,
+        State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
     }
 }
 
@@ -394,15 +545,82 @@ fn decide_rows() -> Vec<DecideRow<Link>> {
     vec![
         Row {
             says: "a request in a state that's reached or being reached leaves it as it is",
-            when: |s, e| matches!(e, Event::Command(_)) && why_of(s).is_none(),
+            when: |s, e| matches!(e, Event::Command(Command::Request)) && why_of(s).is_none(),
             then: |s, _, out| out.as_ref() == Ok(s),
         },
         Row {
-            says: "a request while lost or outdated is refused with why",
-            when: |s, e| matches!(e, Event::Command(_)) && why_of(s).is_some(),
+            says: "a request while lost, stuck or outdated is refused with why",
+            when: |s, e| matches!(e, Event::Command(Command::Request)) && why_of(s).is_some(),
             then: |s, _, out| out.as_ref() == Err(&why_of(s).unwrap()),
         },
+        Row {
+            says: "trying again while stuck connects anew",
+            when: |s, e| matches!(e, Event::Command(Command::Retry)) && matches!(s, State::Stuck { .. }),
+            then: |_, _, out| out.as_ref() == Ok(&State::Connecting),
+        },
+        Row {
+            says: "trying again anywhere else changes nothing: the link is on its way already",
+            when: |s, e| matches!(e, Event::Command(Command::Retry)) && !matches!(s, State::Stuck { .. }),
+            then: |s, _, out| out.as_ref() == Ok(s),
+        },
         Row { says: "an observation is never refused", when: |_, e| matches!(e, Event::Observed { .. }), then: |_, _, out| out.is_ok() },
+    ]
+}
+
+/// What a service that won't go comes to: one asked to stop (another build) is told to quit past
+/// the asking's deadline, stuck past the telling's, and stuck it stays whatever is observed, never
+/// lost on the way but by a failed hello, so it never tries again by itself. One only seen stopping
+/// (ours too) is never told: past the deadline the link is lost, and looks again by itself.
+fn wont_go() -> Vec<DecideRow<Link>> {
+    fn tick_at(e: &Event) -> Option<Instant> {
+        match e {
+            Event::Observed { what: Observed::Tick, at } => Some(*at),
+            Event::Command(_) | Event::Observed { .. } => None,
+        }
+    }
+    vec![
+        Row::always("a tick past the asking's deadline tells it to quit", |s, e, out| match (s, tick_at(e)) {
+            (State::Replacing { deadline, asked: true, .. }, Some(at)) if at >= *deadline => {
+                *out == Ok(State::Terminating { deadline: at + TERMINATE_WITHIN, step: Step::Act })
+            }
+            _ => true,
+        }),
+        Row::always("a tick past the deadline of one only seen stopping: lost, never told", |s, e, out| match (s, tick_at(e)) {
+            (State::Replacing { deadline, asked: false, .. }, Some(at)) if at >= *deadline => {
+                *out == Ok(State::Lost { why: Why::OldDidNotStop, retry_at: at + RETRY_AFTER })
+            }
+            _ => true,
+        }),
+        Row::always("only one asked is told to quit", |s, _, out| {
+            !matches!(out, Ok(State::Terminating { .. })) || matches!(s, State::Replacing { asked: true, .. } | State::Terminating { .. })
+        }),
+        Row::always("a tick past the telling's deadline: stuck", |s, e, out| match (s, tick_at(e)) {
+            (State::Terminating { deadline, .. }, Some(at)) if at >= *deadline => *out == Ok(State::Stuck { refused: None }),
+            _ => true,
+        }),
+        Row::always("it can't be told: stuck, with why", |s, e, out| match (s, e) {
+            (State::Terminating { step: Step::Act, .. }, Event::Observed { what: Observed::Failed(why), .. }) => {
+                *out == Ok(State::Stuck { refused: Some(why.clone()) })
+            }
+            _ => true,
+        }),
+        Row::always("a hello that fails while it's looked at: lost, as anywhere else", |s, e, out| match (s, e) {
+            (State::Terminating { step: Step::LookAt(_), .. }, Event::Observed { what: Observed::Failed(why), at }) => {
+                *out == Ok(State::Lost { why: Why::Failed(why.clone()), retry_at: *at + RETRY_AFTER })
+            }
+            _ => true,
+        }),
+        Row::always("told once: it's only looked at from then on, whatever comes", |s, _, out| {
+            !matches!(s, State::Terminating { step: Step::LookAt(_), .. }) || !matches!(out, Ok(State::Terminating { step: Step::Act, .. }))
+        }),
+        Row::always("stuck stays stuck on every observation", |s, e, out| {
+            !(matches!(s, State::Stuck { .. }) && matches!(e, Event::Observed { .. })) || *out == Ok(s.clone())
+        }),
+        Row::always("one asked, and telling it to quit, are lost only by a failure", |s, e, out| {
+            !matches!(s, State::Replacing { asked: true, .. } | State::Terminating { .. })
+                || !matches!(out, Ok(State::Lost { .. }))
+                || matches!(e, Event::Observed { what: Observed::Failed(_), .. })
+        }),
     ]
 }
 
@@ -411,7 +629,7 @@ fn route_rows() -> Vec<Row<State, Command, Route>> {
         Row { says: "connected: run it now", when: |s, _| matches!(s, State::Connected { .. }), then: |_, _, r| *r == Route::Run },
         Row { says: "being reached: hold it", when: |s, _| waiting(s), then: |_, _, r| *r == Route::Hold },
         Row {
-            says: "lost or outdated: refuse it, with why",
+            says: "lost, stuck or outdated: refuse it, with why",
             when: |s, _| why_of(s).is_some(),
             then: |s, _, r| *r == Route::Refuse(why_of(s).unwrap()),
         },
@@ -421,10 +639,10 @@ fn route_rows() -> Vec<Row<State, Command, Route>> {
 #[test]
 fn a_request_routes_by_the_state() {
     table(
-        route,
+        |s, _: &Command| route(s),
         &route_rows(),
-        &[Row::always("agrees with decide", |s, c, r| {
-            decide(s, &Event::Command(c.clone()))
+        &[Row::always("agrees with decide on a request", |s, _, r| {
+            decide(s, &Event::Command(Command::Request))
                 == match r {
                     Route::Refuse(why) => Err(why.clone()),
                     Route::Hold | Route::Run => Ok(s.clone()),
@@ -435,12 +653,12 @@ fn a_request_routes_by_the_state() {
 
 #[test]
 fn decide_by_the_table() {
-    decide_table::<Link>(&decide_rows(), &[]);
+    decide_table::<Link>(&decide_rows(), &wont_go());
 }
 
 #[test]
 fn decide_by_generated_sequences() {
-    sequences::<Link>(State::every(), 12, &decide_rows(), &[]);
+    sequences::<Link>(State::every(), 12, &decide_rows(), &wont_go());
 }
 
 /// A request in the driver: the number it came as.

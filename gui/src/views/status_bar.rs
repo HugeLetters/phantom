@@ -4,7 +4,7 @@
 //! showing one notice at a time, newest first: its mark, its line and ×, the names, why, and its
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
 //!
-//! While the connection is wrong, its few words get a button: Show log, Restart.
+//! While the connection is wrong, its few words get a button: Show log, Try again, Restart.
 
 use rune::{El, Tx, col, el, row};
 
@@ -19,8 +19,8 @@ use crate::ui::{Icon, Tone, Ui};
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
     let tone = match &s.connection {
         Connection::Connected { .. } => Tone::Good,
-        Connection::Lost { .. } | Connection::Outdated => Tone::Error,
-        Connection::Connecting | Connection::Replacing { .. } | Connection::Spawning { .. } => Tone::Muted,
+        Connection::Lost { .. } | Connection::Stuck { .. } | Connection::Outdated => Tone::Error,
+        Connection::Connecting | Connection::Replacing { .. } | Connection::Terminating { .. } | Connection::Spawning { .. } => Tone::Muted,
     };
     // The words are red while the dot is, as an error notice's line is.
     let words = ui.caption(client::display::connection(&s.connection));
@@ -71,12 +71,14 @@ fn notice_need(s: &Phantom, ui: &Ui, newest: &crate::notice::Notice) -> f32 {
 }
 
 /// The button after the connection's words while it's wrong: Show log reveals the service's log;
-/// Restart restarts the app, which a newer build replaced.
+/// Try again connects anew once the service in the way is ended; Restart restarts the app, which a
+/// newer build replaced.
 fn connection_button(s: &Phantom, ui: &Ui) -> Option<El> {
     let button = match &s.connection {
         Connection::Lost { .. } => ui.button("show-log", client::display::show_log()).on_press(|s: &mut Phantom| {
             crate::platform::show(s, &proto::data_dir().join("service.log"), crate::platform::Show::Reveal);
         }),
+        Connection::Stuck { .. } => ui.button("try-again", client::display::try_again()).on_press(|s: &mut Phantom| s.service.retry()),
         Connection::Outdated => ui.button("restart", client::display::restart_app()).on_press_tx(crate::platform::restart),
         _ => return None,
     };

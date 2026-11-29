@@ -18,6 +18,12 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   Look Preset's names the act ("Undo Apply Evening", `display::undo_named`). Titles are built in
   `menu_title` (`gui/src/changes/mod.rs`).
 - **Words come from `client::display`**, one place for every line the GUI and the CLI share.
+- **A connection state that won't change by itself says so plainly and offers the one action that
+  moves it; never a progress word ("Restarting…") with no end.** A service that won't go ends in
+  "Another Phantom is still running" with Try again. Enforced:
+  `a_wrong_connection_offers_its_button_after_its_words` in `gui/src/tests/notices.rs` (the words
+  and their button) and `a_service_that_wont_go_is_told_to_quit_then_stuck` in
+  `client/src/machine/tests.rs` (the link gets there, and stops).
 
 ## Layout
 

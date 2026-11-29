@@ -23,7 +23,11 @@ use proto::{
 pub mod display;
 mod link;
 pub mod machine;
+#[cfg(unix)]
+mod peer;
 pub mod setting;
+#[cfg(all(test, unix))]
+mod terminate_tests;
 mod transport;
 
 use transport::Stream;
@@ -148,7 +152,11 @@ impl Client {
         match machine::settle(State::Connecting, &mut socket) {
             State::Lost { why, .. } => bail!("{}", display::lost(&why)),
             State::Outdated => bail!("{}", display::lost(&machine::Why::Outdated)),
-            _ => Ok(socket.take().expect("connected through a hello")),
+            State::Stuck { refused } => bail!("{}", display::stuck(refused.as_deref())),
+            State::Connected { .. } => Ok(socket.take().expect("connected through a hello")),
+            State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => {
+                unreachable!("settle stops at Connected, Lost, Stuck or Outdated")
+            }
         }
     }
 
@@ -426,11 +434,7 @@ impl Socket {
             Err(e) => return Observed::Failed(format!("{e:#}")),
         };
         let Ok(mut client) = Client::connect_raw() else {
-            return match data_dir_held() {
-                Ok(true) => Observed::Going,
-                Ok(false) => Observed::Gone,
-                Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::lock_path().display())),
-            };
+            return held();
         };
         // One that accepts but never answers is as good as going.
         let _ = client.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
@@ -448,6 +452,54 @@ impl Socket {
 }
 
 impl Socket {
+    /// Tells the service on the socket to quit (SIGTERM), unless it answers as ours or as the
+    /// build installed since: one of ours may have started since the last look. Told when it
+    /// answers as another build, refuses (stopping) or doesn't answer in time.
+    fn terminate(&mut self) -> Observed {
+        self.terminate_target(peer::Target::of)
+    }
+
+    /// [`terminate`](Self::terminate), whom to tell found by `target_of`.
+    fn terminate_target(&mut self, target_of: impl FnOnce(&Stream) -> Result<peer::Target, peer::Error>) -> Observed {
+        self.client = None;
+        let ours = match our_build_id(&self.service_exe) {
+            Ok(ours) => ours,
+            Err(e) => return Observed::Failed(format!("{e:#}")),
+        };
+        let Ok(mut client) = Client::connect_raw() else {
+            // Nothing on the socket to tell: as a hello finds it.
+            return held();
+        };
+        // Whom to tell, fixed before anything is said on the connection. A failure waits: the
+        // hello may show there's nobody to tell (one of ours, or the build installed since).
+        let target = target_of(&client.writer);
+        let _ = client.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
+        let hello = client.hello();
+        let _ = client.reader.get_ref().set_read_timeout(None);
+        if let Ok(build_id) = hello {
+            if build_id == ours {
+                self.client = Some(client);
+                return Observed::Hello { build: Build::Ours };
+            }
+            match self.which(&build_id, ours) {
+                Observed::Hello { build: Build::Other } => {}
+                // A build being installed: looked at again, which finds it settled or Lost.
+                Observed::Failed(_) => return Observed::Going,
+                seen => {
+                    self.client = Some(client);
+                    return seen;
+                }
+            }
+        }
+        drop(client);
+        match target.and_then(peer::Target::terminate) {
+            Ok(()) => Observed::Signalled,
+            // Gone since: as a hello finds it.
+            Err(peer::Error::Gone) => held(),
+            Err(peer::Error::Refused(e)) => Observed::Failed(format!("{e:#}")),
+        }
+    }
+
     /// A hello's `build_id` that isn't `ours`, against the `phantom-service` next to the client
     /// now. It's only another build while that's still ours: one being installed (missing,
     /// half-written) or replaced twice isn't a reason to shut a service down.
@@ -477,6 +529,7 @@ impl World for Socket {
                 }
                 Observed::Closed
             }
+            Do::Terminate => self.terminate(),
             Do::Spawn => match spawn_service(&self.service_exe) {
                 Ok(()) => Observed::Spawned,
                 Err(e) => Observed::Failed(format!("{e:#}")),
@@ -489,8 +542,40 @@ impl World for Socket {
     }
 }
 
+/// Off Unix there's no process on a socket to tell: a Terminate fails, saying so.
+#[cfg(not(unix))]
+mod peer {
+    pub struct Target;
+
+    #[derive(Debug)]
+    pub enum Error {
+        #[allow(dead_code, reason = "the Unix peer's arm, matched alike; nothing here to be gone")]
+        Gone,
+        Refused(anyhow::Error),
+    }
+
+    impl Target {
+        pub fn of<S>(_: &S) -> Result<Self, Error> {
+            Err(Error::Refused(anyhow::anyhow!("unsupported on Windows: telling the service to quit")))
+        }
+
+        pub fn terminate(self) -> Result<(), Error> {
+            Err(Error::Refused(anyhow::anyhow!("unsupported on Windows: telling the service to quit")))
+        }
+    }
+}
+
 /// How long a service has to answer a link's hello.
 const HELLO_WITHIN: Duration = Duration::from_secs(5);
+
+/// With nothing on the socket: Going while a service still holds the data dir, else Gone.
+fn held() -> Observed {
+    match data_dir_held() {
+        Ok(true) => Observed::Going,
+        Ok(false) => Observed::Gone,
+        Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::lock_path().display())),
+    }
+}
 
 /// Whether a service holds the data dir's lock: starting, serving or stopping.
 fn data_dir_held() -> std::io::Result<bool> {
