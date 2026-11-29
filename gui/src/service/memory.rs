@@ -14,6 +14,10 @@
 //! [`poll`](Service::poll) on the app clock, which handles them in order and hands over what
 //! came of them.
 //!
+//! Its stream of snapshots keeps the real service's pace: a change at most one snapshot per
+//! [`proto::SNAPSHOTS_EVERY`] of the app clock after the last, a change of the settings or of
+//! what's watched at once, and each command's answer after a snapshot of its own.
+//!
 //! What happens on disk outside Phantom is a [`DiskChange`], at a time on the app clock
 //! ([`at`](MemoryService::at)) or at once through a [`Disk`] handle.
 //!
