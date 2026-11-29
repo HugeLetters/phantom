@@ -441,7 +441,7 @@ impl Actor {
             // destination, else its files go back where they were.
             let phase = match (&record.moving, phase) {
                 (Some(m), phase) if phase != Phase::Deleted => match AbsolutePath::new(m.plan.to.clone()) {
-                    Ok(to) => Phase::Moving { to, stage: moving::at_start(m), was: Box::new(phase) },
+                    Ok(to) => Phase::Moving { to, stage: moving::at_start(&record, m), was: Box::new(phase) },
                     Err(_) => phase,
                 },
                 (_, phase) => phase,
@@ -2566,18 +2566,18 @@ pub(super) struct ToTrash {
     pub(super) single: bool,
 }
 
+/// The files of `record`, by index, at whose path is the file its note names.
+pub(super) fn noted_now(record: &Record) -> BTreeSet<usize> {
+    let paths = record.paths();
+    let at = |i: &usize| paths.get(*i).and_then(|p| notes::Identity::at(p));
+    record.notes.keys().copied().filter(|i| notes::noted(record.notes.get(i), at(i).as_ref()) == lifecycle::disk::Noted::Same).collect()
+}
+
 /// What a Delete of a torrent in `phase` takes of its files, `goes`, as [`gate::takes`] decides: those
 /// at which the file `record`'s note names is, if some aren't its own; else every one, its folder whole.
 /// And whether only some go.
 fn taken(record: &Record, phase: &Phase, goes: ToTrash) -> (ToTrash, bool) {
-    let noted: BTreeSet<usize> = goes
-        .files
-        .iter()
-        .enumerate()
-        .filter(|(i, path)| notes::noted(record.notes.get(i), notes::Identity::at(path).as_ref()) == lifecycle::disk::Noted::Same)
-        .map(|(i, _)| i)
-        .collect();
-    match gate::takes(phase, &record.theirs, &noted) {
+    match gate::takes(phase, &record.theirs, &noted_now(record)) {
         gate::Takes::All => (goes, false),
         gate::Takes::Only(only) => {
             let files = goes.files.into_iter().enumerate().filter(|(i, _)| only.contains(i)).map(|(_, p)| p).collect();

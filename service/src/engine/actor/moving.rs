@@ -118,6 +118,12 @@ pub(in super::super) struct Hold {
 }
 
 impl Actor {
+    /// The files torrent `id`'s move leaves where they are, the person's ([`left_by`]).
+    fn left_by_move(&self, id: TorrentId) -> std::collections::BTreeMap<usize, lifecycle::disk::Gone> {
+        let Some(t) = self.torrents.get(&id) else { return Default::default() };
+        t.record.moving.as_ref().map(|m| left_by(&t.record, &m.plan)).unwrap_or_default()
+    }
+
     /// Move step `seq` of torrent `id` into `to`: its step runs until the move is over, and its
     /// client hears how it went then. Refused, or moving nowhere, it's over at once.
     pub(super) async fn start_move(&mut self, seq: u64, id: TorrentId, to: AbsolutePath, clash: Option<Answered>, name: Option<FileName>) {
@@ -314,7 +320,13 @@ impl Actor {
         let renames = moving::same_volume(&record.destination, to);
         #[cfg(test)]
         let renames = renames && !self.move_hold.copies;
-        moving::plan(&record.destination, to, name, &record.info_hash, &files, clash, renames).map_err(|r| match r {
+        // Its files don't match, or the last check found some not its own: only its own move (#374).
+        let phase = &self.torrents[&id].lifecycle.phase;
+        let leaves = match lifecycle::gate::takes(phase, &record.theirs, &super::noted_now(record)) {
+            lifecycle::gate::Takes::All => BTreeSet::new(),
+            lifecycle::gate::Takes::Only(own) => files.iter().map(|(i, _)| *i).filter(|i| !own.contains(i)).collect(),
+        };
+        moving::plan(&record.destination, to, name, &record.info_hash, &files, &leaves, clash, renames).map_err(|r| match r {
             Refused::Clash(files) => refused(TorrentRefusal::Clash { files }),
             Refused::Changed(path) => match AbsolutePath::new(path) {
                 Ok(path) => refused(TorrentRefusal::ClashChanged { path }),
@@ -587,7 +599,7 @@ impl Actor {
         );
         let event = match ended {
             Moved::Staged(Ok(staged)) if placing => match self.placed(id, |plan| plan.staged_as(&staged), true) {
-                Ok(adopted) => stages::Event::Placed { adopted },
+                Ok(adopted) => stages::Event::Placed { adopted, left: self.left_by_move(id) },
                 Err(e) => {
                     self.placed(id, |plan| plan.staged_as(&[]), false).ok();
                     stages::Event::Failed(NotMoved::Failed { detail: format!("couldn't save where it goes: {e:#}") })
@@ -737,7 +749,7 @@ impl Actor {
             }
         };
         let adopted = match stage {
-            Stage::RemovingOld { adopted } => adopted.clone(),
+            Stage::RemovingOld { adopted, .. } => adopted.clone(),
             Stage::TakingOut | Stage::Copying { .. } | Stage::Restoring { .. } => BTreeSet::new(),
         };
         // Its notes follow its files to where they are now (#374): a copy is another file, the
@@ -951,6 +963,13 @@ fn undo_refused(id: TorrentId, why: TorrentRefusal) -> CantUndo {
 
 /// Each of its files (not BEP 47's padding, never written) by index, with its path inside its
 /// destination: its own folder's, under the name it has on disk, then the file's in it.
+/// The files `plan`, a move of `record`'s, leaves where they are, the person's: missing at the new
+/// place.
+fn left_by(record: &super::Record, plan: &moving::Plan) -> std::collections::BTreeMap<usize, lifecycle::disk::Gone> {
+    let lens: Vec<u64> = record.info.as_ref().map(|i| i.files.iter().map(|f| f.len).collect()).unwrap_or_default();
+    plan.left(|i| lens.get(i).copied().unwrap_or(0))
+}
+
 pub(super) fn inside(record: &super::Record) -> Vec<(usize, PathBuf)> {
     let Some(info) = &record.info else { return Vec::new() };
     let paths = record.paths();
@@ -960,9 +979,9 @@ pub(super) fn inside(record: &super::Record) -> Vec<(usize, PathBuf)> {
 
 /// A start finds torrents a crash left moving: the stage each is at, from its record's move. One
 /// past the point where the record names the new destination is finished; any other goes back.
-pub(in super::super) fn at_start(moving: &Moving) -> Stage {
+pub(in super::super) fn at_start(record: &super::Record, moving: &Moving) -> Stage {
     match moving.placed {
-        true => Stage::RemovingOld { adopted: moving.plan.adopted() },
+        true => Stage::RemovingOld { adopted: moving.plan.adopted(), left: left_by(record, &moving.plan) },
         false => Stage::Restoring { why: NotMoved::Interrupted },
     }
 }

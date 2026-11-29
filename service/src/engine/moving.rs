@@ -101,9 +101,13 @@ pub struct Item {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
     /// Its file in the old destination as the plan found it, and its length: what moves. None: it
-    /// wasn't there.
+    /// wasn't there, or it's left there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<(Ino, u64)>,
+    /// Left where it is, the person's file, not the torrent's own (#374, `lifecycle::gate::takes`):
+    /// nothing of it moves, and it's missing at the new place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left: bool,
     /// What was at its path in the new destination as the plan found it: Replace sends that to the
     /// Trash, and Use existing takes it, as it was then, and nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -171,9 +175,21 @@ impl Plan {
     }
 
     /// The files that don't move, by index: not in the old destination (deleted by hand), nor
-    /// kept from the new one.
+    /// kept from the new one, nor left there.
     pub fn missing(&self) -> Vec<usize> {
-        self.items.iter().filter(|i| !i.kept && i.staged.is_none()).map(|i| i.index).collect()
+        self.items.iter().filter(|i| !i.kept && !i.left && i.staged.is_none()).map(|i| i.index).collect()
+    }
+
+    /// The files it leaves where they are, the person's, by index, each as it's missing at its new
+    /// path, `len` bytes long (by index), none of it had.
+    pub fn left(&self, len: impl Fn(usize) -> u64) -> BTreeMap<usize, lifecycle::disk::Gone> {
+        let gone = |i: &Item| lifecycle::disk::Gone {
+            path: self.new(i),
+            size_bytes: len(i.index),
+            progress_bytes: 0,
+            seen: lifecycle::disk::Seen::NotYet,
+        };
+        self.items.iter().filter(|i| i.left).map(|i| (i.index, gone(i))).collect()
     }
 
     /// Records what [`stage`] staged of each file.
@@ -280,13 +296,15 @@ fn found(path: &Path, m: &std::fs::Metadata) -> Option<Found> {
 /// one file's: a Rename, #331, moves it into its own destination so), `clash` saying what to do
 /// with what's at their paths there: only with the files it was answered for, as they were then
 /// (#270). Anything else there, or one of them changed, refuses it, whatever the choice: nothing
-/// goes to the Trash, or is taken as the torrent's, that the person wasn't asked about.
+/// goes to the Trash, or is taken as the torrent's, that the person wasn't asked about. Those of
+/// `leaves` (by index), the person's files, stay where they are.
 pub fn plan(
     from: &Path,
     to: &Path,
     name: Option<&str>,
     hash: &str,
     files: &[(usize, PathBuf)],
+    leaves: &BTreeSet<usize>,
     clash: Option<&Answered>,
     renames: bool,
 ) -> Result<Plan, Refused> {
@@ -331,8 +349,9 @@ pub fn plan(
             index: *index,
             path: path.clone(),
             renamed,
-            kept: choice == Some(Clash::UseExisting) && at_new.is_some(),
-            source: source(path),
+            kept: choice == Some(Clash::UseExisting) && at_new.is_some() && !leaves.contains(index),
+            source: source(path).filter(|_| !leaves.contains(index)),
+            left: leaves.contains(index),
             replaces: at_new,
             staged: None,
         }

@@ -595,6 +595,21 @@ impl World {
         self.temp.path()
     }
 
+    /// The files of torrent `id`, by index, a Move of it now leaves where they are, by the engine's
+    /// own rule (`lifecycle::gate::takes`): none while nothing is known not to be its own.
+    async fn left_by_move(&self, id: u64) -> BTreeSet<usize> {
+        self.engine()
+            .inspect(move |a| {
+                let Some(t) = a.torrents.get(&id) else { return BTreeSet::new() };
+                let own = super::super::actor::noted_now(&t.record);
+                match lifecycle::gate::takes(&t.lifecycle.phase, &t.record.theirs, &own) {
+                    lifecycle::gate::Takes::All => BTreeSet::new(),
+                    lifecycle::gate::Takes::Only(own) => (0..NAMES.len()).filter(|i| !own.contains(i)).collect(),
+                }
+            })
+            .await
+    }
+
     fn engine(&self) -> &Engine {
         self.engine.as_ref().expect("running")
     }
@@ -1052,7 +1067,13 @@ impl World {
             self.route(route);
         }
         if moves {
-            self.theirs.iter_mut().for_each(|t| t.relocated = true);
+            // A Move of a torrent known to have files not its own takes only those its notes name
+            // (#374, decided): every other file at its paths stays where it is.
+            let left = match (what, self.id) {
+                (Do::Move { .. } | Do::Rename, Some(id)) => self.left_by_move(id).await,
+                _ => BTreeSet::new(),
+            };
+            self.theirs.iter_mut().for_each(|t| t.relocated = !left.contains(&t.file));
         }
         if moves && meanwhile.is_some() {
             self.disturb("a file changed as it's moved");
@@ -1648,6 +1669,9 @@ open! {
 }
 
 closed! {
+    // A Move of a torrent whose files don't match takes only its own: the person's stays where it is (#374, decided).
+    a_move_never_relocates_a_file_that_isnt_its_own: "#374: decided", Whole, true,
+        [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move { replace: false })];
     // A file put while missing, which a Move then carries and its rollback puts back, isn't the torrent's: its note
     // follows only the file it named.
     a_file_put_while_missing_isnt_noted_by_a_move_gone_back: "#374: found by this test", Whole, false,

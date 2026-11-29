@@ -836,12 +836,26 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
 /// What a torrent moving from `was` is once its move, at `stage`, is over: as it was, but a check
 /// under way (librqbit let go of it, which ends it) is due again, and one that took files already
 /// in the new destination is checked there. Not one still missing others, whose files a check would
-/// take for its own (#406): that waits, as it did, for what checks it in full.
+/// take for its own (#406): that waits, as it did, for what checks it in full. One that left files
+/// where they were, the person's ([`gate::takes`]), is missing them at the new place, with those it
+/// was missing already: Resume checks it and downloads them (#374).
 fn moved(was: &Phase, stage: &moving::Stage) -> Phase {
-    let adopted = match stage {
-        moving::Stage::RemovingOld { adopted } => adopted,
-        moving::Stage::TakingOut | moving::Stage::Copying { .. } | moving::Stage::Restoring { .. } => &BTreeSet::new(),
+    let none = (&BTreeSet::new(), &BTreeMap::new());
+    let (adopted, left) = match stage {
+        moving::Stage::RemovingOld { adopted, left } => (adopted, left),
+        moving::Stage::TakingOut | moving::Stage::Copying { .. } | moving::Stage::Restoring { .. } => none,
     };
+    if !left.is_empty() {
+        let known = match was {
+            Phase::CheckDue { returning: gone }
+            | Phase::Checking { returning: gone }
+            | Phase::FilesDontMatch { gone, .. }
+            | Phase::Unchecked { gone }
+            | Phase::DestinationUnavailable { gone, .. } => still_gone(gone, adopted).unwrap_or_default(),
+            _ => BTreeMap::new(),
+        };
+        return Phase::missing(known.into_iter().chain(left.iter().map(|(&i, g)| (i, g.clone()))).collect());
+    }
     match was {
         Phase::CheckDue { returning } | Phase::Checking { returning } => Phase::CheckDue { returning: returning.clone() },
         was if adopted.is_empty() => was.clone(),
@@ -1023,7 +1037,8 @@ mod tests {
         let gone: BTreeMap<usize, Gone> = [(0, gone_as(Seen::Was(None))), (1, gone_as(Seen::Was(None)))].into();
         let was = Phase::DestinationUnavailable { reason: drive(), gone };
         let to = AbsolutePath::new("/y").unwrap();
-        let s = State::new(Wants::Run, Phase::Moving { to, stage: moving::Stage::RemovingOld { adopted: [0].into() }, was: Box::new(was) });
+        let stage = moving::Stage::RemovingOld { adopted: [0].into(), left: BTreeMap::new() };
+        let s = State::new(Wants::Run, Phase::Moving { to, stage, was: Box::new(was) });
         let after = decide(&s, &Event::Observed(Observation::Move(moving::Event::Ended))).unwrap();
         let kept: Vec<usize> = match &after.phase {
             Phase::DestinationUnavailable { gone, .. } | Phase::FilesDontMatch { gone, .. } => gone.keys().copied().collect(),
@@ -1516,7 +1531,8 @@ mod tests {
             Row {
                 says: "moving, its move's news goes by the move's own stages; once it's over the torrent is as it was, but a check \
                        under way is due again, and one that took files already there is checked, unless it's still missing \
-                       others: then it's missing just those (#406)",
+                       others: then it's missing just those (#406); one that left the person's files where they were is \
+                       missing them at the new place, with those it was missing and didn't take (#374)",
                 when: |s, e| moving(&s.phase) && matches!(observed(e), Some(Observation::Move(_))),
                 then: |s, e, r| {
                     let (Phase::Moving { to, stage, was }, Some(Observation::Move(event))) = (&s.phase, observed(e)) else {
@@ -1525,15 +1541,38 @@ mod tests {
                     match moving::decide(stage, event) {
                         Some(stage) => becomes(s, r, Phase::Moving { to: to.clone(), stage, was: was.clone() }),
                         None => {
-                            let adopted = match stage {
-                                moving::Stage::RemovingOld { adopted } => adopted.clone(),
-                                _ => BTreeSet::new(),
+                            let (adopted, left) = match stage {
+                                moving::Stage::RemovingOld { adopted, left } => (adopted.clone(), left.clone()),
+                                _ => (BTreeSet::new(), BTreeMap::new()),
                             };
                             let others = |gone: &BTreeMap<usize, Gone>| {
                                 let mut gone = gone.clone();
                                 gone.retain(|i, _| !adopted.contains(i));
                                 gone
                             };
+                            if !left.is_empty() {
+                                let r = match r {
+                                    Ok(State { phase: Phase::FilesDontMatch { files, gone }, wants })
+                                        if files.is_empty() && *wants == s.wants =>
+                                    {
+                                        gone
+                                    }
+                                    _ => return false,
+                                };
+                                let known = match &**was {
+                                    Phase::CheckDue { returning: gone }
+                                    | Phase::Checking { returning: gone }
+                                    | Phase::FilesDontMatch { gone, .. }
+                                    | Phase::Unchecked { gone }
+                                    | Phase::DestinationUnavailable { gone, .. } => others(gone),
+                                    _ => BTreeMap::new(),
+                                };
+                                // Each it left is missing, as it is at the new place, as are those it was missing and
+                                // didn't take; nothing else.
+                                return left.iter().all(|(i, g)| r.get(i) == Some(g))
+                                    && known.iter().filter(|(i, _)| !left.contains_key(i)).all(|(i, g)| r.get(i) == Some(g))
+                                    && r.keys().all(|i| left.contains_key(i) || known.contains_key(i));
+                            }
                             let back = match &**was {
                                 Phase::Checking { returning } | Phase::CheckDue { returning } => {
                                     Phase::CheckDue { returning: returning.clone() }
@@ -1644,12 +1683,29 @@ mod tests {
                 then: |s, e, r| command(e) != Some(Action::CancelCheck) || r.is_ok() == matches!(s.phase, Phase::Checking { .. }),
             },
             Row {
-                says: "only its move's end takes a torrent out of Moving, and then to where it was, missing no more than it did, or a check",
+                says: "only its move's end takes a torrent out of Moving, and then to where it was, missing no more than it did \
+                       but for the files it left where they were, or a check",
                 when: all,
                 then: |s, e, r| {
                     let Ok(n) = r else { return true };
                     match (&s.phase, &n.phase) {
                         (Phase::Moving { .. }, Phase::Moving { .. }) => true,
+                        (
+                            Phase::Moving { stage: moving::Stage::RemovingOld { left, .. }, was, .. },
+                            Phase::FilesDontMatch { files, gone },
+                        ) if !left.is_empty() => {
+                            let known = |i: &usize| match &**was {
+                                Phase::CheckDue { returning: gone }
+                                | Phase::Checking { returning: gone }
+                                | Phase::FilesDontMatch { gone, .. }
+                                | Phase::Unchecked { gone }
+                                | Phase::DestinationUnavailable { gone, .. } => gone.contains_key(i),
+                                _ => false,
+                            };
+                            observed(e) == Some(&Observation::Move(moving::Event::Ended))
+                                && files.is_empty()
+                                && gone.keys().all(|i| left.contains_key(i) || known(i))
+                        }
                         (Phase::Moving { was, .. }, back) => {
                             observed(e) == Some(&Observation::Move(moving::Event::Ended))
                                 && (*back == **was

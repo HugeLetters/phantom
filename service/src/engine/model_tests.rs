@@ -850,9 +850,12 @@ impl Model {
     }
 
     /// Whether pack `pack` can move as the model has it: nothing of the person's in its folder,
-    /// nothing of it in the trash nor on the stack, and its missing files (if any) not back.
+    /// nothing of it in the trash nor on the stack, and its missing files (if any) not back. Nor a
+    /// torrent known to have files not its own: its Move leaves those where they are (#374), which
+    /// the model's one disk per pack can't follow (`tests/deny.rs` has a Move, a Rename and a crash).
     fn movable(&self, pack: usize) -> bool {
-        let clean = !self.mine[pack] && !self.litter[pack];
+        let known = self.pack_torrent_ref(pack).is_none_or(|p| p.theirs.is_empty() && p.left.is_empty());
+        let clean = !self.mine[pack] && !self.litter[pack] && known;
         let unstacked = self.in_trash.iter().all(|t| t.pack != pack)
             && self.undo.iter().all(|u| !matches!(&u.back, Torrent::Pack(b) if b.pack == pack));
         let missing = self.pack_torrent_ref(pack).is_none_or(|p| p.missing.values().all(|g| !g.back));
@@ -4269,14 +4272,6 @@ fn a_made_file_put_back_by_a_rollback_a_stop_finishes_is_still_the_torrents() {
         Restart,
         Check(0),
     ]);
-}
-
-/// Found by a 256-case run for gate PR 6: the model was wrong. A torrent whose files don't match,
-/// moved, is out of librqbit until it's checked, as one that was out stays (`machine/lib.rs`).
-#[test]
-fn a_torrent_whose_files_dont_match_is_out_of_librqbit_once_moved() {
-    use Step::*;
-    replay(&[Overwrite { pack: 0, file: 0 }, Add { pack: Some(0), paused: false }, Move(0)]);
 }
 
 /// Found by a 256-case run for gate PR 6: the model was wrong. A file not the torrent's, set Off as
