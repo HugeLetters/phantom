@@ -1156,21 +1156,29 @@ mod tests {
         }
     }
 
-    /// What a size check of `disk` makes of a torrent whose `files` aren't its own, missing `gone`:
-    /// those still there still aren't, nor is a hard link to an incomplete one, and the rest is judged
-    /// as any.
-    fn after_dont_match(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
-        let there = |i: &&usize| disk.files.get(*i).is_some_and(|f| f.at.is_some());
-        let linked = disk.files.iter().filter(|(_, f)| f.doesnt_match()).map(|(i, _)| *i);
-        let still: BTreeSet<usize> = files.iter().filter(there).copied().chain(linked).collect();
-        let rest = Disk { files: disk.files.iter().filter(|(i, _)| !still.contains(i)).map(|(&i, f)| (i, f.clone())).collect() };
-        match (still.is_empty(), after_size_check(gone, &rest)) {
-            (true, phase) => phase,
-            (false, Phase::CheckDue { returning: gone } | Phase::FilesDontMatch { gone, .. }) => {
-                Phase::FilesDontMatch { files: still, gone }
-            }
-            (false, _) => Phase::FilesDontMatch { files: still, gone: BTreeMap::new() },
+    /// What a size check of `disk` makes of a torrent whose `files` aren't its own, missing `gone`,
+    /// stated from the rule, not from `dont_match`: those still at their paths still aren't its own,
+    /// nor is a hard link to an incomplete one; what the check makes of the rest is what it makes of
+    /// a torrent missing `gone` alone, asked of `decide` itself (with no file that isn't its own, the
+    /// rule for Missing files, [`after_size_check`]). Only the files known missing carry over.
+    fn judged_now(wants: Wants, files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
+        let still: BTreeSet<usize> =
+            disk.files.iter().filter(|(i, f)| (files.contains(i) && f.at.is_some()) || f.doesnt_match()).map(|(i, _)| *i).collect();
+        if still.is_empty() {
+            return after_size_check(gone, disk);
         }
+        let rest = Disk { files: disk.files.iter().filter(|(i, _)| !still.contains(i)).map(|(&i, f)| (i, f.clone())).collect() };
+        let alone = match gone.is_empty() {
+            true => State::new(wants, Phase::Ready),
+            false => State::new(wants, Phase::FilesDontMatch { files: BTreeSet::new(), gone: gone.clone() }),
+        };
+        let judged = decide(&alone, &Event::Observed(Observation::Files(rest))).expect("never refused").phase;
+        let missing = match judged {
+            Phase::CheckDue { returning } => returning,
+            Phase::FilesDontMatch { gone, .. } => gone,
+            _ => BTreeMap::new(),
+        };
+        Phase::FilesDontMatch { files: still, gone: missing }
     }
 
     fn rows() -> Vec<Row> {
@@ -1422,15 +1430,15 @@ mod tests {
                     match &s.phase {
                         Phase::CheckDue { .. } | Phase::Checking { .. } | Phase::Unchecked { .. } => stays(s, r),
                         Phase::DestinationUnavailable { gone, .. } if !gone.is_empty() => {
-                            becomes(s, r, after_dont_match(&BTreeSet::new(), gone, disk))
+                            becomes(s, r, judged_now(s.wants, &BTreeSet::new(), gone, disk))
                         }
-                        Phase::DestinationUnavailable { .. } => match after_dont_match(&BTreeSet::new(), &BTreeMap::new(), disk) {
+                        Phase::DestinationUnavailable { .. } => match judged_now(s.wants, &BTreeSet::new(), &BTreeMap::new(), disk) {
                             Phase::Ready => becomes(s, r, check_due()),
                             phase => becomes(s, r, phase),
                         },
-                        Phase::FilesDontMatch { files, gone } => becomes(s, r, after_dont_match(files, gone, disk)),
+                        Phase::FilesDontMatch { files, gone } => becomes(s, r, judged_now(s.wants, files, gone, disk)),
                         // A file found missing now is what's there now: it isn't back.
-                        _ => match after_dont_match(&BTreeSet::new(), &BTreeMap::new(), disk) {
+                        _ => match judged_now(s.wants, &BTreeSet::new(), &BTreeMap::new(), disk) {
                             Phase::Ready => stays(s, r),
                             phase => matches!(phase, Phase::FilesDontMatch { .. }) && becomes(s, r, phase),
                         },
