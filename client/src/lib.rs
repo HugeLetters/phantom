@@ -8,8 +8,6 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -26,6 +24,9 @@ pub mod display;
 mod link;
 pub mod machine;
 pub mod setting;
+mod transport;
+
+use transport::Stream;
 
 pub use link::{Link, add_source, magnet_link, parse_link};
 
@@ -118,8 +119,8 @@ pub fn sibling_service_exe() -> Result<PathBuf> {
 
 /// Blocking client. Each open `Client` keeps the service alive.
 pub struct Client {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<Stream>,
+    writer: Stream,
     pub service_version: String,
 }
 
@@ -157,7 +158,7 @@ impl Client {
     }
 
     fn connect_raw() -> Result<Self> {
-        let stream = UnixStream::connect(socket_path())?;
+        let stream = Stream::connect(socket_path())?;
         Ok(Self { reader: BufReader::new(stream.try_clone()?), writer: stream, service_version: String::new() })
     }
 
@@ -364,7 +365,7 @@ impl Subscription {
 }
 
 /// Changes what a [`Subscription`] watches.
-pub struct Watcher(UnixStream);
+pub struct Watcher(Stream);
 
 impl Watcher {
     pub fn watch(&mut self, watching: Vec<TorrentId>) -> Result<()> {
@@ -393,14 +394,10 @@ fn our_build_id(service_exe: &Path) -> Result<&'static str> {
 fn spawn_service(service_exe: &Path) -> Result<()> {
     std::fs::create_dir_all(data_dir())?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log"))?;
-    Command::new(service_exe)
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        // Own process group, so Ctrl+C in the client's terminal doesn't reach the service.
-        .process_group(0)
-        .spawn()
-        .with_context(|| format!("failed to start {}", service_exe.display()))?;
+    let mut command = Command::new(service_exe);
+    command.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    // Own process group, so Ctrl+C in the client's terminal doesn't reach the service.
+    transport::detached(&mut command).spawn().with_context(|| format!("failed to start {}", service_exe.display()))?;
     Ok(())
 }
 

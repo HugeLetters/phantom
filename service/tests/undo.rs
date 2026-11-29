@@ -5,6 +5,7 @@
 //! files to the user's Trash, which tests leave alone (the engine's tests undo Deletes across a
 //! restart, with a trash of their own). An example rather than generated: it's the real service and
 //! its socket; the engine's generated tests check what an undo does.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 

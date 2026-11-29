@@ -5,6 +5,7 @@
 //! a subscriber sees another client's change at once, and the change it made itself by its own
 //! id. An example rather than generated: it's the real service and its socket, with real restarts;
 //! the app's machine and the fake's generated tests check the order.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 

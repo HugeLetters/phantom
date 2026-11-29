@@ -9,7 +9,7 @@ before changing its area.
 | [0002](0002-librqbit-in-our-own-service.md) | librqbit inside our own service, not an existing torrent daemon | Current; facts in [librqbit.md](../research/librqbit.md) |
 | [0003](0003-rune-for-the-ui.md) | Rune for the UI, pinned to a dev revision | Current |
 | [0004](0004-themes-override-building-blocks.md) | Themes override building blocks, not whole screens | Current |
-| [0005](0005-macos-only-for-now.md) | macOS only, for now | Out of date: a Linux build is under way (#504, #521, #546); its state is in [linux-parity.md](../linux-parity.md) |
+| [0005](0005-macos-only-for-now.md) | macOS only, for now | Out of date: a Linux build is under way (#504, #521, #546); its state is in [platform-parity.md](../platform-parity.md) |
 | [0006](0006-torrent-lifecycle-as-an-actor.md) | The torrent lifecycle is what's wanted plus a phase, decided inside one actor | Current |
 | [0007](0007-commands-answer-their-caller.md) | Commands answer whoever sent them; only live data is an event | Current |
 | [0008](0008-undo-is-inverse-commands-in-the-service.md) | Undo is a stack of inverse commands, kept by the service | Amended by 0014, marked inline |

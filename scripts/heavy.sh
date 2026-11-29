@@ -9,7 +9,7 @@
 # however it ends.
 #
 # An optional remote Linux worker comes first: a command Linux can run (cargo nextest, build,
-# check, clippy, and cargo test unless it may reach gui's appkit or open_events) goes there when it
+# check, clippy, scripts/windows-check.sh (the Windows type-check), and cargo test unless it may reach gui's appkit or open_events) goes there when it
 # answers and has a free slot; if its slots are all busy the Mac's free slot takes it, and if
 # neither is free it waits for whichever frees first. A worker that doesn't answer (a 3 s probe,
 # remembered for a minute) leaves the run to the Mac. Mac-only commands stay on the Mac. The worker runs the branch's pushed commit (scripts/remote.sh); a
@@ -73,6 +73,8 @@ linux_ok() {
     shift # SECONDS
     [[ $1 == env ]] && shift
     while [[ $1 == [A-Za-z_]*=* ]]; do shift; done
+    # The Windows type-check is a Linux-only script around cargo check (it stubs the C toolchain).
+    [[ $1 == scripts/windows-check.sh || $1 == ./scripts/windows-check.sh ]] && return 0
     [[ $1 == cargo ]] || return 1
     shift
     [[ $1 == +* ]] && shift

@@ -1,7 +1,7 @@
 //! The fake's settings are the service's machine's (`lifecycle::settings`): over generated
 //! changes and undos, what it answers and keeps is what the machine decides from what it kept
 //! before, and the only thing it adds is its mechanics (a start of the pretend engine deciding the
-//! port). The service checks itself against the same machine (`service/src/main.rs`), so the two
+//! port). The service checks itself against the same machine (`service/src/run.rs`), so the two
 //! can't disagree.
 
 use std::num::NonZeroU16;

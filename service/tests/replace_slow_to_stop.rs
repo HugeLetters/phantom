@@ -1,6 +1,7 @@
 //! Replacing a service of another build that takes longer to stop than a new service waits for
 //! the lock (#113): the client waits for the old one to let the data dir go before starting the
 //! new one. An example rather than generated, as `connect_while_stopping.rs` is.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 

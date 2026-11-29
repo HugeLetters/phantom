@@ -1,6 +1,7 @@
 //! A torrent list the service couldn't read (#308): it's kept aside, and every client connected
 //! during that run is told where, through a real service and its socket; the next start, with
 //! nothing damaged, tells nobody.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 

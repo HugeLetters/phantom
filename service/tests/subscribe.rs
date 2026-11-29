@@ -2,6 +2,7 @@
 //! change, the details of what it watches once it asks, on through a restart of the engine (a new
 //! epoch, on the same stream), and the end of the stream when the service stops. An example rather than generated: it's the real service and its socket; the
 //! engine's generated tests check what the snapshots hold.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 

@@ -3,6 +3,7 @@
 //! answering (`phantom undo` right after a stop was refused as stopping, by the service it had just
 //! stopped). Generated over the requests sent after it, the other clients connected meanwhile, and
 //! whether the asking client did something first; each case is a real service, in a temp dir.
+#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 
