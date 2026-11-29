@@ -17,7 +17,6 @@ works there.
 | The Settings window's size and place kept between runs | `platform::remember_frame` (AppKit's frame autosave) | none |
 | The App icon you pick shows in the dock; the choice itself is kept | `platform::app_icon`; `main::app_icon` has no `show` off macOS | #564 |
 | A menu entry the app writes itself, and a tarball to share | `scripts/package-linux.sh` (not on master) | #506, PR #546 |
-| A Settings window that opens hidden (fix in progress) | | none found |
 | Keep-awake on a real session: `keepawake` is called, but no test holds the inhibitor | `service/src/platform/linux.rs` `prevent_idle_sleep` | none |
 
 ## Carried over (checked)
@@ -30,6 +29,7 @@ works there.
 | A folder's disk and free space | `platform::disk` (`statvfs`); `service/src/engine/space.rs` tests |
 | A rename that never replaces | `platform::rename_excl` (`renameat2`); `service/src/engine/tests/moving.rs` |
 | One GUI at a time; a second launch brings the main window back (#521) | `gui/src/platform/instance.rs`, `a_gui_on_another_data_dir_is_another_instance`; `on_reopen` in `gui/src/main.rs` |
+| One window in the dock at launch: Settings' window is made when it first opens, not hidden (#584) | `main`'s `windowless()` off macOS; `gui/tests/settings_window.rs`; the PR's `WAYLAND_DEBUG` trace |
 | The app id, the launcher's name and the bundle id are one | `instance.rs`, `the_launcher_is_named_after_the_app_id`, `the_app_id_is_the_bundle_id` |
 | Ctrl as the primary key; the palette on Ctrl+P (#516) | `gui/src/shortcuts.rs`, `hints_read_with_ctrl_on_linux`; `gui/src/tests/palette.rs`, `ctrl_p_opens_the_palette` |
 | The App icon choice, added images and tints kept in `gui.json` (#544) | `gui/src/main.rs` `kept_app_icon`; `gui/src/tests/settings.rs` |

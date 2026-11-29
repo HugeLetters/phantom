@@ -1491,6 +1491,11 @@ fn main() {
         .on_focus(settings_on_focus);
     #[cfg(target_os = "macos")]
     let settings_app = settings_app.on_window(|window| platform::remember_frame(window, "Settings"));
+    // Linux: Settings' window is made the first time it opens, not hidden at launch. Wayland has
+    // no hidden toplevel: Rune's hidden one is a toplevel without a buffer, which GNOME counts as
+    // an open window (a second dot under the dock icon). Closing it destroys it there (Rune).
+    #[cfg(not(target_os = "macos"))]
+    let settings_app = settings_app.windowless();
     let settings_handle = settings_app.handle();
     let main_wake = handle.clone();
     let (to_main, main_inbox) = windows::link(move || main_wake.wake());
