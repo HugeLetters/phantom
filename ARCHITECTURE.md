@@ -160,6 +160,6 @@ The service's log, `service.log` in the data dir: [docs/service-log.md](docs/ser
   the PR says why. A behaviour that's hard to state as an always-true property, or a bug the
   generated tests can't reach, usually means the model, or the fake, is wrong or missing something
   (e.g. answers that are never late).
-- The service reports its build id (`proto::exe_id`: a hash of its own executable); a client replaces a service whose id isn't that of the `phantom-service` it would start. Nothing is bumped by hand.
+- The service reports its build id (`proto::exe_id`: on macOS the linker's `LC_UUID` of its executable, which signing the app's copy again leaves alone; elsewhere a hash of the executable); a client replaces a service whose id isn't that of the `phantom-service` it would start. Nothing is bumped by hand.
 - Hard parts go to dedicated, well-maintained crates rather than our own code; agree on each new
   dependency with the user before adding it.

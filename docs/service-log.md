@@ -36,14 +36,15 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 
 | Meaning | Shape | Where |
 |---|---|---|
-| Start | `service listening socket=/…/service.sock pid=4242` | `service/src/run.rs:208` |
-| Peer port | `peer listener port=51413 upnp=true` | `service/src/run.rs:74` |
-| Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/run.rs:196` |
-| Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/run.rs:257`, `:266` |
-| Stop done | `stopped`, the last line of a run | `service/src/run.rs:278` |
-| Idle stop (no client for `IDLE_GRACE`, 10 s) | `Stopping: Tick`, the state decided and what was observed | `service/src/run.rs:267` |
+| Start | `service listening socket=/…/service.sock pid=4242` | `service/src/run.rs:209` |
+| Peer port | `peer listener port=51413 upnp=true` | `service/src/run.rs:75` |
+| Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/run.rs:197` |
+| Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/run.rs:264`, `:273` |
+| Stop stuck: the engine didn't stop in 20 s (`STOP_WITHIN`), and the service exits without it, its torrents left as after a crash | `ERROR … the engine didn't stop in time: exiting without it, which leaves its torrents as after a crash within_secs=20` | `service/src/run.rs:310` |
+| Stop done | `Exiting: EngineStopped`, then `stopped`, the last line of a run | `service/src/run.rs:274`, `:285` |
+| Idle stop (no client for `IDLE_GRACE`, 10 s) | `Stopping: Tick`, the state decided and what was observed | `service/src/run.rs:274` |
 | Engine restart for a new port or UPnP | `restarting the engine with new settings port=… upnp=…` | `service/src/settings/actor.rs:179` |
-| Restart failed | `the engine didn't start again: stopping error=…` | `service/src/run.rs:170` |
+| Restart failed | `the engine didn't start again: stopping error=…` | `service/src/run.rs:171` |
 | Speed limits set | `speed limits download_bps=… upload_bps=…` | `service/src/engine/mod.rs:561` |
 | Settings file reset | `invalid settings reset to their defaults reset=…` | `service/src/settings.rs:38` |
 | A check, after a Delete's undo | `its files changed since it was kept aside: checked in full id=7`, or `a file it has pieces of is gone: checked in full id=7` | `service/src/engine/actor/undoing.rs:670`, `:673` |
@@ -53,10 +54,10 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 | A move left files behind | `a move left something behind id=7 warning=…` | `service/src/engine/actor/moving.rs:633` |
 | The gate (files open for writing) refused or deferred | `a write into file 3, which the torrent gets, before it was granted: kept aside`; `its files aren't the ones its check read, or not its own to write id=7 refused=…` | `service/src/engine/trashed.rs:418`, `service/src/engine/actor.rs:1177` |
 | Lost a torrent | `failed to follow librqbit id=7 error=…`; `failed to add a torrent to librqbit at start id=7 error=…` | `service/src/engine/actor.rs:1571`, `:547` |
-| Client trouble | `accept failed error=…`; `client connection failed error=…` | `service/src/run.rs:334`, `:342` |
+| Client trouble | `accept failed error=…`; `client connection failed error=…` | `service/src/run.rs:370`, `:378` |
 | Mac asleep guard | `keeping the Mac awake: a torrent is downloading`; `letting the Mac sleep` | `service/src/awake.rs:83`, `:96` |
 
-Every `warn!` is a line worth reading first: `grep -n WARN service.log`. The full list is `grep -rn 'warn!(' service/src`.
+Every `warn!` is a line worth reading first, and the service's one `error!`, a stuck stop: `grep -nE 'WARN|ERROR' service.log`. The full list is `grep -rn 'warn!(' service/src`.
 
 ## When a test fails
 

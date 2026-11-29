@@ -1567,6 +1567,12 @@ impl Actor {
         }
     }
 
+    /// Where a test holds the file watcher starting to watch a folder.
+    #[cfg(test)]
+    pub(super) fn watcher_gate(&self) -> Arc<files::Gate> {
+        self.watcher.as_ref().expect("the watcher started").gate.clone()
+    }
+
     #[cfg(test)]
     pub(super) fn seeding(&self) -> seeding::Limits {
         self.seeding
@@ -1587,8 +1593,8 @@ impl Actor {
     }
 
     /// Watches the destinations of the torrents with info, for files going missing.
-    pub(super) fn watch_destinations(&mut self) {
-        let Some(watcher) = &mut self.watcher else { return };
+    pub(super) fn watch_destinations(&self) {
+        let Some(watcher) = &self.watcher else { return };
         let folders = self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| t.record.destination.to_path_buf()).collect();
         watcher.watch(folders);
     }

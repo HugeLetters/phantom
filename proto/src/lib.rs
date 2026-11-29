@@ -14,12 +14,17 @@ use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Identifies the executable a service runs from: a hash of its bytes. The service and its
-/// clients ship together, so a client replaces a service whose id isn't that of the
-/// `phantom-service` it would start.
+/// Identifies the build of the executable a service runs from. The service and its clients ship
+/// together, so a client replaces a service whose id isn't that of the `phantom-service` it would
+/// start. A Mach-O executable (macOS) has the UUID its linker gave the code (`LC_UUID`), which a
+/// signature leaves alone: the app's copy, signed again as it's packaged, is the same build as
+/// the one `cargo build` made. Anything else is known by a hash of its bytes.
 pub fn exe_id(exe: &Path) -> std::io::Result<String> {
     use std::hash::Hasher;
     use std::io::Read;
+    if let Some(uuid) = macho_uuid(&mut std::fs::File::open(exe)?) {
+        return Ok(uuid.iter().map(|b| format!("{b:02x}")).collect());
+    }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let mut file = std::fs::File::open(exe)?;
     let mut buf = vec![0; 1 << 16];
@@ -30,6 +35,34 @@ pub fn exe_id(exe: &Path) -> std::io::Result<String> {
         }
     }
     Ok(format!("{:016x}", hasher.finish()))
+}
+
+/// The `LC_UUID` of a 64-bit little-endian Mach-O file (what Apple silicon and Intel Macs run),
+/// read from its load commands; `None` for any other file, or one without it.
+fn macho_uuid(file: &mut impl std::io::Read) -> Option<[u8; 16]> {
+    const MH_MAGIC_64: u32 = 0xfeed_facf;
+    const LC_UUID: u32 = 0x1b;
+    let word = |bytes: &[u8], at: usize| bytes.get(at..at + 4).map(|w| u32::from_le_bytes(w.try_into().expect("4 bytes")));
+    let mut header = [0; 32];
+    file.read_exact(&mut header).ok()?;
+    if word(&header, 0)? != MH_MAGIC_64 {
+        return None;
+    }
+    let (count, size) = (word(&header, 16)?, word(&header, 20)?);
+    let mut commands = vec![0; size as usize];
+    file.read_exact(&mut commands).ok()?;
+    let mut at = 0;
+    for _ in 0..count {
+        let (cmd, len) = (word(&commands, at)?, word(&commands, at + 4)?);
+        if cmd == LC_UUID {
+            return commands.get(at + 8..at + 24).map(|uuid| uuid.try_into().expect("16 bytes"));
+        }
+        if len < 8 {
+            return None;
+        }
+        at += len as usize;
+    }
+    None
 }
 
 /// Given by the service when a torrent is added, before its info arrives, and kept for as long
@@ -1729,6 +1762,62 @@ pub fn lock_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Mach-O header with `commands`, each `(cmd, payload)`, then `rest` (a signature, say).
+    fn macho(commands: &[(u32, &[u8])], rest: &[u8]) -> Vec<u8> {
+        let mut listed = Vec::new();
+        for (cmd, payload) in commands {
+            listed.extend(cmd.to_le_bytes());
+            listed.extend((8 + payload.len() as u32).to_le_bytes());
+            listed.extend(*payload);
+        }
+        let mut file = Vec::new();
+        for word in [0xfeed_facf, 0x0100_000c, 0, 2, commands.len() as u32, listed.len() as u32, 0, 0u32] {
+            file.extend(word.to_le_bytes());
+        }
+        file.extend(listed);
+        file.extend(rest);
+        file
+    }
+
+    /// The app's copy of a build is signed again, which changes its bytes but not the UUID its
+    /// linker gave it: it's the same build. Another UUID is another build.
+    #[test]
+    fn a_mach_o_is_known_by_its_uuid_not_its_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: Vec<u8>| {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+            exe_id(&dir.path().join(name)).unwrap()
+        };
+        let segment: &[u8] = &[0; 64];
+        let built = write("built", macho(&[(0x19, segment), (0x1b, &[7; 16])], b"linker's signature"));
+        let signed = write("signed", macho(&[(0x19, segment), (0x1b, &[7; 16])], b"codesign's signature, longer"));
+        assert_eq!(built, signed);
+        assert_eq!(built, "07".repeat(16));
+        assert_ne!(built, write("other", macho(&[(0x19, segment), (0x1b, &[8; 16])], b"linker's signature")));
+        let without = macho(&[(0x19, segment)], b"x");
+        assert_ne!(
+            write("no uuid", without.clone()),
+            write("no uuid, other bytes", [without, b"y".to_vec()].concat()),
+            "known by its bytes"
+        );
+    }
+
+    /// What `scripts/package-mac.sh` does to the service: an ad hoc signature over the one the
+    /// linker made. The build's id stays.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_executable_signed_again_keeps_its_build_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let copy = dir.path().join("signed");
+        std::fs::copy(&exe, &copy).unwrap();
+        let status =
+            std::process::Command::new("codesign").args(["--force", "--sign", "-", "--identifier", "another"]).arg(&copy).status().unwrap();
+        assert!(status.success());
+        assert_ne!(std::fs::read(&exe).unwrap(), std::fs::read(&copy).unwrap(), "signed again, its bytes changed");
+        assert_eq!(exe_id(&exe).unwrap(), exe_id(&copy).unwrap());
+    }
 
     #[test]
     fn exe_id_follows_the_bytes_not_the_path() {

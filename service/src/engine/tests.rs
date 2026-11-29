@@ -556,6 +556,53 @@ async fn a_stop_waits_for_the_trashing_and_keeps_how_it_went() {
     engine.stop().await;
 }
 
+/// A stop isn't held up by the file watcher. Starting to watch a folder reads it, and a read can
+/// wait in the kernel with no end: on macOS, one in a folder under a privacy prompt waits until
+/// someone answers the prompt. The engine stops meanwhile, its torrents' files on disk.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_while_the_watcher_waits_to_watch_a_folder() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let engine = engine(dir.path()).await;
+    add_made(&engine, &downloads, torrent_file("a.bin"), false).await.unwrap();
+    size_checks(&engine, 1).await;
+    let gate = engine.inspect(|a| a.watcher_gate()).await;
+    // Opened however the test ends: the watcher's thread waits there till then.
+    struct Opens(Arc<super::files::Gate>);
+    impl Drop for Opens {
+        fn drop(&mut self) {
+            self.0.hold(false);
+        }
+    }
+    let _opens = Opens(gate.clone());
+    gate.hold(true);
+    // A torrent in a folder not watched yet: the next size check has the watcher watch it.
+    let films = dir.path().join("films");
+    std::fs::create_dir_all(&films).unwrap();
+    let source = super::fetched(torrent_file("b.bin")).await.unwrap();
+    let waiting = gate.clone();
+    let answered = tokio::spawn(async move {
+        engine.add(source, true, parsed(&films)).await.unwrap();
+        for _ in 0..1000 {
+            if waiting.waiting() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(waiting.waiting(), "the watcher waits to watch the new folder");
+        engine.listing().await;
+        engine.stop().await;
+    });
+    // Timed on this thread, not by the runtime: a worker held in a call that never returns can
+    // keep the runtime's timers from firing.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !answered.is_finished() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(answered.is_finished(), "the engine answers and stops while the watcher waits");
+    answered.await.unwrap();
+}
+
 /// While a Delete's trashing is held, the torrent is gone from the list already (#190), and a
 /// command for it is refused as for one not in the list; the engine goes on: another torrent's
 /// command is answered, and the snapshot follows.

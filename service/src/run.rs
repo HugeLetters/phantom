@@ -1,7 +1,8 @@
 //! The service: runs the [`Engine`] and serves `proto` requests on a Unix socket, one per data
 //! dir, and keeps the settings. `run`'s loop owns its lifetime, a [`machine`]: it stops
 //! [`IDLE_GRACE`](machine::IDLE_GRACE) after the last client disconnects, or when asked to, and
-//! refuses every request while it stops. A new listening port or UPnP setting restarts the engine,
+//! refuses every request while it stops; a stop the engine can't finish in
+//! [`STOP_WITHIN`] exits without it, logged as an error. A new listening port or UPnP setting restarts the engine,
 //! as librqbit can't change its listener while it runs: the machine's `Restarting`, during which
 //! requests that need the engine wait and the others are answered. While a torrent downloads it
 //! keeps the Mac awake, when the setting is on ([`awake`]).
@@ -52,7 +53,7 @@ pub(crate) struct Service {
     pub(crate) events: mpsc::UnboundedSender<Event>,
     /// The lifetime, as `main`'s loop last decided it.
     pub(crate) lifetime: watch::Receiver<State>,
-    /// [`proto::exe_id`] of this executable, hashed once at startup.
+    /// [`proto::exe_id`] of this executable, read once at startup.
     build_id: String,
     /// Keeps the Mac awake while a torrent downloads.
     pub(crate) awake: awake::KeepAwake,
@@ -236,11 +237,17 @@ pub async fn main() -> Result<()> {
     while state != State::Exiting {
         let event = match machine::next(&state) {
             Some(Do::StopEngine) => {
+                let socket = socket.clone();
+                let (watchdog, _) = exit_unless_stopped_within(STOP_WITHIN, move || {
+                    let _ = fs::remove_file(&socket);
+                    std::process::exit(1);
+                });
                 service.awake.stop().await;
                 let running = service.running.send_replace(None);
                 if let Some(running) = running {
                     running.engine.stop().await;
                 }
+                drop(watchdog);
                 observed(Observed::EngineStopped)
             }
             // Meanwhile `serve` tasks read the published state: they answer what needs no engine,
@@ -279,6 +286,35 @@ pub async fn main() -> Result<()> {
     let _ = fs::remove_file(&socket);
     info!("stopped");
     Ok(())
+}
+
+/// How long a Shutdown may take to stop the engine before the service exits without it. A client
+/// replacing the service waits 30 s for it to go (`client::machine::REPLACE_WITHIN`); a stop
+/// ends within about a second unless something holds it.
+const STOP_WITHIN: Duration = Duration::from_secs(20);
+
+/// Calls `exit`, logging it as an error, unless the guard it returns is dropped within `within`;
+/// with the thread that waits, which ends either way.
+/// It exists for a stop held up by a call that never returns, such as a read that waits in the
+/// kernel on a macOS privacy prompt nobody answers. Exiting then leaves the disk as a crash
+/// would, and the next start recovers from that. It runs on its own thread and the wall clock: a
+/// runtime worker held in such a call can keep the runtime's timers from firing.
+#[must_use = "dropping the guard is what says the stop is over"]
+fn exit_unless_stopped_within(
+    within: Duration,
+    exit: impl FnOnce() + Send + 'static,
+) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    let (stopped, waited) = std::sync::mpsc::channel::<()>();
+    let waits = std::thread::spawn(move || {
+        if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = waited.recv_timeout(within) {
+            tracing::error!(
+                within_secs = within.as_secs(),
+                "the engine didn't stop in time: exiting without it, which leaves its torrents as after a crash"
+            );
+            exit();
+        }
+    });
+    (stopped, waits)
 }
 
 /// Tells [`awake`] whether some torrent is downloading, from every snapshot the engine publishes,
@@ -919,6 +955,35 @@ mod set_tests {
                 Ok(())
             })?;
         }
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    /// A stop that never ends, as one held by a read waiting on a macOS privacy prompt: once the
+    /// deadline passes the service exits anyway.
+    #[test]
+    fn a_stop_that_never_ends_exits_once_its_deadline_passes() {
+        let exited = Arc::new(AtomicBool::new(false));
+        let exits = exited.clone();
+        let (_stopping, waits) = exit_unless_stopped_within(Duration::from_millis(50), move || exits.store(true, Ordering::SeqCst));
+        waits.join().unwrap();
+        assert!(exited.load(Ordering::SeqCst), "exited past the deadline");
+    }
+
+    /// A stop over in time exits nothing: the service goes on to remove its socket and say it stopped.
+    #[test]
+    fn a_stop_over_in_time_exits_nothing() {
+        let exited = Arc::new(AtomicBool::new(false));
+        let exits = exited.clone();
+        let (stopping, waits) = exit_unless_stopped_within(Duration::from_secs(20), move || exits.store(true, Ordering::SeqCst));
+        drop(stopping);
+        waits.join().unwrap();
+        assert!(!exited.load(Ordering::SeqCst));
     }
 }
 

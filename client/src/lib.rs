@@ -388,7 +388,7 @@ impl Watcher {
     }
 }
 
-/// The id of the service executable we'd start, hashed once per process (every client starts the
+/// The id of the service executable we'd start, read once per process (every client starts the
 /// same one).
 fn our_build_id(service_exe: &Path) -> Result<&'static str> {
     static ID: OnceLock<String> = OnceLock::new();
