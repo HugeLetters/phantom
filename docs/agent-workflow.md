@@ -31,8 +31,8 @@
    worded "Decided X; say if you object", so work goes on while the user reads. New screens, new
    behaviour, installs, data formats, dependencies and anything public still wait for an answer.
 
-   **UI wording (Apple's rule):** "…" ends a command's label only when it needs more input before
-   acting (Edit…, Save as…, Add…, Move to…), never on one that acts at once (Apply, Delete).
+   **UI wording and layout rules** are in [gui/GUIDELINES.md](../gui/GUIDELINES.md). When the user
+   corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.
 4. **Checks:** `cargo fmt --check` clean, `cargo build` without warnings and the default suite
    green: `cargo nextest run --workspace`, then `cargo test -p gui --test appkit --test open_events` (their own
    harness, which nextest can't list; seconds).
