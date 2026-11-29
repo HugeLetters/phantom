@@ -744,6 +744,8 @@ impl Actor {
                 Some(Part::Over(_)) | None => {}
             },
             What::Command(TorrentCommand::Move { to, clash, name }) => self.start_move(seq, id, to, clash, name).await,
+            // Its files that aren't its own go to the Trash first, then it's decided (`over.rs`).
+            What::Command(TorrentCommand::DownloadOver) => self.download_over(id, seq).await,
             What::Command(command) => {
                 let answer = self.command(id, command).await;
                 let ended = self.end(seq, id, Over::Finished(None));

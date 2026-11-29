@@ -392,6 +392,94 @@ async fn download_over_them_moves_the_persons_file_to_the_trash_and_downloads_th
     engine.stop().await;
 }
 
+/// An engine whose Trash waits at `trash` while it's held, and whose checks wait at `checks` before
+/// each read while it's held.
+async fn engine_held(dir: &Path, trash: &super::super::trash::Gate, checks: &Arc<super::super::files::Gate>) -> Engine {
+    let config = Config {
+        data_dir: dir.join("data"),
+        download_dir: dir.join("downloads"),
+        listen_port: 0,
+        upnp: false,
+        offline: true,
+        size_check_every: SIZE_CHECK_EVERY,
+        poll_every: super::super::POLL_EVERY,
+        trash: super::super::trash::into(dir.join("trash"), Default::default(), trash.clone()),
+        speed_limits: Default::default(),
+        seeding: Default::default(),
+    };
+    let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+        Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
+    });
+    let guard = super::super::files::Guard::default().with_gate(super::super::files::At::Read, checks.clone());
+    Engine::start_with(config, add_into, guard, super::super::Looks::real()).await.unwrap()
+}
+
+/// Waits until something waits at the Trash's `gate`.
+async fn trash_waits(gate: &super::super::trash::Gate) {
+    for _ in 0..2000 {
+        if super::super::trash::waiting(gate) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nothing reached the Trash");
+}
+
+/// Download over them runs off the actor: while its trashing waits at a slow Trash, the engine answers
+/// as ever, and once it's over the torrent downloads its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn download_over_them_leaves_the_engine_free_while_it_trashes() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), bytes(3 * PIECE, 0x5a)).unwrap();
+    let (gate, checks) = (super::super::trash::Gate::default(), Arc::new(super::super::files::Gate::default()));
+    let engine = engine_held(dir.path(), &gate, &checks).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    super::super::trash::hold(&gate, true);
+    let over = engine.sent(id, TorrentCommand::DownloadOver).await;
+    trash_waits(&gate).await;
+    let answered = tokio::time::timeout(Duration::from_secs(10), engine.inspect(|_| ())).await;
+    super::super::trash::hold(&gate, false);
+    assert!(answered.is_ok(), "the actor was held up by the Trash");
+    over.await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
+    engine.stop().await;
+}
+
+/// The person puts a file at a path again as Download over them took theirs to the Trash: it can't be
+/// made again there, so it's still not the torrent's, and a Delete before the check ends leaves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_download_over_them_couldnt_make_again_is_left_by_a_delete() {
+    let dir = temp();
+    let (_seeder, source, _, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), bytes(3 * PIECE, 0x5a)).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let (gate, checks) = (super::super::trash::Gate::default(), Arc::new(super::super::files::Gate::default()));
+    let _opens = super::Opens(checks.clone());
+    let engine = engine_held(dir.path(), &gate, &checks).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    super::super::trash::hold(&gate, true);
+    checks.hold(true);
+    let over = engine.sent(id, TorrentCommand::DownloadOver).await;
+    trash_waits(&gate).await;
+    let again = bytes(PIECE, 0x33);
+    std::fs::write(file(dir.path(), "a.bin"), &again).unwrap();
+    super::super::trash::hold(&gate, false);
+    over.await.unwrap();
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), again, "the person's stays");
+    assert!(!file(dir.path(), "b.bin").exists(), "its own went");
+    checks.hold(false);
+    engine.stop().await;
+}
+
 /// Delete of a torrent whose files don't match moves to the Trash only its own files, those noted: the
 /// person's stays where it is (#361's decision, #374).
 #[tokio::test(flavor = "multi_thread")]

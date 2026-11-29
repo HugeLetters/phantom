@@ -4,6 +4,12 @@
 //! checked: it downloads them from nothing. Not a step on Undo's stack: Finder's Put Back brings a
 //! file back, and the torrent's files don't match again.
 //!
+//! It's a step of its torrent's lane (`steps.rs`): the trashing and the making run on a blocking
+//! task, never the actor's, and the client's answer waits for it ([`Actor::over_ended`]), as for a
+//! Move to Trash. Meanwhile what comes for the torrent waits behind it, and a size check of it sees
+//! nothing, as while librqbit checks it: a file gone to the Trash and not made again yet is neither
+//! missing nor got from nothing.
+//!
 //! Each file made again is the torrent's to write, as its note says: a crash between the trashing
 //! and the check leaves nothing of the person's at its path.
 
@@ -11,55 +17,97 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use anyhow::{Context, anyhow};
-use proto::{Action, TorrentId};
+use anyhow::Context;
+use proto::{Action, KeptWhy, TorrentId};
 
 use super::super::notes::{Identity, Note, Why};
 use super::super::{Failure, trash};
+use super::steps::Over;
 use super::{Actor, Event, Kept, Refusal, ToTrash, decide, mismatched, to_trash};
 
+/// How a Download over them's trashing ended: what couldn't go to the Trash, and each file made again
+/// where the person's went (by index; none if it couldn't be made).
+pub(super) struct Ended {
+    pub id: TorrentId,
+    kept: Vec<(PathBuf, KeptWhy)>,
+    made: Vec<(usize, Option<Identity>)>,
+}
+
 impl Actor {
-    /// Download over the files of torrent `id` that aren't its own: refused as the command is, before
-    /// anything moves; one that couldn't go to the Trash refuses it, and those that went are made again.
-    pub(super) async fn download_over(&mut self, id: TorrentId) -> Result<(), Failure> {
+    /// Download over the files of torrent `id` that aren't its own, step `seq`: refused as the command
+    /// is, before anything moves; else its trashing starts, and [`Actor::over_ended`] answers.
+    pub(super) async fn download_over(&mut self, id: TorrentId, seq: u64) {
+        if let Err(e) = self.start_download_over(id).await {
+            self.step_ended(seq, id, Over::Finished(None), Err(e));
+            return;
+        }
+        self.overs.insert(id, seq);
+    }
+
+    async fn start_download_over(&mut self, id: TorrentId) -> Result<(), Failure> {
+        // As any command: decided on librqbit and the disk as they are now.
+        self.poll_torrent(id).await;
+        self.size_check(id).await;
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
         decide(&torrent.lifecycle, &Event::Command(Action::DownloadOver)).map_err(|why| Failure::torrent(id, why))?;
         let theirs = mismatched(&torrent.lifecycle.phase);
         let record = self.with_info(id)?;
-        let (hash, name) = (record.info_hash.clone(), torrent.name().unwrap_or_else(|| format!("torrent {id}")));
+        let hash = record.info_hash.clone();
+        let destination = record.destination.to_path_buf();
         let ToTrash { location, files: paths, single } = to_trash(record).context("a torrent with info has its files")?;
         let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
         let (trash, trashed) = (self.trash.clone(), self.guard.trashed().clone());
-        let chosen = files.clone();
-        let carried = tokio::task::spawn_blocking(move || {
-            let plan = trash::plan_files(&location, &chosen.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), single);
-            trashed.take(&hash, &plan, &chosen, &trash, |_| (), &AtomicBool::new(false))
-        })
-        .await
-        .map_err(|e| anyhow!("moving its files to the Trash: {e}"))?;
-        let went: BTreeSet<PathBuf> = carried.moved.iter().map(|t| t.from.clone()).collect();
-        // Made again where the person's went, empty: the torrent's, noted Chosen, before anything
-        // else can be put there.
-        let torrent = self.torrents.get_mut(&id).expect("just found");
-        let destination = torrent.record.destination.to_path_buf();
-        for (i, path) in files.iter().filter(|(_, path)| went.contains(path)) {
-            if let Some(file) = made_empty(&destination, path) {
-                torrent.record.notes.insert(*i, Note { file, why: Why::Chosen });
+        self.over_trashing.spawn_blocking(move || {
+            let plan = trash::plan_files(&location, &files.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), single);
+            let carried = trashed.take(&hash, &plan, &files, &trash, |_| (), &AtomicBool::new(false));
+            let went: BTreeSet<PathBuf> = carried.moved.iter().map(|t| t.from.clone()).collect();
+            // Made again where the person's went, empty, before anything else can be put there.
+            let made = files.iter().filter(|(_, path)| went.contains(path)).map(|(i, path)| (*i, made_empty(&destination, path))).collect();
+            Ended { id, kept: carried.kept, made }
+        });
+        Ok(())
+    }
+
+    /// A Download over them's trashing ended: each file made again is the torrent's, noted Chosen; one
+    /// that couldn't be made is still not its own. One that couldn't go to the Trash refuses it, and
+    /// the next size check, or a press, finds the rest; else it's checked. Then its lane goes on.
+    pub(super) async fn over_ended(&mut self, ended: Ended) {
+        let Ended { id, kept, made } = ended;
+        let Some(seq) = self.overs.remove(&id) else { return };
+        let answer = self.noted_over(id, kept, made).await;
+        self.poll_torrent(id).await;
+        self.step_ended(seq, id, Over::Finished(None), answer);
+    }
+
+    async fn noted_over(
+        &mut self,
+        id: TorrentId,
+        kept: Vec<(PathBuf, KeptWhy)>,
+        made: Vec<(usize, Option<Identity>)>,
+    ) -> Result<(), Failure> {
+        let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
+        for (i, file) in made {
+            if let Some(file) = file {
+                torrent.record.notes.insert(i, Note { file, why: Why::Chosen });
+                torrent.record.theirs.remove(&i);
             }
-            torrent.record.theirs.remove(i);
         }
+        let name = torrent.name().unwrap_or_else(|| format!("torrent {id}"));
         self.save();
-        if !carried.kept.is_empty() {
-            let kept = carried
-                .kept
+        if !kept.is_empty() {
+            let kept = kept
                 .into_iter()
                 .map(|(path, why)| Kept { path: proto::AbsolutePath::new(path).expect("librqbit's paths are absolute"), why })
                 .collect();
-            // What went is the torrent's again: the next size check, or a press, finds the rest.
             self.size_check(id).await;
             return Err(Failure::torrent(id, Refusal::FilesNotTrashed { name, kept }));
         }
         self.event(id, Event::Command(Action::DownloadOver)).await
+    }
+
+    /// Whether a Download over them of torrent `id` is under way.
+    pub(super) fn downloading_over(&self, id: TorrentId) -> bool {
+        self.overs.contains_key(&id)
     }
 }
 

@@ -223,6 +223,10 @@ pub(super) struct Actor {
     /// Each torrent whose files are being trashed: its step, the client waiting, the priorities
     /// they had, and what aborts it.
     file_trashes: BTreeMap<TorrentId, filetrash::Pending>,
+    /// Download over them's trashing and making again (`over.rs`), a blocking task per torrent.
+    over_trashing: JoinSet<over::Ended>,
+    /// Each torrent whose files a Download over them is trashing: its step.
+    overs: BTreeMap<TorrentId, u64>,
     /// Each item a Move to Trash moves, by step, as it goes: written ahead into the step.
     files_went: mpsc::UnboundedReceiver<(u64, TorrentId, Trashed)>,
     files_went_tx: mpsc::UnboundedSender<(u64, TorrentId, Trashed)>,
@@ -526,6 +530,8 @@ impl Actor {
             deletes: BTreeMap::new(),
             file_trashing: JoinSet::new(),
             file_trashes: BTreeMap::new(),
+            over_trashing: JoinSet::new(),
+            overs: BTreeMap::new(),
             files_went,
             files_went_tx,
             disks: BTreeMap::new(),
@@ -664,6 +670,11 @@ impl Actor {
                 Some(done) = self.file_trashing.join_next(), if !self.file_trashing.is_empty() => {
                     let Some(ended) = came_to(done) else { return };
                     self.files_trashed(ended).await;
+                    self.run_steps().await;
+                }
+                Some(done) = self.over_trashing.join_next(), if !self.over_trashing.is_empty() => {
+                    let Some(ended) = came_to(done) else { return };
+                    self.over_ended(ended).await;
                     self.run_steps().await;
                 }
                 Some((id, moved)) = self.went.recv() => self.went(id, moved),
@@ -949,6 +960,11 @@ impl Actor {
                     self.files_trashed(ended).await;
                     self.run_steps().await;
                 }
+                Some(done) = self.over_trashing.join_next(), if !self.over_trashing.is_empty() => {
+                    let Some(ended) = came_to(done) else { return Default::default() };
+                    self.over_ended(ended).await;
+                    self.run_steps().await;
+                }
                 Some(done) = self.putting_back.join_next(), if !self.putting_back.is_empty() => {
                     let Some((seq, id, put)) = came_to(done) else { return Default::default() };
                     self.put_back_ended(seq, id, put).await;
@@ -978,6 +994,7 @@ impl Actor {
                     self.start_held().await;
                     if self.trashing.is_empty()
                         && self.file_trashing.is_empty()
+                        && self.over_trashing.is_empty()
                         && self.putting_back.is_empty()
                         && self.held.is_empty()
                         && !self.moving()
@@ -1016,7 +1033,11 @@ impl Actor {
 
     /// Whether a task of the stop's waits runs: a trashing, a put-back, a move's.
     fn tasks_running(&self) -> bool {
-        !(self.trashing.is_empty() && self.file_trashing.is_empty() && self.putting_back.is_empty() && self.move_tasks.is_empty())
+        !(self.trashing.is_empty()
+            && self.file_trashing.is_empty()
+            && self.over_trashing.is_empty()
+            && self.putting_back.is_empty()
+            && self.move_tasks.is_empty())
     }
 
     /// The pieces librqbit has of each torrent (by info hash), which its save as it stops holds.
@@ -1655,6 +1676,10 @@ impl Actor {
         if torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. })) {
             return None;
         }
+        // Nor while Download over them trashes them and makes them again (`over.rs`).
+        if self.downloading_over(id) {
+            return None;
+        }
         // Gone while its files were looked at, every one seemed missing: it's the destination that is.
         // Noted, one gone from its path went (#385); one let go of has no note, and is got from nothing.
         let shared = torrent.record.info.as_ref().map(Info::shared_bytes).unwrap_or_default();
@@ -1675,11 +1700,7 @@ impl Actor {
         // poll or once the watcher notices.
         self.poll_torrent(id).await;
         self.size_check(id).await;
-        match command {
-            // Its files that aren't its own go to the Trash first, then it's decided (`over.rs`).
-            TorrentCommand::DownloadOver => self.download_over(id).await?,
-            _ => self.event(id, Event::Command(command.action())).await?,
-        }
+        self.event(id, Event::Command(command.action())).await?;
         if matches!(command, TorrentCommand::Check) {
             // The user asked: what's free is read afresh at the next look.
             space::cache().refresh();
@@ -1689,7 +1710,8 @@ impl Actor {
             | TorrentCommand::Delete
             | TorrentCommand::TrashFiles { .. }
             | TorrentCommand::Move { .. }
-            | TorrentCommand::Rename { .. } => {
+            | TorrentCommand::Rename { .. }
+            | TorrentCommand::DownloadOver => {
                 unreachable!("a step is its lane's (`steps.rs`)")
             }
             TorrentCommand::CancelMove => unreachable!("answered as it comes, on no lane (`steps.rs`)"),
@@ -1699,11 +1721,7 @@ impl Actor {
                 self.size_check(id).await;
             }
             // Its lifecycle decided them, and `carry_out` stopped librqbit: a check under way ends.
-            TorrentCommand::Pause
-            | TorrentCommand::Resume
-            | TorrentCommand::Check
-            | TorrentCommand::CancelCheck
-            | TorrentCommand::DownloadOver => {}
+            TorrentCommand::Pause | TorrentCommand::Resume | TorrentCommand::Check | TorrentCommand::CancelCheck => {}
         }
         // So the answer's effect shows in the next listing: e.g. every file Off is Seeding.
         if self.torrents.contains_key(&id) {
