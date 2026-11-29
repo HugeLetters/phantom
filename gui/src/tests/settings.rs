@@ -1781,14 +1781,18 @@ fn act(mut m: Model, step: &Step) -> Model {
         Step::Tab(tab) => m.tab = *tab,
         // Going elsewhere in Settings: a Look Preset's sheet is cancelled (only Done keeps), the
         // App icon's closes keeping its picks; Settings comes to the front.
+        // Another tab takes the focus from Save as…'s name, as a click on a tab does: its field
+        // goes off screen, and Escape then closes Settings rather than cancelling Save as….
         Step::PaletteTab(tab) => {
             m.close_editor(false);
             m.close_icons();
+            m.name_focused &= *tab == m.tab;
             (m.tab, m.front) = (*tab, Some(Which::Settings));
         }
+        // The App icon's sheet takes the focus, from Save as…'s name too, as its Edit… does.
         Step::PaletteAppIcon => {
             m.close_editor(false);
-            (m.tab, m.front) = (Tab::Appearance, Some(Which::Settings));
+            (m.tab, m.front, m.name_focused) = (Tab::Appearance, Some(Which::Settings), false);
             m.open_icons();
         }
         Step::TypePort(text) => m.field = text.clone(),
@@ -3392,6 +3396,14 @@ fn replay(m: Model, steps: &[Step]) {
 fn upnp_pressed_twice_with_restarts_failing_lists_one_failure() {
     let m = start_model(true, LookPreset::fresh(), Vec::new(), false, 0);
     replay(m, &[Step::Tab(Tab::Network), Step::Toggle { switch: Switch::Upnp, twice: true }]);
+}
+
+/// Save as…'s name typed, another tab from the main window's palette, then Escape: nothing has the
+/// focus there, so Settings closes (Save as… isn't cancelled, as Escape in its field would).
+#[test]
+fn escape_after_a_tab_from_the_palette_closes_settings() {
+    let m = on_appearance(LookPreset::fresh());
+    replay(m, &[Step::SaveAs, Step::TypeName("Calm".into()), Step::PaletteTab(Tab::General), Step::Close { escape: true }]);
 }
 
 /// Save as…'s name typed, then another tab from the main window's palette: the name field goes

@@ -931,6 +931,10 @@ pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
     s.window.raise();
     close_over(s);
     show_tab(s, Tab::Appearance);
+    // The sheet takes the focus: no field under it keeps it, Save as…'s name included.
+    if let Some(sheet) = &mut s.sheet {
+        unfocus_fields(sheet);
+    }
     edit_icons(s);
     tx.blur();
     tx.focus_when_shown("icon-follow-both", true);
