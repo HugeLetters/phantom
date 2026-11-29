@@ -63,6 +63,7 @@ impl WindowSize {
     }
 
     /// The size kept, if any.
+    #[cfg(test)]
     pub fn kept(&self) -> Option<Size> {
         self.kept
     }

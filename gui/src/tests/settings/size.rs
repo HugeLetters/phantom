@@ -8,7 +8,7 @@ use super::super::desk;
 use super::open_with_shortcut;
 use crate::model::settings::size::{self, WindowSize};
 use crate::service::MemoryService;
-use crate::settings::{self, file};
+use crate::settings::file;
 use crate::windows::Which;
 
 /// The size `gui.json` at `path` keeps, as written.
@@ -36,7 +36,7 @@ fn settings_keeps_the_size_it_was_left_at_and_the_next_start_opens_at_it() {
     d.close_button(Which::Settings);
     assert_eq!(kept(&path), Some(serde_json::json!([801.0, 520.0])), "closing keeps it at once, to the point");
 
-    let next = settings::Stores::open(&path, false).settings_size;
+    let next = crate::settings::Stores::open(&path, false).settings_size;
     assert_eq!(next.opening(crate::SETTINGS_SIZE, crate::SETTINGS_MIN), (801.0, 520.0), "the next start opens it there");
 }
 
