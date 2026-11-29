@@ -15,10 +15,26 @@ use super::Fs;
 /// the process ends.
 pub struct Assertion(#[allow(dead_code)] keepawake::KeepAwake);
 
-/// Holds off idle sleep under `name`, through `keepawake`.
+/// Holds off idle sleep under `name`, through `keepawake`. It asks logind for two block locks,
+/// `idle` and `sleep`: GNOME suspends an idle laptop itself and honors only the second. logind may
+/// refuse `sleep` (polkit's default varies by machine; on the laptop, to a caller outside a local
+/// session, a service started over ssh, with `InteractiveAuthorizationRequired`): then the `idle`
+/// lock alone is taken, as before, rather than none.
 pub fn prevent_idle_sleep(name: &str) -> Result<Assertion> {
-    let held = keepawake::Builder::default().idle(true).reason(name).app_name("Phantom").create().context("keepawake")?;
-    Ok(Assertion(held))
+    prevent_with(|sleep| {
+        let held = keepawake::Builder::default().idle(true).sleep(sleep).reason(name).app_name("Phantom").create()?;
+        Ok(Assertion(held))
+    })
+}
+
+/// Asks `create` for a hold with sleep, and for one without when that is refused. The seam for tests.
+fn prevent_with<T>(create: impl Fn(bool) -> Result<T>) -> Result<T> {
+    create(true)
+        .or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "logind refused the sleep lock; holding off idle sleep only");
+            create(false)
+        })
+        .context("keepawake")
 }
 
 /// Releases `assertion`: dropping it does.
@@ -217,7 +233,43 @@ pub mod sandbox {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
+    use anyhow::bail;
+
     use super::*;
+
+    /// What the hold is asked for, in order, answered from `answers` (`true`: granted).
+    fn asked(answers: &[bool]) -> (Result<&'static str>, Vec<bool>) {
+        let calls = RefCell::new(Vec::new());
+        let held = prevent_with(|sleep| {
+            let granted = answers[calls.borrow().len()];
+            calls.borrow_mut().push(sleep);
+            if granted { Ok("held") } else { bail!("refused") }
+        });
+        (held, calls.into_inner())
+    }
+
+    #[test]
+    fn the_hold_asks_for_idle_and_sleep_first() {
+        let (held, calls) = asked(&[true]);
+        assert_eq!(held.unwrap(), "held");
+        assert_eq!(calls, [true]);
+    }
+
+    #[test]
+    fn a_refused_sleep_lock_falls_back_to_idle_alone() {
+        let (held, calls) = asked(&[false, true]);
+        assert_eq!(held.unwrap(), "held");
+        assert_eq!(calls, [true, false]);
+    }
+
+    #[test]
+    fn both_refused_is_an_error() {
+        let (held, calls) = asked(&[false, false]);
+        assert!(held.is_err());
+        assert_eq!(calls, [true, false]);
+    }
 
     /// Where an item went is the one listed with the trashed file's device and inode, or none: never
     /// another item, such as an older one deleted from the same path.
