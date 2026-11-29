@@ -57,13 +57,21 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 - **One sheet over Settings at a time**; opening one ends the open one (#567, #568). Not yet
   enforced on master: #567 (open) makes it one state, `Over`, with a test for it, and #568 asks
   whether Save as… ends too.
-- **The Look sheet** (a Look Preset's editor): Done keeps its changes as one undo step. Cancel and
-  Esc put everything back (`presets::cancel`); closing Settings does too (`settings::closed`).
-  Restore Defaults is a footer button (`tests/settings/restore.rs`).
-  ⌘W on the sheet and ⌘Q with it open discard too (nothing reaches `gui.json`; the next launch
-  shows the look from before). Pinned by `cmd_w_with_the_look_sheet_open_discards_its_changes`,
-  `quitting_with_the_look_sheet_open_keeps_nothing` and
-  `the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise` (`tests/settings/saves.rs`).
+- **The Look sheet** (a Look Preset's editor) and **Customize** (the App icon's): **only Done
+  keeps** their changes (the Look sheet's as one undo step). Every other way they end discards, as
+  Cancel does and leaving no step for ⌘Z: Cancel, Esc, ⌘W, closing Settings, ⌘Q (`gui.json` keeps
+  the look from before; the next launch shows it) and going elsewhere (a tab or App icon… from the
+  palette, another sheet or preset opening). Restore Defaults is a footer button
+  (`tests/settings/restore.rs`).
+  Pinned by `tests/settings/saves.rs`: `cmd_w_with_the_look_sheet_open_discards_its_changes`,
+  `quitting_with_the_look_sheet_open_keeps_nothing`,
+  `the_look_sheet_leaves_one_undo_step_on_done_and_none_otherwise`,
+  `going_elsewhere_with_the_look_sheet_open_discards_its_changes`,
+  `the_customize_sheet_keeps_on_done_only` and
+  `going_elsewhere_with_the_customize_sheet_open_discards_its_changes`; the generated model in
+  `tests/settings.rs` reaches ⌘W and the palette's places (`Step::PaletteTab`, `PaletteAppIcon`).
+- **⌘W closes the front-most thing**: a sheet over Settings first (discarding, except the App
+  icon's), then, pressed again, Settings. Pinned by `a_second_cmd_w_closes_settings_after_the_look_sheet`.
 - **The App icon's sheet** keeps its picks when closed by Esc or ⌘W, as one undo step
   (`changes/session.rs`).
 
