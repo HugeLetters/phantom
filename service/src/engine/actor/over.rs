@@ -23,7 +23,7 @@ use proto::{Action, KeptWhy, TorrentId};
 use super::super::notes::{Identity, Note, Why};
 use super::super::{Failure, trash};
 use super::steps::Over;
-use super::{Actor, Event, Kept, Refusal, ToTrash, decide, mismatched, to_trash};
+use super::{Actor, Event, Kept, Refusal, ToTrash, decide, to_trash};
 
 /// How a Download over them's trashing ended: what couldn't go to the Trash, and each file made again
 /// where the person's went (by index; none if it couldn't be made).
@@ -50,7 +50,7 @@ impl Actor {
         self.size_check(id).await;
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
         decide(&torrent.lifecycle, &Event::Command(Action::DownloadOver)).map_err(|why| Failure::torrent(id, why))?;
-        let theirs = mismatched(&torrent.lifecycle.phase);
+        let theirs = lifecycle::gate::mismatched(&torrent.lifecycle.phase);
         let record = self.with_info(id)?;
         let hash = record.info_hash.clone();
         let destination = record.destination.to_path_buf();

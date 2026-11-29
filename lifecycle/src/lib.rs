@@ -21,6 +21,7 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 pub mod disk;
+pub mod gate;
 pub mod moving;
 #[cfg(any(test, feature = "harness"))]
 pub mod samples;

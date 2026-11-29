@@ -1036,6 +1036,31 @@ fn download_over_them_checks_the_torrent_and_downloads_its_files() {
     assert!(!row_menu(&mut rt, 1).contains(&"Download over them".to_owned()), "nothing more to download over");
 }
 
+/// The fake decides as the engine (#374, both through `lifecycle::gate`): a Delete of a torrent whose
+/// file doesn't match leaves the person's file at its path, as the engine's
+/// `delete_of_a_torrent_whose_files_dont_match_leaves_the_persons` does, so the torrent added there
+/// again finds theirs, and its file doesn't match.
+#[test]
+fn a_delete_leaves_the_persons_file_which_the_torrent_added_again_doesnt_match() {
+    // Of the size the fake gives a torrent added from a file, so the same torrent is added again.
+    let zero = TorrentInfo {
+        content: Some(Content { size_bytes: 700 * MIB, full_size_bytes: 700 * MIB, progress_bytes: 0 }),
+        ..torrent(0, "Zero")
+    };
+    let mut rt = app(MemoryService::new().with_torrents(vec![zero]).with_not_its_own(0, &[0]));
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 0).status, Status::FilesDontMatch);
+    tap(&mut rt, "rows/0");
+    rt.key(shortcuts::keys(OnTorrents::Delete)[0].event());
+    wait(&mut rt, 1.0);
+    assert!(rt.state.torrents.is_empty(), "deleted");
+    tap(&mut rt, "add-file");
+    rt.resolve_file_dialog(Some("/tmp/Zero.torrent".into())).unwrap();
+    wait(&mut rt, 1.5);
+    let added = rt.state.torrents.first().expect("added again");
+    assert_eq!(added.status, Status::FilesDontMatch, "the person's file is still at its path");
+}
+
 /// Offered only where files don't match: neither on a torrent that's well, nor on one missing files.
 #[test]
 fn download_over_them_is_offered_only_where_files_dont_match() {

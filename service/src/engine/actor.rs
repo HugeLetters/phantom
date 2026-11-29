@@ -76,6 +76,7 @@ use super::store::{Gets, Info, Record, Store};
 use super::trash::{self, Trash, Trashed};
 use super::undo;
 use super::{Failure, Prepared, default_folder};
+use lifecycle::gate;
 
 mod filetrash;
 pub(super) mod letgo;
@@ -1958,10 +1959,12 @@ impl Actor {
         let goes = self.torrents.get(&id).and_then(|t| to_trash(&t.record));
         // Its files don't match, or the last check found some not its own (one may be under way since):
         // only those noted its own go; the person's stay where they are (#374).
-        let noted = self.torrents.get(&id).is_some_and(|t| !t.record.theirs.is_empty() || !mismatched(&t.lifecycle.phase).is_empty());
-        let goes = match self.torrents.get(&id) {
-            Some(t) if noted => goes.map(|g| ToTrash { files: noted_only(&t.record, g.files), ..g }),
-            _ => goes,
+        let (goes, noted) = match (goes, self.torrents.get(&id)) {
+            (Some(goes), Some(t)) => {
+                let (goes, only) = taken(&t.record, &t.lifecycle.phase, goes);
+                (Some(goes), only)
+            }
+            (goes, _) => (goes, false),
         };
         if let Err(e) = self.event(id, Event::Command(proto::Action::Delete)).await {
             return self.step_ended(seq, id, steps::Over::Failed, Err(e));
@@ -2300,53 +2303,55 @@ impl Torrent {
     }
 }
 
-/// Notes the files a check of `torrent` just read, as it ends ([`notes::checked`]), from its storage
-/// in `trashed`: each it gets, didn't find missing, and is the torrent's (noted so already, or the
-/// check found enough of it, [`notes::enough`], librqbit having `have` of each as it ended) is noted;
-/// one it found none at, found missing, or found too little of, has no note. Those last, not empty,
-/// aren't the torrent's: returned, by index. A file set Off that it read and found enough of is
-/// noted too; one it found too little of stops nothing, but the record keeps it with those returned
-/// (`Record::theirs`), which a Delete leaves.
+/// Notes the files a check of `torrent` just read, as it ends, from its storage in `trashed`, as
+/// [`gate::judged`] decides, librqbit having `have` of each as it ended: each the torrent's is noted
+/// ([`notes::checked`]), its bar met; one it gets that it found none at, found missing, or found too
+/// little of, has no note; one set Off that it found too little of keeps its note, if any. Those it
+/// gets that aren't its own are returned, by index: they stop it. The record keeps every one that
+/// isn't, set Off too (`Record::theirs`), which a Delete leaves.
 fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: &[u64]) -> BTreeSet<usize> {
-    let read = trashed.identities(&torrent.record.info_hash);
+    let identities = trashed.identities(&torrent.record.info_hash);
     let missing = missing(&torrent.lifecycle.phase);
     let normal = torrent.record.normal();
-    let absent: BTreeSet<usize> = read.iter().filter(|(i, at)| at.is_none() && normal.contains(i)).map(|(i, _)| *i).collect();
-    let (read, off): (BTreeMap<usize, notes::Identity>, BTreeMap<usize, notes::Identity>) =
-        read.into_iter().filter_map(|(i, at)| Some((i, at?))).partition(|(i, _)| normal.contains(i));
-    // One librqbit holds busy just now can't be looked at through its storage, and the file at its
-    // path may not be the one the check read: it's judged by none, its note and its bar left as they
-    // are. The grant finds the file at its path isn't the one noted (`Refused::Changed`), and the
-    // check that follows must clear the bar.
     let paths = torrent.record.paths();
     let record = &torrent.record;
-    let own = |i: &usize| {
-        let noted = notes::noted(record.notes.get(i), read.get(i)) == lifecycle::disk::Noted::Same;
-        noted || notes::enough(record.before_check.get(*i).copied().unwrap_or(0), have.get(*i).copied().unwrap_or(0))
+    let empty = |i: usize| paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.len() == 0);
+    // One librqbit holds busy just now can't be looked at through its storage, and the file at its
+    // path may not be the one the check read: it's judged by none of it (`At::Busy`). The grant finds
+    // the file at its path isn't the one noted (`Refused::Changed`), and the next check must clear
+    // the bar.
+    let facts: BTreeMap<usize, gate::Read> = normal
+        .iter()
+        .copied()
+        .chain(identities.keys().copied())
+        .map(|i| {
+            let at = match identities.get(&i) {
+                Some(Some(file)) => gate::At::File { noted: notes::noted(record.notes.get(&i), Some(file)), empty: empty(i) },
+                Some(None) => gate::At::Nothing,
+                None => gate::At::Busy,
+            };
+            let bar = record.before_check.get(i).copied().unwrap_or(0);
+            let read =
+                gate::Read { gets: normal.contains(&i), missing: missing.contains(&i), at, bar, have: have.get(i).copied().unwrap_or(0) };
+            (i, read)
+        })
+        .collect();
+    let judged = gate::judged(&facts);
+    let read = |gets: bool| -> BTreeMap<usize, notes::Identity> {
+        identities.iter().filter(|(i, _)| normal.contains(i) == gets).filter_map(|(&i, at)| Some((i, (*at)?))).collect()
     };
-    let kept: BTreeSet<usize> =
-        normal.iter().copied().filter(|i| (read.contains_key(i) || absent.contains(i)) && !missing.contains(i) && own(i)).collect();
-    // A file set Off that it read and found enough of is noted too, so it's the torrent's once it's
-    // set Normal again (one put back by hand meanwhile, say). One it found too little of keeps its
-    // note, if any, and doesn't stop the torrent: nothing writes into it while it's Off.
-    let off_own = |i: &usize, at: &notes::Identity| {
-        notes::noted(record.notes.get(i), Some(at)) == lifecycle::disk::Noted::Same
-            || notes::enough(record.before_check.get(*i).copied().unwrap_or(0), have.get(*i).copied().unwrap_or(0))
-    };
-    let empty = |i: &usize| paths.get(*i).and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.len() == 0);
-    // One set Off it found not its own doesn't stop the torrent, but a Delete leaves it all the same,
-    // as one it gets: what decides is what the check found, not whether the Off came before it ended.
-    let off_theirs: BTreeSet<usize> =
-        off.iter().filter(|(i, at)| !missing.contains(i) && !off_own(i, at) && !empty(i)).map(|(i, _)| *i).collect();
-    let off: BTreeMap<usize, notes::Identity> = off.into_iter().filter(|(i, at)| !missing.contains(i) && off_own(i, at)).collect();
-    let theirs: BTreeSet<usize> = read.keys().copied().filter(|i| !missing.contains(i) && !kept.contains(i) && !empty(i)).collect();
-    notes::checked(&mut torrent.record.notes, &read, &kept, &absent);
+    let absent: BTreeSet<usize> = identities.iter().filter(|(i, at)| at.is_none() && normal.contains(i)).map(|(i, _)| *i).collect();
+    let kept: BTreeSet<usize> = judged.own.iter().copied().filter(|i| normal.contains(i)).collect();
+    notes::checked(&mut torrent.record.notes, &read(true), &kept, &absent);
+    // A file set Off that it read and found its own is noted too, so it's the torrent's once it's set
+    // Normal again (one put back by hand meanwhile, say).
+    let off: BTreeMap<usize, notes::Identity> = read(false).into_iter().filter(|(i, _)| judged.own.contains(i)).collect();
     let off_kept: BTreeSet<usize> = off.keys().copied().collect();
     notes::checked(&mut torrent.record.notes, &off, &off_kept, &BTreeSet::new());
     // Those it took for its own have met the bar; the others keep it for the next check.
-    notes::met(&mut torrent.record.before_check, &kept.union(&off_kept).copied().collect());
-    torrent.record.theirs = theirs.union(&off_theirs).copied().collect();
-    theirs
+    notes::met(&mut torrent.record.before_check, &judged.own);
+    torrent.record.theirs = judged.theirs;
+    judged.dont_match
 }
 
 /// Whether librqbit is done with what it reads of `torrent` as it was last added (its saved pieces, or
@@ -2499,17 +2504,10 @@ fn missing(phase: &Phase) -> BTreeSet<usize> {
 
 /// The files at their paths that aren't the torrent's (#374), by index: those of a torrent whose files
 /// don't match.
-fn mismatched(phase: &Phase) -> BTreeSet<usize> {
-    match phase {
-        Phase::FilesDontMatch { files, .. } => files.clone(),
-        Phase::Deleting { was } | Phase::Moving { was, .. } => mismatched(was),
-        _ => BTreeSet::new(),
-    }
-}
 
 /// `files` as shown of a torrent in `phase`: one that isn't its own is marked so, with none of it had.
 fn mark_mismatched(files: &mut [File], phase: &Phase) {
-    let mismatched = mismatched(phase);
+    let mismatched = gate::mismatched(phase);
     for f in files.iter_mut().filter(|f| mismatched.contains(&f.index)) {
         (f.mismatched, f.progress_bytes) = (true, 0);
     }
@@ -2549,12 +2547,24 @@ pub(super) struct ToTrash {
     pub(super) single: bool,
 }
 
-/// Of `files`, the paths of `record`'s files by index, those at which the file its note names is.
-fn noted_only(record: &Record, files: Vec<PathBuf>) -> Vec<PathBuf> {
-    let ours = |(i, path): &(usize, PathBuf)| {
-        notes::noted(record.notes.get(i), notes::Identity::at(path).as_ref()) == lifecycle::disk::Noted::Same
-    };
-    files.into_iter().enumerate().filter(ours).map(|(_, path)| path).collect()
+/// What a Delete of a torrent in `phase` takes of its files, `goes`, as [`gate::takes`] decides: those
+/// at which the file `record`'s note names is, if some aren't its own; else every one, its folder whole.
+/// And whether only some go.
+fn taken(record: &Record, phase: &Phase, goes: ToTrash) -> (ToTrash, bool) {
+    let noted: BTreeSet<usize> = goes
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(i, path)| notes::noted(record.notes.get(i), notes::Identity::at(path).as_ref()) == lifecycle::disk::Noted::Same)
+        .map(|(i, _)| i)
+        .collect();
+    match gate::takes(phase, &record.theirs, &noted) {
+        gate::Takes::All => (goes, false),
+        gate::Takes::Only(only) => {
+            let files = goes.files.into_iter().enumerate().filter(|(i, _)| only.contains(i)).map(|(_, p)| p).collect();
+            (ToTrash { files, ..goes }, true)
+        }
+    }
 }
 
 /// Where the torrent's files are, once it has info.
