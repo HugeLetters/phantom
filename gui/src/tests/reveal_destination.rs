@@ -1,8 +1,9 @@
-//! Reveal in Finder (Show in Files off macOS) for what isn't on disk yet: a torrent paused at 0% has
-//! no file or folder, so Open is gone, but Reveal still shows where its files will go, the torrent's
-//! folder highlighted if it's there, else the destination folder opened. With the destination itself
-//! gone (an unmounted drive) nothing is offered. The Files list's Reveal follows the same rule for a
-//! file that isn't on disk: its folder if that is there, else the torrent's.
+//! Reveal in Finder (Show in Files off macOS) for what isn't on disk yet: any torrent with nothing on
+//! disk has no file or folder, so Open is gone, but Reveal still shows where its files will go, the
+//! torrent's folder highlighted if it's there, else the destination folder opened. With the
+//! destination itself gone (an unmounted drive) nothing is offered. The Files list's Reveal follows
+//! the same rule for a file that isn't on disk: its folder if that is there, else what a torrent's
+//! Reveal shows.
 
 use std::path::{Path, PathBuf};
 
@@ -14,11 +15,11 @@ use crate::model::{Phantom, reveal_target};
 use crate::platform::{Show, Shown};
 use crate::service::MemoryService;
 
-/// Torrent 1 ("Album") paused at 0%, with nothing of it on disk: where it is, and where it goes.
-fn paused_at_zero() -> (Runtime<Phantom>, Shown, PathBuf, PathBuf) {
+/// Torrent 1 ("Album") with nothing of it on disk: where it is, and where it goes.
+fn nothing_on_disk() -> (Runtime<Phantom>, Shown, PathBuf, PathBuf) {
     let mut rt = app(with_an_album());
     let shown = finder(&mut rt);
-    row_pick(&mut rt, 1, "Pause");
+    super::tap(&mut rt, "rows/1");
     settle(&mut rt);
     // The disk is `Shown`'s: nothing of it is there, as for a torrent that's made no file yet.
     let t = rt.state.torrents.iter().find(|t| t.id == 1).expect("the album");
@@ -34,8 +35,8 @@ fn has(menu: &[String]) -> (bool, bool) {
 
 /// Nothing of the torrent is on disk: the row menu has Reveal, not Open.
 #[test]
-fn a_torrent_paused_at_0_percent_offers_reveal_and_not_open() {
-    let (mut rt, _, _, _) = paused_at_zero();
+fn a_torrent_with_nothing_on_disk_offers_reveal_and_not_open() {
+    let (mut rt, _, _, _) = nothing_on_disk();
     let menu = row_menu(&mut rt, 1);
     assert_eq!(has(&menu), (false, true), "{menu:?}");
 }
@@ -44,7 +45,7 @@ fn a_torrent_paused_at_0_percent_offers_reveal_and_not_open() {
 /// the key; Open's key and Return do nothing.
 #[test]
 fn reveal_of_a_torrent_not_on_disk_shows_its_destination() {
-    let (mut rt, shown, _, destination) = paused_at_zero();
+    let (mut rt, shown, _, destination) = nothing_on_disk();
     row_pick(&mut rt, 1, REVEAL);
     settle(&mut rt);
     assert_eq!(shown.all(), [(destination.clone(), Show::Open)], "the menu's");
@@ -70,7 +71,7 @@ fn reveal_of_a_torrent_on_disk_is_unchanged() {
 /// With the destination gone as well (an unmounted drive), Reveal isn't offered, by menu or key.
 #[test]
 fn an_unreachable_destination_offers_no_reveal() {
-    let (mut rt, shown, _, destination) = paused_at_zero();
+    let (mut rt, shown, _, destination) = nothing_on_disk();
     shown.lose(&destination);
     let menu = row_menu(&mut rt, 1);
     assert_eq!(has(&menu), (false, false), "{menu:?}");
@@ -78,6 +79,30 @@ fn an_unreachable_destination_offers_no_reveal() {
     shortcut(&mut rt, OnTorrents::Reveal);
     settle(&mut rt);
     assert_eq!(shown.all(), [], "the key does nothing");
+}
+
+/// The destination vanishes between the look and the click: the notice names a folder, and offers
+/// neither Show folder (on the destination's parent) nor Check.
+#[test]
+fn a_destination_gone_before_the_click_says_so_and_offers_nothing() {
+    use crate::platform::{Finder, ShowError};
+    struct Vanishes(PathBuf);
+    impl Finder for Vanishes {
+        fn show(&mut self, _: &Path, _: Show) -> Result<(), ShowError> {
+            Err(ShowError::NotOnDisk)
+        }
+        fn exists(&self, path: &Path) -> bool {
+            path == self.0
+        }
+    }
+    let (mut rt, _, _, destination) = nothing_on_disk();
+    rt.state.finder = Box::new(Vanishes(destination));
+    shortcut(&mut rt, OnTorrents::Reveal);
+    assert_eq!(super::notice(&rt), Some("Can't open the folder"));
+    let lines = super::listed(&mut rt);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].first().map(String::as_str), Some("Can't open the folder"), "{lines:?}");
+    assert!(lines[0].iter().all(|l| l != "Show folder" && l != "Check"), "no actions: {lines:?}");
 }
 
 /// The Files list, a file that's Off (never made): Reveal opens its folder if that's there, else

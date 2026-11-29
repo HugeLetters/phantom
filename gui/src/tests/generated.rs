@@ -1041,17 +1041,7 @@ impl StateMachineTest for Screen {
             }
             Action::Palette { query } => {
                 let selected = selected_torrents(&rt.state.table);
-                rt.key(KeyEvent { key: Key::Command('p'), mods: Mods { cmd: true, ..Default::default() } });
-                step(rt);
-                assert!(rt.state.palette.is_open(), "⌘P opens the palette");
-                for c in query.unwrap_or("").chars() {
-                    rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
-                }
-                step(rt);
-                check_palette(&rt.state, &palette_labels(rt), query.unwrap_or(""));
-                rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
-                step(rt);
-                assert!(!rt.state.palette.is_open(), "Escape closes it");
+                palette_checked(rt, query.unwrap_or(""));
                 assert_eq!(selected_torrents(&rt.state.table), selected, "and only it");
             }
             // With no field focused: a focused field takes Escape itself.
@@ -1354,9 +1344,15 @@ impl StateMachineTest for Screen {
                     right_click(rt, &format!("files/viewport/rows/{row}/path"));
                     if let Some(drawn) = drawn_menu(rt, "file-menu") {
                         assert!(drawn.iter().flatten().all(|l| l != "Move to Trash" && l != "Open"), "nothing to move or open: {drawn:?}");
+                        // Its folder is there: Reveal shows that, where the torrent lists it.
+                        let reveal =
+                            shown_torrent(&rt.state.table, &rt.state.torrents, &rt.state.pane).is_some_and(|t| t.actions.does(Do::Reveal));
+                        assert_eq!(drawn.iter().flatten().any(|l| l == REVEAL), reveal, "Reveal for a lone file that's gone: {drawn:?}");
                         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
                         step(rt);
                     }
+                    // The palette lists it too, for this lone file that's gone.
+                    palette_checked(rt, "re");
                     if *back {
                         sut.disk.change(DiskChange::FilesPutBack { id: ALBUM, files: vec![*row] });
                         step(rt);
@@ -1387,6 +1383,8 @@ impl StateMachineTest for Screen {
                     assert_eq!(trash, there > 0 && torrent.actions.does(Do::TrashFiles), "Move to Trash while a selected file is on disk");
                     let open = drawn.iter().flatten().any(|l| l == "Open");
                     assert_eq!(open, selected.len() == 1 && there == 1 && torrent.actions.does(Do::Open), "Open for one file on disk");
+                    let reveal = drawn.iter().flatten().any(|l| l == REVEAL);
+                    assert_eq!(reveal, selected.len() == 1 && torrent.actions.does(Do::Reveal), "Reveal for one file, on disk or not");
                     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
                     step(rt);
                     assert!(drawn_menu(rt, "file-menu").is_none(), "Escape closes the file menu");
@@ -1904,6 +1902,21 @@ fn check_row_menu(s: &Phantom, drawn: &[Option<String>]) -> Vec<String> {
     drawn.iter().flatten().cloned().collect()
 }
 
+/// ⌘P, `query` typed, the palette checked against what it must list, then Escape.
+fn palette_checked(rt: &mut Runtime<Phantom>, query: &str) {
+    rt.key(KeyEvent { key: Key::Command('p'), mods: Mods { cmd: true, ..Default::default() } });
+    step(rt);
+    assert!(rt.state.palette.is_open(), "⌘P opens the palette");
+    for c in query.chars() {
+        rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+    }
+    step(rt);
+    check_palette(&rt.state, &palette_labels(rt), query);
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    step(rt);
+    assert!(!rt.state.palette.is_open(), "Escape closes it");
+}
+
 /// What the open palette lists of the commands, in order: the settings (a muted place after the
 /// name) and the places (Settings…) are `tests::palette_settings`'.
 fn palette_labels(rt: &Runtime<Phantom>) -> Vec<String> {
@@ -1926,7 +1939,13 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
     if let Some(t) = details_torrent(&s.table, &s.torrents) {
         let delete = t.actions.does(Do::Delete);
         for (label, action, _) in MENU_ITEMS {
-            if action.is_none_or(|a| t.actions.does(a)) && (action.is_some_and(|a| matches!(a, Do::Open | Do::Reveal)) <= s.target_there) {
+            if action.is_none_or(|a| t.actions.does(a))
+                && match action {
+                    Some(Do::Open) => s.target_there,
+                    Some(Do::Reveal) => s.target_there || s.target_beside,
+                    _ => true,
+                }
+            {
                 match label {
                     "Remove" => offered.push(client::display::remove_choice(1, delete)),
                     "Delete" => offered.push(client::display::delete_choice(1)),
@@ -1949,10 +1968,12 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         let files: Vec<&proto::File> = details.files.iter().filter(|f| t.id == details.id && selected.contains(&f.index)).collect();
         let on_disk = |f: &&proto::File| f.on_disk && !f.missing;
         let only_on_disk = s.file_there && matches!(files.as_slice(), [f] if on_disk(f));
+        // Reveal needs only one file: not on disk, it shows its folder, else the destination.
+        let lone = files.len() == 1;
         if !files.is_empty() {
             let names = [
                 (only_on_disk && t.actions.does(Do::Open), "Open"),
-                (only_on_disk && t.actions.does(Do::Reveal), REVEAL),
+                (lone && (s.file_beside || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),

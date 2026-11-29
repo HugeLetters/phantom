@@ -255,8 +255,9 @@ impl Finder for Shown {
     }
 }
 
-/// Opens or reveals the one selected file of the torrent the pane shows, if the file menu offers it
-/// (the service lists the action, and the file is on disk); a failure shows in the status bar.
+/// Opens or reveals the one selected file of the torrent the pane shows, if the file menu offers it:
+/// Open for a file on disk; Reveal for it too, or for a file that isn't, then its folder opened, else
+/// the torrent's destination. A failure shows in the status bar.
 pub fn show_file(s: &mut Phantom, how: Show) {
     let item = match how {
         Show::Open => crate::commands::OnFiles::Open,
@@ -294,12 +295,6 @@ fn reveal_place(finder: &dyn Finder, location: &Path) -> (PathBuf, Show) {
         Some(destination) if !finder.exists(location) => (destination.to_owned(), Show::Open),
         _ => (location.to_owned(), Show::Reveal),
     }
-}
-
-/// Whether a torrent at `location` has what `how` shows: Open its location, Reveal that or the
-/// destination it goes to.
-fn shows(finder: &dyn Finder, location: &Path, how: Show) -> bool {
-    finder.exists(location) || (how == Show::Reveal && crate::model::destination(location).is_some_and(|folder| finder.exists(folder)))
 }
 
 /// Restarts the app, as the status bar's "Phantom was updated" offers: a relaunch is started that
@@ -402,10 +397,19 @@ pub fn show_of(s: &mut Phantom, path: &Path, how: Show, of: Option<TorrentId>) {
     show_as(s, path, how, how, of);
 }
 
-/// [`show_of`] for `asked`, shown as `how`: a Reveal of what isn't there opens its folder.
+/// [`show_of`] for `asked`, shown as `how`: a Reveal of what isn't there opens its folder. That
+/// folder can vanish between the look and the click: the notice then names a folder and offers
+/// nothing (Show folder would be outside the destination, Check isn't about it).
 fn show_as(s: &mut Phantom, path: &Path, how: Show, asked: Show, of: Option<TorrentId>) {
     let Err(e) = s.finder.show(path, how) else { return };
-    cant_show(s, path, asked, e, of);
+    if how == asked {
+        return cant_show(s, path, asked, e, of);
+    }
+    let (short, reason) = match e {
+        ShowError::NotOnDisk => (display::cant_open_folder(), display::not_on_disk().to_owned()),
+        ShowError::NoFinder(reason) => (display::cant_start_finder(), reason),
+    };
+    s.bar.tell(Notice::error(short).with_listing(display::show_failed_listing(path, &reason)));
 }
 
 /// Tells why `path` couldn't be shown: Phantom's few words in the bar, the path and the reason in
@@ -422,11 +426,17 @@ fn cant_show(s: &mut Phantom, path: &Path, how: Show, e: ShowError, of: Option<T
     s.bar.tell(notice.with_actions(folder.map(crate::notice::NoticeAction::folder).into_iter().chain(check).collect()));
 }
 
-/// A command key's Open or Reveal for torrent `id` (⌘O, ⇧⌘O): done only if its location is on
-/// disk now (Reveal also if its destination is), as for any item not offered nothing happens
-/// otherwise (#307).
+/// A command key's Open or Reveal for torrent `id` (⌘O, ⇧⌘O): looks at the disk, then does it only
+/// if the command is offered now, as the menu would offer it; as for any item not offered, nothing
+/// happens otherwise (#307).
 pub fn press_torrent(s: &mut Phantom, id: TorrentId, how: Show) {
-    if located(s, id, how).is_some_and(|p| shows(&*s.finder, &p, how)) {
+    let target = s.torrents.iter().find(|t| t.id == id).and_then(reveal_target).map(Path::to_owned);
+    crate::model::look_at_disk(s, target);
+    let command = match how {
+        Show::Open => crate::commands::OnTorrents::Open,
+        Show::Reveal => crate::commands::OnTorrents::Reveal,
+    };
+    if crate::commands::on_torrents(s).contains(&command) {
         show_torrent(s, id, how);
     }
 }

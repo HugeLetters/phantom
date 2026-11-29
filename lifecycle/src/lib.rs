@@ -286,7 +286,7 @@ impl State {
 /// commands. A command answered Ok that changes nothing does nothing, with why; Set priority,
 /// Remove and Delete always do something (the actor carries them out), but Delete on a torrent
 /// with no files yet, which only removes it. Open and Reveal aren't commands: a client does them
-/// once the files are on disk to see.
+/// itself, as far as what it finds on disk allows (Reveal shows where the files will go, too).
 pub fn answer(s: &State, action: Action) -> Answer {
     use Action as A;
     use Phase as P;

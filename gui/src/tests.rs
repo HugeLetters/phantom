@@ -871,8 +871,9 @@ fn reveal_shows_the_file_of_a_single_file_torrent_and_the_folder_of_others() {
     assert!(!folder.ends_with("01 Intro.flac"));
 }
 
-/// The row menu's Open and Reveal, and their shortcuts and Return, rest on the torrent's location
-/// being on disk when the menu opens or the key is pressed (#307).
+/// The row menu's Open and Reveal, and their shortcuts and Return, rest on the disk when the menu
+/// opens or the key is pressed (#307): Open on the torrent's location; Reveal on that or, with it
+/// gone, on its destination, which it then opens (`tests::reveal_destination`).
 #[test]
 fn the_row_menu_and_keys_open_and_reveal_only_a_location_on_disk_now() {
     use crate::platform::Show;
@@ -882,9 +883,14 @@ fn the_row_menu_and_keys_open_and_reveal_only_a_location_on_disk_now() {
     let has = |menu: &[String]| (menu.contains(&"Open".to_owned()), menu.contains(&REVEAL.to_owned()));
     assert_eq!(has(&row_menu(&mut rt, 1)), (true, true), "there");
 
-    // Its folder gone with it, Reveal shows the destination instead (`tests::reveal_destination`).
+    // The location gone: Open goes, Reveal stays and opens the destination.
     let destination = location.parent().expect("a destination").to_owned();
     shown.lose(&location);
+    assert_eq!(has(&row_menu(&mut rt, 1)), (false, true), "location gone");
+    shortcut(&mut rt, OnTorrents::Reveal);
+    assert_eq!(shown.all(), [(destination.clone(), Show::Open)], "Reveal opens the destination");
+
+    // The destination gone too: neither.
     shown.lose(&destination);
     assert_eq!(has(&row_menu(&mut rt, 1)), (false, false), "gone");
     assert!(row_menu(&mut rt, 1).contains(&"Copy magnet link".to_owned()), "the rest stays");
@@ -892,18 +898,18 @@ fn the_row_menu_and_keys_open_and_reveal_only_a_location_on_disk_now() {
     shortcut(&mut rt, OnTorrents::Reveal);
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     settle(&mut rt);
-    assert_eq!(shown.all(), [], "nothing for a location that's gone");
+    assert_eq!(shown.all().len(), 1, "nothing more for a location and destination that are gone");
 
     shown.restore(&location);
     shown.restore(&destination);
     assert_eq!(has(&row_menu(&mut rt, 1)), (true, true), "back");
     shortcut(&mut rt, OnTorrents::Open);
-    assert_eq!(shown.all(), [(location, Show::Open)]);
+    assert_eq!(shown.all()[1..], [(location, Show::Open)]);
 }
 
 /// Return and a double-click are direct requests: on a row whose location is gone they say so, as
-/// the failed Open does (the path and why in the list, only fixed words in the line); the ⌘
-/// shortcuts stay silent (#312).
+/// the failed Open does (the path and why in the list, only fixed words in the line); ⌘O stays
+/// silent, and ⇧⌘O opens the destination, also silently (#312).
 #[test]
 fn return_and_a_double_click_on_a_row_whose_location_is_gone_say_so_and_the_command_keys_do_not() {
     use crate::platform::Show;
@@ -914,12 +920,14 @@ fn return_and_a_double_click_on_a_row_whose_location_is_gone_say_so_and_the_comm
     tap(&mut rt, "rows/1");
     settle(&mut rt);
     shown.lose(&location);
-    // Reveal would show the destination (`tests::reveal_destination`): it's gone too.
-    shown.lose(location.parent().expect("a destination"));
+    let destination = location.parent().expect("a destination").to_owned();
 
     shortcut(&mut rt, OnTorrents::Open);
+    settle(&mut rt);
+    assert_eq!(shown.all(), [], "⌘O opens nothing");
     shortcut(&mut rt, OnTorrents::Reveal);
     settle(&mut rt);
+    assert_eq!(shown.all(), [(destination, Show::Open)], "⇧⌘O opens the destination");
     assert_eq!(notice(&rt), None, "⌘O and ⇧⌘O say nothing");
 
     let enter = shortcuts::keys(OnTorrents::Open)[1].event();
@@ -941,13 +949,13 @@ fn return_and_a_double_click_on_a_row_whose_location_is_gone_say_so_and_the_comm
     assert_eq!(notice(&rt), Some("Can't open the file"), "a double-click");
     let lines = listed(&mut rt);
     assert!(lines[0].iter().any(|l| l.contains(&path)), "the path is in the list: {lines:?}");
-    assert_eq!(shown.all(), [], "nothing was opened");
+    assert_eq!(shown.all().len(), 1, "nothing was opened: only ⇧⌘O's destination");
 
     shown.restore(&location);
     rt.update(|s, _| s.bar.dismiss_all());
     rt.key(enter);
     settle(&mut rt);
-    assert_eq!(shown.all(), [(location, Show::Open)], "there, Return opens it");
+    assert_eq!(shown.all()[1..], [(location, Show::Open)], "there, Return opens it");
     assert_eq!(notice(&rt), None);
 }
 

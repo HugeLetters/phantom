@@ -322,11 +322,15 @@ fn the_file_menu_offers_open_and_reveal_only_for_a_file_on_disk_now() {
     rt.key(shortcuts::keys(OnTorrents::Open)[0].event());
     settle(&mut rt);
     assert_eq!(shown.all(), [], "Open's shortcut does nothing for a file that's gone");
+    rt.key(shortcuts::keys(OnTorrents::Reveal)[0].event());
+    settle(&mut rt);
+    let folder = file.parent().expect("a folder").to_owned();
+    assert_eq!(shown.all(), [(folder, Show::Open)], "Reveal's shortcut opens the folder of a file that's gone");
 
     shown.restore(&file);
     rt.key(shortcuts::keys(OnTorrents::Open)[0].event());
     settle(&mut rt);
-    assert_eq!(shown.all(), [(file, Show::Open)], "back, it opens");
+    assert_eq!(shown.all().last(), Some(&(file, Show::Open)), "back, it opens");
 }
 
 /// The torrent list keeps ⌘⌫ for torrents: the same key deletes the torrent when it has focus.

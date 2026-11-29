@@ -594,6 +594,12 @@ pub fn cant_show(action: Action) -> &'static str {
     }
 }
 
+/// What the status bar says when a folder Reveal opens in place of what isn't there (a destination)
+/// is gone by the time it's asked: "Can't open the folder".
+pub fn cant_open_folder() -> &'static str {
+    "Can't open the folder"
+}
+
 /// What the status bar says when Finder itself can't be started: "Can't open Finder". The reason
 /// is the list's.
 pub fn cant_start_finder() -> &'static str {
