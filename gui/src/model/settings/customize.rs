@@ -2,8 +2,9 @@
 //! each, set as they're picked, drawn at once, and kept in `gui.json` once by Done in the App icon's row and
 //! tiles. A color setting's swatch opens the color picker beside it, whose buttons set the icon's
 //! own colors (Original) or the colors of the look that half shows (Follow the look, for a look of
-//! the icon's theme only). Done keeps what was set; Cancel, Escape once the picker is closed and the
-//! window closing put back what the sheet opened on, writing nothing; so does quitting.
+//! the icon's theme only). Only Done keeps what was set; Cancel, Escape once the picker is closed,
+//! ⌘W, the window closing and going elsewhere in Settings put back what the sheet opened on,
+//! writing nothing; so does quitting.
 
 use rune::TextEdit;
 
@@ -81,7 +82,7 @@ fn visit(s: &SettingsWindow, opened: IconSettings) -> Option<Was> {
     (s.app_icon.tints != opened).then_some(Was::Tints(opened))
 }
 
-/// Done, Return, ⌘W: it closes, keeping what was set (a hex typed in the picker too). What it
+/// Done or Return: it closes, keeping what was set (a hex typed in the picker too). What it
 /// changed since it opened is one step of Undo.
 pub fn done(s: &mut SettingsWindow) {
     close_picker(s);

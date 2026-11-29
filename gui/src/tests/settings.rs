@@ -1618,14 +1618,14 @@ impl Model {
         }
     }
 
-    /// A Look Preset's sheet opens on `target` (one open on another is done first).
+    /// A Look Preset's sheet opens on `target` (one open on another is cancelled first).
     fn open_editor(&mut self, target: Target) {
         // Save as… ends first, as Escape in it would.
         (self.save_as, self.name_refused, self.name_focused) = (None, None, false);
         if self.sheet.as_ref().is_some_and(|(open, _)| *open == target) {
             return;
         }
-        self.close_editor(true);
+        self.close_editor(false);
         (self.sheet, self.opened) = (Some((target, Ed::default())), Some(self.presets()));
         self.show_colors();
     }

@@ -7,8 +7,9 @@
 //! - Its steps don't count against the last 20 changes the list keeps, so a long visit pushes no
 //!   older change off.
 //! - Once it closes, the steps leave the list and, if the visit changed anything, become one step
-//!   (the editor's Done, the icon sheet's Done, Escape, ⌘W or the window closing). The editor's
-//!   Cancel gives none: it puts everything back as it was when the sheet opened.
+//!   (the icon sheet's Done, Escape, ⌘W or the window closing; the editor's and Customize's Done
+//!   only). The editor's and Customize's every other end (Cancel, Escape, ⌘W, the window closing,
+//!   going elsewhere) gives none: it puts everything back as it was when the sheet opened.
 //!
 //! What a sheet makes of a step, and what it folds into, is its own: it says which settings are
 //! its ([`Sheet::owns`]) and what the folded step undoes to ([`super::sheet_closing`]).
