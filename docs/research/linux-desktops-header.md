@@ -13,7 +13,7 @@ per process:** it draws its own frame only on Wayland, and only when the composi
 advertise `zxdg_decoration_manager_v1`. Everywhere else the system's frame stays, the insets are
 zero, and #601's band shows no buttons, with the ☰ at its left end. That is already the policy
 proposed at the end. Two things are wrong: the adapter is named `Gnome`, and one class of
-compositor ends up with two bars.
+compositor (Wayfire with `force_preferred_decoration_mode = true`, not its default) ends up with two bars.
 
 ## How it decides (Rune)
 
@@ -83,7 +83,7 @@ compositor ends up with two bars.
 | **Hyprland** (xdg-decoration) | Always answers `server_side` and draws no title bar ([XDGDecoration.cpp](https://github.com/hyprwm/Hyprland/blob/main/src/protocols/XDGDecoration.cpp)). Band with no buttons, ☰ at the left | Yes |
 | **i3** (X11) | i3's own title or border. Band with no buttons, ☰ at the left. Double-click and the window menu do nothing (i3 doesn't maximize or advertise the menu). Drag only matters for floating windows | Yes |
 | **No xdg-decoration: Weston, Muffin on Wayland, niri without `prefer-no-csd`** | Rune's own frame and buttons. The layout comes from portal-gtk if it's installed, else minimize, maximize, close at the right. niri hides the global when it wants client-side decorations ([niri xdg_shell.rs](https://github.com/YaLTeR/niri/blob/main/src/handlers/xdg_shell.rs), [prefer-no-csd](https://github.com/YaLTeR/niri/wiki/Configuration:-Miscellaneous#prefer-no-csd)). That's where GTK apps also draw their own buttons, so ours belong there too | Yes. The buttons are GNOME-styled everywhere |
-| **Has xdg-decoration but answers `client_side`: Wayfire's default** `preferred_decoration_mode = client` ([core.xml](https://github.com/WayfireWM/wayfire/blob/master/metadata/core.xml)); any compositor may override per spec ("the compositor can decide not to use the client's mode") | Rune saw the global and kept winit's frame, so **sctk-adwaita's grey bar sits above Phantom's band**: two bars, the buttons on the grey one | **Breaks (cosmetic).** It works, but it's the look #601 set out to avoid |
+| **Has xdg-decoration but answers `client_side`: Wayfire with `[workarounds] force_preferred_decoration_mode = true`** (its default config honours the client's request, so Rune gets `server_side` and there is one bar: seen on Wayfire 0.10.0, evidence in `coordination/rune-decoration-mode-issue.md`, a local note); any compositor may override per spec ("the compositor can decide not to use the client's mode") | Rune saw the global and kept winit's frame, so **sctk-adwaita's grey bar sits above Phantom's band**: two bars, the buttons on the grey one | **Breaks (cosmetic).** It works, but it's the look #601 set out to avoid |
 
 On the tiling question: a band with buttons appears only where the compositor wants the client to
 draw its own frame. On sway, Hyprland and i3 the band shows no buttons. So "no buttons on tiling
@@ -100,7 +100,7 @@ WMs" already holds, without detecting a tiling WM.
    the compositor draws none, otherwise the system's frame and no buttons. Add a band test for the
    `Right, 0` case (☰ at the left, no room kept for buttons) so the fallback has a guard.
    `Still::gnome` keeps its name, since it models GNOME's layouts.
-3. **One Rune issue, for the Wayfire case:** decide from the decoration mode the compositor actually
+3. **One Rune issue, for the forced-Wayfire case (not Wayfire's default):** decide from the decoration mode the compositor actually
    configures (`last_configure.decoration_mode`), not from whether the global exists. On a
    `client_side` answer, drop winit's frame and draw Rune's. Until that lands,
    `RUNE_LINUX_FRAME=1` is the workaround. Low priority.
@@ -117,7 +117,7 @@ WMs" already holds, without detecting a tiling WM.
 
 - GNOME Wayland, the own frame: the PR's manual checklist.
 - **The compositor's frame kept:** `RUNE_LINUX_FRAME=0 phantom-gui`. sctk-adwaita's bar sits above a
-  band with no buttons and the ☰ at the left. This reproduces the Wayfire case exactly, and the
+  band with no buttons and the ☰ at the left. This reproduces the forced-Wayfire case exactly, and the
   fallback layout in general.
 - **X11 with a real window manager:** `env -u WAYLAND_DISPLAY phantom-gui` runs it under Xwayland,
   where Mutter decorates it as an X11 window manager. That stands in for KDE X11, Xfce, Cinnamon and
@@ -135,7 +135,7 @@ GNOME session:
 |---|---|
 | `sway` 1.11 | xdg-decoration, server-side, tiling: band without buttons |
 | `weston` 14 | no xdg-decoration: Rune's frame off GNOME, default layout without portal-gtk |
-| `wayfire` 0.10 | xdg-decoration answering `client_side`: the two-bar case |
+| `wayfire` 0.10 | its default: one bar (`server_side`). With `force_preferred_decoration_mode = true`, `client_side`: the two-bar case |
 | `labwc` 0.9 | floating wlroots with server-side frames (like Openbox) |
 | `hyprland` 0.53 | always server-side, no title bar |
 | `i3` 4.25, `xfwm4` 4.20, `openbox` 3.6 (in Xephyr) | tiling and floating X11 window managers |

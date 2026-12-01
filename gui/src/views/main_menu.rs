@@ -116,6 +116,10 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent) -> bool {
 /// `poll` calls this after the frame's queued input, so a focus loss queued with the release
 /// ([`cancel_tap`]) comes first. Whether the menu changed.
 pub fn settle(s: &mut Phantom) -> bool {
+    // Rune limitation: a release it synthesizes from a `PhysicalInput::Modifiers` change (what
+    // winit sends on Wayland's `leave` and before X11's key-ups) is indistinguishable from a real
+    // key-up, so `on_key` can't toggle at once. Once Rune marks synthesized releases, a real one
+    // can toggle directly and this deferral can go.
     let released = s.main_menu.alt == Tap::Released;
     if released {
         s.main_menu.alt = Tap::Idle;

@@ -74,6 +74,15 @@ Other window frames
       env -u WAYLAND_DISPLAY ./phantom-gui      as an X11 app (through Xwayland), with the
                                                 window manager's frame
 
+Trying other desktops
+  Log out, pick the session at the login screen (the cog or session menu by the Sign in
+  button), log in, run ./phantom-gui. Hyprland, sway and niri start with little on screen; to
+  get out again:
+      Hyprland    Super+M
+      sway        Super+Shift+E (then confirm)
+      niri        Super+Shift+E (then confirm)
+  Close Phantom with Ctrl+Q or the ☰ menu's Quit before you do.
+
 The command line
   ./phantom is the command-line client (./phantom --help). To have it everywhere:
       ln -s "\$PWD/phantom" ~/.local/bin/phantom
