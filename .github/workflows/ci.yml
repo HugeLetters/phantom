@@ -105,11 +105,15 @@ jobs:
         run: |
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
+      # A real MSVC type-check: the source of truth for the "Windows gaps" of docs/platform-parity.md.
       - run: cargo check --workspace --all-targets
+      # The crates with no platform code. The `long` profile, because the default one runs every
+      # test through scripts/own-folder.sh (macOS CoreText and Foundation), which needs /bin/bash.
+      - run: cargo nextest run --profile long --no-fail-fast -p proto -p machine -p lifecycle -p cases
 
   long:
     name: Long runs
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || true # TEMP: prove the filters on the PR
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
