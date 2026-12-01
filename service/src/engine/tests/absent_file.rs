@@ -421,8 +421,8 @@ async fn a_check_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_ba
     engine.stop().await;
 }
 
-/// A Move under way as the drive goes, and a file absent when it's back: Missing files, as it is
-/// without the drive's coming back.
+/// A Move under way as the drive goes: it goes back (ADR 0014: a surprise takes it back), Destination
+/// unavailable; a file absent when the drive is back: Missing files, and nothing makes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_back_is_missing_files() {
     let temp = temp();
@@ -448,8 +448,8 @@ async fn a_move_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_bac
     super::super::trash::hold(&gate, false);
     answer.await.unwrap().unwrap_err();
     until(&engine, id, |s| !matches!(s, Status::Moving { .. })).await;
-    // Cut short with the drive gone, it ends Missing files (what's left of it isn't where it was).
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    // Cut short with the drive gone, it's back where it was, out of reach.
+    assert!(matches!(find(&engine, id).await.status, Status::DestinationUnavailable { .. }));
     std::fs::remove_file(away.join("pack/a.bin")).unwrap();
     std::fs::rename(&away, &here).unwrap();
     settled(&engine).await;

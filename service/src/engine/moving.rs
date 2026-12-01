@@ -175,12 +175,6 @@ impl Plan {
         self.items.iter().filter(|i| i.kept).map(|i| i.index).collect()
     }
 
-    /// The files that don't move, by index: not in the old destination (deleted by hand), nor
-    /// kept from the new one, nor left there.
-    pub fn missing(&self) -> Vec<usize> {
-        self.items.iter().filter(|i| !i.kept && !i.left && i.staged.is_none()).map(|i| i.index).collect()
-    }
-
     /// The files it leaves where they are, the person's, by index, each as it's missing at its new
     /// path, `len` bytes long (by index), none of it had.
     pub fn left(&self, len: impl Fn(usize) -> u64) -> BTreeMap<usize, lifecycle::disk::Gone> {
@@ -488,9 +482,9 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 /// how many it copied so far after each chunk (none for a rename), and waiting in `between` (a
 /// test's gate) after each. Once `stop` is set it stops after the chunk in flight. Each is renamed
 /// if the plan renames and that works, else copied. A file not in the old destination as the plan
-/// found it (gone, or replaced, by hand) stays out of it, as one gone as its copy starts. Each
-/// staged file is then looked at again (one gone from there, deleted by hand, fails it) and its
-/// folders flushed to the drive. What's staged of each, by index.
+/// found it (gone, or replaced, by hand), or gone as its copy starts, fails it: a surprise takes the
+/// move back (ADR 0014). Each staged file is then looked at again (one gone from there, deleted by
+/// hand, fails it) and its folders flushed to the drive. What's staged of each, by index.
 pub fn stage(
     plan: &Plan,
     mut copied: impl FnMut(u64, u64),
@@ -514,7 +508,7 @@ pub fn stage(
         }
         let (old, at) = (plan.old(item), plan.staged(item));
         if reached(&plan.from, &item.path).is_none_or(|m| Ino::of(&m) != source) {
-            continue;
+            return Err(Stop::Failed(at_path(&old, |path| NotMoved::SourceGone { path })));
         }
         make_folders(&plan.staging, item.at_new(), &mut Vec::new()).map_err(Stop::Failed)?;
         let renamed = plan.renames && trash::rename_free(&old, &at).is_ok();
@@ -525,8 +519,8 @@ pub fn stage(
             };
             match copy(&old, &at, &mut count, stop, between) {
                 Ok(()) => {}
-                // Deleted by hand as its copy starts: it stays out of the move.
-                Err(Copy::Gone) => continue,
+                // Deleted by hand as its copy starts: the move goes back.
+                Err(Copy::Gone) => return Err(Stop::Failed(at_path(&old, |path| NotMoved::SourceGone { path }))),
                 Err(Copy::Stopped) => return Err(Stop::Stopped),
                 Err(Copy::Read(e)) => return Err(Stop::Failed(NotMoved::Failed { detail: e.to_string() })),
                 Err(Copy::Create(e) | Copy::Write(e)) => return Err(fail(&e, &plan.new(item))),
@@ -839,24 +833,6 @@ fn take_place(from: &Path, to: &Path) -> std::io::Result<()> {
                 Copy::Gone => std::io::ErrorKind::NotFound.into(),
                 Copy::Stopped => std::io::Error::other("stopped"),
             })
-        }
-    }
-}
-
-/// Once a move ends moved ([`remove_old`]): each file that isn't at its new path as the move's is out of
-/// it, so it's [missing](Plan::missing): one kept (Use existing) with no file there by now, whose
-/// own copy couldn't take the free path, and one whose staged file is gone from there (the person's
-/// doing, after a crash once every file had landed).
-pub fn left_out(plan: &mut Plan) {
-    for i in 0..plan.items.len() {
-        let item = &plan.items[i];
-        let new = plan.new(item);
-        let landed = match item.kept {
-            true => meta(&new).is_some_and(|m| m.file_type().is_file()),
-            false => item.staged.is_some_and(|staged| ino(&new) == Some(staged)),
-        };
-        if !landed {
-            (plan.items[i].staged, plan.items[i].kept) = (None, false);
         }
     }
 }

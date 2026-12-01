@@ -43,8 +43,8 @@
 //! Move (#24): a pack's torrent moves between the pack's destination and its other one,
 //! `elsewhere<pack>`, its files with it (renamed: both are on the case's drive), and is back in
 //! librqbit there with what it had, nothing checked, unless a file at its path isn't the one librqbit
-//! had open (written there by hand): then it's checked in full (#406). One missing a file it gets is moved without it,
-//! and says so. Its files are then in exactly one destination: nothing of the torrent's, and nothing
+//! had open (written there by hand): then it's checked in full. One missing a file it gets, or with one put back and
+//! not checked yet, is refused (ADR 0014: Check first), and nothing moves. Its files are then in exactly one destination: nothing of the torrent's, and nothing
 //! the move staged, is left in the other. A pack moves only while nothing of the person's is in its
 //! folder and nothing of it is in the trash or on the stack, so the model's one disk per pack holds.
 //!
@@ -814,15 +814,19 @@ impl Model {
         if p.deleting || p.delete_failed || p.unavailable {
             return Answer::Err;
         }
+        // Not while files are missing, or gone since the last size check, which the engine makes first
+        // (ADR 0014: Check first). Nothing moves.
+        if !p.missing.is_empty() || (0..FILES).any(|f| p.gone(&self.disk[p.pack], f)) {
+            return Answer::Err;
+        }
         let (pack, off) = (p.pack, p.off);
         self.elsewhere[pack] = !self.elsewhere[pack];
         self.folder[pack] = self.disk[pack].iter().any(|d| *d != OnDisk::Absent);
         // Out of librqbit and back, as at a restart: it trusts the pieces it saved while it can read
         // each file it says it has, and checks them all once it can't (a file set Off and deleted by
         // hand, which it read through the file it had open until then).
-        // A file at its path that isn't the one librqbit had open (replaced, or put back, by hand; one
-        // set Off too) makes it checked in full once nothing else is missing (#406, #467); till then
-        // none of it is had.
+        // A file at its path that isn't the one librqbit had open (replaced by hand; one set Off too)
+        // makes it checked in full (#467).
         let disk = self.disk[pack];
         let inodes = self.inodes[pack];
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
@@ -832,39 +836,31 @@ impl Model {
         p.out = true;
         // A file replaced by hand isn't the torrent's any more: its note goes (#374).
         (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.noted[f] = Note::None);
-        if !(p.unchecked && !p.missing.is_empty()) {
-            let read = read(&disk);
-            if (0..FILES).any(|f| p.have[f] && !read[f]) || (p.missing.is_empty() && replaced.contains(&true)) {
-                p.have = read;
-            }
-            // Checked in full for it, which notes what it reads as any check does (`checked`): one
-            // there it found none of, no note naming it, isn't its own (a file replaced by hand with
-            // other bytes: ADR 0014, Files don't match).
-            if p.missing.is_empty() && replaced.contains(&true) {
-                p.theirs.clear();
-                for f in (0..FILES).filter(|&f| !off[f] && disk[f] != OnDisk::Absent) {
-                    let own = p.have[f] || p.noted[f] == Note::Of(inodes[f]);
-                    p.noted[f] = if own { Note::Read } else { Note::None };
-                    if !own {
-                        p.theirs.insert(f);
-                    }
-                }
-                // One set Off that it read and found whole too, as any check (`checked`): it's the
-                // torrent's once it's set Normal again (#708).
-                for f in (0..FILES).filter(|&f| off[f] && disk[f] != OnDisk::Absent && p.have[f]) {
-                    p.noted[f] = Note::Read;
-                }
-                let (have, noted) = (p.have, p.noted);
-                p.left_by(&disk, &inodes, &have, &noted);
-            }
-            if !p.missing.is_empty() {
-                (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.have[f] = false);
-            }
+        let read = read(&disk);
+        if (0..FILES).any(|f| p.have[f] && !read[f]) || replaced.contains(&true) {
+            p.have = read;
         }
-        match (0..FILES).any(|f| !off[f] && self.disk[pack][f] == OnDisk::Absent) {
-            true => Answer::Err,
-            false => Answer::Ok,
+        // Checked in full for it, which notes what it reads as any check does (`checked`): one there
+        // it found none of, no note naming it, isn't its own (a file replaced by hand with other bytes:
+        // ADR 0014, Files don't match).
+        if replaced.contains(&true) {
+            p.theirs.clear();
+            for f in (0..FILES).filter(|&f| !off[f] && disk[f] != OnDisk::Absent) {
+                let own = p.have[f] || p.noted[f] == Note::Of(inodes[f]);
+                p.noted[f] = if own { Note::Read } else { Note::None };
+                if !own {
+                    p.theirs.insert(f);
+                }
+            }
+            // One set Off that it read and found whole too, as any check (`checked`): it's the
+            // torrent's once it's set Normal again (#708).
+            for f in (0..FILES).filter(|&f| off[f] && disk[f] != OnDisk::Absent && p.have[f]) {
+                p.noted[f] = Note::Read;
+            }
+            let (have, noted) = (p.have, p.noted);
+            p.left_by(&disk, &inodes, &have, &noted);
         }
+        Answer::Ok
     }
 
     /// Whether pack `pack` can move as the model has it: nothing of the person's in its folder,
@@ -4284,9 +4280,9 @@ fn a_move_to_trash_checks_a_running_torrent_with_a_file_put_back_by_hand() {
 }
 
 /// #467, found by a 256-case run: the model was wrong. A file set Off and deleted by hand is let go
-/// of; put back by hand, it isn't the one librqbit had open, so a Move checks the torrent in full
-/// (#406), which finds it whole: librqbit has it, Off. Missing another file, none of the one put back
-/// is had till it's checked.
+/// of; put back by hand, it isn't the one librqbit had open, so a Move checks the torrent in full,
+/// which finds it whole: librqbit has it, Off. Missing another file, the Move is refused (ADR 0014):
+/// nothing moves.
 #[test]
 fn a_move_checks_in_full_a_file_set_off_and_put_back_by_hand() {
     use Step::*;
@@ -4955,4 +4951,13 @@ fn a_file_set_normal_again_while_paused_is_made_by_the_grant_that_finds_another_
         HoldChecks,
         Resume(0),
     ]);
+}
+
+/// #638, found by master's long run: a torrent missing a file, restarted, then moved. The Move went on
+/// without the file, and what the engine and the model counted had then differed. A Move is refused
+/// while files are missing now (ADR 0014): nothing moves, and nothing is counted anew.
+#[test]
+fn a_move_after_a_restart_while_a_file_is_missing_is_refused() {
+    use Step::*;
+    replay(&[Add { pack: None, paused: false }, Add { pack: Some(1), paused: false }, DeleteFile { pack: 1, file: 0 }, Restart, Move(1)]);
 }

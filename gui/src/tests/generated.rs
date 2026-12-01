@@ -493,6 +493,9 @@ struct Rows {
     clash: Option<(TorrentId, Folder)>,
     at: BTreeMap<TorrentId, Folder>,
     away: BTreeSet<TorrentId>,
+    /// Torrents a file of which was deleted by hand: one may be Missing files, which refuses a Move
+    /// (ADR 0014), and only the service knows whether it is now, so none of them is moved.
+    touched: BTreeSet<TorrentId>,
 }
 
 impl Rows {
@@ -521,6 +524,7 @@ impl Rows {
             clash: None,
             at: BTreeMap::new(),
             away: BTreeSet::new(),
+            touched: BTreeSet::new(),
         }
     }
 
@@ -536,7 +540,12 @@ impl Rows {
     /// comes on a clock the model doesn't follow), in a setup that moves, its destination there,
     /// and no move on its way.
     fn movable(&self, id: TorrentId) -> bool {
-        self.setup.moves() && id < 2 && self.rows.contains_key(&id) && !self.away.contains(&id) && self.moving.is_none()
+        self.setup.moves()
+            && id < 2
+            && self.rows.contains_key(&id)
+            && !self.away.contains(&id)
+            && !self.touched.contains(&id)
+            && self.moving.is_none()
     }
 
     /// Torrent `id` sent into `folder`: it's there already (refused, and told, at once), it clashes
@@ -872,7 +881,11 @@ impl ReferenceStateMachine for Screen {
             Action::SetFile { .. } | Action::FileMenu { .. } | Action::FileOpen { .. } if rows.rows.contains_key(&ALBUM) => {
                 rows.selected = Some(ALBUM)
             }
-            Action::OffGoneNormal { .. } => rows.selected = Some(ALBUM),
+            Action::OffGoneNormal { .. } => {
+                rows.selected = Some(ALBUM);
+                rows.touched.insert(ALBUM);
+            }
+            Action::FilesDeleted { id, .. } => drop(rows.touched.insert(*id)),
             Action::RowMenu { id, leave, .. } => {
                 rows.selected = Some(*id);
                 if matches!(leave, Leave::Click(Pick::Remove { .. }) | Leave::Keys(Pick::Remove { .. }) | Leave::Hint(Pick::Remove { .. }))
