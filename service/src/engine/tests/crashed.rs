@@ -36,6 +36,10 @@ enum At {
 enum Put {
     Own,
     Other,
+    /// The person's file holding the own file's first piece, and bytes of theirs after it (an older
+    /// copy, say): the check finds a piece of it, so only the bar (what was had of it) tells it isn't
+    /// the one that went.
+    Part,
 }
 
 /// When it's put there: before the next start, or once it runs.
@@ -47,6 +51,15 @@ enum When {
 
 fn other() -> Vec<u8> {
     vec![0u8; 2 * PIECE]
+}
+
+/// What `put` puts at the path of a file whose own bytes are `own`.
+fn put_bytes(put: Put, own: &[u8]) -> Vec<u8> {
+    match put {
+        Put::Own => own.to_vec(),
+        Put::Other => other(),
+        Put::Part => [&own[..PIECE], &[0xAB; PIECE][..]].concat(),
+    }
 }
 
 /// A torrent of three files, `gone` of them missing, interrupted at `at`, then started with its
@@ -71,7 +84,7 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
     let remove = |base: &Path| gone.iter().for_each(|name| std::fs::remove_file(base.join("pack").join(name)).unwrap());
     let put_there = || {
         for (name, own) in gone.iter().zip(&own) {
-            std::fs::write(file(dir, name), if put == Put::Own { own.clone() } else { other() }).unwrap();
+            std::fs::write(file(dir, name), put_bytes(put, own)).unwrap();
         }
     };
     let is_away = |s: &Status| matches!(s, Status::DestinationUnavailable { .. });
@@ -167,14 +180,14 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         }
-        Put::Other => {
+        Put::Other | Put::Part => {
             // A size check sees the files, and a check ends: what it read of them is the gate's to judge.
             judged(&engine, id).await;
             let there = when == When::Before || placed;
             let status = if there { Status::FilesDontMatch } else { Status::MissingFiles };
             assert_eq!(find(&engine, id).await.status, status, "{case}");
-            for name in gone {
-                assert_eq!(std::fs::read(file(dir, name)).unwrap(), other(), "{case}: {name} as it was put there");
+            for (name, own) in gone.iter().zip(&own) {
+                assert_eq!(std::fs::read(file(dir, name)).unwrap(), put_bytes(put, own), "{case}: {name} as it was put there");
             }
         }
     }
@@ -237,6 +250,19 @@ async fn another_file_put_where_one_was_missing_isnt_downloaded_over_whatever_a_
 #[tokio::test(flavor = "multi_thread")]
 async fn another_file_put_there_before_the_start_isnt_downloaded_over() {
     each([At::Missing, At::Away, At::AwayTwice].map(|at| (at, B, Put::Other, When::Before, false, true))).await;
+}
+
+/// With no record of which files were missing (ADR 0014), what was had of each, kept as it's learnt,
+/// is the bar the start's check holds a file at its path to: one holding a piece of the file that
+/// went, and less than was had of it, isn't the torrent's, and nothing is written into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_holding_part_of_the_missing_one_isnt_taken_for_it_after_a_crash_or_a_stop() {
+    each(
+        [At::Ready, At::Missing, At::Away, At::AwayTwice, At::AwayWhole]
+            .into_iter()
+            .flat_map(|at| [true, false].map(|crash| (at, B, Put::Part, When::Before, false, crash))),
+    )
+    .await;
 }
 
 /// A clean stop that saved no more than a crash did.
