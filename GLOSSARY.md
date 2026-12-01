@@ -222,7 +222,8 @@ files come back from the Trash to where they were; of a selection's, every torre
 its own. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
 first, and an older file whose path is taken by then (the person's, written there and moved by the
 second) stays in the Trash. Of a Rename: it's renamed back, as a Rename is (never
-over something at its old name, nor while it moves to another folder). The last
+over something at its old name, nor while it moves to another folder, nor while files of it are
+missing: "Check first"). The last
 20 Removes, Deletes, Moves to Trash and Renames can be undone, last first; Pause, Resume, a priority, Add
 and Check aren't undone, and there's no redo. Refused, with why, when
 it can't be done now (the Trash was emptied, something is where a file goes back, the drive isn't
@@ -249,15 +250,18 @@ settings undo` takes. A default folder that can't be reached any more goes back 
 **Move to…**:
 Change the destination of the selected torrents (the row menu's **Move to ▸**, or `phantom move`), downloading or after: its
 files go into the new folder, renamed on the same drive or copied to another, then the originals
-go; it keeps what it had, without a full check, its id and its row. It's **Moving** meanwhile,
+go; it keeps what it had, without a full check, its id and its row. Refused while files of it are
+missing, or put back and not checked yet ("Some of its files are missing: Check first"): a Check
+says what's there first. It's **Moving** meanwhile,
 with how much is copied. Where files of the torrent's are already, it asks first: **Use existing**
 (they're kept and checked; the torrent's own copies of them go to the Trash), **Replace** (those go
 to the Trash and the torrent's take their place; other files there stay), **Cancel**; each
 path it shows also has a **Reveal in Finder** icon button for that file. A folder is the folder on disk, however it's spelled: into the one it's in already,
 nothing moves, and it says so. One that fails (the disk is full, a drive goes, something put where
-a file goes while it copied) is back where it was, always, with nothing left of what was copied,
-and says why; a file of it deleted by hand meanwhile stays deleted (what was copied of it goes to
-the Trash), and the torrent is Missing files. A torrent whose **Files don't match** (or whose last
+a file goes while it copied, a file of it deleted or replaced by hand where it was) is back where it
+was, always, with nothing left of what was copied, and says why; a file of it deleted by hand
+meanwhile stays deleted (what was copied of it goes to the Trash), and the torrent is Missing files.
+A drive that leaves while it moves leaves it **Destination unavailable**, checked once it's back. A torrent whose **Files don't match** (or whose last
 check found a file not its own) takes only its own files: the person's stay where they are, and the
 torrent is Missing files at the new place. A Remove or Delete meanwhile cancels it first; Pause
 and Resume, and a priority, apply once it's moved. With files of the torrent in the Trash for an
@@ -305,8 +309,10 @@ or `:`, `.` or `..`, too long) keeps the field open, said in a tooltip under it 
 keystroke. Its files are renamed as a Move on the same drive does,
 and it keeps what it had, without a check. Something at the new name (a file, a folder, a link) or
 another torrent in the list keeping its files there refuses it: nothing is written over or merged.
-A torrent whose **Files don't match** renames only its own files: the person's stay at the old
-name, and its undo is refused while they're there (the old name is taken).
+Refused while files of it are missing, as **Move to…** is ("Check first"). A torrent whose **Files
+don't match** renames only its own files: the person's stay at the old name. Its undo is then
+refused while it misses that file under the new name ("Check first"); once a Check has found it
+isn't missing, while the person's file is at the old name (the old name is taken).
 The list, search and sort go by the new name; its details show its info's own as **Original
 name**. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
 start.
