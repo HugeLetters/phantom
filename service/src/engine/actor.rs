@@ -382,8 +382,8 @@ impl Actor {
     /// Takes over the torrents in `records`, wanted running or stopped as each says, and adds those
     /// that belong in librqbit to it: those in `unavailable` (by info hash, with why their destination
     /// can't be reached) are Destination unavailable; those missing files, as a size check finds them
-    /// now, are Missing files; neither is added. Those
-    /// in `unreadable` (with why their .torrent can't be read) are an error, until a check reads it.
+    /// now, are Missing files; neither is added. Those in `unreadable` (with why their .torrent can't
+    /// be read) are an error, until a check reads it.
     pub(super) async fn new(
         setup: Setup,
         store: Store,

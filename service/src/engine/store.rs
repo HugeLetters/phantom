@@ -125,8 +125,7 @@ pub struct Saved {
     /// What librqbit had of each file, by index, as its phase last changed or the service stopped:
     /// the first size check at the next start, before librqbit has it again, judges its files by it
     /// where librqbit's saved pieces are gone (they go as it's taken out), and a check begun then
-    /// takes it for its bar (`before_check`). None: nothing is known. Which files were missing isn't
-    /// kept: a start finds them again, and what's at their paths is the gate's to judge (ADR 0014).
+    /// takes it for its bar (`before_check`). None: nothing is known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
     /// What librqbit had of each file, by index, as a check began (#374): a check must find at least as
@@ -213,7 +212,8 @@ fn is_holding(state: &letgo::State) -> bool {
     *state == letgo::State::Holding
 }
 
-/// A torrent's record: what Phantom knows of it, which librqbit gets it from.
+/// A torrent's record: what Phantom knows of it, which librqbit gets it from. Which files were missing
+/// isn't kept: a start finds them again, and what's at their paths is the gate's to judge (ADR 0014).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Record {
     pub info_hash: String,
