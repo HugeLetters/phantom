@@ -1,7 +1,8 @@
 //! The gate's decisions (#374), over plain facts: which files a check's end finds the torrent's own
-//! and which not, which files Download over them takes, and which a Delete or a Move takes. The
-//! engine reads the facts from its disk and its notes; the GUI's fake makes them up. Both decide
-//! here, so the fake's tests prove the engine's rules.
+//! and which not, which files Download over them takes, which a Delete or a Move takes, and which
+//! file at its path the grant lets librqbit write ([`grant`]). The engine reads the facts from its
+//! disk and its notes; the GUI's fake makes them up. Both decide here, so the fake's tests prove the
+//! engine's rules.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -131,9 +132,84 @@ pub fn takes(phase: &Phase, theirs: &BTreeSet<usize>, noted: &BTreeSet<usize>) -
     if theirs.is_empty() && mismatched(phase).is_empty() { Takes::All } else { Takes::Only(noted.clone()) }
 }
 
+/// What the grant finds of one of a torrent's files at its path, as it opens it for librqbit to write
+/// into (gate PR 6): plain facts, which the engine reads off the file it opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opened {
+    /// Its length on disk.
+    pub len: u64,
+    /// The file's length in the torrent.
+    pub size: u64,
+    /// It has another name too (a hard link): written, the other would change.
+    pub linked: bool,
+    /// librqbit has all of it.
+    pub complete: bool,
+    /// Phantom made it just now: nothing was at its path.
+    pub made_now: bool,
+    /// What the torrent's note says of it.
+    pub noted: Noted,
+}
+
+/// What the grant does with a file at its path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grant {
+    /// It's the torrent's own (made just now, or its note names it): opened for writing.
+    Write,
+    /// Empty, no note naming any file there: no one's yet, so the torrent's once it writes it, noted
+    /// Made, and opened for writing.
+    Adopt,
+    /// Whole, and another file's too: nothing is to be written, so it stays read only.
+    Read,
+    /// Longer than the torrent's file: it can't be its (a size check finds it Missing files).
+    TooLong,
+    /// The person's: no note names it and it isn't empty, or it's a hard link while incomplete. Its
+    /// files don't match.
+    Theirs,
+}
+
+/// What the grant does with the file `opened` at its path: closed by default, it writes only the
+/// torrent's own (#374).
+pub fn grant(opened: &Opened) -> Grant {
+    let Opened { len, size, linked, complete, made_now, noted } = *opened;
+    if len > size {
+        return Grant::TooLong;
+    }
+    if linked {
+        return if complete { Grant::Read } else { Grant::Theirs };
+    }
+    match noted {
+        _ if made_now => Grant::Write,
+        Noted::Same => Grant::Write,
+        Noted::None if len == 0 => Grant::Adopt,
+        Noted::None | Noted::Differs => Grant::Theirs,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The grant, file by file: each kind of fact and what it does with the file.
+    #[test]
+    fn the_grant_writes_the_torrents_own_and_nothing_else() {
+        let file = |len, noted| Opened { len, size: 10, linked: false, complete: false, made_now: false, noted };
+        let cases: [(&str, Opened, Grant); 11] = [
+            ("made just now", Opened { made_now: true, ..file(0, Noted::None) }, Grant::Write),
+            ("its note names it", file(5, Noted::Same), Grant::Write),
+            ("its note names it, whole", Opened { complete: true, ..file(10, Noted::Same) }, Grant::Write),
+            ("empty, no note", file(0, Noted::None), Grant::Adopt),
+            ("empty, the note names another", file(0, Noted::Differs), Grant::Theirs),
+            ("no note, not empty", file(5, Noted::None), Grant::Theirs),
+            ("the note names another", file(5, Noted::Differs), Grant::Theirs),
+            ("longer than the torrent's, noted", file(11, Noted::Same), Grant::TooLong),
+            ("longer than the torrent's, made just now", Opened { made_now: true, ..file(11, Noted::None) }, Grant::TooLong),
+            ("a hard link, incomplete", Opened { linked: true, ..file(5, Noted::Same) }, Grant::Theirs),
+            ("a hard link, whole", Opened { linked: true, complete: true, ..file(10, Noted::Same) }, Grant::Read),
+        ];
+        for (says, opened, grants) in cases {
+            assert_eq!(grant(&opened), grants, "{says}");
+        }
+    }
 
     fn read(gets: bool, at: At, bar: u64, have: u64) -> Read {
         Read { gets, missing: false, at, bar, have }

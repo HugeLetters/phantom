@@ -9,8 +9,9 @@
 //!   the torrent's and, while incomplete, no other file's too (a hard link), and the torrent's own: its
 //!   note names it (Phantom made it, a check found enough of it, or the person chose to download over
 //!   it), or it's empty with no note; not there then, it's made now (`O_EXCL`, noted Made). Anything
-//!   else is the person's, and refused ([`Refused::Theirs`]). What was kept aside of it goes into it
-//!   first.
+//!   else is the person's, and refused ([`Refused::Theirs`]). Which is the gate's to say, over the
+//!   facts read off the file (`lifecycle::gate::grant`); this opens it, or makes it. What was kept
+//!   aside of it goes into it first.
 //! - [`Handle::hand_on`] is librqbit's `take` (as a check ends, at a pause): the files stay open, as
 //!   they are, for the new handle. It waits for each read and write under way; none begins after it
 //!   through the old handle, which finds every file [`HandedOn`](Opened::HandedOn).
@@ -29,6 +30,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use anyhow::{Context, Result, bail};
+use lifecycle::disk::Noted;
+use lifecycle::gate::{self, Grant};
 
 use super::notes::{Identity, Note};
 use super::parts::Parts;
@@ -133,31 +136,27 @@ impl Slots {
         };
         let fail = |e: std::io::Error| Refused::Failed(format!("{path:?}: {e}"));
         let meta = file.metadata().map_err(fail)?;
-        let shared = meta.nlink() > 1;
-        if meta.len() > want.size {
+        let noted = match &want.noted {
+            None => Noted::None,
+            Some(noted) if noted.is(&Identity::of(&meta)) => Noted::Same,
+            Some(_) => Noted::Differs,
+        };
+        let facts = gate::Opened { len: meta.len(), size: want.size, linked: meta.nlink() > 1, complete: want.complete, made_now, noted };
+        // Only the torrent's own is written (`lifecycle::gate::grant`).
+        let refused = match gate::grant(&facts) {
+            Grant::Write => None,
+            // The torrent's once it writes it: noted as made.
+            Grant::Adopt => {
+                self.was_made(index, &file);
+                None
+            }
+            Grant::Read => Some(Ok(())),
+            Grant::TooLong => Some(Err(Refused::NotItsOwn)),
+            Grant::Theirs => Some(Err(Refused::Theirs)),
+        };
+        if let Some(refused) = refused {
             *slot = Opened::Closed(Some(file));
-            return Err(Refused::NotItsOwn);
-        }
-        // Written, the other name would change too: read only, if it's whole, else not its own.
-        if shared && !want.complete {
-            *slot = Opened::Closed(Some(file));
-            return Err(Refused::Theirs);
-        }
-        // Complete and another file's too: nothing is to be written, so it stays read only.
-        if shared {
-            *slot = Opened::Closed(Some(file));
-            return Ok(());
-        }
-        // Only the torrent's own is written: one made now, the one its note names, or an empty one where
-        // none is noted.
-        let noted = made_now || want.noted.is_some_and(|noted| noted.is(&Identity::of(&meta)));
-        if !noted && !(meta.len() == 0 && want.noted.is_none()) {
-            *slot = Opened::Closed(Some(file));
-            return Err(Refused::Theirs);
-        }
-        // An empty one is the torrent's once it writes it: noted as made.
-        if !noted {
-            self.was_made(index, &file);
+            return refused;
         }
         let opened = self.parts.write_into(index, &file).and_then(|_| super::trashed::grow(&file, want.size));
         match opened {
