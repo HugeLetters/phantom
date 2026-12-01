@@ -379,17 +379,28 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     model::settings::tell_editing(s);
     // An image file added as an icon that's been read.
     let loaded = model::settings::poll_icons(s);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     offer_dock(s);
     s.size.settle(tx.clock());
     posted || loaded
 }
 
-/// Linux: the dock's icon follows what the App icon shows (`dock_icon`).
+/// Linux: the dock's icon follows what the App icon shows with the tints kept (`dock_icon`).
 #[cfg(target_os = "linux")]
 fn offer_dock(s: &SettingsWindow) {
     if let Some([light, dark]) = s.app_icon.shown() {
         platform::dock_icon::offer(light, dark);
+    }
+}
+
+/// macOS: the Dock shows the icon drawn from the tints kept, where it's drawn (`appkit::drawn`);
+/// the rest of what it shows, the choice, it's told as it changes.
+#[cfg(target_os = "macos")]
+fn offer_dock(s: &SettingsWindow) {
+    use platform::dock_icon::Shown;
+    if let Some(halves) = s.app_icon.shown() {
+        let [light, dark] = halves.map(|half| if let Shown::Drawn(svg) = half { Some(svg) } else { None });
+        platform::app_icon::appkit::drawn(light, dark);
     }
 }
 
@@ -447,7 +458,7 @@ fn setup(s: &mut SettingsWindow, waker: Waker) {
     s.app_icon.load();
     model::settings::poll_icons(s);
     s.app_icon.redraw(&s.looks.borrow());
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     offer_dock(s);
     if headless {
         for image in s.app_icon.images.iter().map(|(_, image)| image).chain(s.app_icon.drawn_images()) {
@@ -467,7 +478,8 @@ fn app_icon(theme: Icons) -> AppIcon {
         IconChange::Chose(choice) => platform::app_icon::appkit::choose(choice),
         IconChange::Theme(theme) => platform::app_icon::appkit::follow(theme),
         IconChange::Loaded(icon) => platform::app_icon::appkit::loaded(icon),
-        // The Dock and the bundle still show the shipped picture (#70, #71).
+        // The tints kept reach the Dock as the icon they draw (`offer_dock`); the bundle shows the
+        // icon's own picture.
         IconChange::Added(_) | IconChange::Tints(_) => {}
     };
     // Nothing shows the App icon elsewhere yet: it's only kept.

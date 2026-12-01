@@ -2,6 +2,8 @@
 //! `NSApplication.applicationIconImage`, and on the bundle through `NSWorkspace.setIcon`, which
 //! Finder, Spotlight, Launchpad and launchers read. Both are applied once the app finishes
 //! launching (AppKit shows the bundle's icon over an earlier one) and when the choice changes.
+//! An icon drawn from the tints kept ([`drawn`]) shows in the Dock alone, drawn at 1024 px off the
+//! main thread; the bundle keeps that icon's own picture.
 //! When the effective Appearance changes only the Dock swaps a pair's sides: the bundle keeps the
 //! side from launch, since each write is a main-thread stall of some 50-100 ms that rewrites the
 //! signed bundle. Run outside a bundle (`cargo run`), nothing happens.
@@ -13,6 +15,7 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -37,13 +40,59 @@ struct State {
     choice: Option<Icons>,
     /// What following the theme shows: each Appearance's look's own.
     theme: Icons,
-    /// The icon the Dock shows; `None`, the bundle's own, at launch.
+    /// The icon the Dock shows; `None`, the bundle's own, at launch. A drawing's is [`drawn_id`].
     dock: Option<String>,
+    /// The SVG of the icon each half shows, Light then Dark, when it's drawn from the tints kept.
+    drawn: [Option<String>; 2],
+    /// AppKit has finished launching: before, it would show the bundle's icon over Phantom's.
+    launched: bool,
+    /// The drawings last turned into PNGs, by SVG: an Appearance flipping back swaps at once.
+    rendered: Vec<(String, Vec<u8>)>,
 }
+
+/// What the Dock shows in a half.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum DockImage<'a> {
+    /// The bundle's own icon: the shipped picture of the default icon.
+    Bundle,
+    /// An icon's own image.
+    Icon(&'a Icon),
+    /// The icon drawn from the tints kept, the SVG.
+    Drawn(&'a str),
+}
+
+/// What the Dock shows in the half `dark` says: the drawing of that half's icon if it's drawn from
+/// its tints (`drawn`, Light then Dark), else the icon the choice resolves to, the default one
+/// being the bundle's own.
+pub(crate) fn dock_image<'a>(
+    manifest: &'a Manifest,
+    choice: Option<&Icons>,
+    theme: &Icons,
+    drawn: &'a [Option<String>; 2],
+    dark: bool,
+) -> DockImage<'a> {
+    if let Some(svg) = &drawn[usize::from(dark)] {
+        return DockImage::Drawn(svg);
+    }
+    match resolve(choice, manifest, theme, dark) {
+        icon if manifest.is_default(icon) => DockImage::Bundle,
+        icon => DockImage::Icon(icon),
+    }
+}
+
+/// The Dock's id of a drawing, as [`State::dock`] keeps it: no icon's id starts so.
+fn drawn_id(svg: &str) -> String {
+    format!("drawn\n{svg}")
+}
+
+/// How many pixels a drawing is drawn at for the Dock.
+const DRAWN_PX: u32 = 1024;
 
 thread_local! {
     /// Main thread only.
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// The thread drawing the Dock's drawings ([`draw_for_dock`]), once started.
+    static DRAWER: RefCell<Option<Sender<String>>> = const { RefCell::new(None) };
 }
 
 define_class!(
@@ -55,6 +104,7 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _: &NSNotification) {
             guarded(|| {
+                STATE.with_borrow_mut(|state| state.as_mut().map(|state| state.launched = true));
                 apply(Bundle::Write);
                 let Some(mtm) = MainThreadMarker::new() else { return };
                 let key = NSString::from_str("effectiveAppearance");
@@ -126,6 +176,25 @@ pub fn loaded(icon: &Icon) {
     }
 }
 
+/// The SVG of the icon each half shows, Light then Dark, when it's drawn from the tints kept
+/// ([`crate::model::settings::AppIcon::shown`]): the Dock shows it, drawn off the main thread, from
+/// launch and after a Customize sheet's Done. Called every frame of Settings: only a change does
+/// anything.
+pub fn drawn(light: Option<&str>, dark: Option<&str>) {
+    let changed = STATE.with_borrow_mut(|state| {
+        let state = state.as_mut()?;
+        let new = [light, dark];
+        if state.drawn.iter().map(Option::as_deref).eq(new) {
+            return None;
+        }
+        state.drawn = new.map(|svg| svg.map(str::to_owned));
+        Some(())
+    });
+    if changed.is_some() {
+        apply(Bundle::Keep);
+    }
+}
+
 /// Shows what following the theme now shows, if that's what's chosen; the bundle too.
 pub fn follow(theme: &Icons) {
     let changed = STATE.with_borrow_mut(|state| {
@@ -145,13 +214,24 @@ impl State {
         // An image file the choice names shows once it's read ([`loaded`]), off the main thread;
         // until then its half shows the theme's icon.
         let choice: Option<Icons> = file::read_at(&file::path(), SETTING);
-        Some(State { manifest, bundle, choice, theme, dock: None })
+        Some(State { manifest, bundle, choice, theme, dock: None, drawn: [None, None], launched: false, rendered: Vec::new() })
     }
 
     fn apply(&mut self, dark: bool, bundle: Bundle) {
-        // `None`: the bundle's own icon, which Phantom shows by touching nothing.
+        if !self.launched {
+            return;
+        }
+        // `None`: the bundle's own icon, which Phantom shows by touching nothing. The bundle never
+        // shows a drawing: it's the Dock's alone.
         let target = Some(resolve(self.choice.as_ref(), &self.manifest, &self.theme, dark)).filter(|icon| !self.manifest.is_default(icon));
-        let id = target.map(|icon| icon.id.clone());
+        let drawn = match dock_image(&self.manifest, self.choice.as_ref(), &self.theme, &self.drawn, dark) {
+            DockImage::Drawn(svg) => Some(svg.to_owned()),
+            DockImage::Bundle | DockImage::Icon(_) => None,
+        };
+        let id = match &drawn {
+            Some(svg) => Some(drawn_id(svg)),
+            None => target.map(|icon| icon.id.clone()),
+        };
         // The bundle may lag the Dock (an Appearance change only swaps the Dock), so a write
         // goes ahead even when the Dock already shows the icon.
         if id == self.dock && bundle == Bundle::Keep {
@@ -165,12 +245,99 @@ impl State {
             },
         };
         if id != self.dock {
-            set_dock_icon(image.as_deref());
             self.dock = id;
+            match drawn {
+                Some(svg) => match self.rendered.iter().find(|(s, _)| *s == svg) {
+                    Some((_, png)) => set_dock_icon(self::image(png).as_deref()),
+                    None => draw_for_dock(svg),
+                },
+                None => set_dock_icon(image.as_deref()),
+            }
         }
         if bundle == Bundle::Write {
             update_bundle(&file::path(), &self.bundle, target, image.as_deref());
         }
+    }
+}
+
+/// Has the drawing `svg` drawn for the Dock, on a thread of its own that draws the newest asked
+/// for; it shows once drawn ([`drawn_arrived`]) if the Dock is still to show it.
+fn draw_for_dock(svg: String) {
+    DRAWER.with_borrow_mut(|drawer| {
+        if drawer.is_none() {
+            let (to_drawer, asked) = std::sync::mpsc::channel::<String>();
+            let spawned = std::thread::Builder::new().name("phantom-dock-drawing".into()).spawn(move || {
+                let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+                while let Ok(mut svg) = asked.recv() {
+                    // Only the newest counts.
+                    while let Ok(newer) = asked.try_recv() {
+                        svg = newer;
+                    }
+                    match drawn_png(&svg, &cache) {
+                        Some(png) => main_thread::run(move || drawn_arrived(svg, png)),
+                        None => eprintln!("phantom: the app icon's drawing can't be drawn"),
+                    }
+                }
+            });
+            match spawned {
+                Ok(_) => *drawer = Some(to_drawer),
+                Err(e) => return eprintln!("phantom: couldn't start the Dock icon's drawer: {e}"),
+            }
+        }
+        if let Some(drawer) = drawer {
+            let _ = drawer.send(svg);
+        }
+    });
+}
+
+/// The drawing `svg` is drawn, as `png`: the Dock shows it if it's still the one to show.
+fn drawn_arrived(svg: String, png: Vec<u8>) {
+    guarded(|| {
+        STATE.with_borrow_mut(|state| {
+            let Some(state) = state else { return };
+            if state.dock.as_deref() == Some(drawn_id(&svg).as_str()) {
+                set_dock_icon(image(&png).as_deref());
+            }
+            // The two last, a pair's halves.
+            state.rendered.retain(|(s, _)| *s != svg);
+            state.rendered.insert(0, (svg, png));
+            state.rendered.truncate(2);
+        });
+    });
+}
+
+/// `svg` drawn [`DRAWN_PX`] pixels square with `cache`, as a PNG; `None` if it can't be drawn.
+/// Safe on any thread.
+pub(crate) fn drawn_png(svg: &str, cache: &rune::ImageCache) -> Option<Vec<u8>> {
+    let image = cache.svg(svg.as_bytes().to_vec(), DRAWN_PX as f32, 1.0);
+    image.wait().ok()?;
+    let (w, h, rgba) = image.to_rgba()?;
+    png_of_rgba(w, h, &rgba)
+}
+
+/// Runs work on the main thread, through libdispatch's main queue, which AppKit's run loop drains.
+mod main_thread {
+    use std::ffi::c_void;
+
+    #[link(name = "System", kind = "dylib")]
+    unsafe extern "C" {
+        static _dispatch_main_q: c_void;
+        fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+    }
+
+    type Work = Box<dyn FnOnce() + Send>;
+
+    extern "C" fn trampoline(context: *mut c_void) {
+        // SAFETY: `context` is the `Box<Work>` `run` leaked, taken back once.
+        let work = unsafe { Box::from_raw(context.cast::<Work>()) };
+        work();
+    }
+
+    /// `work` runs on the main thread, later.
+    pub fn run(work: impl FnOnce() + Send + 'static) {
+        let work: Box<Work> = Box::new(Box::new(work));
+        // SAFETY: the main queue lives for the process; `trampoline` frees the context once.
+        unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(work).cast(), trampoline) };
     }
 }
 
@@ -269,6 +436,8 @@ mod imageio {
         pub static kCFTypeDictionaryValueCallBacks: c_void;
         pub static kCFBooleanTrue: Ref;
         pub fn CFRelease(cf: Ref);
+        pub fn CFDataCreateWithBytesNoCopy(allocator: Ref, bytes: *const u8, length: isize, deallocator: Ref) -> Ref;
+        pub static kCFAllocatorNull: Ref;
         pub fn CFDataCreate(allocator: Ref, bytes: *const u8, length: isize) -> Ref;
         pub fn CFDataCreateMutable(allocator: Ref, capacity: isize) -> Ref;
         pub fn CFDataGetLength(data: Ref) -> isize;
@@ -298,7 +467,108 @@ mod imageio {
     }
 
     #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {}
+    unsafe extern "C" {
+        pub fn CGColorSpaceCreateDeviceRGB() -> Ref;
+        pub fn CGDataProviderCreateWithCFData(data: Ref) -> Ref;
+        pub fn CGImageCreate(
+            width: usize,
+            height: usize,
+            bits_per_component: usize,
+            bits_per_pixel: usize,
+            bytes_per_row: usize,
+            space: Ref,
+            bitmap_info: u32,
+            provider: Ref,
+            decode: *const f64,
+            should_interpolate: bool,
+            intent: i32,
+        ) -> Ref;
+    }
+
+    /// `kCGImageAlphaLast`: RGBA, not premultiplied.
+    pub const ALPHA_LAST: u32 = 3;
+    /// `kCGRenderingIntentDefault`.
+    pub const INTENT_DEFAULT: i32 = 0;
+
+    /// The CoreFoundation objects made for one task, released together.
+    #[derive(Default)]
+    pub struct Made(Vec<Ref>);
+
+    impl Made {
+        /// Keeps `r` to release, unless it's null.
+        pub fn keep(&mut self, r: Ref) -> Ref {
+            if !r.is_null() {
+                self.0.push(r);
+            }
+            r
+        }
+    }
+
+    impl Drop for Made {
+        fn drop(&mut self) {
+            for r in self.0.drain(..).rev() {
+                // SAFETY: each is an object this task created, released once.
+                unsafe { CFRelease(r) };
+            }
+        }
+    }
+
+    /// The CGImage `image` as a PNG; `None` if ImageIO can't write it.
+    ///
+    /// # Safety
+    /// `image` is a live CGImage.
+    pub unsafe fn png(image: Ref, made: &mut Made) -> Option<Vec<u8>> {
+        // SAFETY: the objects made here are released with `made`; the bytes copied out before.
+        unsafe {
+            let out = made.keep(CFDataCreateMutable(std::ptr::null(), 0));
+            let png = made.keep(CFStringCreateWithCString(std::ptr::null(), c"public.png".as_ptr(), 0x0800_0100));
+            let destination = made.keep(CGImageDestinationCreateWithData(out, png, 1, std::ptr::null()));
+            if destination.is_null() {
+                return None;
+            }
+            CGImageDestinationAddImage(destination, image, std::ptr::null());
+            if !CGImageDestinationFinalize(destination) {
+                return None;
+            }
+            Some(std::slice::from_raw_parts(CFDataGetBytePtr(out), CFDataGetLength(out) as usize).to_vec())
+        }
+    }
+}
+
+/// `rgba`, `w` by `h` pixels, not premultiplied, as a PNG. Safe on any thread.
+pub(crate) fn png_of_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    use imageio::*;
+    if rgba.len() != (w as usize) * (h as usize) * 4 {
+        return None;
+    }
+    let mut made = Made::default();
+    // SAFETY: `rgba` outlives every object made here (released with `made` before returning); the
+    // data wraps it without copying or freeing it.
+    unsafe {
+        let data = made.keep(CFDataCreateWithBytesNoCopy(std::ptr::null(), rgba.as_ptr(), rgba.len() as isize, kCFAllocatorNull));
+        let provider = made.keep(CGDataProviderCreateWithCFData(data));
+        let space = made.keep(CGColorSpaceCreateDeviceRGB());
+        if provider.is_null() || space.is_null() {
+            return None;
+        }
+        let image = made.keep(CGImageCreate(
+            w as usize,
+            h as usize,
+            8,
+            32,
+            w as usize * 4,
+            space,
+            ALPHA_LAST,
+            provider,
+            std::ptr::null(),
+            true,
+            INTENT_DEFAULT,
+        ));
+        if image.is_null() {
+            return None;
+        }
+        png(image, &mut made)
+    }
 }
 
 /// `bytes`, an image in any format the system reads, decoded once and scaled to fit `max` px on
@@ -342,17 +612,7 @@ pub(crate) fn scaled_png(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
             if image.is_null() {
                 return None;
             }
-            let out = keep(CFDataCreateMutable(std::ptr::null(), 0));
-            let png = keep(CFStringCreateWithCString(std::ptr::null(), c"public.png".as_ptr(), 0x0800_0100));
-            let destination = keep(CGImageDestinationCreateWithData(out, png, 1, std::ptr::null()));
-            if destination.is_null() {
-                return None;
-            }
-            CGImageDestinationAddImage(destination, image, std::ptr::null());
-            if !CGImageDestinationFinalize(destination) {
-                return None;
-            }
-            Some(std::slice::from_raw_parts(CFDataGetBytePtr(out), CFDataGetLength(out) as usize).to_vec())
+            png(image, &mut Made::default())
         })();
         for r in release {
             CFRelease(r);

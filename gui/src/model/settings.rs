@@ -1058,6 +1058,9 @@ pub struct AppIcon {
     tints_kept: IconSettings,
     /// The icons drawn from their settings, for the look each half shows ([`Self::redraw`]).
     drawn: Vec<Drawn>,
+    /// The SVGs of the icons drawn from the tints last kept, by id and half: what the Dock shows
+    /// ([`Self::shown`]), while a sheet shows picks not kept yet.
+    drawn_kept: Vec<(&'static str, Appearance, String)>,
     show: Box<dyn FnMut(IconChange<'_>)>,
 }
 
@@ -1122,6 +1125,7 @@ impl AppIcon {
             tints_held: 0,
             tints_kept: IconSettings::new(),
             drawn: Vec::new(),
+            drawn_kept: Vec::new(),
             show: Box::new(show),
         };
         // A half whose icon isn't there (a shipped one that's gone) follows the theme; an image
@@ -1177,10 +1181,12 @@ impl AppIcon {
         self.keep_tints();
     }
 
-    /// Tells `show` the tints, unless a sheet is open: that keeps them once it's done.
+    /// Tells `show` the tints, unless a sheet is open: that keeps them once it's done. What they
+    /// draw is what the Dock shows from now on (redrawn by [`Self::redraw`] if they weren't yet).
     fn keep_tints(&mut self) {
         if self.tints_held == 0 {
             self.tints_kept = self.tints.clone();
+            self.drawn_kept = self.drawn.iter().map(|d| (d.id, d.half, d.svg.clone())).collect();
             (self.show)(IconChange::Tints(&self.tints));
         }
     }
@@ -1212,21 +1218,37 @@ impl AppIcon {
     /// changes; one at its Original is the shipped picture, drawn by nobody.
     pub fn redraw(&mut self, looks: &Looks) {
         let mut drawn = Vec::new();
+        for (id, half, svg) in Self::drawings(&self.tints, looks) {
+            let same = self.drawn.iter().position(|d| d.id == id && d.half == half && d.svg == svg);
+            drawn.push(match same {
+                Some(i) => self.drawn.swap_remove(i),
+                None => Drawn { id, half, image: self.render(&svg), svg },
+            });
+        }
+        self.drawn = drawn;
+        self.drawn_kept = if self.tints_kept == self.tints {
+            self.drawn.iter().map(|d| (d.id, d.half, d.svg.clone())).collect()
+        } else {
+            Self::drawings(&self.tints_kept, looks)
+        };
+    }
+
+    /// The SVG of each icon that `tints` draw, in each half, for the look `looks` shows there; an
+    /// icon at its Original draws none.
+    fn drawings(tints: &IconSettings, looks: &Looks) -> Vec<(&'static str, Appearance, String)> {
+        let mut drawn = Vec::new();
         for theme in crate::theme::themes() {
             for icon in theme.icons() {
                 for half in Appearance::BOTH {
                     let look = crate::theme::icon::of_theme(*theme, looks.shown(half));
-                    let values = self.tints.get(icon.id).map(|h| h.get(half).clone()).unwrap_or_default();
-                    let Some(svg) = (icon.draw)(&values, look, half) else { continue };
-                    let same = self.drawn.iter().position(|d| d.id == icon.id && d.half == half && d.svg == svg);
-                    drawn.push(match same {
-                        Some(i) => self.drawn.swap_remove(i),
-                        None => Drawn { id: icon.id, half, image: self.render(&svg), svg },
-                    });
+                    let values = tints.get(icon.id).map(|h| h.get(half).clone()).unwrap_or_default();
+                    if let Some(svg) = (icon.draw)(&values, look, half) {
+                        drawn.push((icon.id, half, svg));
+                    }
                 }
             }
         }
-        self.drawn = drawn;
+        drawn
     }
 
     fn render(&self, svg: &str) -> Option<rune::Image> {
@@ -1405,11 +1427,12 @@ impl AppIcon {
         Some([true, false].map(|dark| crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.theme, dark).id.clone()))
     }
 
-    /// What each half shows now, Light then Dark, as a picture of its own (Linux's dock,
-    /// [`crate::platform::dock_icon`]): an icon drawn from its settings, an icon's own
-    /// image, or the shipped picture of the default one. `None` while an image the choice names
-    /// is still being read: until then its half shows the theme's icon, which isn't worth writing.
-    #[cfg(any(target_os = "linux", test))]
+    /// What the Dock shows in each half, Light then Dark, as a picture of its own (Linux's dock,
+    /// [`crate::platform::dock_icon`]; macOS's drawings, `appkit::drawn`): an icon drawn from the
+    /// tints kept (not a sheet's picks until Done), an icon's own image, or the shipped picture of
+    /// the default one. `None` while an image the choice names is still being read: until then
+    /// its half shows the theme's icon, which isn't worth writing.
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub fn shown(&self) -> Option<[crate::platform::dock_icon::Shown<'_>; 2]> {
         use crate::platform::dock_icon::Shown;
         let manifest = self.manifest.as_ref()?;
@@ -1418,8 +1441,9 @@ impl AppIcon {
         }
         Some([false, true].map(|dark| {
             let icon = crate::platform::app_icon::resolve(self.choice.as_ref(), manifest, &self.theme, dark);
-            match self.drawing(&icon.id, Appearance::of(dark)) {
-                Some(svg) => Shown::Drawn(svg),
+            let half = Appearance::of(dark);
+            match self.drawn_kept.iter().find(|(id, h, _)| *id == icon.id && *h == half) {
+                Some((_, _, svg)) => Shown::Drawn(svg),
                 None if manifest.is_default(icon) => Shown::Shipped,
                 None => Shown::Image(icon),
             }

@@ -71,6 +71,12 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   fail) and by the generated model in `tests/settings.rs`, whose steps reach ⌘W, a tab and App
   icon… from the palette; the palette's Edit… (Appearance ▸ Active look) only an example test in
   `saves.rs` reaches.
+- **The Dock shows the App icon's tints as kept**: they reach it on Customize's Done and at
+  launch; the sheet's live picks, Cancel and Escape never do. On macOS the drawing is the Dock's
+  alone: Finder's bundle icon stays the icon's own picture. Enforced:
+  `the_dock_shows_the_tints_kept_by_done` in `tests/settings/customize.rs` (what both docks are
+  given), `the_dock_shows_a_drawing_where_the_tints_draw_one` and
+  `a_drawing_becomes_a_1024_px_png` in `gui/tests/appkit.rs` (macOS).
 - **⌘W closes the front-most thing**: a sheet over Settings first (discarding, except the App
   icon's), then, pressed again, Settings (`a_second_cmd_w_closes_settings_after_the_look_sheet`).
 - **The App icon's sheet** keeps its picks when closed by Esc or ⌘W, as one undo step
