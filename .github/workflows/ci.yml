@@ -1,5 +1,5 @@
 # GitHub-hosted CI (free on a public repo): the checks of docs/agent-workflow.md step 4, run in
-# the background. Hosted runners only, never self-hosted (the repo is public).
+# the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
 # scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
 name: CI
 
@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev libssl-dev pkg-config
+            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -50,7 +50,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev libssl-dev pkg-config
+            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -59,7 +59,7 @@ jobs:
         run: |
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
-      - run: cargo nextest run --workspace
+      - run: cargo nextest run --workspace --no-fail-fast
 
   macos-tests:
     name: macOS tests
@@ -75,7 +75,7 @@ jobs:
         run: |
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
-      - run: cargo nextest run --workspace
+      - run: cargo nextest run --workspace --no-fail-fast
       - name: AppKit and open-event tests
         run: cargo test -p gui --test appkit --test open_events
 
@@ -108,7 +108,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev libssl-dev pkg-config
+            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
