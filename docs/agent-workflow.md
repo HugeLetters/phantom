@@ -35,9 +35,13 @@
    corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.
 4. **Checks:** three tiers; CI does the wide ones, so you don't.
    1. *Local, while working:* `cargo fmt`; the tests your change adds or touches (a new one seen
-      failing before it passes); `cargo check` of the touched crates. Don't run the full workspace,
-      clippy or the Windows check locally unless CI is down. Only what CI can't do stays local:
+      failing before it passes); `cargo check` of the touched crates. Apart from 1b, don't run the
+      full workspace, clippy or the Windows check locally unless CI is down. Only what CI can't do stays local:
       stills and GIFs (step 5), measurements, Linux desktop checks, installing a build.
+   1b. *Early feedback, optional:* before pushing, `scripts/heavy.sh --if-free <seconds> cargo nextest
+      run --workspace` (and `cargo clippy --workspace --all-targets`) takes a slot only if one is
+      free right now; otherwise it exits 75 at once and you rely on CI. A quiet machine finishes the
+      suite in about a minute, CI in 5–12. It never replaces CI.
    2. *PR CI, required to merge* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint
       (fmt, clippy `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`),
       Windows (a real MSVC `cargo check`). The *Long runs* job (engine and lifecycle at
