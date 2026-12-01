@@ -1005,6 +1005,7 @@ impl Model {
             p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held, returning);
         } else if !kept.is_empty()
             && p.running
+            && !p.delete_failed
             && p.missing.is_empty()
             && p.theirs.is_empty()
             && !p.unchecked
@@ -1013,6 +1014,7 @@ impl Model {
         {
             // Nothing moved, and it was stopped for the Delete: started again, its grant finds that a
             // file replaced by hand isn't the one its check read, and it's checked again (#374, #438).
+            // Not one partly deleted already: it stays so, stopped, as it was (#642).
             p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held, BTreeMap::new());
         }
         if !p.delete_failed {
@@ -4539,5 +4541,22 @@ fn a_file_overwritten_then_a_delete_undone_then_set_off_and_normal_doesnt_match(
         ReleaseTrash,
         SetPriority { id: 0, file: 2, priority: Priority::Off },
         SetPriority { id: 0, file: 2, priority: Priority::Normal },
+    ]);
+}
+
+/// #642, found by Long runs on master: a file put back by hand (another than the one librqbit has
+/// open), then a Delete the trash refuses that file of, and the same Delete again. The second moves
+/// nothing, and the torrent, partly deleted, stays as it was: it isn't started and checked, as one
+/// that a Delete left whole is.
+#[test]
+fn a_delete_again_that_moves_nothing_leaves_a_partly_deleted_torrent_unchecked() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        WriteMine { pack: 1 },
+        PutBack { pack: 1, file: 2 },
+        Refuse(Some((1, Some(2)))),
+        Delete(0),
+        Delete(0),
     ]);
 }
