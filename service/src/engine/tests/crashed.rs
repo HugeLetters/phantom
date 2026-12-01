@@ -494,10 +494,16 @@ async fn moved_missing(then: MovedThen) {
         MovedThen::MovedAgain => {
             let again = dir.join("again");
             std::fs::create_dir_all(&again).unwrap();
-            engine.command(id, super::moving::move_to(&again)).await.unwrap();
+            // It moves, and says b.bin was missing: it's nowhere to go.
+            let why = refusal(engine.command(id, super::moving::move_to(&again)).await).1;
+            assert!(matches!(why, TorrentRefusal::MovedWithout { .. }), "{why:?}");
             super::moving::moved(&engine, id).await;
             there = again.join("pack/b.bin");
             assert!(!there.exists(), "the person's file didn't move");
+            // The person's b.bin left by the first Move isn't at the torrent's paths: the second takes
+            // everything of it that is, the a.bin it used with it, none left behind (#607).
+            assert_eq!(std::fs::read(again.join("pack/a.bin")).unwrap(), other(), "the a.bin it used moved on");
+            assert!(!elsewhere.join("a.bin").exists(), "none of it left in the first place");
         }
         MovedThen::OwnBack => {
             std::fs::rename(&own, &there).unwrap();
@@ -523,11 +529,9 @@ async fn moved_missing(then: MovedThen) {
     assert_eq!(shown_had(&engine, id).await["a.bin"], 0, "{then:?}");
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}");
     // Resume downloads only what's gone: the file it took as a.bin is the person's, nothing of which
-    // matched (#374). Its files don't match, and neither of the person's is written. (Moved again, Resume
-    // goes on downloading the b.bin that's missing, as seen: a.bin is left as it is.)
+    // matched (#374). Its files don't match, and neither of the person's is written.
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    let resumed = if then == MovedThen::MovedAgain { Status::Downloading } else { Status::FilesDontMatch };
-    wait_for(&engine, id, resumed).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}: as it was put there");
     engine.stop().await;
 }

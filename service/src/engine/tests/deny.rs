@@ -727,6 +727,29 @@ async fn a_move_while_missing_leaves_the_persons_file_its_check_found_not_its_ow
     engine.stop().await;
 }
 
+/// After a Move left the person's file where it was, the torrent isn't known to have a file not its own
+/// any more (it isn't at its paths): a Delete takes what's at its paths, its folder whole (ADR 0014), not
+/// only its noted files (#607).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_after_a_move_that_left_the_persons_file_takes_the_folder_whole() {
+    let temp = temp();
+    let dir = temp.path();
+    let (engine, id, theirs) = missing_with_the_persons_file_checked(dir).await;
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
+    super::moving::moved(&engine, id).await;
+    // The person's, put at a path it gets that's missing there, which no check has read.
+    let extra = bytes(2 * PIECE, 0x33);
+    std::fs::write(elsewhere.join("pack/a.bin"), &extra).unwrap();
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(engine.listing().await.iter().all(|t| t.id != id), "deleted");
+    assert!(!elsewhere.join("pack").exists(), "its folder went whole");
+    assert!(trashed(dir).contains(&extra), "what was at its paths went with it");
+    assert!(std::fs::read(file(dir, "a.bin")).ok().as_ref() == Some(&theirs), "the person's file stays where the Move left it");
+    engine.stop().await;
+}
+
 /// Two Moves to Trash undone one after the other: the first's check is under way, its files opened
 /// before the second puts its file back and has it got again. That check found nothing at the file's
 /// path, but the file there as it ends is the one noted (Phantom made it): it keeps its note, and the

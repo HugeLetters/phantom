@@ -231,7 +231,7 @@ mod tests {
     /// A check's end, file by file: each kind of fact and what it makes of it.
     #[test]
     fn a_checks_end_judges_each_file_by_its_note_and_its_bar() {
-        let cases: [(&str, Read, bool, bool, bool); 13] = [
+        let cases: [(&str, Read, bool, bool, bool); 15] = [
             ("noted, whatever it holds", read(true, NOTED, 3, 0), true, false, false),
             ("one piece where none was had", read(true, UNNOTED, 0, 1), true, false, false),
             ("nothing where none was had", read(true, UNNOTED, 0, 0), false, true, true),
@@ -252,6 +252,14 @@ mod tests {
             (
                 "missing, enough of it: not its own yet, nor theirs",
                 Read { missing: true, ..read(true, UNNOTED, 3, 3) },
+                false,
+                false,
+                false,
+            ),
+            ("missing, nothing at its path: no one's", Read { missing: true, ..read(true, At::Nothing, 0, 0) }, false, false, false),
+            (
+                "missing, empty, no note: no one's yet",
+                Read { missing: true, ..read(true, At::File { noted: Noted::None, empty: true }, 0, 0) },
                 false,
                 false,
                 false,
