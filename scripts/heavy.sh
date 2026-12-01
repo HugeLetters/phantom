@@ -65,6 +65,16 @@ case $where in
     ;;
 esac
 
+# The worker can be taken out of use by hand (its maintenance, a reinstall): a file
+# coordination/remote.off in the main checkout, its first line the reason. Runs started after it
+# exists go to the Mac, PHANTOM_HEAVY_WHERE=remote included; runs already on the worker finish.
+off_file=$here/../coordination/remote.off
+if [[ -n $remote && -e $off_file ]]; then
+    echo "heavy: $remote is taken out of use ($(head -n 1 "$off_file")); running on the Mac" >&2
+    remote=
+    [[ $where == remote ]] && where=
+fi
+
 # Whether Linux can run the command as it would here. Anything but cargo stays on the Mac (stills,
 # codesign, hdiutil), as do cargo fmt (a worker may lack rustfmt) and gui's appkit and open_events
 # tests: they're macOS-only and would pass on Linux by running nothing.
