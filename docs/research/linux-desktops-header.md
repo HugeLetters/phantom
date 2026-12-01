@@ -83,7 +83,7 @@ compositor (Wayfire with `force_preferred_decoration_mode = true`, not its defau
 | **Hyprland** (xdg-decoration) | Always answers `server_side` and draws no title bar ([XDGDecoration.cpp](https://github.com/hyprwm/Hyprland/blob/main/src/protocols/XDGDecoration.cpp)). Band with no buttons, ☰ at the left | Yes |
 | **i3** (X11) | i3's own title or border. Band with no buttons, ☰ at the left. Double-click and the window menu do nothing (i3 doesn't maximize or advertise the menu). Drag only matters for floating windows | Yes |
 | **No xdg-decoration: Weston, Muffin on Wayland, niri without `prefer-no-csd`** | Rune's own frame and buttons. The layout comes from portal-gtk if it's installed, else minimize, maximize, close at the right. niri hides the global when it wants client-side decorations ([niri xdg_shell.rs](https://github.com/YaLTeR/niri/blob/main/src/handlers/xdg_shell.rs), [prefer-no-csd](https://github.com/YaLTeR/niri/wiki/Configuration:-Miscellaneous#prefer-no-csd)). That's where GTK apps also draw their own buttons, so ours belong there too | Yes. The buttons are GNOME-styled everywhere |
-| **Has xdg-decoration but answers `client_side`: Wayfire with `[workarounds] force_preferred_decoration_mode = true`** (its default config honours the client's request, so Rune gets `server_side` and there is one bar: seen on Wayfire 0.10.0, evidence in `coordination/rune-decoration-mode-issue.md`, a local note); any compositor may override per spec ("the compositor can decide not to use the client's mode") | Rune saw the global and kept winit's frame, so **sctk-adwaita's grey bar sits above Phantom's band**: two bars, the buttons on the grey one | **Breaks (cosmetic).** It works, but it's the look #601 set out to avoid |
+| **Has xdg-decoration but answers `client_side`: Wayfire with `[workarounds] force_preferred_decoration_mode = true`** (its default config honours the client's request, so Rune gets `server_side` and there is one bar: seen on Wayfire 0.10.0, evidence under "Seen on Wayfire 0.10" below); any compositor may override per spec ("the compositor can decide not to use the client's mode") | Rune saw the global and kept winit's frame, so **sctk-adwaita's grey bar sits above Phantom's band**: two bars, the buttons on the grey one | **Breaks (cosmetic).** It works, but it's the look #601 set out to avoid |
 
 On the tiling question: a band with buttons appears only where the compositor wants the client to
 draw its own frame. On sway, Hyprland and i3 the band shows no buttons. So "no buttons on tiling
@@ -100,7 +100,7 @@ WMs" already holds, without detecting a tiling WM.
    the compositor draws none, otherwise the system's frame and no buttons. Add a band test for the
    `Right, 0` case (☰ at the left, no room kept for buttons) so the fallback has a guard.
    `Still::gnome` keeps its name, since it models GNOME's layouts.
-3. **One Rune issue, for the forced-Wayfire case (not Wayfire's default):** decide from the decoration mode the compositor actually
+3. **A Rune issue, for the forced-Wayfire case (not Wayfire's default), not filed; the draft is below:** decide from the decoration mode the compositor actually
    configures (`last_configure.decoration_mode`), not from whether the global exists. On a
    `client_side` answer, drop winit's frame and draw Rune's. Until that lands,
    `RUNE_LINUX_FRAME=1` is the workaround. Low priority.
@@ -143,3 +143,63 @@ GNOME session:
 | `mutter-dev-bin` 50.1 | a nested GNOME (`--devkit`) for tests that leave the real session alone |
 
 niri isn't packaged for 26.04.
+
+## Seen on Wayfire 0.10
+
+Run on the laptop, headless, 2026-11-29. Wayfire's default config answers `server_side`: one bar. Two bars
+appear only when the compositor answers `client_side` whatever the client asks. Not reported to Rune;
+the draft below can be posted if anyone hits it.
+
+**Title:** Wayland: `App::titlebar` keeps winit's frame when the compositor offers xdg-decoration but configures `client_side`, so two bars show
+
+### Summary
+
+On Wayland, Rune decides whether to draw its own frame for `App::titlebar` from whether the compositor
+advertises `zxdg_decoration_manager_v1`, not from the decoration mode the compositor actually
+configures. A compositor may advertise the global and still answer `client_side`; the protocol allows
+it ("the compositor can decide not to use the client's mode"). Wayfire does so when its
+`[workarounds] force_preferred_decoration_mode = true` is set with the default
+`preferred_decoration_mode = client`. There Rune keeps winit's frame, so sctk-adwaita's grey bar
+is drawn above the app's titlebar: two bars, with the window buttons on the grey one.
+
+Not Wayfire's default: with its default config Wayfire honours the mode the client asks for, and
+Rune asks for `server_side` (`set_mode(2)`), so it answers `server_side` and Rune's choice is right.
+
+### Expected
+
+Decide from the configured mode (`last_configure.decoration_mode`, or the toplevel's configure
+event): on `server_side` keep the compositor's frame; on `client_side`, drop winit's frame and draw
+Rune's own, as on a compositor without the global.
+
+### Steps
+
+1. Run any app using `App::titlebar` under Wayfire with `[workarounds] force_preferred_decoration_mode = true`
+   (a compositor that answers `client_side` whatever the client asks).
+2. See sctk-adwaita's title bar above the app's own band.
+
+`RUNE_LINUX_FRAME=1` forces Rune's frame and works around it.
+
+### Version
+
+Rune `2f15e4a`, winit 0.30.13. Seen on Wayfire 0.10.0 (wlroots 0.19.1, Ubuntu 26.04), headless
+(`WLR_BACKENDS=headless`), `WAYLAND_DEBUG=1`. The compositor advertises `zxdg_decoration_manager_v1`
+and `org_kde_kwin_server_decoration_manager`; plugins `window-rules place decoration`.
+
+| Wayfire config | client `set_mode` | `zxdg_toplevel_decoration_v1.configure` | winit's frame |
+|---|---|---|---|
+| default | `server_side` (2) | `server_side` (2) | none (Wayfire's `decoration` plugin draws) |
+| `force_preferred_decoration_mode = true` | `server_side` (2) | **`client_side` (1)** | 5 sctk-adwaita `wl_subsurface`s, each with a buffer attached: drawn, plus the app's own band |
+| forced, `RUNE_LINUX_FRAME=1` | `client_side` (1) | `client_side` (1) | 5 subsurfaces created, no buffer ever attached: not drawn; Rune's frame is the only one |
+| default, `RUNE_LINUX_FRAME=1` | `client_side` (1) | `client_side` (1) | as above |
+
+Key lines (forced):
+
+```
+-> zxdg_toplevel_decoration_v1#20.set_mode(2)
+zxdg_toplevel_decoration_v1#20.configure(1)
+-> wl_subcompositor#4.get_subsurface(new id wl_subsurface#27, wl_surface#25, wl_surface#22)   (x5)
+-> wl_surface#25.attach(wl_buffer#39, 0, 0)
+```
+
+No screenshot (headless, no extra packages); the attach lines are the evidence that winit's frame
+is drawn. `RUNE_LINUX_FRAME=1` works around it, as above.

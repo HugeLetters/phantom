@@ -118,8 +118,8 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent) -> bool {
 pub fn settle(s: &mut Phantom) -> bool {
     // Rune limitation: a release it synthesizes from a `PhysicalInput::Modifiers` change (what
     // winit sends on Wayland's `leave` and before X11's key-ups) is indistinguishable from a real
-    // key-up, so `on_key` can't toggle at once. Once Rune marks synthesized releases, a real one
-    // can toggle directly and this deferral can go.
+    // key-up, so `on_key` can't toggle at once. Once Rune marks synthesized releases
+    // (anomalyco/rune#3105), a real one can toggle directly and this deferral can go.
     let released = s.main_menu.alt == Tap::Released;
     if released {
         s.main_menu.alt = Tap::Idle;
