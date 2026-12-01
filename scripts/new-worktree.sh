@@ -1,7 +1,7 @@
 #!/bin/bash
 # Usage: scripts/new-worktree.sh <issue> <slug>
 #
-# Creates ../phantom-<slug> on branch <issue>-<slug> (from origin/master; an existing branch is
+# Creates ../<slug>, beside the main checkout in phantom/, on branch <issue>-<slug> (from origin/master; an existing branch is
 # checked out as it is), then seeds its target/ from the main checkout's with an APFS clone
 # (`cp -cR`: instant, shares blocks until written), so the first build doesn't compile every
 # dependency from scratch (an optimized dependency build, `opt-level = 2`, takes minutes: the clone
@@ -23,7 +23,7 @@ branch="$issue-$slug"
 
 # The main checkout is the first entry of `git worktree list`, wherever this runs from.
 main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-dest="$main/../phantom-$slug"
+dest="$main/../$slug"
 
 git -C "$main" fetch --quiet origin
 

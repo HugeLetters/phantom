@@ -5,8 +5,8 @@
    Touching librqbit: read [docs/research/librqbit.md](research/librqbit.md), and update it with
    whatever you learn.
 1. **Worktree:** `scripts/new-worktree.sh <issue> <slug>` (from any checkout). It fetches, adds
-   `../phantom-<slug>` on branch `<issue>-<slug>` from `origin/master` (an existing branch is
-   checked out instead) and seeds its `target/` from the main checkout's with an APFS clone
+   `../<slug>`, beside the main checkout (`phantom/master`) in `phantom/`, on branch
+   `<issue>-<slug>` from `origin/master` (an existing branch is checked out instead) and seeds its `target/` from the main checkout's with an APFS clone
    (`cp -cR`), so the first build recompiles only the workspace crates, not every dependency.
    Rerunning it is safe: it never overwrites a `target/`. Do everything in the worktree; the
    main checkout belongs to the coordinator, which keeps its `target/` built at master (the
