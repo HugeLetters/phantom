@@ -81,7 +81,7 @@ jobs:
         run: >
           cargo nextest run --workspace --no-fail-fast
           -E 'not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_look)'
-      - name: FSEvents watcher test (continue-on-error: FSEvents is silent on the hosted runner)
+      - name: FSEvents watcher test (continue-on-error, FSEvents is silent on the hosted runner)
         continue-on-error: true
         run: >
           cargo nextest run -p service --retries 0
