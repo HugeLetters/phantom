@@ -69,17 +69,16 @@ async fn engine_size_checking_every(dir: &Path, size_check_every: Duration) -> E
 
 /// With a trash that keeps the paths in `refusing`, and waits while `gate` is held.
 async fn engine_with(dir: &Path, size_check_every: Duration, refusing: Arc<Mutex<Vec<PathBuf>>>, gate: super::trash::Gate) -> Engine {
-    engine_polling(dir, size_check_every, super::POLL_EVERY, refusing, gate).await
+    engine_polling(dir, size_check_every, super::POLL_EVERY, super::trash::into(dir.join("trash"), refusing, gate)).await
 }
 
-/// [`engine_with`], librqbit polled every `poll_every`: a test that waits for a loop of polls ends sooner.
-async fn engine_polling(
-    dir: &Path,
-    size_check_every: Duration,
-    poll_every: Duration,
-    refusing: Arc<Mutex<Vec<PathBuf>>>,
-    gate: super::trash::Gate,
-) -> Engine {
+/// With `trash` for its trash.
+async fn engine_with_trash(dir: &Path, size_check_every: Duration, trash: super::trash::Trash) -> Engine {
+    engine_polling(dir, size_check_every, super::POLL_EVERY, trash).await
+}
+
+/// [`engine_with_trash`], librqbit polled every `poll_every`: a test that waits for a loop of polls ends sooner.
+async fn engine_polling(dir: &Path, size_check_every: Duration, poll_every: Duration, trash: super::trash::Trash) -> Engine {
     Engine::start(Config {
         data_dir: dir.join("data"),
         download_dir: dir.join("downloads"),
@@ -88,7 +87,7 @@ async fn engine_polling(
         offline: true,
         size_check_every,
         poll_every,
-        trash: super::trash::into(dir.join("trash"), refusing, gate),
+        trash,
         speed_limits: Default::default(),
         seeding: Default::default(),
     })
@@ -497,6 +496,40 @@ async fn a_partial_delete_comes_back_after_a_restart_and_can_be_tried_again() {
     engine.command(added.id, TorrentCommand::Delete).await.unwrap();
     assert!(engine.listing().await.is_empty());
     assert!(!a.exists() && mine.exists(), "the rest goes; the user's file stays");
+    engine.stop().await;
+}
+
+/// On Linux, a Delete whose files the trash would copy into the home trash on another drive (the
+/// drive has no trash it may write) keeps them, as a Mac's drive with no Trash does (#624): nothing
+/// moves, the Delete is refused with that reason, and the torrent stays as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_the_trash_would_copy_across_drives_keeps_the_files_as_with_no_trash() {
+    use crate::platform::freedesktop::{Folder, Seen, guarded};
+    /// Linux's guard over a test's trash, which sees every item as across drives from the home trash.
+    struct AcrossDrives(super::trash::Trash);
+    impl super::trash::Bin for AcrossDrives {
+        fn take(&self, path: &Path) -> Result<Option<PathBuf>, proto::KeptWhy> {
+            let top = Folder { dev: 1, writable: false };
+            let look = |_: &Path| Some(Seen { item: 1, home_drive: false, shared: None, own: None, top, home: 2 });
+            guarded(path, look, || self.0.take(path))
+        }
+        fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
+            self.0.give_back(from, to)
+        }
+    }
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let inner = super::trash::into(dir.path().join("trash"), Arc::default(), Default::default());
+    let engine = engine_with_trash(dir.path(), SIZE_CHECK_EVERY, Arc::new(AcrossDrives(inner))).await;
+    let added = add_made(&engine, &downloads, multi_file_torrent(&["a.bin", "b.bin"]), true).await.unwrap();
+    let (a, b) = (downloads.join("pack/a.bin"), downloads.join("pack/b.bin"));
+    until(&engine, added.id, |s| *s != Status::Checking).await;
+    let before = find(&engine, added.id).await.status;
+    let (_, why) = refusal(engine.command(added.id, TorrentCommand::Delete).await);
+    let no_trash = |kept: &[proto::Kept]| !kept.is_empty() && kept.iter().all(|k| k.why == proto::KeptWhy::NoTrash);
+    assert!(matches!(&why, TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept)), "{why:?}");
+    assert!(a.exists() && b.exists(), "nothing moved");
+    assert_eq!(find(&engine, added.id).await.status, before, "it stays as it was");
     engine.stop().await;
 }
 

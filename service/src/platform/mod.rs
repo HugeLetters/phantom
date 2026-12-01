@@ -7,7 +7,7 @@
 //! | [`Assertion`]: keeping the machine awake (`awake.rs`) | IOKit's power assertion | `keepawake` (an inhibitor) |
 //! | [`disk`]: a folder's file system (`engine/space.rs`) | `statfs` | `statvfs`, the mount found by device |
 //! | [`finder`]: a volume's name and free space (`engine/space.rs`) | Finder's, through Foundation | none: `statvfs`'s free space, the mount's name |
-//! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`) |
+//! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted |
 //! | [`retrashed`]: an item an undo put back, returned to the Trash | nothing to do | its `.trashinfo` written again |
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
@@ -15,6 +15,8 @@
 //! | [`normalized`]: a name as the drive compares it | Unicode composed (NFC) | as it is |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` | `_exit` |
 
+#[cfg(any(target_os = "linux", test))]
+pub mod freedesktop;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

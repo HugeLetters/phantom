@@ -65,13 +65,14 @@ pub fn finder(_folder: &Path) -> (Option<u64>, Option<String>) {
 }
 
 /// Moves `path` to the FreeDesktop trash (`trash`: the home trash, or the `.Trash-<uid>` at the top
-/// of the drive it's on). Where it went: the item in the trash that is the file that was at `path`,
-/// by device and inode, which the trash's rename keeps; `None` if none is (the trash copied it from
-/// another drive, or its list can't be read).
+/// of the drive it's on), only to one on its own drive: one the crate would copy it to, from
+/// another drive, is refused as a drive with no Trash ([`super::freedesktop`]). Where it went: the
+/// item in the trash that is the file that was at `path`, by device and inode, which the trash's
+/// rename keeps; `None` if none is (its list can't be read).
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
     let failed = |e: trash::Error| KeptWhy::Failed { detail: e.to_string() };
     let was = std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()));
-    trash::delete(path).map_err(failed)?;
+    super::freedesktop::guarded(path, super::freedesktop::look, || trash::delete(path).map_err(failed))?;
     let (Some(was), Ok(items)) = (was, trash::os_limited::list()) else { return Ok(None) };
     Ok(went_to(items.iter().map(|i| Path::new(&i.id)), was))
 }
