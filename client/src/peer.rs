@@ -202,6 +202,15 @@ fn exe(_: libc::pid_t) -> std::io::Result<PathBuf> {
 mod tests {
     use super::*;
 
+    const SLEEPER_READY: &str = "peer sleeper ready";
+
+    /// The full libtest path of `sleeper`, which `--exact` matches whole: the crate's own name
+    /// is not part of it.
+    fn sleeper_filter() -> String {
+        let (_, path) = module_path!().split_once("::").expect("a module path below the crate");
+        format!("{path}::sleeper")
+    }
+
     /// A pid that was a process of ours a moment ago.
     fn gone_pid() -> libc::pid_t {
         let mut child = std::process::Command::new("true").spawn().unwrap();
@@ -244,20 +253,32 @@ mod tests {
         let copy = dir.join("phantom-service");
         let _ = std::fs::remove_file(&copy);
         std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
-        // A copy of this test binary named phantom-service, running `sleeper` to stay alive.
-        let mut child =
-            std::process::Command::new(&copy).args(["tests::sleeper", "--exact", "--nocapture"]).env("PEER_SLEEPER", "1").spawn().unwrap();
+        // A copy of this test binary named phantom-service, running `sleeper` to stay alive. It
+        // prints a line once it is running, so the signal never races its start.
+        let filter = sleeper_filter();
+        let mut child = std::process::Command::new(&copy)
+            .args([filter.as_str(), "--exact", "--nocapture"])
+            .env("PEER_SLEEPER", "1")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        // libtest's own lines come first; if no test matched the filter the child ends and this hits EOF.
+        let (mut printed, mut ready) = (Vec::new(), false);
+        for line in std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap())) {
+            let line = line.unwrap();
+            if line == SLEEPER_READY {
+                ready = true;
+                break;
+            }
+            printed.push(line);
+        }
+        assert!(ready, "the sleeper never started (filter {filter:?}); it printed {printed:?}");
+        assert!(child.try_wait().unwrap().is_none(), "the sleeper has already exited");
         let target = Target {
             pid: child.id() as libc::pid_t,
             #[cfg(target_os = "linux")]
             pidfd: None,
         };
-        // Wait until it runs the copy (it's `phantom-service` once it has exec'd).
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        while exe(target.pid).is_ok_and(|exe| exe.file_name() != Some("phantom-service".as_ref())) {
-            assert!(std::time::Instant::now() < until);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
         target.terminate().unwrap();
         let status = child.wait().unwrap();
         std::os::unix::process::ExitStatusExt::signal(&status).expect("ended by a signal");
@@ -267,6 +288,8 @@ mod tests {
     #[test]
     fn sleeper() {
         if std::env::var_os("PEER_SLEEPER").is_some() {
+            println!("{SLEEPER_READY}");
+            std::io::Write::flush(&mut std::io::stdout()).unwrap();
             std::thread::sleep(std::time::Duration::from_secs(60));
         }
     }
