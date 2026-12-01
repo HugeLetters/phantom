@@ -4126,6 +4126,36 @@ fn cmd_z_then_close_at_once_ends_the_editor_as_it_showed() {
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "none of its steps left");
 }
 
+/// A click on an icon's tile, away from its chips, picks it for both halves, as its ◐ does; a chip
+/// picks only its half. The tile is a button, named for what it does.
+#[test]
+fn a_click_on_an_icons_tile_picks_both_halves_and_a_chip_only_its_half() {
+    let mut d = appearance_tab();
+    press(&mut d, "app-icon-edit");
+    let choice = |d: &Desk| d.settings.state.app_icon.choice.clone();
+    let pairs = manifest().pairs().to_vec();
+    press(&mut d, "icon-pair-1");
+    press(&mut d, "icon-full-moon");
+    assert_eq!(choice(&d), Some(Icons::One { icon: "full-moon".into() }), "the tile: both halves");
+    press(&mut d, "icon-dark-hour-dark");
+    assert_eq!(choice(&d), Some(Icons::Pair { dark: "dark-hour".into(), light: "full-moon".into() }), "a chip: its half only");
+    press(&mut d, "icon-phantom-light");
+    assert_eq!(choice(&d), Some(Icons::Pair { dark: "dark-hour".into(), light: "phantom".into() }), "a chip: its half only");
+    press(&mut d, "icon-dark-hour");
+    assert_eq!(choice(&d), Some(Icons::One { icon: "dark-hour".into() }), "the tile again: both, whatever the halves were");
+    press(&mut d, "icon-follow");
+    assert_eq!(choice(&d), None, "Follow theme's tile: following in both");
+    // The tile is a button, named as its ◐ chip's help says; a pair's is the same.
+    let named = |d: &Desk, key: &str| {
+        let e = d.settings.elements().into_iter().find(|e| e.path.ends_with(key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
+        (e.role, e.label)
+    };
+    assert_eq!(named(&d, "/icon-dark-hour"), ("button", Some("Use Dark Hour in Light and Dark".into())));
+    assert_eq!(named(&d, "/icon-follow"), ("button", Some("Follow the theme in Light and Dark".into())));
+    assert_eq!(named(&d, "/icon-pair-1").0, "button");
+    assert!(pairs.len() > 1);
+}
+
 /// A visit that ends where it began (A → B → A) leaves no step (#87).
 #[test]
 fn a_visit_to_the_app_icons_sheet_that_ends_where_it_began_leaves_no_step() {

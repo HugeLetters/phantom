@@ -814,7 +814,24 @@ impl Ui {
     /// under them `chips` (◐ ☀ ☾, [`Ui::icon_chip`]). An icon a person added has `remove`, an ×
     /// in its corner that shows while the pointer is on the tile. A side not drawn yet shows as a
     /// blank. Every tile is as wide and as tall as every other, so the grid lines up in columns.
-    pub fn icon_tile(&self, key: String, image: Option<&rune::Image>, label: &str, help: &str, chips: Vec<El>, remove: Option<El>) -> El {
+    ///
+    /// The tile is a button too: a press on it, away from its chips and ×, calls `on_press` (the ◐
+    /// chip's pick, both halves), the way a pair's tile does, and does nothing while `in_use` (both
+    /// halves are this icon). Its accessible name is `action` ("Use Dark Hour in Light and Dark"),
+    /// not the name drawn on it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn icon_tile<S: 'static>(
+        &self,
+        key: String,
+        image: Option<&rune::Image>,
+        label: &str,
+        action: &str,
+        help: &str,
+        in_use: bool,
+        chips: Vec<El>,
+        remove: Option<El>,
+        on_press: impl Fn(&mut S) + 'static,
+    ) -> El {
         let k = &self.k;
         let picture = el().size(PICTURE, PICTURE).radius(PICTURE * 0.22);
         let picture = match image {
@@ -822,10 +839,10 @@ impl Ui {
             None => picture.fill(k.c.layer_04),
         };
         let remove = remove.map(|remove| el().absolute(TILE_W - 30.0, 0.0).group_opacity(0.0, 1.0).child(remove));
-        col()
+        let mut tile = col()
             .key(key)
-            .role("group")
-            .label(label.to_owned())
+            .role("button")
+            .label(action.to_owned())
             .help(help.to_owned())
             .w(TILE_W)
             .h(TILE_H)
@@ -834,11 +851,17 @@ impl Ui {
             .items_center()
             .radius(k.radius.md)
             .fill(self.colors.tile_fill)
+            .focusable(true)
+            .focus_ring(2.0, 1.0, k.c.border_focus)
             .hover_group()
             .child(picture)
             .child(self.tile_name(label))
             .child(row().gap(CHIP_GAP).mt(CHIPS_MARGIN).children(chips))
-            .children(remove)
+            .children(remove);
+        if !in_use {
+            tile = tile.hover(k.c.hover).press(self.colors.pressed_over_hover).on_press(on_press);
+        }
+        tile
     }
 
     /// A chip under an App icon's tile: ◐ both halves (`half` `None`), ☀ Light, ☾ Dark (`Some(true)`),

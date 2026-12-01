@@ -75,6 +75,10 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   icon's), then, pressed again, Settings (`a_second_cmd_w_closes_settings_after_the_look_sheet`).
 - **The App icon's sheet** keeps its picks when closed by Esc or ⌘W, as one undo step
   (`changes/session.rs`).
+- **An icon's tile in that sheet is a button**: a click anywhere on it but its ☀ and ☾ chips (and an
+  added image's ×) picks the icon for both halves, as ◐ does, and a chip picks only its half. Its
+  accessible name is what ◐ does ("Use Dark Hour in Light and Dark"), and it hovers as a pair's tile
+  does (`a_click_on_an_icons_tile_picks_both_halves_and_a_chip_only_its_half`).
 
 ## Palette
 
