@@ -4,7 +4,7 @@
 #   bash -c "<this file>" remote SLOTS NICE DIR SECONDS BRANCH COMMIT SUBDIR SNAPREF [VAR=value...] -- command [args...]
 #
 # DIR (a leading ~/ is the worker's home) holds a clone of the repo, DIR/phantom, whose origin is
-# the Mac's. The script takes a free slot of SLOTS (flock(1) on /tmp/phantom-heavy.N, the Mac's lockf
+# the repo's GitHub; a snapshot of an unpushed tree is pushed into it over ssh (as refs/heavy/..., SNAPREF). The script takes a free slot of SLOTS (flock(1) on /tmp/phantom-heavy.N, the Mac's lockf
 # names), checks COMMIT out in the branch's worktree DIR/wt/<BRANCH> (made if missing), then runs the
 # command from SUBDIR of it under `nice -n NICE`, for at most SECONDS, with CARGO_TARGET_DIR
 # DIR/target.<slot> (the files that differ from the slot's last build touched first; every tracked file
@@ -109,10 +109,8 @@ prune() {
 {
     flock -w 300 7 || fail "the git lock stayed busy for 5 minutes"
     git -C "$main" fetch --quiet --prune origin || fail "git fetch failed in $main"
-    if [[ $snapref != - ]]; then # a snapshot: a throwaway ref, fetched by name, kept only as objects
-        git -C "$main" fetch --quiet origin "$snapref" || fail "couldn't fetch the snapshot $snapref"
-    fi
-    git -C "$main" cat-file -e "$commit^{commit}" 2>/dev/null || fail "$commit isn't on origin"
+    # A snapshot was pushed to this clone as the ref $snapref (heavy.sh deletes it after the run).
+    git -C "$main" cat-file -e "$commit^{commit}" 2>/dev/null || fail "$commit isn't on origin, nor pushed here"
     if [[ -e $wt ]]; then
         ours "$wt" || fail "$wt exists and isn't heavy.sh's worktree; leaving it alone"
         git -C "$wt" checkout --quiet --force --detach "$commit" && git -C "$wt" clean -fdq ||
@@ -153,6 +151,9 @@ if [[ $built != "$commit" ]]; then
         (cd "$wt" && git ls-files -z | xargs -0 touch -c --) || fail "couldn't refresh the file times in $wt"
     fi
     echo "$commit $branch" >"$stamp"
+    # Keep the slot's last commit alive in the clone (a snapshot's ref is deleted after its run), so
+    # the next diff against it works.
+    git -C "$main" update-ref "refs/heavy/slot-$slot" "$commit" 2>/dev/null
 fi
 echo "heavy: on $(hostname) (slot $slot), $branch at ${commit:0:10}: $*" >&2
 

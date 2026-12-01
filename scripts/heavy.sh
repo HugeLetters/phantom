@@ -13,9 +13,10 @@
 # answers and has a free slot; if its slots are all busy the Mac's free slot takes it, and if
 # neither is free it waits for whichever frees first. A worker that doesn't answer (a 3 s probe,
 # remembered for a minute) leaves the run to the Mac. Mac-only commands stay on the Mac. The worker runs the branch's pushed commit (scripts/remote.sh); a
-# tree that isn't pushed as it is (uncommitted changes, unpushed commits) goes as a snapshot pushed
-# to a throwaway ref refs/heavy/<branch>-<pid>, deleted when the run ends (a killed -9 run leaves
-# it: delete it with git push origin :refs/heavy/...). A detached HEAD stays on the Mac, loudly.
+# tree that isn't pushed as it is (uncommitted changes, unpushed commits) goes as a snapshot pushed over
+# ssh to the worker's own clone, never to origin (the repo is public), as a throwaway ref
+# refs/heavy/<branch>-<pid> there, deleted when the run ends (a killed -9 run leaves it: delete it with
+# git push <host>:<dir>/phantom :refs/heavy/...). A detached HEAD stays on the Mac, loudly.
 # Run from a worktree, a copy that differs from the main checkout's re-executes the main
 # checkout's, so the routing is always master's; the cwd's tree is what runs. Output streams back; the exit status is the
 # remote command's. A build there checks the code but leaves no binary here.
@@ -199,11 +200,19 @@ pushed() {
 }
 
 # A tree that isn't pushed as it is goes to the worker as a snapshot: a commit on HEAD holding the
-# working tree (tracked changes and untracked, unignored files), pushed to a throwaway ref
-# refs/heavy/<branch>-<pid> that is deleted when this script ends. Not visible as a branch or PR.
+# working tree (tracked changes and untracked, unignored files), pushed over ssh straight to the
+# worker's clone (never to origin: the repo is public) as a throwaway ref refs/heavy/<branch>-<pid>,
+# which is deleted there when this script ends. Not visible as a branch or PR.
 snap_ref=
+snap_url=
+worker_url() { # the worker's clone, as a git ssh URL (scp-like: a path relative to its home, or absolute)
+    local d=$remote_dir
+    [[ $d == "~/"* ]] && d=${d#"~/"}
+    echo "$remote:$d/phantom"
+}
+worker_git() { GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=3" git "$@"; }
 cleanup() {
-    [[ -n $snap_ref ]] && git push -q origin ":$snap_ref" >/dev/null 2>&1
+    [[ -n $snap_ref ]] && worker_git push -q "$snap_url" ":$snap_ref" >/dev/null 2>&1
     return 0
 }
 trap cleanup EXIT
@@ -220,9 +229,10 @@ snapshot() {
     [[ -n $tree ]] || { why="couldn't snapshot the tree"; return 1; }
     commit=$(git commit-tree "$tree" -p HEAD -m "heavy.sh snapshot of $branch") || { why="couldn't snapshot the tree"; return 1; }
     snap_ref=refs/heavy/${branch//[^A-Za-z0-9._-]/_}-$$
-    if ! git push -q origin "$commit:$snap_ref" >/dev/null 2>&1; then
+    snap_url=$(worker_url)
+    if ! worker_git push -q "$snap_url" "$commit:$snap_ref" >/dev/null 2>&1; then
         snap_ref=
-        why="couldn't push the snapshot to origin"
+        why="couldn't push the snapshot to $remote"
         return 1
     fi
     return 0
