@@ -7,7 +7,9 @@
 # the Mac's. The script takes a free slot of SLOTS (flock(1) on /tmp/phantom-heavy.N, the Mac's lockf
 # names), checks COMMIT out in the branch's worktree DIR/wt/<BRANCH> (made if missing), then runs the
 # command from SUBDIR of it under `nice -n NICE`, for at most SECONDS, with CARGO_TARGET_DIR
-# DIR/target.<slot> (files touched first if the slot last built another commit). Exits 75 when no
+# DIR/target.<slot> (the files that differ from the slot's last build touched first; every tracked file
+# if that commit is unknown). The slot is the free one that last built this commit, else this branch,
+# else the least recently used. Exits 75 when no
 # slot is free (or the branch's worktree is busy with another run) and 76 when the run couldn't be set up, else with the command's status.
 #
 # The slot's lock is held on fd 9, which the command and everything it starts inherit: the lock
@@ -35,11 +37,26 @@ fail() {
 }
 
 [[ -d $main/.git ]] || fail "no clone at $main"
+# Slot affinity: a slot's target dir is warm for what it built last (`.phantom-commit`: commit and
+# branch), so the free slot that last built this commit comes first, then one that last built this
+# branch, then the least recently used (the lock file's mtime, touched whenever a run takes the slot).
+# Lock order only; the stamp is read without the lock, and a stale read just picks a worse slot.
+slot_order() {
+    local s c b score m
+    for ((s = 1; s <= slots; s++)); do
+        c= b=
+        read -r c b <"$dir/target.$s/.phantom-commit" 2>/dev/null
+        if [[ -n $c && $c == "$commit" ]]; then score=0; elif [[ -n $b && $b == "$branch" ]]; then score=1; else score=2; fi
+        m=$(stat -c %Y "/tmp/phantom-heavy.$s" 2>/dev/null || echo 0)
+        echo "$score $m $s"
+    done | sort -n -k1,1 -k2,2 -k3,3 | cut -d' ' -f3
+}
 slot=
-for ((s = 1; s <= slots; s++)); do
+for s in $(slot_order); do
     exec 9>>"/tmp/phantom-heavy.$s" || continue
     if flock -n 9; then
         slot=$s
+        touch "/tmp/phantom-heavy.$s"
         break
     fi
     exec 9>&-
@@ -118,14 +135,24 @@ export CARGO_TARGET_DIR=$dir/target.$slot
 # build. A worktree moved back to an older commit has sources older than another branch's build in
 # the slot: cargo calls them fresh and links that branch's crates (the tests run against the wrong
 # code). So when the slot's last build wasn't of this commit, every tracked file gets the current
-# time: the workspace's crates rebuild, the dependencies (outside the worktree) don't. The stamp
-# is dropped first and written once the touching is done, so an interrupted touch is redone.
+# time: the workspace's crates rebuild, the dependencies (outside the worktree) don't. A file the
+# same in the slot's last commit and this one has the content cargo built, whatever its time, so with
+# that commit at hand only `git diff --name-only <last> <commit>` is touched (a few files when the
+# branch moved on: an incremental build), else every tracked file. The stamp (commit and branch, one
+# line) is dropped first and written once the touching is done, so an interrupted touch is redone.
 stamp=$CARGO_TARGET_DIR/.phantom-commit
-if [[ $(cat "$stamp" 2>/dev/null) != "$commit" ]]; then
+built=
+read -r built _ <"$stamp" 2>/dev/null
+if [[ $built != "$commit" ]]; then
     rm -f "$stamp"
-    mkdir -p "$CARGO_TARGET_DIR" && (cd "$wt" && git ls-files -z | xargs -0 touch -c --) ||
-        fail "couldn't refresh the file times in $wt"
-    echo "$commit" >"$stamp"
+    mkdir -p "$CARGO_TARGET_DIR" || fail "couldn't make $CARGO_TARGET_DIR"
+    if [[ -n $built ]] && git -C "$wt" cat-file -e "$built^{commit}" 2>/dev/null; then
+        git -C "$wt" diff --name-only -z "$built" "$commit" | (cd "$wt" && xargs -0 -r touch -c --)
+        [[ ${PIPESTATUS[0]} == 0 && ${PIPESTATUS[1]} == 0 ]] || fail "couldn't refresh the file times in $wt"
+    else
+        (cd "$wt" && git ls-files -z | xargs -0 touch -c --) || fail "couldn't refresh the file times in $wt"
+    fi
+    echo "$commit $branch" >"$stamp"
 fi
 echo "heavy: on $(hostname) (slot $slot), $branch at ${commit:0:10}: $*" >&2
 

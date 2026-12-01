@@ -25,6 +25,15 @@
 # every run stays on the Mac.
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
 #   PHANTOM_HEAVY_SLOTS              the Mac's slots (2)
+# One command shape: `-p X` (and `--package X`) on build, check, clippy and `nextest run` becomes
+# `--workspace` (nextest runs only `package(X)`'s tests, `-E 'package(X)'`). Cargo unifies a
+# dependency's features over the packages a command selects, so `-p gui`, `-p service` and
+# `--workspace` each build tokio, objc2, windows... with other features, and a target dir that saw
+# one shape rebuilt them all for the next (120-374 s). Left alone: `cargo test` (it has no filter),
+# commands with target, feature or filter flags (--test, --bin, --features, -E...), and any `--workspace`
+# already there. PHANTOM_HEAVY_DRYRUN=1 prints the command that would run and exits.
+# The Mac's slots are only locks (each worktree has its own target/), so there is no warm slot to prefer
+# here; the worker's slots are chosen by affinity (scripts/remote.sh).
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
 # The marker with-timeout.sh wants before it runs cargo: its commands come through here.
 export PHANTOM_HEAVY=1
@@ -74,6 +83,54 @@ if [[ -n $remote && -e $off_file ]]; then
     remote=
     [[ $where == remote ]] && where=
 fi
+
+# One command shape (see the header): sets norm to the command with its `-p X` replaced by
+# `--workspace` (and, for nextest run, a package filter), or leaves it empty when nothing changes.
+norm=()
+normalise() {
+    local i=0 n sub run= a in_dd= pkgs=() out=() pre=() post=() filter p
+    local args=("$@")
+    n=${#args[@]}
+    while ((i < n)); do
+        case ${args[i]} in env | [A-Za-z_]*=*) out+=("${args[i]}"); i=$((i + 1)) ;; *) break ;; esac
+    done
+    [[ ${args[i]:-} == cargo ]] || return 0
+    out+=(cargo)
+    i=$((i + 1))
+    if [[ ${args[i]:-} == +* ]]; then out+=("${args[i]}"); i=$((i + 1)); fi
+    sub=${args[i]:-}
+    case $sub in
+    build | check | clippy) ;;
+    nextest) [[ ${args[i + 1]:-} == run ]] || return 0; run=yes ;;
+    *) return 0 ;;
+    esac
+    out+=("$sub")
+    i=$((i + 1))
+    if [[ -n $run ]]; then out+=(run); i=$((i + 1)); fi
+    for ((; i < n; i++)); do
+        a=${args[i]}
+        if [[ -n $in_dd ]]; then post+=("$a"); continue; fi
+        case $a in
+        --) in_dd=yes; post+=("$a") ;;
+        --workspace | --all | --exclude | --exclude=* | --manifest-path | --manifest-path=* | --test | --test=* | --bin | --bin=* | \
+            --lib | --example | --example=* | --bench | --bench=* | --doc | --features | --features=* | -F | -F?* | \
+            --no-default-features | --all-features | -E | --filterset | --filterset=* | --filter-expr | --filter-expr=*)
+            return 0 ;;
+        -p | --package) pkgs+=("${args[i + 1]:-}"); i=$((i + 1)) ;;
+        -p?*) pkgs+=("${a#-p}") ;;
+        --package=*) pkgs+=("${a#--package=}") ;;
+        *) pre+=("$a") ;;
+        esac
+    done
+    ((${#pkgs[@]} > 0)) || return 0
+    for p in "${pkgs[@]}"; do
+        [[ $p =~ ^[A-Za-z0-9_-]+$ ]] || return 0 # a spec with a version or a glob: leave it
+        filter+="${filter:+ | }package($p)"
+    done
+    out+=(--workspace)
+    [[ -n $run ]] && out+=(-E "$filter")
+    norm=("${out[@]}" ${pre[@]+"${pre[@]}"} ${post[@]+"${post[@]}"})
+}
 
 # Whether Linux can run the command as it would here. Anything but cargo stays on the Mac (stills,
 # codesign, hdiutil), as do cargo fmt (a worker may lack rustfmt) and gui's appkit and open_events
@@ -216,6 +273,17 @@ on_mac() {
         [ $rc -ne 75 ] && exit $rc
     done
 }
+
+secs=$1
+normalise "${@:2}"
+if ((${#norm[@]} > 0)); then
+    echo "heavy: one command shape: ${norm[*]}" >&2
+    set -- "$secs" "${norm[@]}"
+fi
+if [[ -n ${PHANTOM_HEAVY_DRYRUN:-} ]]; then
+    echo "${*:2}"
+    exit 0
+fi
 
 # The worker, if it can take the run: sets use_remote to yes or no. A worker that failed its probe
 # in the last minute (down_file) is skipped without even the git check: the run goes to the Mac.
