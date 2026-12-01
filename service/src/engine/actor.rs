@@ -2366,7 +2366,7 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
 /// bytes of the pieces it has (its pieces file in its `session` folder) that hold a byte other than
 /// zero, as its storage in `trashed` read them. A piece of zeros alone proves nothing of whose a file
 /// is: any file of zeros holds it (#374). Nor does one whose bytes of a file were read from what's
-/// kept aside of it: they aren't in the file, which may be the person's put at its path since (#621).
+/// kept aside of it, the file holding others: the person's, put at its path since, say (#621).
 /// Nothing read, or nothing saved: `have` as it is.
 fn counted(have: &[u64], session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<u64> {
     let shown = trashed.shown(&record.info_hash);
