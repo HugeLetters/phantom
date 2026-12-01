@@ -33,20 +33,28 @@
 
    **UI wording and layout rules** are in [gui/GUIDELINES.md](../gui/GUIDELINES.md). When the user
    corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.
-4. **Checks:** `cargo fmt --check` clean, `cargo build` without warnings and the default suite
-   green: `cargo nextest run --workspace`, then `cargo test -p gui --test appkit --test open_events` (their own
-   harness, which nextest can't list; seconds). Also
-   `scripts/heavy.sh <seconds> cargo clippy --workspace --all-targets`: it must stay warning-free
-   (the workspace's lints are in the root `Cargo.toml`; allow one in code with a reason, not by
-   ignoring it). It is not yet run with `-D warnings`: that comes after the engine's lints are
-   fixed, once the gate PRs (#494/#511) land (Clippy part 2, #586). `lifecycle` and `machine` deny
-   `clippy::wildcard_enum_match_arm`, so a `decide` stays one written decision per state and
-   event.
+4. **Checks:** three tiers; CI does the wide ones, so you don't.
+   1. *Local, while working:* `cargo fmt`; the tests your change adds or touches (a new one seen
+      failing before it passes); `cargo check` of the touched crates. Don't run the full workspace,
+      clippy or the Windows check locally unless CI is down. Only what CI can't do stays local:
+      stills and GIFs (step 5), measurements, Linux desktop checks, installing a build.
+   2. *PR CI, required to merge* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint
+      (fmt, clippy `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`),
+      Windows (a real MSVC `cargo check`). The *Long runs* job (engine and lifecycle at
+      `PROPTEST_CASES=256`, GUI generated tests at 500) also runs on a PR that touches
+      `service/src/engine/`, `lifecycle/`, `gui/src/model`, `gui/src/tests/generated.rs`,
+      `cases/` or `proptest-regressions/`; on any other PR it skips its steps and passes at once.
+      `master` is protected: merge only on green. A known flake gets one rerun
+      (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
+      If the macOS job gets no runner for 30 minutes, run the macOS part locally
+      (`scripts/heavy.sh`, `PHANTOM_HEAVY_WHERE=mac`) and say so in the PR.
+   3. *Master CI:* after every merge the same workflow runs the long runs again. A failure
+      reaches the desk through the existing automation. Run a long run locally only to reproduce
+      a CI failure, with its seed (`PROPTEST_CASES` as in CI).
 
-   - **CI** (`.github/workflows/ci.yml`, GitHub-hosted runners only) runs on every PR and every push to master: fmt and clippy `-D warnings`, the suite on Linux and macOS (plus `appkit` and `open_events`), a real MSVC `cargo check --workspace --all-targets` and the platform-free crates' tests on Windows, and, on master only, the long runs (engine `PROPTEST_CASES=256`, GUI 500). It stays in the background: a PR is not merged red.
-   - **Windows type-check**, with the laptop up (CI does the real one; this local stub stays for now): `PHANTOM_HEAVY_WHERE=remote scripts/heavy.sh 1500 scripts/windows-check.sh`.
-     A new failure means code outside the seam, or a new gap to list in
-     [docs/platform-parity.md](platform-parity.md#windows-gaps).
+   `lifecycle` and `machine` deny `clippy::wildcard_enum_match_arm`, so a `decide` stays one
+   written decision per state and event. The Windows gaps CI finds are listed in
+   [docs/platform-parity.md](platform-parity.md#windows-gaps).
 
    **Read failures from a log, don't rerun to see them.** Send a suite's output to a file in your
    scratchpad and read the failures there. A docs-only or test-only change reruns only what it
@@ -80,22 +88,9 @@
    `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
    a real bug unless it's a macOS assumption in the test (then gate the test to macOS).
 
-   **How long a run, when:**
-   - *While changing code:* the default suite (16–32 generated cases per property) plus the
-     specific test you're working on.
-   - *Once, when the PR goes up for review:* the default suite, plus the long runs for the areas
-     it touches: `PROPTEST_CASES=256` for the engine model, race, oracle and lifecycle tests,
-     `500` for the GUI. Give each long run its own command, so its time isn't put down to
-     another. A review-fix round reruns long only the area its fixes touched; a reviewer reuses
-     the author's long results unless a finding calls them into question.
-   - *After a rebase:* if it only brought in master's changes (no conflicts in logic), the
-     default suite is enough. Real conflicts in logic rerun long the touched area only.
-   - *After each merge to master* the coordinator runs every long run in the background, from
-     the main checkout. It blocks nothing: a failure becomes an issue, with its seed or shrunk
-     case.
-   - *Flake hunts* use heavy load on purpose (parallel runs plus CPU burners), but never while
-     another agent has a check run going: that load makes its unrelated timing-sensitive tests
-     fail falsely. Check `pgrep -fl 'cargo|nextest'` for other worktrees first.
+   **Flake hunts** use heavy load on purpose (parallel runs plus CPU burners), but never while
+   another agent has a check run going: that load makes its unrelated timing-sensitive tests
+   fail falsely. Check `pgrep -fl 'cargo|nextest'` for other worktrees first.
 
    **Keep tests fast.** A test's budget is 20 s on an idle machine: nextest flags one past it SLOW,
    and `cargo nextest run --workspace --profile budget` fails it there unless that profile lists it,
