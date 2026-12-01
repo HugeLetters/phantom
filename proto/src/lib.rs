@@ -545,11 +545,16 @@ pub enum Fault {
 pub const REPLACE_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a service's stop may go without progress before the service exits without finishing
-/// it, leaving its torrents as after a crash. Shorter than [`REPLACE_WITHIN`], so a service held by
-/// a call that never returns is gone by itself before a client would tell it to quit.
+/// it, leaving its torrents as after a crash. Shorter than [`REPLACE_WITHIN`], so a stop that makes
+/// no progress from its start (held by a call that never returns) is gone by itself before a client
+/// would tell it to quit. A stop that makes progress and then sticks has its 20 s counted from its
+/// last progress, so it can outlast `REPLACE_WITHIN`, and the client may tell it to quit first.
 pub const STOP_WITHIN: Duration = Duration::from_secs(20);
 
-const _: () = assert!(STOP_WITHIN.as_secs() < REPLACE_WITHIN.as_secs(), "a stuck stop ends before a client tells it to quit");
+const _: () = assert!(
+    STOP_WITHIN.as_secs() < REPLACE_WITHIN.as_secs(),
+    "a stop with no progress from its start ends before a client tells it to quit"
+);
 
 /// How many actions the undo stack holds: the oldest goes past it.
 pub const UNDO_DEPTH: usize = 20;

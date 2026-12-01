@@ -1314,22 +1314,17 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
     }
 }
 
-/// A stop held by a Move to Trash, past the gate after its first file, with its watchdog
-/// ([`crate::run::watch_stop`]) looking by hand, of `patience`, and what tells it exited.
-async fn watched_trashing_stop(
-    dir: &Path,
-    patience: crate::run::Patience,
-) -> (
-    Arc<Engine>,
-    super::trash::Gate,
-    std::sync::mpsc::SyncSender<()>,
-    std::sync::mpsc::Receiver<()>,
-    crate::run::Watched,
-    Vec<tokio::task::JoinHandle<()>>,
-) {
-    let (engine, gate, id) = gated_pack(dir).await;
+/// Each item a trashing moves during a stop raises the stop's progress count (what the service's
+/// watchdog reads, [`crate::run::watch_stop`]): it waits for each item's own effect, its save, and
+/// never for a number of looks.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_item_a_trashing_moves_during_a_stop_raises_its_progress() {
+    let dir = temp();
+    let (pack, data) = (dir.path().join("downloads/pack"), dir.path().join("data"));
+    let (engine, gate, id) = gated_pack(dir.path()).await;
+    let _opens = OpensTrash(gate.clone());
     let engine = Arc::new(engine);
-    super::trash::hold_under(&gate, &dir.join("downloads/pack/a.bin"));
+    super::trash::hold_under(&gate, &pack.join("a.bin"));
     let trashing = tokio::spawn({
         let moved = engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] });
         async move { drop(moved.await) }
@@ -1340,70 +1335,21 @@ async fn watched_trashing_stop(
         async move { engine.stop().await }
     });
     stop_begun(&engine).await;
-    let (look, looks) = crate::run::looks_by_hand();
-    let (exits, exited) = std::sync::mpsc::channel();
-    let watched = crate::run::watch_stop(engine.progress(), patience, looks, move || exits.send(()).unwrap());
-    (engine, gate, look, exited, watched, vec![trashing, stopping])
-}
-
-/// A stop held by a trashing that keeps moving items outlasts its deadline: the watchdog counts
-/// looks without progress, not the stop's length, so a big Delete or a slow trash isn't cut short.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stop_whose_trashing_keeps_moving_items_outlasts_its_deadline() {
-    let dir = temp();
-    let patience = crate::run::Patience { warn_after: 1, exit_after: 3 };
-    let (engine, gate, look, exited, watched, tasks) = watched_trashing_stop(dir.path(), patience).await;
-    let _opens = OpensTrash(gate.clone());
-    let mut looked = 0;
-    for next in ["b.bin", "c.bin", ""] {
-        // One look short of the deadline,
-        for _ in 1..patience.exit_after {
-            look.send(()).expect("it doesn't exit");
-            looked += 1;
-        }
-        // then an item moves.
-        if !next.is_empty() {
-            let before = engine.progress().so_far();
-            super::trash::hold_under(&gate, &dir.path().join("downloads/pack").join(next));
-            for _ in 0..1000 {
-                if engine.progress().so_far() > before {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
+    for next in ["b.bin", "c.bin"] {
+        let before = engine.progress().so_far();
+        super::trash::hold_under(&gate, &pack.join(next));
+        saved_as_moved(&data, &pack.join(next)).await;
+        for _ in 0..1000 {
+            if engine.progress().so_far() > before {
+                break;
             }
-            assert!(engine.progress().so_far() > before, "{next} moved");
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        assert!(engine.progress().so_far() > before, "{next} moved: counted");
     }
-    assert!(looked >= 2 * patience.exit_after, "past the deadline twice over");
     super::trash::hold(&gate, false);
-    for task in tasks {
-        task.await.unwrap();
-    }
-    drop((look, watched));
-    assert!(exited.try_recv().is_err(), "it never exited");
-}
-
-/// A stop held by a trashing that stops moving items exits once its deadline passes without
-/// progress, the trashing still held.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stop_whose_trashing_stops_moving_items_exits_after_its_deadline() {
-    let dir = temp();
-    let patience = crate::run::Patience { warn_after: 1, exit_after: 3 };
-    let (_engine, gate, look, exited, _watched, tasks) = watched_trashing_stop(dir.path(), patience).await;
-    let _opens = OpensTrash(gate.clone());
-    let mut looked = 0;
-    while look.send(()).is_ok() {
-        looked += 1;
-        assert!(looked <= 10, "it never exits");
-    }
-    exited.recv_timeout(Duration::from_secs(5)).expect("exited");
-    // The first look may still see the stop's start.
-    assert!((patience.exit_after..=patience.exit_after + 1).contains(&looked), "after {looked} looks");
-    assert!(super::trash::waiting(&gate), "the trashing still held");
-    super::trash::hold(&gate, false);
-    for task in tasks {
-        task.await.unwrap();
-    }
+    trashing.await.unwrap();
+    stopping.await.unwrap();
 }
 
 /// Waits until `item` is saved as moved to the Trash in `data`, by a Delete (in its torrent's

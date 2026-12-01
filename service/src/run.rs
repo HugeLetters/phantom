@@ -294,7 +294,23 @@ pub(crate) struct Patience {
     pub(crate) exit_after: u64,
 }
 
+/// What a watchdog does after some looks in a row without progress.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Verdict {
+    Waits,
+    Warns,
+    Exits,
+}
+
 impl Patience {
+    fn verdict(self, still: u64) -> Verdict {
+        match still {
+            n if n >= self.exit_after => Verdict::Exits,
+            n if n == self.warn_after => Verdict::Warns,
+            _ => Verdict::Waits,
+        }
+    }
+
     /// A Shutdown's: [`WARN_AFTER`], then [`proto::STOP_WITHIN`], without progress.
     const SHUTDOWN: Self =
         Self { warn_after: WARN_AFTER.as_secs() / LOOK_EVERY.as_secs(), exit_after: proto::STOP_WITHIN.as_secs() / LOOK_EVERY.as_secs() };
@@ -344,13 +360,21 @@ pub(crate) fn watch_stop(
             }
             still += 1;
             let secs = still * LOOK_EVERY.as_secs();
-            if still == patience.warn_after {
-                warn!(secs, "the engine's stop has made no progress for a while");
-            }
-            if still >= patience.exit_after {
-                tracing::error!(secs, "the engine's stop made no progress: exiting without it, which leaves its torrents as after a crash");
-                exit();
-                return;
+            match patience.verdict(still) {
+                Verdict::Waits => {}
+                Verdict::Warns => warn!(secs, "the engine's stop has made no progress for a while"),
+                Verdict::Exits => {
+                    // The stop ended in the meantime (the watch was dropped): nothing to exit from.
+                    if matches!(watched.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) {
+                        return;
+                    }
+                    tracing::error!(
+                        secs,
+                        "the engine's stop made no progress: exiting without it, which leaves its torrents as after a crash"
+                    );
+                    exit();
+                    return;
+                }
             }
         }
     };
@@ -1034,6 +1058,61 @@ mod stop_tests {
     /// `main`'s stop of the engine is watched: an engine whose actor is held as its stop begins, in
     /// a call that never returns (as a read waiting on a privacy prompt held it), makes no progress,
     /// so once the deadline passes the service removes its socket and exits, the engine still held.
+    /// The watchdog's looks, exactly: each look without progress counts toward its warning and its
+    /// exit, and one that sees progress starts the count again. The looks run on its own thread,
+    /// each bumping the counter first or not, as scripted.
+    #[test]
+    fn the_watchdog_exits_after_exactly_its_looks_without_progress_and_progress_resets_them() {
+        let patience = Patience { warn_after: 2, exit_after: 4 };
+        assert_eq!(
+            (1..=5).map(|n| patience.verdict(n)).collect::<Vec<_>>(),
+            [Verdict::Waits, Verdict::Warns, Verdict::Waits, Verdict::Exits, Verdict::Exits]
+        );
+        let progress = engine::Progress::default();
+        // Three looks of nothing, then progress, then looks of nothing until it exits.
+        let script = [false, false, false, true, false, false, false, false, false];
+        let looked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (exits, exited) = std::sync::mpsc::channel();
+        let look = {
+            let (progress, looked) = (progress.clone(), looked.clone());
+            move |_: &std::sync::mpsc::Receiver<()>| {
+                let n = looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if script[n] {
+                    progress.made();
+                }
+                true
+            }
+        };
+        let _watched = watch_stop(progress, patience, look, move || exits.send(()).unwrap());
+        exited.recv_timeout(Duration::from_secs(5)).expect("exited");
+        assert_eq!(looked.load(std::sync::atomic::Ordering::SeqCst), 8, "3 still, 1 reset, then 4 still");
+    }
+
+    /// A watch dropped (the stop over) just as its deadline passes doesn't exit.
+    #[test]
+    fn a_watchdog_whose_stop_ended_does_not_exit() {
+        let slot = Arc::new(std::sync::Mutex::new(None::<Watched>));
+        let (go, goes) = std::sync::mpsc::channel::<()>();
+        let (looked, looks) = std::sync::mpsc::channel::<()>();
+        let (exits, exited) = std::sync::mpsc::channel::<()>();
+        let look = {
+            let slot = slot.clone();
+            let mut once = true;
+            move |_: &std::sync::mpsc::Receiver<()>| {
+                goes.recv().unwrap();
+                // The stop ends during this look, just before its verdict.
+                drop(slot.lock().unwrap().take());
+                std::mem::take(&mut once).then(|| looked.send(()).unwrap()).is_some()
+            }
+        };
+        let watched =
+            watch_stop(engine::Progress::default(), Patience { warn_after: 1, exit_after: 1 }, look, move || exits.send(()).unwrap());
+        *slot.lock().unwrap() = Some(watched);
+        go.send(()).unwrap();
+        looks.recv_timeout(Duration::from_secs(5)).expect("looked");
+        assert!(exited.recv_timeout(Duration::from_millis(500)).is_err(), "it didn't exit");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_stop_held_in_a_call_that_never_returns_removes_the_socket_and_exits() {
         let dir = tempfile::tempdir().unwrap();
