@@ -893,6 +893,24 @@ fn spec() -> AppSpec<Phantom> {
                 let path = "/Volumes/An External Drive With a Long Name/Downloads/Big Buck Bunny (2008) [1080p x265 10bit]/Big Buck Bunny (2008) 1080p.mkv";
                 platform::show(s, std::path::Path::new(path), platform::Show::Open);
             }),
+            // A torrent paused at 0%, nothing of it on disk but its destination: its row menu (as a
+            // right-click on the row opens it) has Reveal, which shows where the files will go, and
+            // no Open.
+            ("reveal-destination", |s| {
+                struct DestinationOnly;
+                impl platform::Finder for DestinationOnly {
+                    fn show(&mut self, _: &std::path::Path, _: platform::Show) -> Result<(), platform::ShowError> {
+                        Ok(())
+                    }
+                    fn exists(&self, path: &std::path::Path) -> bool {
+                        path == std::path::Path::new("/Users/me/Downloads")
+                    }
+                }
+                let new = t(10, "Sintel (2010)", Status::Paused, 0, 1200 * MIB, 0, 0, 0);
+                s.service = Box::new(demo_service().with_torrents(vec![new]));
+                s.finder = Box::new(DestinationOnly);
+                s.table.select("10");
+            }),
             // A receipt: an add, its torrent's name in the list.
             ("receipt", |s| {
                 s.service = Box::new(demo_service());
