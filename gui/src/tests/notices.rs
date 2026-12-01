@@ -782,6 +782,32 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
     }
 }
 
+/// A Show that fails after the finder took it (Linux runs its commands on a thread) is told when
+/// the app next polls, as a failure at once is, with the path and the reason in the list; once.
+#[test]
+fn a_show_that_fails_later_is_told_with_its_path_and_the_reason() {
+    use crate::platform::{Failed, Finder, Show, ShowError};
+    struct Later(Vec<Failed>);
+    impl Finder for Later {
+        fn show(&mut self, _: &std::path::Path, _: Show) -> Result<(), ShowError> {
+            Ok(())
+        }
+        fn exists(&self, _: &std::path::Path) -> bool {
+            true
+        }
+        fn failed(&mut self) -> Vec<Failed> {
+            std::mem::take(&mut self.0)
+        }
+    }
+    let mut rt = app(MemoryService::new());
+    let why = ShowError::NoFinder("No such file or directory".into());
+    rt.state.finder = Box::new(Later(vec![("/home/me/Downloads/a.mkv".into(), Show::Reveal, why)]));
+    settle(&mut rt);
+    settle(&mut rt);
+    assert_eq!(rt.state.bar.entries().len(), 1, "told once");
+    assert_eq!(rt.state.bar.newest().expect("a notice").short, client::display::cant_start_finder());
+}
+
 const KEPT: &str = "/Users/me/Library/Application Support/Phantom/records.invalid.db";
 
 /// A torrent list set aside as damaged (#308): a warning that stays until dismissed, the line in

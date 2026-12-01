@@ -1,12 +1,14 @@
 //! macOS integration: what the system hands Phantom from outside its window, the magnet links
 //! clicked anywhere and the .torrent files opened from Finder (the bundle declares both), and
-//! what Phantom hands it: Open and Reveal in Finder, the App icon, the menu bar's own items, and
+//! what Phantom hands it: Open and Reveal in Finder (Linux: `xdg-open`, the file manager), the App icon, the menu bar's own items, and
 //! the Settings window's frame, kept from one run to the next ([`remember_frame`]). On Linux the
 //! same two hooks get a launch's magnet link or file from its arguments ([`launch_args`]).
 
 pub mod app_icon;
 pub mod desktop_entry;
 pub mod dock_icon;
+#[cfg(target_os = "linux")]
+pub mod file_manager;
 pub mod instance;
 #[cfg(target_os = "linux")]
 pub mod launch_args;
@@ -183,16 +185,71 @@ pub trait Finder {
     fn news(&self) -> bool {
         false
     }
+    /// The Shows that failed after `show` returned `Ok` (Linux runs its commands on a thread),
+    /// each once; the app tells them as `show` does its own failures ([`tell_failed`]).
+    fn failed(&mut self) -> Vec<Failed> {
+        Vec::new()
+    }
 }
 
-/// Runs `open`.
-pub struct SystemFinder(looks::Looks);
+/// A Show that failed after [`Finder::show`] returned: what was shown, and why not.
+pub type Failed = (PathBuf, Show, ShowError);
+
+/// Runs `open` (macOS); on Linux `xdg-open` and the file manager's `ShowItems` ([`file_manager`]),
+/// off the UI thread, a failure told by [`Finder::failed`].
+pub struct SystemFinder {
+    looks: looks::Looks,
+    #[cfg(target_os = "linux")]
+    wake: Arc<dyn Fn() + Send + Sync>,
+    failed: Arc<Mutex<Vec<Failed>>>,
+}
 
 impl SystemFinder {
-    /// `wake` has the app draw what a look at the disk found.
+    /// `wake` has the app draw what a look at the disk found, or a Show that failed.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(looks::Looks::new(wake))
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let looks = looks::Looks::new({
+            let wake = wake.clone();
+            move || wake()
+        });
+        Self {
+            looks,
+            #[cfg(target_os = "linux")]
+            wake,
+            failed: Arc::default(),
+        }
     }
+
+    /// `gdbus` and `xdg-open` run to their end, so on a thread of their own; a failure comes back
+    /// through `failed`.
+    #[cfg(target_os = "linux")]
+    fn show_on_linux(&self, path: &Path, how: Show) -> Result<(), ShowError> {
+        let commands = file_manager::commands(path, how, path.is_dir());
+        let (path, failed, wake) = (path.to_owned(), self.failed.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            if let Err(why) = file_manager::run(&commands, &mut file_manager::Processes) {
+                failed.lock().unwrap().push((path, how, ShowError::NoFinder(why)));
+                wake();
+            }
+        });
+        Ok(())
+    }
+}
+
+/// The arguments of the Mac's `open` for `path`: `-R` (selected in Finder) to reveal.
+#[cfg(not(target_os = "linux"))]
+fn open_args(path: &Path, how: Show) -> Vec<&std::ffi::OsStr> {
+    let flag = (how == Show::Reveal).then(|| std::ffi::OsStr::new("-R"));
+    flag.into_iter().chain([path.as_os_str()]).collect()
+}
+
+/// The Mac's commands stay `open` and `open -R`.
+#[cfg(all(test, not(target_os = "linux")))]
+#[test]
+fn the_mac_still_runs_open_and_open_dash_r() {
+    let path = Path::new("/Users/me/Downloads/a b.mkv");
+    assert_eq!(open_args(path, Show::Open), ["/Users/me/Downloads/a b.mkv"]);
+    assert_eq!(open_args(path, Show::Reveal), ["-R", "/Users/me/Downloads/a b.mkv"]);
 }
 
 impl Finder for SystemFinder {
@@ -200,11 +257,17 @@ impl Finder for SystemFinder {
         if !path.exists() {
             return Err(ShowError::NotOnDisk);
         }
-        let mut open = Command::new("open");
-        if how == Show::Reveal {
-            open.arg("-R");
+        #[cfg(not(target_os = "linux"))]
+        {
+            // The Mac's `open` (Windows has no file manager arm yet: the same, which fails there).
+            Command::new("open").args(open_args(path, how)).spawn().map(drop).map_err(|e| ShowError::NoFinder(e.to_string()))
         }
-        open.arg(path).spawn().map(drop).map_err(|e| ShowError::NoFinder(e.to_string()))
+        #[cfg(target_os = "linux")]
+        self.show_on_linux(path, how)
+    }
+
+    fn failed(&mut self) -> Vec<Failed> {
+        std::mem::take(&mut *self.failed.lock().unwrap())
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -212,11 +275,11 @@ impl Finder for SystemFinder {
     }
 
     fn seen(&self, path: &Path) -> bool {
-        self.0.there(path, |path| std::fs::symlink_metadata(path).is_ok())
+        self.looks.there(path, |path| std::fs::symlink_metadata(path).is_ok())
     }
 
     fn news(&self) -> bool {
-        self.0.news()
+        self.looks.news()
     }
 }
 
@@ -410,6 +473,17 @@ fn show_as(s: &mut Phantom, path: &Path, how: Show, asked: Show, of: Option<Torr
         ShowError::NoFinder(reason) => (display::cant_start_finder(), reason),
     };
     s.bar.tell(Notice::error(short).with_listing(display::show_failed_listing(path, &reason)));
+}
+
+/// Tells the Shows that failed on the finder's own thread, as [`show`] tells its failures; whether
+/// there was one.
+pub fn tell_failed(s: &mut Phantom) -> bool {
+    let failed = s.finder.failed();
+    let any = !failed.is_empty();
+    for (path, how, why) in failed {
+        cant_show(s, &path, how, why, None);
+    }
+    any
 }
 
 /// Tells why `path` couldn't be shown: Phantom's few words in the bar, the path and the reason in

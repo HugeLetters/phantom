@@ -12,7 +12,6 @@ works there.
 
 | Feature | Where | Issue |
 |---|---|---|
-| Open and Show in Files: `SystemFinder` runs macOS's `open`, so on Linux the command fails | `platform::SystemFinder::show` | none |
 | The menu bar: Rune's native menu is macOS-only, so Undo, Settings…, Quit and the App icon picker have no place in the window | `platform::menu_bar::sync` (does nothing off macOS) | #175 (parked) |
 | The App icon you pick shows in the dock; the choice itself is kept | `platform::app_icon`; `main::app_icon` has no `show` off macOS | #564 |
 | A menu entry the app writes itself, and a tarball to share | `scripts/package-linux.sh` (not on master) | #506, PR #546 |
@@ -40,6 +39,7 @@ works there.
 | Magnet links and `.torrent` files: Phantom is offered for them in the file manager and "Open With" (the entry's `MimeType`, `Exec=… %u`), never made the default; `phantom-gui 'magnet:?…'` and `phantom-gui a.torrent` add them at launch and to a running Phantom | `gui/src/platform/launch_args.rs` (Rune drops a bare `magnet:?…` and a plain path, so the GUI re-executes with them as `magnet://?…` and `file://…`), `desktop_entry.rs`; tests there, `a_magnet_in_a_launchs_arguments_is_added_as_a_link_event_is`, `gui/tests/desktop_entry.rs` |
 | A menu entry the app writes itself, and a tarball to share (#506) | `gui/src/platform/desktop_entry.rs`, `gui/tests/desktop_entry.rs`; `scripts/package-linux.sh` |
 | Phantom among the apps for magnet links and .torrent files, with no default set by it | `gio mime x-scheme-handler/magnet` lists it with another client still the default when `mimeapps.list` names one. **Where it names none**, GLib takes the first registered app and the user's own `~/.local/share/applications` comes first, so Phantom is then the one that opens them | checked on the laptop, in a temporary `XDG_DATA_HOME` and `XDG_CONFIG_HOME` |
+| Open (`xdg-open`) and Show in Files (FreeDesktop `ShowItems` through `gdbus`, `xdg-open` on the folder if that fails); a failure is the notice "Can't open Files" | `gui/src/platform/file_manager.rs`, `linux_shows_a_file_or_a_folder_through_the_file_manager_and_falls_back_to_its_folder`, `the_folder_is_opened_only_when_showing_the_item_failed`; `a_show_that_fails_later_is_told_with_its_path_and_the_reason` |
 | Installing for the current user | `scripts/install-linux.sh` (the Mac's is `scripts/install-mac.sh`) |
 
 ## Different on purpose
@@ -93,5 +93,5 @@ Unix-only engine code behind the seam, so the check then type-checks the service
 |---|---|
 | The data folder: `data_dir` panics without `HOME` and uses the XDG layout, not `%APPDATA%` | `proto/src/lib.rs` `data_dir` |
 | The default Downloads folder is `HOME/Downloads` | `gui/src/model.rs` (~1096), `gui/src/model/settings.rs` (~2744), `gui/src/views/details.rs` (~347) |
-| Opening and revealing run macOS's `open` | `gui/src/platform/mod.rs` (~197) |
+| Opening and revealing run macOS's `open` (`file_manager`, the Linux arm, is `cfg`-gated: its `file://` URIs are built byte-wise through `std::os::unix`) | `gui/src/platform/mod.rs`, `SystemFinder::show`, `open_args` |
 | The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` (~301) |

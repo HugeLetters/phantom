@@ -59,6 +59,7 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     let incoming = s.service.poll(now);
     let changed = posted || s.finder.news() || !incoming.is_empty();
+    let changed = platform::tell_failed(s) || changed;
     for incoming in incoming {
         match incoming {
             Incoming::Live(live) => s.apply(live),
