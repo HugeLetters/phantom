@@ -471,8 +471,9 @@ async fn moved_missing(then: MovedThen) {
     super::moving::moved(&engine, id).await;
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}: the person's file left where it was");
     judged(&engine, id).await;
-    // Copied, it's checked there: the file it took as a.bin, none of which matched, isn't its own (#374).
-    let stopped = if then == MovedThen::Copied { Status::FilesDontMatch } else { Status::MissingFiles };
+    // Copied, it's checked there, but with b.bin missing there that check judges nothing: Missing files
+    // as the others, till Resume's check finds the file it took as a.bin not its own (#374).
+    let stopped = Status::MissingFiles;
     wait_for(&engine, id, stopped.clone()).await;
     let mut there = elsewhere.join("b.bin");
     assert!(!there.exists(), "{then:?}: the person's file didn't move");
@@ -522,9 +523,11 @@ async fn moved_missing(then: MovedThen) {
     assert_eq!(shown_had(&engine, id).await["a.bin"], 0, "{then:?}");
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}");
     // Resume downloads only what's gone: the file it took as a.bin is the person's, nothing of which
-    // matched (#374). Its files don't match, and neither of the person's is written.
+    // matched (#374). Its files don't match, and neither of the person's is written. (Moved again, Resume
+    // goes on downloading the b.bin that's missing, as seen: a.bin is left as it is.)
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let resumed = if then == MovedThen::MovedAgain { Status::Downloading } else { Status::FilesDontMatch };
+    wait_for(&engine, id, resumed).await;
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}: as it was put there");
     engine.stop().await;
 }
