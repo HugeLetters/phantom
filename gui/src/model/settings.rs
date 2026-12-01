@@ -77,6 +77,9 @@ pub struct SettingsWindow {
     told_palette: bool,
     /// The size the window was left at, kept off macOS ([`size`]).
     pub size: size::WindowSize,
+    /// How many sheets have opened over the window ([`open_over`]): the number of the one open,
+    /// which the main window says with each of its steps it undoes ([`undo_app`]).
+    sheets: u64,
 }
 
 impl SettingsWindow {
@@ -102,6 +105,7 @@ impl SettingsWindow {
             told_field: false,
             told_palette: false,
             size: Default::default(),
+            sheets: 0,
         }
     }
 
@@ -931,6 +935,10 @@ pub fn show_icons(s: &mut SettingsWindow, tx: &mut Tx) {
     s.window.raise();
     close_over(s);
     show_tab(s, Tab::Appearance);
+    // The sheet takes the focus: no field under it keeps it, Save as…'s name included.
+    if let Some(sheet) = &mut s.sheet {
+        unfocus_fields(sheet);
+    }
     edit_icons(s);
     tx.blur();
     tx.focus_when_shown("icon-follow-both", true);
@@ -967,12 +975,7 @@ fn show(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Optio
 fn focus_setting(s: &mut SettingsWindow, key: &'static str, chip: Option<Chip>, tx: Option<&mut Tx>) {
     let Some(sheet) = &mut s.sheet else { return };
     sheet.tab = tab_of(key).unwrap_or(Tab::Appearance);
-    for row in text_rows() {
-        sheet.field_mut(row).expect("a text row has a field").focused = false;
-    }
-    if let Some(save_as) = &mut sheet.save_as {
-        save_as.name.focused = false;
-    }
+    unfocus_fields(sheet);
     sheet.chip = chip;
     let field = service_setting(key).and_then(|setting| sheet.text_mut(setting.name));
     match field {
@@ -1484,17 +1487,37 @@ pub fn open(s: &mut SettingsWindow) {
     s.main.post(|s, _| s.service.settings(answer(Row::All)));
 }
 
+/// Settings at `tab`, from its tabs or a palette. Another tab takes the focus from the fields the
+/// old one drew, as a click on a tab does: Rune drops the focus of a field that leaves the screen
+/// in its own copy only, so the field's would stay, unseen (Edit ▸ Undo then says only "Undo"),
+/// and take the focus back once its tab shows again. A text row applies its text then
+/// ([`follow_focus`]).
 pub fn show_tab(s: &mut SettingsWindow, tab: Tab) {
     if let Some(sheet) = &mut s.sheet {
+        if sheet.tab != tab {
+            unfocus_fields(sheet);
+        }
         sheet.tab = tab;
     }
 }
 
-/// The sheet over the window closes (Escape, ⌘W): a Look Preset's, the App icon's, or its Customize.
+/// No text field of the sheet has the focus: the text rows' nor Save as…'s name.
+fn unfocus_fields(sheet: &mut SettingsSheet) {
+    for row in text_rows() {
+        sheet.field_mut(row).expect("a text row has a field").focused = false;
+    }
+    if let Some(save_as) = &mut sheet.save_as {
+        save_as.name.focused = false;
+    }
+}
+
+/// The sheet over the window closes without Done (⌘W, or Settings going elsewhere: a tab, the App
+/// icon's sheet, another preset): a Look Preset's and the Customize sheet drop their changes, as
+/// Cancel does (only Done keeps them); the App icon's keeps its picks, as they're made.
 pub fn close_over(s: &mut SettingsWindow) {
-    presets::close(s);
+    presets::cancel(s);
     close_icons(s);
-    customize::done(s);
+    customize::cancel(s);
 }
 
 /// ⌘W or Escape: the window closes ([`closed`]).
@@ -1503,8 +1526,8 @@ pub fn close(s: &mut SettingsWindow) {
     s.window.close();
 }
 
-/// ⌘W and File ▸ Close Window: a sheet over it (a Look Preset's, the App icon's) first, then the
-/// window.
+/// ⌘W and File ▸ Close Window: the front-most thing closes, a sheet over the window first
+/// ([`close_over`]: it discards), then, on the next ⌘W, the window.
 pub fn close_front(s: &mut SettingsWindow) {
     if s.sheet.as_ref().is_some_and(SettingsSheet::over) { close_over(s) } else { close(s) }
 }
@@ -1515,9 +1538,7 @@ pub fn closed(s: &mut SettingsWindow) {
     super::palette::close(s);
     // A Look Preset's sheet and the Customize sheet drop what was done in them, as Cancel does;
     // the App icon's sheet keeps its picks.
-    presets::cancel(s);
-    close_icons(s);
-    customize::cancel(s);
+    close_over(s);
     leave_all(s);
     s.sheet = None;
     // A saved preset's sheet goes with it, and so does its preview.
@@ -1795,8 +1816,18 @@ pub(crate) fn app_changed(s: &SettingsWindow, was: crate::changes::Was) {
 /// ⌘Z undid an app setting, which was `was`: it's back, shown here at its control, opened if
 /// Settings was closed, and the status bar tells what it went back to. A theme setting shows in
 /// the sheet of the Look Preset it's of, opened if it was closed.
-pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, tx: &mut Tx) {
+///
+/// `sheet` is the number of the sheet it was a step of, if it was one's. A step of a Look Preset's
+/// editor or of Customize whose sheet has ended since the ⌘Z was pressed is dropped: the sheet
+/// settled everything as it ended ([`crate::changes::session`]), and what was done here since is
+/// not this step's to change. The App icon's sheet keeps its picks as they're made, so its steps
+/// are undone either way.
+pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<u64>, tx: &mut Tx) {
     use crate::changes::Was;
+    let ended = sheet.is_some_and(|id| open_sheet(s) != Some(id));
+    if ended && matches!(was, Was::Theme { .. } | Was::Tints(_)) {
+        return;
+    }
     let told = match was {
         Was::Icon(choice, _) => {
             let undone = icon_name(&s.app_icon, s.app_icon.choice.as_ref());
@@ -1833,13 +1864,18 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, tx: &mut Tx) {
                 None => told,
             }
         }
+        // It shows at the Look Presets: the sheet open by then (a ⌘Z pressed just before it opened
+        // comes back after) ends first, as going elsewhere ends it, so what it puts back isn't
+        // put over the undo.
         Was::Presets(was, change) => {
+            close_over(s);
             restore(s, was);
             presets::show_change(s, &change, tx);
             Notice::new(display::look_preset_undone()).brief().with_names(change.words())
         }
         // An editor's Done: the Look Presets as it opened on them, shown at the Look Presets.
         Was::Edit(was, target) => {
+            close_over(s);
             restore(s, was);
             show_setting(s, presets::SETTING, Some(tx));
             // A saved Look Preset's name is the user's: the list's, not the line's.
@@ -2510,10 +2546,23 @@ pub(crate) fn open_over(s: &mut SettingsWindow, open: impl FnOnce(&mut SettingsW
     close_over(s);
     let over = open(s);
     let session = over.session();
+    s.sheets += 1;
+    let id = s.sheets;
     if let Some(sheet) = &mut s.sheet {
         sheet.over = Some(over);
     }
-    s.main.post(move |s, _| crate::changes::sheet_opened(s, session));
+    s.main.post(move |s, _| crate::changes::sheet_opened(s, session, id));
+}
+
+/// The number of the sheet open over the window, if one is.
+fn open_sheet(s: &SettingsWindow) -> Option<u64> {
+    s.sheet.as_ref().is_some_and(SettingsSheet::over).then_some(s.sheets)
+}
+
+/// A Look Preset's editor or the Customize sheet ended, settled here already: the main window
+/// drops its steps, and lists `into`, the one step a Done that changed something leaves.
+pub(crate) fn sheet_closed(s: &SettingsWindow, into: Option<crate::changes::Was>) {
+    s.main.post(move |s, _| crate::changes::sheet_closed(s, into));
 }
 
 /// Done in the App icon's sheet, Escape or ⌘W: it closes.
@@ -2533,9 +2582,9 @@ pub fn close_icons(s: &mut SettingsWindow) {
     });
 }
 
-/// A sheet over Settings closed: `finish` runs once what was pressed before has
+/// The App icon's sheet closed: `finish` runs once what was pressed before has
 /// ([`crate::changes::sheet_closing`]) and says the one step its visit folds into, if any.
-pub(crate) fn end_sheet(s: &SettingsWindow, finish: impl FnOnce(&mut SettingsWindow) -> Option<crate::changes::Was> + 'static) {
+fn end_sheet(s: &SettingsWindow, finish: impl FnOnce(&mut SettingsWindow) -> Option<crate::changes::Was> + 'static) {
     s.main.post(move |s, _| crate::changes::sheet_closing(s, Box::new(finish)));
 }
 

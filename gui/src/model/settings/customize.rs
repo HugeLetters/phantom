@@ -2,8 +2,9 @@
 //! each, set as they're picked, drawn at once, and kept in `gui.json` once by Done in the App icon's row and
 //! tiles. A color setting's swatch opens the color picker beside it, whose buttons set the icon's
 //! own colors (Original) or the colors of the look that half shows (Follow the look, for a look of
-//! the icon's theme only). Done keeps what was set; Cancel, Escape once the picker is closed and the
-//! window closing put back what the sheet opened on, writing nothing; so does quitting.
+//! the icon's theme only). Only Done keeps what was set; Cancel, Escape once the picker is closed,
+//! ⌘W, the window closing and going elsewhere in Settings put back what the sheet opened on,
+//! writing nothing; so does quitting.
 
 use rune::TextEdit;
 
@@ -76,35 +77,26 @@ fn take(sheet: &mut SettingsSheet) -> Option<Customize> {
     }
 }
 
-/// What a visit left of the sheet, which `opened` it: one step of Undo if it changed anything.
-fn visit(s: &SettingsWindow, opened: IconSettings) -> Option<Was> {
-    (s.app_icon.tints != opened).then_some(Was::Tints(opened))
-}
-
-/// Done, Return, ⌘W: it closes, keeping what was set (a hex typed in the picker too). What it
-/// changed since it opened is one step of Undo.
+/// Done or Return: it closes, keeping what was set (a hex typed in the picker too). What it
+/// changed since it opened is one step of Undo. Settled at once, as the editor's
+/// ([`crate::changes::session`]).
 pub fn done(s: &mut SettingsWindow) {
     close_picker(s);
     let Some(open) = s.sheet.as_mut().and_then(take) else { return };
-    // What's left of the visit once a ⌘Z pressed just before has taken its step.
-    super::end_sheet(s, move |s| {
-        // Done keeps it: written once.
-        s.app_icon.release_tints();
-        visit(s, open.opened)
-    });
+    // Done keeps it: written once, now.
+    s.app_icon.release_tints();
+    let into = (s.app_icon.tints != open.opened).then_some(Was::Tints(open.opened));
+    super::sheet_closed(s, into);
 }
 
 /// Cancel, or Escape with the picker closed: what it opened on is back, and it closes, none of its
-/// steps left for ⌘Z.
+/// steps left for ⌘Z. At once, and nothing later ([`crate::changes::session`]).
 pub fn cancel(s: &mut SettingsWindow) {
     let Some(open) = s.sheet.as_mut().and_then(take) else { return };
-    // Put back once a ⌘Z pressed just before has taken its step, which would otherwise come last.
-    super::end_sheet(s, move |s| {
-        s.app_icon.put_tints(open.opened);
-        s.app_icon.redraw(&s.looks.borrow());
-        s.app_icon.release_tints();
-        None
-    });
+    s.app_icon.put_tints(open.opened);
+    s.app_icon.redraw(&s.looks.borrow());
+    s.app_icon.release_tints();
+    super::sheet_closed(s, None);
 }
 
 /// Escape in the sheet: a hex being typed goes back to the color shown, else the picker closes,

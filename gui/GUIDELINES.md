@@ -54,15 +54,25 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 
 ## Sheets and windows
 
-- **One sheet over Settings at a time**; opening one ends the open one (#567, #568). Not yet
-  enforced on master: #567 (open) makes it one state, `Over`, with a test for it, and #568 asks
-  whether Save as… ends too.
-- **The Look sheet** (a Look Preset's editor): Done keeps its changes as one undo step. Cancel and
-  Esc put everything back (`presets::cancel`); closing Settings does too (`settings::closed`).
-  Restore Defaults is a footer button (`tests/settings/restore.rs`).
-  *The code differs:* ⌘W on the sheet closes it keeping its changes, as Done does
-  (`presets::close`), and ⌘Q quits without a step of its own: what happens to an open sheet's
-  changes there isn't pinned by a test.
+- **One sheet over Settings at a time**; opening one ends the open one (`open_over`, #567). From
+  the keyboard another sheet opens over one only through the palette's Edit… and App icon….
+- **The editor sheet** (the Look sheet: a Look Preset's editor) and **Customize** (the App icon's):
+  **only Done keeps** their changes (the editor's as one undo step). Every other way they end
+  discards, as Cancel does, leaving no step for ⌘Z: Cancel, Esc, ⌘W, closing Settings, ⌘Q
+  (`gui.json` keeps the look from before; the next launch shows it) and going elsewhere (a tab or
+  place from the palette, another sheet opening). Restore Defaults is a footer button
+  (`tests/settings/restore.rs`).
+  A sheet ends in full at once, and nothing of it happens later (`changes/session.rs`): a sheet
+  that opens in its place starts from the look put back, and what's done in it is kept; a ⌘Z
+  that hadn't taken its step as the sheet ended takes none (Done keeps what the sheet showed).
+  `tests/settings/ends.rs` generates the two windows' frames apart, Settings acting with no
+  frame between. Pinned also by
+  `tests/settings/saves.rs` (each end, and each way of going elsewhere, broken on its own to see it
+  fail) and by the generated model in `tests/settings.rs`, whose steps reach ⌘W, a tab and App
+  icon… from the palette; the palette's Edit… (Appearance ▸ Active look) only an example test in
+  `saves.rs` reaches.
+- **⌘W closes the front-most thing**: a sheet over Settings first (discarding, except the App
+  icon's), then, pressed again, Settings (`a_second_cmd_w_closes_settings_after_the_look_sheet`).
 - **The App icon's sheet** keeps its picks when closed by Esc or ⌘W, as one undo step
   (`changes/session.rs`).
 

@@ -186,6 +186,11 @@ enum Step {
     /// The Dock icon: the main window back, in front.
     Reopen,
     Tab(Tab),
+    /// A tab picked from the main window's palette (⌘P, its name, Return), with a sheet over
+    /// Settings perhaps: the sheet goes as it does going elsewhere in Settings.
+    PaletteTab(Tab),
+    /// App icon… picked from the main window's palette.
+    PaletteAppIcon,
     TypePort(String),
     /// The focus leaves whatever field has it, with no control taking it (#254).
     Blur,
@@ -1155,6 +1160,7 @@ impl ReferenceStateMachine for Sheet {
                 2 => Just(Step::Cancel),
                 3 => any::<bool>().prop_map(|escape| Step::Close { escape }),
                 2 => Just(Step::CmdW),
+                1 => prop_oneof![Just(Step::PaletteTab(Tab::Network)), Just(Step::PaletteAppIcon)],
                 1 => Just(Step::Blur),
                 1 => prop_oneof![Just(Which::Main), Just(Which::Settings)].prop_map(Step::Front),
                 1 => any::<bool>().prop_map(Step::Appearance),
@@ -1175,6 +1181,9 @@ impl ReferenceStateMachine for Sheet {
                 // Saving what's typed matters once something is.
                 (if text_typed(m) { 2 } else { 6 }, proptest::sample::select(name_texts(m)).prop_map(Step::TypeName).boxed()),
                 (if text_typed(m) { 6 } else { 1 }, any::<bool>().prop_map(|by_return| Step::SaveName { by_return }).boxed()),
+                // Elsewhere from the main window's palette while the name is edited: the field goes
+                // off screen or under the App icon's sheet, and so does its focus.
+                (1, prop_oneof![Just(Step::PaletteTab(Tab::General)), Just(Step::PaletteAppIcon)].boxed()),
             ],
         };
         presets.push((3, Just(Step::EditActive).boxed()));
@@ -1195,6 +1204,8 @@ impl ReferenceStateMachine for Sheet {
             1 => Just(Step::Reopen),
             // Appearance most: it has the most controls.
             4 => prop_oneof![1 => Just(Tab::General), 1 => Just(Tab::Network), 3 => Just(Tab::Appearance)].prop_map(Step::Tab),
+            1 => prop_oneof![Just(Tab::General), Just(Tab::Network), Just(Tab::Appearance)].prop_map(Step::PaletteTab),
+            1 => Just(Step::PaletteAppIcon),
             4 => proptest::sample::select(port_texts()).prop_map(Step::TypePort),
             3 => Just(Step::SendPort),
             3 => Just(Step::Blur),
@@ -1239,6 +1250,7 @@ impl ReferenceStateMachine for Sheet {
             // The notice is in the main window's status bar.
             Step::OpenReset(_) => m.main && !m.open,
             Step::Close { .. } | Step::Tab(_) | Step::Blur => m.open,
+            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main,
             Step::TypePort(_) | Step::SendPort | Step::Toggle { switch: Switch::Upnp, .. } => on(Tab::Network),
             Step::TypeLimit(..) | Step::SendLimit(_) => on(Tab::Network),
             Step::TypeSeeding(..) | Step::SendSeeding(_) => on(Tab::General),
@@ -1609,14 +1621,14 @@ impl Model {
         }
     }
 
-    /// A Look Preset's sheet opens on `target` (one open on another is done first).
+    /// A Look Preset's sheet opens on `target` (one open on another is cancelled first).
     fn open_editor(&mut self, target: Target) {
         // Save as… ends first, as Escape in it would.
         (self.save_as, self.name_refused, self.name_focused) = (None, None, false);
         if self.sheet.as_ref().is_some_and(|(open, _)| *open == target) {
             return;
         }
-        self.close_editor(true);
+        self.close_editor(false);
         (self.sheet, self.opened) = (Some((target, Ed::default())), Some(self.presets()));
         self.show_colors();
     }
@@ -1680,6 +1692,8 @@ fn act(mut m: Model, step: &Step) -> Model {
         step,
         Step::Open
             | Step::CmdW
+            | Step::PaletteTab(_)
+            | Step::PaletteAppIcon
             | Step::Front(_)
             | Step::Reopen
             | Step::OpenReset(_)
@@ -1755,14 +1769,32 @@ fn act(mut m: Model, step: &Step) -> Model {
             }
             m.close_sheet();
         }
-        // The window in front closes, a saved preset's sheet first; the other stays.
-        Step::CmdW if m.front == Some(Which::Settings) && (m.sheet.is_some() || m.icons_open) => m.close_sheet(),
+        // The window in front closes, a sheet first; the other stays. A Look Preset's sheet is
+        // cancelled, as closing the window does; the App icon's closes keeping its picks.
+        Step::CmdW if m.front == Some(Which::Settings) && m.sheet.is_some() => m.close_editor(false),
+        Step::CmdW if m.front == Some(Which::Settings) && m.icons_open => m.close_sheet(),
         Step::CmdW if m.front == Some(Which::Settings) => {
             (m.open, m.focused, m.front, m.name_focused) = (false, None, main, false);
             m.close_sheet();
         }
         Step::CmdW => (m.main, m.front) = (false, if m.open { Some(Which::Settings) } else { None }),
         Step::Tab(tab) => m.tab = *tab,
+        // Going elsewhere in Settings: a Look Preset's sheet is cancelled (only Done keeps), the
+        // App icon's closes keeping its picks; Settings comes to the front.
+        // Another tab takes the focus from Save as…'s name, as a click on a tab does: its field
+        // goes off screen, and Escape then closes Settings rather than cancelling Save as….
+        Step::PaletteTab(tab) => {
+            m.close_editor(false);
+            m.close_icons();
+            m.name_focused &= *tab == m.tab;
+            (m.tab, m.front) = (*tab, Some(Which::Settings));
+        }
+        // The App icon's sheet takes the focus, from Save as…'s name too, as its Edit… does.
+        Step::PaletteAppIcon => {
+            m.close_editor(false);
+            (m.tab, m.front, m.name_focused) = (Tab::Appearance, Some(Which::Settings), false);
+            m.open_icons();
+        }
         Step::TypePort(text) => m.field = text.clone(),
         Step::TypeLimit(d, text) => m.limit_fields[*d as usize] = text.clone(),
         Step::TypeSeeding(at, text) => m.seeding_fields[*at as usize] = text.clone(),
@@ -2005,6 +2037,8 @@ impl StateMachineTest for Sheet {
             Step::Front(which) => d.front(*which),
             Step::Reopen => d.reopen(),
             Step::Tab(tab) => press(d, &format!("settings-tabs/#0/segment{}", Tab::ALL.iter().position(|t| t == tab).unwrap())),
+            Step::PaletteTab(tab) => from_the_palette(d, &tab.label().to_lowercase()),
+            Step::PaletteAppIcon => from_the_palette(d, "app icon"),
             Step::TypePort(text) => {
                 press(d, "port-field");
                 let r = &mut d.settings;
@@ -2674,6 +2708,8 @@ fn close_other_picker(d: &mut Desk, step: &Step) {
         // Steps that don't press in Settings: what happens to the picker is the app's.
         Step::Open
         | Step::CmdW
+        | Step::PaletteTab(_)
+        | Step::PaletteAppIcon
         | Step::Close { escape: false }
         | Step::Front(_)
         | Step::Reopen
@@ -2894,6 +2930,19 @@ fn opened(service: MemoryService) -> Desk {
     d.settle();
     open_with_shortcut(&mut d);
     d
+}
+
+/// What the main window's palette is asked for: ⌘P, `text`, Return.
+pub(super) fn from_the_palette(d: &mut Desk, text: &str) {
+    d.front(Which::Main);
+    d.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
+    d.settle();
+    for c in text.chars() {
+        d.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+    }
+    d.settle();
+    d.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
 }
 
 /// ⌘, in the window in front.
@@ -3347,6 +3396,33 @@ fn replay(m: Model, steps: &[Step]) {
 fn upnp_pressed_twice_with_restarts_failing_lists_one_failure() {
     let m = start_model(true, LookPreset::fresh(), Vec::new(), false, 0);
     replay(m, &[Step::Tab(Tab::Network), Step::Toggle { switch: Switch::Upnp, twice: true }]);
+}
+
+/// Save as…'s name typed, another tab from the main window's palette, then Escape: nothing has the
+/// focus there, so Settings closes (Save as… isn't cancelled, as Escape in its field would).
+#[test]
+fn escape_after_a_tab_from_the_palette_closes_settings() {
+    let m = on_appearance(LookPreset::fresh());
+    replay(m, &[Step::SaveAs, Step::TypeName("Calm".into()), Step::PaletteTab(Tab::General), Step::Close { escape: true }]);
+}
+
+/// Save as…'s name typed, then another tab from the main window's palette: the name field goes
+/// off screen and gives up the focus, as a click on the tab takes it, so Edit ▸ Undo names the
+/// port's change made next. It used to keep it, unseen, and Edit ▸ Undo said only "Undo".
+#[test]
+fn a_tab_from_the_palette_takes_the_focus_from_save_as_name() {
+    let m = on_appearance(LookPreset::fresh());
+    replay(
+        m,
+        &[
+            Step::EditActive,
+            Step::CmdW,
+            Step::SaveAs,
+            Step::TypeName("Calm".into()),
+            Step::PaletteTab(Tab::General),
+            Step::Other(Other::Port(40_001)),
+        ],
+    );
 }
 
 prop_state_machine! {
@@ -4018,19 +4094,27 @@ fn cmd_z_then_close_at_once_folds_what_is_left_of_the_icon_sheets_visit() {
     let _ = c;
 }
 
-/// The same for the Look Preset editor: Done after a ⌘Z folds what's left (none, when the ⌘Z took
-/// the only change), and Escape, its Cancel, leaves the preset as it opened (#87).
+/// The Look Preset editor ends at once (`changes::session`), so a ⌘Z that hasn't taken its step as
+/// the sheet ends takes none: Done keeps what the sheet showed, as one step, and Escape, its
+/// Cancel, leaves the preset as it opened.
 #[test]
-fn cmd_z_then_close_at_once_folds_what_is_left_of_the_editors_visit() {
+fn cmd_z_then_close_at_once_ends_the_editor_as_it_showed() {
     let (light, dark) = (Some(Value::Choice("light")), Some(Value::Choice("dark")));
     let mut d = appearance_tab();
     press(&mut d, "preset-1-edit");
     press(&mut d, "edit-tone-join");
+    let joined = night_tone(&d);
+    assert_ne!(joined, [light, dark], "joined");
     d.key(cmd('z'));
     press_now(&mut d, "edit-done");
     d.settle();
-    assert_eq!(night_tone(&d), [light, dark], "the join undone");
-    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
+    assert_eq!(night_tone(&d), joined, "Done kept the join it showed");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|sheet| !sheet.over()), "no sheet opens again");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of Night", "the visit is one step");
+    d.key(cmd('z'));
+    d.settle();
+    assert_eq!(night_tone(&d), [light, dark], "⌘Z takes the visit back");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step left");
     let mut d = appearance_tab();
     press(&mut d, "preset-1-edit");
     press(&mut d, "edit-tone-join");
@@ -5464,6 +5548,7 @@ fn return_presses_done_on_the_app_icons_sheet() {
 }
 
 mod customize;
+mod ends;
 mod fit;
 mod restore;
 mod saves;

@@ -281,7 +281,8 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     step(&mut d, "the Look sheet, the halves differing", &mut at);
     d.main.state.looks.borrow_mut().set(Appearance::Dark, crate::theme::ThemeLook::defaults(&crate::theme::tests::SAMPLE));
     step(&mut d, "the Look sheet, a theme in each half", &mut at);
-    d.settings.update(|s, _| crate::model::settings::close_over(s));
+    // Done: the looks set above are kept for Save as…; closing any other way discards them.
+    d.settings.update(|s, _| crate::model::settings::presets::close(s));
     d.settings.update(|s, _| crate::model::settings::presets::save_as(s));
     step(&mut d, "Save as…", &mut at);
     d.settings.update(|s, tx| {

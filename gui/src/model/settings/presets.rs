@@ -145,7 +145,7 @@ pub fn edit_active(s: &mut SettingsWindow) {
     open_sheet(s, Target::Active);
 }
 
-/// The sheet of `target`, unless it's open on it already (one open on another is done first):
+/// The sheet of `target`, unless it's open on it already (one open on another is cancelled):
 /// its changes are its own from now on, for ⌘Z, until it closes.
 fn open_sheet(s: &mut SettingsWindow, target: Target) {
     let Some(sheet) = &mut s.sheet else { return };
@@ -155,6 +155,8 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
     if sheet.target() == Some(&target) {
         return;
     }
+    // One open is ended first, as Cancel ends it: only Done keeps. Its Look Presets are put back
+    // then, so this sheet opens on what they go back to.
     super::open_over(s, |s| {
         let opened = Presets::of(&s.looks.borrow(), &s.saved);
         // What it changes is shown, and kept once Done.
@@ -165,28 +167,28 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
     looks_changed(s);
 }
 
-/// Cancel, or Escape: the sheet closes, the Look Presets back as they were when it opened, what's
-/// typed in it dropped, and none of its changes left for ⌘Z.
+/// Cancel, Escape, ⌘W, going elsewhere in Settings or the window closing: the sheet closes, the
+/// Look Presets back as they were when it opened, what's typed in it dropped, and none of its
+/// changes left for ⌘Z. All of it at once, and nothing later ([`crate::changes::session`]): a
+/// sheet that opens in its place opens on what was put back, and what's done after is kept.
 pub fn cancel(s: &mut SettingsWindow) {
-    let Some(sheet) = &mut s.sheet else { return };
+    let Some(sheet) = s.sheet.as_mut() else { return };
     let Some(Over::Look(edit)) = sheet.take_over(|over| matches!(over, Over::Look(_))) else { return };
     sheet.had_focus.retain(|row| !matches!(row, Row::Color(..)));
     sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     preview(s);
-    // Put back once a ⌘Z pressed just before has taken its step, which would otherwise come last.
-    let opened = edit.opened;
-    super::end_sheet(s, move |s| {
-        if Presets::of(&s.looks.borrow(), &s.saved) != opened {
-            super::restore(s, opened);
-        }
-        s.looks.borrow_mut().release();
-        s.saved.release();
-        None
-    });
+    if Presets::of(&s.looks.borrow(), &s.saved) != edit.opened {
+        super::restore(s, edit.opened);
+    }
+    // Nothing to keep: `gui.json` has what was put back.
+    s.looks.borrow_mut().release();
+    s.saved.release();
+    super::sheet_closed(s, None);
 }
 
-/// The sheet closes (Done, ⌘W, the window closing): the field being edited in it applied first,
-/// then the preview goes. What changed in it since it opened is one step of Undo.
+/// Done: the sheet closes keeping its changes, the only way it does: the field being edited in it
+/// applied first, then the preview goes. What changed in it since it opened is one step of Undo,
+/// said at once: a ⌘Z that hasn't taken its step by now takes none ([`crate::changes::session`]).
 pub fn close(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };
     if sheet.edit().is_none() {
@@ -212,13 +214,11 @@ pub fn close(s: &mut SettingsWindow) {
         sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     }
     preview(s);
-    // What's left of the visit once a ⌘Z pressed just before has taken its step.
-    super::end_sheet(s, move |s| {
-        // Done keeps it: written once.
-        s.looks.borrow_mut().release();
-        s.saved.release();
-        (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened).then_some(Was::Edit(edit.opened, edit.target))
-    });
+    // Done keeps it: written once, now.
+    s.looks.borrow_mut().release();
+    s.saved.release();
+    let into = (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened).then_some(Was::Edit(edit.opened, edit.target));
+    super::sheet_closed(s, into);
 }
 
 /// Both windows show the saved preset the sheet's open on, or, without one (closed, or on the

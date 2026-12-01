@@ -49,7 +49,7 @@ the Active look's: a **look chip** for both halves (◐), for Light (☀) and fo
 (as wide as Save as…). A press on a chip **applies** that
 (◐: both halves) to the Active look. A chip whose half is the Active look's, value for value, is
 **in use** (◐: both are); nothing is remembered of where a half came from. Edit… opens it in the
-**editor sheet** over Settings; while the sheet is open both windows show it (never kept), and closing
+**editor sheet** (also the **Look sheet**) over Settings; while the sheet is open both windows show it (never kept), and closing
 it shows the Active look again. The editor's body is split down the middle, the left half ☀ Light drawn
 entirely in the preset's Light look and the right half ☾ Dark entirely in its Dark one (a **joined**
 row, one control for both, left-aligned in the left column where a split row's ☀ control is; a
@@ -58,9 +58,11 @@ theme is in both halves; with a theme in each half the columns are two lists, ea
 pop-up first, nothing joined). A row's controls sit in one column after the label; where they don't fit whole
 there the row is **compact** (the control right after the label's text, the halves alike), and where
 not even that, **stacked**: a line of their own under it, both halves together, the Join or Split
-staying on the label's line. Too long even stacked, a segmented control is a dropdown (Layout in [GUIDELINES.md](GUIDELINES.md)). Its **Cancel** (and Escape) puts the preset back
-as it was when the sheet opened; its **Done** keeps what changed as one undo step ("Edit of Night"),
-while inside the sheet ⌘Z steps back one change at a time. Save as… keeps the Active look under a name; a name one has asks
+staying on the label's line. Too long even stacked, a segmented control is a dropdown (Layout in [GUIDELINES.md](GUIDELINES.md)). **Only Done keeps** what changed, as one undo
+step ("Edit of Night"); every other way the sheet ends (Cancel, Escape, ⌘W, closing Settings, ⌘Q, going
+elsewhere: a place picked from the palette, another sheet opening) puts the preset back as it was
+when the sheet opened and leaves no step. Customize follows the same rule. Inside the sheet ⌘Z steps
+back one change at a time. Save as… keeps the Active look under a name; a name one has asks
 whether to replace it. A name is never blank, and no two saved ones share one.
 _Avoid_: profile, favourite; pick, load (for Apply)
 
