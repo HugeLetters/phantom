@@ -1,10 +1,12 @@
 //! Phantom's App icon, the ghost, drawn from its own picture (`design/icons/picks/phantom.svg`)
-//! with a Tile color (#417). Original is the shipped icon, untouched. A tile color, the look's
-//! Accent (Follow the look) or one set by hand, tints it as mapping B of the #417 mockups has it:
-//! the tile a gradient of that color, 10% lighter at the top and darker at the bottom (25% in a
-//! Light look, 45% in a Dark one); the ghost the look's Surface in Light and its Text in Dark; the
-//! eyes the tile color darkened (55%, 60%). A half whose look isn't Phantom takes the ghost from
-//! a fresh install's look for that half, and can't follow the look.
+//! with a Tile color (#417). Original is the shipped icon, untouched. Following the look is
+//! neutral: the tile is the look's Background and the ghost its Text, so an untouched look in Light
+//! is a light tile with a dark ghost and in Dark the reverse (never the Accent). A tile color set
+//! by hand tints it as mapping B of the #417 mockups has it: the tile a gradient of that color,
+//! 10% lighter at the top and darker at the bottom (25% in a Light look, 45% in a Dark one); the
+//! ghost the look's Surface in Light and its Text in Dark; the eyes the tile color darkened (55%,
+//! 60%). A half whose look isn't Phantom takes the ghost from a fresh install's look for that
+//! half, and can't follow the look.
 
 use super::super::Look;
 use super::super::icon::{IconSetting, IconValues, ThemeIcon, Tint};
@@ -32,7 +34,7 @@ const ORIGINAL: Rgb = Rgb([0x2a, 0x2a, 0x2c]);
 fn tile(values: &IconValues, look: Option<&Look>) -> Option<Rgb> {
     match values.get(TILE).copied().unwrap_or_default() {
         Tint::Original => None,
-        Tint::Follow => look.and_then(|l| l.resolved.color("accent")),
+        Tint::Follow => look.and_then(|l| l.resolved.color("background")),
         Tint::Color(rgb) => Some(rgb),
     }
 }
@@ -53,7 +55,9 @@ fn draw(values: &IconValues, look: Option<&Look>, half: Appearance) -> Option<St
         }
     };
     let dark = look.ui.tokens().dark;
-    let ghost = look.resolved.color(if dark { "text" } else { "surface" }).unwrap_or(Rgb([0xed, 0xed, 0xed]));
+    let follows = values.get(TILE) == Some(&Tint::Follow);
+    let ghost_key = if follows || dark { "text" } else { "surface" };
+    let ghost = look.resolved.color(ghost_key).unwrap_or(Rgb([0xed, 0xed, 0xed]));
     let top = mix(tile, Rgb([0xff; 3]), 0.10);
     let bottom = mix(tile, Rgb([0; 3]), if dark { 0.45 } else { 0.25 });
     let eye = mix(tile, Rgb([0; 3]), if dark { 0.60 } else { 0.55 });
@@ -97,19 +101,20 @@ mod tests {
         assert_eq!(color(TILE, &IconValues::new(), Some(&look), Appearance::Light), ORIGINAL);
     }
 
-    /// Following the look, the tile is its Accent and the ghost its Surface (Light) or Text (Dark);
-    /// with no Phantom look to follow, it's the icon's own.
+    /// Following the look, the tile is its Background and the ghost its Text, in both Tones (the
+    /// Accent never shows); with no Phantom look to follow, it's the icon's own.
     #[test]
-    fn follow_the_look_tints_with_its_accent() {
+    fn follow_the_look_is_its_background_tile_and_text_ghost() {
         for dark in [false, true] {
             let look = super::super::look(dark);
-            let accent = look.resolved.color("accent").unwrap();
-            let ghost = look.resolved.color(if dark { "text" } else { "surface" }).unwrap();
+            let tile = look.resolved.color("background").unwrap();
+            let ghost = look.resolved.color("text").unwrap();
+            assert_ne!(tile, look.resolved.color("accent").unwrap(), "not the accent");
             let half = if dark { Appearance::Dark } else { Appearance::Light };
             let svg = draw(&values(Tint::Follow), Some(&look), half).expect("drawn");
-            assert!(svg.contains(&format!(r#"stop-color="{}""#, mix(accent, Rgb([0xff; 3]), 0.1).hex())), "the tile's top");
+            assert!(svg.contains(&format!(r#"stop-color="{}""#, mix(tile, Rgb([0xff; 3]), 0.1).hex())), "the tile's top");
             assert!(svg.contains(&format!(r#"fill="{0}" stroke="{0}""#, ghost.hex())), "the ghost");
-            assert_eq!(color(TILE, &values(Tint::Follow), Some(&look), half), accent);
+            assert_eq!(color(TILE, &values(Tint::Follow), Some(&look), half), tile);
             assert_eq!(draw(&values(Tint::Follow), None, half), None, "nothing to follow");
         }
     }
