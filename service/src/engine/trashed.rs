@@ -99,7 +99,7 @@ impl Shown {
             return;
         }
         let bits = self.lent.entry(file).or_insert_with(|| vec![0; self.bits.len()]);
-        for piece in (start + from) / length.get()..=(start + to - 1) / length.get() {
+        for piece in (start + from) / length..=(start + to - 1) / length {
             if let Some(byte) = bits.get_mut((piece / 8) as usize) {
                 *byte |= 0x80 >> (piece % 8);
             }
