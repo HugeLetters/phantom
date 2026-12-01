@@ -1,8 +1,9 @@
 //! The gate's decisions (#374), over plain facts: which files a check's end finds the torrent's own
 //! and which not, which files Download over them takes, which a Delete or a Move takes, and which
 //! file at its path the grant lets librqbit write ([`grant`]). The engine reads the facts from its
-//! disk and its notes; the GUI's fake makes them up. Both decide here, so the fake's tests prove the
-//! engine's rules.
+//! disk and its notes; the GUI's fake makes them up. Both decide the check's end, Download over them
+//! and what a Delete or a Move takes here, so the fake's tests prove those rules of the engine. The
+//! fake writes nothing, so only the engine asks [`grant`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
