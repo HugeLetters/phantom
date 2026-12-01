@@ -1,5 +1,9 @@
 #!/bin/bash
-# Usage: scripts/heavy.sh SECONDS command [args...]
+# Usage: scripts/heavy.sh [--if-free] SECONDS command [args...]
+#
+# --if-free: take a slot only if one is free right now (the worker's or the Mac's, by the routing
+# below); otherwise print one line and exit 75 at once, without waiting. For an optional early run
+# before pushing, where CI is the fallback.
 #
 # Runs a heavy command (a whole test suite, a long property run, a release build) in one of the
 # machine's SLOTS (default 2), waiting for a free one, then under scripts/with-timeout.sh SECONDS.
@@ -53,8 +57,13 @@ slots=${PHANTOM_HEAVY_SLOTS:-2}
 where=${PHANTOM_HEAVY_WHERE:-}
 ssh_opts=(-T -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
 
+if_free=
+if [[ ${1:-} == --if-free ]]; then
+    if_free=yes
+    shift
+fi
 if [[ $# -lt 2 || ! $1 =~ ^[0-9]+$ ]]; then
-    echo "usage: $0 SECONDS command [args...]" >&2
+    echo "usage: $0 [--if-free] SECONDS command [args...]" >&2
     exit 2
 fi
 case $where in
@@ -287,6 +296,10 @@ while :; do
         fi
     fi
     on_mac "$@"
+    if [[ -n $if_free ]]; then
+        echo "heavy: no free slot right now; skipped (--if-free), rely on CI" >&2
+        exit 75
+    fi
     if ((waited % 60 == 0)); then echo "heavy: waiting for a free slot (${waited}s)" >&2; fi
     sleep 5
     waited=$((waited + 5))

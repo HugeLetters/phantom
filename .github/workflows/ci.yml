@@ -1,5 +1,6 @@
 # GitHub-hosted CI (free on a public repo): the checks of docs/agent-workflow.md step 4, run in
 # the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
+# The long runs also run on a PR that touches the engine, lifecycle, the GUI model or the generated tests (the "Long runs" job).
 # scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
 name: CI
 
@@ -116,32 +117,54 @@ jobs:
 
   long:
     name: Long runs
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # Always runs, so it can be a required check: on a PR that touches none of these paths, every
+      # step below is skipped and the job succeeds in seconds. On a PR checkout HEAD is the merge
+      # commit, so HEAD^1 is the base.
+      - name: Does this PR touch the long runs' code?
+        id: scope
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -E '^(service/src/engine/|lifecycle/|gui/src/model(/|\.rs$)|gui/src/tests/generated\.rs$|cases/|proptest-regressions/|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No file the long runs cover changed: skipped."
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.scope.outputs.run == 'true'
       - name: System packages
+        if: steps.scope.outputs.run == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
             libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
       - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.run == 'true'
       - uses: taiki-e/install-action@v2
+        if: steps.scope.outputs.run == 'true'
         with:
           tool: nextest
       - name: Isolated data and download folders
+        if: steps.scope.outputs.run == 'true'
         run: |
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       - name: Engine model, race, oracle and lifecycle at 256 cases
+        if: steps.scope.outputs.run == 'true'
         env:
           PROPTEST_CASES: 256
         run: >
           cargo nextest run --profile long -p service -p lifecycle
           -E 'package(lifecycle) or test(/model_tests|race_tests|oracle/)'
       - name: GUI generated tests at 500 cases
+        if: ${{ steps.scope.outputs.run == 'true' && !cancelled() }}
         env:
           PROPTEST_CASES: 500
         run: cargo nextest run --profile long -p gui -E 'test(/generated/)'
