@@ -76,7 +76,7 @@
 
    Run them in the foreground with a long timeout: a background job can't wake you, so a turn
    that ends while one runs leaves the work unfinished. Wrap long runs in
-   `scripts/with-timeout.sh <seconds> <command>` (macOS has no `timeout`): it kills the whole
+   `scripts/with-timeout.sh <seconds> <command>` (GNU `timeout` underneath): it kills the whole
    process group and leaves nothing behind. A home-made wrapper with a background `sleep` as its
    watchdog can orphan that sleep, which keeps a `| grep` hanging long after the tests finished.
 
@@ -88,7 +88,16 @@
    or a throwaway snapshot of an uncommitted or unpushed tree (a temporary `refs/heavy/…` ref on
    origin, deleted after the run). A worktree's copy of the script hands over to the main
    checkout's, so the routing is master's whatever your branch started from. `cargo fmt` and `cargo metadata` need
-   neither. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
+   neither. **Command shape:** heavy.sh turns `-p X` on `build`, `check`, `clippy` and
+   `nextest run` into `--workspace` (nextest keeps `-E 'package(X)'`), because cargo unifies a
+   dependency's features over the packages a command selects: `-p gui`, `-p service` and
+   `--workspace` in one target dir rebuilt tokio, objc2, windows and more each (120–374 s). Write
+   `--workspace` yourself; `cargo test -p X` and commands with `--test`/`--bin`/`--features`/`-E` are
+   left as written. **Slots on the laptop:** a run takes the free slot that last built its commit,
+   else its branch, else the least recently used; a slot that last built another commit has only the
+   files that differ from it touched (a run on the next commit of a branch is an incremental build).
+   `scripts/test-touch-times.sh` checks that rule (and the slot choice) with a throwaway repo. A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
+   `brew install coreutils`. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
    `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
    a real bug unless it's a macOS assumption in the test (then gate the test to macOS).
 
