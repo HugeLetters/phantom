@@ -1450,7 +1450,9 @@ impl Model {
             // The files a check was of, or a cancelled one left: back if they're there, as the engine
             // judges them by what was there before they came back.
             let back = |f: usize| disk[f] != OnDisk::Absent;
-            if std::mem::take(&mut p.unchecked) {
+            // Partly deleted, it stays unchecked while away, and once back (#645).
+            let unchecked = if p.delete_failed { p.unchecked } else { std::mem::take(&mut p.unchecked) };
+            if unchecked {
                 p.missing.iter_mut().for_each(|(f, g)| g.back = back(*f));
             }
             for (f, g) in returning {
@@ -2481,7 +2483,8 @@ impl Model {
 
     /// A file set Off that librqbit has, and that isn't at its path (deleted or moved by hand), is
     /// let go of once its torrent is Ready or Missing files with nothing on its lane (#276):
-    /// librqbit has none of its pieces.
+    /// librqbit has none of its pieces. Not while files don't match: it's out of librqbit until a
+    /// check (#646).
     fn let_go_off_and_gone(&mut self) {
         let busy: BTreeSet<TorrentId> = self.pending.iter().map(|w| w.id).collect();
         for (id, t) in &mut self.torrents {
@@ -2491,6 +2494,7 @@ impl Model {
                 && !p.deleting
                 && !p.unchecked
                 && p.checking.is_none()
+                && p.theirs.is_empty()
                 && !busy.contains(id)
             {
                 for f in 0..FILES {
@@ -4576,5 +4580,36 @@ fn a_delete_after_a_restart_of_a_torrent_added_over_a_persons_file_since_deleted
         Restart,
         Burst(vec![HoldTrash, Delete(1)]),
         CancelCheck(1),
+    ]);
+}
+
+/// #645, found by #644's Long runs, failing on master: a torrent whose check was cancelled, partly
+/// deleted, then its destination gone. It stays unchecked while away (`DeleteFailed { unchecked }`):
+/// nothing is known of its files until a check.
+#[test]
+fn a_torrent_unchecked_and_partly_deleted_stays_unchecked_once_its_destination_goes() {
+    replay(&[
+        Step::HoldChecks,
+        Step::Add { pack: Some(1), paused: false },
+        Step::WriteMine { pack: 1 },
+        Step::CancelCheck(0),
+        Step::Refuse(Some((1, Some(0)))),
+        Step::Delete(0),
+        Step::DestinationGone { pack: 1 },
+    ]);
+}
+
+/// #646, found by #644's Long runs, failing on master: a torrent whose file isn't its own, the own
+/// file put back by hand, then another set Off and deleted by hand. Its files don't match till a
+/// check, so it's out of librqbit and nothing is let go of: the put-back file isn't checked, and it
+/// stays Files don't match.
+#[test]
+fn an_off_file_deleted_while_files_dont_match_isnt_let_go_of() {
+    replay(&[
+        Step::Overwrite { pack: 1, file: 0 },
+        Step::Add { pack: Some(1), paused: false },
+        Step::PutBack { pack: 1, file: 0 },
+        Step::SetPriority { id: 0, file: 1, priority: Priority::Off },
+        Step::DeleteFile { pack: 1, file: 1 },
     ]);
 }
