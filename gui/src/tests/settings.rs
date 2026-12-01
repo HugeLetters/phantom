@@ -4094,19 +4094,27 @@ fn cmd_z_then_close_at_once_folds_what_is_left_of_the_icon_sheets_visit() {
     let _ = c;
 }
 
-/// The same for the Look Preset editor: Done after a ⌘Z folds what's left (none, when the ⌘Z took
-/// the only change), and Escape, its Cancel, leaves the preset as it opened (#87).
+/// The Look Preset editor ends at once (`changes::session`), so a ⌘Z that hasn't taken its step as
+/// the sheet ends takes none: Done keeps what the sheet showed, as one step, and Escape, its
+/// Cancel, leaves the preset as it opened.
 #[test]
-fn cmd_z_then_close_at_once_folds_what_is_left_of_the_editors_visit() {
+fn cmd_z_then_close_at_once_ends_the_editor_as_it_showed() {
     let (light, dark) = (Some(Value::Choice("light")), Some(Value::Choice("dark")));
     let mut d = appearance_tab();
     press(&mut d, "preset-1-edit");
     press(&mut d, "edit-tone-join");
+    let joined = night_tone(&d);
+    assert_ne!(joined, [light, dark], "joined");
     d.key(cmd('z'));
     press_now(&mut d, "edit-done");
     d.settle();
-    assert_eq!(night_tone(&d), [light, dark], "the join undone");
-    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
+    assert_eq!(night_tone(&d), joined, "Done kept the join it showed");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|sheet| !sheet.over()), "no sheet opens again");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of Night", "the visit is one step");
+    d.key(cmd('z'));
+    d.settle();
+    assert_eq!(night_tone(&d), [light, dark], "⌘Z takes the visit back");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step left");
     let mut d = appearance_tab();
     press(&mut d, "preset-1-edit");
     press(&mut d, "edit-tone-join");
@@ -5540,6 +5548,7 @@ fn return_presses_done_on_the_app_icons_sheet() {
 }
 
 mod customize;
+mod ends;
 mod fit;
 mod restore;
 mod saves;

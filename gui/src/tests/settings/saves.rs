@@ -303,10 +303,12 @@ fn another_sheet_opening_ends_the_look_sheet_open_and_the_one_that_opens_starts_
 /// The same, acting on the sheet that opens before the main window has run a frame since: what's
 /// done in it is done to the look as it was before the first sheet opened. Done with nothing
 /// changed leaves no step; an edit is kept as it's made, and its ⌘Z takes it back to that look,
-/// not to the first sheet's edits.
+/// not to the first sheet's edits; an edit and Done, both before the main window has run a frame,
+/// keep the edit as one step.
 #[test]
 fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
-    for edit in [false, true] {
+    for way in ["done", "edit", "edit and done"] {
+        let edit = way != "done";
         let (_dir, path) = gui_json();
         let mut d = look_sheet(&path);
         press(&mut d, "edit-cancel");
@@ -349,6 +351,23 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
             d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
             // Settings runs its handlers in a frame, after what was posted to it.
             d.settings.frame(super::super::FRAME);
+            if way == "edit and done" {
+                // The picker closes; then Done, in Settings alone.
+                d.settings.update(|s, _| crate::model::settings::close_picker(s));
+                d.settings.frame(super::super::FRAME);
+                press_now(&mut d, "edit-done");
+                d.settings.frame(super::super::FRAME);
+                d.settle();
+                assert_eq!(shown_accent(&d), "Color(Some(Rgb([255, 0, 0])))", "Done keeps the edit");
+                assert_ne!(std::fs::read(&path).unwrap(), file, "in gui.json too");
+                assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "Night is as it was");
+                assert_eq!(steps(&d), steps_after_save + 1, "one step: the Active look's edit");
+                d.settings.key(super::cmd('z'));
+                d.settle();
+                assert_eq!(shown_accent(&d), old, "⌘Z takes it back to the look before either sheet");
+                assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "⌘Z leaves Night as it was");
+                continue;
+            }
             d.settle();
             assert_eq!(shown_accent(&d), "Color(Some(Rgb([255, 0, 0])))", "the edit is kept as it's made");
             assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "the edit is the Active look's alone");
@@ -370,31 +389,117 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
     }
 }
 
-/// ⌘Z and ⌘W pressed before a frame runs: the ⌘Z's undo shows its setting in a Look sheet of its
-/// own while the first one's put-back is still to come. Ending that one, by Cancel or by Done with
-/// nothing changed in it, leaves the look, `gui.json` and the steps as they were before the first
-/// opened: the field the undo focused shows the color put back, not the one it undid to.
+/// ⌘Z and ⌘W pressed before a frame runs: the sheet ends at once, so the ⌘Z, which the main window
+/// takes after, undoes nothing and opens no sheet in its place. The look, `gui.json` and the steps
+/// are as they were before the sheet opened.
 #[test]
 fn cmd_z_then_cmd_w_before_the_next_frame_leaves_nothing_of_either_sheet() {
-    for end in ["edit-cancel", "edit-done"] {
+    let (_dir, path) = gui_json();
+    let mut d = look_sheet(&path);
+    let before = std::fs::read(&path).unwrap();
+    let old = shown_accent(&d);
+    edit_color(&mut d);
+    type_into(&mut d, "edit-accent-both", "#ff0000");
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
+    d.settings.key(super::cmd('z'));
+    d.settings.key(super::cmd('w'));
+    // Settings alone: the sheet has ended, the look is back.
+    d.settings.frame(super::super::FRAME);
+    assert_eq!(shown_accent(&d), old, "the look is as before, at once");
+    d.settle();
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|sheet| !sheet.over()), "no sheet opens in its place");
+    assert_eq!(shown_accent(&d), old, "the look is as before");
+    assert_eq!(std::fs::read(&path).unwrap(), before, "nothing written");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
+    assert_eq!(steps(&d), 0);
+}
+
+/// ⌘W, then Edit… on the same preset, an edit and Done, all before the main window has run a
+/// frame: Done keeps that edit, in `gui.json` too, as one step, and nothing of the sheet that was
+/// discarded comes back.
+#[test]
+fn done_in_the_sheet_reopened_before_the_next_frame_keeps_its_edit() {
+    for undo_first in [false, true] {
         let (_dir, path) = gui_json();
         let mut d = look_sheet(&path);
-        let before = std::fs::read(&path).unwrap();
-        let old = shown_accent(&d);
+        let (old, kept_before) = (shown_accent(&d), kept_accents(&path));
         edit_color(&mut d);
-        type_into(&mut d, "edit-accent-both", "#ff0000");
-        d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-        d.settle();
-        d.settings.key(super::cmd('z'));
+        if undo_first {
+            d.settings.key(super::cmd('z'));
+        }
         d.settings.key(super::cmd('w'));
+        // Settings alone runs its frames from here; what it posts the main window waits.
+        for _ in 0..10 {
+            d.settings.frame(super::super::FRAME);
+        }
+        assert_eq!(shown_accent(&d), old, "undo first {undo_first}: discarded at once");
+        press_now(&mut d, "active-edit");
+        for _ in 0..10 {
+            d.settings.frame(super::super::FRAME);
+        }
+        press_now(&mut d, "edit-accent-both-swatch");
+        for _ in 0..10 {
+            d.settings.frame(super::super::FRAME);
+        }
+        press_now(&mut d, "edit-accent-both");
+        d.settings.key(select_all());
+        d.settings.paste("#ff0000");
+        d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        d.settings.frame(super::super::FRAME);
+        d.settings.update(|s, _| crate::model::settings::close_picker(s));
+        d.settings.frame(super::super::FRAME);
+        press_now(&mut d, "edit-done");
+        d.settings.frame(super::super::FRAME);
         d.settle();
-        press(&mut d, end);
+        assert_eq!(shown_accent(&d), "Color(Some(Rgb([255, 0, 0])))", "undo first {undo_first}: Done keeps the edit");
+        assert_ne!(kept_accents(&path), kept_before, "undo first {undo_first}: in gui.json too");
+        assert_eq!(steps(&d), 1, "undo first {undo_first}: one step");
+        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the Active look");
+        d.settings.key(super::cmd('z'));
         d.settle();
-        assert_eq!(shown_accent(&d), old, "{end}: the look is as before");
-        assert_eq!(std::fs::read(&path).unwrap(), before, "{end}: nothing written");
-        assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "{end}: no step");
-        assert_eq!(steps(&d), 0, "{end}");
+        assert_eq!(shown_accent(&d), old, "undo first {undo_first}: ⌘Z takes it back to the look before either sheet");
     }
+}
+
+/// The same for Customize: Cancel, Customize… again, a color and Done before the main window has
+/// run a frame keep that color; a ⌘Z pressed before the Cancel undoes nothing after it.
+#[test]
+fn done_in_the_customize_sheet_reopened_before_the_next_frame_keeps_its_color() {
+    use crate::model::settings::customize as cz;
+    let red = Tint::Color(Rgb([0xff, 0, 0]));
+    let set = |d: &mut Desk, hex: &'static str| {
+        d.settings.update(move |s, _| {
+            cz::open_picker(s, Appearance::Light, "tile");
+            cz::field(s).text = hex.to_owned();
+            cz::submit_hex(s);
+        });
+    };
+    let (_dir, path) = gui_json();
+    let mut d = customize_sheet(&path);
+    let before = d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile");
+    set(&mut d, "#3366ff");
+    set(&mut d, "#00ff00");
+    d.settle();
+    // ⌘Z, Cancel, Customize…, a color, Done: Settings alone.
+    d.settings.key(super::cmd('z'));
+    d.settings.frame(super::super::FRAME);
+    d.settings.update(|s, _| cz::cancel(s));
+    assert_eq!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), before, "discarded at once");
+    d.settings.update(|s, _| cz::open(s));
+    set(&mut d, "#ff0000");
+    d.settings.update(|s, _| cz::done(s));
+    d.settle();
+    assert_eq!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), red, "Done keeps the color");
+    assert!(kept_tints(&path).is_some_and(|k| !k.is_empty()), "in gui.json too");
+    assert_eq!(steps(&d), 1, "one step");
+    d.settings.key(super::cmd('z'));
+    d.settle();
+    assert_eq!(
+        d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"),
+        before,
+        "⌘Z takes it back to the icon before either sheet"
+    );
 }
 
 /// The same for the Customize sheet: a tab or App icon… from the palette discards its picks.

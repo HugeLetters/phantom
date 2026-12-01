@@ -321,9 +321,17 @@ pub fn press(s: &mut Phantom) {
     }
 }
 
-/// A sheet opened: its steps are its own from now on, until it closes.
-pub fn sheet_opened(s: &mut Phantom, sheet: Sheet) {
-    s.changes.session = Some(Session::new(sheet));
+/// A sheet opened, the `id`th in Settings: its steps are its own from now on, until it closes.
+pub fn sheet_opened(s: &mut Phantom, sheet: Sheet, id: u64) {
+    s.changes.session = Some(Session::new(sheet, id));
+}
+
+/// A Look Preset's editor or the Customize sheet ended, as Settings settled it at once
+/// ([`session`]): its steps leave the list, and `into`, if any (Done's, if it changed anything),
+/// is the one step they become.
+pub fn sheet_closed(s: &mut Phantom, into: Option<Was>) {
+    let session = s.changes.session.take();
+    fold(&mut s.changes, session, into);
 }
 
 /// The sheet's session ends at once, its steps gone and none folded: its Look Preset is gone.
@@ -332,10 +340,10 @@ pub fn sheet_dropped(s: &mut Phantom) {
     fold(&mut s.changes, session, None);
 }
 
-/// A sheet closed (Done, Cancel, Escape, ⌘W, the window closing): `finish` runs in Settings once
-/// what was pressed before it has (a ⌘Z just before it takes its step first, and shows), settles
-/// what's left of the visit and says the one step it folds into, if any: what it's a change of,
-/// and what it was before the sheet opened ([`fold_closed`]).
+/// The App icon's sheet closed (Done, Escape, ⌘W, the window closing): `finish` runs in Settings
+/// once what was pressed before it has (a ⌘Z just before it takes its step first, and shows),
+/// settles what's left of the visit and says the one step it folds into, if any: what it's a
+/// change of, and what it was before the sheet opened ([`fold_closed`]).
 pub fn sheet_closing(s: &mut Phantom, finish: Box<dyn FnOnce(&mut settings::SettingsWindow) -> Option<Was>>) {
     let session = s.changes.session.take();
     s.changes.closing.push_back(session);
@@ -412,7 +420,9 @@ fn run(s: &mut Phantom) {
             Do::Undo { id } => {
                 // The app settings are Settings', which shows them.
                 if let Some(was) = s.changes.was.remove(&id) {
-                    s.settings.post(move |w, tx| settings::undo_app(w, was, tx));
+                    // A step of the open sheet says so: Settings drops it if that sheet has ended.
+                    let sheet = s.changes.session.as_ref().and_then(|session| session.id(id));
+                    s.settings.post(move |w, tx| settings::undo_app(w, was, sheet, tx));
                 }
                 let _ = s.changes.decide(Event::Observed(Observed::AppUndone { id }));
             }

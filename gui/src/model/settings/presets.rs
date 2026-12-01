@@ -169,42 +169,26 @@ fn open_sheet(s: &mut SettingsWindow, target: Target) {
 
 /// Cancel, Escape, ⌘W, going elsewhere in Settings or the window closing: the sheet closes, the
 /// Look Presets back as they were when it opened, what's typed in it dropped, and none of its
-/// changes left for ⌘Z.
+/// changes left for ⌘Z. All of it at once, and nothing later ([`crate::changes::session`]): a
+/// sheet that opens in its place opens on what was put back, and what's done after is kept.
 pub fn cancel(s: &mut SettingsWindow) {
     let Some(sheet) = s.sheet.as_mut() else { return };
     let Some(Over::Look(edit)) = sheet.take_over(|over| matches!(over, Over::Look(_))) else { return };
     sheet.had_focus.retain(|row| !matches!(row, Row::Color(..)));
     sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     preview(s);
-    let EditSheet { target, opened, .. } = edit;
-    // Put back at once: a sheet that opens in its place (going elsewhere) opens on it, and what's
-    // done in it is done to it.
-    if Presets::of(&s.looks.borrow(), &s.saved) != opened {
-        super::restore(s, opened.clone());
+    if Presets::of(&s.looks.borrow(), &s.saved) != edit.opened {
+        super::restore(s, edit.opened);
     }
-    // And again once a ⌘Z pressed just before has taken its step, which would otherwise come last:
-    // its undo shows its setting in a sheet on this one's preset, opened on what the undo put back.
-    // That sheet takes this one's opening state as its own, and shows it: its fields, the one the
-    // undo focused too, and its picker closed. A sheet open on another preset opened on what was
-    // put back here at once, and what's done in it since is its own.
-    super::end_sheet(s, move |s| {
-        let open = s.sheet.as_ref().and_then(|sheet| sheet.target().cloned());
-        if open.as_ref().is_none_or(|open| *open == target) {
-            if Presets::of(&s.looks.borrow(), &s.saved) != opened {
-                super::restore(s, opened.clone());
-            }
-            if let Some(open) = s.sheet.as_mut().and_then(|sheet| sheet.edit_mut()) {
-                open.opened = opened;
-            }
-        }
-        s.looks.borrow_mut().release();
-        s.saved.release();
-        None
-    });
+    // Nothing to keep: `gui.json` has what was put back.
+    s.looks.borrow_mut().release();
+    s.saved.release();
+    super::sheet_closed(s, None);
 }
 
 /// Done: the sheet closes keeping its changes, the only way it does: the field being edited in it
-/// applied first, then the preview goes. What changed in it since it opened is one step of Undo.
+/// applied first, then the preview goes. What changed in it since it opened is one step of Undo,
+/// said at once: a ⌘Z that hasn't taken its step by now takes none ([`crate::changes::session`]).
 pub fn close(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };
     if sheet.edit().is_none() {
@@ -230,13 +214,11 @@ pub fn close(s: &mut SettingsWindow) {
         sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)));
     }
     preview(s);
-    // What's left of the visit once a ⌘Z pressed just before has taken its step.
-    super::end_sheet(s, move |s| {
-        // Done keeps it: written once.
-        s.looks.borrow_mut().release();
-        s.saved.release();
-        (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened).then_some(Was::Edit(edit.opened, edit.target))
-    });
+    // Done keeps it: written once, now.
+    s.looks.borrow_mut().release();
+    s.saved.release();
+    let into = (Presets::of(&s.looks.borrow(), &s.saved) != edit.opened).then_some(Was::Edit(edit.opened, edit.target));
+    super::sheet_closed(s, into);
 }
 
 /// Both windows show the saved preset the sheet's open on, or, without one (closed, or on the

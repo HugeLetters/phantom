@@ -77,6 +77,9 @@ pub struct SettingsWindow {
     told_palette: bool,
     /// The size the window was left at, kept off macOS ([`size`]).
     pub size: size::WindowSize,
+    /// How many sheets have opened over the window ([`open_over`]): the number of the one open,
+    /// which the main window says with each of its steps it undoes ([`undo_app`]).
+    sheets: u64,
 }
 
 impl SettingsWindow {
@@ -102,6 +105,7 @@ impl SettingsWindow {
             told_field: false,
             told_palette: false,
             size: Default::default(),
+            sheets: 0,
         }
     }
 
@@ -1812,8 +1816,18 @@ pub(crate) fn app_changed(s: &SettingsWindow, was: crate::changes::Was) {
 /// ⌘Z undid an app setting, which was `was`: it's back, shown here at its control, opened if
 /// Settings was closed, and the status bar tells what it went back to. A theme setting shows in
 /// the sheet of the Look Preset it's of, opened if it was closed.
-pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, tx: &mut Tx) {
+///
+/// `sheet` is the number of the sheet it was a step of, if it was one's. A step of a Look Preset's
+/// editor or of Customize whose sheet has ended since the ⌘Z was pressed is dropped: the sheet
+/// settled everything as it ended ([`crate::changes::session`]), and what was done here since is
+/// not this step's to change. The App icon's sheet keeps its picks as they're made, so its steps
+/// are undone either way.
+pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<u64>, tx: &mut Tx) {
     use crate::changes::Was;
+    let ended = sheet.is_some_and(|id| open_sheet(s) != Some(id));
+    if ended && matches!(was, Was::Theme { .. } | Was::Tints(_)) {
+        return;
+    }
     let told = match was {
         Was::Icon(choice, _) => {
             let undone = icon_name(&s.app_icon, s.app_icon.choice.as_ref());
@@ -2527,10 +2541,23 @@ pub(crate) fn open_over(s: &mut SettingsWindow, open: impl FnOnce(&mut SettingsW
     close_over(s);
     let over = open(s);
     let session = over.session();
+    s.sheets += 1;
+    let id = s.sheets;
     if let Some(sheet) = &mut s.sheet {
         sheet.over = Some(over);
     }
-    s.main.post(move |s, _| crate::changes::sheet_opened(s, session));
+    s.main.post(move |s, _| crate::changes::sheet_opened(s, session, id));
+}
+
+/// The number of the sheet open over the window, if one is.
+fn open_sheet(s: &SettingsWindow) -> Option<u64> {
+    s.sheet.as_ref().is_some_and(SettingsSheet::over).then_some(s.sheets)
+}
+
+/// A Look Preset's editor or the Customize sheet ended, settled here already: the main window
+/// drops its steps, and lists `into`, the one step a Done that changed something leaves.
+pub(crate) fn sheet_closed(s: &SettingsWindow, into: Option<crate::changes::Was>) {
+    s.main.post(move |s, _| crate::changes::sheet_closed(s, into));
 }
 
 /// Done in the App icon's sheet, Escape or ⌘W: it closes.
@@ -2550,9 +2577,9 @@ pub fn close_icons(s: &mut SettingsWindow) {
     });
 }
 
-/// A sheet over Settings closed: `finish` runs once what was pressed before has
+/// The App icon's sheet closed: `finish` runs once what was pressed before has
 /// ([`crate::changes::sheet_closing`]) and says the one step its visit folds into, if any.
-pub(crate) fn end_sheet(s: &SettingsWindow, finish: impl FnOnce(&mut SettingsWindow) -> Option<crate::changes::Was> + 'static) {
+fn end_sheet(s: &SettingsWindow, finish: impl FnOnce(&mut SettingsWindow) -> Option<crate::changes::Was> + 'static) {
     s.main.post(move |s, _| crate::changes::sheet_closing(s, Box::new(finish)));
 }
 

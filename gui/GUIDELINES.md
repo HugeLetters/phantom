@@ -62,7 +62,11 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   (`gui.json` keeps the look from before; the next launch shows it) and going elsewhere (a tab or
   place from the palette, another sheet opening). Restore Defaults is a footer button
   (`tests/settings/restore.rs`).
-  A sheet that opens in its place starts at once from the look put back. Pinned by
+  A sheet ends in full at once, and nothing of it happens later (`changes/session.rs`): a sheet
+  that opens in its place starts from the look put back, and what's done in it is kept; a ⌘Z
+  that hadn't taken its step as the sheet ended takes none (Done keeps what the sheet showed).
+  `tests/settings/ends.rs` generates the two windows' frames apart, Settings acting with no
+  frame between. Pinned also by
   `tests/settings/saves.rs` (each end, and each way of going elsewhere, broken on its own to see it
   fail) and by the generated model in `tests/settings.rs`, whose steps reach ⌘W, a tab and App
   icon… from the palette; the palette's Edit… (Appearance ▸ Active look) only an example test in
