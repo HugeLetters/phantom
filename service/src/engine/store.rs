@@ -172,7 +172,8 @@ pub struct Saved {
     pub notes: BTreeMap<usize, Note>,
     /// The files the last check found at their paths that aren't the torrent's (#374), by index, and any the
     /// gate refused since: a Delete leaves them where they are, whatever comes meanwhile (a check under
-    /// way, a restart). The next check that ends says which are, again.
+    /// way, a restart). The next check that ends says which are, again. A Move that leaves some where
+    /// they are drops them too (#607): they're no longer at the torrent's paths.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub theirs: BTreeSet<usize>,
 }
