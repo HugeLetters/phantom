@@ -480,6 +480,8 @@ fn done_in_the_customize_sheet_reopened_before_the_next_frame_keeps_its_color() 
     let before = d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile");
     set(&mut d, "#3366ff");
     set(&mut d, "#00ff00");
+    // The picker closes, so ⌘Z is the sheet's, not the hex field's.
+    d.settings.update(|s, _| cz::close_picker(s));
     d.settle();
     // ⌘Z, Cancel, Customize…, a color, Done: Settings alone.
     d.settings.key(super::cmd('z'));
