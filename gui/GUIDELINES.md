@@ -85,6 +85,9 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   added image's ×) picks the icon for both halves, as ◐ does, and a chip picks only its half. Its
   accessible name is what ◐ does ("Use Dark Hour in Light and Dark"), and it hovers as a pair's tile
   does (`a_click_on_an_icons_tile_picks_both_halves_and_a_chip_only_its_half`).
+- **A picture that re-renders keeps showing its last finished render** until the new one is
+  ready, never an empty tile; a color dragged renders the first change and the last, not each
+  one between (`Drawn` in `model/settings.rs`, App icon's Tile).
 
 ## Palette
 
