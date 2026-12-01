@@ -504,8 +504,7 @@ pub enum Fault {
 pub const UNDO_DEPTH: usize = 20;
 
 /// A subscription's snapshots of the engine's changes come at most one per this, so a busy engine
-/// doesn't flood a client; a change of the settings, a new subscription and a command's own
-/// snapshot come at once.
+/// doesn't flood a client; a change of the settings and a new subscription come at once.
 pub const SNAPSHOTS_EVERY: Duration = Duration::from_millis(100);
 
 /// What an Undo would undo, or did: the action and the torrents it was done to, one step of the

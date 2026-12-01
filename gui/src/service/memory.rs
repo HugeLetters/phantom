@@ -389,6 +389,7 @@ struct Stream {
     /// It holds a change back, or one is on its way to it (a command or an Undo not handled yet).
     holding: bool,
     /// How many snapshots it sent.
+    #[cfg_attr(not(test), allow(dead_code))]
     sent: u64,
 }
 
@@ -760,6 +761,8 @@ impl MemoryService {
                 self.epoch += 1;
                 (self.version, self.published) = (0, None);
                 self.changed = true;
+                // As the real service: a new epoch's first snapshot goes out at once.
+                self.at_once = true;
                 return;
             }
             DiskChange::SetByAnother(setting) => {
@@ -2106,8 +2109,11 @@ impl Service for MemoryService {
             || self.torrents.iter().any(|t| matches!(t.status, Status::Downloading | Status::Seeding));
         // A change the stream holds back goes out once `SNAPSHOTS_EVERY` has passed.
         let held = self.changed.then(|| {
-            let since = self.last_poll.zip(self.streamed_at).map_or(0.0, |(now, at)| now - at);
-            proto::SNAPSHOTS_EVERY.saturating_sub(Duration::from_secs_f64(since.max(0.0)))
+            if self.at_once {
+                return Duration::ZERO;
+            }
+            let Some((now, at)) = self.last_poll.zip(self.streamed_at) else { return Duration::ZERO };
+            proto::SNAPSHOTS_EVERY.saturating_sub(Duration::from_secs_f64((now - at).max(0.0)))
         });
         let active = active.then_some(Duration::from_millis(500));
         held.into_iter().chain(active).min()

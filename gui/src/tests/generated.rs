@@ -948,7 +948,7 @@ struct Sut {
     stopped: BTreeSet<TorrentId>,
     /// What was opened or revealed in Finder.
     shown: Shown,
-    /// The latest snapshot the service streamed.
+    /// The newest snapshot the service delivered, on its stream or with a command's answer.
     probe: Probe,
 }
 
@@ -1673,7 +1673,8 @@ impl StateMachineTest for Screen {
     }
 }
 
-/// The list and the pane are of the latest snapshot the service streamed for what the pane
+/// The list and the pane are of the latest snapshot (`Probe::latest`: the newest one delivered, on
+/// the stream or with a command's answer) built for what the pane
 /// watches: never an older one, nor one from before a restart, however late a command's own lands.
 /// And the pane never stays blank: a selected torrent whose details came shows them.
 fn on_the_latest(rt: &Runtime<Phantom>, probe: &Probe) {

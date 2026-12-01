@@ -303,6 +303,9 @@ fn frames_until_streamed(probe: &Probe, mut frame: impl FnMut()) {
         }
         frame();
     }
+    if !probe.holding() || probe.streamed() > before {
+        return;
+    }
     panic!("the stream sent nothing in {most} frames, holding a change back");
 }
 
@@ -2464,4 +2467,21 @@ fn what_leaves_with_the_focus_hands_it_to_no_neighbour() {
     tap(&mut rt, "bar-undo");
     settle(&mut rt);
     nowhere(&rt, "the bar's Undo");
+}
+
+/// A restart's first snapshot is sent at once, not held for `SNAPSHOTS_EVERY` since the last: the
+/// real service sends a new epoch's first as soon as it has it.
+#[test]
+fn a_restarts_snapshot_is_not_held() {
+    let torrents = vec![crate::t(0, "T0", Status::Downloading, 0, 1 << 30, 0, 0, 0)];
+    let service = MemoryService::new().with_torrents(torrents);
+    let (disk, probe) = (service.disk(), service.probe());
+    let mut rt = app(service);
+    streamed(&mut rt, &probe);
+    let (before, epoch) = (probe.streamed(), probe.latest().map(|s| s.epoch));
+    disk.change(crate::service::DiskChange::Restarted);
+    // One frame, far short of `SNAPSHOTS_EVERY`.
+    rt.frame(FRAME);
+    assert!(probe.streamed() > before, "the restart's snapshot was held");
+    assert_ne!(probe.latest().map(|s| s.epoch), epoch, "it is of a new epoch");
 }

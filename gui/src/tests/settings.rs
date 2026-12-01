@@ -2214,7 +2214,8 @@ impl StateMachineTest for Sheet {
             Step::OtherUndo => sut.disk.change(DiskChange::UndoneByAnother),
             Step::Restarts { fail } => sut.disk.change(DiskChange::RestartsFailing(*fail)),
         }
-        // What changed on the service's side streams in before the frames that settle it.
+        // What changed on the service's side streams in before the frames that settle it. A step
+        // that changes the service's side must be listed here, or its snapshot may still be held.
         if matches!(
             step,
             Step::FolderGone(_) | Step::FolderBack | Step::OtherRemove(_) | Step::OtherUndoAction | Step::Other(_) | Step::OtherUndo
