@@ -31,7 +31,7 @@ use crate::commands::{InApp, OnTorrents};
 use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::model::{Phantom, details_torrent, reveal_target, selected_for, selected_torrents, shown_torrent, sort};
 use crate::platform::{open_files, open_link, open_torrent_files, open_url};
-use crate::service::{DiskChange, MemoryService};
+use crate::service::{DiskChange, MemoryService, Probe};
 use crate::shortcuts;
 use crate::windows::{self, Which, Window};
 use crate::{on_key, poll, views};
@@ -169,6 +169,13 @@ impl Desk {
         self.frame(FRAME);
     }
 
+    /// A frame of both windows, so the service takes what was done, then more until its stream has
+    /// sent what that changed, as [`streamed`] does; the caller settles after.
+    pub fn stream_in(&mut self, probe: &Probe) {
+        self.frame(FRAME);
+        frames_until_streamed(probe, || self.frame(FRAME));
+    }
+
     /// Frames for `secs` of the app clock.
     pub fn wait(&mut self, secs: f64) {
         for _ in 0..(secs / FRAME) as usize {
@@ -274,6 +281,33 @@ fn pick_choice_then(rt: &mut Runtime<Phantom>, menu: &str, label: &str, after: f
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     after(rt);
+}
+
+/// Frames until the fake's stream has sent what changed so far, then [`settle`]: it sends at most
+/// one snapshot per [`proto::SNAPSHOTS_EVERY`], as the real service's does, so a change within that
+/// of its last waits for it.
+pub(crate) fn streamed<S: 'static>(rt: &mut Runtime<S>, probe: &Probe) {
+    frames_until_streamed(probe, || {
+        rt.frame(FRAME);
+    });
+    settle(rt);
+}
+
+/// Calls `frame`, advancing the app clock a frame, until the fake's stream has sent what changed
+/// before.
+fn frames_until_streamed(probe: &Probe, mut frame: impl FnMut()) {
+    let before = probe.streamed();
+    let most = (proto::SNAPSHOTS_EVERY.as_secs_f64() / FRAME).ceil() as usize + 1;
+    for _ in 0..most {
+        if !probe.holding() || probe.streamed() > before {
+            return;
+        }
+        frame();
+    }
+    if !probe.holding() || probe.streamed() > before {
+        return;
+    }
+    panic!("the stream sent nothing in {most} frames, holding a change back");
 }
 
 fn wait<S: 'static>(rt: &mut Runtime<S>, secs: f64) {
@@ -1505,7 +1539,7 @@ fn a_torrent_paused_before_or_while_its_destination_is_away_stays_paused_once_it
 #[test]
 fn files_deleted_outside_phantom_stop_the_torrent_and_putting_them_back_checks_it() {
     let service = with_an_album();
-    let disk = service.disk();
+    let (disk, probe) = (service.disk(), service.probe());
     let mut rt = app(service);
     tap(&mut rt, "rows/1");
     wait(&mut rt, 1.0);
@@ -1514,6 +1548,7 @@ fn files_deleted_outside_phantom_stop_the_torrent_and_putting_them_back_checks_i
 
     disk.change(DiskChange::FilesDeleted { id: 1, files: vec![0, 1] });
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     assert_eq!(find_torrent(&rt, 1).status, Status::MissingFiles);
     assert!(texts(&rt, "files/viewport/rows/0").contains(&"Missing".to_owned()));
 
@@ -1523,6 +1558,7 @@ fn files_deleted_outside_phantom_stop_the_torrent_and_putting_them_back_checks_i
 
     disk.change(DiskChange::FilesPutBack { id: 1, files: vec![1] });
     settle(&mut rt);
+    streamed(&mut rt, &probe);
     assert_eq!(find_torrent(&rt, 1).status, Status::Checking, "checked once they're all back");
     wait(&mut rt, 1.5);
     let t = find_torrent(&rt, 1);
@@ -2446,4 +2482,21 @@ fn what_leaves_with_the_focus_hands_it_to_no_neighbour() {
     tap(&mut rt, "bar-undo");
     settle(&mut rt);
     nowhere(&rt, "the bar's Undo");
+}
+
+/// A restart's first snapshot is sent at once, not held for `SNAPSHOTS_EVERY` since the last: the
+/// real service sends a new epoch's first as soon as it has it.
+#[test]
+fn a_restarts_snapshot_is_not_held() {
+    let torrents = vec![crate::t(0, "T0", Status::Downloading, 0, 1 << 30, 0, 0, 0)];
+    let service = MemoryService::new().with_torrents(torrents);
+    let (disk, probe) = (service.disk(), service.probe());
+    let mut rt = app(service);
+    streamed(&mut rt, &probe);
+    let (before, epoch) = (probe.streamed(), probe.latest().map(|s| s.epoch));
+    disk.change(crate::service::DiskChange::Restarted);
+    // One frame, far short of `SNAPSHOTS_EVERY`.
+    rt.frame(FRAME);
+    assert!(probe.streamed() > before, "the restart's snapshot was held");
+    assert_ne!(probe.latest().map(|s| s.epoch), epoch, "it is of a new epoch");
 }

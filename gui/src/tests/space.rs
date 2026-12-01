@@ -16,9 +16,9 @@ use proptest::test_runner::Config;
 use proto::{Priority, Status, TorrentCommand};
 use rune::Runtime;
 
-use super::{app, settle};
+use super::{app, settle, streamed};
 use crate::model::{Phantom, command};
-use crate::service::MemoryService;
+use crate::service::{Disk, MemoryService, Probe};
 
 const GIB: u64 = 1 << 30;
 const SIZES: [u64; 3] = [3 * GIB, 4 * GIB, 6 * GIB];
@@ -94,17 +94,17 @@ fn step() -> impl Strategy<Value = Step> {
     ]
 }
 
-fn start() -> (Runtime<Phantom>, crate::service::Disk) {
+fn start() -> (Runtime<Phantom>, Disk, Probe) {
     let torrents = (0..3).map(|i| crate::t(i as u64, &format!("T{i}"), Status::Downloading, 0, SIZES[i], 0, 0, 0)).collect();
     let service = MemoryService::new().with_torrents(torrents).with_free_space(FREE);
-    let disk = service.disk();
+    let (disk, probe) = (service.disk(), service.probe());
     let mut rt = app(service);
     rt.set_viewport((960.0, 600.0), 2.0);
     settle(&mut rt);
-    (rt, disk)
+    (rt, disk, probe)
 }
 
-fn run(rt: &mut Runtime<Phantom>, disk: &crate::service::Disk, step: &Step) {
+fn run(rt: &mut Runtime<Phantom>, disk: &Disk, probe: &Probe, step: &Step) {
     let id = |i: usize| i as u64;
     match *step {
         Step::Pause(i) => rt.update(move |s, _| command(&mut *s.service, &[id(i)], TorrentCommand::Pause)),
@@ -118,6 +118,7 @@ fn run(rt: &mut Runtime<Phantom>, disk: &crate::service::Disk, step: &Step) {
     }
     settle(rt);
     settle(rt);
+    streamed(rt, probe);
 }
 
 fn check(rt: &Runtime<Phantom>, m: &Model) {
@@ -180,14 +181,14 @@ proptest! {
 
     #[test]
     fn free_space_warnings_follow_what_the_torrents_need(steps in proptest::collection::vec(step(), 1..16)) {
-        let (mut rt, disk) = start();
+        let (mut rt, disk, probe) = start();
         let mut m = Model { running: [true; 3], ..Model::default() };
         check(&rt, &m);
         for step in &steps {
             if !m.can(step) {
                 continue;
             }
-            run(&mut rt, &disk, step);
+            run(&mut rt, &disk, &probe, step);
             m.apply(step);
             check(&rt, &m);
         }

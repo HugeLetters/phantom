@@ -503,6 +503,10 @@ pub enum Fault {
 /// How many actions the undo stack holds: the oldest goes past it.
 pub const UNDO_DEPTH: usize = 20;
 
+/// A subscription's snapshots of the engine's changes come at most one per this, so a busy engine
+/// doesn't flood a client; a change of the settings and a new subscription come at once.
+pub const SNAPSHOTS_EVERY: Duration = Duration::from_millis(100);
+
 /// What an Undo would undo, or did: the action and the torrents it was done to, one step of the
 /// stack (a Remove or a Delete of several is one: #235).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

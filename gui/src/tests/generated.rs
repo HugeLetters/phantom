@@ -79,6 +79,13 @@ const ALBUM: TorrentId = 1;
 /// How many frames a move takes (and a half, so it never ends on a frame's edge).
 const MOVE_FRAMES: u32 = 47;
 
+/// The frames a person's step takes after what they did, but for a `Wait`'s: the service's stream
+/// sends a change at most one snapshot per [`proto::SNAPSHOTS_EVERY`] after its last, so by then
+/// the screen shows what the step changed. Answers land in them as in a `Wait`'s.
+fn step_frames() -> u64 {
+    (proto::SNAPSHOTS_EVERY.as_secs_f64() / FRAME).ceil() as u64
+}
+
 /// Where a move goes: a folder of its own, one holding a file of every torrent's already (a clash),
 /// and one whose disk is full (it fails halfway).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -442,6 +449,9 @@ struct Rows {
     /// An add sent by a click on Add landed in the last step, the field still holding its link:
     /// the field takes the focus if it was on Add just before, and nothing moves it otherwise.
     refocus_due: bool,
+    /// It landed after what the person did in the step, as they paused ([`step_frames`]): just
+    /// before is then once that was done, not before it.
+    refocus_after: bool,
     /// The frame the last step started on, and the one an answer being taken lands on.
     frame_before: u64,
     frame_of_landing: u64,
@@ -478,6 +488,7 @@ impl Rows {
             dismissed: None,
             landed: Vec::new(),
             refocus_due: false,
+            refocus_after: false,
             frame_before: 0,
             frame_of_landing: 0,
             removed: Vec::new(),
@@ -584,7 +595,10 @@ impl Rows {
             } else {
                 note.total += 1;
                 // A click on Add left the focus on the button: the field may take it back.
-                self.refocus_due |= holds && button;
+                if holds && button {
+                    self.refocus_due = true;
+                    self.refocus_after = self.frame_of_landing > self.frame_before;
+                }
                 Said::Added(self.added(link, holds))
             };
             self.landed.push(Landed { frame: self.frame_of_landing, said });
@@ -794,6 +808,7 @@ impl ReferenceStateMachine for Screen {
     fn apply(mut rows: Rows, action: &Action) -> Rows {
         rows.landed.clear();
         rows.refocus_due = false;
+        rows.refocus_after = false;
         rows.dismissed = None;
         rows.frame_before = rows.frame;
         match action {
@@ -913,7 +928,12 @@ impl ReferenceStateMachine for Screen {
             Action::Wait(secs) => rows.frame += (secs / FRAME) as u64,
             _ => {}
         }
+        if !matches!(action, Action::Wait(_)) {
+            rows.frame += step_frames();
+        }
         rows.land();
+        // A `Wait` does nothing before what lands in it.
+        rows.refocus_after &= !matches!(action, Action::Wait(_));
         rows.move_lands();
         rows
     }
@@ -928,7 +948,7 @@ struct Sut {
     stopped: BTreeSet<TorrentId>,
     /// What was opened or revealed in Finder.
     shown: Shown,
-    /// The latest snapshot the service streamed.
+    /// The newest snapshot the service delivered, on its stream or with a command's answer.
     probe: Probe,
 }
 
@@ -1430,6 +1450,18 @@ impl StateMachineTest for Screen {
             }
         }
         step(rt);
+        // What the person did is done: an add landing from here on lands after it.
+        let (focus_done, selected_done) = (focused_path(rt), selected_torrents(&rt.state.table).last().copied());
+        // The rest of the person's step: what it changed streams in meanwhile.
+        if !matches!(action, Action::Wait(_)) {
+            check_landed(rt, rows, rows.frame_before);
+            for frame in rows.frame_before + 1..=rows.frame {
+                rt.frame(FRAME);
+                check_landed(rt, rows, frame);
+                on_the_latest(rt, &sut.probe);
+            }
+            step(rt);
+        }
         // An add sent by a click on Add landed: the link field takes the focus if it was on Add
         // just before (a click on Add leaves it there, the add turns Add off), and leaves it where
         // the person put it otherwise, nowhere included. The click's own step lands with the
@@ -1438,12 +1470,17 @@ impl StateMachineTest for Screen {
         if rows.refocus_due {
             let on_add = |path: &Option<String>| path.as_deref().is_some_and(|p| p.split('/').any(|part| part == "add"));
             let focused = focused_path(rt);
-            if matches!(action, Action::Send { button: true }) || on_add(&focus_before) {
+            // Landed as the person paused after the step: what was just before is what the step left.
+            let (focus_before, clicked_add, selected_before) = match rows.refocus_after {
+                true => (focus_done, false, selected_done),
+                false => (focus_before, matches!(action, Action::Send { button: true }), rows_before.selected),
+            };
+            if clicked_add || on_add(&focus_before) {
                 assert!(
                     focused.as_deref().is_some_and(|p| p.split('/').any(|part| part == "magnet-field")),
                     "the focus after a click on Add landed is in the link field, not {focused:?} (it was {focus_before:?})"
                 );
-            } else if rows.selected != rows_before.selected && focus_before.as_deref().is_some_and(|p| p.contains("/details/")) {
+            } else if rows.selected != selected_before && focus_before.as_deref().is_some_and(|p| p.contains("/details/")) {
                 assert!(
                     focused == focus_before || focused.as_deref().is_some_and(in_the_list),
                     "the focus in the pane an add switched stays or goes to the list, not to {focused:?} (it was {focus_before:?})"
@@ -1634,7 +1671,8 @@ impl StateMachineTest for Screen {
     }
 }
 
-/// The list and the pane are of the latest snapshot the service streamed for what the pane
+/// The list and the pane are of the latest snapshot (`Probe::latest`: the newest one delivered, on
+/// the stream or with a command's answer) built for what the pane
 /// watches: never an older one, nor one from before a restart, however late a command's own lands.
 /// And the pane never stays blank: a selected torrent whose details came shows them.
 fn on_the_latest(rt: &Runtime<Phantom>, probe: &Probe) {

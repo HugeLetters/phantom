@@ -386,9 +386,6 @@ async fn serve_requests(stream: UnixStream, service: &Service) -> Result<()> {
     Ok(())
 }
 
-/// At most one snapshot per this, so a busy engine doesn't flood a client.
-const SNAPSHOTS_EVERY: Duration = Duration::from_millis(100);
-
 /// Sends `out` as one line.
 async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, out: &Response) -> Result<()> {
     let mut line = serde_json::to_vec(out)?;
@@ -397,7 +394,7 @@ async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, out: &Response) -> 
 }
 
 /// A subscribed connection: the latest snapshot at once, then after each change, at most every
-/// [`SNAPSHOTS_EVERY`] (`watch` keeps only the latest, so a slow client skips), and at once when
+/// [`proto::SNAPSHOTS_EVERY`] (`watch` keeps only the latest, so a slow client skips), and at once when
 /// it subscribes again. Ends when the client closes it; when the service stops it's told so, as a
 /// refusal. A client that reads nothing, so a write waits, is closed instead once the service
 /// stops: there's no room left on its socket to tell it. Across a restart of the engine it waits
@@ -431,7 +428,7 @@ async fn stream_snapshots(
                 () = stopping(&mut lifetime, service) => return Ok(()),
             }
         }
-        let next_at = tokio::time::Instant::now() + SNAPSHOTS_EVERY;
+        let next_at = tokio::time::Instant::now() + proto::SNAPSHOTS_EVERY;
         tokio::select! {
             line = lines.next_line() => match line? {
                 None => return Ok(()),

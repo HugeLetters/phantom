@@ -14,6 +14,10 @@
 //! [`poll`](Service::poll) on the app clock, which handles them in order and hands over what
 //! came of them.
 //!
+//! Its stream of snapshots keeps the real service's pace: a change at most one snapshot per
+//! [`proto::SNAPSHOTS_EVERY`] of the app clock after the last, a change of the settings or of
+//! what's watched at once, and each command's answer after a snapshot of its own.
+//!
 //! What happens on disk outside Phantom is a [`DiskChange`], at a time on the app clock
 //! ([`at`](MemoryService::at)) or at once through a [`Disk`] handle.
 //!
@@ -141,6 +145,13 @@ pub struct MemoryService {
     /// What the next poll hands over, after the listing: answers, in the order they were asked.
     incoming: Vec<Incoming>,
     changed: bool,
+    /// The change is one the stream sends at once, as the real service's sends a change of the
+    /// settings (a restart's new epoch with it) and a new subscription: not only after
+    /// [`proto::SNAPSHOTS_EVERY`].
+    at_once: bool,
+    /// When on the app clock the stream last sent a snapshot: the next change waits for
+    /// [`proto::SNAPSHOTS_EVERY`] after it, as the real service's stream does.
+    streamed_at: Option<f64>,
     /// The settings and their changes, as the service's machine decides them (#221), and what the
     /// pretend engine was last made to run with.
     settings: rules::State,
@@ -361,15 +372,56 @@ struct Late {
     after: f64,
 }
 
-/// The latest snapshot the fake streamed, the commands it was sent, and how often it was asked to
-/// try again, for tests to compare the app with.
+/// The newest snapshot the fake sent, on its stream or with a command's answer, the commands it was
+/// sent, how often it was asked to try again, and what its stream did, for tests to compare the
+/// app with.
 #[derive(Clone, Default)]
-pub struct Probe(Arc<Mutex<Option<Snapshot>>>, Arc<Mutex<Vec<(Vec<TorrentId>, TorrentCommand)>>>, Arc<std::sync::atomic::AtomicUsize>);
+pub struct Probe(
+    Arc<Mutex<Option<Snapshot>>>,
+    Arc<Mutex<Vec<(Vec<TorrentId>, TorrentCommand)>>>,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Arc<Mutex<Stream>>,
+);
+
+/// What the fake's stream did by the last poll.
+#[derive(Clone, Copy, Default)]
+struct Stream {
+    /// It holds a change back, or one is on its way to it (a command or an Undo not handled yet).
+    holding: bool,
+    /// How many snapshots it sent.
+    #[cfg_attr(not(test), allow(dead_code))]
+    sent: u64,
+}
 
 impl Probe {
+    /// Keeps the newest snapshot of those handed over, the last of equals, as the app applies them.
+    fn saw(&self, incoming: &[Incoming]) {
+        let mut latest = self.0.lock().unwrap();
+        for incoming in incoming {
+            if let Incoming::Live(Live::Snapshot(snapshot)) = incoming
+                && latest.as_ref().is_none_or(|l| (l.epoch, l.version) <= (snapshot.epoch, snapshot.version))
+            {
+                *latest = Some(snapshot.clone());
+            }
+        }
+    }
+
     #[cfg(test)]
     pub fn latest(&self) -> Option<Snapshot> {
         self.0.lock().unwrap().clone()
+    }
+
+    /// Whether the stream holds a change back after the last poll, for [`proto::SNAPSHOTS_EVERY`]
+    /// to pass since its last snapshot, or has one on its way (a command not handled yet).
+    #[cfg(test)]
+    pub fn holding(&self) -> bool {
+        self.3.lock().unwrap().holding
+    }
+
+    /// How many snapshots the stream sent.
+    #[cfg(test)]
+    pub fn streamed(&self) -> u64 {
+        self.3.lock().unwrap().sent
     }
 
     /// Every command sent, with the torrents it was for, in order.
@@ -462,6 +514,8 @@ impl Default for MemoryService {
             last_poll: None,
             incoming: vec![Incoming::Live(Live::Connection(Connection::Connected { since: std::time::Instant::now() }))],
             changed: true,
+            at_once: false,
+            streamed_at: None,
             settings: rules::State::new(initial_settings(), 1),
             running_with: initial_settings(),
             unreachable: BTreeMap::new(),
@@ -707,6 +761,8 @@ impl MemoryService {
                 self.epoch += 1;
                 (self.version, self.published) = (0, None);
                 self.changed = true;
+                // As the real service: a new epoch's first snapshot goes out at once.
+                self.at_once = true;
                 return;
             }
             DiskChange::SetByAnother(setting) => {
@@ -1146,6 +1202,7 @@ impl MemoryService {
     fn settings_changed(&mut self, restarted: bool) {
         self.settings_at += 1;
         self.changed = true;
+        self.at_once = true;
         if restarted {
             self.change(DiskChange::Restarted);
         }
@@ -1887,6 +1944,7 @@ impl Service for MemoryService {
     /// Sent to the mailbox, handled at the next poll.
     fn command(&mut self, ids: &[TorrentId], command: TorrentCommand, done: Done<Vec<(TorrentId, Failure)>>) {
         self.mailbox.push(Message { ids: ids.to_vec(), command, moves: BTreeMap::new(), done });
+        self.probe.3.lock().unwrap().holding = true;
     }
 
     /// Sent to the mailbox, handled at the next poll: a Move each, in order, with its own clash choice.
@@ -1894,6 +1952,7 @@ impl Service for MemoryService {
         let ids = moves.iter().map(|m| m.id).collect();
         let moves = moves.into_iter().map(|m| (m.id, m)).collect();
         self.mailbox.push(Message { ids, command: TorrentCommand::Move { to, clash: None, name: None }, moves, done });
+        self.probe.3.lock().unwrap().holding = true;
     }
 
     fn clashes(&mut self, ids: Vec<TorrentId>, to: AbsolutePath, done: Done<Result<Vec<proto::Clashing>, Failure>>) {
@@ -1934,6 +1993,7 @@ impl Service for MemoryService {
     /// Sent to the mailbox, handled at the next poll.
     fn undo(&mut self, done: Done<Result<proto::Undone, Failure>>) {
         self.undos.push(done);
+        self.probe.3.lock().unwrap().holding = true;
     }
 
     fn settings(&mut self, done: Done<Result<Settings, Failure>>) {
@@ -1963,6 +2023,7 @@ impl Service for MemoryService {
         self.details_asked.retain(|id, _| ids.contains(id));
         self.watching = ids;
         self.changed = true;
+        self.at_once = true;
     }
 
     fn poll(&mut self, now: f64) -> Vec<Incoming> {
@@ -1989,7 +2050,6 @@ impl Service for MemoryService {
         let mut fresh_at = 0;
         if !outside.is_empty() && !self.incoming.is_empty() && std::mem::take(&mut self.changed) {
             let snapshot = self.snapshot();
-            *self.probe.0.lock().unwrap() = Some(snapshot.clone());
             self.incoming.insert(0, Incoming::Live(Live::Snapshot(snapshot)));
             fresh_at = self.incoming.len();
         }
@@ -2006,12 +2066,22 @@ impl Service for MemoryService {
             let snapshot = self.snapshot();
             self.late.push(Late { snapshot, answer, since: now, after });
         }
-        if std::mem::take(&mut self.changed) {
-            // Before the answers (those after the change from outside), so the torrents they name
-            // are in the list.
+        // The stream's, at most one per `SNAPSHOTS_EVERY` but for a change it sends at once.
+        // Less a rounding's worth: the app clock adds up frames, so 0.3 - 0.2 falls short of 0.1.
+        let every = proto::SNAPSHOTS_EVERY.as_secs_f64() - 1e-9;
+        let streams = self.changed && (self.at_once || self.streamed_at.is_none_or(|at| now - at >= every));
+        // An answer comes after its command's own snapshot, taken on its connection, as the real
+        // service's do, so the torrents it names are in the list; the stream still sends the
+        // change once it's due.
+        let answers = self.incoming.len() > fresh_at;
+        if streams || (self.changed && answers) {
+            // Before the answers (those after the change from outside).
             let snapshot = self.snapshot();
-            *self.probe.0.lock().unwrap() = Some(snapshot.clone());
             self.incoming.insert(fresh_at, Incoming::Live(Live::Snapshot(snapshot)));
+        }
+        if streams {
+            (self.changed, self.at_once, self.streamed_at) = (false, false, Some(now));
+            self.probe.3.lock().unwrap().sent += 1;
         }
         // Commands' own, after the stream's: each its snapshot, then its answer.
         let (due, waiting) = std::mem::take(&mut self.late).into_iter().partition(|l: &Late| now - l.since >= l.after);
@@ -2019,7 +2089,10 @@ impl Service for MemoryService {
         for Late { snapshot, answer, .. } in due {
             self.incoming.extend([Incoming::Live(Live::Snapshot(snapshot)), answer]);
         }
-        std::mem::take(&mut self.incoming)
+        let incoming = std::mem::take(&mut self.incoming);
+        self.probe.saw(&incoming);
+        self.probe.3.lock().unwrap().holding = self.changed || !self.mailbox.is_empty() || !self.undos.is_empty();
+        incoming
     }
 
     fn next_wake(&self) -> Option<Duration> {
@@ -2034,7 +2107,16 @@ impl Service for MemoryService {
             || self.machines.values().any(|m| matches!(m.librqbit, Pretend::Checking { .. }))
             || !self.disk.0.lock().unwrap().is_empty()
             || self.torrents.iter().any(|t| matches!(t.status, Status::Downloading | Status::Seeding));
-        active.then_some(Duration::from_millis(500))
+        // A change the stream holds back goes out once `SNAPSHOTS_EVERY` has passed.
+        let held = self.changed.then(|| {
+            if self.at_once {
+                return Duration::ZERO;
+            }
+            let Some((now, at)) = self.last_poll.zip(self.streamed_at) else { return Duration::ZERO };
+            proto::SNAPSHOTS_EVERY.saturating_sub(Duration::from_secs_f64((now - at).max(0.0)))
+        });
+        let active = active.then_some(Duration::from_millis(500));
+        held.into_iter().chain(active).min()
     }
 }
 
