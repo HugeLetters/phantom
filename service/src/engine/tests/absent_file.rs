@@ -221,7 +221,9 @@ async fn an_absent_file_set_off_or_moved_to_the_trash_isnt_missing_when_its_dest
 }
 
 /// Missing before its destination went: still missing when it's back, and what's put back while it's
-/// away is checked, as before, but one put back before a start (#466).
+/// away is checked, as before. One put back before a start is checked too, once the drive is back:
+/// nothing of what was missing is kept across a stop (ADR 0014), and the gate's check finds it the
+/// torrent's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_missing_before_its_destination_went_stays_missing_until_it_is_put_back() {
     let cases = STARTED.into_iter().flat_map(|s| [(s, false), (s, true)]);
@@ -241,12 +243,7 @@ async fn a_file_missing_before_its_destination_went_stays_missing_until_it_is_pu
             }
         })
         .await;
-        if put_back && started == Started::AwaySinceItStopped {
-            // Put back before the start that found it missing: what's at a missing file's path at a
-            // start isn't taken for the file put back (#466), so it stays missing until it's put
-            // back again, or Resume checks it.
-            assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "{case}");
-        } else if put_back {
+        if put_back {
             wait_for(&engine, id, Status::Seeding).await;
         } else {
             assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "{case}");

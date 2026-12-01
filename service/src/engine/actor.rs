@@ -381,8 +381,8 @@ pub(super) struct Torrent {
 impl Actor {
     /// Takes over the torrents in `records`, wanted running or stopped as each says, and adds those
     /// that belong in librqbit to it: those in `unavailable` (by info hash, with why their destination
-    /// can't be reached) are Destination unavailable; those missing files (as they went before the
-    /// service stopped, or as a size check finds them now) are Missing files; neither is added. Those
+    /// can't be reached) are Destination unavailable; those missing files, as a size check finds them
+    /// now, are Missing files; neither is added. Those
     /// in `unreadable` (with why their .torrent can't be read) are an error, until a check reads it.
     pub(super) async fn new(
         setup: Setup,
@@ -416,19 +416,17 @@ impl Actor {
             let unchecked = record.unchecked;
             // A Delete that ended with all of it gone but not off the list yet: a crash came between.
             let done = !interrupted && !record.trashed.is_empty() && record.delete_failed.is_empty();
-            // Out of reach, or partly in the Trash on purpose: neither is missing files.
-            let gone = if away.is_some() || !record.delete_failed.is_empty() { BTreeMap::new() } else { record.gone_at_start() };
+            // Which files were missing isn't kept: the size check below finds those gone, and what's at
+            // their paths is the gate's to judge, by its notes (ADR 0014).
             let phase = match away {
                 // `run` takes it off the list.
                 _ if (interrupted || done) && record.delete_failed.is_empty() => Phase::Deleted,
                 // Its files partly in the Trash on purpose, wherever its drive is.
                 away if !record.delete_failed.is_empty() => Phase::DeleteFailed { kept: record.delete_failed.clone(), away, unchecked },
-                // What was known missing still is, once it's back (#464).
-                Some(reason) => Phase::DestinationUnavailable { reason, gone: record.gone_at_start() },
+                Some(reason) => Phase::DestinationUnavailable { reason, files: BTreeSet::new(), gone: BTreeMap::new() },
                 // Whatever files went meanwhile: only a check says.
                 None if unchecked => Phase::Unchecked { gone: BTreeMap::new() },
-                None if gone.is_empty() => Phase::Ready,
-                None => Phase::missing(gone),
+                None => Phase::Ready,
             };
             // Its .torrent can't be read: an error, for Check (or Resume) to read it again, or Remove.
             let phase = match unreadable.get(&record.info_hash) {
@@ -470,7 +468,7 @@ impl Actor {
                 #[cfg(test)]
                 chosen_running: 0,
             };
-            torrent.keep_known();
+            torrent.keep_had();
             torrents.insert(id, torrent);
         }
         let (went_tx, went) = mpsc::unbounded_channel();
@@ -1007,12 +1005,8 @@ impl Actor {
         }
         let mut running = Vec::new();
         for torrent in self.torrents.values_mut() {
-            torrent.keep_known();
+            torrent.keep_had();
             torrent.record.round = torrent.meter.round;
-            // Stopped, what's at the missing files' paths at the next start is taken for what was there.
-            if matches!(torrent.lifecycle.phase, Phase::FilesDontMatch { .. } | Phase::Unchecked { .. }) {
-                torrent.record.missing.values_mut().for_each(|m| m.seen = files::Seen::NotYet);
-            }
             match &torrent.lib {
                 lib::Lib::In(handle) if matches!(handle.stats().state, TorrentStatsState::Live) => running.push(handle.clone()),
                 lib::Lib::Adding(task) => task.abort(),
@@ -1151,7 +1145,7 @@ impl Actor {
             // the store writes what differs from its last successful one (#370).
             let phase_changed = torrent.lifecycle.phase != before;
             if phase_changed {
-                torrent.keep_known();
+                torrent.keep_had();
             }
             let record = &mut torrent.record;
             if wants_changed
@@ -1303,7 +1297,7 @@ impl Actor {
             torrent.record.theirs.extend(&theirs);
             torrent.lifecycle =
                 decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
-            torrent.keep_known();
+            torrent.keep_had();
             self.save();
             return Ok(false);
         }
@@ -2264,35 +2258,15 @@ impl Torrent {
     /// shows that until librqbit has it again.
     pub(super) fn kept(&self) -> super::store::Saved {
         let mut saved = self.record.saved();
-        // Brought back, its files are size-checked as they are then.
-        saved.missing.clear();
         saved.had = if self.lifecycle.phase.unchecked() { Vec::new() } else { progress(self) };
         saved
     }
 
-    /// Puts what's known of its files in its record: those missing, and what librqbit has of each.
-    /// Saved as it's learnt, not only at a stop, as taking it out of librqbit
-    /// drops the pieces it saved, and a start after a crash would then take any file at a missing
-    /// one's path for the torrent's own (#370).
-    pub(super) fn keep_known(&mut self) {
-        // Away from an error, which keeps what was known missing in its record alone: that goes
-        // with it, to be judged once it's back, not checked as the torrent's own (#464).
-        if let Phase::DestinationUnavailable { gone, .. } = &mut self.lifecycle.phase
-            && gone.is_empty()
-        {
-            *gone = self.record.gone_at_start();
-        }
+    /// Puts what librqbit has of each file in its record. Saved as it's learnt, not only at a stop, as
+    /// taking it out of librqbit drops the pieces it saved, and a check begun at a start after a crash
+    /// takes it for the bar a file must clear to be the torrent's (#370, #374).
+    pub(super) fn keep_had(&mut self) {
         let phase = &self.lifecycle.phase;
-        let missing = match phase {
-            Phase::FilesDontMatch { gone: files, .. }
-            | Phase::Unchecked { gone: files }
-            | Phase::CheckDue { returning: files }
-            | Phase::Checking { returning: files }
-            | Phase::DestinationUnavailable { gone: files, .. } => files.iter().map(|(&i, gone)| (i, gone.into())).collect(),
-            // Its files as they were: what was missing still is, for all that's known.
-            Phase::Error { .. } | Phase::DeleteFailed { .. } | Phase::Deleting { .. } | Phase::Moving { .. } => self.record.missing.clone(),
-            Phase::FetchingInfo | Phase::FetchFailed { .. } | Phase::Ready | Phase::Deleted => BTreeMap::new(),
-        };
         let had = match phase {
             // Whatever is on disk is what a check of no file put back takes.
             Phase::CheckDue { returning } | Phase::Checking { returning } if returning.is_empty() => Vec::new(),
@@ -2300,7 +2274,7 @@ impl Torrent {
             // librqbit says nothing while it checks, nor the last poll of one away at a start.
             _ => Some(progress(self)).filter(|p| !p.is_empty()).unwrap_or_else(|| self.record.had.clone()),
         };
-        (self.record.missing, self.record.had) = (missing, had);
+        self.record.had = had;
     }
 }
 
@@ -2801,10 +2775,11 @@ mod uncounted_tests {
     #[test]
     fn an_error_without_a_check_ending_keeps_the_files_uncounted() {
         let expected = files::Expected { index: 0, path: "/gone/b.bin".into(), size_bytes: 10, progress_bytes: 10 };
-        let gone = BTreeMap::from([(1, files::Gone::found(&files::disk_of(&[expected], &BTreeMap::new(), &[]).files[&0]))]);
+        let gone = BTreeMap::from([(1, lifecycle::disk::Gone::found(&files::disk_of(&[expected], &BTreeMap::new(), &[]).files[&0]))]);
         let error = Phase::Error { failure: Broke::Librqbit { detail: "drive gone".into() } };
         let away = Phase::DestinationUnavailable {
             reason: proto::Unavailable::FolderMissing { path: AbsolutePath::new("/away").unwrap() },
+            files: Default::default(),
             gone: Default::default(),
         };
         let mut uncounted = BTreeSet::new();
@@ -2850,56 +2825,6 @@ mod classify_tests {
                 prop_assert_eq!(broke(&detail), Broke::Librqbit { detail });
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod keep_known_tests {
-    use super::super::store::{FileOf, Missing};
-    use super::*;
-
-    #[test]
-    fn a_drive_gone_after_a_check_failed_keeps_what_was_missing() {
-        let destination = AbsolutePath::new("/away").unwrap();
-        let mut record = Record::new("00".repeat(20), 1, Some("t".into()), destination, Vec::new(), Wants::Run);
-        let file = |name: &str, pieces| FileOf { path: name.into(), len: 10, padding: false, pieces };
-        record.info = Some(Info {
-            bytes: Arc::from(Vec::new()),
-            files: vec![file("a.bin", 0..1), file("b.bin", 1..2)],
-            piece_length: 10,
-            name: Some("t".into()),
-        });
-        record.missing = [(0, Missing { had: 10, seen: files::Seen::Was(None) })].into();
-        record.had = vec![10, 10];
-        let returning = record.gone_at_start();
-        let mut torrent = Torrent {
-            id: 1,
-            lifecycle: State::new(Wants::Run, Phase::Checking { returning }),
-            meter: seeding::Meter::new(record.round),
-            polled: Polled::default(),
-            lib: lib::Lib::Out,
-            there: BTreeSet::new(),
-            unnoted: None,
-            record,
-            added: 0,
-            started: 0,
-            chosen_running: 0,
-        };
-        let reason = proto::Unavailable::FolderMissing { path: AbsolutePath::new("/away").unwrap() };
-        let failed = Event::Observed(Observation::Failed(Broke::Librqbit { detail: "Input/output error (os error 5)".into() }));
-        for event in [failed, Event::Observed(Observation::DestinationGone { reason })] {
-            torrent.lifecycle = decide(&torrent.lifecycle, &event).unwrap();
-            torrent.keep_known();
-        }
-        assert!(torrent.record.missing.contains_key(&0), "the record forgot a.bin was missing: {:?}", torrent.record.missing);
-        let paths = torrent.record.paths();
-        let found = |i: usize, inode| {
-            let file = Expected { index: i, path: paths[i].clone(), size_bytes: 10, progress_bytes: 10 };
-            (i, files::Found::of(file, Some(files::Stamp { inode, len: 10, modified: None })))
-        };
-        let disk = files::Disk { files: [found(0, 7), found(1, 8)].into() };
-        let back = decide(&torrent.lifecycle, &Event::Observed(Observation::Files(disk))).unwrap();
-        assert_ne!(back.phase, Phase::CheckDue { returning: BTreeMap::new() }, "checked in full: a.bin is taken for the torrent's");
     }
 }
 

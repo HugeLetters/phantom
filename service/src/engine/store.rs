@@ -31,7 +31,6 @@ use proto::{AbsolutePath, TorrentId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use super::files::{Gone, Seen, Stamp};
 use super::machine::{Wants, letgo};
 use super::notes::Note;
 use super::trash::Trashed;
@@ -123,14 +122,11 @@ pub struct Saved {
     /// What it did in its seeding round ([`lifecycle::seeding`]): librqbit forgets what it
     /// uploaded at every stop. Kept at the regular size check and when the service stops.
     pub round: lifecycle::seeding::Round,
-    /// The files known missing, by index, kept as that's learnt, so a crash loses none (#370): those
-    /// of Missing files, and those a check is to tell are back; as they were while it's away, or an
-    /// error. A start judges them as they're here.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub missing: BTreeMap<usize, Missing>,
     /// What librqbit had of each file, by index, as its phase last changed or the service stopped:
     /// the first size check at the next start, before librqbit has it again, judges its files by it
-    /// where librqbit's saved pieces are gone (they go as it's taken out). None: nothing is known.
+    /// where librqbit's saved pieces are gone (they go as it's taken out), and a check begun then
+    /// takes it for its bar (`before_check`). None: nothing is known. Which files were missing isn't
+    /// kept: a start finds them again, and what's at their paths is the gate's to judge (ADR 0014).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
     /// What librqbit had of each file, by index, as a check began (#374): a check must find at least as
@@ -176,28 +172,6 @@ pub struct Saved {
     /// they are drops them too (#607): they're no longer at the torrent's paths.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub theirs: BTreeSet<usize>,
-}
-
-/// A missing file, as the record keeps it.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Missing {
-    /// What librqbit had of it before it went.
-    pub had: u64,
-    /// What was at its path when it was last judged.
-    pub seen: Seen,
-}
-
-impl From<&Gone> for Missing {
-    fn from(gone: &Gone) -> Self {
-        let seen = match gone.seen {
-            // A time before 1970 can't be kept: the file there then differs, so it's checked.
-            Seen::Was(Some(at)) => {
-                Seen::Was(Some(Stamp { modified: at.modified.filter(|m| m.duration_since(std::time::UNIX_EPOCH).is_ok()), ..at }))
-            }
-            seen => seen,
-        };
-        Self { had: gone.progress_bytes, seen }
-    }
 }
 
 /// A move under way, as the record keeps it.
@@ -257,7 +231,6 @@ pub struct Record {
     pub wants: Wants,
     pub unchecked: bool,
     pub round: lifecycle::seeding::Round,
-    pub missing: BTreeMap<usize, Missing>,
     pub had: Vec<u64>,
     pub before_check: Vec<u64>,
     pub delete_failed: Vec<proto::Kept>,
@@ -386,7 +359,6 @@ impl Record {
             wants,
             unchecked,
             round,
-            missing,
             had,
             before_check,
             delete_failed,
@@ -414,7 +386,6 @@ impl Record {
             wants,
             unchecked,
             round,
-            missing,
             had,
             before_check,
             delete_failed,
@@ -449,7 +420,6 @@ impl Record {
             wants,
             unchecked: false,
             round: Default::default(),
-            missing: BTreeMap::new(),
             had: Vec::new(),
             before_check: Vec::new(),
             delete_failed: Vec::new(),
@@ -478,7 +448,6 @@ impl Record {
             wants: self.wants,
             unchecked: self.unchecked,
             round: self.round,
-            missing: self.missing.clone(),
             had: self.had.clone(),
             before_check: self.before_check.clone(),
             delete_failed: self.delete_failed.clone(),
@@ -570,20 +539,6 @@ impl Record {
             (_, own) => own?,
         };
         Some(name.to_string_lossy().into_owned())
-    }
-
-    /// The files known missing at start: what's at their paths then is judged against what was
-    /// there before, as it would be had the service not gone.
-    pub fn gone_at_start(&self) -> BTreeMap<usize, Gone> {
-        let (Some(info), paths) = (&self.info, self.paths()) else { return BTreeMap::new() };
-        self.missing
-            .iter()
-            .filter(|(i, _)| self.gets(**i))
-            .filter_map(|(&i, &Missing { had: progress_bytes, seen })| {
-                let f = info.files.get(i)?;
-                Some((i, Gone { path: paths[i].clone(), size_bytes: f.len, progress_bytes, seen }))
-            })
-            .collect()
     }
 }
 
@@ -1060,7 +1015,6 @@ mod tests {
         let mut record = record(&mut store, &torrent(), Wants::Run);
         record.gets = Gets::Only([1].into());
         record.unchecked = true;
-        record.missing = [(1, Missing { had: 5, seen: Seen::NotYet })].into();
         record.had = vec![9, 3];
         store.save([&record]).unwrap();
         let loaded = load(dir.path());

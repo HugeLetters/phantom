@@ -1,7 +1,7 @@
 //! Samples of every state, event and input of the torrent's machine, for tables ([`Every`]): files
 //! 0 and 1, each 10 bytes, of which librqbit had 5. Feature `harness`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use proto::{AbsolutePath, Action, Kept, KeptWhy, NotMoved, Ratio, Reached, SeedTime, Unavailable};
@@ -87,8 +87,10 @@ every!(Phase {
         Phase::FilesDontMatch { files: [1].into(), gone: gone() },
     ],
     Phase::DestinationUnavailable { .. } => [
-        Phase::DestinationUnavailable { reason: drive(), gone: BTreeMap::new() },
-        Phase::DestinationUnavailable { reason: drive(), gone: [(0, gone_as(Seen::NotYet)), (1, gone_as(Seen::Was(None)))].into() },
+        Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: BTreeMap::new() },
+        Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: [(0, gone_as(Seen::NotYet)), (1, gone_as(Seen::Was(None)))].into() },
+        // A file not its own beside one missing, as it went (#374).
+        Phase::DestinationUnavailable { reason: drive(), files: [1].into(), gone: gone() },
     ],
     Phase::Error { .. } => [Phase::Error { failure: Broke::Librqbit { detail: "disk full".into() } }],
     Phase::DeleteFailed { .. } => [

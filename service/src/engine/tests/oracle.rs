@@ -550,10 +550,23 @@ fn places(dir: &Path, ino: u64) -> Vec<PathBuf> {
     found
 }
 
-/// What `record` says of `file`.
-fn missing_in(record: &super::super::store::Record, file: usize) -> Option<Missing> {
-    let missing = record.missing.get(&file)?;
-    Some(match missing.had {
+/// What the torrent in `phase` knows of `file` missing (or put back, its check to come).
+fn missing_in(phase: &super::super::machine::Phase, file: usize) -> Option<Missing> {
+    use super::super::machine::Phase;
+    let gone = match phase {
+        Phase::FilesDontMatch { gone, .. } | Phase::Unchecked { gone } | Phase::DestinationUnavailable { gone, .. } => gone,
+        Phase::CheckDue { returning } | Phase::Checking { returning } => returning,
+        Phase::Deleting { was } | Phase::Moving { was, .. } => return missing_in(was, file),
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::Ready
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleted => {
+            return None;
+        }
+    };
+    Some(match gone.get(&file)?.progress_bytes {
         0 => Missing::NoneHad,
         had if had <= [16384, 24576, 20480][file] => Missing::PieceHad,
         _ => Missing::Had,
@@ -857,13 +870,14 @@ impl World {
         });
     }
 
-    /// What the engine knows missing, for a file put there while it isn't running too.
+    /// What the engine knows missing, for a file put there while it isn't running too: what it knows
+    /// as it runs (a start finds those still gone again).
     async fn know_missing(&mut self) {
         let Some(id) = self.id else { return };
-        let known = |record: &super::super::store::Record| (0..3).filter_map(|f| Some((f, missing_in(record, f)?))).collect();
+        let known = |phase: &super::super::machine::Phase| (0..3).filter_map(|f| Some((f, missing_in(phase, f)?))).collect();
         let looked = self.engine().inspect(move |a| {
             let t = a.torrents.get(&id)?;
-            Some((known(&t.record), super::super::actor::progress(t).iter().map(|b| *b as usize).eq(SIZES)))
+            Some((known(&t.lifecycle.phase), super::super::actor::progress(t).iter().map(|b| *b as usize).eq(SIZES)))
         });
         (self.missing, self.had_all) = looked.await.unwrap_or_default();
     }
