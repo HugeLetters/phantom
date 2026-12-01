@@ -1903,6 +1903,25 @@ impl ReferenceStateMachine for EngineModel {
                     .boxed(),
             ));
         }
+        // A Move once a Check or a Resume of a torrent missing a file has begun, or been cancelled
+        // (CheckDue, Unchecked): those phases no longer list what's missing, and the Move must still
+        // not go on without it (ADR 0014, #633's review).
+        // Often with the file deleted by hand just before, so the torrent is missing it.
+        let movable: Vec<(TorrentId, usize)> =
+            packs.iter().filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
+        if !movable.is_empty() && !model.checks_held && model.pending.is_empty() {
+            let then_move =
+                (proptest::sample::select(movable), proptest::option::of(0..FILES), 0..4usize).prop_map(|((id, pack), file, how)| {
+                    let begin = if how % 2 == 0 { Step::Check(id) } else { Step::Resume(id) };
+                    let mut burst: Vec<Step> = file.map(|file| Step::DeleteFile { pack, file }).into_iter().collect();
+                    burst.extend(match how < 2 {
+                        true => vec![begin, Step::Move(id)],
+                        false => vec![Step::HoldChecks, begin, Step::CancelCheck(id), Step::ReleaseChecks, Step::Move(id)],
+                    });
+                    Step::Burst(burst)
+                });
+            steps.push((6, then_move.boxed()));
+        }
         // ⌘Z while the Delete on top waits: it's aborted (#190).
         if model.undo.last().is_some_and(|u| u.running) && !model.checks_held {
             steps.push((30, Just(Step::Undo).boxed()));
@@ -4960,4 +4979,21 @@ fn a_file_set_normal_again_while_paused_is_made_by_the_grant_that_finds_another_
 fn a_move_after_a_restart_while_a_file_is_missing_is_refused() {
     use Step::*;
     replay(&[Add { pack: None, paused: false }, Add { pack: Some(1), paused: false }, DeleteFile { pack: 1, file: 0 }, Restart, Move(1)]);
+}
+
+/// #633's review: a Check of a torrent missing a file forgets which it was missing, and a Cancel
+/// check leaves it Unchecked with nothing it knows missing. A Move then still mustn't go on without
+/// the file (#404's class).
+#[test]
+fn a_move_after_a_check_cancelled_while_a_file_is_missing_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 0 },
+        HoldChecks,
+        Check(0),
+        CancelCheck(0),
+        ReleaseChecks,
+        Move(0),
+    ]);
 }
