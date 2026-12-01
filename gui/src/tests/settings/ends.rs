@@ -43,7 +43,8 @@ pub(super) enum Step {
     EditSaved,
     /// The Accent of what the sheet edits set to the color `0`.
     Set(u8),
-    /// ⌘Z in Settings, with a Look sheet open.
+    /// ⌘Z in Settings: with a Look sheet open, its newest step; with no sheet open, the newest
+    /// change of all.
     Undo,
     Done,
     Cancel,
@@ -69,23 +70,23 @@ pub(super) enum Step {
 
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
-        3 => Just(Step::EditActive),
-        3 => Just(Step::EditSaved),
-        6 => (0u8..3).prop_map(Step::Set),
-        4 => Just(Step::Undo),
-        4 => Just(Step::Done),
-        2 => Just(Step::Cancel),
-        1 => Just(Step::Escape),
-        2 => Just(Step::CmdW),
+        6 => Just(Step::EditActive),
+        6 => Just(Step::EditSaved),
+        12 => (0u8..3).prop_map(Step::Set),
+        10 => Just(Step::Undo),
+        8 => Just(Step::Done),
+        4 => Just(Step::Cancel),
+        2 => Just(Step::Escape),
+        4 => Just(Step::CmdW),
         1 => Just(Step::CloseButton),
         1 => Just(Step::Quit),
-        1 => Just(Step::PaletteTab),
-        1 => Just(Step::PaletteAppIcon),
-        1 => Just(Step::PaletteEdit),
+        2 => Just(Step::PaletteTab),
+        2 => Just(Step::PaletteAppIcon),
+        2 => Just(Step::PaletteEdit),
         2 => Just(Step::Chip),
         1 => Just(Step::Delete),
-        3 => Just(Step::Settings),
-        3 => Just(Step::Main),
+        6 => Just(Step::Settings),
+        6 => Just(Step::Main),
     ]
 }
 
@@ -100,11 +101,21 @@ struct Open {
     history: Vec<Presets>,
 }
 
+/// A ⌘Z pressed in Settings that the main window hasn't run.
+enum Pressed {
+    /// In the sheet `0`: its newest step, if it has one.
+    Sheet(usize),
+    /// With no sheet open: the newest change, which was from these Look Presets.
+    Outside(Presets),
+}
+
 /// What the main window posted to Settings and Settings hasn't run.
-#[derive(Clone, Copy)]
 enum Posted {
     /// The undo of a step of the sheet `0`, if a ⌘Z found one.
     Undo(usize),
+    /// The undo of a change, back to these Look Presets: it shows at the Look Presets, so the sheet
+    /// open by then, if any, ends as any going elsewhere does.
+    UndoOutside(Presets),
     Place(Place),
 }
 
@@ -113,8 +124,8 @@ struct Model {
     presets: Presets,
     open: Option<Open>,
     opened: usize,
-    /// The sheets ⌘Z was pressed in, which the main window hasn't run.
-    pressed: Vec<usize>,
+    /// The ⌘Zs pressed, which the main window hasn't run.
+    pressed: Vec<Pressed>,
     posted: Vec<Posted>,
     /// The Look Presets before each change ⌘Z has a step for, oldest first.
     steps: Vec<Presets>,
@@ -145,7 +156,16 @@ impl Model {
     /// A change outside a sheet: a step if it changed anything.
     fn change(&mut self, to: Presets) {
         if to != self.presets {
-            self.steps.push(std::mem::replace(&mut self.presets, to));
+            let was = std::mem::replace(&mut self.presets, to);
+            self.step(was);
+        }
+    }
+
+    /// A step listed, back to `was`: the list keeps the last 20.
+    fn step(&mut self, was: Presets) {
+        self.steps.push(was);
+        if self.steps.len() > crate::changes::machine::KEPT {
+            self.steps.remove(0);
         }
     }
 }
@@ -237,11 +257,24 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
             m.presets = with_accent(m.presets.clone(), &open.target, color(i));
             open.history.push(m.presets.clone());
         }
-        Step::Undo => {
-            let Some(open) = &m.open else { return };
-            undo(d);
-            m.pressed.push(open.no);
-        }
+        Step::Undo => match &m.open {
+            Some(open) => {
+                let no = open.no;
+                undo(d);
+                m.pressed.push(Pressed::Sheet(no));
+            }
+            // The App icon's sheet has no steps here: ⌘Z in it does nothing.
+            None if over(d) => {}
+            None => {
+                settings(d);
+                undo(d);
+                // The main window runs the presses in order, after what Settings told it before: it
+                // takes the newest change listed now.
+                if let Some(was) = m.steps.pop() {
+                    m.pressed.push(Pressed::Outside(was));
+                }
+            }
+        },
         Step::Done => {
             // The App icon's sheet, if that's the one open, closes.
             d.settings.update(|s, _| {
@@ -251,7 +284,7 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
             if let Some(open) = m.open.take()
                 && m.presets != open.opened
             {
-                m.steps.push(open.opened);
+                m.step(open.opened);
             }
         }
         Step::Cancel => {
@@ -308,7 +341,10 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
         }
         Step::Main => {
             d.main.frame(FRAME);
-            m.posted.extend(m.pressed.drain(..).map(Posted::Undo));
+            m.posted.extend(m.pressed.drain(..).map(|pressed| match pressed {
+                Pressed::Sheet(no) => Posted::Undo(no),
+                Pressed::Outside(was) => Posted::UndoOutside(was),
+            }));
         }
         Step::Settings => {
             d.settings.frame(FRAME);
@@ -317,6 +353,11 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
             for posted in std::mem::take(&mut m.posted) {
                 match posted {
                     Posted::Undo(no) => undone |= m.open.as_ref().is_some_and(|open| open.no == no),
+                    Posted::UndoOutside(was) => {
+                        undone = false;
+                        m.discard();
+                        m.presets = was;
+                    }
                     Posted::Place(Place::EditLook) => {
                         if m.open.as_ref().is_none_or(|open| open.target != Target::Active) {
                             undone = false;
@@ -376,8 +417,7 @@ pub(super) fn run(steps: &[Step]) {
         check(&d, &m, &format!("settled {i}"));
     }
     check_kept(&kept, &m, "settled");
-    // The list keeps the last 20 changes.
-    let kept_steps = m.steps.len().min(crate::changes::machine::KEPT);
+    let kept_steps = m.steps.len();
     assert_eq!(d.main.state.changes.state.list.len(), kept_steps, "a step per Done that changed something and per change outside a sheet");
     for (i, was) in m.steps.iter().rev().take(kept_steps).enumerate() {
         undo(&mut d);
@@ -440,4 +480,15 @@ fn a_chip_or_a_delete_after_a_discard_stays_done() {
 #[test]
 fn a_chip_after_done_stays_done_and_is_the_newer_step() {
     run(&[EditActive, Set(0), Set(1), Undo, Done, Chip, Main, Settings, Main, Settings]);
+}
+
+/// ⌘Z with no sheet open, then Edit… (or a palette place), before the main window has run a
+/// frame: the ⌘Z takes the newest change back, a Done's or a ◐ chip's, and the sheet that opened
+/// meanwhile ends, as when going elsewhere; the step isn't lost.
+#[test]
+fn a_cmd_z_with_no_sheet_open_then_edit_before_the_next_frame_takes_its_step_back() {
+    run(&[EditActive, Set(0), Done, Undo, EditActive, Main, Settings, Main, Settings]);
+    run(&[EditActive, Set(0), Done, Undo, EditSaved, Set(1), Main, Settings, Main, Settings]);
+    run(&[Chip, Undo, EditActive, Main, Settings, Main, Settings]);
+    run(&[Chip, Undo, PaletteEdit, Main, Settings, Main, Settings]);
 }

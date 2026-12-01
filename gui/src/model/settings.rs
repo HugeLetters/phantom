@@ -1864,13 +1864,18 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
                 None => told,
             }
         }
+        // It shows at the Look Presets: the sheet open by then (a ⌘Z pressed just before it opened
+        // comes back after) ends first, as going elsewhere ends it, so what it puts back isn't
+        // put over the undo.
         Was::Presets(was, change) => {
+            close_over(s);
             restore(s, was);
             presets::show_change(s, &change, tx);
             Notice::new(display::look_preset_undone()).brief().with_names(change.words())
         }
         // An editor's Done: the Look Presets as it opened on them, shown at the Look Presets.
         Was::Edit(was, target) => {
+            close_over(s);
             restore(s, was);
             show_setting(s, presets::SETTING, Some(tx));
             // A saved Look Preset's name is the user's: the list's, not the line's.

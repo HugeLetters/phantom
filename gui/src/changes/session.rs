@@ -1,5 +1,5 @@
 //! A sheet's undo session (#87): the rules every sheet over Settings that edits things shares, the
-//! Look Preset editor and the App icon's sheet.
+//! Look Preset editor, Customize and the App icon's sheet.
 //!
 //! - While the sheet is open, its steps are its own. ⌘Z (and Edit ▸ Undo) take only them, newest
 //!   first; the sheet stays open, showing what each went back to.
@@ -34,6 +34,11 @@
 //! opened in its place) is changed by nothing of the sheet that ended, and no step left for ⌘Z
 //! goes back to what a discard dropped. A ⌘Z that loses the race with the end does nothing, Done
 //! included: Done keeps what the sheet showed as it was pressed.
+//!
+//! The other way round: a ⌘Z pressed with no sheet open, just before one opened, takes the newest
+//! change outside a sheet (an editor's Done, a ◐ chip) and comes back with the sheet open. Its undo
+//! shows at the Look Presets, so it ends that sheet first, as going elsewhere does, and then
+//! puts the change back: what the sheet puts back can't land on top of the undo, and the step isn't lost.
 
 use super::machine::{self, AppSetting};
 
