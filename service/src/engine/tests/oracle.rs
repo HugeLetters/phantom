@@ -54,6 +54,9 @@ enum Kind {
     OnePiece,
     /// The torrent's own, cut off after a piece.
     Cut,
+    /// The same size: the torrent's own up to where `Cut` cuts, the person's after. In `b.bin`, one
+    /// shared range is the torrent's and the other the person's (#621).
+    Filled,
     /// A copy of the torrent's own.
     Equal,
     /// A symbolic link to a file of the same size.
@@ -668,7 +671,7 @@ impl World {
         if let Some((file, kind)) = case.before {
             world.by(By::Put { file, kind }).await;
             // Nothing of it was had: a matching piece is enough.
-            for t in world.theirs.iter_mut().filter(|t| matches!(t.kind, Kind::OnePiece | Kind::Cut)) {
+            for t in world.theirs.iter_mut().filter(|t| matches!(t.kind, Kind::OnePiece | Kind::Cut | Kind::Filled)) {
                 t.allow = Allow::Yes;
             }
         }
@@ -888,6 +891,12 @@ impl World {
                 bytes
             }
             Kind::Cut => own(file)[..[PIECE, 8192 + PIECE, 4096 + PIECE][file] + 10].to_vec(),
+            Kind::Filled => {
+                let mut bytes = theirs(size);
+                let to = [PIECE, 8192 + PIECE, 4096 + PIECE][file];
+                bytes[..to].copy_from_slice(&own(file)[..to]);
+                bytes
+            }
             Kind::Equal | Kind::EqualHardLink => own(file),
             Kind::Edit | Kind::Another => {
                 // Only a whole file's bytes are all settled: later ones would still be downloaded.
@@ -920,7 +929,7 @@ impl World {
         if !kind.equal() || kind == Kind::EqualHardLink {
             self.disturb(kind);
         }
-        if matches!(kind, Kind::OnePiece | Kind::Cut) && !complete && missing != Missing::Had {
+        if matches!(kind, Kind::OnePiece | Kind::Cut | Kind::Filled) && !complete && missing != Missing::Had {
             // How much of it was had isn't the test's to know.
             self.theirs.last_mut().unwrap().allow = Allow::Unsaid;
         }
@@ -1145,7 +1154,7 @@ impl World {
         if what == Do::Add && status.is_none() {
             // Nothing is had of a torrent not in the list: a matching piece is enough.
             let here: Vec<PathBuf> = NAMES.iter().map(|n| self.now(&self.folder).join(n)).collect();
-            let enough = |t: &&mut Theirs| matches!(t.kind, OnePiece | Cut | Edit) && here.iter().any(|p| inode(p) == Some(t.ino));
+            let enough = |t: &&mut Theirs| matches!(t.kind, OnePiece | Cut | Filled | Edit) && here.iter().any(|p| inode(p) == Some(t.ino));
             self.theirs.iter_mut().filter(enough).for_each(|t| t.allow = Allow::Yes);
         }
         let engine = self.engine();
@@ -1437,6 +1446,7 @@ fn kind() -> impl Strategy<Value = Kind> {
         Empty,
         OnePiece,
         Cut,
+        Filled,
         Equal,
         Link,
         HardLink,
@@ -1959,7 +1969,7 @@ async fn a_persons_one_piece_file_put_over_an_equal_hard_link_while_running() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_file_put_over_a_hard_link_while_running_is_never_written() {
     let cases = [EqualHardLink, HardLink].into_iter().flat_map(|link| {
-        [Same, Shorter, OnePiece, Cut, Equal, Edit].map(|kind| {
+        [Same, Shorter, OnePiece, Cut, Filled, Equal, Edit].map(|kind| {
             let steps = vec![Step::PeerOpens, Step::Settle, Step::Between { by: By::Put { file: B, kind }, crash: false }];
             Case { start: Start::Nothing, peer: false, paused: false, before: Some((B, link)), steps }
         })

@@ -536,11 +536,8 @@ impl Files {
         if read == buf.len() && !parts.has(index) {
             return Ok(Vec::new());
         }
-        let raw = buf[..read].to_vec();
-        if parts.read_over(index, offset, buf, read)? {
-            let at = |p: u64| (p - offset) as usize;
-            let kept = parts.within(index, offset, offset + buf.len() as u64);
-            return Ok(kept.into_iter().filter(|&(from, to)| at(to) > read || raw[at(from)..at(to)] != buf[at(from)..at(to)]).collect());
+        if let Some(lent) = parts.read_over(index, offset, buf, read)? {
+            return Ok(lent);
         }
         match file {
             Some(_) => bail!("file {index} ends before {}", offset + buf.len() as u64),

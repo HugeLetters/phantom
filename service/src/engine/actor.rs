@@ -2380,6 +2380,7 @@ fn counted(have: &[u64], session: &Path, record: &Record, trashed: &super::trash
     let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
     let mut shows = bitv::file_progress(&both, &lens, info.piece_length);
     for (i, lent) in trashed.lent(&record.info_hash) {
+        // Only file `i`'s count: a piece lent to it may still be whole in its neighbours.
         let own: Vec<u8> = both.iter().zip(lent.iter().chain(std::iter::repeat(&0))).map(|(a, b)| a & !b).collect();
         if let (Some(show), Some(&found)) = (shows.get_mut(i), bitv::file_progress(&own, &lens, info.piece_length).get(i)) {
             *show = found;
