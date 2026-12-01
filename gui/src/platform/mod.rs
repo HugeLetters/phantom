@@ -310,7 +310,10 @@ impl Finder for SystemFinder {
         let started = match there.is_empty() {
             true => Ok(()),
             #[cfg(target_os = "linux")]
-            false => Ok(self.reveal_many_on_linux(&there)),
+            false => {
+                self.reveal_many_on_linux(&there);
+                Ok(())
+            }
             #[cfg(not(target_os = "linux"))]
             false => Command::new("open").arg("-R").args(&there).spawn().map(drop).map_err(|e| ShowError::NoFinder(e.to_string())),
         };
