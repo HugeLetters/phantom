@@ -84,7 +84,7 @@
    left as written. **Slots on the laptop:** a run takes the free slot that last built its commit,
    else its branch, else the least recently used; a slot that last built another commit has only the
    files that differ from it touched (a run on the next commit of a branch is an incremental build).
-   A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
+   `scripts/test-touch-times.sh` checks that rule (and the slot choice) with a throwaway repo. A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
    `brew install coreutils`. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
    `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
    a real bug unless it's a macOS assumption in the test (then gate the test to macOS).

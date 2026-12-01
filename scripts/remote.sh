@@ -45,9 +45,9 @@ slot_order() {
     local s c b score m
     for ((s = 1; s <= slots; s++)); do
         c= b=
-        read -r c b <"$dir/target.$s/.phantom-commit" 2>/dev/null
+        [[ -f $dir/target.$s/.phantom-commit ]] && read -r c b <"$dir/target.$s/.phantom-commit"
         if [[ -n $c && $c == "$commit" ]]; then score=0; elif [[ -n $b && $b == "$branch" ]]; then score=1; else score=2; fi
-        m=$(stat -c %Y "/tmp/phantom-heavy.$s" 2>/dev/null || echo 0)
+        m=$(stat -c %Y "/tmp/phantom-heavy.$s" 2>/dev/null || stat -f %m "/tmp/phantom-heavy.$s" 2>/dev/null || echo 0)
         echo "$score $m $s"
     done | sort -n -k1,1 -k2,2 -k3,3 | cut -d' ' -f3
 }
@@ -138,10 +138,11 @@ export CARGO_TARGET_DIR=$dir/target.$slot
 # that commit at hand only `git diff --name-only <last> <commit>` is touched (a few files when the
 # branch moved on: an incremental build), else every tracked file. The stamp (commit and branch, one
 # line) is dropped first and written once the touching is done, so an interrupted touch is redone.
-stamp=$CARGO_TARGET_DIR/.phantom-commit
-built=
-read -r built _ <"$stamp" 2>/dev/null
-if [[ $built != "$commit" ]]; then
+# refresh_times: sets the mtimes cargo judges freshness by (tests/touch-times.sh runs this function).
+refresh_times() {
+    local stamp=$CARGO_TARGET_DIR/.phantom-commit built=
+    [[ -f $stamp ]] && read -r built _ <"$stamp"
+    [[ $built == "$commit" ]] && return 0
     rm -f "$stamp"
     mkdir -p "$CARGO_TARGET_DIR" || fail "couldn't make $CARGO_TARGET_DIR"
     if [[ -n $built ]] && git -C "$wt" cat-file -e "$built^{commit}" 2>/dev/null; then
@@ -154,7 +155,9 @@ if [[ $built != "$commit" ]]; then
     # Keep the slot's last commit alive in the clone (a snapshot's ref is deleted after its run), so
     # the next diff against it works.
     git -C "$main" update-ref "refs/heavy/slot-$slot" "$commit" 2>/dev/null
-fi
+    return 0
+}
+refresh_times
 echo "heavy: on $(hostname) (slot $slot), $branch at ${commit:0:10}: $*" >&2
 
 setsid nice -n "$niceness" env ${vars[@]+"${vars[@]}"} "$@" </dev/null &
