@@ -1,0 +1,147 @@
+# GitHub-hosted CI (free on a public repo): the checks of docs/agent-workflow.md step 4, run in
+# the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
+# scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  linux-tests:
+    name: Linux tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Isolated data and download folders
+        run: |
+          echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
+          echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
+      - run: cargo nextest run --workspace --no-fail-fast
+
+  macos-tests:
+    name: macOS tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Isolated data and download folders
+        run: |
+          echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
+          echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
+      # The FSEvents watcher test never sees a change on the hosted runner's VM (fails twice, 137 s
+      # each, though it passes on a Mac): it runs alone below, where its failure doesn't fail the job.
+      - name: Tests (all but the FSEvents watcher test)
+        run: >
+          cargo nextest run --workspace --no-fail-fast
+          -E 'not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_look)'
+      - name: FSEvents watcher test (continue-on-error, FSEvents is silent on the hosted runner)
+        continue-on-error: true
+        run: >
+          cargo nextest run -p service --retries 0
+          -E 'test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_look)'
+      - name: AppKit and open-event tests
+        if: ${{ !cancelled() }}
+        run: cargo test -p gui --test appkit --test open_events
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Isolated data and download folders
+        shell: bash
+        run: |
+          echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
+          echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
+      # A real MSVC type-check: the source of truth for the "Windows gaps" of docs/platform-parity.md.
+      - run: cargo check --workspace --all-targets
+      # The crates with no platform code (the service is cfg(unix) for now). continue-on-error: 14
+      # of their tests fail on Windows, because their fixtures are POSIX paths ("/x/a") that
+      # AbsolutePath rejects there (lifecycle, proto). A gap to fix with the Windows port, not a CI fault.
+      - name: Tests of the platform-free crates (continue-on-error, POSIX-path fixtures)
+        continue-on-error: true
+        run: cargo nextest run --no-fail-fast -p proto -p machine -p lifecycle -p cases
+
+  long:
+    name: Long runs
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Isolated data and download folders
+        run: |
+          echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
+          echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
+      - name: Engine model, race, oracle and lifecycle at 256 cases
+        env:
+          PROPTEST_CASES: 256
+        run: >
+          cargo nextest run --profile long -p service -p lifecycle
+          -E 'package(lifecycle) or test(/model_tests|race_tests|oracle/)'
+      - name: GUI generated tests at 500 cases
+        env:
+          PROPTEST_CASES: 500
+        run: cargo nextest run --profile long -p gui -E 'test(/generated/)'

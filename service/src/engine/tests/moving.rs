@@ -1433,8 +1433,12 @@ async fn a_rename_never_takes_the_paths_another_torrents_move_is_copying_to() {
 
     let rename = TorrentCommand::Rename { name: proto::FileName::new("Q").unwrap() };
     let why = refusal(engine.command(d, rename).await).1;
-    let path = AbsolutePath::new(elsewhere.join("Q/x.bin")).unwrap();
-    assert!(matches!(&why, TorrentRefusal::AnothersFiles { path: p } if *p == path), "{why:?}");
+    // Which of C's files is named first depends on the drive's directory order (APFS sorts, ext4 doesn't).
+    assert!(
+        matches!(&why, TorrentRefusal::AnothersFiles { path: p }
+            if p.parent() == Some(elsewhere.join("Q").as_path()) && ["x.bin", "y.bin"].iter().any(|f| p.file_name().is_some_and(|n| n == *f))),
+        "{why:?}"
+    );
     assert_eq!(bytes_in(&elsewhere.join("D")), ours, "D stayed");
 
     super::super::trash::hold(&gate, false);

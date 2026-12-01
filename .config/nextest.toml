@@ -24,6 +24,8 @@ final-status-level = "slow"
 command = ['/bin/bash', '-c', 'exec "$NEXTEST_WORKSPACE_ROOT/scripts/own-folder.sh" "$@"', 'own-folder']
 
 [[profile.default.scripts]]
+# Not on Windows (hosted CI): there is no /bin/bash, and no CoreText or Foundation to be sheltered from.
+platform = { host = 'cfg(unix)' }
 filter = 'all()'
 run-wrapper = 'own-folder'
 

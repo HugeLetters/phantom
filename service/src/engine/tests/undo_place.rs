@@ -88,7 +88,12 @@ async fn an_undo_is_refused_and_dropped_while_another_torrent_has_the_files() {
             let proto::CantUndo::AnotherHasFiles { other: named, path, magnet } = why else { panic!("{case}: {why:?}") };
             assert_eq!(named, proto::Named { id: b, name: name.into() }, "{case}");
             assert_eq!(magnet, Some(the_magnet_of(&hash, "A")), "{case}: the undone torrent's own link");
-            assert_eq!(path.to_path_buf(), dir.path().join("downloads/A/x.bin"), "{case}: the file of the undone torrent where they clash");
+            // Which of the clashing files is named first depends on the drive's directory order (APFS sorts, ext4 doesn't).
+            let first = dir.path().join("downloads/A");
+            assert!(
+                path.parent() == Some(first.as_path()) && ["x.bin", "y.bin"].iter().any(|f| path.file_name().is_some_and(|n| n == *f)),
+                "{case}: the file of the undone torrent where they clash: {path:?}"
+            );
 
             assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [b], "{case}: the other, alone");
             assert_eq!(find(&engine, b).await.status, status, "{case}: not paused, resumed or checked");
@@ -132,7 +137,7 @@ async fn an_undo_is_refused_while_another_torrent_is_moving_to_its_place() {
     assert_eq!(undo, undoable(proto::UndoAction::Delete, a, "A"));
     assert!(
         matches!(&why, proto::CantUndo::AnotherHasFiles { other: named, path, .. }
-            if named.id == b && **path == other.join("A/x.bin")),
+            if named.id == b && path.parent() == Some(other.join("A").as_path()) && ["x.bin", "y.bin"].iter().any(|f| path.file_name().is_some_and(|n| n == *f))),
         "{why:?}"
     );
     assert_eq!(top(&engine).await, None, "dropped");

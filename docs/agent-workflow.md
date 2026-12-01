@@ -43,7 +43,8 @@
    `clippy::wildcard_enum_match_arm`, so a `decide` stays one written decision per state and
    event.
 
-   - **Windows type-check**, with the laptop up: `PHANTOM_HEAVY_WHERE=remote scripts/heavy.sh 1500 scripts/windows-check.sh`.
+   - **CI** (`.github/workflows/ci.yml`, GitHub-hosted runners only) runs on every PR and every push to master: fmt and clippy `-D warnings`, the suite on Linux and macOS (plus `appkit` and `open_events`), a real MSVC `cargo check --workspace --all-targets` and the platform-free crates' tests on Windows, and, on master only, the long runs (engine `PROPTEST_CASES=256`, GUI 500). It stays in the background: a PR is not merged red.
+   - **Windows type-check**, with the laptop up (CI does the real one; this local stub stays for now): `PHANTOM_HEAVY_WHERE=remote scripts/heavy.sh 1500 scripts/windows-check.sh`.
      A new failure means code outside the seam, or a new gap to list in
      [docs/platform-parity.md](platform-parity.md#windows-gaps).
 
