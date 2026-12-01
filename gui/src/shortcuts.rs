@@ -36,8 +36,8 @@ use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, toggle};
 use crate::menu::{Menu, Open};
-use crate::model::{Phantom, details_torrent, look_at_file, remove_selected, selected_torrents};
-use crate::platform::{Show, open_torrent, press_torrent};
+use crate::model::{Phantom, look_at_file, remove_selected, selected_torrents};
+use crate::platform::{Show, open_torrents, press_torrents};
 use crate::ui::Entry;
 use crate::views::{file_menu, main_menu, row_menu};
 
@@ -237,7 +237,7 @@ pub fn by_hint(shown: &str) -> Option<Command> {
 /// Runs the shortcut `ev` is, while nothing modal is open (a menu, the palette, a dialog); whether
 /// it was one. An open menu's own keys are [`in_menu`]'s.
 pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.menu.is_open() || s.palette.is_open() || s.clash.is_some() {
+    if s.menu.is_open() || s.palette.is_open() || s.clash.is_some() || s.open_many.is_some() {
         return false;
     }
     let Some(command) = command_of(ev).filter(|c| s.mounted.offers(*c)) else { return false };
@@ -284,21 +284,20 @@ fn showing(entries: &[Entry], hint: &str) -> Option<(String, bool)> {
     })
 }
 
-/// Return's or a double-click's Open in the torrent list: the one torrent selected, by Open's own
-/// selection rule (`Context::one`: exactly one selected, which the service lists Open for), so
-/// with several selected nothing is opened. Not by Open's `when` whole: its disk look is left
-/// out, since a direct request for a location that's gone says so (#312).
+/// Return's or a double-click's Open in the torrent list: every selected torrent the service lists
+/// Open for, by Open's own selection rule (`Context::any`), none if none is. Not by Open's `when`
+/// whole: its disk look is left out, since a direct request for a location that's gone says so
+/// (#312).
 pub fn open_by_return(s: &mut Phantom) {
-    if !Context::main(s, Focus::List).one(OnTorrents::Open) {
-        return;
+    if Context::main(s, Focus::List).any(OnTorrents::Open) {
+        open_torrents(s);
     }
-    details_torrent(&s.table, &s.torrents).map(|t| t.id).into_iter().for_each(|id| open_torrent(s, id))
 }
 
 /// Space while the torrent list has the focus, before the list itself sees it: the selection pauses
 /// or resumes, once per press. Whether it was that.
 pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !TOGGLE_KEY.matches(ev) || s.menu.is_open() || s.palette.is_open() || s.clash.is_some() {
+    if !TOGGLE_KEY.matches(ev) || s.menu.is_open() || s.palette.is_open() || s.clash.is_some() || s.open_many.is_some() {
         return false;
     }
     if let Some(command) = toggle(s).filter(|c| s.mounted.offers(*c) && !tx.key_repeat()) {
@@ -311,7 +310,7 @@ pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// the file menu offers them, and are the list's even where it doesn't (nothing is selected, or the
 /// file is off disk), so a key meant for a file never reaches the torrent. Whether it was one.
 pub fn on_file_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.menu.is_open() || s.palette.is_open() || s.clash.is_some() {
+    if s.menu.is_open() || s.palette.is_open() || s.clash.is_some() || s.open_many.is_some() {
         return false;
     }
     let pressed = OnFiles::ALL.into_iter().find(|c| c.spec().keys.iter().any(|k| k.matches(ev)));
@@ -323,14 +322,13 @@ pub fn on_file_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// What a torrent command's key does to the selection: Open and Reveal for exactly one torrent,
+/// What a torrent command's key does to the selection: Open and Reveal for every one selected,
 /// looking at the disk first, Remove and Delete for every one selected (only where it applies to
 /// them all, as the menu offers it). The others have no key.
 fn run(s: &mut Phantom, command: OnTorrents, tx: &mut Tx) {
-    let single = details_torrent(&s.table, &s.torrents).map(|t| t.id);
     match command {
-        OnTorrents::Open => single.into_iter().for_each(|id| press_torrent(s, id, Show::Open)),
-        OnTorrents::Reveal => single.into_iter().for_each(|id| press_torrent(s, id, Show::Reveal)),
+        OnTorrents::Open => press_torrents(s, Show::Open),
+        OnTorrents::Reveal => press_torrents(s, Show::Reveal),
         OnTorrents::Remove => remove_all(s, proto::Action::Remove),
         OnTorrents::Delete => remove_all(s, proto::Action::Delete),
         OnTorrents::CopyMagnet => crate::model::copy_magnet(s, tx),

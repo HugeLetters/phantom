@@ -140,20 +140,18 @@ fn expected(
 ) -> Vec<Option<(&'static str, Option<String>, Option<bool>)>> {
     // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent, which Open and
     // Reveal then don't offer. On disk is what's at a file's path, whatever it downloaded (#276): every
-    // file but the one deleted, Off or not. Open needs the file; Reveal, with its destination there,
-    // shows its folder for a file that isn't.
+    // file but the one deleted, Off or not. Open and Reveal act on every selected file: Open needs
+    // one on disk; Reveal, with its destination there, shows the folder of one that isn't.
     let _ = progress;
     let torrent_missing = missing.is_some_and(|i| !offs[i]);
     let on_disk = |i: usize| missing != Some(i);
-    let one = len == 1 && !torrent_missing;
-    let one_on_disk = one && on_disk(start);
     let any_on_disk = (start..start + len).any(on_disk);
     let all = |off: bool| offs[start..start + len].iter().all(|o| *o == off);
     let mut items = Vec::new();
-    if one_on_disk {
+    if !torrent_missing && any_on_disk {
         items.push(Some(("Open", Some(shortcuts::shown("⌘O")), None)));
     }
-    if one {
+    if !torrent_missing {
         items.extend([Some((REVEAL, Some(shortcuts::shown("⇧⌘O")), None)), None]);
     }
     items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
@@ -476,16 +474,29 @@ fn return_in_a_field_does_not_open_the_selected_file() {
     assert_eq!(shown.all(), [], "Return went to the field");
 }
 
-/// Open is for one file, as the menu has it: with several selected, Return opens none of them (and
-/// not the torrent either).
+/// Open acts on every selected file: Return opens each, one open apiece, and not the torrent.
 #[test]
-fn return_with_several_files_selected_opens_nothing() {
+fn return_with_several_files_selected_opens_each() {
     let mut rt = selected(album([false; 3], [false; 3], None), 0, 2);
     let shown = Shown::default();
     rt.state.finder = Box::new(shown.clone());
+    let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
     assert_eq!(crate::model::selected_files(&rt.state.pane).len(), 2, "two files selected");
     press_return(&mut rt);
-    assert_eq!(shown.all(), [], "nothing opened");
+    assert_eq!(shown.all(), [(folder.join(NAMES[0]), Show::Open), (folder.join(NAMES[1]), Show::Open)]);
+    assert_eq!(shown.calls().len(), 2, "one open each");
+}
+
+/// Of several selected files one that isn't on disk is skipped, and says nothing; the others open.
+#[test]
+fn several_files_selected_open_those_on_disk_and_skip_the_rest() {
+    let mut rt = selected(album([false; 3], [false; 3], None), 0, 2);
+    let shown = Shown::default();
+    rt.state.finder = Box::new(shown.clone());
+    let folder = rt.state.pane.details.as_ref().unwrap().location.to_path_buf();
+    shown.lose(&folder.join(NAMES[0]));
+    press_return(&mut rt);
+    assert_eq!(shown.all(), [(folder.join(NAMES[1]), Show::Open)], "the one on disk");
     assert_eq!(super::notice(&rt), None, "and nothing said");
 }
 

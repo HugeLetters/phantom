@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 38df8433796b51c16eef79b93520fa4aa4fbd88edd25a73b733f41f4d8e691e2 # shrinks to offs = [true, false, false], progress = [false, false, false], missing = None, (start, len) = (0, 1)
+cc 0065bcad8fabc06e701f297a43ad428ae1362b50b2b88fb71dfb902334f287f3 # shrinks to offs = [false, false, false], progress = [false, false, false], missing = None, (start, len) = (0, 2)

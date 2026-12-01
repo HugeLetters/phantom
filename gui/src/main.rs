@@ -564,6 +564,36 @@ fn spec() -> AppSpec<Phantom> {
                 s.finder = Box::new(CantStart);
                 s.table.select("4");
             }),
+            // Open with many torrents selected (more than 10): the dialog asks first.
+            ("open-many", |s| {
+                s.service = Box::new(demo_service());
+                s.table.select("4");
+                s.open_many = Some(platform::OpenMany {
+                    items: (0..12)
+                        .map(|i| platform::Item {
+                            path: std::path::PathBuf::from(format!("/Users/me/Downloads/torrent-{i}")),
+                            of: Some(i),
+                            how: platform::Show::Open,
+                        })
+                        .collect(),
+                    what: platform::What::Torrents,
+                });
+            }),
+            // The same for files.
+            ("open-many-files", |s| {
+                s.service = Box::new(demo_service());
+                s.table.select("4");
+                s.open_many = Some(platform::OpenMany {
+                    items: (0..300)
+                        .map(|i| platform::Item {
+                            path: std::path::PathBuf::from(format!("/Users/me/Downloads/file-{i}")),
+                            of: Some(4),
+                            how: platform::Show::Open,
+                        })
+                        .collect(),
+                    what: platform::What::Files,
+                });
+            }),
             // A downloaded file set Off, then moved to the Trash (#276): it shows none of it, and its
             // menu (right-click it) offers no Move to Trash.
             ("trashed-off", |s| {

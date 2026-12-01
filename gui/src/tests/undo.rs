@@ -657,7 +657,7 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
 }
 
 /// #468's review: ⌘Z on a Delete of two torrents, both selected while they're put back. Their row
-/// menu, every item greyed (Copy magnet link is off for two), stays open, as there's something to
+/// menu, every item greyed (but Copy magnet link, which takes nothing from the service), stays open, as there's something to
 /// list; once they're back its items are on again.
 #[test]
 fn the_row_menu_of_a_selection_being_put_back_stays_open_greyed() {
@@ -675,7 +675,8 @@ fn the_row_menu_of_a_selection_being_put_back_stays_open_greyed() {
     right_click_row(&mut rt, 0);
     assert_eq!(rt.state.table.selected_len(), 2, "the menu is of both");
     let offered = crate::commands::on_torrents_offered(&rt.state);
-    assert!(!offered.is_empty() && offered.iter().all(|(_, o)| *o == Offer::PutBack), "every item greyed: {offered:?}");
+    let greyed = |(c, o): &(OnTorrents, Offer)| *o == Offer::PutBack || (*c == OnTorrents::CopyMagnet && *o == Offer::Enabled);
+    assert!(!offered.is_empty() && offered.iter().all(greyed), "every item greyed: {offered:?}");
     wait(&mut rt, 0.1);
     assert!(matches!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Row { .. })), "the menu stays open");
     let drawn = drawn_menu(&rt, "row-menu").expect("a row menu drawn");

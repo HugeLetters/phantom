@@ -204,8 +204,7 @@ enum Action {
     /// Double-click a row: it's selected, and opened if it can be.
     DoubleClick(TorrentId),
     /// Click a row, extend the selection to a neighbour with ⇧↓ (⇧↑ for the last row) if `more`,
-    /// then Return: Open, for exactly one torrent selected, nothing with several. Ends with a click
-    /// on the row, selecting it alone.
+    /// then Return: Open, for every torrent selected. Ends with a click on the row, selecting it alone.
     ListReturn {
         id: TorrentId,
         more: bool,
@@ -249,7 +248,7 @@ enum Action {
     },
     /// Click the album's file at this row (selecting it alone), then Return, or double-click it
     /// instead: that opens the file, only while it's on disk. With `more`, the selection is
-    /// extended to a neighbouring file before Return: with several selected, Return opens nothing.
+    /// extended to a neighbouring file before Return: Return opens every file selected that's on disk.
     FileOpen {
         row: usize,
         double: bool,
@@ -1233,7 +1232,7 @@ impl StateMachineTest for Screen {
                     Some(REVEAL) => Some(Show::Reveal),
                     _ => None,
                 };
-                assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, how), "what {leave:?} shows");
+                assert_eq!(sut.shown.all()[before..], shown_by(rt, how), "what {leave:?} shows");
                 if *small {
                     rt.set_viewport((960.0, 900.0), 2.0);
                     step(rt);
@@ -1243,9 +1242,9 @@ impl StateMachineTest for Screen {
             Action::DoubleClick(id) => {
                 let before = sut.shown.all().len();
                 double_click(rt, &format!("rows/{id}/name"));
-                assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, Some(Show::Open)), "what a double-click on row {id} shows");
+                assert_eq!(sut.shown.all()[before..], shown_by(rt, Some(Show::Open)), "what a double-click on row {id} shows");
             }
-            // Return opens the one torrent selected, and nothing with several selected.
+            // Return opens every torrent selected.
             Action::ListReturn { id, more } => {
                 close_notes(rt);
                 press(rt, &format!("rows/{id}"));
@@ -1261,7 +1260,7 @@ impl StateMachineTest for Screen {
                 let before = sut.shown.all().len();
                 rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
                 step(rt);
-                assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, Some(Show::Open)), "what Return on row {id} shows");
+                assert_eq!(sut.shown.all()[before..], shown_by(rt, Some(Show::Open)), "what Return on row {id} shows");
                 press(rt, &format!("rows/{id}"));
             }
             // The row's own toggle: it acts on that torrent alone and leaves the selection. A click
@@ -1391,7 +1390,7 @@ impl StateMachineTest for Screen {
                         .and_then(|d| d.files.get(*row).map(|f| (f.clone(), d.location.clone())))
                 };
                 // Its details may be on their way still: then there's no file to click.
-                if let Some((file, location)) = file(rt).filter(|_| rt.find(&key).is_some()) {
+                if let Some((_, location)) = file(rt).filter(|_| rt.find(&key).is_some()) {
                     let before = sut.shown.all().len();
                     if *double {
                         double_click(rt, &format!("{key}/path"));
@@ -1407,11 +1406,16 @@ impl StateMachineTest for Screen {
                         step(rt);
                     }
                     let torrent = shown_torrent(&rt.state.table, &rt.state.torrents, &rt.state.pane).expect("a torrent shown");
-                    // One file selected only: several, Return opens nothing.
-                    let lone = selected_files(&rt.state.pane).len() == 1;
-                    assert_eq!(lone, !*more || *double, "the selection after the gesture");
-                    let opens = lone && file.on_disk && !file.missing && torrent.actions.does(Do::Open);
-                    let want = if opens { vec![(location.join(&file.path), Show::Open)] } else { Vec::new() };
+                    // Every file selected that's on disk, in the list's order; a double-click selects its file alone.
+                    let selected = selected_files(&rt.state.pane);
+                    assert_eq!(selected.len() == 1, !*more || *double, "the selection after the gesture");
+                    assert!(selected.contains(row), "the file clicked is selected");
+                    let files = rt.state.pane.details.as_ref().map(|d| d.files.clone()).unwrap_or_default();
+                    let opens = files.iter().filter(|f| selected.contains(&f.index) && f.on_disk && !f.missing);
+                    let want: Vec<_> = match torrent.actions.does(Do::Open) {
+                        true => opens.map(|f| (location.join(&f.path), Show::Open)).collect(),
+                        false => Vec::new(),
+                    };
                     assert_eq!(
                         sut.shown.all()[before..],
                         want,
@@ -1953,16 +1957,14 @@ fn right_click(rt: &mut Runtime<Phantom>, key: &str) {
     }
 }
 
-/// What opening or revealing (`how`, if anything) torrent `id` shows: its location, when the
-/// service lists the action for it, and the torrent is the only one selected.
-fn shown_by(rt: &Runtime<Phantom>, id: TorrentId, how: Option<Show>) -> Vec<(std::path::PathBuf, Show)> {
+/// What opening or revealing (`how`, if anything) shows: the location of each selected torrent, in
+/// the list's order, the service lists the action for.
+fn shown_by(rt: &Runtime<Phantom>, how: Option<Show>) -> Vec<(std::path::PathBuf, Show)> {
     let s = &rt.state;
     let Some(how) = how else { return Vec::new() };
-    let offered = s.torrents.iter().find(|t| t.id == id).filter(|t| t.actions.does(how.action()));
-    match (offered.and_then(|t| t.location.clone()), selected_torrents(&s.table).len()) {
-        (Some(location), 1) => vec![(location.into_path_buf(), how)],
-        _ => Vec::new(),
-    }
+    let selected = selected_torrents(&s.table);
+    let offered = s.torrents.iter().filter(|t| selected.contains(&t.id) && t.actions.does(how.action()));
+    offered.filter_map(|t| t.location.clone()).map(|location| (location.into_path_buf(), how)).collect()
 }
 
 /// Double-clicks the element at `key`, if it's there.
@@ -2061,8 +2063,8 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         for (label, action, _) in MENU_ITEMS {
             if action.is_none_or(|a| t.actions.does(a))
                 && match action {
-                    Some(Do::Open) => s.target_there,
-                    Some(Do::Reveal) => s.target_there || s.target_beside,
+                    Some(Do::Open) => s.torrents_there.contains(&t.id),
+                    Some(Do::Reveal) => s.torrents_there.contains(&t.id) || s.torrents_beside.contains(&t.id),
                     _ => true,
                 }
             {
@@ -2087,13 +2089,11 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         let selected = crate::model::selected_files(&s.pane);
         let files: Vec<&proto::File> = details.files.iter().filter(|f| t.id == details.id && selected.contains(&f.index)).collect();
         let on_disk = |f: &&proto::File| f.on_disk && !f.missing;
-        let only_on_disk = s.file_there && matches!(files.as_slice(), [f] if on_disk(f));
-        // Reveal needs only one file: not on disk, it shows its folder, else the destination.
-        let lone = files.len() == 1;
+        let only_on_disk = files.iter().any(|f| s.files_there.contains(&f.index) && on_disk(f));
         if !files.is_empty() {
             let names = [
                 (only_on_disk && t.actions.does(Do::Open), "Open"),
-                (lone && (s.file_beside || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
+                ((s.file_beside || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),

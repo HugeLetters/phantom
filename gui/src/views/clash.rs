@@ -116,7 +116,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 }
 
 /// Return, with no button of the dialog focused, is its first choice: `act`.
-fn return_does(ev: &KeyEvent, act: impl FnOnce()) -> bool {
+pub(super) fn return_does(ev: &KeyEvent, act: impl FnOnce()) -> bool {
     if matches!(ev.key, Key::Enter) && ev.mods == rune::Mods::default() {
         act();
         return true;

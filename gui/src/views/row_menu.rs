@@ -4,22 +4,19 @@
 //! recent ones (`model::recent`), Other… (the folder picker). It opens on a click or Return, or
 //! when the pointer rests on it a moment, as macOS's do; the pointer on another item closes it.
 
-use std::path::Path;
-
 use proto::{AbsolutePath, TorrentId};
 use rune::{Align, El, PointerPress, Side, Tx, el};
 
 use crate::commands::{Offer, OnTorrents, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
 use crate::model::recent;
-use crate::model::{Phantom, look_at_disk, reveal_target, select_for_menu, selected_torrents};
+use crate::model::{Phantom, look_at_disk, select_for_menu, selected_torrents};
 use crate::ui::{Entry, Ui};
 
 /// Opens the menu at `press` for a right-click on torrent `id`'s row.
 pub fn open(s: &mut Phantom, id: TorrentId, press: PointerPress, _: &mut Tx) {
     select_for_menu(&mut *s.service, &mut s.table, &s.torrents, &mut s.pane, id);
-    let target = crate::model::details_torrent(&s.table, &s.torrents).and_then(|t| reveal_target(t).map(Path::to_owned));
-    look_at_disk(s, target);
+    look_at_disk(s);
     crate::overlay::open_menu(s, Open::Row { id, at: (press.x, press.y) });
 }
 
