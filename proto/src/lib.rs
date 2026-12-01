@@ -1035,9 +1035,11 @@ pub enum NotMoved {
     DiskFull,
     /// A file copied into the new destination is gone from there: deleted by hand, say.
     CopyGone { path: AbsolutePath },
-    /// A file of it went from where it was, or was replaced there, while it moved (ADR 0014: a
-    /// surprise takes the move back).
+    /// A file of it went from where it was while it moved (ADR 0014: a surprise takes the move back).
     SourceGone { path: AbsolutePath },
+    /// Something else is where a file of it was (put there by hand, say) while it moved: the move goes
+    /// back, as for one gone, and the thing at the path stays.
+    SourceReplaced { path: AbsolutePath },
     /// Something on the way to `path` in the new destination is a symbolic link or a file, not a
     /// real folder: nothing is moved through it.
     NotAFolder { path: AbsolutePath },

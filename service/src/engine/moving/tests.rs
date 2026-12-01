@@ -537,7 +537,7 @@ fn a_file_put_in_place_of_an_original_before_its_turn_fails_the_move_and_stays_w
         std::fs::write(plan.from.join("t/mine"), &mine).unwrap();
         std::fs::rename(plan.from.join("t/mine"), &old).unwrap();
         let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| true);
-        assert!(matches!(staged, Err(Stop::Failed(NotMoved::SourceGone { .. }))), "renames {renames}: {staged:?}");
+        assert!(matches!(staged, Err(Stop::Failed(NotMoved::SourceReplaced { .. }))), "renames {renames}: {staged:?}");
         assert_eq!(restore(&plan, &trash, &Progress::default()), Restored { warnings: Vec::new(), replaced: true }, "renames {renames}");
         assert_eq!(std::fs::read(&old).unwrap(), mine, "renames {renames}: the person's, where they put it");
         assert!(all_bytes(&trash_dir).is_empty(), "renames {renames}: nothing in the Trash");

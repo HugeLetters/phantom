@@ -508,7 +508,11 @@ pub fn stage(
         }
         let (old, at) = (plan.old(item), plan.staged(item));
         if reached(&plan.from, &item.path).is_none_or(|m| Ino::of(&m) != source) {
-            return Err(Stop::Failed(at_path(&old, |path| NotMoved::SourceGone { path })));
+            // Something at its path that isn't the file the plan found: the person's, say.
+            let replaced = meta(&old).is_some();
+            return Err(Stop::Failed(at_path(&old, |path| {
+                if replaced { NotMoved::SourceReplaced { path } } else { NotMoved::SourceGone { path } }
+            })));
         }
         make_folders(&plan.staging, item.at_new(), &mut Vec::new()).map_err(Stop::Failed)?;
         let renamed = plan.renames && trash::rename_free(&old, &at).is_ok();
