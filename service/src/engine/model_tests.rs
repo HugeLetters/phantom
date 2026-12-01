@@ -4560,3 +4560,21 @@ fn a_delete_again_that_moves_nothing_leaves_a_partly_deleted_torrent_unchecked()
         Delete(0),
     ]);
 }
+
+/// #640, found by #610's Long runs, failing on master: a torrent added over the person's file, that
+/// file deleted by hand, a restart, then a Delete into a held trash and a Cancel check. The engine and
+/// the model disagreed on what the Delete took; with #372's crash record out, the start judges the
+/// files afresh and they agree.
+#[test]
+fn a_delete_after_a_restart_of_a_torrent_added_over_a_persons_file_since_deleted() {
+    use Step::*;
+    replay(&[
+        Add { pack: None, paused: false },
+        Overwrite { pack: 1, file: 0 },
+        Add { pack: Some(1), paused: false },
+        DeleteFile { pack: 1, file: 0 },
+        Restart,
+        Burst(vec![HoldTrash, Delete(1)]),
+        CancelCheck(1),
+    ]);
+}
