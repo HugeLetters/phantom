@@ -130,6 +130,13 @@ impl Parts {
         Ok(at >= end)
     }
 
+    /// The ranges of file `index` from `from` to `to` that are kept: what [`Parts::read_over`] puts
+    /// over the file there.
+    pub fn within(&self, index: usize, from: u64, to: u64) -> Vec<(u64, u64)> {
+        let logs = self.lock();
+        logs.by_file.get(&index).map(|log| log.over(from, to).map(|(a, b, _)| (a, b)).collect()).unwrap_or_default()
+    }
+
     /// Whether anything of file `index` is kept.
     pub fn has(&self, index: usize) -> bool {
         self.lock().by_file.contains_key(&index)

@@ -86,9 +86,26 @@ struct Shown {
     /// Where each file starts in the torrent, by index.
     starts: Vec<u64>,
     bits: Vec<u8>,
+    /// The pieces, by file, whose bytes of it were read from what's kept aside rather than from the
+    /// file (#621): a check didn't find those in the file, whatever they hash to.
+    lent: BTreeMap<usize, Vec<u8>>,
 }
 
 impl Shown {
+    /// Marks the pieces `[from, to)` of file `file` is in as read from what's kept aside.
+    fn lent(&mut self, file: usize, from: u64, to: u64) {
+        let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
+        if from >= to {
+            return;
+        }
+        let bits = self.lent.entry(file).or_insert_with(|| vec![0; self.bits.len()]);
+        for piece in (start + from) / length.get()..=(start + to - 1) / length.get() {
+            if let Some(byte) = bits.get_mut((piece / 8) as usize) {
+                *byte |= 0x80 >> (piece % 8);
+            }
+        }
+    }
+
     /// Marks the pieces `buf`, at `offset` in file `file`, has a byte other than zero in.
     fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
         let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
@@ -291,6 +308,14 @@ impl Trashed {
     pub fn shown(&self, info_hash: &str) -> Vec<u8> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Vec::new() };
         torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).bits.clone()
+    }
+
+    /// The pieces, by file, whose bytes of it its storage read from what's kept aside since it was
+    /// last opened, not from the file: one bit each, as [`Trashed::shown`]. A check didn't find them
+    /// in the file (#621).
+    pub fn lent(&self, info_hash: &str) -> BTreeMap<usize, Vec<u8>> {
+        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeMap::new() };
+        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).lent.clone()
     }
 
     /// Runs `f` while every file of torrent `info_hash` is being written, as by a write of librqbit's.
@@ -663,6 +688,7 @@ impl TorrentStorage for Files {
             piece_length: u64::from(metadata.info.lengths().default_piece_length()),
             starts: metadata.file_infos.iter().map(|info| info.offset_in_torrent).collect(),
             bits: vec![0; pieces.div_ceil(8) as usize],
+            lent: BTreeMap::new(),
         };
         let mut files = Vec::with_capacity(metadata.file_infos.len());
         for info in &metadata.file_infos {
@@ -699,7 +725,10 @@ impl TorrentStorage for Files {
                 Opened::Closed(None) => self.read_into(file, None, offset, buf),
                 Opened::HandedOn => bail!("file {file} was handed on"),
             }?;
-            self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).saw(file, offset, buf);
+            let lent = self.torrent.slots.parts().within(file, offset, offset + buf.len() as u64);
+            let mut shown = self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            shown.saw(file, offset, buf);
+            lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
             Ok(())
         })
     }
@@ -798,7 +827,7 @@ mod tests {
     /// covers is judged by its own part, across a piece's end and in a file further in.
     #[test]
     fn only_the_pieces_read_with_a_byte_other_than_zero_are_marked() {
-        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1] };
+        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1], lent: BTreeMap::new() };
         shown.saw(0, 0, &[0, 0, 0, 0, 0, 7]);
         assert_eq!(shown.bits, [0b0100_0000], "piece 0 zeros, piece 1 not");
         shown.saw(1, 2, &[1]);

@@ -127,5 +127,9 @@ async fn a_shared_piece_isnt_written_into_a_persons_file_at_an_off_files_path() 
     assert!(std::fs::read(downloads.join("pack/a.bin")).unwrap() == a, "complete");
     assert_eq!(as_it_is(&downloads.join("pack/b.bin")), was, "the person's file as it was");
     assert!(super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string()).is_file(), "kept aside");
+    // #621: set Normal, it's checked, and what was kept aside over it isn't counted as its own.
+    engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Normal }).await.unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(as_it_is(&downloads.join("pack/b.bin")), was, "the person's file as it was, set Normal");
     engine.stop().await;
 }

@@ -1942,3 +1942,27 @@ async fn a_persons_file_put_over_a_whole_one_isnt_taken_by_a_moves_check_for_one
     ];
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
 }
+
+/// #621: `b.bin` a hard link to the torrent's own bytes, read only; the pieces it shares with its
+/// neighbours, written as they download, are kept aside. The person's file put at its path, a check
+/// read those kept bytes over it and took it for the torrent's, and they were written into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_one_piece_file_put_over_an_equal_hard_link_while_running() {
+    let steps =
+        vec![Step::Do(Do::Resume), Step::PeerOpens, Step::Settle, Step::Between { by: By::Put { file: 1, kind: OnePiece }, crash: false }];
+    let case = Case { start: Start::Nothing, peer: false, paused: false, before: Some((1, EqualHardLink)), steps };
+    strictly([case]).await;
+}
+
+/// #621: whatever the person puts where a hard link was while the torrent runs, nothing of what was
+/// kept aside of the link is read or written into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_put_over_a_hard_link_while_running_is_never_written() {
+    let cases = [EqualHardLink, HardLink].into_iter().flat_map(|link| {
+        [Same, Shorter, OnePiece, Cut, Equal, Edit].map(|kind| {
+            let steps = vec![Step::PeerOpens, Step::Settle, Step::Between { by: By::Put { file: B, kind }, crash: false }];
+            Case { start: Start::Nothing, peer: false, paused: false, before: Some((B, link)), steps }
+        })
+    });
+    strictly(cases).await;
+}
