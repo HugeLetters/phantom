@@ -699,10 +699,10 @@ impl Actor {
             false
         };
         if full {
-            // The bar that check must clear (#374, ADR 0014): what was had of each file as it was kept
-            // aside, read from the stash's pieces before they go, as at a start (#768). Not what's
-            // had now: out of librqbit, its record may know less (it keeps its pieces only as its
-            // phase changes), and a person's file put since would be taken for one where none was had.
+            // The bar that check must clear (ADR 0014): what was had of each file as it was kept aside,
+            // from the stash's pieces before they go, as at a start. Not the record's `had_pieces`:
+            // kept only as the phase changes, they can say none was had, and one piece of a person's
+            // file put since would be enough (#768).
             if let Ok(bits) = std::fs::read(stash.bitv()) {
                 record.before_check = notes::bar(&record.before_check, &by_file(&record, &bits));
             }
