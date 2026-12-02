@@ -5259,6 +5259,25 @@ fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match() {
     ]);
 }
 
+/// #756, found by master's Long runs: a file set Off, the person's copy put back at its path by
+/// hand, a Delete held at the trash's gate and undone, then the file set Normal again. The person's
+/// file isn't the torrent's: its files don't match, and none of it is shown had (the engine's
+/// `mark_mismatched`, #732).
+#[test]
+fn an_off_file_put_back_by_hand_then_a_held_delete_undone_and_the_file_set_normal() {
+    use Step::*;
+    replay(&[
+        HoldTrash,
+        Add { pack: Some(0), paused: false },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        PutBack { pack: 0, file: 1 },
+        Delete(0),
+        Undo,
+        ReleaseTrash,
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
+    ]);
+}
+
 /// #734, found by #729's Long runs: an Unchecked torrent (its check cancelled), a file put back by
 /// hand and then deleted, then the destination goes. The last look that reached the file found it
 /// gone, not replaced (the engine's `Torrent::replaced`, kept while away, #690), so it's counted as
