@@ -567,13 +567,9 @@ mod tests {
                 P::Deleting { .. } | P::DeleteFailed { .. } => Err(CantUndo::Deleting),
                 P::FetchingInfo | P::FetchFailed { .. } | P::Deleted => Err(CantUndo::NotInList),
                 // Moving, it waits its turn on its lane, then is carried out where the files are.
-                P::CheckDue { .. }
-                | P::Checking { .. }
-                | P::Ready
-                | P::Unchecked { .. }
-                | P::FilesDontMatch { .. }
-                | P::Error { .. }
-                | P::Moving { .. } => Ok(()),
+                P::CheckDue | P::Checking | P::Ready | P::Unchecked | P::FilesDontMatch { .. } | P::Error { .. } | P::Moving { .. } => {
+                    Ok(())
+                }
             };
             assert_eq!(got, want, "{state:?}");
             assert_eq!(got.is_ok(), does, "it agrees with what moving files to the Trash does: {state:?}");

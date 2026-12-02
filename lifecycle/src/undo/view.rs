@@ -145,8 +145,8 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
                     if let Some(mut next) = shown.state.as_ref().and_then(|s| crate::decide(s, &Event::Command(command.action())).ok()) {
                         // A check due is under way as soon as it runs: the adapter hands it to
                         // librqbit then. So it can be cancelled, as it shows.
-                        if let crate::Phase::CheckDue { returning } = &next.phase {
-                            next.phase = crate::Phase::Checking { returning: returning.clone() };
+                        if next.phase == crate::Phase::CheckDue {
+                            next.phase = crate::Phase::Checking;
                         }
                         shown.state = Some(next);
                     }

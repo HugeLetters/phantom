@@ -550,16 +550,18 @@ fn places(dir: &Path, ino: u64) -> Vec<PathBuf> {
     found
 }
 
-/// What the torrent in `phase` knows of `file` missing (or put back, its check to come).
+/// What the torrent in `phase` knows of `file` missing.
 fn missing_in(phase: &super::super::machine::Phase, file: usize) -> Option<Missing> {
     use super::super::machine::Phase;
     let gone = match phase {
-        Phase::FilesDontMatch { gone, .. } | Phase::Unchecked { gone } | Phase::DestinationUnavailable { gone, .. } => gone,
-        Phase::CheckDue { returning } | Phase::Checking { returning } => returning,
+        Phase::FilesDontMatch { gone, .. } | Phase::DestinationUnavailable { gone, .. } => gone,
         Phase::Deleting { was } | Phase::Moving { was, .. } => return missing_in(was, file),
         Phase::FetchingInfo
         | Phase::FetchFailed { .. }
+        | Phase::CheckDue
+        | Phase::Checking
         | Phase::Ready
+        | Phase::Unchecked
         | Phase::Error { .. }
         | Phase::DeleteFailed { .. }
         | Phase::Deleted => {

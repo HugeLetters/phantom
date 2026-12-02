@@ -79,5 +79,6 @@ _Avoid_: lock, guard (for this rule)
 **Size check**:
 Phantom's cheap, automatic look at a torrent's files: does each file it's getting still exist,
 with a plausible size? Reads no data; the file watcher and a regular sweep run it, and it's how
-Missing files is noticed. A Check (a hash check, reading every piece) is the expensive one.
+Missing files is noticed, and a file put at each missing one's path: that one is checked, and the
+gate judges whose it is, as at a start. A Check (a hash check, reading every piece) is the expensive one.
 _Avoid_: look, scan, quick check

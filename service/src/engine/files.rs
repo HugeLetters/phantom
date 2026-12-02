@@ -10,11 +10,9 @@
 //!   full size, or smaller than the bytes librqbit has of it (pieces are written in place, so a file is at least as long as the end of
 //!   the last piece it has; after a check librqbit sets each Normal file to its full size). A file
 //!   replaced by another of a size that fits isn't caught: that's what Check is for.
-//! - A missing file is remembered as [`Gone`]: what librqbit had of it, and what was at its path
-//!   when it was last judged. [`Gone::is_back`] says it's back when a file of a size it can have is
-//!   there and it isn't what was there then (librqbit creates a missing file again when it
-//!   restores a torrent, or checks it: that one isn't the file put back). A check then tells
-//!   whether it's the file it was.
+//! - A missing file is remembered as [`Gone`]: what librqbit had of it. Once a file of a size it
+//!   can have is at its path, a check reads it, and the gate judges whether it's the torrent's
+//!   (`lifecycle::gate::judged`).
 //! - [`Watcher`] watches each torrent's destination one level deep, where its own folder or its
 //!   one file goes or is renamed, and its own folder recursively, where its files are; nothing
 //!   else under a destination (#614, [`to_watch`]). It reports the paths removed or renamed there
@@ -887,7 +885,6 @@ impl Watching {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lifecycle::disk::Seen;
 
     fn abs(path: &Path) -> AbsolutePath {
         AbsolutePath::new(path).unwrap()
@@ -913,32 +910,6 @@ mod tests {
         assert!(!found(dir.path().join("b.bin"), 100, 0).is_missing(), "gone, but nothing was downloaded: made as it starts");
         assert!(found(dir.path().join("b.bin"), 100, 1).is_missing(), "gone");
         assert!(found(dir.path().to_owned(), 100, 0).is_missing(), "a folder in its place");
-    }
-
-    #[test]
-    fn a_missing_file_is_back_when_a_file_that_can_be_it_appears() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.bin");
-        let gone = lifecycle::disk::Gone::found(&found(path.clone(), 100, 60));
-        assert!(!gone.is_back(stamp(&path)), "still gone");
-        std::fs::write(&path, [0; 50]).unwrap();
-        assert!(!gone.is_back(stamp(&path)), "too short to hold what librqbit had");
-        std::fs::write(&path, [0; 100]).unwrap();
-        assert!(gone.is_back(stamp(&path)));
-
-        let mut recreated = gone.clone();
-        recreated.seen = Seen::NotYet;
-        assert!(!recreated.is_back(stamp(&path)), "not judged yet");
-        let judged = stamp(&path);
-        recreated.seen = Seen::Was(judged);
-        assert!(!recreated.is_back(stamp(&path)), "the file that was there when judged");
-        // Written again until its modification time moves on: the clock's tick can be coarse.
-        let until = std::time::Instant::now() + Duration::from_secs(10);
-        while stamp(&path) == judged {
-            assert!(std::time::Instant::now() < until, "its modification time never moved on");
-            std::fs::write(&path, [1; 100]).unwrap();
-        }
-        assert!(recreated.is_back(stamp(&path)), "another one since");
     }
 
     #[test]

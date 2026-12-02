@@ -896,7 +896,7 @@ impl Actor {
             (false, true, unchecked) if matches!(entry.back, Back::Gone { .. }) => {
                 lifecycle::Phase::DeleteFailed { kept: saved.delete_failed.clone(), away: None, unchecked }
             }
-            (false, _, true) => lifecycle::Phase::Unchecked { gone: BTreeMap::new() },
+            (false, _, true) => lifecycle::Phase::Unchecked,
             (false, _, false) => lifecycle::Phase::Ready,
         };
         Some(State::new(saved.wants, phase))

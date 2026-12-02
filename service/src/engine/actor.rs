@@ -461,7 +461,7 @@ impl Actor {
                 away if !record.delete_failed.is_empty() => Phase::DeleteFailed { kept: record.delete_failed.clone(), away, unchecked },
                 Some(reason) => Phase::DestinationUnavailable { reason, files: BTreeSet::new(), gone: BTreeMap::new() },
                 // Whatever files went meanwhile: only a check says.
-                None if unchecked => Phase::Unchecked { gone: BTreeMap::new() },
+                None if unchecked => Phase::Unchecked,
                 None => Phase::Ready,
             };
             // Its .torrent can't be read: an error, for Check (or Resume) to read it again, or Remove.
@@ -1143,7 +1143,7 @@ impl Actor {
             if kind(&before) != kind(&torrent.lifecycle.phase) {
                 debug!(id, from = %kind(&before), to = %kind(&torrent.lifecycle.phase), "phase changed");
             }
-            // A file that was missing, or returning to a check, has its bytes unreadable: what
+            // A file that was missing has its bytes unreadable: what
             // librqbit said of it last (kept through a check, or saved as the service stopped) isn't
             // counted while it's shown, until its check ends (#290, #366). Only shown: what librqbit
             // said stays as it was, as it's saved and what's decided from (is a file there still
@@ -1155,13 +1155,13 @@ impl Actor {
             // Not what's missing of one whose check was cancelled: it's Missing files at start, as any is.
             // Kept through a Delete, which Undo may take back (#150): it comes back Unchecked too.
             let unchecked = match &torrent.lifecycle.phase {
-                Phase::Unchecked { gone } => gone.is_empty(),
+                Phase::Unchecked => true,
                 phase @ (Phase::Deleting { .. } | Phase::DeleteFailed { .. } | Phase::Moving { .. }) => phase.unchecked(),
                 Phase::Deleted => torrent.record.unchecked,
                 Phase::FetchingInfo
                 | Phase::FetchFailed { .. }
-                | Phase::CheckDue { .. }
-                | Phase::Checking { .. }
+                | Phase::CheckDue
+                | Phase::Checking
                 | Phase::Ready
                 | Phase::FilesDontMatch { .. }
                 | Phase::DestinationUnavailable { .. }
@@ -1184,7 +1184,7 @@ impl Actor {
             // A check begins: what it had of each file is the bar a file must clear to be noted, kept
             // till a check finds the file its own, across a crash or a cancel too, and never lowered by
             // what a check read of a file that wasn't (#374).
-            let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
+            let checks = |p: &Phase| matches!(p, Phase::CheckDue | Phase::Checking);
             if checks(&torrent.lifecycle.phase) && !checks(&before) && !before.unchecked() {
                 let had = torrent.pieces(&session).unwrap_or_else(|| torrent.record.had_pieces.clone());
                 torrent.record.before_check = notes::bar(&torrent.record.before_check, &by_file(&torrent.record, &had));
@@ -2406,8 +2406,8 @@ impl Torrent {
     pub(super) fn keep_had(&mut self, pieces: Option<Vec<u8>>) {
         let phase = &self.lifecycle.phase;
         let (had, had_pieces) = match phase {
-            // Whatever is on disk is what a check of no file put back takes.
-            Phase::CheckDue { returning } | Phase::Checking { returning } if returning.is_empty() => (Vec::new(), Vec::new()),
+            // Whatever is on disk is what a check takes, past the bar it began with (`before_check`).
+            Phase::CheckDue | Phase::Checking => (Vec::new(), Vec::new()),
             phase if phase.unchecked() => (Vec::new(), Vec::new()),
             // librqbit says nothing while it checks, nor the last poll of one away at a start.
             _ => (
@@ -2665,7 +2665,7 @@ fn came_to<T>(done: Result<T, tokio::task::JoinError>) -> Option<T> {
 /// The files missing, by index: those of a torrent that's Missing files.
 fn missing(phase: &Phase) -> BTreeSet<usize> {
     match phase {
-        Phase::FilesDontMatch { gone, .. } | Phase::Unchecked { gone } => gone.keys().copied().collect(),
+        Phase::FilesDontMatch { gone, .. } => gone.keys().copied().collect(),
         // As it was, until the trash says how it went, or the move ends.
         Phase::Deleting { was } | Phase::Moving { was, .. } => missing(was),
         _ => BTreeSet::new(),
@@ -2680,22 +2680,13 @@ fn mark_mismatched(files: &mut [File], phase: &Phase) {
     }
 }
 
-/// The files of `phase`'s torrent whose bytes can't be read: those missing, and those it had
-/// missing that a check was to look at again.
-fn unreadable(phase: &Phase) -> BTreeSet<usize> {
-    match phase {
-        Phase::CheckDue { returning } | Phase::Checking { returning } => returning.keys().copied().collect(),
-        phase => missing(phase),
-    }
-}
-
 /// Updates `uncounted` as a torrent's phase goes from `before` to `next`: files that can't be read
 /// are added as it's set aside, kept while a check is yet to end, forgotten once none is.
 pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, next: &Phase) {
     match next {
-        Phase::CheckDue { .. } | Phase::DeleteFailed { .. } | Phase::DestinationUnavailable { .. } => uncounted.extend(unreadable(before)),
+        Phase::CheckDue | Phase::DeleteFailed { .. } | Phase::DestinationUnavailable { .. } => uncounted.extend(missing(before)),
         // An Error is no check's end: a file's bytes are as unreadable as they were.
-        Phase::Checking { .. } | Phase::Unchecked { .. } | Phase::Deleting { .. } | Phase::Moving { .. } | Phase::Error { .. } => {}
+        Phase::Checking | Phase::Unchecked | Phase::Deleting { .. } | Phase::Moving { .. } | Phase::Error { .. } => {}
         _ => uncounted.clear(),
     }
 }
@@ -2842,8 +2833,7 @@ fn torrent_info(id: TorrentId, t: &Torrent, priorities: &BTreeMap<usize, Priorit
         // How much has been checked so far; none yet of a check that waits to start.
         Status::Checking if checking => stats.checked_bytes.min(size_bytes),
         Status::Checking => 0,
-        // Its check was cancelled: nothing is known until it's checked, what was returning
-        // still gone or not.
+        // Its check was cancelled: nothing is known until it's checked.
         _ if lifecycle.phase.unchecked() => 0,
         // Any other status: what librqbit last said it has, file by file. A check under way (in
         // one taken out of librqbit mid-check, say) isn't progress (#141).
@@ -2947,8 +2937,8 @@ mod uncounted_tests {
             gone: Default::default(),
         };
         let mut uncounted = BTreeSet::new();
-        let mut steps = vec![(Phase::missing(gone.clone()), Phase::CheckDue { returning: gone.clone() })];
-        steps.push((steps[0].1.clone(), Phase::Checking { returning: gone }));
+        let mut steps = vec![(Phase::missing(gone), Phase::CheckDue)];
+        steps.push((steps[0].1.clone(), Phase::Checking));
         steps.push((steps[1].1.clone(), error.clone()));
         steps.push((error, away));
         for (before, next) in &steps {

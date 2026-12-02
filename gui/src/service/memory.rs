@@ -1211,8 +1211,7 @@ impl MemoryService {
     /// The files of torrent `id` it has found missing, by index.
     fn missing(&self, id: TorrentId) -> BTreeSet<usize> {
         match self.machines.get(&id).map(|m| &m.state.phase) {
-            // As the engine's: one whose check was cancelled with files returning misses them too.
-            Some(Phase::FilesDontMatch { gone, .. } | Phase::Unchecked { gone }) => gone.keys().copied().collect(),
+            Some(Phase::FilesDontMatch { gone, .. }) => gone.keys().copied().collect(),
             _ => BTreeSet::new(),
         }
     }
@@ -1877,8 +1876,8 @@ fn seeded(status: &Status) -> (State, Pretend, Option<Unavailable>) {
         Status::Downloading | Status::Seeding => (state(Wants::Run, Phase::Ready), Pretend::Running, None),
         Status::Paused | Status::Done { reached: None } => (state(Wants::Stop, Phase::Ready), Pretend::Stopped, None),
         Status::Done { reached: Some(reached) } => (state(Wants::Seeded { reached: *reached }, Phase::Ready), Pretend::Stopped, None),
-        Status::Checking => (state(Wants::Run, Phase::Checking { returning: BTreeMap::new() }), Pretend::Checking { since: None }, None),
-        Status::Unchecked => (state(Wants::Stop, Phase::Unchecked { gone: BTreeMap::new() }), Pretend::Stopped, None),
+        Status::Checking => (state(Wants::Run, Phase::Checking), Pretend::Checking { since: None }, None),
+        Status::Unchecked => (state(Wants::Stop, Phase::Unchecked), Pretend::Stopped, None),
         Status::DestinationUnavailable { reason } => (
             state(Wants::Run, Phase::DestinationUnavailable { reason: reason.clone(), files: BTreeSet::new(), gone: BTreeMap::new() }),
             Pretend::Stopped,

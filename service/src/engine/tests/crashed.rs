@@ -2,7 +2,8 @@
 //! record of which files were missing. Its next start finds those still gone (Missing files), and what's
 //! at their paths then is the gate's to judge, by its notes and what librqbit had of each (kept as it's
 //! learnt): another file there isn't the torrent's own (Files don't match) and isn't downloaded over,
-//! and the own one put back is. One put there once it runs is a missing file's put back, as at any time.
+//! and the own one put back is. One put there once it runs is judged the same: the gate alone decides,
+//! whether a crash or a stop came between or not.
 
 use super::*;
 
@@ -25,7 +26,7 @@ enum At {
     AwayWhole,
     /// Checking a file put back.
     Checking,
-    /// Its check cancelled, a file put back since it went.
+    /// Its check cancelled, a file put back since it went: Unchecked until Check, which judges it.
     Unchecked,
     /// librqbit can't be given the torrent again for the check of a file put back.
     Error,
@@ -64,8 +65,7 @@ fn put_bytes(put: Put, own: &[u8]) -> Vec<u8> {
 
 /// A torrent of three files, `gone` of them missing, interrupted at `at`, then started with its
 /// destination there and `put` at each missing path. Own files end Seeding; others are left as they
-/// are: its files don't match when they're there as it starts, and it's Missing files when they're put
-/// back once it runs (its check finds them not the files that went).
+/// are, and its files don't match, whether they're there as it starts or put there once it runs.
 async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, crash: bool) {
     let case = format!("{at:?}, {gone:?}, {put:?} {when:?}, c.bin Off {off}, crash {crash}");
     let dir = temp();
@@ -113,7 +113,7 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
             wait_for(&engine, id, Status::Checking).await;
             if at == At::Unchecked {
                 engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
-                wait_for(&engine, id, Status::MissingFiles).await;
+                wait_for(&engine, id, Status::Unchecked).await;
             }
         }
         At::Error => {
@@ -173,6 +173,11 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
         wait_for(&engine, id, Status::MissingFiles).await;
         put_there();
     }
+    // Nothing is known of what it has, across a restart too, until it's checked.
+    if at == At::Unchecked {
+        wait_for(&engine, id, Status::Unchecked).await;
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+    }
     match put {
         Put::Own => {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -184,9 +189,7 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
         Put::Other | Put::Part => {
             // A size check sees the files, and a check ends: what it read of them is the gate's to judge.
             judged(&engine, id).await;
-            let there = when == When::Before || placed;
-            let status = if there { Status::FilesDontMatch } else { Status::MissingFiles };
-            assert_eq!(find(&engine, id).await.status, status, "{case}");
+            assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
             for (name, own) in gone.iter().zip(&own) {
                 assert_eq!(std::fs::read(file(dir, name)).unwrap(), put_bytes(put, own), "{case}: {name} as it was put there");
             }
@@ -263,6 +266,31 @@ async fn a_file_holding_part_of_the_missing_one_isnt_taken_for_it_after_a_crash_
             .into_iter()
             .flat_map(|at| [true, false].map(|crash| (at, B, Put::Part, When::Before, false, crash))),
     )
+    .await;
+}
+
+/// The in-run twin, with no crash nor stop between: the person's file put where one went missing as
+/// the torrent runs is read by a check, which the gate judges as at a start. The bar (what was had of
+/// the file) tells one holding a piece of it isn't the one that went: Files don't match, and nothing
+/// is written into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_holding_part_of_the_missing_one_isnt_taken_for_it_while_it_runs() {
+    side_by_side(2, [Put::Part, Put::Other], |put| async move {
+        let dir = temp();
+        let dir = dir.path();
+        let engine = engine(dir).await;
+        let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let path = file(dir, "b.bin");
+        let own = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        wait_for(&engine, id, Status::MissingFiles).await;
+        std::fs::write(&path, put_bytes(put, &own)).unwrap();
+        judged(&engine, id).await;
+        assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{put:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), put_bytes(put, &own), "{put:?}: as it was put there");
+        engine.stop().await;
+    })
     .await;
 }
 
