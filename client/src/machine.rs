@@ -11,6 +11,7 @@
 //! Connecting, Replacing, Terminating, Spawning --hello, the build installed since--> Outdated (for good: restart)
 //! Spawning --hello, another build--> Lost (someone else's service took the data dir)
 //! Connected --closed or stopping, within STABLE_AFTER--> Lost (it crashed: no tight restart loop)
+//! Replacing, asked --its stop's progress rises--> Replacing (the deadline counted from then)
 //! Replacing, asked --deadline--> Terminating (tells it to quit: SIGTERM) --gone--> Spawning
 //! Terminating --deadline, or it can't be told--> Stuck (until the person tries again) --retry--> Connecting
 //! Replacing, not asked, Spawning --deadline--> Lost --retry_at--> Connecting
@@ -20,13 +21,18 @@
 //! itself, and each try would meet the same service, ask it again and wait again, for as long as
 //! the app runs. One only seen stopping (ours too, finishing a Delete that takes minutes) is never
 //! told to quit: past the deadline the link is Lost, and looks again by itself.
+//!
+//! One asked to stop that says how far its stop has got (a hello's [`Observed::Going`]) has
+//! [`REPLACE_WITHIN`] from the last rise the link saw (#625): a long stop that goes on is never cut
+//! short, and one that sticks exits by itself before then (`proto::STOP_WITHIN`).
 
 use std::time::{Duration, Instant};
 
 /// How often a link looks again while it waits for a service to go or to answer.
 pub const TICK: Duration = Duration::from_millis(100);
 /// How long a service has to go once it's asked to, or seen stopping: shared with the service,
-/// whose own stop deadline is shorter (`proto::STOP_WITHIN`).
+/// whose own stop deadline is shorter (`proto::STOP_WITHIN`). For one asked, counted from the last
+/// rise seen in its stop's progress.
 pub use proto::REPLACE_WITHIN;
 /// How long a service told to quit (SIGTERM) has to go, once it didn't when asked.
 pub const TERMINATE_WITHIN: Duration = Duration::from_secs(10);
@@ -50,6 +56,9 @@ pub enum State {
         /// Asked to stop, as a service of another build: only then is it told to quit past the
         /// deadline. One seen stopping by itself is only waited for.
         asked: bool,
+        /// How far its stop had got at the last look that said so: a rise moves the deadline
+        /// of one asked to [`REPLACE_WITHIN`] from then.
+        progress: Option<u64>,
     },
     /// The service didn't go within [`REPLACE_WITHIN`]: told to quit, it has until `deadline`.
     Terminating {
@@ -131,8 +140,10 @@ pub enum Observed {
         build: Build,
     },
     /// A service holds the data dir but doesn't answer: stopping (refused, closed the hello) or
-    /// still starting.
-    Going,
+    /// still starting. One stopping that answers the hello says how far its stop has got.
+    Going {
+        progress: Option<u64>,
+    },
     /// Nothing holds the data dir: no service.
     Gone,
     /// The connection closed: after a `Shutdown`, or while connected.
@@ -282,20 +293,28 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
     use State::*;
     let look = Step::LookAt(at + TICK);
     let lost = |why| Lost { why, retry_at: at + RETRY_AFTER };
-    let replacing = |step, asked| Replacing { deadline: at + REPLACE_WITHIN, step, asked };
+    let replacing = |step, asked| Replacing { deadline: at + REPLACE_WITHIN, step, asked, progress: None };
     let spawning = Spawning { deadline: at + START_WITHIN, step: Step::Act };
     match (state, what) {
         (Connecting | Replacing { .. } | Terminating { .. } | Spawning { .. }, Hello { build: Build::Ours }) => Connected { since: at },
         // Replacing it would only start the same build again.
         (Connecting | Replacing { .. } | Terminating { .. } | Spawning { .. }, Hello { build: Build::Updated }) => Outdated,
         (Connecting, Hello { build: Build::Other }) => replacing(Step::Act, true),
-        (Connecting, Going) => replacing(look, false),
+        (Connecting, Going { .. }) => replacing(look, false),
         (Connecting | Replacing { .. } | Terminating { .. }, Gone) => spawning,
         (Connecting, Closed | Spawned | Signalled | Tick) => Connecting,
 
         // Still answering: ask again.
-        (Replacing { deadline, .. }, Hello { build: Build::Other }) => Replacing { deadline: *deadline, step: Step::Act, asked: true },
-        (Replacing { deadline, asked, .. }, Going | Closed) => Replacing { deadline: *deadline, step: look, asked: *asked },
+        (Replacing { deadline, .. }, Hello { build: Build::Other }) => {
+            Replacing { deadline: *deadline, step: Step::Act, asked: true, progress: None }
+        }
+        // Asked, and its stop goes on: it has the whole time again (#625).
+        (Replacing { asked: true, progress: seen, .. }, Going { progress: Some(now) }) if *seen != Some(*now) => {
+            Replacing { deadline: at + REPLACE_WITHIN, step: look, asked: true, progress: Some(*now) }
+        }
+        (Replacing { deadline, asked, progress, .. }, Going { .. } | Closed) => {
+            Replacing { deadline: *deadline, step: look, asked: *asked, progress: *progress }
+        }
         // Asking didn't do: told to quit, once.
         (Replacing { deadline, asked: true, .. }, Tick) if at >= *deadline => {
             Terminating { deadline: at + TERMINATE_WITHIN, step: Step::Act }
@@ -305,7 +324,7 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         (Replacing { .. }, Spawned | Signalled | Tick) => state.clone(),
 
         // Told once: only looked at from then on.
-        (Terminating { deadline, .. }, Hello { build: Build::Other } | Going | Closed | Signalled) => {
+        (Terminating { deadline, .. }, Hello { build: Build::Other } | Going { .. } | Closed | Signalled) => {
             Terminating { deadline: *deadline, step: look }
         }
         // Nothing more to try: the person decides when to try again.
@@ -314,27 +333,27 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         (Terminating { step: Step::LookAt(_), .. }, Failed(e)) => lost(Why::Failed(e.clone())),
         (Terminating { deadline, .. }, Tick) if at >= *deadline => Stuck { refused: None },
         (Terminating { .. }, Spawned | Tick) => state.clone(),
-        (Stuck { .. }, Hello { .. } | Going | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
+        (Stuck { .. }, Hello { .. } | Going { .. } | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
 
         // Replacing it would start a second service on the way to one connection.
         (Spawning { .. }, Hello { build: Build::Other }) => lost(Why::Taken),
         // Not up yet, or not yet holding the data dir: it has until the deadline.
-        (Spawning { deadline, .. }, Spawned | Going | Gone | Closed | Signalled) => Spawning { deadline: *deadline, step: look },
+        (Spawning { deadline, .. }, Spawned | Going { .. } | Gone | Closed | Signalled) => Spawning { deadline: *deadline, step: look },
         (Spawning { deadline, .. }, Tick) if at >= *deadline => lost(Why::DidNotStart),
         (Spawning { .. }, Tick) => state.clone(),
 
         // Gone so soon it crashed: lost, so it's started again only after `RETRY_AFTER`.
-        (Connected { since }, Closed | Gone | Going) if at < *since + STABLE_AFTER => lost(Why::StoppedEarly),
+        (Connected { since }, Closed | Gone | Going { .. }) if at < *since + STABLE_AFTER => lost(Why::StoppedEarly),
         // No service, as anywhere else: a new one is started, and requests wait for it.
         (Connected { .. }, Closed | Gone) => Connecting,
-        (Connected { .. }, Going) => replacing(look, false),
+        (Connected { .. }, Going { .. }) => replacing(look, false),
         (Connected { .. }, Hello { .. } | Spawned | Signalled | Tick) => state.clone(),
 
         (Connecting | Replacing { .. } | Spawning { .. } | Connected { .. }, Failed(e)) => lost(Why::Failed(e.clone())),
 
         (Lost { retry_at, .. }, Tick) if at >= *retry_at => Connecting,
-        (Lost { .. }, Hello { .. } | Going | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
-        (Outdated, Hello { .. } | Going | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => Outdated,
+        (Lost { .. }, Hello { .. } | Going { .. } | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
+        (Outdated, Hello { .. } | Going { .. } | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => Outdated,
     }
 }
 

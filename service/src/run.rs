@@ -57,6 +57,9 @@ pub(crate) struct Service {
     build_id: String,
     /// Keeps the Mac awake while a torrent downloads.
     pub(crate) awake: awake::KeepAwake,
+    /// The progress of a Shutdown's stop of the engine, once it has begun: a hello is answered with
+    /// it ([`proto::Response::Stopping`]).
+    stop_progress: std::sync::OnceLock<engine::Progress>,
 }
 
 /// The engine and the settings it was started with.
@@ -230,6 +233,7 @@ pub async fn main() -> Result<()> {
         lifetime: published,
         build_id: proto::exe_id(&std::env::current_exe()?)?,
         awake,
+        stop_progress: std::sync::OnceLock::new(),
     });
 
     tokio::spawn(actor.run(Arc::downgrade(&service)));
@@ -400,6 +404,7 @@ impl Service {
         exit: impl FnOnce() + Send + 'static,
     ) {
         let progress = self.running.borrow().as_ref().map(|r| r.engine.progress()).unwrap_or_default();
+        let _ = self.stop_progress.set(progress.clone());
         let socket = socket.to_owned();
         let watched = watch_stop(progress, patience, look, move || {
             let _ = fs::remove_file(&socket);
@@ -505,9 +510,10 @@ async fn serve_requests(stream: UnixStream, service: &Service) -> Result<()> {
         }
         // A change answers for its own restart, even one that failed and stops the service.
         let changes = matches!(request, Ok(Request::SetSetting { .. } | Request::UndoSetting));
+        let hello = matches!(request, Ok(Request::Hello));
         let response = match (request, service.admit()) {
             (Err(e), _) => Response::Error { error: ServiceError::BadRequest { detail: e.to_string() } },
-            (Ok(_), Err(refusal)) => Response::Refused(refusal),
+            (Ok(_), Err(refusal)) => service.refused(hello, refusal),
             (Ok(Request::Shutdown), Ok(())) => {
                 // Closed only once the service refuses: a client that saw it close and connects
                 // again meets one that's going, never this one answering.
@@ -528,7 +534,7 @@ async fn serve_requests(stream: UnixStream, service: &Service) -> Result<()> {
         };
         // One that met the engine stopping is refused as the rest are from then on.
         let response = match service.admit() {
-            Err(refusal) if !changes => Response::Refused(refusal),
+            Err(refusal) if !changes => service.refused(hello, refusal),
             _ => response,
         };
         let mut out = serde_json::to_vec(&response)?;
@@ -624,6 +630,15 @@ async fn stopping(lifetime: &mut watch::Receiver<State>, service: &Service) {
 }
 
 impl Service {
+    /// What a request refused with `refusal` is answered: a `hello` refused as stopping, with how
+    /// far the stop has got, so a client that asked for it waits while it goes on (#625).
+    fn refused(&self, hello: bool, refusal: Refusal) -> Response {
+        match refusal {
+            Refusal::Stopping if hello => Response::Stopping { progress: self.stop_progress.get().map_or(0, engine::Progress::so_far) },
+            refusal => Response::Refused(refusal),
+        }
+    }
+
     async fn handle(&self, request: Request) -> Result<Response, Failure> {
         Ok(match request {
             Request::Hello => Response::Hello { build_id: self.build_id.clone(), service_version: env!("CARGO_PKG_VERSION").into() },
@@ -735,6 +750,7 @@ mod set_tests {
             lifetime,
             build_id: String::new(),
             awake: awake::KeepAwake::start(false, awake::System::default()),
+            stop_progress: std::sync::OnceLock::new(),
         });
         tokio::spawn(actor.run(Arc::downgrade(&service)));
         service
@@ -1141,6 +1157,7 @@ mod stop_tests {
         let dir = tempfile::tempdir().unwrap();
         let (service, running) = set_tests::with_engine(dir.path()).await;
         let gate = running.engine.stop_gate();
+        let progress = running.engine.progress();
         gate.hold(true);
         let _opens = OnDrop({
             let gate = gate.clone();
@@ -1163,6 +1180,11 @@ mod stop_tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(gate.waiting(), "the engine's actor is held");
+        let answered = service.refused(true, Refusal::Stopping);
+        assert!(
+            matches!(answered, Response::Stopping { progress: p } if p == progress.so_far()),
+            "a hello says its stop's progress: {answered:?}"
+        );
         let mut looked = 0;
         while look.send(()).is_ok() {
             looked += 1;
@@ -1174,6 +1196,44 @@ mod stop_tests {
         assert!(gate.waiting(), "while the engine is still held");
         gate.hold(false);
         stopping.await.unwrap();
+    }
+
+    /// While the service stops, a hello is answered with how far the stop has got, as it rises,
+    /// so a client that asked for the stop can tell one that goes on from one that's stuck (#625);
+    /// any other request is refused as stopping.
+    #[tokio::test]
+    async fn a_hello_while_stopping_is_answered_with_how_far_the_stop_has_got() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = set_tests::service(dir.path(), State::Stopping, None);
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let serving = tokio::spawn({
+            let service = service.clone();
+            async move { serve_requests(theirs, &service).await }
+        });
+        let (reader, mut writer) = ours.into_split();
+        let mut lines = BufReader::new(reader).lines();
+        let mut ask = async |request: Request| {
+            send_request(&mut writer, &request).await;
+            serde_json::from_str::<Response>(&lines.next_line().await.unwrap().expect("answered")).unwrap()
+        };
+        let progress = engine::Progress::default();
+        assert!(matches!(ask(Request::Hello).await, Response::Stopping { progress: 0 }), "before the engine's stop begins");
+        let _ = service.stop_progress.set(progress.clone());
+        progress.made();
+        progress.made();
+        assert!(matches!(ask(Request::Hello).await, Response::Stopping { progress: 2 }));
+        progress.made();
+        assert!(matches!(ask(Request::Hello).await, Response::Stopping { progress: 3 }), "as it rises");
+        assert!(matches!(ask(Request::Settings).await, Response::Refused(Refusal::Stopping)));
+        drop(ask);
+        drop(writer);
+        serving.await.unwrap().unwrap();
+    }
+
+    async fn send_request(writer: &mut tokio::net::unix::OwnedWriteHalf, request: &Request) {
+        let mut line = serde_json::to_vec(request).unwrap();
+        line.push(b'\n');
+        writer.write_all(&line).await.unwrap();
     }
 
     /// Runs its closure when the test ends, however it ends.

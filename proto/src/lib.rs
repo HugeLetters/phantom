@@ -408,6 +408,12 @@ pub enum Response {
         build_id: String,
         service_version: String,
     },
+    /// A hello's answer while the service stops, where every other request is refused
+    /// ([`Refusal::Stopping`]): how far its stop has got, a count that rises as it goes on
+    /// ([`STOP_WITHIN`]). A client that asked it to stop waits as long as the count rises (#625).
+    Stopping {
+        progress: u64,
+    },
     /// Pushed to a subscribed connection.
     Snapshot(Snapshot),
     Added(Added),
@@ -480,8 +486,9 @@ pub enum Refusal {
     DefaultDestination { reason: Unavailable },
     /// A command for torrent `id`, or its details.
     Torrent { id: TorrentId, why: TorrentRefusal },
-    /// The service is stopping: every request is refused from then on. A client waits for it to
-    /// go, then starts a new one.
+    /// The service is stopping: every request is refused from then on, but a hello, answered with
+    /// how far the stop has got ([`Response::Stopping`]). A client waits for it to go, then starts a
+    /// new one.
     Stopping,
     /// A speed limit being set isn't one ([`SpeedLimit::new`]).
     SpeedLimit { direction: Direction, problem: LimitProblem },
@@ -541,20 +548,18 @@ pub enum Fault {
 }
 
 /// How long a client waits for a service it asked to go, or saw stopping, before it tells it to
-/// quit (`client::machine`).
+/// quit (`client::machine`). For one it asked, counted from the last rise it saw in the stop's
+/// progress ([`Response::Stopping`]), so a long stop that goes on is never cut short (#625).
 pub const REPLACE_WITHIN: Duration = Duration::from_secs(30);
 
 /// How long a service's stop may go without progress before the service exits without finishing
-/// it, leaving its torrents as after a crash. Shorter than [`REPLACE_WITHIN`], so a stop that makes
-/// no progress from its start (held by a call that never returns) is gone by itself before a client
-/// would tell it to quit. A stop that makes progress and then sticks has its 20 s counted from its
-/// last progress, so it can outlast `REPLACE_WITHIN`, and the client may tell it to quit first.
+/// it, leaving its torrents as after a crash. Shorter than [`REPLACE_WITHIN`], which a client counts
+/// from the last progress it saw, so a stop that sticks, at its start or after going on for a
+/// while, is gone by itself before a client would tell it to quit.
 pub const STOP_WITHIN: Duration = Duration::from_secs(20);
 
-const _: () = assert!(
-    STOP_WITHIN.as_secs() < REPLACE_WITHIN.as_secs(),
-    "a stop with no progress from its start ends before a client tells it to quit"
-);
+const _: () =
+    assert!(STOP_WITHIN.as_secs() < REPLACE_WITHIN.as_secs(), "a stop that sticks ends by itself before a client tells it to quit");
 
 /// How many actions the undo stack holds: the oldest goes past it.
 pub const UNDO_DEPTH: usize = 20;

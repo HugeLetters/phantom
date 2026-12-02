@@ -21,13 +21,26 @@ struct Service {
     up_at: Instant,
     /// Asked to stop, or stopping on its own: gone then.
     gone_at: Option<Instant>,
-    /// Asked to stop: it refuses hellos from then on.
-    asked: bool,
+    /// Asked to stop, then: it refuses hellos from then on.
+    asked_at: Option<Instant>,
+    /// How long its stop goes on, saying how far it has got at each hello (#625), from when it's
+    /// asked or else from when it holds the data dir; `None`: it never says (a build before #625).
+    reports: Option<Duration>,
     /// How long it takes to stop once asked; `None`: it never does (it refuses hellos, as one
     /// stopping does, but holds on).
     stops_in: Option<Duration>,
     /// How long it takes to quit once told to (SIGTERM); `None`: it never does.
     terms_in: Option<Duration>,
+}
+
+impl Service {
+    /// How far its stop has got, as a hello at `now` says: rising until it has gone on for
+    /// `reports`, then still.
+    fn progress(&self, now: Instant) -> Option<u64> {
+        let since = self.asked_at.unwrap_or(self.locks_at);
+        let goes_on = self.reports?;
+        Some(u64::try_from(now.min(since + goes_on).saturating_duration_since(since).as_millis()).unwrap())
+    }
 }
 
 /// Which build a service is: ours, the one installed before ours, or one installed after we
@@ -107,7 +120,7 @@ impl Fake {
             }
             Trouble::Stop(takes) => {
                 service.gone_at = Some(now + takes);
-                Observed::Going
+                Observed::Going { progress: service.progress(now) }
             }
         })
     }
@@ -145,14 +158,15 @@ impl World for Fake {
             Do::Hello => match self.service() {
                 Some(s) if now < s.locks_at => Observed::Gone,
                 None => Observed::Gone,
-                Some(s) if s.gone_at.is_some() || s.asked || now < s.up_at => Observed::Going,
+                Some(s) if s.gone_at.is_some() || s.asked_at.is_some() => Observed::Going { progress: s.progress(now) },
+                Some(s) if now < s.up_at => Observed::Going { progress: None },
                 Some(s) => Observed::Hello { build: s.build.seen() },
             },
             Do::Shutdown => {
                 assert_eq!(self.last, Some(Observed::Hello { build: Build::Other }), "Shutdown only after a hello from another build");
                 if let Some(s) = self.service() {
                     let id = s.id;
-                    s.asked = true;
+                    s.asked_at.get_or_insert(now);
                     if let Some(d) = s.stops_in {
                         s.gone_at.get_or_insert(now + d);
                     }
@@ -164,7 +178,7 @@ impl World for Fake {
             // The process on the socket, said hello to first: one of ours, or of the build
             // installed since, is answered as such, untold.
             Do::Terminate => match self.service() {
-                Some(s) if now >= s.up_at && s.gone_at.is_none() && !s.asked && s.build != Is::Older => {
+                Some(s) if now >= s.up_at && s.gone_at.is_none() && s.asked_at.is_none() && s.build != Is::Older => {
                     Observed::Hello { build: s.build.seen() }
                 }
                 Some(s) if now >= s.up_at => {
@@ -179,7 +193,7 @@ impl World for Fake {
                 // Nothing on the socket to tell: as a hello finds it.
                 Some(s) if now < s.locks_at => Observed::Gone,
                 None => Observed::Gone,
-                Some(_) => Observed::Going,
+                Some(_) => Observed::Going { progress: None },
             },
             Do::Spawn => match self.start {
                 Start::Fails => Observed::Failed("can't start".into()),
@@ -192,7 +206,8 @@ impl World for Fake {
                         self.services += 1;
                         let id = self.services;
                         let (stops_in, terms_in) = (Some(Duration::ZERO), Some(Duration::ZERO));
-                        self.service = Some(Service { id, build, locks_at, up_at, gone_at: None, asked: false, stops_in, terms_in });
+                        let (asked_at, reports) = (None, None);
+                        self.service = Some(Service { id, build, locks_at, up_at, gone_at: None, asked_at, stops_in, terms_in, reports });
                     }
                     Observed::Spawned
                 }
@@ -226,16 +241,18 @@ fn fake() -> impl Strategy<Value = Fake> {
             prop::option::of(secs(40)),
             prop::option::weighted(0.8, secs(40)),
             prop::option::of(secs(15)),
+            prop::option::of(secs(GOES_ON.as_secs())),
         )
-            .prop_map(move |(build, up_in, gone_in, stops_in, terms_in)| Some(Service {
+            .prop_map(move |(build, up_in, gone_in, stops_in, terms_in, reports)| Some(Service {
                 id: 0,
                 build,
                 locks_at: now,
                 up_at: now + up_in,
                 gone_at: gone_in.map(|d| now + d),
-                asked: false,
+                asked_at: None,
                 stops_in,
                 terms_in,
+                reports,
             })),
     ];
     let start = prop_oneof![
@@ -257,8 +274,17 @@ fn fake() -> impl Strategy<Value = Fake> {
     })
 }
 
-/// Enough turns to replace a service and start one, each to its deadline, looking every tick.
-const TURNS: usize = (2 * (REPLACE_WITHIN.as_millis() + TERMINATE_WITHIN.as_millis() + START_WITHIN.as_millis() + RETRY_AFTER.as_millis())
+/// The longest a fake service's stop goes on, saying so.
+const GOES_ON: Duration = Duration::from_secs(45);
+
+/// Enough turns to replace a service (whose stop goes on for as long as a fake's can) and start
+/// one, each to its deadline, looking every tick.
+const TURNS: usize = (2
+    * (GOES_ON.as_millis()
+        + REPLACE_WITHIN.as_millis()
+        + TERMINATE_WITHIN.as_millis()
+        + START_WITHIN.as_millis()
+        + RETRY_AFTER.as_millis())
     / TICK.as_millis()) as usize
     + 10;
 
@@ -421,7 +447,6 @@ proptest! {
     #[test]
     fn only_a_service_asked_to_stop_is_told_to_quit(mut world in prop_oneof![fake(), fake().prop_map(older_that_stays)]) {
         let trace = run(&mut world, 10 * TURNS);
-        eprintln!("TALLY {}", trace.iter().any(|t| t.act == Some(Do::Terminate) && t.service.is_some()));
         for Turn { act, service, .. } in &trace {
             if *act == Some(Do::Terminate) && let Some(service) = service {
                 prop_assert!(world.asked.contains(service), "told service {} to quit, never asked", service);
@@ -429,10 +454,34 @@ proptest! {
         }
     }
 
-    /// Ours, stopping for longer than the deadline (a Delete's trashing that takes minutes): never
-    /// told to quit nor stuck; lost while it stops, and connected to the one started once it's gone.
+    /// A service asked to stop whose stop goes on, saying how far it has got (#625): told to quit
+    /// only once `REPLACE_WITHIN` has passed since it was asked and since its stop's last progress,
+    /// never while the stop goes on (a real one that sticks exits by itself first:
+    /// `proto::STOP_WITHIN`), and within a look of that. One that never says (a build before #625)
+    /// is told `REPLACE_WITHIN` after it was asked.
     #[test]
-    fn a_slow_stop_of_ours_is_waited_for(mut world in fake().prop_map(|mut w| {
+    fn one_asked_is_told_to_quit_only_once_its_stop_stands_still(
+        mut world in (fake(), prop::option::of(secs(GOES_ON.as_secs()))).prop_map(|(w, reports)| {
+            let mut w = older_that_stays(w);
+            w.service.as_mut().unwrap().reports = reports;
+            w
+        })
+    ) {
+        let reports = world.service.as_ref().unwrap().reports;
+        let trace = run(&mut world, 10 * TURNS);
+        let asked = trace.iter().find(|t| t.act == Some(Do::Shutdown)).expect("asked").at;
+        let told = trace.iter().find(|t| t.act == Some(Do::Terminate)).expect("told to quit").at;
+        let still_from = asked + reports.unwrap_or_default();
+        prop_assert!(told >= still_from + REPLACE_WITHIN, "told to quit {:?} after its stop stood still", told.saturating_duration_since(still_from));
+        prop_assert!(told <= still_from + REPLACE_WITHIN + 2 * TICK, "told to quit {:?} after its stop stood still", told - still_from);
+        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck { refused: None }));
+    }
+
+    /// Ours, stopping for longer than the deadline (a Delete's trashing that takes minutes): never
+    /// told to quit nor stuck; lost while it stops, whether or not it says its stop goes on, and
+    /// connected to the one started once it's gone.
+    #[test]
+    fn a_slow_stop_of_ours_is_waited_for(mut world in (fake(), prop::option::of(Just(3 * REPLACE_WITHIN))).prop_map(|(mut w, reports)| {
         let gone_at = Some(w.now + 3 * REPLACE_WITHIN);
         w.service = Some(Service {
             id: 0,
@@ -440,9 +489,10 @@ proptest! {
             locks_at: w.now,
             up_at: w.now,
             gone_at,
-            asked: false,
+            asked_at: None,
             stops_in: None,
             terms_in: Some(Duration::ZERO),
+            reports,
         });
         w.start = Start::Starts { build: Is::Ours, locks_in: Duration::ZERO, up_in: Duration::ZERO };
         w.troubles.clear();
@@ -478,9 +528,10 @@ fn older_that_stays(mut w: Fake) -> Fake {
         locks_at: w.now,
         up_at: w.now,
         gone_at: None,
-        asked: false,
+        asked_at: None,
         stops_in: None,
         terms_in: None,
+        reports: None,
     });
     w
 }
@@ -499,7 +550,8 @@ fn whys() -> Vec<Why> {
 every!(State {
     State::Connecting => [State::Connecting],
     State::Replacing { .. } => [(Step::Act, true), (Step::LookAt(base()), true), (Step::LookAt(base()), false)]
-        .map(|(step, asked)| State::Replacing { deadline: base(), step, asked }),
+        .into_iter()
+        .flat_map(|(step, asked)| [None, Some(1)].map(|progress| State::Replacing { deadline: base(), step, asked, progress })),
     State::Terminating { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Terminating { deadline: base(), step }),
     State::Stuck { .. } => [None, Some("x".to_owned())].map(|refused| State::Stuck { refused }),
     State::Spawning { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Spawning { deadline: base(), step }),
@@ -512,7 +564,7 @@ every!(Command { Command::Request => [Command::Request], Command::Retry => [Comm
 
 every!(Observed {
     Observed::Hello { .. } => [Build::Ours, Build::Updated, Build::Other].map(|build| Observed::Hello { build }),
-    Observed::Going => [Observed::Going],
+    Observed::Going { .. } => [None, Some(1), Some(2)].map(|progress| Observed::Going { progress }),
     Observed::Gone => [Observed::Gone],
     Observed::Closed => [Observed::Closed],
     Observed::Spawned => [Observed::Spawned],
@@ -588,6 +640,26 @@ fn wont_go() -> Vec<DecideRow<Link>> {
         Row::always("a tick past the deadline of one only seen stopping: lost, never told", |s, e, out| match (s, tick_at(e)) {
             (State::Replacing { deadline, asked: false, .. }, Some(at)) if at >= *deadline => {
                 *out == Ok(State::Lost { why: Why::OldDidNotStop, retry_at: at + RETRY_AFTER })
+            }
+            _ => true,
+        }),
+        Row::always("one asked whose stop has got further has REPLACE_WITHIN from then (#625)", |s, e, out| match (s, e) {
+            (
+                State::Replacing { asked: true, progress: seen, .. },
+                Event::Observed { what: Observed::Going { progress: Some(now) }, at },
+            ) if *seen != Some(*now) => {
+                *out == Ok(State::Replacing {
+                    deadline: *at + REPLACE_WITHIN,
+                    step: Step::LookAt(*at + TICK),
+                    asked: true,
+                    progress: Some(*now),
+                })
+            }
+            _ => true,
+        }),
+        Row::always("one only seen stopping keeps its deadline, however far its stop has got", |s, e, out| match (s, e) {
+            (State::Replacing { deadline, asked: false, .. }, Event::Observed { what: Observed::Going { .. }, .. }) => {
+                matches!(out, Ok(State::Replacing { deadline: d, .. }) if d == deadline)
             }
             _ => true,
         }),

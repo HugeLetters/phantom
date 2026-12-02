@@ -38,8 +38,8 @@ fn answered(ask: Ask) -> Option<String> {
     }
 }
 
-/// A hello, as a client's first request, on a connection of its own: the answer, unless refused
-/// or closed.
+/// A hello, as a client's first request, on a connection of its own: the answer, unless refused,
+/// answered as stopping, or closed.
 fn hello() -> Option<String> {
     use std::io::{BufRead, Write};
     let mut stream = std::os::unix::net::UnixStream::connect(proto::socket_path()).ok()?;
@@ -49,7 +49,7 @@ fn hello() -> Option<String> {
     let mut answer = String::new();
     std::io::BufReader::new(stream).read_line(&mut answer).ok()?;
     match serde_json::from_str::<proto::Response>(&answer).ok()? {
-        proto::Response::Refused(Refusal::Stopping) => None,
+        proto::Response::Refused(Refusal::Stopping) | proto::Response::Stopping { .. } => None,
         other => Some(format!("{other:?}")),
     }
 }

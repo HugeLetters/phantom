@@ -172,11 +172,21 @@ impl Client {
 
     /// The service's build id.
     fn hello(&mut self) -> Result<String> {
+        match self.greet()? {
+            Ok(build_id) => Ok(build_id),
+            Err(progress) => bail!("the service is stopping (progress {progress})"),
+        }
+    }
+
+    /// The service's build id, or how far its stop has got, when it's stopping and says so
+    /// ([`Response::Stopping`]).
+    fn greet(&mut self) -> Result<Result<String, u64>> {
         match self.call(&Request::Hello)? {
             Response::Hello { build_id, service_version } => {
                 self.service_version = service_version;
-                Ok(build_id)
+                Ok(Ok(build_id))
             }
+            Response::Stopping { progress } => Ok(Err(progress)),
             other => bail!("unexpected response: {other:?}"),
         }
     }
@@ -438,15 +448,16 @@ impl Socket {
         };
         // One that accepts but never answers is as good as going.
         let _ = client.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
-        let hello = client.hello();
+        let hello = client.greet();
         let _ = client.reader.get_ref().set_read_timeout(None);
         match hello {
-            Ok(build_id) => {
+            Ok(Ok(build_id)) => {
                 self.client = Some(client);
                 if build_id == ours { Observed::Hello { build: Build::Ours } } else { self.which(&build_id, ours) }
             }
-            // Refused as stopping, or closed unanswered: on its way out.
-            Err(_) => Observed::Going,
+            Ok(Err(progress)) => Observed::Going { progress: Some(progress) },
+            // Refused as stopping (a build before #625), or closed unanswered: on its way out.
+            Err(_) => Observed::Going { progress: None },
         }
     }
 }
@@ -484,7 +495,7 @@ impl Socket {
             match self.which(&build_id, ours) {
                 Observed::Hello { build: Build::Other } => {}
                 // A build being installed: looked at again, which finds it settled or Lost.
-                Observed::Failed(_) => return Observed::Going,
+                Observed::Failed(_) => return Observed::Going { progress: None },
                 seen => {
                     self.client = Some(client);
                     return seen;
@@ -571,7 +582,7 @@ const HELLO_WITHIN: Duration = Duration::from_secs(5);
 /// With nothing on the socket: Going while a service still holds the data dir, else Gone.
 fn held() -> Observed {
     match data_dir_held() {
-        Ok(true) => Observed::Going,
+        Ok(true) => Observed::Going { progress: None },
         Ok(false) => Observed::Gone,
         Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::lock_path().display())),
     }
