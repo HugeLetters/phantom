@@ -20,7 +20,7 @@ The path comes from `proto::data_dir` (`proto/src/lib.rs:1674`). The client open
 
 The filter is `RUST_LOG`, default `info,librqbit=warn,librqbit_dht=warn` (`service/src/run.rs:181`). The service inherits the environment of the client that started it, so set `RUST_LOG` on the first client.
 
-- `RUST_LOG=info,service=debug`: nothing in the code logs at `debug` or `trace` today (unverified for dependencies), so this adds little.
+- `RUST_LOG=info,service=debug`: adds one line per request a client sends (its kind, for a torrent command which one and the ids; nothing it carries), per command and Moves batch reaching the engine (`engine: command`), per torrent phase change (`phase changed id=7 from=Checking to=Ready`) and per service state change. Set it on the first client, as above.
 - `RUST_LOG=info,librqbit=info`: librqbit's own lines, per torrent and per peer; noisy. `librqbit_dht` is the noisiest.
 - Our code has no `ERROR` lines: failures are `WARN`.
 
@@ -28,7 +28,7 @@ The filter is `RUST_LOG`, default `info,librqbit=warn,librqbit_dht=warn` (`servi
 
 Lines about a torrent carry `id=<n>`, the torrent's id (`TorrentId`), or `hash=<info hash>` where the record is read (`service/src/engine/store.rs:670`). `grep 'id=7 '` follows torrent 7. Lines without either are about the service or every torrent. A few put the id inside the message instead, as `torrent 7` (`service/src/engine/actor/undoing.rs:607`) or `file 3` (`service/src/engine/trashed.rs:418`).
 
-Info lines are few: **a command received is not logged** (only a Shutdown is, below). Most of the log is `WARN`s for something that failed or was left behind, so an empty stretch means nothing went wrong, not nothing happened.
+Info lines are few: **a command received is logged at debug only** (a Shutdown also at info, below). Most of the log is `WARN`s for something that failed or was left behind, so an empty stretch means nothing went wrong, not nothing happened.
 
 ## Lines and what they mean
 
@@ -64,5 +64,5 @@ Every `warn!` is a line worth reading first, and the service's one `error!`, a s
 
 - **In-process tests** (the engine against a temp dir, the GUI's fake) install no subscriber: there is no log, and `RUST_LOG` does nothing. Debug them with `eprintln!` or `dbg!`; nextest shows a failing test's captured output.
 - **Tests that spawn a real service** (`service/tests/`, `client` tests) set `PHANTOM_DATA_DIR` to a temp dir (`service/tests/fake/mod.rs:20`), so the log is `service.log` there, and the service's output never reaches nextest's capture. The dir goes when the test ends: to read it, keep the dir for the run (e.g. `tempfile`'s `keep`, temporarily), or read it from inside the test as `service/tests/settings.rs:200` does (`std::fs::read_to_string(proto::data_dir().join("service.log"))`).
-- No helper dumps the log on failure (none found).
+- The spawned-service tests in `service/tests/` print `service.log` to stderr when they end (`fake::isolate`'s guard; nextest shows it for a failure only) and run their service at `service=debug`. Keep what `isolate` returns in a `let _log`, declared after the temp dir.
 - `RUST_LOG` set on a `scripts/heavy.sh` run reaches the test and its spawned service (`scripts/heavy.sh:133`).
