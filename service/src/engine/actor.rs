@@ -2701,10 +2701,13 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
     }
 }
 
-/// `files` as shown: none counted of those whose bytes can't be read now, nor, out of librqbit, of
-/// those replaced by hand at their paths ([`Torrent::replaced`]).
+/// `files` as shown: none counted of those whose bytes can't be read now, nor, out of librqbit or
+/// away, of those replaced by hand at their paths ([`Torrent::replaced`]). Away, nothing reads them,
+/// a partly deleted torrent's either, which librqbit still holds stopped (#724).
 fn uncount(files: &mut [File], torrent: &Torrent) {
-    let out = matches!(torrent.lib, lib::Lib::Out) && !matches!(torrent.lifecycle.phase, Phase::Moving { .. });
+    let phase = &torrent.lifecycle.phase;
+    let away = matches!(phase, Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { away: Some(_), .. });
+    let out = (matches!(torrent.lib, lib::Lib::Out) || away) && !matches!(phase, Phase::Moving { .. });
     let unknown = |i: &usize| torrent.polled.uncounted.contains(i) || (out && torrent.replaced.contains(i));
     for f in files.iter_mut().filter(|f| unknown(&f.index)) {
         f.progress_bytes = 0;

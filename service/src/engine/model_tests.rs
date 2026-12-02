@@ -5293,3 +5293,29 @@ fn the_undo_of_a_move_to_trash_over_a_new_download_set_off_again() {
         Undo,
     ]);
 }
+
+/// #724, found by the deep hunt: the person's file beside a torrent makes its Delete go file by file,
+/// the trash refuses one, and the Delete stops partway; a file is put back by hand (before the Delete
+/// or after it), then the destination goes. No check has read the file put back, and nothing reads it
+/// while it's away: what was had of it isn't shown (ADR 0014, `Torrent::replaced`), though librqbit
+/// still holds the partly deleted torrent, stopped (#297). The engine counted it.
+#[test]
+fn a_file_put_back_by_hand_isnt_counted_once_its_partly_deleted_torrents_destination_is_gone() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        WriteMine { pack: 0 },
+        Refuse(Some((0, Some(0)))),
+        Delete(0),
+        PutBack { pack: 0, file: 0 },
+        DestinationGone { pack: 0 },
+    ]);
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        WriteMine { pack: 0 },
+        Refuse(Some((0, Some(1)))),
+        PutBack { pack: 0, file: 1 },
+        Delete(0),
+        DestinationGone { pack: 0 },
+    ]);
+}
