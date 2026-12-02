@@ -472,6 +472,13 @@ mod tests {
         true
     }
 
+    /// Whether a writer is queued on file `index`: a read of it is refused.
+    fn queued(slots: &Slots, index: usize) -> bool {
+        let mut queued = false;
+        slots.each(|i, _, file| queued |= i == index && file.try_read().is_err());
+        queued
+    }
+
     impl Dir {
         fn new() -> Self {
             let dir = Self(tempfile::tempdir().unwrap());
@@ -529,7 +536,12 @@ mod tests {
                 });
                 begun.recv().unwrap();
                 s.spawn(move || next_tx.send(old.hand_on()).unwrap());
+                // `waiting` counts before the writer is queued: wait until the file refuses a read.
                 waiting_for_locks(old, 1);
+                let until = std::time::Instant::now() + Duration::from_secs(10);
+                while !queued(&slots, index) && std::time::Instant::now() < until {
+                    std::thread::yield_now();
+                }
                 // Waiting for the write, or (the bug) handed on already.
                 let early = next.try_recv();
                 // A look waits for neither.
