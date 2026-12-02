@@ -114,7 +114,7 @@ impl Actor {
     /// Each is let go of, written ahead, then closed, as one a Move to Trash took is (#276): librqbit would count and offer its
     /// pieces, read through the file it has open, or not at all once that's closed. Only while it's
     /// Ready or Missing files with nothing on its lane: a Delete, a Move to Trash or a move takes
-    /// files away on purpose. As the size check found them, which looks at every file.
+    /// files away on purpose. As the size check found them, which checks every file.
     pub(super) fn off_gone(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get(&id) else { return };
         let idle = self.steps.machine().lanes.get(&id).is_none_or(|lane| lane.is_empty());

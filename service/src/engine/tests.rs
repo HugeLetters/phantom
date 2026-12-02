@@ -698,7 +698,7 @@ async fn a_slow_delete_holds_up_nothing_else() {
 
 /// Move to Trash (#151), for every choice of files, with the trash held at its gate after the first
 /// file it moved: the files are Off already while the move is half done, so the torrent never says
-/// Missing files (a size check every few milliseconds looks meanwhile); the files not chosen are
+/// Missing files (a size check every few milliseconds runs meanwhile); the files not chosen are
 /// untouched and still Normal; the torrent's other commands wait for the move rather than meet half
 /// of it; and once it ends the answer comes, the chosen files are in the Trash, and the Undo puts
 /// them back and each file's priority. For some choices the Undo comes while the move is held: it
@@ -1873,7 +1873,7 @@ async fn a_torrent_not_checked_shows_no_progress_of_files_it_had_before() {
 }
 
 /// A torrent not checked whose destination goes and comes back is checked then, as any is: librqbit
-/// calls it Initializing all along, which mustn't keep its files from being looked at.
+/// calls it Initializing all along, which mustn't keep its files from being size-checked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_not_checked_whose_destination_comes_back_is_checked() {
     let dir = temp();
@@ -2120,7 +2120,7 @@ async fn a_file_of_a_size_it_cannot_have_is_missing_too() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_look() {
+async fn the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check() {
     let dir = temp();
     let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;

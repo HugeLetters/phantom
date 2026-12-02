@@ -81,12 +81,12 @@ jobs:
       - name: Tests (all but the FSEvents watcher test)
         run: >
           cargo nextest run --workspace --no-fail-fast
-          -E 'not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_look)'
+          -E 'not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)'
       - name: FSEvents watcher test (continue-on-error, FSEvents is silent on the hosted runner)
         continue-on-error: true
         run: >
           cargo nextest run -p service --retries 0
-          -E 'test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_look)'
+          -E 'test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)'
       - name: AppKit and open-event tests
         if: ${{ !cancelled() }}
         run: cargo test -p gui --test appkit --test open_events

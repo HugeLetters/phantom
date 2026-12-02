@@ -1719,7 +1719,7 @@ impl Actor {
     pub(super) async fn size_check(&mut self, id: TorrentId) {
         self.note_made(id);
         let seen = self.size_checked(id);
-        self.look_at_files(id, seen.as_ref());
+        self.size_check_files(id, seen.as_ref());
         let Some(seen) = seen else { return };
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
@@ -1730,8 +1730,8 @@ impl Actor {
     /// Which of the torrent's files are at their paths now, every one, set Off or not: for what
     /// clients may do to each (`File::on_disk`) and for the files set Off gone by hand. Nothing of a
     /// torrent whose destination is out of reach. One stat per file: the files a size check `seen`
-    /// are told by it, the rest (those set Off) are looked at here.
-    fn look_at_files(&mut self, id: TorrentId, seen: Option<&Observation>) {
+    /// are told by it, the rest (those set Off) are checked here.
+    fn size_check_files(&mut self, id: TorrentId, seen: Option<&Observation>) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(info) = &torrent.record.info else { return };
         let there = match files::unavailable(&torrent.record.destination) {
@@ -1791,7 +1791,7 @@ impl Actor {
         if self.downloading_over(id) {
             return None;
         }
-        // Gone while its files were looked at, every one seemed missing: it's the destination that is.
+        // Gone while its files were size-checked, every one seemed missing: it's the destination that is.
         // Noted, one gone from its path went (#385); one let go of has no note, and is got from nothing.
         let shared = torrent.record.info.as_ref().map(Info::shared_bytes).unwrap_or_default();
         Some(match files::seen(&torrent.record.destination, || files::disk_of(&expected(torrent), &torrent.record.notes, &shared)) {
@@ -2332,7 +2332,7 @@ impl Actor {
             torrent.record.let_go(gone, &had);
             self.guard.trashed().let_go(&hash, &closing);
         }
-        self.look_at_files(id, None);
+        self.size_check_files(id, None);
     }
 
     /// Torrent `id` as it is, its files' priorities as `priorities` says where it has them, its
