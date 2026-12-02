@@ -1,10 +1,13 @@
 //! Linux: shows the App icon (`app_icon`) in the dock and the app grid through the icon files the
-//! menu entry names (`desktop_entry`). GNOME reads them when it redraws the dock, so a change shows
-//! without Phantom starting again. An icon other than the shipped
-//! picture (another one chosen, an added image, or the default one customized) is drawn into PNGs
-//! at [`PNG_SIZES`] under `hicolor/<n>x<n>/apps/`, and the default SVG removed so they show; the
-//! shipped picture is the SVG alone again. A pair is drawn in the half the Appearance shows,
-//! again when it flips.
+//! menu entry names (`desktop_entry`). An icon other than the shipped picture (another one
+//! chosen, an added image, or the default one customized) is drawn into PNGs at [`PNG_SIZES`]
+//! under `hicolor/<n>x<n>/apps/`; the shipped picture is the default SVG. Each picture's files
+//! have a name of their own ([`desktop_entry::icon_name`]), which the entry's `Icon=` is set to:
+//! GNOME Shell takes the entry's new icon a few seconds after it changes, where files changed
+//! under the same name kept their old picture, or a cog, until the next login. The files of the
+//! pictures before stay until no picture has been asked for in [`SETTLE`] ([`clean`]): the shell
+//! shows the old name until it reads the entry again, and a cog if its files are gone by then.
+//! A pair is drawn in the half the Appearance shows, again when it flips.
 //!
 //! The Settings window tells what each half shows ([`offer`]), the windows' views the Appearance
 //! ([`appearance`]); a thread of its own draws and writes, leaving alone the files that already
@@ -15,6 +18,8 @@ use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
 
 use super::app_icon::Icon;
 use crate::platform::desktop_entry::{self, PNG_SIZES, Wrote};
@@ -69,43 +74,74 @@ impl PartialEq for Picture {
     }
 }
 
-/// Writes the icon files under `data_home` for `picture`, drawing it with `cache`: each file only
-/// if it doesn't hold what it would be written with already, and the ones it doesn't use removed.
-/// Then has the desktop read the icons again ([`refresh`]), if anything changed.
-pub fn write(data_home: &Path, picture: &Picture, cache: &rune::ImageCache) -> io::Result<Wrote> {
-    let svg = desktop_entry::icon_file(data_home);
-    let mut wrote = Wrote::Nothing;
-    let mut changed = |w: Wrote| {
-        if w == Wrote::Written {
-            wrote = Wrote::Written;
-        }
-    };
-    match picture {
+/// Writes the icon files under `data_home` for `picture`, drawing it with `cache`, each only if
+/// it doesn't hold what it would be written with already; has the desktop read the icons again
+/// ([`refresh`]); then names them in the menu entry. Returns the picture's name, for [`clean`].
+pub fn write(data_home: &Path, picture: &Picture, cache: &rune::ImageCache) -> io::Result<(String, Wrote)> {
+    let (name, wrote) = match picture {
         Picture::Shipped => {
-            for size in PNG_SIZES {
-                changed(remove(&desktop_entry::png_file(data_home, size))?);
-            }
-            changed(desktop_entry::write_file(&svg, desktop_entry::ICON)?);
+            let name = desktop_entry::default_icon();
+            let wrote = desktop_entry::write_file(&desktop_entry::svg_file(data_home, &name), desktop_entry::ICON)?;
+            (name, wrote)
         }
         Picture::Image { .. } | Picture::Drawn(_) => {
-            for size in PNG_SIZES {
-                let rgba = draw(picture, size, cache).map_err(io::Error::other)?;
-                changed(write_png(&desktop_entry::png_file(data_home, size), size, &rgba)?);
+            let drawn = PNG_SIZES.map(|size| draw(picture, size, cache));
+            let drawn = drawn.into_iter().collect::<Result<Vec<_>, _>>().map_err(io::Error::other)?;
+            let name = desktop_entry::icon_name(&drawn.iter().map(Vec::as_slice).collect::<Vec<_>>());
+            let mut wrote = Wrote::Nothing;
+            for (size, rgba) in PNG_SIZES.into_iter().zip(&drawn) {
+                wrote = wrote.and(write_png(&desktop_entry::png_file(data_home, size, &name), size, rgba)?);
             }
-            changed(remove(&svg)?);
+            (name, wrote)
         }
+    };
+    // The theme knows the new files before the entry names them.
+    if wrote == Wrote::Written {
+        refresh(data_home);
     }
+    let wrote = wrote.and(desktop_entry::set_icon(data_home, &name)?);
+    Ok((name, wrote))
+}
+
+/// Removes the icon files under `data_home` other than `name`'s, the one the entry names now.
+pub fn clean(data_home: &Path, name: &str) -> io::Result<Wrote> {
+    let wrote = desktop_entry::remove_icons_but(data_home, name)?;
     if wrote == Wrote::Written {
         refresh(data_home);
     }
     Ok(wrote)
 }
 
-fn remove(path: &Path) -> io::Result<Wrote> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(Wrote::Written),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Wrote::Nothing),
-        Err(e) => Err(e),
+/// How long the writer waits after a picture, with no newer one asked for, before it removes the
+/// files of the ones before: GNOME Shell reads a changed menu entry up to about 5 s later (seen on
+/// GNOME 50), and until then it shows the icon by its old name.
+pub const SETTLE: Duration = Duration::from_secs(15);
+
+/// The writer's loop: writes the newest picture `asked` for (`write` returns its name), and once
+/// none is asked for in `settle`, cleans up for the last one written (`clean`). Ends when nothing
+/// can ask any more, leaving a cleanup still waiting to the next launch's.
+pub fn serve(asked: &Receiver<Picture>, settle: Duration, mut write: impl FnMut(&Picture) -> Option<String>, mut clean: impl FnMut(&str)) {
+    let mut written: Option<String> = None;
+    loop {
+        let next = match &written {
+            None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(_) => asked.recv_timeout(settle),
+        };
+        match next {
+            Ok(mut picture) => {
+                // Only the newest counts.
+                while let Ok(newer) = asked.try_recv() {
+                    picture = newer;
+                }
+                written = write(&picture).or(written);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(name) = written.take() {
+                    clean(&name);
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 
@@ -239,20 +275,24 @@ thread_local! {
 }
 
 /// From now on, what [`offer`] and [`appearance`] say is written under `data_home`, on a thread
-/// of its own that writes the newest picture asked for. Called once, on the main thread.
+/// of its own that writes the newest picture asked for ([`serve`]). Called once, on the main thread.
 pub fn install(data_home: PathBuf) {
     let (to_writer, asked) = std::sync::mpsc::channel::<Picture>();
     let spawned = std::thread::Builder::new().name("phantom-dock-icon".into()).spawn(move || {
         let cache = rune::ImageCache::new(Arc::new(|| {}));
-        while let Ok(mut picture) = asked.recv() {
-            // Only the newest counts.
-            while let Ok(newer) = asked.try_recv() {
-                picture = newer;
-            }
-            if let Err(e) = write(&data_home, &picture, &cache) {
+        let written = |picture: &Picture| match write(&data_home, picture, &cache) {
+            Ok((name, _)) => Some(name),
+            Err(e) => {
                 eprintln!("phantom-gui: couldn't write the dock's icon: {e}");
+                None
             }
-        }
+        };
+        let cleaned = |name: &str| {
+            if let Err(e) = clean(&data_home, name) {
+                eprintln!("phantom-gui: couldn't remove the dock's old icons: {e}");
+            }
+        };
+        serve(&asked, SETTLE, written, cleaned);
     });
     if let Err(e) = spawned {
         return eprintln!("phantom-gui: couldn't start the dock icon's writer: {e}");

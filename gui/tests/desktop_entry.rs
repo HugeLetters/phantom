@@ -50,12 +50,15 @@ fn the_gui_writes_its_menu_entry_into_the_data_home() {
     // `update-desktop-database`, when installed, adds its cache beside the entry (the entry's `MimeType`).
     let files = |dir: &Path| files(dir).into_iter().filter(|f| f != "applications/mimeinfo.cache").collect::<Vec<_>>();
     let desktop = format!("applications/{APP_ID}.desktop");
-    let icon = format!("icons/hicolor/scalable/apps/{APP_ID}.svg");
-    assert_eq!(files(data_home.path()), [desktop.clone(), icon.clone()], "the entry and its icon, nothing else");
     let entry = std::fs::read_to_string(data_home.path().join(&desktop)).unwrap();
+    // The icon's name is the app id and a hash of the picture (`desktop_entry::icon_name`).
+    let name = entry.lines().find_map(|l| l.strip_prefix("Icon=")).unwrap();
+    assert!(name.strip_prefix(APP_ID).and_then(|h| h.strip_prefix('-')).is_some_and(|h| h.len() == 8), "{entry}");
+    let icon = format!("icons/hicolor/scalable/apps/{name}.svg");
+    assert_eq!(files(data_home.path()), [desktop.clone(), icon.clone()], "the entry and its icon, nothing else");
     assert!(entry.contains(&format!("\nExec=\"{}\" %u\n", exe.display())), "{entry}");
     assert!(entry.contains(&format!("\nTryExec={}\n", exe.display())), "{entry}");
-    assert!(entry.contains(&format!("\nIcon={APP_ID}\n")) && entry.contains(&format!("\nStartupWMClass={APP_ID}\n")), "{entry}");
+    assert!(entry.contains(&format!("\nStartupWMClass={APP_ID}\n")), "{entry}");
     assert!(entry.contains("\nMimeType=x-scheme-handler/magnet;application/x-bittorrent;\n"), "{entry}");
     let cache = data_home.path().join("applications/mimeinfo.cache");
     let tool = Command::new("update-desktop-database").arg("--version").output().is_ok_and(|o| o.status.success());
