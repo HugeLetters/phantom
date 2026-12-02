@@ -9,22 +9,29 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus one commit, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `session-stop-waits`, rev `4111daa11463c25e21ecf053fae8fac91935c788`. The root `Cargo.toml`
+librqbit **9.1.0** plus two commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `fastresume-mismatch-full-check` (on `session-stop-waits`), rev
+`151c53fe3dbbb80e49d064c393bfb2ba1666d096`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and one commit. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and two commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
-**Why the fork** (PR #503): upstream's `Session::stop` sleeps a fixed second after cancelling its tasks
+**Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
+`Session::stop` sleeps a fixed second after cancelling its tasks
 ([rqbit#780](https://github.com/ikatson/rqbit/issues/780)), so every engine stop, quit, settings restart
 and engine test paid it. The fork waits for the tasks instead. **Drop it** when rqbit#780 is fixed
 upstream: bump `librqbit` in `service/Cargo.toml` to the fixed release and remove the line from
 `[patch.crates-io]`. If upstream fixes it differently, check that `Engine::stop`'s wait and
 `bitv::wait_for_saves` still cover the `.bitv` save (neither depends on the sleep).
 
+**A sampled piece that doesn't match** (#765, `151c53fe`): upstream keeps the saved pieces when a piece
+it samples as a torrent resumes has the wrong hash (see *Fastresume* below). The fork checks every
+piece then. Nothing upstream reports it yet; offering it there needs the user's OK. **Drop it** when
+upstream treats a mismatch as broken data.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/4111daa/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/151c53f/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -50,11 +57,11 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   files read-only and grants writing later (`engine/slots.rs`, #374, #430).
 - **Fastresume trusts the `.bitv` after sampling a few pieces.** With `fastresume: true` librqbit loads
   the saved bitfield, hashes the first had piece of each file plus a random sample of at most 64 more,
-  and trusts the rest (`torrent_state/initializing.rs:24`, `:86-186`). Only a sample it **can't read**
-  makes it delete the `.bitv` and check in full: `check_piece` answers a hash that doesn't match with
-  `Ok(false)`, and `validate_fastresume` tests only `is_err()` (`:157`), so a sampled piece that
-  doesn't match is kept with the rest, librqbit only logging the mismatch (#765). A torrent that
-  errored before skips it (`:198`). *Phantom:* a torrent added back with its pieces is
+  and trusts the rest (`torrent_state/initializing.rs:24`, `:86-186`). A sample that doesn't match, or
+  that it can't read, makes it delete the `.bitv` and check in full (`:157`). That's the fork's:
+  upstream's `validate_fastresume` tests only `check_piece(..).is_err()`, and `check_piece` answers a
+  hash that doesn't match with `Ok(false)`, so upstream keeps a sampled piece that doesn't match with
+  the rest and only logs it (#765). A torrent that errored before skips the sample (`:198`). *Phantom:* a torrent added back with its pieces is
   `Lib::Resuming` while librqbit samples (`engine/machine/lib.rs`), and a resume notes nothing
   (ADR 0014); one whose files may have changed is added with its `.bitv` deleted (`bitv::forget`), so
   librqbit checks it in full.
@@ -198,7 +205,7 @@ Each is described above; this is the list to scan, with what removes it.
 | a check sets each file to full length | `keep_untouched` | not expected |
 | a late write through an old storage | `Slots` and the gate refuse it; `parts.rs` keeps it aside | not expected |
 | ids come from saved torrents | `preferred_id` from Phantom's ids | not expected |
-| a sampled piece that doesn't match is kept | a resume notes nothing; a file not the one noted is checked in full | upstream treats a mismatch as broken, or the fork does |
+| a sampled piece that doesn't match is kept | the fork checks in full; a resume notes nothing | upstream treats a mismatch as broken |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
@@ -206,6 +213,6 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765) isn't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.
