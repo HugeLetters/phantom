@@ -203,6 +203,12 @@ pub async fn main() -> Result<()> {
         return Ok(());
     };
 
+    // Before the socket is bound, so a client that connects is answered at once: a hash of the whole
+    // executable (a build without a build id) behind the bind left its first hello unanswered
+    // for seconds on a busy machine (#746).
+    let exe = std::env::current_exe()?;
+    let build_id = tokio::task::spawn_blocking(move || proto::exe_id(&exe)).await??;
+
     let Decoded { value: mut settings, reset } = Settings::load(&dir)?;
     let running = Running::start(&dir, &mut settings, Default::default()).await?;
     let records_set_aside = running.engine.records_set_aside().map(Into::into);
@@ -231,7 +237,7 @@ pub async fn main() -> Result<()> {
         records_set_aside,
         events,
         lifetime: published,
-        build_id: proto::exe_id(&std::env::current_exe()?)?,
+        build_id,
         awake,
         stop_progress: std::sync::OnceLock::new(),
     });
