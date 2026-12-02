@@ -3068,6 +3068,8 @@ impl StateMachineTest for EngineModel {
             Step::Check(id) => Some((*id, needs_of(&engine.subscribe().borrow().snapshot, *id), sut.most_needed(*id))),
             _ => None,
         };
+        let _ = tracing_subscriber::fmt().with_env_filter("warn,phantom_service=info").with_test_writer().try_init();
+        eprintln!("XX {:?} STEP {step:?}", Instant::now());
         let answer = match &step {
             Step::Add { pack, paused } => {
                 let (source, destination) = match pack {
@@ -3234,6 +3236,9 @@ impl StateMachineTest for EngineModel {
                 }
                 if model.held {
                     super::trash::hold(&sut.gate, true);
+                }
+                for e in std::fs::read_dir(super::session_folder(&sut.dir.path().join("data"))).unwrap().flatten() {
+                    eprintln!("XX {:?} session {:?} {:?}", Instant::now(), e.file_name(), std::fs::read(e.path()).ok().filter(|_| e.path().extension().is_some_and(|x| x == "bitv")));
                 }
                 sut.start();
                 Answer::None

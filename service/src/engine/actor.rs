@@ -1340,11 +1340,12 @@ impl Actor {
             self.busy_grants -= 1;
             return Ok(false);
         }
-        let refused = tokio::task::spawn_blocking(move || trashed.grant(&hash, &granting, &files))
+        let refused = tokio::task::spawn_blocking(move || { eprintln!("XX grant {files:?}"); trashed.grant(&hash, &granting, &files) })
             .await
             .map_err(|e| anyhow!("granting its files: {e}"))?;
         // What it made is noted before librqbit is let write.
         self.note_made(id);
+        eprintln!("XX refused {refused:?}");
         if !refused.is_empty() {
             warn!(id, ?refused, "its files aren't the ones its check read, or not its own to write");
         }
@@ -1478,6 +1479,7 @@ impl Actor {
         let replaced = !checks
             && saved.exists()
             && notes::differs(&record.notes, record.normal().into_iter().filter_map(|i| Some((i, paths.get(i)?.clone()))));
+        eprintln!("XX add_to_librqbit id={id} checks={checks} replaced={replaced} saved={} bytes={:?} normal={:?}", saved.exists(), std::fs::read(&saved).ok(), record.normal());
         let checks = checks || replaced;
         // The bar a check must clear for each file (#374): what was had of it, from the pieces saved,
         // before they go. At a start too, which no phase change before shows. Kept in the record for
@@ -2463,6 +2465,7 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
         })
         .collect();
     let judged = gate::judged(&facts);
+    eprintln!("XX note_checked facts={facts:?} judged_own={:?}", judged.own);
     let read = |gets: bool| -> BTreeMap<usize, notes::Identity> {
         identities.iter().filter(|(i, _)| normal.contains(i) == gets).filter_map(|(&i, at)| Some((i, (*at)?))).collect()
     };

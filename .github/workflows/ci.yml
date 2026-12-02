@@ -78,6 +78,12 @@ jobs:
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       # The FSEvents watcher test never sees a change on the hosted runner's VM (fails twice, 137 s
       # each, though it passes on a Mac): it runs alone below, where its failure doesn't fail the job.
+      - name: Diag 765 (stressed, under load)
+        run: |
+          cargo nextest run --workspace --no-run
+          for i in 1 2 3 4 5 6; do (yes > /dev/null &) ; done
+          cargo nextest run --workspace --no-fail-fast --retries 0 --stress-count 60 -E 'test(a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match)' || true
+          pkill yes || true
       - name: Tests (all but the FSEvents watcher test)
         run: >
           cargo nextest run --workspace --no-fail-fast
