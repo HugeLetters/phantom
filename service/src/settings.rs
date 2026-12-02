@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use lifecycle::settings::INTERNAL;
 pub use lifecycle::settings::Settings;
-use lifecycle::settings::port::{self as machine, Do, Event, Observed};
+use lifecycle::settings::port::{self, Do, Event, Observed};
 use proto::tolerant::{self, Decoded};
 use tracing::{info, warn};
 
@@ -27,7 +27,7 @@ pub trait Stored: Sized {
     fn save(&self, dir: &Path) -> Result<()>;
 
     /// The port to listen on as the engine starts, and the port setting as clients see it, decided
-    /// by the [`machine`] from whether the port is free; a port newly picked is saved.
+    /// by the [`port`] machine from whether the port is free; a port newly picked is saved.
     fn start_listening(&mut self, dir: &Path) -> Result<(NonZeroU16, proto::ListenPort)>;
 }
 
@@ -53,21 +53,21 @@ impl Stored for Settings {
     fn start_listening(&mut self, dir: &Path) -> Result<(NonZeroU16, proto::ListenPort)> {
         let free = self.listen_port.port().is_some_and(port_is_free);
         let observed = Observed::Starting { free, fresh: random_free_port()? };
-        let Ok(decided) = machine::decide(&self.listen_port, &Event::Observed(observed));
+        let Ok(decided) = port::decide(&self.listen_port, &Event::Observed(observed));
         if decided != self.listen_port {
             info!(old = ?self.listen_port, new = ?decided, "picked a listen port");
             self.listen_port = decided;
             self.save(dir)?;
         }
         let sent = decided.sent().context("no listen port after a start")?;
-        let port = match machine::next(&decided, &observed).context("no listen port after a start")? {
-            Do::Listen(port) => port,
-            Do::ListenTemporarily(port) => {
-                warn!(pinned = ?decided, temporary = port, "pinned listen port is taken, using a temporary one");
-                port
+        let listen = match port::next(&decided, &observed).context("no listen port after a start")? {
+            Do::Listen(listen) => listen,
+            Do::ListenTemporarily(listen) => {
+                warn!(pinned = ?decided, temporary = listen, "pinned listen port is taken, using a temporary one");
+                listen
             }
         };
-        Ok((port, sent))
+        Ok((listen, sent))
     }
 }
 

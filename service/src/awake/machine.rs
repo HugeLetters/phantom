@@ -88,12 +88,12 @@ pub fn next(state: &State, assertion: &Assertion) -> Option<Do> {
     }
 }
 
-/// Keeping the Mac awake as a [`Machine`](::machine::Machine), for the harness. Only ever
-/// named, as a type.
-#[allow(dead_code)]
-pub struct KeepAwake;
+/// Keeping the Mac awake as a [`Machine`](::machine::Machine), for the harness's tables.
+#[cfg(test)]
+pub struct Awake;
 
-impl ::machine::Machine for KeepAwake {
+#[cfg(test)]
+impl ::machine::Machine for Awake {
     type State = State;
     type Event = Event;
     type Refusal = Refusal;
@@ -133,7 +133,7 @@ mod tests {
 
     use super::*;
 
-    fn decide_rows() -> Vec<DecideRow<KeepAwake>> {
+    fn decide_rows() -> Vec<DecideRow<Awake>> {
         vec![
             Row {
                 says: "a setting changes only the setting",
@@ -160,19 +160,19 @@ mod tests {
         ]
     }
 
-    fn decide_always() -> Vec<DecideRow<KeepAwake>> {
+    fn decide_always() -> Vec<DecideRow<Awake>> {
         vec![Row::always("nothing is refused", |_, _, out| out.is_ok())]
     }
 
     #[test]
     fn decide_follows_the_table() {
-        decide_table::<KeepAwake>(&decide_rows(), &decide_always());
+        decide_table::<Awake>(&decide_rows(), &decide_always());
     }
 
     #[test]
     fn every_sequence_follows_the_table() {
         let starts = State::every();
-        sequences::<KeepAwake>(starts, 12, &decide_rows(), &decide_always());
+        sequences::<Awake>(starts, 12, &decide_rows(), &decide_always());
     }
 
     /// Every state × assertion: `next` takes it to held exactly when the state wants it, in one

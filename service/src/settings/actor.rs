@@ -16,7 +16,7 @@ use tracing::info;
 
 use super::Stored;
 use crate::engine::{self, Destination, Failure};
-use crate::machine::{Command, Event, State};
+use crate::lifetime::{Command, Event, State};
 use crate::run::{Running, Service};
 
 /// The handle: every change is a message to the actor's task.
