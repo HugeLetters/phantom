@@ -358,7 +358,7 @@ struct Deleting {
 pub(super) struct Unnoted {
     /// The pieces had of each file as it was added: the bar a file its check reads must clear.
     had: Vec<gate::Pieces>,
-    /// The pieces librqbit had saved of it then (their file, as it was), if any.
+    /// The pieces file librqbit was given to resume from, held, if any: none, it checks every piece.
     saved: Option<bitv::Saved>,
 }
 
@@ -2550,17 +2550,24 @@ fn by_file(record: &Record, bits: &[u8]) -> Vec<gate::Pieces> {
 /// saves a new file of its pieces in its `session` folder (librqbit writes it aside and renames it
 /// in), where reading the pieces saved leaves the one it had (#374). None while it reads, and with
 /// nothing to note.
+///
+/// A resume is never a check, so it notes nothing (ADR 0014): librqbit read only a few of the pieces
+/// saved, and keeps them all even when one doesn't match. Told only by the file at the path being
+/// another than the one it was given ([`bitv::Saved`]): what's written into that one in place, by
+/// librqbit as it runs or by the flusher of a session stopped before, late (#765), leaves a resume.
 fn check_over(torrent: &Torrent, session: &Path) -> Option<bool> {
     let added = torrent.unnoted.as_ref()?;
     let handle = torrent.lib.torrent()?;
     if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
         return None;
     }
-    let saved = bitv::Saved::at(&bitv::path(session, &torrent.record.info_hash));
-    Some(match (&added.saved, &saved) {
-        (_, None) => false,
-        (None, Some(_)) => true,
-        (Some(was), Some(now)) => !was.is(now),
+    let path = bitv::path(session, &torrent.record.info_hash);
+    let written = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+    Some(match &added.saved {
+        // Nothing to resume from: it checked every piece, and saved what it found, if anything.
+        None => written,
+        // Resumed, unless it dropped what it was given and checked every piece, saving a new file.
+        Some(given) => written && !given.is_at(&path),
     })
 }
 

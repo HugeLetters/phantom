@@ -106,28 +106,31 @@ pub fn clear(path: &Path, ranges: impl IntoIterator<Item = (u32, u32)>) -> std::
     std::fs::rename(tmp, path)
 }
 
-/// Which pieces file is at a path, as it was last written: one librqbit writes anew (aside, then
-/// renamed in, as a check of every piece ends) is another, even where the file system gives it the
-/// inode of the one it replaced and keeps no birth time. Its change time tells them apart, which a
-/// write or a rename sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The pieces file librqbit resumes a torrent from, held open while it reads it, so a file it writes
+/// anew (aside, then renamed in, as a check of every piece ends) is always another one: no new file
+/// can be given its inode while it's held, birth time or none (#374).
+///
+/// What's written into it in place leaves it the same file: librqbit resuming from it, or the flusher
+/// of a session stopped before saving the same bits late (#765). Only a new file at its path tells
+/// a check of every piece, never when it was last changed.
+#[derive(Debug)]
 pub struct Saved {
+    _held: std::fs::File,
     file: super::notes::Identity,
-    /// When it was last changed: seconds and nanoseconds.
-    changed: (i64, i64),
 }
 
 impl Saved {
-    /// The pieces file at `path`; none if nothing's saved.
+    /// The pieces file at `path`, held; none if nothing's saved.
     pub fn at(path: &Path) -> Option<Self> {
-        use std::os::unix::fs::MetadataExt;
-        let meta = std::fs::symlink_metadata(path).ok().filter(std::fs::Metadata::is_file)?;
-        Some(Self { file: super::notes::Identity::of(&meta), changed: (meta.ctime(), meta.ctime_nsec()) })
+        std::fs::symlink_metadata(path).ok().filter(std::fs::Metadata::is_file)?;
+        let held = std::fs::File::open(path).ok()?;
+        let file = super::notes::Identity::of_file(&held)?;
+        Some(Self { _held: held, file })
     }
 
-    /// Whether `other` is this file, as it was: the same file, changed at the same time.
-    pub fn is(&self, other: &Saved) -> bool {
-        self.file.is(&other.file) && self.changed == other.changed
+    /// Whether the file at `path` is this one, whatever was written into it since.
+    pub fn is_at(&self, path: &Path) -> bool {
+        super::notes::Identity::at(path).is_some_and(|now| self.file.is(&now))
     }
 }
 
@@ -174,30 +177,41 @@ pub async fn wait_for(wanted: &[(PathBuf, u64)]) {
 mod tests {
     use super::*;
 
-    /// On a file system that keeps no birth time and gives a new file the inode of one just deleted,
-    /// a pieces file written anew in place of another is told apart by when it was changed (#374).
+    /// A pieces file librqbit writes anew, aside then renamed in, is another one; one written into in
+    /// place with the same bits, as a stopped session's flusher does late (#765), is the same.
     #[test]
-    fn a_pieces_file_written_anew_in_a_reused_inode_with_no_birth_time_is_another() {
-        let file = super::super::notes::Identity { dev: 1, ino: 7, birth: None };
-        let was = Saved { file, changed: (1_000, 5) };
-        assert!(was.is(&was));
-        assert!(!was.is(&Saved { file, changed: (1_000, 6) }), "written again");
-        assert!(!was.is(&Saved { file: super::super::notes::Identity { ino: 8, ..file }, changed: was.changed }), "another inode");
-    }
-
-    /// A pieces file librqbit replaces, aside then renamed in, is another one; the same, untouched,
-    /// is the one it was.
-    #[test]
-    fn a_pieces_file_renamed_in_is_another_and_one_left_alone_the_same() {
+    fn a_pieces_file_renamed_in_is_another_and_one_written_in_place_the_same() {
+        use std::os::unix::fs::FileExt;
         let dir = tempfile::tempdir().unwrap();
         let at = dir.path().join("x.bitv");
         std::fs::write(&at, [0xff]).unwrap();
         let was = Saved::at(&at).unwrap();
-        assert!(was.is(&Saved::at(&at).unwrap()));
+        assert!(was.is_at(&at));
+        std::fs::OpenOptions::new().write(true).open(&at).unwrap().write_all_at(&[0xff], 0).unwrap();
+        assert!(was.is_at(&at), "written in place");
         let aside = dir.path().join("x.bitv.tmp");
         std::fs::write(&aside, [0xff]).unwrap();
         std::fs::rename(&aside, &at).unwrap();
-        assert!(!was.is(&Saved::at(&at).unwrap()));
+        assert!(!was.is_at(&at), "renamed in");
+    }
+
+    /// Dropped, then written anew where it was, as librqbit does when the few pieces it reads of a
+    /// torrent resumed don't match: another file, even on a file system that reuses inodes and keeps no
+    /// birth time, as the one held keeps its inode.
+    #[test]
+    fn a_pieces_file_dropped_and_written_anew_is_another() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("x.bitv");
+        std::fs::write(&at, [0xff]).unwrap();
+        let was = Saved::at(&at).unwrap();
+        let ino = std::fs::metadata(&at).unwrap().ino();
+        std::fs::remove_file(&at).unwrap();
+        std::fs::write(&at, [0xff]).unwrap();
+        assert_ne!(std::fs::metadata(&at).unwrap().ino(), ino, "the inode held isn't given again");
+        assert!(!was.is_at(&at));
+        std::fs::remove_file(&at).unwrap();
+        assert!(!was.is_at(&at), "none there");
     }
 
     #[test]
