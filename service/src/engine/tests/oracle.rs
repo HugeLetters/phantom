@@ -1972,6 +1972,27 @@ async fn a_persons_file_put_over_a_whole_one_isnt_taken_by_a_moves_check_for_one
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
 }
 
+/// #685: a person's one-piece file put where the torrent's file was, after a Move that took a longer
+/// file the person had at the target.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_one_piece_file_put_after_a_move_onto_a_longer_one_isnt_written_after_a_check() {
+    let steps = vec![
+        Step::By(By::Put { file: 0, kind: Empty }),
+        Step::Restart,
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Longer }),
+        Step::Settle,
+        Step::Between { by: By::Put { file: 0, kind: OnePiece }, crash: false },
+        Step::Do(Do::Check),
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+    ];
+    World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
+}
+
 /// #621: `b.bin` a hard link to the torrent's own bytes, read only; the pieces it shares with its
 /// neighbours, written as they download, are kept aside. The person's file put at its path, a check
 /// read those kept bytes over it and took it for the torrent's, and they were written into it.
