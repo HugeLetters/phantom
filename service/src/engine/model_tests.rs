@@ -5302,14 +5302,17 @@ fn the_undo_of_a_move_to_trash_over_a_new_download_set_off_again() {
 #[test]
 fn a_file_put_back_by_hand_isnt_counted_once_its_partly_deleted_torrents_destination_is_gone() {
     use Step::*;
-    replay(&[
-        Add { pack: Some(0), paused: false },
-        WriteMine { pack: 0 },
-        Refuse(Some((0, Some(0)))),
-        Delete(0),
-        PutBack { pack: 0, file: 0 },
-        DestinationGone { pack: 0 },
-    ]);
+    // On pack 1 too: master's Long runs on `1a689aac`.
+    for pack in [0, 1] {
+        replay(&[
+            Add { pack: Some(pack), paused: false },
+            WriteMine { pack },
+            Refuse(Some((pack, Some(0)))),
+            Delete(0),
+            PutBack { pack, file: 0 },
+            DestinationGone { pack },
+        ]);
+    }
     replay(&[
         Add { pack: Some(0), paused: false },
         WriteMine { pack: 0 },
