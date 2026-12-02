@@ -216,6 +216,9 @@ pub(super) struct Actor {
     pub(super) polls: u64,
     /// Reports of the watcher (or of a refused add) handled so far, for tests to wait on one.
     pub(super) changes_seen: u64,
+    /// Every path the watcher (or a refused add) reported, for tests to look at.
+    #[cfg(test)]
+    pub(super) changed: Vec<PathBuf>,
     /// Reports of the looks at disks and at the default folder handled so far, for tests to wait on.
     pub(super) looks_reported: u64,
     /// Set as a stop begins, for tests to wait on: the actor answers nothing then.
@@ -558,6 +561,8 @@ impl Actor {
             size_checks: 0,
             polls: 0,
             changes_seen: 0,
+            #[cfg(test)]
+            changed: Vec::new(),
             looks_reported: 0,
             #[cfg(test)]
             stopping: Arc::default(),
@@ -743,7 +748,7 @@ impl Actor {
                     self.polls += 1;
                 }
                 _ = size_checks.tick() => {
-                    self.watch_destinations();
+                    self.watch_folders();
                     self.size_check_all().await;
                     self.keep_rounds();
                     // A file let go of is, once its torrent can be taken out.
@@ -937,6 +942,8 @@ impl Actor {
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
             Message::FilesChanged(paths) => {
                 self.files_changed(&paths).await;
+                #[cfg(test)]
+                self.changed.extend(paths);
                 self.changes_seen += 1;
             }
             Message::Initialized(id) => {
@@ -1661,11 +1668,17 @@ impl Actor {
         }
     }
 
-    /// Watches the destinations of the torrents with info, for files going missing.
-    pub(super) fn watch_destinations(&self) {
+    /// Watches the torrents with info for files going missing: each destination one level deep,
+    /// each own folder recursively ([`files::to_watch`]).
+    pub(super) fn watch_folders(&self) {
         let Some(watcher) = &self.watcher else { return };
-        let folders = self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| t.record.destination.to_path_buf()).collect();
-        watcher.watch(folders);
+        watcher.watch(self.folders_to_watch());
+    }
+
+    /// The folders the watcher is to watch, from the records as they are now: an add, a Remove,
+    /// a Move or a Rename changes them.
+    pub(super) fn folders_to_watch(&self) -> BTreeMap<PathBuf, files::Depth> {
+        files::to_watch(self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| (&*t.record.destination, t.record.own_folder())))
     }
 
     async fn size_check_all(&mut self) {

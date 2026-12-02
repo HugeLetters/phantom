@@ -15,9 +15,11 @@
 //!   there and it isn't what was there then (librqbit creates a missing file again when it
 //!   restores a torrent, or checks it: that one isn't the file put back). A check then tells
 //!   whether it's the file it was.
-//! - [`Watcher`] watches the torrents' destinations, recursively, so a torrent's own folder going
-//!   is seen too, and reports the paths removed or renamed under them (and some more, see
-//!   [`goes`]), so the actor size-checks at once. It starts watching a folder on its own thread,
+//! - [`Watcher`] watches each torrent's destination one level deep, where its own folder or its
+//!   one file goes or is renamed, and its own folder recursively, where its files are; nothing
+//!   else under a destination (#614, [`to_watch`]). It reports the paths removed or renamed there
+//!   (and some more, see [`goes`]), so the actor size-checks at once. A torrent's own folder made
+//!   or replaced after it was watched is watched again as it appears. It starts watching a folder on its own thread,
 //!   never the actor's: starting reads the folder, and a read can wait in the kernel without end
 //!   (on macOS, a folder under a privacy prompt waits until someone answers it). It reads nothing
 //!   inside the folder: notify's cache of file ids, which walks the whole tree to pair the two
@@ -616,6 +618,44 @@ pub fn touches(changed: &Path, location: &Path) -> bool {
     changed.starts_with(location) || location.starts_with(changed)
 }
 
+/// How deep a folder is watched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// The folder and what's directly in it: a destination, where a torrent's own folder or its
+    /// one file appears, goes or is renamed.
+    OneLevel,
+    /// The folder and everything under it: a torrent's own folder, where its files are.
+    Recursive,
+}
+
+impl Depth {
+    fn mode(self) -> RecursiveMode {
+        match self {
+            Depth::OneLevel => RecursiveMode::NonRecursive,
+            Depth::Recursive => RecursiveMode::Recursive,
+        }
+    }
+}
+
+/// The folders to watch for torrents, each `(destination, own folder)`: each destination one level
+/// deep and each own folder recursively, nothing else under a destination (#614). A torrent of
+/// one file has no own folder: its destination's level holds its file. A folder already under one
+/// watched recursively isn't watched again (with inotify, the two would share one watch).
+pub fn to_watch<'a>(torrents: impl IntoIterator<Item = (&'a Path, Option<PathBuf>)>) -> BTreeMap<PathBuf, Depth> {
+    let mut folders = BTreeMap::new();
+    let mut own = BTreeSet::new();
+    for (destination, folder) in torrents {
+        folders.entry(destination.to_owned()).or_insert(Depth::OneLevel);
+        own.extend(folder);
+    }
+    for folder in own {
+        folders.insert(folder, Depth::Recursive);
+    }
+    let recursive: Vec<PathBuf> = folders.iter().filter(|(_, d)| **d == Depth::Recursive).map(|(f, _)| f.clone()).collect();
+    folders.retain(|folder, _| !recursive.iter().any(|r| folder != r && folder.starts_with(r)));
+    folders
+}
+
 /// Watches folders for removed and renamed paths. Its own thread starts and stops watching them,
 /// so the caller never waits on the disk.
 pub struct Watcher {
@@ -631,19 +671,37 @@ pub struct Watcher {
 }
 
 /// The folders to watch, from the [`Watcher`] to its thread: only the latest set, as a later one
-/// replaces one the thread hasn't taken yet; `closed` once the watcher is dropped.
+/// replaces one the thread hasn't taken yet; `again` when the set it has is to be gone over again
+/// (a folder it wants appeared or was replaced); `closed` once the watcher is dropped.
 #[derive(Default)]
 struct Wanted {
-    latest: Mutex<(Option<BTreeSet<PathBuf>>, bool)>,
+    latest: Mutex<Latest>,
     changed: std::sync::Condvar,
 }
 
+#[derive(Default)]
+struct Latest {
+    set: Option<BTreeMap<PathBuf, Depth>>,
+    again: bool,
+    closed: bool,
+}
+
 impl Wanted {
-    /// The next set to watch, once there's one; `None` once the watcher is dropped.
-    fn next(&self) -> Option<BTreeSet<PathBuf>> {
+    /// Once there's something to do: `Some` with a new set to watch, or `None` to go over the one
+    /// it has again; `Err` once the watcher is dropped.
+    fn next(&self) -> Result<Option<BTreeMap<PathBuf, Depth>>, ()> {
         let latest = self.latest.lock().unwrap();
-        let mut latest = self.changed.wait_while(latest, |(set, closed)| set.is_none() && !*closed).unwrap();
-        if latest.1 { None } else { latest.0.take() }
+        let mut latest = self.changed.wait_while(latest, |l| l.set.is_none() && !l.again && !l.closed).unwrap();
+        if latest.closed {
+            return Err(());
+        }
+        latest.again = false;
+        Ok(latest.set.take())
+    }
+
+    fn again(&self) {
+        self.latest.lock().unwrap().again = true;
+        self.changed.notify_all();
     }
 }
 
@@ -653,6 +711,14 @@ struct Watching {
     /// Each watched folder by its real path, which events name: e.g. `/private/var/…` for a
     /// folder watched as `/var/…`, a symbolic link.
     folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
+    /// Each watched folder as asked, how deep, and which folder was at its path then: one replaced
+    /// since (removed and made again, or another renamed in) is watched again. inotify watches the
+    /// folder, not its path.
+    watched: BTreeMap<PathBuf, (Depth, Option<Folder>)>,
+    /// The folders wanted recursively, as asked: one of them appearing in a watched destination
+    /// has the thread go over the set again, so a torrent's own folder made after the set came is
+    /// watched at once.
+    own: Arc<Mutex<BTreeSet<PathBuf>>>,
     #[cfg(test)]
     gate: Arc<Gate>,
 }
@@ -662,19 +728,37 @@ impl Watcher {
     /// own thread.
     pub fn start(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> Result<Self> {
         let watching = Arc::new(Mutex::new(BTreeMap::<PathBuf, PathBuf>::new()));
-        let roots = watching.clone();
+        let own = Arc::new(Mutex::new(BTreeSet::<PathBuf>::new()));
+        let wanted = Arc::<Wanted>::default();
+        let (roots, own_folders, pokes) = (watching.clone(), own.clone(), wanted.clone());
         #[cfg(all(test, not(target_os = "macos")))]
         let started = watching.clone();
         let handler = move |result: DebounceEventResult| match result {
             Ok(events) => {
                 let roots = roots.lock().unwrap();
-                // Back to the paths as the engine knows them.
-                let as_watched = |path: PathBuf| match roots.iter().find_map(|(real, w)| Some(w.join(path.strip_prefix(real).ok()?))) {
-                    Some(watched) => watched,
-                    None => path,
+                // Back to the paths as the engine knows them, by the deepest watched folder.
+                let as_watched = |path: PathBuf| {
+                    let deepest = roots.iter().filter(|(real, _)| path.starts_with(real)).max_by_key(|(real, _)| real.as_os_str().len());
+                    match deepest {
+                        Some((real, watched)) => watched.join(path.strip_prefix(real).expect("under it")),
+                        None => path,
+                    }
                 };
-                let paths: Vec<PathBuf> =
-                    events.into_iter().filter(|e| goes(&e.kind)).flat_map(|e| e.event.paths).map(as_watched).collect();
+                let events: Vec<(bool, PathBuf)> = events
+                    .into_iter()
+                    .flat_map(|e| {
+                        let goes = goes(&e.event.kind);
+                        e.event.paths.into_iter().map(move |p| (goes, p))
+                    })
+                    .map(|(goes, p)| (goes, as_watched(p)))
+                    .collect();
+                drop(roots);
+                let own = own_folders.lock().unwrap();
+                if events.iter().any(|(_, p)| own.contains(p)) {
+                    pokes.again();
+                }
+                drop(own);
+                let paths: Vec<PathBuf> = events.into_iter().filter(|(goes, _)| *goes).map(|(_, p)| p).collect();
                 if !paths.is_empty() {
                     changed(paths);
                 }
@@ -690,14 +774,19 @@ impl Watcher {
         let mut on_its_thread = Watching {
             debouncer,
             folders: watching,
+            watched: BTreeMap::new(),
+            own,
             #[cfg(test)]
             gate: gate.clone(),
         };
-        let wanted = Arc::<Wanted>::default();
         let sets = wanted.clone();
         // Ends once the watcher is dropped; one held in the kernel ends with the process.
         std::thread::Builder::new().name("phantom-watch".into()).spawn(move || {
-            while let Some(folders) = sets.next() {
+            let mut folders = BTreeMap::new();
+            while let Ok(next) = sets.next() {
+                if let Some(set) = next {
+                    folders = set;
+                }
                 on_its_thread.watch(&folders);
             }
         })?;
@@ -717,35 +806,48 @@ impl Watcher {
         self.folders.lock().unwrap().values().cloned().collect()
     }
 
-    /// Watches exactly `folders`, once its thread gets to it. One that can't be watched, e.g.
-    /// because it isn't there, is tried again on the next call.
-    pub fn watch(&self, folders: BTreeSet<PathBuf>) {
-        self.wanted.latest.lock().unwrap().0 = Some(folders);
+    /// Watches exactly `folders`, each as deep as it says ([`to_watch`]), once its thread gets to
+    /// it. One that can't be watched, e.g. because it isn't there, is tried again on the next call,
+    /// or once it appears in a folder watched.
+    pub fn watch(&self, folders: BTreeMap<PathBuf, Depth>) {
+        self.wanted.latest.lock().unwrap().set = Some(folders);
         self.wanted.changed.notify_all();
     }
 }
 
 impl Drop for Watcher {
     fn drop(&mut self) {
-        self.wanted.latest.lock().unwrap().1 = true;
+        self.wanted.latest.lock().unwrap().closed = true;
         self.wanted.changed.notify_all();
     }
 }
 
 impl Watching {
-    fn watch(&mut self, folders: &BTreeSet<PathBuf>) {
-        let gone: Vec<PathBuf> =
-            self.folders.lock().unwrap().extract_if(.., |_, watched| !folders.contains(watched)).map(|(_, watched)| watched).collect();
-        for gone in gone {
-            let _ = self.debouncer.unwatch(&gone);
+    fn watch(&mut self, folders: &BTreeMap<PathBuf, Depth>) {
+        *self.own.lock().unwrap() = folders.iter().filter(|(_, d)| **d == Depth::Recursive).map(|(f, _)| f.clone()).collect();
+        // Unwatched: one no longer wanted, wanted at another depth, or another folder at its path.
+        let stale: Vec<PathBuf> = self
+            .watched
+            .iter()
+            .filter(|(path, (depth, at))| folders.get(*path) != Some(depth) || folder(path) != *at)
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in stale {
+            self.watched.remove(&path);
+            self.folders.lock().unwrap().retain(|_, watched| *watched != path);
+            let _ = self.debouncer.unwatch(&path);
         }
-        let watched: BTreeSet<PathBuf> = self.folders.lock().unwrap().values().cloned().collect();
-        for folder in folders.difference(&watched) {
+        for (path, depth) in folders {
+            if self.watched.contains_key(path) {
+                continue;
+            }
             #[cfg(test)]
             self.gate.wait();
-            let Ok(real) = folder.canonicalize() else { continue };
-            if self.debouncer.watch(folder, RecursiveMode::Recursive).is_ok() {
-                self.folders.lock().unwrap().insert(real, folder.clone());
+            let at = folder(path);
+            let Ok(real) = path.canonicalize() else { continue };
+            if self.debouncer.watch(path, depth.mode()).is_ok() {
+                self.folders.lock().unwrap().insert(real, path.clone());
+                self.watched.insert(path.clone(), (*depth, at));
             }
         }
     }
@@ -1088,6 +1190,23 @@ mod tests {
         let mut storage = Untouchable { storage: on_disk(), untouched: guard.untouched_of("hash") };
         storage.init_with(|_| Ok(created = true)).unwrap();
         assert!(created, "while touched, its files are created");
+    }
+
+    /// Each destination one level deep, each own folder recursively; a folder under one watched
+    /// recursively, or the same folder, is watched once, recursively.
+    #[test]
+    fn destinations_are_watched_one_level_deep_and_own_folders_recursively() {
+        let p = |s: &str| PathBuf::from(s);
+        let torrents = [
+            (Path::new("/d"), Some(p("/d/pack"))),
+            (Path::new("/d"), None),
+            (Path::new("/e"), None),
+            // A destination inside another torrent's own folder, and one that is it.
+            (Path::new("/d/pack/inner"), Some(p("/d/pack/inner/sub"))),
+            (Path::new("/d/pack"), None),
+        ];
+        let expected = BTreeMap::from([(p("/d"), Depth::OneLevel), (p("/d/pack"), Depth::Recursive), (p("/e"), Depth::OneLevel)]);
+        assert_eq!(to_watch(torrents), expected);
     }
 
     #[test]

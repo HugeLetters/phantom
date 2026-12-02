@@ -2074,7 +2074,7 @@ async fn the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_lo
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     // The first size check, at start, ran before the torrent was added; this one watches its destination.
-    engine.inspect(|actor| actor.watch_destinations()).await;
+    engine.inspect(|actor| actor.watch_folders()).await;
     watching(&engine, &dir.path().join("downloads")).await;
 
     std::fs::remove_dir_all(dir.path().join("downloads/pack")).unwrap();
@@ -5852,6 +5852,7 @@ mod oracle;
 mod pausing;
 mod renaming;
 mod undo_place;
+mod watching;
 
 /// A .torrent that can't be read at a start keeps its torrent (#244's review): listed under its id,
 /// an error, which a Check tries again (still an error while it can't be read, Seeding once it can);
