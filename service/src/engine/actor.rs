@@ -324,6 +324,10 @@ pub(super) struct Actor {
     /// A test's hold on moves: the gate their copies wait at, and copying on the same drive.
     #[cfg(test)]
     pub(super) move_hold: moving::Hold,
+    /// What the gate said each torrent's last Move or Rename takes, as it was planned (from its
+    /// phase and notes then, not from the plan). The oracle's to read.
+    #[cfg(test)]
+    pub(super) planned_takes: BTreeMap<TorrentId, gate::Takes>,
 }
 
 /// Why the engine stops: the service stops, or the engine starts again with new settings (the
@@ -610,6 +614,8 @@ impl Actor {
             copied_tx,
             #[cfg(test)]
             move_hold: Default::default(),
+            #[cfg(test)]
+            planned_takes: BTreeMap::new(),
         };
         let mut actor = actor;
         // Before anything is added: an undo a crash cut short may have some of its files back.
