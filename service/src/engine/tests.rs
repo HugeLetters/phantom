@@ -4279,10 +4279,12 @@ async fn undo_of_a_remove_or_delete_while_unchecked_brings_it_back_unchecked() {
             engine.stop().await;
             id
         };
-        let engine = engine(dir.path()).await;
+        // Its checks held at the gate: a small torrent's check is over before the status is read, and
+        // Downloading is what an ungated engine shows then (#757).
+        let (engine, _gate, _opens) = checking_engine(dir.path()).await;
         assert_eq!(find(&engine, id).await.status, Status::Unchecked, "{command:?}: still Unchecked after a restart");
         engine.command(id, TorrentCommand::Check).await.unwrap();
-        assert_eq!(find(&engine, id).await.status, Status::Checking, "{command:?}: a check checks it");
+        wait_for(&engine, id, Status::Checking).await;
         engine.stop().await;
     }
 }
