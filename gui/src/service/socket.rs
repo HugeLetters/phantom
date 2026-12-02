@@ -337,7 +337,7 @@ impl Link {
             let what = loop {
                 match snapshots.receive() {
                     Ok(snapshot) => shared.live(Live::Snapshot(snapshot)),
-                    Err(Failure::Refused(Refusal::Stopping)) => break Observed::Going,
+                    Err(Failure::Refused(Refusal::Stopping)) => break Observed::Going { progress: None },
                     Err(_) => break Observed::Closed,
                 }
             };

@@ -70,7 +70,7 @@ fn a_target_that_cant_be_named_waits_for_the_hello() {
     // the look fails the same, so the link is Lost, which retries.
     write("changing");
     *build.lock().unwrap() = Some("another".into());
-    assert_eq!(socket.terminate_target(|_| refused()), Observed::Going);
+    assert_eq!(socket.terminate_target(|_| refused()), Observed::Going { progress: None });
     let at = Instant::now();
     let state = State::Terminating { deadline: at + machine::TERMINATE_WITHIN, step: machine::Step::Act };
     assert!(matches!(machine::settle(state, &mut socket), State::Lost { why: machine::Why::Failed(_), .. }));
