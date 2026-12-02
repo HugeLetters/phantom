@@ -228,8 +228,8 @@ struct Model {
     elsewhere: [bool; PACKS],
     /// Which file is at each path: a number of its own each, given as it's made.
     inodes: [[u32; FILES]; PACKS],
-    /// The last number given.
-    last_inode: u32,
+    /// The numbers given, and which of them are files Phantom made.
+    made: Made,
     /// The number of each file a Move to Trash took, by item.
     trashed_inodes: BTreeMap<usize, u32>,
     /// The files put back from the Trash during the step under way, by pack and index: each is the file
@@ -405,6 +405,36 @@ enum Note {
     Of(u32),
 }
 
+/// The numbers given to the files at the packs' paths (`Model::inodes`), each its own, and those of
+/// the files Phantom made. A note naming one of those says Made, a check reading it again keeps it so,
+/// and a note restored with a file put back from the Trash is the one it had (ADR 0014,
+/// `engine::notes`): the model's `Note::Of` with a number in `by_phantom` is the engine's Made.
+#[derive(Debug, Clone, Default)]
+struct Made {
+    last: u32,
+    by_phantom: BTreeSet<u32>,
+}
+
+impl Made {
+    /// A number for a file Phantom makes.
+    fn one(&mut self) -> u32 {
+        let n = self.other();
+        self.by_phantom.insert(n);
+        n
+    }
+
+    /// A number for any other file: put there by hand, or librqbit's.
+    fn other(&mut self) -> u32 {
+        self.last += 1;
+        self.last
+    }
+
+    /// Whether Phantom made file `n`.
+    fn by_phantom(&self, n: u32) -> bool {
+        self.by_phantom.contains(&n)
+    }
+}
+
 /// A pack as its first Delete found it, which its Undo brings back.
 #[derive(Debug, Clone, Copy)]
 struct Stash {
@@ -565,16 +595,15 @@ impl Pack {
     /// Its grant, which finds a file replaced by hand isn't the one its check read: it's checked
     /// again (#374, #438). The grant goes file by file (`Slots::grant`), so each file it gets that
     /// nothing was at as it was added (none open) is made first, empty, at its path (#720).
-    fn regrant(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], last_inode: &mut u32, held: bool) {
+    fn regrant(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], made: &mut Made, held: bool) {
         for f in 0..FILES {
             if self.off[f] || disk[f] != OnDisk::Absent || self.open[f].is_some() {
                 continue;
             }
             disk[f] = OnDisk::Sparse;
             *folder = true;
-            *last_inode += 1;
-            inodes[f] = *last_inode;
-            self.noted[f] = Note::Of(*last_inode);
+            inodes[f] = made.one();
+            self.noted[f] = Note::Of(inodes[f]);
         }
         self.check(disk, folder, inodes, held);
     }
@@ -746,8 +775,7 @@ impl Model {
             }
             _ => [false; FILES],
         };
-        let (disk, folder, inodes, held, last_inode) =
-            (&mut self.disk, &mut self.folder, &mut self.inodes, self.checks_held, &mut self.last_inode);
+        let (disk, folder, inodes, held, made) = (&mut self.disk, &mut self.folder, &mut self.inodes, self.checks_held, &mut self.made);
         let Some(torrent) = self.torrents.get_mut(&id) else { return Answer::Err };
         let p = match torrent {
             Torrent::Magnet if matches!(step, Step::Remove(_) | Step::Delete(_)) => {
@@ -789,7 +817,7 @@ impl Model {
                 if missing || !p.theirs.is_empty() || p.unchecked {
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
-                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], last_inode, held);
+                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
             }
             // One being checked already goes on.
@@ -824,7 +852,7 @@ impl Model {
                 // Running, its new choice is handed to librqbit once its files are granted: one a file
                 // replaced by hand isn't the one its check read, so it's checked again (#374, #438).
                 if live && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
-                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], last_inode, held);
+                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
             }
             Step::Remove(_) => {
@@ -1335,8 +1363,8 @@ impl Model {
         let items: Vec<Trashed> = undo.items.iter().filter_map(|n| self.in_trash.iter().find(|t| t.n == *n).cloned()).collect();
         // The torrent's own new copies of them (#276): files made at their paths since, its note naming
         // each (ADR 0014: Phantom made it), whatever their priority now: one set Off again is still
-        // Phantom's (#755). Anything else there, the person's put back by hand say, refuses the undo.
-        // (The model's note doesn't tell made from matched.)
+        // Phantom's (#755). Anything else there, the person's put back by hand say, refuses the undo:
+        // one a check read since and found whole too, which its note names as matched, not made (#806).
         let noted = match self.torrents.get(&undo.id) {
             Some(Torrent::Pack(p)) => p.noted,
             _ => [Note::None; FILES],
@@ -1344,7 +1372,9 @@ impl Model {
         let copies: Vec<(usize, usize)> = items
             .iter()
             .flat_map(|t| t.files.iter().map(move |(f, _)| (t.pack, *f)))
-            .filter(|&(k, f)| self.disk[k][f] != OnDisk::Absent && noted[f] == Note::Of(self.inodes[k][f]))
+            .filter(|&(k, f)| {
+                self.disk[k][f] != OnDisk::Absent && noted[f] == Note::Of(self.inodes[k][f]) && self.made.by_phantom(self.inodes[k][f])
+            })
             .collect();
         // Free but for those: a folder of only them and litter goes once they're in the Trash.
         let free = |t: &Trashed| match t.item {
@@ -1850,7 +1880,7 @@ impl ReferenceStateMachine for EngineModel {
             litter: [false; PACKS],
             elsewhere: [false; PACKS],
             inodes: [[0; FILES]; PACKS],
-            last_inode: 0,
+            made: Made::default(),
             trashed_inodes: BTreeMap::new(),
             put_back: BTreeSet::new(),
             trashed_notes: BTreeMap::new(),
@@ -2465,8 +2495,7 @@ impl ReferenceStateMachine for EngineModel {
 impl Model {
     /// Another file is at the path of `file`.
     fn new_inode(&mut self, pack: usize, file: usize) {
-        self.last_inode += 1;
-        self.inodes[pack][file] = self.last_inode;
+        self.inodes[pack][file] = self.made.other();
     }
 
     /// What librqbit has open once a step settled: a torrent added again, or added back as it let go of
@@ -2582,10 +2611,10 @@ impl Model {
                 .filter(|&f| p.noted[f] != Note::Read && p.noted[f] != Note::Of(inodes[f]))
                 .collect();
             for f in p.make_absent(&mut self.disk[p.pack], &mut self.folder[p.pack]) {
-                self.last_inode += 1;
-                self.inodes[p.pack][f] = self.last_inode;
-                p.open[f] = Some(self.last_inode);
-                p.noted[f] = Note::Of(self.last_inode);
+                let inode = self.made.one();
+                self.inodes[p.pack][f] = inode;
+                p.open[f] = Some(inode);
+                p.noted[f] = Note::Of(inode);
             }
             for f in theirs {
                 p.granted[f] = false;
@@ -5433,5 +5462,23 @@ fn an_undone_delete_checks_an_off_file_put_back_by_hand_before_its_let_go_ended(
         Burst(vec![HoldTrash, Delete(0)]),
         Undo,
         ReleaseTrash,
+    ]);
+}
+
+/// #806, found by master's long run: a file moved to the Trash, set Normal again and put back by
+/// hand, then a Delete held at the trash's gate when the service is killed. After the restart, ⌘Z
+/// twice.
+#[test]
+fn an_undo_after_a_crash_during_a_held_delete_of_a_file_put_back_by_hand() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        TrashFiles { id: 0, files: vec![2] },
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+        PutBack { pack: 0, file: 2 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Kill,
+        Undo,
+        Undo,
     ]);
 }
