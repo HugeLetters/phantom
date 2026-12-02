@@ -913,8 +913,7 @@ async fn a_crash_mid_move_of_a_torrent_whose_files_dont_match_leaves_the_persons
         let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hold = crashed.clone();
         engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await;
-        let _ = tokio::time::timeout(Duration::from_secs(5), engine.command(id, super::moving::move_to(&elsewhere))).await;
-        assert!(crashed.load(std::sync::atomic::Ordering::SeqCst), "it crashed there");
+        super::moving::crashes(&engine, id, super::moving::move_to(&elsewhere), &crashed).await;
         (seeder, id, theirs, b)
     };
     let engine = engine(dir.path()).await;
