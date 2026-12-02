@@ -1032,6 +1032,12 @@ impl Model {
         if !p.delete_failed {
             p.stash = None;
         }
+        // Gone file by file, its folder is tidied: left with nothing of the person's, but maybe
+        // Finder's litter, it goes (#702).
+        let pack = p.pack;
+        if !aborted && self.folder[pack] && !self.mine[pack] && self.disk[pack].iter().all(|d| *d == OnDisk::Absent) {
+            (self.folder[pack], self.litter[pack]) = (false, false);
+        }
         let gone = kept.is_empty();
         let entry = if moved || gone { self.deleted(id, gone) } else { None };
         if gone {
@@ -4836,4 +4842,36 @@ fn an_off_file_open_with_none_had_deleted_by_hand_and_set_normal_is_downloaded_w
 fn a_missing_file_keeps_its_note_through_a_start_that_doesnt_add_its_torrent() {
     use Step::*;
     replay(&[Add { pack: Some(1), paused: false }, PutBack { pack: 1, file: 0 }, DeleteFile { pack: 1, file: 2 }, Kill, Kill]);
+}
+
+/// #702, found by #697's Long runs, failing on master: a Delete going file by file (the person's a.bin
+/// was at its path as the torrent was added) cut short by a crash, then a.bin deleted by hand, and
+/// Delete again. Its last files go and leave the folder empty: nothing of the person's is in it, so it
+/// goes, as a Delete leaves no empty folder. The model kept it.
+#[test]
+fn a_delete_again_once_the_persons_file_is_deleted_by_hand_leaves_no_empty_folder() {
+    use Step::*;
+    replay(&[
+        Overwrite { pack: 1, file: 0 },
+        Add { pack: Some(1), paused: false },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Kill,
+        DeleteFile { pack: 1, file: 0 },
+        Delete(0),
+    ]);
+}
+
+/// #652, found by #651's Long runs, failing on master: the person's b.bin at its path as the torrent is
+/// added, set Off and deleted by hand, then a Delete. The torrent's own files go one by one and leave
+/// the folder empty, so it goes. The model kept it.
+#[test]
+fn a_delete_of_files_not_matching_once_the_persons_file_is_deleted_by_hand_leaves_no_empty_folder() {
+    use Step::*;
+    replay(&[
+        Overwrite { pack: 1, file: 1 },
+        Add { pack: Some(1), paused: false },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        DeleteFile { pack: 1, file: 1 },
+        Delete(0),
+    ]);
 }
