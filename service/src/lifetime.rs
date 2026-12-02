@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use proto::Refusal;
 
 /// How long the service waits, with no client, before it stops.
-pub const IDLE_GRACE: Duration = Duration::from_secs(10);
+const IDLE_GRACE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -176,10 +176,11 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
 }
 
 /// The service's lifetime as a [`Machine`](machine::Machine): [`decide`] and
-/// [`next`], which looks at nothing but the state. Only ever named, as a type.
-#[allow(dead_code)]
+/// [`next`], which looks at nothing but the state, for the harness's tables.
+#[cfg(test)]
 pub struct Lifetime;
 
+#[cfg(test)]
 impl machine::Machine for Lifetime {
     type State = State;
     type Event = Event;

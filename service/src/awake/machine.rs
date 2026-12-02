@@ -16,8 +16,6 @@
 
 use std::convert::Infallible;
 
-use ::machine::every;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// The service runs: whether the setting is on, and whether some torrent is downloading.
@@ -109,23 +107,30 @@ impl ::machine::Machine for Awake {
     }
 }
 
-const BOOLS: [bool; 2] = [false, true];
+#[cfg(test)]
+mod every {
+    use ::machine::every;
 
-every!(State {
-    State::Running { .. } => BOOLS.into_iter().flat_map(|on| BOOLS.map(|downloading| State::Running { on, downloading })),
-    State::Stopped => [State::Stopped],
-});
+    use super::*;
 
-every!(Event {
-    Event::Command(Command::Set(_)) => BOOLS.map(|on| Event::Command(Command::Set(on))),
-    Event::Command(Command::Stop) => [Event::Command(Command::Stop)],
-    Event::Observed(Observed::Downloading(_)) => BOOLS.map(|d| Event::Observed(Observed::Downloading(d))),
-});
+    const BOOLS: [bool; 2] = [false, true];
 
-every!(Assertion {
-    Assertion::Released => [Assertion::Released],
-    Assertion::Held => [Assertion::Held],
-});
+    every!(State {
+        State::Running { .. } => BOOLS.into_iter().flat_map(|on| BOOLS.map(|downloading| State::Running { on, downloading })),
+        State::Stopped => [State::Stopped],
+    });
+
+    every!(Event {
+        Event::Command(Command::Set(_)) => BOOLS.map(|on| Event::Command(Command::Set(on))),
+        Event::Command(Command::Stop) => [Event::Command(Command::Stop)],
+        Event::Observed(Observed::Downloading(_)) => BOOLS.map(|d| Event::Observed(Observed::Downloading(d))),
+    });
+
+    every!(Assertion {
+        Assertion::Released => [Assertion::Released],
+        Assertion::Held => [Assertion::Held],
+    });
+}
 
 #[cfg(test)]
 mod tests {

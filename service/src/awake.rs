@@ -4,7 +4,7 @@
 //! downloading (from each of the engine's snapshots), and the service stopping. The service owns
 //! it, not a client: it runs without the GUI.
 
-pub mod machine;
+mod machine;
 
 use std::sync::Mutex;
 
@@ -24,8 +24,14 @@ pub struct KeepAwake {
 }
 
 impl KeepAwake {
-    /// Starts the actor with the setting `on`, nothing downloading yet, holding through `power`.
-    pub fn start(on: bool, power: impl Power + Send + 'static) -> Self {
+    /// Starts the actor with the setting `on`, nothing downloading yet, holding the system's
+    /// assertion.
+    pub fn start(on: bool) -> Self {
+        Self::holding(on, System::default())
+    }
+
+    /// [`start`](Self::start), holding through `power`.
+    fn holding(on: bool, power: impl Power + Send + 'static) -> Self {
         let (events, mut inbox) = mpsc::unbounded_channel();
         let mut core = Core::new(on, power);
         let task = tokio::spawn(async move {
@@ -102,7 +108,7 @@ impl<P: Power> Core<P> {
 }
 
 /// Where the assertion is held: the system's ([`System`]), or a pretend one in tests.
-pub trait Power {
+trait Power {
     fn hold(&mut self) -> Result<()>;
     fn release(&mut self);
 }
@@ -110,7 +116,7 @@ pub trait Power {
 /// The system's power assertion ([`crate::platform::prevent_idle_sleep`]: IOKit's on macOS);
 /// released when dropped, and by the system when the process ends.
 #[derive(Default)]
-pub struct System {
+struct System {
     /// The assertion, while held.
     held: Option<platform::Assertion>,
 }
@@ -286,7 +292,7 @@ mod tests {
     #[tokio::test]
     async fn a_stop_returns_once_released() {
         let power = Shared::default();
-        let awake = KeepAwake::start(true, power.clone());
+        let awake = KeepAwake::holding(true, power.clone());
         awake.downloading(true);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !power.0.lock().unwrap().held {

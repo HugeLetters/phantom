@@ -15,10 +15,10 @@ use std::sync::Mutex;
 
 /// The size at which `service.log` is rotated. Info lines are few (a command received isn't
 /// logged), so 5 MiB holds weeks of a normal run, and two files bound the log at 10 MiB.
-pub(crate) const CAP: u64 = 5 * 1024 * 1024;
+const CAP: u64 = 5 * 1024 * 1024;
 
 /// The rotated file's name: `service.log.1`, the one before the current log.
-pub(crate) fn rotated(log: &Path) -> PathBuf {
+fn rotated(log: &Path) -> PathBuf {
     let mut name = log.as_os_str().to_owned();
     name.push(".1");
     name.into()

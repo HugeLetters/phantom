@@ -34,7 +34,7 @@ use settings::{Settings, Stored};
 pub(crate) struct Service {
     /// The engine; empty while it restarts, when `main`'s loop holds it. A request takes a handle
     /// for as long as it's answered. Only `main`'s loop changes it.
-    pub(crate) running: watch::Sender<Option<Arc<Running>>>,
+    running: watch::Sender<Option<Arc<Running>>>,
     /// The engine a restart for new settings is stopping, while it waits for what's under way:
     /// Cancel move is its to answer meanwhile, as a Move waiting its turn is (ADR 0008).
     stopping: watch::Sender<Option<Arc<Running>>>,
@@ -206,7 +206,7 @@ pub async fn main() -> Result<()> {
     let Decoded { value: mut settings, reset } = Settings::load(&dir)?;
     let running = Running::start(&dir, &mut settings, Default::default()).await?;
     let records_set_aside = running.engine.records_set_aside().map(Into::into);
-    let awake = awake::KeepAwake::start(settings.keep_awake, awake::System::default());
+    let awake = awake::KeepAwake::start(settings.keep_awake);
 
     // Before the socket is bound: a client may tell the service to quit (SIGTERM) as soon as it's
     // on the socket, and a signal before these would end it unhandled, without its stop.
@@ -297,14 +297,14 @@ const _: () = assert!(WARN_AFTER.as_secs() < proto::STOP_WITHIN.as_secs(), "logg
 /// What a stop's watchdog goes by ([`watch_stop`]): how many looks in a row without progress make
 /// it warn, and then exit.
 #[derive(Clone, Copy)]
-pub(crate) struct Patience {
-    pub(crate) warn_after: u64,
-    pub(crate) exit_after: u64,
+struct Patience {
+    warn_after: u64,
+    exit_after: u64,
 }
 
 /// What a watchdog does after some looks in a row without progress.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Verdict {
+enum Verdict {
     Waits,
     Warns,
     Exits,
@@ -332,14 +332,14 @@ fn every(every: Duration) -> impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool 
 /// Looks a test makes one at a time: each sent is one, and a send returns only once the watchdog
 /// is done with the look before it (it fails once the watchdog has exited).
 #[cfg(test)]
-pub(crate) fn looks_by_hand() -> (std::sync::mpsc::SyncSender<()>, impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static) {
+fn looks_by_hand() -> (std::sync::mpsc::SyncSender<()>, impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static) {
     let (look, looks) = std::sync::mpsc::sync_channel(0);
     (look, move |_: &std::sync::mpsc::Receiver<()>| looks.recv().is_ok())
 }
 
 /// A stop being watched ([`watch_stop`]): it's over once this is dropped.
 #[must_use = "dropping it says the stop is over"]
-pub(crate) struct Watched {
+struct Watched {
     _over: std::sync::mpsc::Sender<()>,
 }
 
@@ -351,7 +351,7 @@ pub(crate) struct Watched {
 /// files, a slow trash) keeps making progress, so it isn't cut short. Exiting leaves the disk as a
 /// crash would, and the next start recovers from that. Its own thread and the wall clock: a runtime
 /// worker held in such a call can keep the runtime's timers from firing.
-pub(crate) fn watch_stop(
+fn watch_stop(
     progress: engine::Progress,
     patience: Patience,
     mut look: impl FnMut(&std::sync::mpsc::Receiver<()>) -> bool + Send + 'static,
@@ -749,7 +749,7 @@ mod set_tests {
             events,
             lifetime,
             build_id: String::new(),
-            awake: awake::KeepAwake::start(false, awake::System::default()),
+            awake: awake::KeepAwake::start(false),
             stop_progress: std::sync::OnceLock::new(),
         });
         tokio::spawn(actor.run(Arc::downgrade(&service)));
