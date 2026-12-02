@@ -312,11 +312,12 @@ impl Actor {
         self.event(id, Event::Command(Action::Move)).await?;
         let record = &self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?.record;
         let location = record.location().context("a torrent with info has a location")?;
-        let into = stages::To::Folder {
-            unreachable: files::unavailable(&to),
-            there_already: moving::same_folder(&record.destination, &to),
-            into_itself: moving::inside(&to, &location),
-        };
+        let into = stages::To::Folder(match files::unavailable(&to) {
+            Some(reason) => stages::Folder::Unreachable(reason),
+            None if moving::same_folder(&record.destination, &to) => stages::Folder::Same,
+            None if moving::inside(&to, &location) => stages::Folder::Inside,
+            None => stages::Folder::Elsewhere,
+        });
         let at_name = name.map(|name| self.at_name(id, &to, name)).transpose()?;
         match self.plan_in(id, &to, into, name, at_name, clash)? {
             Some(plan) => Ok((to, plan)),
@@ -349,22 +350,24 @@ impl Actor {
             Err(path) => Err(absolute(path)?),
         };
         let phase = &torrent.lifecycle.phase;
-        let shown = name_of(record);
         let asked = stages::Asked {
-            shown: &shown,
-            checking: phase.being_checked(),
-            missing: self.missing(id),
+            files: match self.missing(id) {
+                true => stages::Files::Missing { checking: phase.being_checked() },
+                false => stages::Files::Present,
+            },
             to: into,
             name: at_name,
-            anothers,
-            found,
-            answer: clash,
+            at_destination: stages::AtDestination { anothers, found, answer: clash },
         };
         let taken = match stages::ladder(&asked) {
-            Ok(Go::Moves) => asked.found.unwrap_or_default(),
+            Ok(Go::Moves) => asked.at_destination.found.unwrap_or_default(),
             Ok(Go::Nothing) => return Ok(None),
-            Err(stages::Refused::Torrent(why)) => return Err(Failure::torrent(id, why)),
-            Err(stages::Refused::Destination(reason)) => return Err(Failure::Refused(proto::Refusal::Destination { reason })),
+            Err(refused) => {
+                return Err(match refused.named(&asked.to, || name_of(record)) {
+                    Ok(why) => Failure::torrent(id, why),
+                    Err(reason) => Failure::Refused(proto::Refusal::Destination { reason }),
+                });
+            }
         };
         let renames = moving::same_volume(&record.destination, to);
         #[cfg(test)]

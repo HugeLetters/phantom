@@ -100,31 +100,32 @@ impl MemoryService {
             return refused(why);
         }
         let from = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
-        let into = stages::To::Folder {
-            unreachable: None,
-            there_already: from == **to,
-            into_itself: self.location(t).is_some_and(|location| to.starts_with(&location)),
-        };
+        let into = stages::To::Folder(match () {
+            () if from == **to => stages::Folder::Same,
+            () if self.location(t).is_some_and(|location| to.starts_with(&location)) => stages::Folder::Inside,
+            () => stages::Folder::Elsewhere,
+        });
         // What the folder holds is at the torrent's own name, not a new one.
         let taken = new_name.is_none() && self.holding.contains(&**to);
         let found = if taken { self.clash_files(id, to).unwrap_or_default() } else { Vec::new() };
         let anothers = self.anothers(id, to, new_name).map(|_| AbsolutePath::new(to.join(new_name.unwrap_or(&name))).expect("absolute"));
         let asked = stages::Asked {
-            shown: &name,
-            checking: m.state.phase.being_checked(),
-            missing: self.gone_from_disk(id),
+            files: self.files_of(id),
             to: into,
             name: new_name.map(|new_name| self.at_name(id, to, new_name)),
-            anothers,
-            found: Ok(found),
-            answer: clash,
+            at_destination: stages::AtDestination { anothers, found: Ok(found), answer: clash },
         };
         match stages::ladder(&asked) {
             Ok(Go::Moves) => {}
             Ok(Go::Nothing) => return Some(None),
-            Err(stages::Refused::Torrent(why)) => return refused(why),
-            Err(stages::Refused::Destination(reason)) => return Some(Some((id, Failure::Refused(Refusal::Destination { reason })))),
-        } // A folder that holds it holds every file of it.
+            Err(why) => {
+                return match why.named(&asked.to, || name.clone()) {
+                    Ok(why) => refused(why),
+                    Err(reason) => Some(Some((id, Failure::Refused(Refusal::Destination { reason })))),
+                };
+            }
+        }
+        // A folder that holds it holds every file of it.
         let adopts = taken && clash.is_some_and(|a| a.choice == Clash::UseExisting);
         let adopted = self.files.get(&id).into_iter().flatten().filter(|_| adopts).map(|f| f.index).collect();
         self.moving

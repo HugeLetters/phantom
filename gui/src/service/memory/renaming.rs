@@ -38,26 +38,23 @@ impl MemoryService {
         lifecycle::decide(&m.state, &Event::Command(Action::Rename))?;
         let was = self.disk_name(id).ok_or(TorrentRefusal::NoInfoYet)?;
         let destination = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
-        let shown = self.torrents.iter().find(|t| t.id == id).map(|t| t.display_name().to_owned()).unwrap_or_default();
         let anothers = AbsolutePath::new(destination.clone())
             .ok()
             .and_then(|folder| self.anothers(id, &folder, Some(name)).map(|_| AbsolutePath::new(folder.join(name)).expect("absolute")));
         let asked = stages::Asked {
-            shown: &shown,
-            checking: m.state.phase.being_checked(),
-            missing: self.gone_from_disk(id),
+            files: self.files_of(id),
             to: stages::To::Own,
             name: Some(if was == name { AtName::Own } else { self.at_name(id, &destination, name) }),
-            anothers,
-            found: Ok(Vec::new()),
-            answer: None,
+            at_destination: stages::AtDestination { anothers, found: Ok(Vec::new()), answer: None },
         };
         match stages::ladder(&asked) {
             Ok(Go::Moves) => {}
             Ok(Go::Nothing) => return Ok(None),
-            Err(stages::Refused::Torrent(why)) => return Err(why),
-            Err(stages::Refused::Destination(reason)) => {
-                return Err(TorrentRefusal::DestinationUnavailable { action: Action::Rename, reason });
+            Err(why) => {
+                let shown = || self.torrents.iter().find(|t| t.id == id).map(|t| t.display_name().to_owned()).unwrap_or_default();
+                return Err(why
+                    .named(&asked.to, shown)
+                    .unwrap_or_else(|reason| TorrentRefusal::DestinationUnavailable { action: Action::Rename, reason }));
             }
         }
         self.take_name(id, name);
@@ -66,10 +63,13 @@ impl MemoryService {
 
     /// Whether a file torrent `id` gets is gone from the pretend disk, whatever its phase says
     /// (ADR 0014): a Move or a Rename is refused then, as the engine's.
-    pub(super) fn gone_from_disk(&self, id: TorrentId) -> bool {
-        let Some(m) = self.machines.get(&id) else { return false };
+    pub(super) fn files_of(&self, id: TorrentId) -> stages::Files {
+        let Some(m) = self.machines.get(&id) else { return stages::Files::Present };
         let gets = self.files.get(&id).into_iter().flatten().filter(|f| f.priority == proto::Priority::Normal);
-        gets.into_iter().any(|f| m.on_disk.get(&f.index) == Some(&None))
+        match gets.into_iter().any(|f| m.on_disk.get(&f.index) == Some(&None)) {
+            true => stages::Files::Missing { checking: m.state.phase.being_checked() },
+            false => stages::Files::Present,
+        }
     }
 
     /// What's at the name `name` in `folder` for torrent `id`, as the engine finds it for a Rename
