@@ -151,7 +151,11 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 - **⌘W closes the front-most thing**: a sheet over Settings first (discarding, except the App
   icon's), then, pressed again, Settings (`a_second_cmd_w_closes_settings_after_the_look_sheet`).
 - **The App icon's sheet** keeps its picks when closed by Esc or ⌘W, as one undo step
-  (`changes/session.rs`).
+  (`changes/session.rs`). It ends at once, as the other two do: a ⌘Z that hadn't taken its step
+  as it ended takes none, and the step it folds into is listed in the order the sheet ended
+  (`a_late_icon_undo_does_not_end_a_look_sheet_opened_after_the_icon_sheet`,
+  `the_icon_sheets_step_is_older_than_a_look_sheets_done_that_came_after`,
+  `a_late_icon_undo_does_not_land_in_the_next_icon_sheet` in `tests/settings.rs`).
 - **An icon's tile in that sheet is a button**: a click anywhere on it but its ☀ and ☾ chips (and an
   added image's ×) picks the icon for both halves, as ◐ does, and a chip picks only its half. Its
   accessible name is what ◐ does ("Use Dark Hour in Light and Dark"), and it hovers as a pair's tile

@@ -1,5 +1,5 @@
 //! How a Look Preset's editor ends, whatever the two windows have run of each other by then
-//! (`changes::session`, *What the end of an editor or a Customize sheet changes, and when*).
+//! (`changes::session`, *What the end of a sheet changes, and when*).
 //!
 //! Settings and the main window each run their own frames: what one posts the other runs a frame
 //! of its own later, and the person may act in Settings any number of times in between. The steps

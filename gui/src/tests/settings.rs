@@ -4077,13 +4077,14 @@ fn press_now(d: &mut Desk, key: &str) {
     rt.pointer_up(x, y);
 }
 
-/// ⌘Z and a close in the same breath, before the windows have settled: the one step a visit folds
-/// into says what's left of it, and none if nothing is (#87).
+/// ⌘Z and a close in the same breath, before the windows have settled: the sheet ends at once
+/// (#626), so the ⌘Z that hasn't taken its step takes none, and the one step the visit folds
+/// into says what the sheet showed (#87).
 #[test]
-fn cmd_z_then_close_at_once_folds_what_is_left_of_the_icon_sheets_visit() {
+fn cmd_z_then_close_at_once_folds_what_the_icon_sheet_showed() {
     let pairs = manifest().pairs().to_vec();
     let [b, c] = [pairs[2].clone(), pairs[1].clone()];
-    // A → B → C, ⌘Z, Escape: one step, A → B.
+    // A → B → C, ⌘Z, Escape: one step, A → C.
     let mut d = appearance_tab();
     press(&mut d, "app-icon-edit");
     press(&mut d, "icon-pair-2");
@@ -4091,18 +4092,126 @@ fn cmd_z_then_close_at_once_folds_what_is_left_of_the_icon_sheets_visit() {
     d.key(cmd('z'));
     d.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settle();
-    assert_eq!(d.settings.state.app_icon.choice, Some(b.icons()));
-    assert_eq!(crate::changes::menu_title(&d.main.state), format!("Undo App icon: Follow theme → {}", b.name));
-    // A → B, ⌘Z, Escape: nothing left of the visit, no step.
+    assert_eq!(d.settings.state.app_icon.choice, Some(c.icons()));
+    assert_eq!(crate::changes::menu_title(&d.main.state), format!("Undo App icon: Follow theme → {}", c.name));
+    // A → B, ⌘Z, Escape: B, one step.
     let mut d = appearance_tab();
     press(&mut d, "app-icon-edit");
     press(&mut d, "icon-pair-2");
     d.key(cmd('z'));
     d.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settle();
-    assert_eq!(d.settings.state.app_icon.choice, None);
-    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
-    let _ = c;
+    assert_eq!(d.settings.state.app_icon.choice, Some(b.icons()));
+    assert_eq!(crate::changes::menu_title(&d.main.state), format!("Undo App icon: Follow theme → {}", b.name));
+}
+
+/// Night's Accent, both halves.
+fn night_accent(d: &Desk) -> [Option<Value>; 2] {
+    let saved = d.settings.state.saved.list()[1].preset.clone();
+    Appearance::BOTH.map(|a| saved.get(a).settings.get("accent"))
+}
+
+/// A key as Settings' handler runs it, with no frame: what it posts to the main window waits there.
+fn key_now(d: &mut Desk, key: KeyEvent) {
+    d.settings.update(move |s, tx| {
+        crate::settings_on_key(s, &key, tx);
+    });
+}
+
+/// An edit of Night's Accent, as the Look sheet's color field makes it, with no frame run.
+fn set_night_accent(d: &mut Desk) -> Value {
+    let value = Value::Color(Some(Rgb([1, 2, 3])));
+    let set = value.clone();
+    d.settings.update(move |s, _| crate::model::settings::set_theme(s, Side::Both, "accent", set));
+    value
+}
+
+/// The App icon's sheet ends at once, as the editor's does (#626): a ⌘Z of it that hasn't taken
+/// its step as it ends is dropped, so it can't end a Look sheet opened after it, whatever it
+/// would have shown. The sheet's pick, Escape's, is kept as the step it was.
+#[test]
+fn a_late_icon_undo_does_not_end_a_look_sheet_opened_after_the_icon_sheet() {
+    let pairs = manifest().pairs().to_vec();
+    let mut d = appearance_tab();
+    let before = night_accent(&d);
+    press(&mut d, "app-icon-edit");
+    press(&mut d, "icon-pair-2");
+    key_now(&mut d, cmd('z'));
+    key_now(&mut d, KeyEvent { key: Key::Escape, mods: Mods::default() });
+    d.settings.update(|s, _| crate::model::settings::presets::edit(s, 1));
+    let set = set_night_accent(&mut d);
+    d.settle();
+    assert!(d.settings.find("edit-sheet").is_some(), "the Look sheet is still open");
+    assert_eq!(night_accent(&d), [Some(set.clone()), Some(set)], "its edit stays");
+    assert_ne!(night_accent(&d), before);
+    assert_eq!(d.settings.state.app_icon.choice, Some(pairs[2].icons()), "the icon sheet kept what it showed");
+    d.settings.update(|s, _| crate::model::settings::presets::close(s));
+    d.settle();
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of Night");
+}
+
+/// A change outside a sheet, taken back by a ⌘Z that comes after a Look sheet opened, ends that
+/// sheet first, as an Edit's or a Presets' undo does, and the icon is back (#626).
+#[test]
+fn an_icon_undo_that_comes_after_a_look_sheet_opened_ends_it_and_puts_the_icon_back() {
+    let pairs = manifest().pairs().to_vec();
+    let mut d = appearance_tab();
+    let before = night_accent(&d);
+    d.settings.update(|s, _| crate::model::settings::choose_icon(s, Some(pairs[2].icons())));
+    d.settle();
+    key_now(&mut d, cmd('z'));
+    d.settings.update(|s, _| crate::model::settings::presets::edit(s, 1));
+    set_night_accent(&mut d);
+    d.settle();
+    assert_eq!(d.settings.state.app_icon.choice, None, "the icon is back");
+    assert!(d.settings.find("edit-sheet").is_none(), "the sheet ended before it");
+    assert_eq!(night_accent(&d), before, "its edit was discarded, not the undo");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step is left over");
+}
+
+/// An icon picked in the App icon's sheet and kept by Escape, then a Look sheet edited and
+/// finished with Done before the main window has run a frame: the edit is the newer step, so ⌘Z
+/// takes it first (#626).
+#[test]
+fn the_icon_sheets_step_is_older_than_a_look_sheets_done_that_came_after() {
+    let pairs = manifest().pairs().to_vec();
+    let mut d = appearance_tab();
+    press(&mut d, "app-icon-edit");
+    press(&mut d, "icon-pair-2");
+    key_now(&mut d, KeyEvent { key: Key::Escape, mods: Mods::default() });
+    d.settings.update(|s, _| crate::model::settings::presets::edit(s, 1));
+    set_night_accent(&mut d);
+    d.settings.update(|s, _| crate::model::settings::presets::close(s));
+    d.settle();
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of Night", "the edit is the newer step");
+    key_now(&mut d, cmd('z'));
+    d.settle();
+    assert_eq!(crate::changes::menu_title(&d.main.state), format!("Undo App icon: Follow theme → {}", pairs[2].name));
+}
+
+/// A ⌘Z of the App icon's sheet K that hasn't taken its step as K ends, then ⌘W and the sheet
+/// opened again, all before a main frame: the late undo doesn't land in K+1, which opens on what K
+/// showed and folds no step of its own (#626).
+#[test]
+fn a_late_icon_undo_does_not_land_in_the_next_icon_sheet() {
+    let pairs = manifest().pairs().to_vec();
+    let mut d = appearance_tab();
+    press(&mut d, "app-icon-edit");
+    press(&mut d, "icon-pair-2");
+    key_now(&mut d, cmd('z'));
+    key_now(&mut d, cmd('w'));
+    d.settings.update(|s, _| crate::model::settings::edit_icons(s));
+    d.settle();
+    assert_eq!(d.settings.state.app_icon.choice, Some(pairs[2].icons()), "it opened on what K showed, and stays");
+    press(&mut d, "icons-done");
+    assert_eq!(
+        crate::changes::menu_title(&d.main.state),
+        format!("Undo App icon: Follow theme → {}", pairs[2].name),
+        "K's step, none of K+1's"
+    );
+    key_now(&mut d, cmd('z'));
+    d.settle();
+    assert_eq!(d.settings.state.app_icon.choice, None, "one ⌘Z takes the whole visit back");
 }
 
 /// The Look Preset editor ends at once (`changes::session`), so a ⌘Z that hasn't taken its step as
