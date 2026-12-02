@@ -39,7 +39,7 @@ works there.
 | Ctrl as the primary key; the palette on Ctrl+P (#516) | `gui/src/shortcuts.rs`, `hints_read_with_ctrl_on_linux`; `gui/src/tests/palette.rs`, `ctrl_p_opens_the_palette` |
 | The App icon choice, added images and tints kept in `gui.json` (#544) | `gui/src/main.rs` `kept_app_icon`; `gui/src/tests/settings.rs` |
 | The App icon you pick shows in the dock and the app grid, for the half the Appearance shows, without a re-login (#564): each picture is a new icon name in the menu entry's `Icon=`, the old files removed 15 s later. Checked on GNOME 50 (Ubuntu dock) in a headless shell on the laptop: the new name shows 3–6 s after the change, no cog | `gui/src/platform/dock_icon.rs`, `desktop_entry.rs`; their tests |
-| The data folder under `XDG_DATA_HOME`; a headless run leaves it untouched | `proto::data_dir`; `gui/tests/headless_isolation.rs` |
+| The data folder under `XDG_DATA_HOME`; a headless run leaves it untouched | `proto::files::data_dir`; `gui/tests/headless_isolation.rs` |
 | Restart after an update runs the binary again | `platform::relaunch_command`, `a_restart_waits_for_the_exit_then_opens_the_bundle_or_runs_the_binary_again` |
 | The service, protocol and CLI | `cargo nextest run --workspace` runs on Linux ([#504](https://github.com/HugeLetters/phantom/pull/504), `scripts/heavy.sh`) |
 | The GUI builds without warnings (#550) | macOS-only code is `cfg`-gated; the Linux build is the check |
@@ -62,7 +62,7 @@ works there.
 | A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::volume` |
 | Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::normalized`, `platform::full_fsync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
-| Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::data_dir` |
+| Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::files::data_dir` |
 | Settings keeps its size and place (AppKit's frame autosave) | Settings keeps its size; GNOME places it, as Wayland lets no app place its windows | `platform::remember_frame`; `model::settings::size` |
 | A service told to quit (SIGTERM): `kill(pid)` once its executable is `phantom-service`; the peer is named by `LOCAL_PEERPID` | The same process held as a pidfd, so a pid reused meanwhile is never signalled; on a kernel with no pidfds (before 5.3) or a sandbox blocking them (ENOSYS), `kill(pid)` as on the Mac | `client/src/peer.rs` |
 
