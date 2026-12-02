@@ -283,7 +283,14 @@ impl Actor {
         let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
         let phase = &torrent.lifecycle.phase;
         let unknown = matches!(phase, Phase::CheckDue | Phase::Checking) || phase.unchecked();
-        let bar = |i: usize| if unknown { torrent.record.before_check.get(i).copied().unwrap_or(0) } else { 0 };
+        let bar = match (&torrent.record.info, unknown) {
+            (Some(info), true) => {
+                let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+                bitv::pieces_bytes(&torrent.record.before_check, &lens, info.piece_length)
+            }
+            _ => Vec::new(),
+        };
+        let bar = |i: usize| bar.get(i).copied().unwrap_or(0);
         let expected: Vec<files::Expected> = super::expected(torrent)
             .into_iter()
             .map(|e| files::Expected { progress_bytes: e.progress_bytes.max(bar(e.index)), ..e })
