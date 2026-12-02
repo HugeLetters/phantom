@@ -1,0 +1,12 @@
+name: Diag
+on:
+  pull_request:
+jobs:
+  fsdiag:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sw_vers
+      - run: cargo run -p service --example fsdiag
+        continue-on-error: true
