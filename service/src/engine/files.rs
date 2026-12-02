@@ -612,6 +612,14 @@ fn goes(kind: &EventKind) -> bool {
     matches!(kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Metadata(_) | ModifyKind::Any))
 }
 
+/// Whether nothing is at `path` now. A path removed moments after it was made or written comes
+/// from FSEvents with the flags of all that, and the debouncer reports it as a creation or a write
+/// ([`goes`] says no): a path that's gone is gone whatever the event's kind says. Only on macOS:
+/// inotify's kinds are exact.
+fn gone(path: &Path) -> bool {
+    cfg!(target_os = "macos") && matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Whether a change at `changed` can make a file at or under `location` go missing: it's the
 /// location, inside it, or a folder it's in.
 pub fn touches(changed: &Path, location: &Path) -> bool {
@@ -668,6 +676,10 @@ pub struct Watcher {
     /// What the thread has started watching, as [`Watching::folders`].
     #[cfg(all(test, not(target_os = "macos")))]
     folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
+    /// Every path an event came for, of any kind, after the watcher reported what went (so a test
+    /// that sees a path here knows what the watcher reported before it has been sent on).
+    #[cfg(test)]
+    heard: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 /// The folders to watch, from the [`Watcher`] to its thread: only the latest set, as a later one
@@ -733,6 +745,10 @@ impl Watcher {
         let (roots, own_folders, pokes) = (watching.clone(), own.clone(), wanted.clone());
         #[cfg(all(test, not(target_os = "macos")))]
         let started = watching.clone();
+        #[cfg(test)]
+        let heard = Arc::<Mutex<Vec<PathBuf>>>::default();
+        #[cfg(test)]
+        let hearing = heard.clone();
         let handler = move |result: DebounceEventResult| match result {
             Ok(events) => {
                 let roots = roots.lock().unwrap();
@@ -750,7 +766,10 @@ impl Watcher {
                         let goes = goes(&e.event.kind);
                         e.event.paths.into_iter().map(move |p| (goes, p))
                     })
-                    .map(|(goes, p)| (goes, as_watched(p)))
+                    .map(|(goes, p)| {
+                        let p = as_watched(p);
+                        (goes || gone(&p), p)
+                    })
                     .collect();
                 drop(roots);
                 let own = own_folders.lock().unwrap();
@@ -758,10 +777,14 @@ impl Watcher {
                     pokes.again();
                 }
                 drop(own);
+                #[cfg(test)]
+                let all: Vec<PathBuf> = events.iter().map(|(_, p)| p.clone()).collect();
                 let paths: Vec<PathBuf> = events.into_iter().filter(|(goes, _)| *goes).map(|(_, p)| p).collect();
                 if !paths.is_empty() {
                     changed(paths);
                 }
+                #[cfg(test)]
+                hearing.lock().unwrap().extend(all);
             }
             Err(errors) => errors.iter().for_each(|e| warn!(error = %e, "file watcher")),
         };
@@ -796,6 +819,8 @@ impl Watcher {
             gate,
             #[cfg(all(test, not(target_os = "macos")))]
             folders: started,
+            #[cfg(test)]
+            heard,
         })
     }
 
@@ -804,6 +829,12 @@ impl Watcher {
     #[cfg(all(test, not(target_os = "macos")))]
     pub fn watched(&self) -> BTreeSet<PathBuf> {
         self.folders.lock().unwrap().values().cloned().collect()
+    }
+
+    /// Whether an event has come for `path`, of any kind.
+    #[cfg(test)]
+    pub fn heard(&self, path: &Path) -> bool {
+        self.heard.lock().unwrap().iter().any(|p| p == path)
     }
 
     /// Watches exactly `folders`, each as deep as it says ([`to_watch`]), once its thread gets to

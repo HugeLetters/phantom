@@ -26,31 +26,6 @@ async fn watched_pack(dir: &Path) -> (Engine, u64) {
     (engine, id)
 }
 
-/// Waits until the engine's file watcher reports a file removed in `folder`: one is made there,
-/// and removed past the watcher's `files::DEBOUNCE` (250 ms), which drops a file made and removed
-/// while it gathers events, until a report of it comes. What the watcher reported before it has
-/// reached the engine by then.
-async fn reported_in(engine: &Engine, folder: &Path) {
-    let probe = folder.join(".watched");
-    let reports = || {
-        let probe = probe.clone();
-        engine.inspect(move |a| a.changed.iter().filter(|p| **p == probe).count())
-    };
-    for _ in 0..20 {
-        let seen = reports().await;
-        std::fs::write(&probe, b"").unwrap();
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        std::fs::remove_file(&probe).unwrap();
-        for _ in 0..100 {
-            if reports().await > seen {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }
-    panic!("the watcher never reported a file removed in {}", folder.display());
-}
-
 /// Files and folders made, renamed and removed under a destination, outside any torrent's own
 /// folder, reach nothing: what's directly in the destination is all the watcher sees there.
 #[tokio::test(flavor = "multi_thread")]
