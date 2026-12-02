@@ -41,6 +41,12 @@ The main window's state, `Phantom` (the service connection, the list, the undo l
 
 `model/settings.rs`: the Settings window's state (its sheet, with at most one sheet over it, `Over`: a Look Preset's editor, the App icon's or its Customize, opening one ending the other first, the App icon, the Saved Look Presets, the App icon: its choice and the images added, kept in `gui.json` as `app_icon` and `app_icon_images`) and what its controls do; each service setting declared once in `SERVICE` (its name, tab, control: a folder, a switch, or a field with what it shows and how its text reads as a change, and the palette's keywords), which the screen, the palette and the sheet's state all read, what a change does left to `settings_changes`;
 
+`model/settings/service.rs`: the `SERVICE` table and the switches, a field's text read as a change, a change asked and its answer shown (the sending is the main window's, `model::send_setting`, which has the service).
+
+`model/settings/app_icon.rs`: the App icon, its loader and render queue, its sheet's chips and pairs.
+
+`model/settings/editor.rs`: the Look Preset editor's rows, themes, color fields and `ColorPicker`, Restore Defaults.
+
 `model/settings/presets.rs`: a Saved Look Preset applied (both halves, or one), a Look Preset, the Active look's or a saved one's (`Target`), edited in the one editor sheet (on a saved one both windows show it meanwhile through `Looks`' preview; on the Active look its edits are the real settings), saved, replaced and deleted, each a change ⌘Z takes back whole. A disk short of space has no notice: its place is the rows it affects (`views/space.rs`, #209).
 
 `model/picker.rs`: the folder picker's queue as a machine (#321): adds refused for want of a destination, asked about one at a time, first in first out.
