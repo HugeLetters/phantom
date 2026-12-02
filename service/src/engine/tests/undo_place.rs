@@ -647,11 +647,18 @@ async fn an_undos_place_is_let_go_of_once_its_end_is_saved() {
     engine.stop().await;
 }
 
-/// Waits until no undo is under way, or long enough for one held to show.
+/// Waits until no undo is under way: each undo here ends by itself (carried out or refused), at
+/// whatever speed a loaded machine runs it, so there's no deadline short of a hang. It used to give
+/// up quietly after 5 s and let the test look at an undo still half done.
 async fn undos_over(engine: &Engine) {
-    for _ in 0..500 {
+    let started = std::time::Instant::now();
+    loop {
         if engine.inspect(|actor| super::super::undo::undoing(actor.steps.machine()).next().is_none()).await {
             return;
+        }
+        if started.elapsed() > STATUS_WITHIN {
+            let polls = engine.inspect(|a| a.polls).await;
+            panic!("an undo is under way after {:?}, {polls} polls of librqbit", started.elapsed());
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
