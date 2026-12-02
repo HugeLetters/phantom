@@ -146,21 +146,23 @@ async fn a_dangling_link_in_place_of_a_torrents_folder_has_nothing_made_where_it
 /// can't go through the link, so the torrent is in Error (Resume tries again, as for a folder at
 /// the path), and what the link points to stays as it was (bytes and modification time). The
 /// Error comes when the piece's writes, kept aside again at each poll, pass the file's cap
-/// (about 14 of them), so librqbit is polled every 20 ms: at the real 500 ms it took 9 s (#604).
+/// (4 × its length + 64 KiB). The torrent is one piece, nearly all of it b.bin, so that is 5
+/// polls, not the 14 of pieces of 16 KiB with b.bin 40 KiB (#604): on a loaded runner that
+/// took past any wait (at the real 500 ms poll, 9 s).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     let dir = temp();
-    // 24576 and 40960 bytes, in pieces of 16384: piece 1 is a.bin's end and b.bin's start.
+    // 1000 and 261144 bytes, in one piece of 262144: a.bin's end and all of b.bin.
     let seeded = dir.path().join("seed/pack");
     std::fs::create_dir_all(&seeded).unwrap();
-    for (name, len, byte) in [("a.bin", 24576usize, 3u8), ("b.bin", 40960, 5)] {
+    for (name, len, byte) in [("a.bin", 1000usize, 3u8), ("b.bin", 261144, 5)] {
         std::fs::write(seeded.join(name), (0..len).map(|n| (n % 241) as u8 ^ byte).collect::<Vec<u8>>()).unwrap();
     }
-    let (_seeder, torrent, _, _) = seed(dir.path(), &seeded, 16384).await;
+    let (_seeder, torrent, _, _) = seed(dir.path(), &seeded, 262144).await;
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let target = elsewhere.join("target.bin");
-    std::fs::write(&target, vec![7u8; 40960]).unwrap();
+    std::fs::write(&target, vec![7u8; 261144]).unwrap();
     let was = as_it_is(&target);
 
     let engine =
