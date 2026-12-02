@@ -2471,7 +2471,7 @@ fn the_settings_reset_notice_reveals_the_copy_and_opens_settings_on_the_tab_of_w
     let shown = Shown::default();
     rt.state.finder = Box::new(shown.clone());
     tap(&mut rt, "notice-action/1");
-    assert_eq!(shown.all(), vec![(proto::data_dir().join("gui.invalid.json"), Show::Reveal)]);
+    assert_eq!(shown.all(), vec![(proto::files::data_dir().join("gui.invalid.json"), Show::Reveal)]);
     tap(&mut rt, "notice-action/0");
     // What it asked of Settings, run there.
     let settings = SettingsWindow::new(Rc::default(), Default::default(), AppIcon::default(), windows::detached(), inbox, Window::none());

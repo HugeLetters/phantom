@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use client::Socket;
 use client::connection::{Build, Do, Observed, World};
-use proto::{Request, Response, socket_path};
+use proto::files::socket_path;
+use proto::{Request, Response};
 
 mod fake;
 

@@ -11,7 +11,8 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use proto::{Request, Response, socket_path};
+use proto::files::socket_path;
+use proto::{Request, Response};
 
 /// The data and download dirs in `dir`, for the only test in a binary. A service it starts logs
 /// its commands and state changes (`service=debug`) unless `RUST_LOG` says otherwise.
@@ -57,7 +58,7 @@ pub enum Answer {
 /// Serves `answer` until it's done (or for `serving` at most), then removes the socket and lets the
 /// lock go after `stopping`.
 pub fn service(answer: Answer, serving: Duration) {
-    let lock = File::create(proto::lock_path()).unwrap();
+    let lock = File::create(proto::files::lock_path()).unwrap();
     lock.try_lock().unwrap();
     let listener = UnixListener::bind(socket_path()).unwrap();
     listener.set_nonblocking(true).unwrap();

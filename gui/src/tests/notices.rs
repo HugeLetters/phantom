@@ -914,7 +914,7 @@ fn a_wrong_connection_offers_its_button_after_its_words() {
     let shown = Shown::default();
     rt.state.finder = Box::new(shown.clone());
     tap(&mut rt, "show-log");
-    assert_eq!(shown.all(), vec![(proto::data_dir().join("service.log"), Show::Reveal)], "Show log reveals the service's log");
+    assert_eq!(shown.all(), vec![(proto::files::data_dir().join("service.log"), Show::Reveal)], "Show log reveals the service's log");
 
     rt.update(|s, _| s.connection = Connection::Stuck { refused: None });
     settle(&mut rt);

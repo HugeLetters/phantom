@@ -15,7 +15,8 @@ use anyhow::{Context, Result};
 use lifecycle::settings::INTERNAL;
 pub use lifecycle::settings::Settings;
 use lifecycle::settings::port::{self, Do, Event, Observed};
-use proto::tolerant::{self, Decoded};
+use proto::files;
+use proto::tolerant::Decoded;
 use tracing::{info, warn};
 
 /// The settings as `settings.json` keeps them, and the port a start listens on.
@@ -33,7 +34,7 @@ pub trait Stored: Sized {
 
 impl Stored for Settings {
     fn load(dir: &Path) -> Result<Decoded<Self>> {
-        let decoded = tolerant::load::<Self>(&path(dir), &INTERNAL)?;
+        let decoded = files::load::<Self>(&path(dir), &INTERNAL)?;
         if !decoded.reset.is_empty() {
             warn!(reset = ?decoded.reset, "invalid settings reset to their defaults, the file is kept as settings.invalid.json");
             decoded.value.save(dir)?;
@@ -160,14 +161,14 @@ mod tests {
             let loaded = Settings::load(dir.path()).unwrap();
             let listen_port = settings.listen_port.port().map_or(ListenPort::Unpicked, ListenPort::Picked);
             prop_assert_eq!(loaded, Decoded { value: Settings { listen_port, ..settings }, reset: vec![] });
-            prop_assert!(!tolerant::invalid_copy(&path(dir.path())).exists());
+            prop_assert!(!files::invalid_copy(&path(dir.path())).exists());
         }
 
         /// Files from before `ListenPort`, which stored any pair, load: 0 is unpicked.
         #[test]
         fn the_two_port_fields_load_as_a_listen_port(port in any::<u16>(), pinned in any::<bool>()) {
             let file = serde_json::json!({ "listen_port": port, "listen_port_pinned": pinned });
-            let loaded = tolerant::decode::<Settings>(&serde_json::to_vec(&file).unwrap(), &INTERNAL);
+            let loaded = proto::tolerant::decode::<Settings>(&serde_json::to_vec(&file).unwrap(), &INTERNAL);
             let expected = match NonZeroU16::new(port) {
                 None => ListenPort::Unpicked,
                 Some(port) if pinned => ListenPort::Pinned(port),
@@ -223,7 +224,7 @@ mod tests {
             let loaded = Settings::load(dir.path()).unwrap();
             prop_assert_eq!(loaded.reset, vec!["upnp"]);
             prop_assert_eq!(loaded.value, Settings { upnp: Settings::default().upnp, ..settings });
-            prop_assert_eq!(std::fs::read(tolerant::invalid_copy(&path(dir.path()))).unwrap(), original);
+            prop_assert_eq!(std::fs::read(files::invalid_copy(&path(dir.path()))).unwrap(), original);
             prop_assert!(Settings::load(dir.path()).unwrap().reset.is_empty(), "the file was repaired");
         }
 

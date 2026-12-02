@@ -1556,7 +1556,7 @@ pub fn reset_notice(reset: &[String], file: &str) -> Option<Notice> {
         .zip(&lines)
         .map(|(name, line)| crate::theme::preset::reset_label(name).unwrap_or_else(|| display::setting_label(line).to_owned()))
         .collect();
-    let copy = proto::tolerant::invalid_copy(&proto::data_dir().join(file));
+    let copy = proto::files::invalid_copy(&proto::files::data_dir().join(file));
     let name = copy.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let reveal = NoticeAction::reveal(&copy);
     let reset = reset.to_vec();

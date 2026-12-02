@@ -5,7 +5,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::sync::{Arc, Mutex};
 
-use proto::{Request, Response, socket_path};
+use proto::files::socket_path;
+use proto::{Request, Response};
 
 use super::*;
 use crate::peer::Error;

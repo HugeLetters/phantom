@@ -42,7 +42,7 @@ fn answered(ask: Ask) -> Option<String> {
 /// answered as stopping, or closed.
 fn hello() -> Option<String> {
     use std::io::{BufRead, Write};
-    let mut stream = std::os::unix::net::UnixStream::connect(proto::socket_path()).ok()?;
+    let mut stream = std::os::unix::net::UnixStream::connect(proto::files::socket_path()).ok()?;
     let mut line = serde_json::to_vec(&proto::Request::Hello).unwrap();
     line.push(b'\n');
     stream.write_all(&line).ok()?;
@@ -78,7 +78,7 @@ proptest! {
         }
         // It goes before its temp dir does.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while proto::socket_path().exists() {
+        while proto::files::socket_path().exists() {
             prop_assert!(Instant::now() < deadline, "the service never stopped");
             std::thread::sleep(Duration::from_millis(20));
         }

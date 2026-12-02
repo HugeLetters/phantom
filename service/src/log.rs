@@ -64,7 +64,7 @@ impl Write for Stderr {
         {
             let _one_at_a_time = ROTATING.lock().unwrap_or_else(|e| e.into_inner());
             // A failed rotation leaves the log as it was: it only keeps growing.
-            let _ = rotate_if_full(&proto::data_dir().join("service.log"), CAP, io::stderr().as_fd());
+            let _ = rotate_if_full(&proto::files::data_dir().join("service.log"), CAP, io::stderr().as_fd());
         }
         io::stderr().write(buf)
     }

@@ -325,7 +325,7 @@ pub fn load(dir: &Path) -> machine::State {
     let (state, dropped) = decode(&bytes);
     if dropped > 0 {
         warn!(dropped, "{FILE} had what this build can't read: dropped, the file kept as undo.invalid.json");
-        if let Err(e) = std::fs::write(proto::tolerant::invalid_copy(&path), &bytes) {
+        if let Err(e) = std::fs::write(proto::files::invalid_copy(&path), &bytes) {
             warn!(error = %e, "failed to keep the invalid {FILE}");
         }
     }

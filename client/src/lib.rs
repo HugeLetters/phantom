@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use connection::{Build, Do, Observed, State, World};
+use proto::files::{data_dir, socket_path};
 use proto::{
     AbsolutePath, AddSource, Added, Details, Refusal, Request, Response, Setting, Settings, Snapshot, Status, TorrentCommand, TorrentId,
-    TorrentInfo, TorrentRefusal, data_dir, socket_path,
+    TorrentInfo, TorrentRefusal,
 };
 
 pub mod connection;
@@ -593,13 +594,13 @@ fn held() -> Observed {
     match data_dir_held() {
         Ok(true) => Observed::Going { progress: None },
         Ok(false) => Observed::Gone,
-        Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::lock_path().display())),
+        Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::files::lock_path().display())),
     }
 }
 
 /// Whether a service holds the data dir's lock: starting, serving or stopping.
 fn data_dir_held() -> std::io::Result<bool> {
-    let lock = match File::open(proto::lock_path()) {
+    let lock = match File::open(proto::files::lock_path()) {
         Ok(lock) => lock,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
