@@ -326,7 +326,7 @@ impl Actor {
             // files would do something to now.
             Back::Files { previous, .. } => {
                 let there = in_list.filter(|t| t.id == entry.id);
-                undo::files_back(there.map(|t| &t.lifecycle))?;
+                lifecycle::undo::files_back(there.map(|t| &t.lifecycle))?;
                 // Moved since (#24): an undo pressed while a Move of it waited its turn comes after
                 // it. Its files' paths aren't the ones they went to the Trash from any more, even
                 // where the new destination holds the old one.

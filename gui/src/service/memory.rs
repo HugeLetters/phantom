@@ -55,6 +55,8 @@ use client::Failure;
 
 use super::{AddError, AddRequest, Connection, Done, Incoming, Live, Service, answer};
 
+#[cfg(test)]
+mod files_back_tests;
 mod moving;
 mod renaming;
 #[cfg(test)]
@@ -1791,11 +1793,8 @@ impl MemoryService {
         let refuse = |why| Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() }));
         let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
         let Some(machine) = self.machines.get(&id).filter(|_| same) else { return refuse(proto::CantUndo::NotInList) };
-        if let proto::Answer::Refused { why } = lifecycle::answer(&machine.state, proto::Action::TrashFiles) {
-            return refuse(match why {
-                TorrentRefusal::DestinationUnavailable { reason, .. } => proto::CantUndo::Destination { reason },
-                _ => proto::CantUndo::Deleting,
-            });
+        if let Err(why) = lifecycle::undo::files_back(Some(&machine.state)) {
+            return refuse(why);
         }
         // A new copy at the path of one, set Normal and downloaded since (#276), goes to the Trash,
         // and the old one takes its place: the check finds what librqbit had of it.
