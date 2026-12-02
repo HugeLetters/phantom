@@ -191,8 +191,8 @@ impl Still {
     /// example `close:minimize,maximize`) draws that one side's only.
     ///
     /// **A copy of Rune's `ButtonLayout::parse`** (`crates/rune/src/window/titlebar/linux.rs`,
-    /// lines 45–72 at rev `2f15e4a`), which Rune keeps `pub(crate)`. Recheck it when Rune is
-    /// updated (#599).
+    /// lines 45–72 at rev `0e48b55`), which Rune keeps `pub(crate)`. Recheck it when Rune is
+    /// updated.
     pub fn gnome(layout: &str) -> Still {
         fn side(names: &str) -> Vec<&str> {
             names.split(',').map(str::trim).filter(|n| matches!(*n, "minimize" | "maximize" | "close")).collect()
@@ -236,8 +236,8 @@ impl WindowFrame for Still {
 /// The room `n` of Rune's round buttons take from the window's edge: its padding, a 34 pt cell
 /// each and 3 pt between. **A copy of Rune's `caption::round_width`**
 /// (`crates/rune/src/window/titlebar/caption.rs`, lines 49–53 and the `ROUND_PAD`, `ROUND_CELL`
-/// and `ROUND_GAP` constants at 30–34, rev `2f15e4a`), which is `pub(super)`, at a whole-pixel
-/// scale (a still's is 2); recheck it when Rune is updated (#599). Only a still uses this: a real
+/// and `ROUND_GAP` constants at 30–34, rev `0e48b55`), which is `pub(super)`, at a whole-pixel
+/// scale (a still's is 2); recheck it when Rune is updated. Only a still uses this: a real
 /// window has Rune's own figure (`Cx::chrome_insets`).
 fn round_buttons(n: usize) -> f32 {
     if n == 0 { 0.0 } else { 7.0 + 34.0 * n as f32 + 3.0 * (n - 1) as f32 }
