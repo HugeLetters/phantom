@@ -2321,6 +2321,8 @@ impl ReferenceStateMachine for EngineModel {
                 Step::Restart => {
                     if !model.pending.is_empty() {
                         model.release();
+                        // The rollback's check ended before the stop: what it read is noted (#718).
+                        model.note_read();
                     }
                     model.restart();
                     Answer::None
@@ -5094,5 +5096,28 @@ fn a_move_after_a_cancelled_check_is_refused_for_a_file_below_an_earlier_checks_
         Add { pack: Some(0), paused: false },
         Burst(vec![DeleteFile { pack: 0, file: 2 }, Check(0), Move(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 2 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+    ]);
+}
+
+/// #718, found by master's long runs: a torrent added again over its pack, the person's file written
+/// over one of its own, then its Delete held at the Trash and undone, and a restart. The stop rolls
+/// the Delete back: the folder comes back from the Trash and the torrent is checked, which finds the
+/// person's file not its own, and the two Phantom made (sparse, nothing downloaded) its own, their
+/// notes naming them: a Delete leaves only the person's. The model's restart, in the same step as
+/// that check, took the files it had just read (not noted yet) for files no note names, the person's.
+#[test]
+fn an_undone_delete_rolled_back_at_a_restart_leaves_only_the_persons_file() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Add { pack: Some(0), paused: false },
+        Selection { delete: true, ids: vec![0, 1] },
+        Add { pack: Some(1), paused: true },
+        Add { pack: Some(0), paused: false },
+        HoldTrash,
+        Overwrite { pack: 0, file: 0 },
+        Delete(3),
+        Undo,
+        Restart,
     ]);
 }
