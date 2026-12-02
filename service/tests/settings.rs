@@ -150,6 +150,9 @@ struct Added {
 struct Case {
     root: PathBuf,
     client: Client,
+    /// The pid of the service running now: `lsof` on the lock scans every process (0.1 s), so it's
+    /// asked once per service, not once per check.
+    pid: String,
     stored: Stored,
     /// By pack.
     added: BTreeMap<usize, Added>,
@@ -245,8 +248,9 @@ impl Case {
         }
         let torrents = packs(root);
         let mut client = connect();
+        let pid = service_pid();
         let stored = Stored::of(&client.settings().unwrap());
-        Self { root: root.to_owned(), client, stored, added: BTreeMap::new(), order: Vec::new(), torrents, _log: log }
+        Self { root: root.to_owned(), client, pid, stored, added: BTreeMap::new(), order: Vec::new(), torrents, _log: log }
     }
 
     /// The list once no torrent is checking: what a restart's done with them.
@@ -266,7 +270,7 @@ impl Case {
         prop_assert_eq!(&Stored::of(settings), &self.stored, "what's stored");
         prop_assert_eq!(limits_applied(), Some(self.stored.speed_limits), "the limits the torrents run with");
         prop_assert_eq!(settings.listening_on, settings.listen_port.port(), "nothing else has the port");
-        let pid = service_pid();
+        let pid = self.pid.clone();
         prop_assert_eq!(listening(&pid), vec![settings.listening_on.get()], "one session, listening where it says");
         let list = self.settled();
         let mut ids: Vec<TorrentId> = list.iter().map(|t| t.id).collect();
@@ -287,17 +291,19 @@ impl Case {
         // The service hears of each snapshot on its own time.
         let downloading = list.iter().any(|t| matches!(t.status, Status::Downloading | Status::FetchingInfo | Status::Checking));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while keeps_awake(&pid) != (self.stored.keep_awake && downloading) && Instant::now() < deadline {
+        let mut held = keeps_awake(&pid);
+        while held != (self.stored.keep_awake && downloading) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
+            held = keeps_awake(&pid);
         }
-        prop_assert_eq!(keeps_awake(&pid), self.stored.keep_awake && downloading, "kept awake, downloading: {}", downloading);
+        prop_assert_eq!(held, self.stored.keep_awake && downloading, "kept awake, downloading: {}", downloading);
         Ok(())
     }
 
     /// Stops the service. While it stops (its socket is still there, which it removes last), the
     /// Mac is no longer kept awake: the last look before the socket goes finds no assertion.
     fn stop(&mut self) -> Result<(), TestCaseError> {
-        let pid = service_pid();
+        let pid = self.pid.clone();
         self.client.shutdown().unwrap();
         let mut last = None;
         loop {
@@ -327,7 +333,7 @@ impl Case {
         }
         self.run(Step::KeepAwake(Some(false)))?;
         self.run(Step::KeepAwake(Some(true)))?;
-        prop_assert!(keeps_awake(&service_pid()), "kept awake before the stop");
+        prop_assert!(keeps_awake(&self.pid), "kept awake before the stop");
         self.stop()
     }
 
@@ -357,9 +363,8 @@ impl Case {
             Step::Destination(i) => {
                 let folder = i.map(|i| folder(&self.root, i));
                 self.stored.default_destination = folder.clone();
-                let pid = service_pid();
                 let answer = self.client.set_setting(Setting::DefaultDestination(folder)).unwrap();
-                prop_assert_eq!(service_pid(), pid);
+                prop_assert_eq!(service_pid(), self.pid.clone());
                 answer
             }
             Step::MissingDestination => {
@@ -413,7 +418,6 @@ impl Case {
             }
             Step::ConnectDuringRestart(port) => {
                 self.stored.listen_port = ListenPort::Pinned(port);
-                let pid = service_pid();
                 let mut changer = connect();
                 let change = std::thread::spawn(move || changer.set_setting(Setting::ListenPort(Some(port))));
                 let mut met = 0;
@@ -425,7 +429,7 @@ impl Case {
                     prop_assert!(started.elapsed() < Duration::from_secs(30), "and not timed out");
                     met += 1;
                 }
-                prop_assert_eq!(service_pid(), pid, "the same service");
+                prop_assert_eq!(service_pid(), self.pid.clone(), "the same service");
                 change.join().unwrap().unwrap()
             }
             Step::FolderWhilePinnedTaken { port, folder: i } => {
@@ -437,7 +441,7 @@ impl Case {
                 let changed = self.client.set_setting(Setting::DefaultDestination(Some(folder.clone()))).unwrap();
                 prop_assert_eq!(engine_restarts(), restarts, "a new folder doesn't restart the engine");
                 prop_assert_eq!(changed.listening_on, pinned.listening_on, "and it listens where it did");
-                prop_assert_eq!(listening(&service_pid()), vec![pinned.listening_on.get()]);
+                prop_assert_eq!(listening(&self.pid), vec![pinned.listening_on.get()]);
                 drop(held);
                 self.stored.default_destination = Some(folder);
                 self.stored.listen_port = ListenPort::Picked(port);
@@ -446,6 +450,7 @@ impl Case {
             Step::Restart => {
                 self.stop()?;
                 self.client = connect();
+                self.pid = service_pid();
                 self.client.settings().unwrap()
             }
         };

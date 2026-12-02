@@ -1630,6 +1630,12 @@ impl Actor {
         self.watcher.as_ref().expect("the watcher started").gate.clone()
     }
 
+    /// The folders the file watcher has started watching.
+    #[cfg(all(test, not(target_os = "macos")))]
+    pub(super) fn watching_folders(&self) -> BTreeSet<PathBuf> {
+        self.watcher.as_ref().expect("the watcher started").watched()
+    }
+
     #[cfg(test)]
     pub(super) fn seeding(&self) -> seeding::Limits {
         self.seeding

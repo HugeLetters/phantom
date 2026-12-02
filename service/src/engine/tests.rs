@@ -264,26 +264,18 @@ async fn watching(engine: &Engine, folder: &Path) {
     panic!("the watcher never reported a change under {}", folder.display());
 }
 
-/// Waits until the engine's file watcher reports a change under `folder`. Elsewhere than macOS
-/// (inotify) a file made and removed at once is no change the watcher reports (its folder's own
-/// isn't one): the file is made, and removed once the watcher has gathered that.
+/// Waits until the engine's file watcher is watching `folder`. Elsewhere than macOS (inotify) the
+/// watch is in place once it's started, which the watcher says: no file need be made and removed.
 #[cfg(not(target_os = "macos"))]
 async fn watching(engine: &Engine, folder: &Path) {
-    let probe = folder.join(".watched");
-    for _ in 0..20 {
-        let seen = engine.inspect(|a| a.changes_seen).await;
-        std::fs::write(&probe, b"").unwrap();
-        // Past the watcher's `files::DEBOUNCE` (250 ms): the file made is gathered alone.
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        std::fs::remove_file(&probe).unwrap();
-        for _ in 0..100 {
-            if engine.inspect(move |a| a.changes_seen > seen).await {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+    for _ in 0..1000 {
+        let folder = folder.to_owned();
+        if engine.inspect(move |a| a.watching_folders().contains(&folder)).await {
+            return;
         }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("the watcher never reported a change under {}", folder.display());
+    panic!("the watcher never started watching {}", folder.display());
 }
 
 /// Runs `run` of each of `cases` side by side, `width` at a time: each in its own temp dir with its
