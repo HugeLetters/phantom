@@ -948,7 +948,22 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
                 move |s: &mut SettingsWindow| choose_chip(s, id.as_deref(), half),
             )
         });
-        ui.icon_tile(key, image, label, help, chips.to_vec(), remove)
+        let action = match id {
+            None => display::follow_theme_help().to_owned(),
+            Some(_) => display::use_icon(&shown, "Light and Dark"),
+        };
+        let both = id.map(str::to_owned);
+        ui.icon_tile(
+            key,
+            image,
+            label,
+            &action,
+            help,
+            chip_in_use(icon, id, None),
+            chips.to_vec(),
+            remove,
+            move |s: &mut SettingsWindow| choose_chip(s, both.as_deref(), None),
+        )
     };
     let mut tiles = vec![tile(
         "icon-follow".into(),
