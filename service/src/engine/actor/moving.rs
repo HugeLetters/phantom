@@ -41,12 +41,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
-use lifecycle::moving::{self as stages, Stage, Task};
+use lifecycle::moving::{self as stages, AtName, Go, Stage, Task};
 use proto::{AbsolutePath, Action, Answered, CantUndo, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
 use tracing::warn;
 
-use super::super::files::{self, Destination};
-use super::super::moving::{self, Refused, Restored, Stop};
+use super::super::files;
+use super::super::moving::{self, Restored, Stop};
 use super::super::notes::{self, Identity};
 use super::super::store::{Moving, Names};
 use super::super::undo::{Back, Entry};
@@ -220,23 +220,23 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::Rename)).await?;
-        self.may_move(id)?;
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
-        if record.disk_name().as_deref() == Some(name.as_str()) {
-            return Ok(false);
-        }
-        self.name_free(id, &record.destination, &name)?;
         let to = record.destination.clone();
-        let plan = self.plan_in(id, &to, Some(&name), None)?;
-        self.begin(id, to, Some(name), plan).await
+        let at_name = match record.disk_name().as_deref() == Some(name.as_str()) {
+            true => AtName::Own,
+            false => self.at_name(id, &to, &name)?,
+        };
+        match self.plan_in(id, &to, stages::To::Own, Some(&name), Some(at_name), None)? {
+            Some(plan) => self.begin(id, to, Some(name), plan).await,
+            None => Ok(false),
+        }
     }
 
-    /// Whether torrent `id` can take the name `name` in the folder `to` (#331), as a Rename into its
-    /// own destination or a Move under a new name (#270): refused if anything is at it (never merged
-    /// into), or it's another listed torrent's place.
-    fn name_free(&self, id: TorrentId, to: &std::path::Path, name: &str) -> Result<(), Failure> {
-        let refused = |why| Failure::torrent(id, why);
-        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
+    /// What's at the name `name` in the folder `to` for torrent `id` (#331), as a Rename into its
+    /// own destination or a Move under a new name (#270) finds it: anything at all (never merged
+    /// into), the torrent itself in another spelling, or another listed torrent's place.
+    fn at_name(&self, id: TorrentId, to: &std::path::Path, name: &str) -> Result<AtName, Failure> {
+        let record = &self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?.record;
         let location = record.location().context("a torrent with info has a location")?;
         let at = to.join(name);
         let path = || AbsolutePath::new(at.clone()).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()));
@@ -244,11 +244,10 @@ impl Actor {
             // The torrent itself, on a drive that doesn't tell cases apart.
             let own = std::fs::symlink_metadata(&location).ok().map(|m| moving::Ino::of(&m));
             let had = record.disk_name().unwrap_or_default();
-            return Err(refused(match (own == Some(moving::Ino::of(&there)), moving::normalized(&had) == moving::normalized(&name)) {
-                (true, true) => TorrentRefusal::OnlyNormalization,
-                (true, false) => TorrentRefusal::OnlyCase,
-                (false, _) => TorrentRefusal::NameTaken { path: path()? },
-            }));
+            return Ok(match own == Some(moving::Ino::of(&there)) {
+                true => AtName::Itself { alike: moving::normalized(&had) == moving::normalized(name) },
+                false => AtName::Taken(path()?),
+            });
         }
         let folded = |p: &std::path::Path| moving::normalized(&p.to_string_lossy().to_lowercase());
         let other = self.torrents.values().filter(|t| t.record.id != id).find(|t| {
@@ -258,11 +257,10 @@ impl Actor {
             })
         });
         match other {
-            Some(other) => Err(refused(TorrentRefusal::NameOfAnother { path: path()?, other: name_of(&other.record) })),
-            None => Ok(()),
+            Some(other) => Ok(AtName::Anothers { path: path()?, other: name_of(&other.record) }),
+            None => Ok(AtName::Free),
         }
     }
-
     /// Whether a Remove or a Delete of torrent `id` waits behind step `seq` on its lane (a Move
     /// joins its lane at its turn, so by place, not by seq).
     fn removed_behind(&self, seq: u64, id: TorrentId) -> bool {
@@ -274,15 +272,15 @@ impl Actor {
         })
     }
 
-    /// Whether torrent `id` may move now, as [`lifecycle::may_move`] decides from its files on disk:
-    /// refused while one it gets isn't there as it must be, whatever its phase says (ADR 0014). While a
-    /// check is due, under way or was cancelled, nothing is known since it began, so each file is held
-    /// to what was had of it then (`before_check`, kept through a cancel and a restart), not to what
-    /// librqbit says during or after it.
-    fn may_move(&self, id: TorrentId) -> Result<(), Failure> {
-        let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
+    /// Whether a file torrent `id` gets isn't there as it must be, by its files on disk, whatever
+    /// its phase says (ADR 0014): a Move or a Rename is refused then. While a check is due, under
+    /// way or was cancelled, nothing is known since it began, so each file is held to what was had
+    /// of it then (`before_check`, kept through a cancel and a restart), not to what librqbit says
+    /// during or after it.
+    fn missing(&self, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
         let phase = &torrent.lifecycle.phase;
-        let unknown = matches!(phase, Phase::CheckDue | Phase::Checking) || phase.unchecked();
+        let unknown = phase.being_checked() || phase.unchecked();
         let bar = match (&torrent.record.info, unknown) {
             (Some(info), true) => {
                 let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
@@ -296,8 +294,7 @@ impl Actor {
             .map(|e| files::Expected { progress_bytes: e.progress_bytes.max(bar(e.index)), ..e })
             .collect();
         let shared = torrent.record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
-        let missing = files::disk_of(&expected, &torrent.record.notes, &shared).files.values().any(files::Found::is_missing);
-        lifecycle::may_move(phase, missing).map_err(|why| Failure::torrent(id, why))
+        files::disk_of(&expected, &torrent.record.notes, &shared).files.values().any(files::Found::is_missing)
     }
 
     /// Torrent `id`'s plan for a move into `to`, decided on it as it is now: whether it moves,
@@ -313,61 +310,76 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::Move)).await?;
-        self.may_move(id)?;
-        let refused = |why| Failure::torrent(id, why);
-        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
-        let to = Destination::parse(to).map_err(|reason| Failure::Refused(proto::Refusal::Destination { reason }))?.into_path();
-        if moving::same_folder(&record.destination, &to) {
-            return Err(refused(TorrentRefusal::AlreadyThere));
-        }
+        let record = &self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?.record;
         let location = record.location().context("a torrent with info has a location")?;
-        if moving::inside(&to, &location) {
-            return Err(refused(TorrentRefusal::IntoItself));
+        let into = stages::To::Folder(match files::unavailable(&to) {
+            Some(reason) => stages::Folder::Unreachable(reason),
+            None if moving::same_folder(&record.destination, &to) => stages::Folder::Same,
+            None if moving::inside(&to, &location) => stages::Folder::Inside,
+            None => stages::Folder::Elsewhere,
+        });
+        let at_name = name.map(|name| self.at_name(id, &to, name)).transpose()?;
+        match self.plan_in(id, &to, into, name, at_name, clash)? {
+            Some(plan) => Ok((to, plan)),
+            None => Err(anyhow::anyhow!("a Move with nothing to do").into()),
         }
-        if let Some(name) = name {
-            self.name_free(id, &to, name)?;
-        }
-        let plan = self.plan_in(id, &to, name, clash)?;
-        Ok((to, plan))
     }
 
-    /// Torrent `id`'s plan for a move into `to`, under `name` there if it's given one, `clash`
-    /// answering what's at its paths there. Another torrent's file at one of its new paths is never
-    /// replaced nor taken (#270), whatever the clash's answer: refused before it's asked about.
-    fn plan_in(&self, id: TorrentId, to: &AbsolutePath, name: Option<&str>, clash: Option<&Answered>) -> Result<moving::Plan, Failure> {
-        let refused = |why| Failure::torrent(id, why);
-        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
-        let not_done = not_done(record, to);
+    /// Torrent `id`'s plan for a move into `to` (`into`), under `name` there if it's given one
+    /// (`at_name` saying what's at it), `clash` answering what's at its paths there: as
+    /// [`stages::ladder`] decides from what's on disk now, `None` if there's nothing to do. Another
+    /// torrent's file at one of its new paths is never replaced nor taken (#270), whatever the
+    /// clash's answer: refused before it's asked about.
+    fn plan_in(
+        &self,
+        id: TorrentId,
+        to: &AbsolutePath,
+        into: stages::To,
+        name: Option<&str>,
+        at_name: Option<AtName>,
+        clash: Option<&Answered>,
+    ) -> Result<Option<moving::Plan>, Failure> {
+        let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?;
+        let record = &torrent.record;
+        let absolute = |path: PathBuf| AbsolutePath::new(path).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()));
         let files = inside(record);
         let news: Vec<(usize, PathBuf)> = files.iter().map(|(i, path)| (*i, moving::new_path(path, name))).collect();
-        if let Some((path, _)) = moving::anothers(to, &news, self.others_files(id)) {
-            return match AbsolutePath::new(path) {
-                Ok(path) => Err(refused(TorrentRefusal::AnothersFiles { path })),
-                Err(path) => Err(anyhow::anyhow!("not an absolute path: {}", path.display()).into()),
-            };
-        }
+        let anothers = moving::anothers(to, &news, self.others_files(id)).map(|(path, _)| absolute(path)).transpose()?;
+        let found = match moving::found_in(to, name, &files) {
+            Ok(found) => Ok(found),
+            Err(path) => Err(absolute(path)?),
+        };
+        let phase = &torrent.lifecycle.phase;
+        let asked = stages::Asked {
+            files: match self.missing(id) {
+                true => stages::Files::Missing { checking: phase.being_checked() },
+                false => stages::Files::Present,
+            },
+            to: into,
+            name: at_name,
+            at_destination: stages::AtDestination { anothers, found, answer: clash },
+        };
+        let taken = match stages::ladder(&asked) {
+            Ok(Go::Moves) => asked.at_destination.found.unwrap_or_default(),
+            Ok(Go::Nothing) => return Ok(None),
+            Err(refused) => {
+                return Err(match refused.named(&asked.to, || name_of(record)) {
+                    Ok(why) => Failure::torrent(id, why),
+                    Err(reason) => Failure::Refused(proto::Refusal::Destination { reason }),
+                });
+            }
+        };
         let renames = moving::same_volume(&record.destination, to);
         #[cfg(test)]
         let renames = renames && !self.move_hold.copies;
         // Its files don't match, or the last check found some not its own: only its own move (#374).
-        let phase = &self.torrents[&id].lifecycle.phase;
         let leaves = match lifecycle::gate::takes(phase, &record.theirs, &super::noted_now(record)) {
             lifecycle::gate::Takes::All => BTreeSet::new(),
             lifecycle::gate::Takes::Only(own) => files.iter().map(|(i, _)| *i).filter(|i| !own.contains(i)).collect(),
         };
-        moving::plan(&record.destination, to, name, &record.info_hash, &files, &leaves, clash, renames).map_err(|r| match r {
-            Refused::Clash(files) => refused(TorrentRefusal::Clash { files }),
-            Refused::Changed(path) => match AbsolutePath::new(path) {
-                Ok(path) => refused(TorrentRefusal::ClashChanged { path }),
-                Err(path) => anyhow::anyhow!("not an absolute path: {}", path.display()).into(),
-            },
-            Refused::NotAFolder(path) => match AbsolutePath::new(path) {
-                Ok(path) => refused(not_done(NotMoved::NotAFolder { path })),
-                Err(path) => anyhow::anyhow!("not an absolute path: {}", path.display()).into(),
-            },
-        })
+        let choice = clash.map(|answer| answer.choice);
+        Ok(Some(moving::plan(&record.destination, to, name, &record.info_hash, &files, &leaves, &taken, choice, renames)))
     }
-
     /// Where every torrent in the list but `id` has its files: at their paths, and for one moving,
     /// in its old destination, its staging folder and its new one too; and those being added, or
     /// brought back by an undo ([`super::super::places`]).
@@ -421,7 +433,7 @@ impl Actor {
     }
 
     /// A name torrent `id` could take in the folder `to`: its own with ` (2)`, ` (3)`… added (before
-    /// the extension, for a torrent of one file), the first that `name_free` and `plan_in` accept
+    /// the extension, for a torrent of one file), the first that `at_name` finds free and no other torrent has a file at
     /// now, as a Move under that name would be: nothing at it, no other torrent's path.
     pub(super) fn free_name(&self, id: TorrentId, to: &AbsolutePath) -> Result<proto::FileName, Failure> {
         let record = &self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?.record;
@@ -434,19 +446,10 @@ impl Actor {
         let files = inside(record);
         for n in 2..=proto::FileName::MAX_NUMBER {
             let free = proto::FileName::numbered(stem, n, extension).context("no name fits")?;
-            match self.name_free(id, to, free.as_str()) {
-                Ok(()) => {}
+            match self.at_name(id, to, free.as_str())? {
+                AtName::Free => {}
                 // Taken, or the torrent's own place spelled so: the next number.
-                Err(Failure::Refused(proto::Refusal::Torrent {
-                    why:
-                        TorrentRefusal::NameTaken { .. }
-                        | TorrentRefusal::NameOfAnother { .. }
-                        | TorrentRefusal::OnlyCase
-                        | TorrentRefusal::OnlyNormalization,
-                    ..
-                })) => continue,
-                // Anything else won't change with the number: no suggestion.
-                Err(other) => return Err(other),
+                AtName::Own | AtName::Itself { .. } | AtName::Taken(_) | AtName::Anothers { .. } => continue,
             }
             let news: Vec<(usize, PathBuf)> = files.iter().map(|(i, path)| (*i, moving::new_path(path, Some(free.as_str())))).collect();
             if moving::anothers(to, &news, self.others_files(id)).is_none() {

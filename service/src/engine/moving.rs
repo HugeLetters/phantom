@@ -31,7 +31,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use proto::{AbsolutePath, Answered, Clash, Found, NotMoved, Unavailable};
+use proto::{AbsolutePath, Clash, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
 
 use super::Progress;
@@ -117,19 +117,6 @@ pub struct Item {
     /// that is its source was renamed; any other was copied. None: nothing of it moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staged: Option<Ino>,
-}
-
-/// Why a move can't be planned.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Refused {
-    /// Something is at these paths its files would take, and nothing says what to do with them.
-    Clash(Vec<Found>),
-    /// What's at this path isn't what the clash was answered for: it wasn't there then, or it's
-    /// another file, or it was written since.
-    Changed(PathBuf),
-    /// Something other than a real folder is on the way to one of them, or other than a file is at
-    /// one: nothing goes through it, nor over it.
-    NotAFolder(PathBuf),
 }
 
 /// How [`stage`] ended short of having every file staged.
@@ -281,13 +268,36 @@ fn found(path: &Path, m: &std::fs::Metadata) -> Option<Found> {
     Some(Found { path, dev: m.dev(), ino: m.ino(), len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() })
 }
 
+/// The files at the paths torrent `files` (each by index, with its path inside its destination)
+/// would take in `to`, under `name` there if it's given one: what a clash is about
+/// ([`lifecycle::moving::clash`]). Or the path where something other than a real folder is on the
+/// way to one of them, or other than a file is at one: nothing goes through it, nor over it.
+pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Result<Vec<Found>, PathBuf> {
+    let mut taken = Vec::new();
+    for (_, path) in files {
+        let path = &new_path(path, name);
+        let new = to.join(path);
+        let folders = path.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty());
+        for folder in folders.map(|a| to.join(a)) {
+            if meta(&folder).is_some_and(|m| !m.file_type().is_dir()) {
+                return Err(folder);
+            }
+        }
+        match meta(&new) {
+            None => {}
+            Some(m) if m.file_type().is_file() => taken.extend(found(&new, &m)),
+            Some(_) => return Err(new),
+        }
+    }
+    Ok(taken)
+}
+
 /// The move of torrent `hash`'s `files` (each by index, with its path inside its destination) from
 /// the destination `from` into `to`, under `name` there if it's given one (its own folder's, or its
-/// one file's: a Rename, #331, moves it into its own destination so), `clash` saying what to do
-/// with what's at their paths there: only with the files it was answered for, as they were then
-/// (#270). Anything else there, or one of them changed, refuses it, whatever the choice: nothing
-/// goes to the Trash, or is taken as the torrent's, that the person wasn't asked about. Those of
-/// `leaves` (by index), the person's files, stay where they are.
+/// one file's: a Rename, #331, moves it into its own destination so), once
+/// [`lifecycle::moving::ladder`] let it go: `taken`, the files found at their paths there
+/// ([`found_in`]), are replaced or taken as `choice` says. Those of `leaves` (by index), the
+/// person's files, stay where they are.
 #[allow(clippy::too_many_arguments, reason = "each is a fact the plan is made of; the engine's lints are #586's")]
 pub fn plan(
     from: &Path,
@@ -296,37 +306,12 @@ pub fn plan(
     hash: &str,
     files: &[(usize, PathBuf)],
     leaves: &BTreeSet<usize>,
-    clash: Option<&Answered>,
+    taken: &[Found],
+    choice: Option<Clash>,
     renames: bool,
-) -> Result<Plan, Refused> {
+) -> Plan {
     let source = |path: &Path| reached(from, path).map(|m| (Ino::of(&m), m.len()));
     let new_path = |path: &Path| new_path(path, name);
-    let mut taken = Vec::new();
-    for (_, path) in files {
-        let path = &new_path(path);
-        let new = to.join(path);
-        let folders = path.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty());
-        for folder in folders.map(|a| to.join(a)) {
-            if meta(&folder).is_some_and(|m| !m.file_type().is_dir()) {
-                return Err(Refused::NotAFolder(folder));
-            }
-        }
-        match meta(&new) {
-            None => {}
-            Some(m) if m.file_type().is_file() => taken.extend(found(&new, &m)),
-            Some(_) => return Err(Refused::NotAFolder(new)),
-        }
-    }
-    let choice = match clash {
-        None if taken.is_empty() => None,
-        None => return Err(Refused::Clash(taken)),
-        Some(answered) => {
-            if let Some(changed) = taken.iter().find(|f| !answered.found.contains(f)) {
-                return Err(Refused::Changed(changed.path.to_path_buf()));
-            }
-            Some(answered.choice)
-        }
-    };
     let items = files.iter().map(|(index, path)| {
         let renamed = Some(new_path(path)).filter(|new| new != path);
         let new = to.join(renamed.as_deref().unwrap_or(path));
@@ -347,20 +332,14 @@ pub fn plan(
             staged: None,
         }
     });
-    Ok(Plan {
-        from: from.to_owned(),
-        to: to.to_owned(),
-        staging: to.join(format!(".phantom-moving-{hash}")),
-        renames,
-        items: items.collect(),
-    })
+    Plan { from: from.to_owned(), to: to.to_owned(), staging: to.join(format!(".phantom-moving-{hash}")), renames, items: items.collect() }
 }
 
 /// Where a folder is ([`folder_place`]).
 pub type Place = (Option<Ino>, String);
 
 /// Where the folder `path` is: its inode if it's on disk, else its nearest ancestor on disk's and the
-/// rest folded as `name_free` folds a name (Unicode composed, lower case), so the same place in
+/// rest folded as `at_name` folds a name (Unicode composed, lower case), so the same place in
 /// another spelling is the same.
 pub fn folder_place(path: &Path) -> Place {
     let folded = |p: &Path| normalized(&p.to_string_lossy().to_lowercase());

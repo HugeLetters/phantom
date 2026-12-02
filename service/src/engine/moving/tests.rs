@@ -4,7 +4,38 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::engine::Progress;
+use proto::Answered;
 
+/// Why a move isn't planned, as these tests tell it.
+#[derive(Debug, Clone, PartialEq)]
+enum Refused {
+    Clash(Vec<Found>),
+    Changed(PathBuf),
+    NotAFolder(PathBuf),
+}
+
+/// A move's plan as the engine makes it: what's at its new paths ([`found_in`]), what the shared
+/// ladder says of a clash about them ([`lifecycle::moving::clash`]), then the plan.
+#[allow(clippy::too_many_arguments, reason = "as `super::plan`")]
+fn plan(
+    from: &Path,
+    to: &Path,
+    name: Option<&str>,
+    hash: &str,
+    files: &[(usize, PathBuf)],
+    leaves: &BTreeSet<usize>,
+    answer: Option<&Answered>,
+    renames: bool,
+) -> Result<Plan, Refused> {
+    let taken = found_in(to, name, files).map_err(Refused::NotAFolder)?;
+    match lifecycle::moving::clash(&taken, answer) {
+        Ok(()) => {}
+        Err(proto::TorrentRefusal::Clash { files }) => return Err(Refused::Clash(files)),
+        Err(proto::TorrentRefusal::ClashChanged { path }) => return Err(Refused::Changed(path.to_path_buf())),
+        Err(other) => panic!("not a clash's: {other:?}"),
+    }
+    Ok(super::plan(from, to, name, hash, files, leaves, &taken, answer.map(|a| a.choice), renames))
+}
 /// What the person does to a move's files after the stage's `k`th chunk (or file, renamed).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum During {
