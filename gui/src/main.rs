@@ -266,6 +266,21 @@ fn recent_demo(s: &mut Phantom) {
     }
 }
 
+/// The second torrent's row menu open, with recent folders; its Move to ▸ open too if `move_to`.
+fn row_menu_scene(s: &mut Phantom, move_to: bool) {
+    listed(s, moves());
+    recent_demo(s);
+    s.table.select("1");
+    model::look_at_disk(s);
+    // What the list offers, as its first frame registers it: the menu lists these.
+    s.mounted.offer(commands::OnTorrents::ALL);
+    let open = menu::Open::Row { id: 1, at: (240.0, 110.0) };
+    overlay::open_menu(s, open);
+    if move_to {
+        s.move_sub = Some(open);
+    }
+}
+
 /// A name longer than the details header's room for it, in `rename-long`.
 const LONG_ISO: &str = "ubuntu-24.04.3-desktop-amd64 (Noble Numbat, the point release with the long description of its build).iso";
 
@@ -648,6 +663,12 @@ fn spec() -> AppSpec<Phantom> {
                 s.menu = menu::Menu::Open(menu::Open::Main);
                 s.main_menu = views::main_menu::Subs::at("Torrent");
             }),
+            // Its View ▸ Columns: a ✓ by each column shown.
+            ("main-menu-columns", |s| {
+                band_scene(s, "appmenu:close");
+                s.menu = menu::Menu::Open(menu::Open::Main);
+                s.main_menu = views::main_menu::Subs::inside("View", "Columns");
+            }),
             // The window (#33): a torrent in an error, at a seeding limit; a list of two torrents, one of many
             // files, the pane taking the room; the Info tab; the columns in another order.
             ("pane-error", |s| {
@@ -976,6 +997,10 @@ fn spec() -> AppSpec<Phantom> {
                 s.service = Box::new(moves());
                 recent_demo(s);
             }),
+            // A torrent's row menu, as a right-click on its row opens it, and with its Move to ▸ open:
+            // the default folder, the recent ones, Other….
+            ("row-menu", |s| row_menu_scene(s, false)),
+            ("row-menu-move-to", |s| row_menu_scene(s, true)),
             ("notice", |s| {
                 s.service = Box::new(demo_service());
                 s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));

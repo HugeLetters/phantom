@@ -8,6 +8,7 @@ use super::*;
 use crate::menu::{Menu, Open};
 use crate::menu_bar::{Around, Item, Keys};
 use crate::platform::band::{Linux, Mac, Side, Still};
+use crate::ui::Entry;
 use crate::views::toolbar::{DRAG_MIN, PLACEHOLDERS};
 
 const AROUND: Around = Around { front: Some(Which::Main), panel: false };
@@ -236,6 +237,79 @@ fn the_main_menu_shows_the_menu_bars_items_greyed_as_it_greys_them() {
         assert_eq!(top[5..], bar_rows(&app.items)[..], "{state}: the app menu's own");
         // Something in each state is greyed, and something isn't: the states reach both.
         assert!(bar.iter().flat_map(|m| bar_rows(&m.items)).any(|r| !r.enabled), "{state}: something greyed");
+    }
+}
+
+/// A menu draws a gutter (a column for an icon or a ✓) only where one of its items shows one: the
+/// main menu's top level (File, Edit…, Settings…, Quit) has none, nor have Edit ▸ and Window ▸,
+/// whose items have no icon; Torrent ▸, File ▸ and View ▸ have theirs (#710).
+#[test]
+fn a_main_menu_has_a_gutter_only_where_an_item_shows_an_icon_or_a_check() {
+    let mut rt = on_linux(MemoryService::new().with_torrents(vec![torrent(0, "Running")]), LAYOUTS[0], true);
+    tap(&mut rt, "rows/0");
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    let (top, gutter) = menu_lines(&rt, "main-menu");
+    assert!(top.iter().all(|(_, icon)| !icon), "no icon at the top: {top:?}");
+    assert!(!gutter, "no gutter at the top: {top:?}");
+    for (menu, want) in [("Edit", false), ("Window", false), ("File", true), ("Torrent", true), ("View", true)] {
+        let key = click_row(&mut rt, "main-menu", menu);
+        let (lines, gutter) = menu_lines(&rt, &format!("{key}-sub"));
+        assert_eq!(gutter, want, "{menu} ▸: {lines:?}");
+        assert_eq!(lines.iter().any(|(_, icon)| *icon), want, "{menu} ▸ draws an icon: {lines:?}");
+    }
+}
+
+/// ☰ ▸ Torrent shows each command's icon, the one the row menu shows for it: both read it from the
+/// command's declaration (#710).
+#[test]
+fn the_main_menus_torrent_menu_shows_the_row_menus_icons() {
+    use crate::commands::{Offer, OnTorrents};
+    let mut rt = on_linux(MemoryService::new().with_torrents(vec![torrent(0, "Running")]), LAYOUTS[0], true);
+    tap(&mut rt, "rows/0");
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    let key = click_row(&mut rt, "main-menu", "Torrent");
+    let (lines, _) = menu_lines(&rt, &format!("{key}-sub"));
+    assert!(lines.iter().all(|(_, icon)| *icon), "every item has its icon drawn: {lines:?}");
+
+    let icons = |entries: &[Entry]| -> Vec<(String, Option<crate::ui::Icon>)> {
+        entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Choice { id, icon, .. } | Entry::Disabled { id, icon, .. } | Entry::Sub { id, icon, .. } => {
+                    Some((id.to_string(), *icon))
+                }
+                Entry::Title(_) | Entry::Separator => None,
+            })
+            .collect()
+    };
+    let every: Vec<(OnTorrents, Offer)> = OnTorrents::ALL.into_iter().map(|c| (c, Offer::Enabled)).collect();
+    let row = icons(&crate::views::row_menu::entries(&every, 1, &[], false));
+    let main = crate::views::main_menu::drawn(&rt.state);
+    let Some(Entry::Sub { entries, .. }) = main.iter().find(|e| matches!(e, Entry::Sub { label, .. } if label == "Torrent")) else {
+        panic!("no Torrent ▸")
+    };
+    let torrent = icons(entries);
+    assert_eq!(torrent.len(), lines.len());
+    for (id, icon) in &torrent {
+        let (_, want) = row.iter().find(|(r, _)| r == id).unwrap_or_else(|| panic!("{id} in the row menu"));
+        assert!(icon.is_some(), "{id} has an icon");
+        assert_eq!(icon, want, "{id}: the row menu's icon");
+    }
+}
+
+/// ☰ ▸ View ▸ Columns keeps its ✓ column: a check by each column shown, every label after it (#710).
+#[test]
+fn the_main_menus_columns_keep_their_check_column() {
+    let mut rt = on_linux(MemoryService::new().with_torrents(vec![torrent(0, "Running")]), LAYOUTS[0], true);
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    let view = click_row(&mut rt, "main-menu", "View");
+    let columns = click_row(&mut rt, &format!("{view}-sub"), "Columns");
+    let (lines, gutter) = menu_lines(&rt, &format!("{columns}-sub"));
+    assert!(gutter, "a ✓ column: {lines:?}");
+    let shown = rt.state.drawn_columns.borrow().clone();
+    for (label, icon) in &lines {
+        let on = shown.iter().any(|c| c.title() == label);
+        assert_eq!(*icon, on, "{label}: ticked as it's shown");
     }
 }
 

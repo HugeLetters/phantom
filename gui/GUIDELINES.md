@@ -39,6 +39,21 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **Settings rows** put their controls after the label; where they don't fit, the row is compact,
   then stacked. A segmented control never cuts: too long even stacked, it becomes a dropdown, which
   never stacks (`tests/settings/fit.rs`).
+- **A menu has a gutter only for what it shows.** The column left of a menu's labels, for an icon
+  or a ✓, is drawn only where one of that menu's items shows an icon or can be checked; each
+  submenu decides for itself. The main menu's top level (File, Edit, Torrent, View, Window,
+  Settings…, Quit) and Edit ▸, Window ▸ and the row menu's Move to ▸ have none; View ▸ Columns and
+  Sort By keep their ✓ column with nothing ticked. This holds in every menu Phantom draws (the main
+  menu, the row, file and columns menus, pull-downs); the macOS menu bar shows no icons
+  (`gutter` in `ui/menu.rs`). Enforced:
+  `a_main_menu_has_a_gutter_only_where_an_item_shows_an_icon_or_a_check` and
+  `the_main_menus_columns_keep_their_check_column` in `gui/src/tests/band.rs`,
+  `move_to_has_no_gutter` in `gui/src/tests/moving.rs`.
+- **A command shows its icon wherever a menu of Phantom's lists it**, the one its declaration names
+  (`commands.rs`): ☰ ▸ Torrent shows the row menu's; File ▸ Add File… and View ▸ Command
+  Palette… show theirs. Items that are macOS's (Edit's, Window's) and those with no command
+  (Settings…, Close Window) have none. Enforced: `the_main_menus_torrent_menu_shows_the_row_menus_icons` in
+  `gui/src/tests/band.rs`.
 - **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`).
 
 ## Gestures

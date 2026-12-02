@@ -1,6 +1,10 @@
 //! A menu of choices: `ui.menu(...)` draws the kit's menu in the current look, for a context menu
 //! at a point or a dropdown under its trigger. Screens say what the choices are and what a pick
 //! or a dismissal does; the look, the keyboard focus and Escape and outside presses are the kit's.
+//!
+//! A menu, and each submenu on its own, has a gutter (a column left of the labels for an icon or a
+//! ✓) only if one of its items shows an icon or can be checked ([`gutter`]): File, Edit… at the
+//! main menu's top have none, so their labels start at the menu's edge.
 
 use std::borrow::Cow;
 
@@ -138,6 +142,7 @@ impl Ui {
         // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
         // Trash)"), and never narrower than a short menu has always been.
         let width = self.menu_width(&entries).max(least);
+        let with_gutter = gutter(&entries);
         let mut menu = rune_kit::Menu::new(key).trigger(trigger).open(open.is_some()).min_width(width);
         menu = match open {
             Some(At::Point(x, y)) => menu.at(x, y),
@@ -147,7 +152,7 @@ impl Ui {
             menu = match entry {
                 Entry::Title(title) => menu.group_label(title),
                 Entry::Separator => menu.separator(),
-                item => menu.item(self.menu_item(item, &on_pick, on_sub.as_ref())),
+                item => menu.item(self.menu_item(item, with_gutter, &on_pick, on_sub.as_ref())),
             };
         }
         // The kit draws a checked item's mark at the right edge; Phantom's is the icon in the gutter
@@ -157,10 +162,11 @@ impl Ui {
         menu.on_close(on_close).build(&kit, layer)
     }
 
-    /// A choice, or a submenu with its own, as the kit draws it.
+    /// A choice, or a submenu with its own, as the kit draws it, in a menu with a `gutter` or not.
     fn menu_item<S: 'static>(
         &self,
         entry: Entry,
+        with_gutter: bool,
         on_pick: &(impl Fn(&mut S, &str, &mut Tx) + Clone + 'static),
         on_sub: Option<&OnSub<S>>,
     ) -> MenuItem {
@@ -175,7 +181,8 @@ impl Ui {
         item = match icon {
             Some(icon) => item.icon(self.icon(icon)),
             // An empty slot the icon's size, so every label starts at the same x.
-            None => item.lead(el().w(14.0).h(14.0)),
+            None if with_gutter => item.lead(el().w(ICON).h(ICON)),
+            None => item,
         };
         match entry {
             Entry::Choice { hint, checked, .. } => {
@@ -200,12 +207,13 @@ impl Ui {
             Entry::Sub { id, entries, open, .. } => {
                 // As wide as its widest item, as the menu itself is: no label cut.
                 let width = self.menu_width(&entries).max(SUB_MIN_WIDTH);
+                let sub_gutter = gutter(&entries);
                 let sub = entries
                     .into_iter()
                     .map(|e| match e {
                         Entry::Title(title) => MenuEntry::Label(title),
                         Entry::Separator => MenuEntry::Separator,
-                        item => MenuEntry::item(self.menu_item(item, on_pick, on_sub)),
+                        item => MenuEntry::item(self.menu_item(item, sub_gutter, on_pick, on_sub)),
                     })
                     .collect();
                 let item = item.submenu(sub, open).submenu_min_width(width);
@@ -222,14 +230,16 @@ impl Ui {
     }
 
     /// How wide a menu of `entries` must be for its widest item to show whole, as the kit lays an
-    /// item out: its padding, its icon, its label and its key, with the gaps between.
+    /// item out: its padding, its icon (in a menu with a [`gutter`]), its label and its key, with the
+    /// gaps between.
     pub fn menu_width(&self, entries: &[Entry]) -> f32 {
         let k = &self.k;
         let measure = |text: &str, style| rune::text::measure(text, &[], style, None).0;
         let hint_style = rune::TextStyle { line_height: 11.0, ..k.ty.small_medium };
+        let icon = if gutter(entries) { ICON + GAP } else { 0.0 };
         let item = |label: &str, hint: &Option<String>| {
             // The item's padding (12 and 6), the icon's slot and its gap, the frame's padding (2 a side).
-            let mut w = 12.0 + 6.0 + ICON + GAP + 4.0 + self.label_width(label);
+            let mut w = 12.0 + 6.0 + icon + 4.0 + self.label_width(label);
             if let Some(hint) = hint {
                 w += GAP + measure(hint, hint_style);
             }
@@ -274,6 +284,17 @@ impl Ui {
         let anchor = self.menu(key, el(), at.map(|(x, y)| At::Point(x, y)), entries, on_pick, on_close, layer);
         layer.push(anchor);
     }
+}
+
+/// Whether a menu of `entries` (its own items, not its submenus') has a gutter: one of them shows an
+/// icon, or can show a ✓ (`checked`), so a menu of ticks keeps its column with none ticked. The
+/// others' labels line up with the iconed ones.
+pub fn gutter(entries: &[Entry]) -> bool {
+    entries.iter().any(|e| match e {
+        Entry::Choice { icon, checked, .. } | Entry::Disabled { icon, checked, .. } => icon.is_some() || checked.is_some(),
+        Entry::Sub { icon, .. } => icon.is_some(),
+        Entry::Title(_) | Entry::Separator => false,
+    })
 }
 
 /// How far from the window's edges a menu stays, as Rune keeps it.

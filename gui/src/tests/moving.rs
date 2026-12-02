@@ -934,6 +934,31 @@ fn move_to_offers_the_default_folder_then_the_recent_ones_in_the_menu_and_the_pa
     assert_eq!(find_torrent(&rt, 0).location, Some(to("/Volumes/Archive/Films/A")), "moved from the palette");
 }
 
+/// Move to ▸'s folders and Other… have no icon, so it has no gutter, while the row menu around it has
+/// its icons' (#710).
+#[test]
+fn move_to_has_no_gutter() {
+    let mut rt = app(three());
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| s.recent.record(to("/Volumes/Archive/Films")));
+    tap(&mut rt, "rows/0");
+    super::right_click_row(&mut rt, 0);
+    super::pick_choice(&mut rt, "row-menu", "Move to");
+    let (row, gutter) = super::menu_lines(&rt, "row-menu");
+    assert!(gutter, "the row menu has its icons: {row:?}");
+    let sub = row_menu_sub(&rt);
+    let (folders, gutter) = super::menu_lines(&rt, &sub);
+    assert_eq!(folders.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Downloads", "Films", "Other…"]);
+    assert!(!gutter, "Move to ▸ has no gutter: {folders:?}");
+}
+
+/// The key of Move to ▸'s submenu, open, without its `-menu`.
+fn row_menu_sub(rt: &Runtime<Phantom>) -> String {
+    let elements = rt.elements();
+    let sub = elements.iter().find(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-sub-menu"))).expect("Move to ▸ open");
+    sub.key.as_deref().unwrap().trim_end_matches("-menu").to_owned()
+}
+
 /// Move to ▸ opens when the pointer rests on it a moment, as a macOS submenu does (not at once,
 /// so a pass on the way down the menu opens nothing), and closes when the pointer goes to another
 /// item. A click still opens it.

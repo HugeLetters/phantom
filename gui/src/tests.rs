@@ -257,6 +257,34 @@ fn drawn_menu(rt: &Runtime<Phantom>, menu: &str) -> Option<Vec<Option<String>>> 
     )
 }
 
+/// The rows the open menu `menu` draws itself, not its submenus': each label, and whether an icon
+/// is drawn before it. Asserts that every label starts at the same x; `.1` says whether the menu has
+/// a gutter, a column left of the labels for an icon or a ✓ (`ui::menu::gutter`).
+fn menu_lines(rt: &Runtime<Phantom>, menu: &str) -> (Vec<(String, bool)>, bool) {
+    let elements = rt.elements();
+    let surface = elements
+        .iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(&format!("{menu}-menu")))
+        .unwrap_or_else(|| panic!("no menu {menu:?} drawn"));
+    let own = |e: &&rune::ElementInfo| {
+        !e.exiting
+            && e.role.starts_with("menuitem")
+            && e.path.strip_prefix(&format!("{}/", surface.path)).is_some_and(|p| !p.contains("-sub-menu"))
+    };
+    let (mut lines, mut insets) = (Vec::new(), Vec::new());
+    for row in elements.iter().filter(own) {
+        let label = row.label.clone().unwrap_or_default();
+        let under = |c: &&rune::ElementInfo| !c.exiting && c.path.starts_with(&format!("{}/", row.path));
+        let text = elements.iter().filter(under).find(|c| c.text.as_deref() == Some(label.as_str())).expect("a row shows its label");
+        insets.push(text.rect[0] - row.rect[0]);
+        lines.push((label, elements.iter().filter(under).any(|c| c.key.as_deref() == Some("icon"))));
+    }
+    assert!(!lines.is_empty(), "{menu}: rows drawn");
+    assert!(insets.iter().all(|i| (i - insets[0]).abs() < 0.5), "{menu}: every label at the same x: {lines:?} {insets:?}");
+    // The kit's row padding is 12 pt; a gutter adds the icon's 14 and the 8 after it.
+    (lines, insets[0] > 12.0 + 7.0)
+}
+
 /// Clicks the choice of the open menu `menu` whose label starts with `label`.
 fn pick_choice(rt: &mut Runtime<Phantom>, menu: &str, label: &str) {
     pick_choice_then(rt, menu, label, settle);

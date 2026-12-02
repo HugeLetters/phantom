@@ -40,7 +40,7 @@ pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
 
 /// The menu's entries: Open and Reveal, then the priorities under their title, then Move to Trash,
 /// a separator between the groups that are there. The current priority is checked: a check in the
-/// icon gutter, left of its label. Those an undo putting the torrent back keeps off are greyed
+/// icon gutter, left of its label (the priorities keep the gutter, `ui::menu::gutter`). Those an undo putting the torrent back keeps off are greyed
 /// (`Offer::PutBack`, #468).
 pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Entry> {
     let mut entries = Vec::new();
