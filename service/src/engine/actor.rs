@@ -293,10 +293,10 @@ pub(super) struct Actor {
     interrupted_deletes: Vec<TorrentId>,
     /// Adds of a torrent something runs on (an undo bringing it back, its Delete), until it's over.
     pub(super) adds_waiting: Vec<(Prepared, bool, oneshot::Sender<Result<Added, Failure>>)>,
-    /// Where a test kills it: as torrent `.0` is taken off the list, before its record goes (after
-    /// what undoes it is kept); `.1` says it did.
+    /// Where a test kills it: as the last of torrents `.0` to be taken off the list is, before its
+    /// record goes (after what undoes it is kept), whichever that is; `.1` says it did.
     #[cfg(test)]
-    pub(super) crash_before_forgetting: Option<(TorrentId, Arc<std::sync::atomic::AtomicBool>)>,
+    pub(super) crash_before_forgetting: Option<(BTreeSet<TorrentId>, Arc<std::sync::atomic::AtomicBool>)>,
     /// Where a test kills it: right after it forgets the pieces librqbit saved of a torrent it adds
     /// back to check; `.1` says it did.
     #[cfg(test)]
@@ -2147,9 +2147,16 @@ impl Actor {
     /// Takes the torrent off the list and out of librqbit, keeping its files. One fetching info
     /// stops first: an add cut short may have left it in librqbit too.
     async fn take_off_list(&mut self, id: TorrentId) -> Result<()> {
-        // As if the process died here: nothing more is saved.
+        // As if the process died here: nothing more is saved. Of several, the last to come here
+        // dies; the others go on.
         #[cfg(test)]
-        if let Some((_, crashed)) = self.crash_before_forgetting.take_if(|(at, _)| *at == id) {
+        if let Some((at, _)) = &mut self.crash_before_forgetting
+            && at.len() > 1
+        {
+            at.remove(&id);
+        }
+        #[cfg(test)]
+        if let Some((_, crashed)) = self.crash_before_forgetting.take_if(|(at, _)| at.contains(&id)) {
             self.session.stop().await;
             self.killed = true;
             crashed.store(true, std::sync::atomic::Ordering::SeqCst);

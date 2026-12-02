@@ -163,11 +163,14 @@ enum Step {
     /// way; else it's a Remove. So never a Delete of a torrent without info, which goes through the
     /// same rule but can't be cut short so: a start lists no torrent without info. `both`: the
     /// other pack's torrent too, in one press (#235), its part done before the crash comes as the
-    /// last part's record goes: the press is one entry holding both, once.
+    /// last part's record goes, whichever ends last: the press is one entry holding both, once.
+    /// `held`: of a Delete of both, the first's trashing held at the trash's gate before it moves
+    /// anything, until the other's part is over, so the first's ends last, as a slow drive's would.
     CrashAsRemoved {
         pack: usize,
         delete: bool,
         both: bool,
+        held: bool,
     },
     /// The pack's torrent moves to its other destination, renamed or (`copies`) copied: held at the
     /// move's gate after each chunk, or not. One at a time.
@@ -851,7 +854,7 @@ impl Sut {
                 self.move_ends();
                 self.apply(step);
             }
-            Step::CrashAsRemoved { pack, delete, both } => {
+            Step::CrashAsRemoved { pack, delete, both, held } => {
                 let told = self.model.values().all(|(_, stage, _)| *stage == Stage::Told);
                 let Some(&(id, ..)) = self.model.get(&pack).filter(|_| told && self.undoing.is_none() && self.waiting.is_empty()) else {
                     drop(disk);
@@ -872,15 +875,48 @@ impl Sut {
                     None => vec![(pack, id)],
                 };
                 let ids: Vec<TorrentId> = packs.iter().map(|(_, id)| *id).collect();
-                let last = *ids.last().expect("one at least");
                 for (pack, _) in &packs {
                     self.deleting(*pack, delete);
                 }
+                // The crash comes at the part that ends last, whichever: the others are done.
                 let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let armed = crashed.clone();
-                self.rt.block_on(self.engine().inspect(move |actor| actor.crash_before_forgetting = Some((last, armed))));
-                let _ =
-                    self.call(self.engine().commands(ids.clone(), if delete { TorrentCommand::Delete } else { TorrentCommand::Remove }));
+                let (armed, ids_of_press) = (crashed.clone(), ids.iter().copied().collect::<BTreeSet<_>>());
+                self.rt.block_on(self.engine().inspect(move |actor| actor.crash_before_forgetting = Some((ids_of_press, armed))));
+                // The first's trashing held before its first item, until the other's part is over.
+                let held = (held && delete && packs.len() == 2).then(|| (packs[0], packs[1].1));
+                if let Some(((first_pack, first), _)) = held {
+                    super::trash::hold_before(&self.gate, &self.spot(first_pack, first));
+                }
+                let command = if delete { TorrentCommand::Delete } else { TorrentCommand::Remove };
+                let pressed = self.rt.block_on(self.engine().sent_all(ids.clone(), command));
+                let pressed = self.rt.spawn(pressed);
+                // Crashed with the first's trashing still held: the crash ends it there, as it would.
+                let mut abandoned = false;
+                if let Some((_, other)) = held {
+                    let deadline = Instant::now() + SETTLE;
+                    // Not asked once it crashed: an actor killed so answers nothing more.
+                    let listed = || {
+                        let asked = self.engine().ask(move |reply| {
+                            super::Message::Inspect(Box::new(move |actor| {
+                                let _ = reply.send(actor.torrents.contains_key(&other));
+                            }))
+                        });
+                        self.rt.block_on(asked).unwrap_or(false)
+                    };
+                    while !crashed.load(std::sync::atomic::Ordering::SeqCst)
+                        && !pressed.is_finished()
+                        && !(super::trash::waiting(&self.gate) && !listed())
+                    {
+                        assert!(Instant::now() < deadline, "the other part never ended");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    abandoned = crashed.load(std::sync::atomic::Ordering::SeqCst);
+                    match abandoned {
+                        true => super::trash::abandon(&self.gate),
+                        false => super::trash::hold(&self.gate, false),
+                    }
+                }
+                let _ = self.call(async { pressed.await.expect("the press") });
                 if !crashed.load(std::sync::atomic::Ordering::SeqCst) {
                     // Refused: nothing was taken off the list.
                     self.rt.block_on(self.engine().inspect(|actor| actor.crash_before_forgetting = None));
@@ -893,15 +929,30 @@ impl Sut {
                 self.seeder.open.send_replace(false);
                 self.rt.block_on(self.engine().kill());
                 self.engine = None;
+                if abandoned {
+                    self.gate = Default::default();
+                    let deadline = Instant::now() + SETTLE;
+                    while self.trash.strong_count() > 0 {
+                        assert!(Instant::now() < deadline, "the killed engine's trashing never ended");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
                 self.start();
                 // The start finishes what the crash cut short before it handles anything.
+                let press = ids.clone();
                 let (top, entries) = self.rt.block_on(self.engine().inspect(move |actor| {
                     let ids_of = |p: &super::undo::machine::Pressed| {
                         super::undo::undoable(actor.steps.machine(), p.seq).map(|u| u.torrents.iter().map(|t| t.id).collect::<Vec<_>>())
                     };
                     (
                         actor.steps.machine().top().and_then(ids_of),
-                        actor.steps.machine().stack.iter().filter(|p| ids_of(p).is_some_and(|ids| ids.contains(&last))).count(),
+                        actor
+                            .steps
+                            .machine()
+                            .stack
+                            .iter()
+                            .filter(|p| ids_of(p).is_some_and(|ids| ids.iter().any(|id| press.contains(id))))
+                            .count(),
                     )
                 }));
                 assert_eq!(
@@ -1554,7 +1605,8 @@ fn step() -> impl Strategy<Value = Step> {
             .prop_map(|(block, empty, lose_stash, at)| Step::KillMidUndo { block, empty, lose_stash, at }),
         1 => Just(Step::LoseStash),
         2 => pack.clone().prop_map(|pack| Step::WriteMine { pack }),
-        2 => (pack.clone(), any::<bool>(), any::<bool>()).prop_map(|(pack, delete, both)| Step::CrashAsRemoved { pack, delete, both }),
+        2 => (pack.clone(), any::<bool>(), any::<bool>(), any::<bool>())
+            .prop_map(|(pack, delete, both, held)| Step::CrashAsRemoved { pack, delete, both, held }),
         3 => (pack.clone(), any::<bool>(), any::<bool>()).prop_map(|(pack, held, copies)| Step::Move { pack, held, copies }),
         2 => Just(Step::MoveEnds),
         1 => Just(Step::KillMidMove),
@@ -1806,13 +1858,18 @@ fn an_undo_finished_at_start_that_can_not_finish_puts_back_nothing() {
 #[test]
 fn a_remove_cut_short_by_a_crash_is_finished_at_start() {
     for delete in [false, true] {
-        run(&[Add { pack: 0, paused: false }, Arrive { pack: 0 }, CrashAsRemoved { pack: 0, delete, both: false }, Undo { held: false }]);
+        run(&[
+            Add { pack: 0, paused: false },
+            Arrive { pack: 0 },
+            CrashAsRemoved { pack: 0, delete, both: false, held: false },
+            Undo { held: false },
+        ]);
     }
     run(&[
         Add { pack: 1, paused: true },
         Arrive { pack: 1 },
         WriteMine { pack: 1 },
-        CrashAsRemoved { pack: 1, delete: true, both: false },
+        CrashAsRemoved { pack: 1, delete: true, both: false, held: false },
         Undo { held: false },
     ]);
 }
@@ -1824,7 +1881,7 @@ fn a_torrent_added_again_after_a_delete_cut_short_by_a_crash_is_not_brought_back
     run(&[
         Add { pack: 1, paused: false },
         Arrive { pack: 1 },
-        CrashAsRemoved { pack: 1, delete: true, both: false },
+        CrashAsRemoved { pack: 1, delete: true, both: false, held: false },
         Add { pack: 1, paused: false },
         Restart,
     ]);
@@ -1840,10 +1897,25 @@ fn a_selection_cut_short_by_a_crash_is_one_entry_at_start() {
             Arrive { pack: 0 },
             Add { pack: 1, paused: true },
             Arrive { pack: 1 },
-            CrashAsRemoved { pack: 0, delete, both: true },
+            CrashAsRemoved { pack: 0, delete, both: true, held: false },
             Undo { held: false },
         ]);
     }
+}
+
+/// The same, the first torrent's Delete ending last (its trashing slow): the crash comes at its part,
+/// the other's done. Found by the 256-case run on master (#682): the crash came at the other's, the
+/// first's still under way, so it stayed in the list.
+#[test]
+fn a_selection_whose_first_delete_ends_last_is_one_entry_at_start() {
+    run(&[
+        Add { pack: 0, paused: false },
+        Arrive { pack: 0 },
+        Add { pack: 1, paused: true },
+        Arrive { pack: 1 },
+        CrashAsRemoved { pack: 0, delete: true, both: true, held: true },
+        Undo { held: false },
+    ]);
 }
 
 /// The first of any list, for a step's `at`.
@@ -1909,7 +1981,7 @@ fn a_remove_crashing_after_a_held_move_with_checks_held_is_answered() {
         Restart,
         Move { pack: 0, held: true, copies: false },
         HoldChecks,
-        CrashAsRemoved { pack: 0, delete: false, both: false },
+        CrashAsRemoved { pack: 0, delete: false, both: false, held: false },
     ]);
 }
 
