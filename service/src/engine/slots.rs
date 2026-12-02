@@ -114,6 +114,11 @@ impl Slots {
         }
         let mut slot = waiting(|| slot.try_write())?;
         let (file, made_now) = match std::mem::replace(&mut *slot, Opened::Closed(None)) {
+            // Nothing there as it was opened, and a note names a file: the file noted went, and only
+            // the person's Check gets it from nothing (#757). Something there since is another file.
+            Opened::Closed(None) if want.noted.is_some() => {
+                return Err(if std::fs::symlink_metadata(path).is_err() { Refused::Gone } else { there(path) });
+            }
             Opened::Closed(None) => match made(path, want) {
                 Ok(file) => {
                     self.was_made(index, &file);
@@ -308,6 +313,9 @@ pub(super) enum Refused {
     Failed(String),
     /// It's being read or written, as on a disk that doesn't answer: asked again later.
     Busy,
+    /// A note names the file at its path, and nothing is there: gone since it was noted, it isn't made
+    /// again (#757, ADR 0014). A size check finds it Missing files.
+    Gone,
 }
 
 /// How long a grant waits for a file being read or written.
@@ -739,7 +747,7 @@ mod tests {
     }
 
     /// Granted, the file the check read may be written, what was kept aside of it in it first; one not
-    /// there then is made now, of its full length. Nothing is written before.
+    /// there then, that no note names, is made now, of its full length. Nothing is written before.
     #[test]
     fn a_grant_opens_the_file_the_check_read_and_makes_one_that_was_not_there() {
         let dir = Dir::new();
@@ -747,14 +755,28 @@ mod tests {
         let handle = closed(&dir, &slots);
         assert!(!write(&handle, 0, 1) && !write(&handle, 1, 1), "closed");
         slots.parts().keep(0, 2, &[&[3; 2]], 100).unwrap();
-        for index in [0, 1] {
-            slots.grant(index, &want(&dir, 8, false)).unwrap();
-        }
+        slots.grant(0, &want(&dir, 8, false)).unwrap();
+        slots.grant(1, &unnoted(&dir, 8)).unwrap();
         assert!(write(&handle, 0, 1) && write(&handle, 1, 1));
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [1, 0, 3, 3, 0, 0, 0, 0], "with what was kept");
         assert_eq!(std::fs::read(dir.path("b")).unwrap(), [1, 0, 0, 0, 0, 0, 0, 0], "made, of its length");
         assert!(!slots.parts().has(0));
         slots.grant(0, &want(&dir, 8, false)).unwrap();
+    }
+
+    /// #757: nothing at its path as it was opened, and a note names a file: the file noted went, and
+    /// isn't made again. Something put there since is another file, checked.
+    #[test]
+    fn a_grant_makes_no_file_a_note_names() {
+        let dir = Dir::new();
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let handle = closed(&dir, &slots);
+        let noted = Want { noted: Identity::at(&dir.path("a")), ..want(&dir, 8, false) };
+        assert_eq!(slots.grant(1, &noted), Err(Refused::Gone));
+        assert!(!dir.path("b").exists() && !write(&handle, 1, 1), "not made");
+        assert!(slots.take_made().is_empty());
+        std::fs::write(dir.path("b"), [5; 8]).unwrap();
+        assert_eq!(slots.grant(1, &noted), Err(Refused::Changed), "one put there since");
     }
 
     /// The grant refuses what isn't the file the check read, or isn't the torrent's to write.

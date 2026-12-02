@@ -711,6 +711,7 @@ impl Actor {
             replaced: Default::default(),
             meter: seeding::Meter::new(record.round),
             unnoted: None,
+            asked: false,
             record,
             #[cfg(test)]
             added: 0,

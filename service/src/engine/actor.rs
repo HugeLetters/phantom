@@ -360,12 +360,16 @@ pub(super) struct Unnoted {
     had: Vec<gate::Pieces>,
     /// The pieces file librqbit was given to resume from, held, if any: none, it checks every piece.
     saved: Option<bitv::Saved>,
+    /// Its check is one the person asked for: a file a note names that it finds gone is got from
+    /// nothing. Any other check keeps it missing: a file that went is a surprise, and stops the
+    /// torrent (#757, #688, ADR 0014).
+    asked: bool,
 }
 
 impl Unnoted {
     /// A torrent new to librqbit: nothing had, nothing saved.
     pub(super) fn new() -> Self {
-        Self { had: Vec::new(), saved: None }
+        Self { had: Vec::new(), saved: None, asked: false }
     }
 }
 
@@ -392,6 +396,9 @@ pub(super) struct Torrent {
     /// What librqbit reads of it since its last add, until that's over and the files a check read are
     /// noted ([`check_over`]).
     pub(super) unnoted: Option<Unnoted>,
+    /// The check due or under way is one the person asked for, by Check or by Resume: the add that
+    /// checks takes it ([`Unnoted::asked`]). Not kept across a restart.
+    pub(super) asked: bool,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
@@ -499,6 +506,7 @@ impl Actor {
                 there: BTreeSet::new(),
                 replaced: BTreeSet::new(),
                 unnoted: None,
+                asked: false,
                 record,
                 #[cfg(test)]
                 added: 0,
@@ -1187,6 +1195,13 @@ impl Actor {
             // till a check finds the file its own, across a crash or a cancel too, and never lowered by
             // what a check read of a file that wasn't (#374).
             let checks = |p: &Phase| matches!(p, Phase::CheckDue | Phase::Checking);
+            // The person's Check or Resume: its check gets a file that went from nothing (#757). Asked
+            // of none that isn't due any more.
+            if checks(&torrent.lifecycle.phase) && !checks(&before) {
+                torrent.asked = matches!(event, Event::Command(proto::Action::Check | proto::Action::Resume));
+            } else if !checks(&torrent.lifecycle.phase) {
+                torrent.asked = false;
+            }
             if checks(&torrent.lifecycle.phase) && !checks(&before) && !before.unchecked() {
                 let had = torrent.had_now(&session);
                 torrent.record.before_check = notes::bar(&torrent.record.before_check, &by_file(&torrent.record, &had));
@@ -1205,7 +1220,7 @@ impl Actor {
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
                     torrent.record.before_check = notes::bar(&torrent.record.before_check, &added.had);
                     let have = counted(&session, &torrent.record, self.guard.trashed());
-                    let theirs = note_checked(torrent, self.guard.trashed(), &have);
+                    let theirs = note_checked(torrent, self.guard.trashed(), &have, added.asked);
                     #[cfg(test)]
                     if let Some(noted) = self.on_noted.take() {
                         noted();
@@ -1352,7 +1367,7 @@ impl Actor {
         }
         if let Some(detail) = refused.iter().find_map(|(_, r)| match r {
             Refused::Failed(detail) => Some(detail.clone()),
-            Refused::Changed | Refused::NotItsOwn | Refused::Theirs | Refused::Busy => None,
+            Refused::Changed | Refused::NotItsOwn | Refused::Theirs | Refused::Busy | Refused::Gone => None,
         }) {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             let failed = Event::Observed(Observation::Failed(broke(&detail)));
@@ -1377,7 +1392,8 @@ impl Actor {
             self.save();
             return Ok(false);
         }
-        if any(Refused::NotItsOwn) {
+        // One gone too: the size check finds it Missing files (#757).
+        if any(Refused::NotItsOwn) || any(Refused::Gone) {
             if let Some(inbox) = self.inbox.upgrade() {
                 let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
             }
@@ -1507,16 +1523,20 @@ impl Actor {
                 return Err(anyhow!("killed").into());
             }
         }
-        let unnoted = Unnoted { had, saved: bitv::Saved::at(&saved) };
+        // A check the person asked for; not one in full for a file replaced by hand.
+        let asked = checks && !replaced && std::mem::take(&mut self.torrents.get_mut(&id).expect("just found").asked);
+        let unnoted = Unnoted { had, saved: bitv::Saved::at(&saved), asked };
         let record = &self.torrents[&id].record;
-        // A file it gets that isn't there is got from nothing once it's added: librqbit checks it
-        // (it had some), or it's made as the torrent starts. Its note goes now, so an add cut short
-        // leaves it as one that went on would, not missing (#374). One known missing isn't added.
+        // A file it gets that isn't there is got from nothing once it's added by the person's check:
+        // librqbit checks it (it had some), or it's made as the torrent starts. Its note goes now, so
+        // an add cut short leaves it as one that went on would, not missing (#374). One known missing
+        // isn't added. Any other add keeps it: a file that went stops the torrent, Missing files once
+        // the grant finds it gone (#757).
         let gone: Vec<usize> =
             record.normal().into_iter().filter(|i| paths.get(*i).is_some_and(|p| std::fs::symlink_metadata(p).is_err())).collect();
         // Not with its destination gone meanwhile: every file seems gone then, and is missing once
         // it's back (#385).
-        if gone.iter().any(|i| record.notes.contains_key(i)) && files::unavailable(&record.destination).is_none() {
+        if asked && gone.iter().any(|i| record.notes.contains_key(i)) && files::unavailable(&record.destination).is_none() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.notes.retain(|i, _| !gone.contains(i));
             self.save();
@@ -1997,6 +2017,7 @@ impl Actor {
             meter: seeding::Meter::new(record.round),
             // Its first check, librqbit's as it adds it.
             unnoted: Some(Unnoted::new()),
+            asked: false,
             record,
             #[cfg(test)]
             added: 0,
@@ -2460,7 +2481,7 @@ impl Torrent {
 /// little of, has no note; one set Off that it found too little of keeps its note, if any. Those it
 /// gets that aren't its own are returned, by index: they stop it. The record keeps every one that
 /// isn't, set Off too (`Record::theirs`), which a Delete leaves.
-fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: &[gate::Pieces]) -> BTreeSet<usize> {
+fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: &[gate::Pieces], asked: bool) -> BTreeSet<usize> {
     let identities = trashed.identities(&torrent.record.info_hash);
     let missing = missing(&torrent.lifecycle.phase);
     let normal = torrent.record.normal();
@@ -2491,14 +2512,15 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
     let read = |gets: bool| -> BTreeMap<usize, notes::Identity> {
         identities.iter().filter(|(i, _)| normal.contains(i) == gets).filter_map(|(&i, at)| Some((i, (*at)?))).collect()
     };
-    // One it found none at loses its note, but not if the file noted is at its path as it ends: put
-    // back meanwhile (an undo of a Move to Trash, while the check of another's ran), it's the one that
+    // One it found none at loses its note, by the person's check (`asked`): got from nothing. Any
+    // other check keeps it, missing (#757). Nor if the file noted is at its path as it ends: put back
+    // meanwhile (an undo of a Move to Trash, while the check of another's ran), it's the one that
     // went, and the next check reads it.
     let noted_there = |i: usize| {
         paths.get(i).is_some_and(|p| notes::noted(record.notes.get(&i), notes::Identity::at(p).as_ref()) == lifecycle::disk::Noted::Same)
     };
     let absent: BTreeSet<usize> =
-        identities.iter().filter(|(i, at)| at.is_none() && normal.contains(i) && !noted_there(**i)).map(|(i, _)| *i).collect();
+        identities.iter().filter(|(i, at)| asked && at.is_none() && normal.contains(i) && !noted_there(**i)).map(|(i, _)| *i).collect();
     let kept: BTreeSet<usize> = judged.own.iter().copied().filter(|i| normal.contains(i)).collect();
     notes::checked(&mut torrent.record.notes, &read(true), &kept, &absent);
     // A file set Off that it read and found its own is noted too, so it's the torrent's once it's set

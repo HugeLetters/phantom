@@ -21,6 +21,8 @@ The gate makes stopping safe: nothing writes into a file Phantom hasn't verified
 
 Two things still happen without a press, as neither can lose data: a destination that comes back is checked, and an Off file found gone loses its pieces.
 
+**Only the person's Check or Resume gets a gone file from nothing** (#757, #688). A file Phantom made or a check read, gone when the torrent is added back to librqbit (a Move, a start, a let-go, an undo, its destination back) or when any other check reads it, is Missing files: the grant never makes a file a note names, and a check the person didn't ask for keeps that note.
+
 **Every safety rule stays:** Phantom writes into no file it hasn't verified, erases nothing (it only moves files to the Trash), and the gate denies by default. Its decisions on #374 stand. So do Undo and Move to Trash as features, the undo stack and its rules (ADR 0008), Move's write-ahead rollback, `places.rs`, the oracle, and `parts.rs` for Off and ungranted files.
 
 **What goes:**
