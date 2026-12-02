@@ -847,19 +847,25 @@ impl Model {
         let inodes = self.inodes[pack];
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
         let replaced: [bool; FILES] = std::array::from_fn(|f| disk[f] != OnDisk::Absent && p.open[f] != Some(inodes[f]));
+        // Replaced by hand while librqbit had it open: not one it never opened, nor one closed since.
+        let by_hand: [bool; FILES] = std::array::from_fn(|f| replaced[f] && p.open[f].is_some());
         p.open = [None; FILES];
         p.reopens = p.missing.is_empty() && !p.unchecked;
         p.out = true;
         // A file replaced by hand isn't the torrent's any more: its note goes (#374).
         (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.noted[f] = Note::None);
         let read = read(&disk);
-        if (0..FILES).any(|f| p.have[f] && !read[f]) || replaced.contains(&true) {
+        if p.unchecked {
+            // Not checked, as nothing is added back while it's Unchecked: it learns nothing of the
+            // files, and has none of one replaced by hand (#689).
+            (0..FILES).filter(|&f| by_hand[f]).for_each(|f| p.have[f] = false);
+        } else if (0..FILES).any(|f| p.have[f] && !read[f]) || replaced.contains(&true) {
             p.have = read;
         }
         // Checked in full for it, which notes what it reads as any check does (`checked`): one there
         // it found none of, no note naming it, isn't its own (a file replaced by hand with other bytes:
-        // ADR 0014, Files don't match).
-        if replaced.contains(&true) {
+        // ADR 0014, Files don't match). Not one Unchecked, which isn't checked.
+        if replaced.contains(&true) && !p.unchecked {
             p.theirs.clear();
             for f in (0..FILES).filter(|&f| !off[f] && disk[f] != OnDisk::Absent) {
                 let own = p.have[f] || p.noted[f] == Note::Of(inodes[f]);
@@ -1538,8 +1544,13 @@ impl Model {
                 continue;
             }
             // Unchecked, it stays so: nothing is known of its files till a check, which a start's size
-            // check isn't, so none is missing (the glossary's Unchecked, across a restart too).
+            // check isn't, so none is missing (the glossary's Unchecked, across a restart too). Nor had:
+            // its record keeps none of what librqbit said of it (`had`), so once its destination goes
+            // it shows none (#689).
             let disk = self.disk[p.pack];
+            if p.unchecked {
+                p.have = [false; FILES];
+            }
             if !p.unchecked {
                 let gone: Vec<usize> = (0..FILES).filter(|&f| p.gone(&disk, f)).collect();
                 p.missing.extend(gone);
@@ -4355,6 +4366,30 @@ fn an_unchecked_torrent_whose_destination_goes_after_a_restart_shows_nothing_had
         CancelCheck(0),
         ReleaseChecks,
         Restart,
+        DestinationGone { pack: 0 },
+    ]);
+}
+
+/// #689, found by master's long runs: the model was wrong. Nothing is known of what an Unchecked torrent
+/// has: its record keeps none of it (`had`), so after a restart it has none, and a Move, which doesn't
+/// check it, learns none (the last case: its check was held from the add). Once its destination goes,
+/// it shows what it has: what librqbit last said of it this run, before its check, or none.
+#[test]
+fn an_unchecked_torrent_restarted_or_moved_shows_nothing_had_once_away() {
+    use Step::*;
+    let cancelled = || Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks]);
+    let add = Add { pack: Some(1), paused: false };
+    let gone = DestinationGone { pack: 1 };
+    replay(&[add.clone(), Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]), Restart, gone.clone()]);
+    replay(&[add.clone(), cancelled(), Restart, gone.clone()]);
+    replay(&[add, cancelled(), Move(0), Move(0), gone]);
+    replay(&[
+        HoldChecks,
+        Add { pack: Some(0), paused: false },
+        CancelCheck(0),
+        ReleaseChecks,
+        Move(0),
+        Move(0),
         DestinationGone { pack: 0 },
     ]);
 }
