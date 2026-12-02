@@ -152,7 +152,7 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
             ],
         },
         edit(s, field, live, settings),
-        torrent(s, &ctx, main && s.files_focused && s.mounted.offers(commands::OnFiles::MoveToTrash)),
+        torrent(s, &ctx, main && s.screen.files_focused && s.mounted.offers(commands::OnFiles::MoveToTrash)),
         view(s, live, around),
         Menu {
             name: "Window",
@@ -275,7 +275,7 @@ fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
 /// The palette's item is the front window's: Settings' opens there ([`run`]), as its palette offers
 /// something, which it tells the main window (`Phantom::settings_told`).
 fn view(s: &Phantom, live: bool, around: Around) -> Menu {
-    let shown = s.drawn_columns.borrow();
+    let shown = s.screen.drawn_columns.borrow();
     let columns = crate::views::columns_menu::wanted(s, &shown);
     let tick = |prefix: &str, c: Column, enabled, checked, pick| Own {
         id: format!("{prefix}-{}", c.id()),
@@ -336,7 +336,7 @@ pub fn run(s: &mut Phantom, pick: &Pick, around: Around, tx: &mut Tx) {
         Pick::CloseWindow => tx.close_window(),
         Pick::Torrents(command, _) => commands::run_on_torrents(s, *command, tx),
         Pick::Column(c) => {
-            let shown = s.drawn_columns.borrow().clone();
+            let shown = s.screen.drawn_columns.borrow().clone();
             s.prefs.toggle(*c, &shown);
         }
         Pick::Sort(c) => crate::model::sort_by(s, *c),

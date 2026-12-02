@@ -153,12 +153,12 @@ fn hover(id: proto::TorrentId) -> impl Fn(&mut Phantom, bool) -> bool + 'static 
     move |s: &mut Phantom, inside| {
         let hot = if inside {
             Some(id)
-        } else if s.hot == Some(id) {
+        } else if s.screen.hot == Some(id) {
             None
         } else {
-            s.hot
+            s.screen.hot
         };
-        std::mem::replace(&mut s.hot, hot) != hot
+        std::mem::replace(&mut s.screen.hot, hot) != hot
     }
 }
 
@@ -167,7 +167,7 @@ fn hover(id: proto::TorrentId) -> impl Fn(&mut Phantom, bool) -> bool + 'static 
 /// disabled, the icon of what it would do, its tip why ([`toggle_off_tip`]).
 fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
     let id = t.id;
-    let strong = s.hot == Some(id) || s.table.is_selected(&id.to_string());
+    let strong = s.screen.hot == Some(id) || s.table.is_selected(&id.to_string());
     let next = crate::model::row_toggle(t);
     let button = match next {
         Some(action) => {

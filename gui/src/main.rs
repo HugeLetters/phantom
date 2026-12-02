@@ -275,7 +275,7 @@ fn row_menu_scene(s: &mut Phantom, move_to: bool) {
     let open = menu::Open::Row { id: 1, at: (240.0, 110.0) };
     overlay::open_menu(s, open);
     if move_to {
-        s.move_sub = Some(open);
+        s.screen.move_sub = Some(open);
     }
 }
 
@@ -654,18 +654,18 @@ fn spec() -> AppSpec<Phantom> {
                 band_scene(s, "appmenu:close");
                 s.settings_told.shown = true;
                 s.menu = menu::Menu::Open(menu::Open::Main);
-                s.main_menu = views::main_menu::Subs::at("Window");
+                s.screen.main_menu = views::main_menu::Subs::at("Window");
             }),
             ("main-menu-torrent", |s| {
                 band_scene(s, "appmenu:close");
                 s.menu = menu::Menu::Open(menu::Open::Main);
-                s.main_menu = views::main_menu::Subs::at("Torrent");
+                s.screen.main_menu = views::main_menu::Subs::at("Torrent");
             }),
             // Its View ▸ Columns: a ✓ by each column shown.
             ("main-menu-columns", |s| {
                 band_scene(s, "appmenu:close");
                 s.menu = menu::Menu::Open(menu::Open::Main);
-                s.main_menu = views::main_menu::Subs::inside("View", "Columns");
+                s.screen.main_menu = views::main_menu::Subs::inside("View", "Columns");
             }),
             // The window (#33): a torrent in an error, at a seeding limit; a list of two torrents, one of many
             // files, the pane taking the room; the Info tab; the columns in another order.
@@ -972,7 +972,7 @@ fn spec() -> AppSpec<Phantom> {
             ("add-refused", |s| {
                 s.service = Box::new(failing_adds().adds_after(0.0, 0.0));
                 s.magnet = rune::TextEdit::new(NOBODY);
-                model::submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.refocus_link, true);
+                model::submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, true);
             }),
             // Nothing typed: every entry, the list scrolling.
             ("palette-empty", |s| {

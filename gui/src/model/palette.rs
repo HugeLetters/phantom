@@ -1416,7 +1416,7 @@ impl Host for Phantom {
         match command {
             Command::Torrents(c) => crate::commands::run_on_torrents(self, c, tx),
             Command::App(c) => crate::commands::run_in_app(self, c, tx),
-            Command::Files(c) => crate::views::file_menu::run(self, c, tx),
+            Command::Files(c) => c.run(self, tx),
             Command::Sheet(_) => unreachable!("the main window has no sheet"),
         }
     }

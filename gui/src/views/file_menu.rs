@@ -34,7 +34,7 @@ pub fn drawn(s: &Phantom) -> Vec<Entry> {
 pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
     s.menu = s.menu.then(Event::Close);
     if let Some(item) = on_files(s).into_iter().find(|i| i.spec().id == picked) {
-        run(s, item, tx);
+        item.run(s, tx);
     }
 }
 
@@ -75,9 +75,4 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Ent
         }
     }
     entries
-}
-
-/// Does what `item` says to the selected files.
-pub fn run(s: &mut Phantom, item: OnFiles, tx: &mut Tx) {
-    (item.decl().run)(s, item, tx)
 }

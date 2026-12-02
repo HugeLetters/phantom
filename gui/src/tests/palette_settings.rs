@@ -242,8 +242,8 @@ fn the_notices_undo_takes_the_flip_back() {
     search(&mut d, "keep awake");
     press(&mut d, Key::Enter);
     assert_eq!(keep_awake(&d), Some(true));
-    let undo = d.main.state.bar.newest_undo().cloned().expect("an Undo");
-    d.main.update(move |s, tx| (undo.run)(s, tx));
+    let (id, undo) = d.main.state.bar.newest_undo().map(|(id, u)| (id, u.clone())).expect("an Undo");
+    d.main.update(move |s, tx| (undo.run)(s, tx, id));
     d.wait(0.5);
     d.settle();
     assert_eq!(keep_awake(&d), Some(false));

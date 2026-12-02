@@ -81,7 +81,7 @@ pub fn press_notices(s: &mut Phantom) {
 pub fn open_menu(s: &mut Phantom, open: menu::Open) {
     opening(s, Overlay::Menu);
     // A menu opens with its Move to ▸ closed.
-    s.move_sub = None;
+    s.screen.move_sub = None;
     s.menu = s.menu.then(menu::Event::Open(open));
 }
 

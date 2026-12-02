@@ -364,7 +364,7 @@ fn a_button_never_acts_on_another_torrent_with_its_id() {
     wait(&mut rt, 0.5);
     assert_eq!(rt.state.torrents[0].info_hash, "another");
     assert!(!texts_under(&rt, &format!("notice/{id}")).contains(&"Try again".to_owned()), "not offered");
-    rt.update(|s, tx| (before.run)(s, tx));
+    rt.update(move |s, tx| (before.run)(s, tx, id));
     wait(&mut rt, 1.0);
     assert_eq!(rt.state.torrents.len(), 2, "nothing deleted");
 }

@@ -78,12 +78,10 @@ fn move_again(s: &Phantom, ids: &[TorrentId], to: proto::AbsolutePath) -> Notice
 pub fn move_to(s: &Phantom, ids: &[TorrentId]) -> NoticeAction {
     let of = torrents(s, ids);
     let listed = of.clone();
-    NoticeAction::with_tx(client::display::move_to(), move |s: &mut Phantom, tx: &mut rune::Tx| {
+    NoticeAction::leaving(client::display::move_to(), move |s: &mut Phantom, tx: &mut rune::Tx, notice| {
         let ids = applicable(s, &of, Action::Move);
-        let leaves = s.leaving;
-        moving::pick_folder(s, ids, leaves, tx);
+        moving::pick_folder(s, ids, Some(notice), tx);
     })
-    .leaves_when_sent()
     .shown_while(move |s| !applicable(s, &listed, Action::Move).is_empty())
 }
 
@@ -104,7 +102,7 @@ pub fn check(s: &Phantom, id: TorrentId) -> NoticeAction {
 pub fn rename(s: &Phantom, id: TorrentId) -> NoticeAction {
     let of = torrents(s, &[id]);
     let listed = of.clone();
-    NoticeAction::with_tx(client::display::rename(), move |s: &mut Phantom, tx: &mut rune::Tx| {
+    NoticeAction::leaving(client::display::rename(), move |s: &mut Phantom, tx: &mut rune::Tx, notice| {
         if applicable(s, &of, Action::Rename).is_empty() {
             return;
         }
@@ -112,10 +110,9 @@ pub fn rename(s: &Phantom, id: TorrentId) -> NoticeAction {
         s.table.select(id.to_string());
         s.table.reveal(id.to_string(), tx);
         crate::model::renaming::open(s, id);
-        s.rename.leaves = s.leaving;
+        s.rename.leaves = Some(notice);
         s.bar.close();
     })
-    .leaves_when_sent()
     .shown_while(move |s| !applicable(s, &listed, Action::Rename).is_empty())
 }
 

@@ -306,7 +306,7 @@ fn the_main_menus_columns_keep_their_check_column() {
     let columns = click_row(&mut rt, &format!("{view}-sub"), "Columns");
     let (lines, gutter) = menu_lines(&rt, &format!("{columns}-sub"));
     assert!(gutter, "a ✓ column: {lines:?}");
-    let shown = rt.state.drawn_columns.borrow().clone();
+    let shown = rt.state.screen.drawn_columns.borrow().clone();
     for (label, icon) in &lines {
         let on = shown.iter().any(|c| c.title() == label);
         assert_eq!(*icon, on, "{label}: ticked as it's shown");
