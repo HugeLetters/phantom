@@ -960,7 +960,7 @@ fn cant_undo(
 ) -> Notice {
     let path = match stranded.first() {
         Some(path) => Some(std::path::PathBuf::from(path.display().to_string())),
-        None => display::cant_undo_reason(why).paths.first().map(std::path::PathBuf::from),
+        None => display::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from),
     };
     let mut actions: Vec<NoticeAction> = path.iter().map(|p| NoticeAction::reveal(p)).collect();
     // Another torrent has its files (#371): the refused one stays off the list and its step is
