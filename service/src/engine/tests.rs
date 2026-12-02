@@ -2205,7 +2205,7 @@ async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destinat
     // Its size check sees the file, and a check ends.
     judged(&engine, id).await;
     assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "not the file that went");
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, true));
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, false), "there, not its own: none of it counted");
     assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), other, "not written over");
     engine.stop().await;
 }
@@ -2445,7 +2445,7 @@ async fn a_file_put_back_that_is_not_the_one_that_went_doesnt_match() {
     }
     assert_ne!(librqbit_torrent(&engine, id).await, before, "checked");
     assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, true));
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, false), "there, not its own: none of it counted");
     let checked = librqbit_torrent(&engine, id).await;
     settled(&engine).await;
     assert_eq!(librqbit_torrent(&engine, id).await, checked, "not checked over and over");
