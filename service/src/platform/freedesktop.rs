@@ -10,6 +10,9 @@
 //! It also keeps a trash's list (`<trash>/info/<name>.trashinfo`, one per item in
 //! `<trash>/files`) as the engine moves items: where an item went ([`went_to`]), and its entry
 //! taken away ([`untrashed`]) and written again ([`retrashed`]) as an undo puts it back.
+//!
+//! On macOS it's built for the engine's tests of [`guarded`], so what only Linux calls goes unused.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;

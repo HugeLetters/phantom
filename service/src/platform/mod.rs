@@ -56,6 +56,7 @@ pub enum Hold {
     /// Linux's `idle` lock alone: logind may refuse `sleep` (polkit's default varies by machine; on
     /// the laptop, to a caller outside a local session, a service started over ssh, with
     /// `InteractiveAuthorizationRequired`), and this one is better than none.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Idle,
 }
 
