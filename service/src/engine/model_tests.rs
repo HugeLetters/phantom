@@ -360,11 +360,12 @@ struct Pack {
     open: [Option<u32>; FILES],
     /// Added to librqbit in this step, which opens its files afresh.
     reopens: bool,
-    /// Out of librqbit since a restart or a Move, until it's checked or added again: a file at its path
-    /// that isn't the one noted (replaced by hand since) shows none of what was had of it until a check
-    /// reads it (the engine's `Torrent::replaced`, ADR 0014: nothing records which files were missing).
-    /// So is one whose destination is away (`unavailable`), which librqbit no longer holds (#694),
-    /// even if the file is deleted while it's away, as nothing looks at its path then (#707).
+    /// Out of librqbit since a restart, a Move or its destination going (one partly deleted stays in
+    /// it), until it's checked or added again: a file at its path that isn't the one noted (replaced by
+    /// hand since) shows none of what was had of it until a check reads it (the engine's
+    /// `Torrent::replaced`, ADR 0014: nothing records which files were missing). Back with files
+    /// missing, it stays out (#716). So does one whose destination is away (`unavailable`), partly
+    /// deleted too, even if the file is deleted while it's away, as nothing looks at its path then (#694, #707, #724).
     out: bool,
     /// It let go of pieces it had: it's added again without them once it's Ready.
     letting_go: bool,
@@ -1465,6 +1466,8 @@ impl Model {
         self.unavailable[pack] = true;
         if let Some(p) = self.pack_torrent(pack) {
             p.unavailable = true;
+            // Taken out of librqbit, which a partly deleted one isn't: it's stopped there.
+            p.out |= !p.delete_failed;
             for &f in &p.missing {
                 p.have[f] = false;
             }
@@ -1620,7 +1623,12 @@ impl Model {
                         (p.unavailable || (p.out && (disk[f] != OnDisk::Absent || p.deleting)))
                             && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
                     };
-                    let counted = |f: usize| !p.off[f] && p.have[f] && !p.missing.contains(&f) && !p.uncounted.contains(&f) && !replaced(f);
+                    // One whose files don't match shows none had of a file not its own (the engine's
+                    // `mark_mismatched`), whatever was had of it before.
+                    let mismatched = |f: usize| matches!(p.status(), Status::FilesDontMatch) && p.theirs.contains(&f);
+                    let counted = |f: usize| {
+                        !p.off[f] && p.have[f] && !p.missing.contains(&f) && !p.uncounted.contains(&f) && !replaced(f) && !mismatched(f)
+                    };
                     // How far a check has got isn't the model's to say; nothing is known of one not checked.
                     let progress_bytes = match p.status() {
                         _ if p.unchecked => 0,
@@ -5119,5 +5127,44 @@ fn an_undone_delete_rolled_back_at_a_restart_leaves_only_the_persons_file() {
         Delete(3),
         Undo,
         Restart,
+    ]);
+}
+
+/// #716: a file replaced by hand (overwritten, or put back once its destination is back), its torrent
+/// taken out of librqbit as its destination went. Back with a file missing, it's Missing files and
+/// stays out till it's checked: what was had of the file replaced isn't shown till a check reads it
+/// (ADR 0014, the engine's `Torrent::replaced`). The model counted it once the destination was back.
+#[test]
+fn a_file_replaced_by_hand_isnt_counted_while_its_torrent_is_out_of_librqbit_once_its_destination_is_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Overwrite { pack: 1, file: 1 },
+        DeleteFile { pack: 1, file: 0 },
+        DestinationGone { pack: 1 },
+        DestinationBack { pack: 1 },
+    ]);
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        DestinationGone { pack: 1 },
+        DeleteFile { pack: 1, file: 1 },
+        DestinationBack { pack: 1 },
+        PutBack { pack: 1, file: 0 },
+    ]);
+}
+
+/// #716's deep-hunt case: a file put back by hand, set Off, a restart, then set Normal again. No
+/// check read it since (the start resumes with the pieces saved), so the grant finds it isn't the
+/// file noted: Files don't match, and a file not its own shows none had (the engine's
+/// `mark_mismatched`). The model counted what librqbit had of it.
+#[test]
+fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 0, file: 0 },
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Restart,
+        SetPriority { id: 0, file: 0, priority: Priority::Normal },
     ]);
 }
