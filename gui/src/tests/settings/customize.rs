@@ -235,8 +235,8 @@ fn original_and_follow_the_look() {
     assert!(!enabled(&d, "customize-tile-dark-original"), "Original is in use");
     press(&mut d, "customize-tile-dark-follow");
     assert_eq!(tint(&d, Appearance::Dark), Tint::Follow);
-    let accent = d.main.state.looks.borrow().shown(Appearance::Dark).resolved.color("accent").unwrap();
-    assert_eq!(element(&d, "customize-tile-dark-swatch").fill, accent.color(), "the swatch shows the look's Accent");
+    let background = d.main.state.looks.borrow().shown(Appearance::Dark).resolved.color("background").unwrap();
+    assert_eq!(element(&d, "customize-tile-dark-swatch").fill, background.color(), "the swatch shows the look's Background");
     assert!(!enabled(&d, "customize-tile-dark-follow"), "in use");
     press(&mut d, "customize-tile-dark-original");
     assert_eq!(tint(&d, Appearance::Dark), Tint::Original);

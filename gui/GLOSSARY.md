@@ -106,8 +106,9 @@ _Avoid_: icon set, icon variant
 Settings of an icon its theme draws (Phantom's: **Tile**, the color of the tile behind the ghost), a
 Light and a Dark value each, kept outside any Look Preset, as the App icon is. **Customize…** beside
 the App icon's Edit… opens them while the icon shown has any. A color one is **Original** (the icon's
-own colors, the default: the shipped picture), **Follow the look** (the colors of the look that half
-shows, only when it's the icon's theme's) or set by hand in the color picker. The Dock shows them
+own colors, the default: the shipped picture), **Follow the look** (neutral: the tile is the Background of the look that half
+shows, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom look is a light tile with a dark ghost in Light and the
+reverse in Dark; only when it's the icon's theme's) or set by hand in the color picker. The Dock shows them
 as kept: Customize's picks reach it on Done.
 _Avoid_: icon theme, tint preset
 
