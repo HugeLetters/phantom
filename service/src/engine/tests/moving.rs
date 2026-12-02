@@ -1696,3 +1696,57 @@ async fn another_torrents_files_are_told_with_that_torrent_and_a_new_name_moves_
     assert_eq!(find(&engine, first).await.status, Status::Seeding);
     engine.stop().await;
 }
+
+/// #757: a file Phantom made, noted Made, deleted by hand as the torrent is added back after its
+/// Move: after the move's own size check, and before librqbit's storage opens the files at the new
+/// place, or once it has and before the grant. A size check would find it missing (ADR 0014); the
+/// grant made it again, as one no check found (`O_EXCL`), or found the file it had open gone, added
+/// the torrent again, and a check made nothing of the note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_made_file_deleted_as_the_move_adds_it_back_is_missing() {
+    side_by_side(2, [false, true], |opened| async move {
+        let temp = temp();
+        let dir = temp.path();
+        let to = dir.join("moved");
+        std::fs::create_dir_all(&to).unwrap();
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let init_in: super::super::files::InitIn = Arc::new({
+            let (armed, to) = (armed.clone(), to.clone());
+            move |destination, init| {
+                if destination != to || !armed.swap(false, Ordering::SeqCst) {
+                    return super::super::files::init_in(destination, init);
+                }
+                let deleted = || std::fs::remove_file(to.join("pack/c.bin")).unwrap();
+                if !opened {
+                    deleted();
+                }
+                let done = super::super::files::init_in(destination, init);
+                if opened {
+                    deleted();
+                }
+                done
+            }
+        });
+        let engine = engine_guarded(dir, super::super::files::Guard::new(init_in)).await;
+        let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let c = index_of(&engine, id, "c.bin").await;
+        // Deleted by hand and checked: got from nothing, made by the grant and noted Made.
+        std::fs::remove_file(file(dir, "c.bin")).unwrap();
+        wait_for(&engine, id, Status::MissingFiles).await;
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+        wait_for(&engine, id, Status::Downloading).await;
+        let made = engine.inspect(move |a| a.torrents[&id].record.notes.get(&c).map(|n| n.why)).await;
+        assert_eq!(made, Some(super::super::notes::Why::Made), "made by the grant");
+        armed.store(true, Ordering::SeqCst);
+        engine.command(id, move_to(&to)).await.unwrap();
+        moved(&engine, id).await;
+        assert!(!armed.load(Ordering::SeqCst), "deleted as it was added back");
+        settled(&engine).await;
+        let status = find(&engine, id).await.status;
+        let remade = to.join("pack/c.bin").exists();
+        engine.stop().await;
+        assert_eq!((status, remade), (Status::MissingFiles, false), "missing, not made again (storage opened: {opened})");
+    })
+    .await;
+}
