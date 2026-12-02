@@ -155,6 +155,11 @@ impl Subs {
         Subs { top: Some(format!("{MENU}{menu}")), ..Subs::default() }
     }
 
+    /// `menu`'s submenu `sub` open in it (View ▸ Columns ▸), as a scene shows it.
+    pub fn inside(menu: &str, sub: &str) -> Subs {
+        Subs { inner: Some(format!("{SUB}{menu}:{sub}")), ..Subs::at(menu) }
+    }
+
     /// What a submenu's row asks: open or close it. A menu's (File ▸) closes whatever was open in
     /// the one before.
     fn set(&mut self, id: &str, open: bool) {
@@ -211,21 +216,25 @@ fn items(menu: &menu_bar::Menu, subs: &Subs) -> Vec<Entry> {
             Some(Entry::Sub { id: id.into(), label: (*title).into(), icon: None, entries, open })
         }
         Item::Standard { shown: false, .. } | Item::Standard { elsewhere: Elsewhere::MacOnly, .. } => None,
-        Item::Standard { action, title, keys, enabled, .. } => Some(choice(action, title, Some(keys.hint()), *enabled, None)),
+        Item::Standard { action, title, keys, enabled, .. } => Some(choice(action, title, Some(keys.hint()), *enabled, None, None)),
         Item::System { elsewhere: Elsewhere::MacOnly, .. } => None,
-        Item::System { title, keys, .. } => Some(choice(title, title, keys.map(|k| k.hint()), true, None)),
+        Item::System { title, keys, .. } => Some(choice(title, title, keys.map(|k| k.hint()), true, None, None)),
     });
     tidy(entries.collect())
 }
 
-/// One of Phantom's own items: `checked`, in a submenu of ticks (View ▸ Columns), with the check in
-/// its gutter as Phantom's menus draw one.
+/// One of Phantom's own items, with its command's icon (Torrent ▸ shows the row menu's): `checked`,
+/// in a submenu of ticks (View ▸ Columns), with the check in its gutter instead.
 fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
     let hint = match own.keys {
         Keys::None => None,
         Keys::Matched(k) | Keys::Shown(k) => Some(k.hint()),
     };
-    choice(&own.id, &own.title, hint, own.enabled, checked)
+    let icon = match checked {
+        Some(on) => on.then_some(Icon::Check),
+        None => own.icon,
+    };
+    choice(&own.id, &own.title, hint, own.enabled, icon, checked)
 }
 
 /// The room after a key hint, so that it ends where a submenu row's arrow does: the kit draws the
@@ -234,9 +243,8 @@ fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
 pub const HINT_END: char = '\u{2009}';
 const HINT_ROOM: usize = 3;
 
-fn choice(id: &str, label: &str, hint: Option<String>, enabled: bool, checked: Option<bool>) -> Entry {
+fn choice(id: &str, label: &str, hint: Option<String>, enabled: bool, icon: Option<Icon>, checked: Option<bool>) -> Entry {
     let hint = hint.map(|h| h + &HINT_END.to_string().repeat(HINT_ROOM));
-    let icon = checked.filter(|on| *on).map(|_| Icon::Check);
     let (id, label) = (id.to_owned().into(), label.to_owned());
     match enabled {
         true => Entry::Choice { id, label, hint, icon, checked },

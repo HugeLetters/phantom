@@ -20,6 +20,7 @@ use crate::model::layout::Column;
 use crate::model::{Phantom, selected_torrents};
 use crate::overlay::{self, Overlay};
 use crate::shortcuts::{Chord, Named, chord};
+use crate::ui::Icon;
 use crate::windows::Which;
 
 /// What's around the app's own state: the window in front (none: every one is closed or minimized),
@@ -79,6 +80,9 @@ pub enum Elsewhere {
 pub struct Own {
     pub id: String,
     pub title: String,
+    /// The command's icon, as declared (`commands::Spec::icon`): Phantom's own menus draw it (the
+    /// main menu, off the Mac); the macOS menu bar shows none.
+    pub icon: Option<Icon>,
     pub keys: Keys,
     pub enabled: bool,
     pub checked: bool,
@@ -123,7 +127,7 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
             name: "Phantom",
             items: vec![
                 Item::System { title: "About Phantom", keys: None, elsewhere: Elsewhere::MacOnly },
-                own("settings", "Settings…", Keys::Matched(letter(',')), true, Pick::Settings),
+                own("settings", "Settings…", Keys::Matched(letter(',')), true, Pick::Settings, None),
                 Item::Separator,
                 Item::System { title: "Hide Phantom", keys: Some(letter('h')), elsewhere: Elsewhere::MacOnly },
                 Item::Separator,
@@ -136,7 +140,14 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
                 // Also with Settings in front, or with no window: the main one comes back for it.
                 app(InApp::AddFile, &ctx),
                 Item::Separator,
-                own("close-window", "Close Window", Keys::Matched(letter('w')), around.front.is_some() || around.panel, Pick::CloseWindow),
+                own(
+                    "close-window",
+                    "Close Window",
+                    Keys::Matched(letter('w')),
+                    around.front.is_some() || around.panel,
+                    Pick::CloseWindow,
+                    None,
+                ),
             ],
         },
         edit(s, field, live, settings),
@@ -155,7 +166,7 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
                 },
                 Item::System { title: "Zoom", keys: None, elsewhere: Elsewhere::Pick(Pick::Zoom) },
                 Item::Separator,
-                own("main-window", "Phantom", Keys::None, true, Pick::MainWindow),
+                own("main-window", "Phantom", Keys::None, true, Pick::MainWindow, None),
             ]
             .into_iter()
             .chain(windows(s))
@@ -234,8 +245,8 @@ fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
         // key then (and AppKit matches none), but still work picked.
         let keys = if files && matches!(c, Remove | Delete) { None } else { keys };
         let enabled = Command::from(c).offer(ctx) == Offer::Enabled;
-        let Spec { id, name, .. } = c.spec();
-        own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()))
+        let Spec { id, name, icon, .. } = c.spec();
+        own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()), icon)
     };
     let of = |c: OnTorrents| item(c, c.spec().keys.first().copied());
     Menu {
@@ -267,6 +278,7 @@ fn view(s: &Phantom, live: bool, around: Around) -> Menu {
     let tick = |prefix: &str, c: Column, enabled, checked, pick| Own {
         id: format!("{prefix}-{}", c.id()),
         title: c.title().into(),
+        icon: None,
         keys: Keys::None,
         enabled,
         checked,
@@ -358,14 +370,14 @@ fn letter(c: char) -> Chord {
     chord(Named::Letter(c), true, false)
 }
 
-fn own(id: &str, title: &str, keys: Keys, enabled: bool, pick: Pick) -> Item {
-    Item::Own(Own { id: id.into(), title: title.into(), keys, enabled, checked: false, pick })
+fn own(id: &str, title: &str, keys: Keys, enabled: bool, pick: Pick, icon: Option<Icon>) -> Item {
+    Item::Own(Own { id: id.into(), title: title.into(), icon, keys, enabled, checked: false, pick })
 }
 
 fn app(command: InApp, ctx: &Context) -> Item {
-    let Spec { id, name, keys, .. } = command.spec();
+    let Spec { id, name, keys, icon, .. } = command.spec();
     let enabled = Command::from(command).offer(ctx) == Offer::Enabled;
-    own(id, &title_case(name), keys.first().map_or(Keys::None, |k| Keys::Matched(*k)), enabled, Pick::App(command))
+    own(id, &title_case(name), keys.first().map_or(Keys::None, |k| Keys::Matched(*k)), enabled, Pick::App(command), icon)
 }
 
 /// One of Edit's: where AppKit isn't, its key goes to the window.
