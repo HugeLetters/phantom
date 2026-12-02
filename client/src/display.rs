@@ -724,14 +724,14 @@ pub enum UndoOff {
     Moved,
 }
 
-pub fn undo_off(why: &UndoOff) -> String {
+/// `torrents` are the ones the app knows by name, for a refusal about one.
+pub fn undo_off(why: &UndoOff, torrents: &[proto::Named]) -> String {
     match why {
         UndoOff::Newer => "A newer Remove, Delete, Move to Trash or Rename comes first: undo that one before this".into(),
         UndoOff::PastLimit => {
             format!("Only the last {} Removes, Deletes, Moves to Trash and Renames can be undone", proto::UNDO_DEPTH)
         }
-        // The entry is gone: no names to give, so a torrent is told by its number.
-        UndoOff::Refused(why, stranded) => couldnt_undo(&cant_undo_whole(why, stranded, &[])),
+        UndoOff::Refused(why, stranded) => couldnt_undo(&cant_undo_whole(why, stranded, torrents)),
         UndoOff::Moved => "Moved to another folder since".into(),
     }
 }

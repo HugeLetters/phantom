@@ -1225,6 +1225,11 @@ impl Happened {
     }
 }
 
+/// The torrents in the list, by id and name: how a refusal about one is worded.
+fn named(torrents: &[TorrentInfo]) -> Vec<proto::Named> {
+    torrents.iter().filter_map(|t| Some(proto::Named { id: t.id, name: t.name.clone()? })).collect()
+}
+
 /// Tells that `happened`, to the torrents `names`: what its files are now, and Undo, which takes
 /// back that Remove or Delete and then tells what came back in its place.
 fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction, names: &[String]) {
@@ -1243,7 +1248,7 @@ fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction,
         let next = s.changes.state.top().and_then(crate::changes::machine::Change::entry);
         (next == Some(seq)).then(|| crate::shortcuts::hint(crate::commands::InApp::Undo))
     }));
-    undo.off = Some(Rc::new(move |s: &Phantom| off.off(&s.undo, &s.undos).map(|why| display::undo_off(&why))));
+    undo.off = Some(Rc::new(move |s: &Phantom| off.off(&s.undo, &s.undos).map(|why| display::undo_off(&why, &named(&s.torrents)))));
     let count = match action {
         proto::UndoAction::TrashFiles { count } => count,
         proto::UndoAction::Remove | proto::UndoAction::Delete | proto::UndoAction::Rename => names.len(),
