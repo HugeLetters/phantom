@@ -11,7 +11,7 @@
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
-use anyhow::anyhow;
+use crate::connection::TellRefusal;
 
 /// Why a process can't be told to quit.
 #[derive(Debug)]
@@ -19,12 +19,12 @@ pub enum Error {
     /// It's gone: there's nothing to tell.
     Gone,
     /// It can't or mustn't be told, for the reason given.
-    Refused(anyhow::Error),
+    Refused(TellRefusal),
 }
 
-impl From<anyhow::Error> for Error {
-    fn from(e: anyhow::Error) -> Self {
-        Self::Refused(e)
+impl From<TellRefusal> for Error {
+    fn from(refusal: TellRefusal) -> Self {
+        Self::Refused(refusal)
     }
 }
 
@@ -50,11 +50,11 @@ impl Target {
     pub fn of(stream: &UnixStream) -> Result<Self> {
         let (pid, uid) = of(stream)?;
         if pid <= 0 {
-            return Err(anyhow!("can't tell which process the service is (pid {pid})").into());
+            return Err(TellRefusal::NoPid { pid }.into());
         }
         // SAFETY: getuid has no preconditions.
         if uid != unsafe { libc::getuid() } {
-            return Err(anyhow::anyhow!("the service's socket belongs to another user's process ({pid})").into());
+            return Err(TellRefusal::AnotherUser { pid }.into());
         }
         Ok(Self {
             pid,
@@ -69,15 +69,15 @@ impl Target {
         let exe = match exe(pid) {
             Ok(exe) => exe,
             Err(e) if gone(&e) => return Err(Error::Gone),
-            Err(e) => return Err(anyhow::Error::from(e).context(format!("can't tell what process {pid} runs")).into()),
+            Err(e) => return Err(TellRefusal::CantSee { pid, error: e.into() }.into()),
         };
         if exe.file_name() != Some("phantom-service".as_ref()) {
-            return Err(anyhow!("the process on the service's socket ({pid}) is {}, not phantom-service", exe.display()).into());
+            return Err(TellRefusal::NotPhantomService { pid, exe }.into());
         }
         match self.signal() {
             Ok(()) => Ok(()),
             Err(e) if gone(&e) => Err(Error::Gone),
-            Err(e) => Err(anyhow::Error::from(e).context(format!("can't tell phantom-service ({pid}) to quit")).into()),
+            Err(e) => Err(TellRefusal::CantSignal { pid, error: e.into() }.into()),
         }
     }
 
@@ -119,7 +119,7 @@ mod linux {
             return match e.raw_os_error() {
                 Some(libc::ENOSYS) => Ok(None),
                 Some(libc::ESRCH) => Err(super::Error::Gone),
-                _ => Err(anyhow::Error::from(e).context(format!("can't hold process {pid}")).into()),
+                _ => Err(super::TellRefusal::CantHold { pid, error: e.into() }.into()),
             };
         }
         // SAFETY: `fd` is a descriptor pidfd_open just opened, owned by nothing else.
@@ -145,7 +145,7 @@ fn of(stream: &UnixStream) -> Result<(libc::pid_t, libc::uid_t)> {
     // SAFETY: `cred` and `len` are valid for writing, and `len` is `cred`'s size.
     let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) };
     if got != 0 {
-        return Err(anyhow::Error::from(std::io::Error::last_os_error()).context("can't tell which process the service is").into());
+        return Err(TellRefusal::CantName(std::io::Error::last_os_error().into()).into());
     }
     Ok((cred.pid, cred.uid))
 }
@@ -161,14 +161,14 @@ fn of(stream: &UnixStream) -> Result<(libc::pid_t, libc::uid_t)> {
     let (mut uid, mut gid) = (0, 0);
     // SAFETY: `uid` and `gid` are valid for writing.
     if got != 0 || unsafe { libc::getpeereid(fd, &mut uid, &mut gid) } != 0 {
-        return Err(anyhow::Error::from(std::io::Error::last_os_error()).context("can't tell which process the service is").into());
+        return Err(TellRefusal::CantName(std::io::Error::last_os_error().into()).into());
     }
     Ok((pid, uid))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn of(_: &UnixStream) -> Result<(libc::pid_t, libc::uid_t)> {
-    Err(anyhow!("unsupported here: telling which process the service is").into())
+    Err(TellRefusal::UnsupportedHere.into())
 }
 
 /// The executable `pid` runs: on Linux one deleted or replaced on disk since it started still

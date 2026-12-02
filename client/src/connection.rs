@@ -26,6 +26,7 @@
 //! [`REPLACE_WITHIN`] from the last rise the connection saw (#625): a long stop that goes on is never cut
 //! short, and one that sticks exits by itself before then (`proto::STOP_WITHIN`).
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// How often a connection looks again while it waits for a service to go or to answer.
@@ -69,7 +70,7 @@ pub enum State {
     /// until the person tries again ([`Command::Retry`]): requests are refused meanwhile, with
     /// [`Lost::StillRunning`].
     Stuck {
-        refused: Option<String>,
+        refused: Option<Cant>,
     },
     /// A service started has until `deadline` to answer.
     Spawning {
@@ -112,7 +113,73 @@ pub enum Lost {
     Taken,
     /// The client is [`State::Outdated`]: what a request is refused with.
     Outdated,
-    Failed(String),
+    Failed(Cant),
+}
+
+/// What the connection couldn't do, with the facts [`crate::display::cant`] words it from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cant {
+    /// `path` can't be read: our build of the service, to know its id, or the data dir's lock.
+    Read { path: PathBuf, error: OsError },
+    /// The service next to the client changed as it was looked at: being installed.
+    Changing(PathBuf),
+    /// `exe` couldn't be started.
+    Spawn { exe: PathBuf, error: OsError },
+    /// The data dir, or the `service.log` in it, couldn't be made ready to start the service.
+    DataDir(OsError),
+    /// The service of another build couldn't be told to quit.
+    Tell(TellRefusal),
+}
+
+/// Words the error as the OS does, through [`crate::display::cant`].
+impl std::fmt::Display for Cant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::display::cant(self))
+    }
+}
+
+impl std::error::Error for Cant {}
+
+/// An error the OS gave: its kind, and its code when it has one, so it reads as the OS says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OsError {
+    pub kind: std::io::ErrorKind,
+    pub code: Option<i32>,
+}
+
+impl From<&std::io::Error> for OsError {
+    fn from(error: &std::io::Error) -> Self {
+        Self { kind: error.kind(), code: error.raw_os_error() }
+    }
+}
+
+impl From<std::io::Error> for OsError {
+    fn from(error: std::io::Error) -> Self {
+        Self::from(&error)
+    }
+}
+
+/// Why the process on the service's socket can't, or mustn't, be told to quit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TellRefusal {
+    /// Which process is at the other end of the socket can't be asked.
+    CantName(OsError),
+    /// The socket names no process.
+    NoPid { pid: i32 },
+    /// It's another user's.
+    AnotherUser { pid: i32 },
+    /// It can't be held (Linux's pidfd) to be told.
+    CantHold { pid: i32, error: OsError },
+    /// What it runs can't be seen.
+    CantSee { pid: i32, error: OsError },
+    /// It runs `exe`, which isn't `phantom-service`.
+    NotPhantomService { pid: i32, exe: PathBuf },
+    /// The signal didn't reach it.
+    CantSignal { pid: i32, error: OsError },
+    /// This Unix can't say which process it is (neither Linux nor macOS).
+    UnsupportedHere,
+    /// Windows has no process on a socket to tell.
+    Unsupported,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +218,7 @@ pub enum Observed {
     Spawned,
     /// The service was told to quit.
     Signalled,
-    Failed(String),
+    Failed(Cant),
     /// Time passed: the clock reached `at`.
     Tick,
 }

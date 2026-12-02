@@ -9,6 +9,7 @@ use proto::files::socket_path;
 use proto::{Request, Response};
 
 use super::*;
+use crate::connection::TellRefusal;
 use crate::peer::Error;
 
 /// Answers every hello on the socket with whatever `build` holds (`None`: closes unanswered).
@@ -49,7 +50,7 @@ fn a_target_that_cant_be_named_waits_for_the_hello() {
     let mut socket = Socket::new(&exe);
     let build = Arc::new(Mutex::new(Some(ours.clone())));
     serve(&build);
-    let refused = || Err::<peer::Target, _>(Error::Refused(anyhow!("no pidfd")));
+    let refused = || Err::<peer::Target, _>(Error::Refused(TellRefusal::UnsupportedHere));
 
     // Ours: kept, never told, whatever couldn't be named.
     assert_eq!(socket.terminate_target(|_| refused()), Observed::Hello { build: Build::Ours });
@@ -57,7 +58,7 @@ fn a_target_that_cant_be_named_waits_for_the_hello() {
 
     // Another build: told, so the failure counts.
     *build.lock().unwrap() = Some("another".into());
-    assert_eq!(socket.terminate_target(|_| refused()), Observed::Failed("no pidfd".into()));
+    assert_eq!(socket.terminate_target(|_| refused()), Observed::Failed(Cant::Tell(TellRefusal::UnsupportedHere)));
     // Gone since: as a hello finds it (no lock held).
     assert_eq!(socket.terminate_target(|_| Err(Error::Gone)), Observed::Gone);
 

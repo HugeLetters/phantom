@@ -50,7 +50,9 @@ fn cant_undo(failure: &Failure) -> (proto::CantUndo, Vec<proto::AbsolutePath>) {
         Failure::Failed(proto::ServiceError::Internal { detail }) => (proto::CantUndo::Failed { detail: detail.clone() }, Vec::new()),
         Failure::Failed(error) => (proto::CantUndo::Error { error: error.clone() }, Vec::new()),
         Failure::Refused(refusal) => (proto::CantUndo::Refused { refusal: Box::new(refusal.clone()) }, Vec::new()),
-        Failure::Error(e) => (proto::CantUndo::Failed { detail: format!("{e:#}") }, Vec::new()),
+        Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_) => {
+            (proto::CantUndo::Failed { detail: format!("{failure:#}") }, Vec::new())
+        }
     }
 }
 

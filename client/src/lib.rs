@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use connection::{Build, Do, Observed, State, World};
+use connection::{Build, Cant, Do, Lost, Observed, State, World};
 use proto::files::{data_dir, socket_path};
 use proto::{
     AbsolutePath, AddSource, Added, Details, Refusal, Request, Response, Setting, Settings, Snapshot, Status, TorrentCommand, TorrentId,
@@ -61,6 +61,13 @@ pub enum Failure {
     Refused(Refusal),
     /// The service failed it, for a reason of its own ([`display::service_error`] words it).
     Failed(proto::ServiceError),
+    /// The connection to the service is lost, or was never made ([`display::lost`] words it).
+    Lost(Lost),
+    /// A service of another build is still running: asked to stop, it didn't, and it wasn't told
+    /// to quit, or couldn't be (`refused`, why). [`display::stuck`] words it.
+    Stuck {
+        refused: Option<Cant>,
+    },
     /// Something here: the connection, or an answer that can't be read.
     Error(anyhow::Error),
 }
@@ -98,6 +105,8 @@ impl std::fmt::Display for Failure {
         match self {
             Self::Refused(refusal) => f.write_str(&display::refusal(refusal)),
             Self::Failed(error) => f.write_str(&display::service_error(error)),
+            Self::Lost(why) => f.write_str(&display::lost(why)),
+            Self::Stuck { refused } => f.write_str(&display::stuck(refused.as_ref())),
             Self::Error(e) => std::fmt::Display::fmt(e, f),
         }
     }
@@ -106,7 +115,7 @@ impl std::fmt::Display for Failure {
 impl std::error::Error for Failure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Refused(_) | Self::Failed(_) => None,
+            Self::Refused(_) | Self::Failed(_) | Self::Lost(_) | Self::Stuck { .. } => None,
             Self::Error(e) => e.source(),
         }
     }
@@ -143,19 +152,19 @@ impl Client {
         let build_id = client.hello()?;
         let ours = our_build_id(service_exe)?;
         if build_id != ours {
-            bail!("service is build {build_id}, we start {ours}");
+            bail!("{}", display::other_build(&build_id, ours));
         }
         Ok(client)
     }
 
     /// Connects to the service, starting `service_exe` if none is running. A service
     /// that isn't `service_exe`'s build, or is stopping, is waited for to go and replaced.
-    pub fn connect_or_spawn(service_exe: &Path) -> Result<Self> {
+    pub fn connect_or_spawn(service_exe: &Path) -> Result<Self, Failure> {
         let mut socket = Socket::new(service_exe);
         match connection::settle(State::Connecting, &mut socket) {
-            State::Lost { why, .. } => bail!("{}", display::lost(&why)),
-            State::Outdated => bail!("{}", display::lost(&connection::Lost::Outdated)),
-            State::Stuck { refused } => bail!("{}", display::stuck(refused.as_deref())),
+            State::Lost { why, .. } => Err(Failure::Lost(why)),
+            State::Outdated => Err(Failure::Lost(Lost::Outdated)),
+            State::Stuck { refused } => Err(Failure::Stuck { refused }),
             State::Connected { .. } => Ok(socket.take().expect("connected through a hello")),
             State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => {
                 unreachable!("settle stops at Connected, Lost, Stuck or Outdated")
@@ -403,22 +412,23 @@ impl Watcher {
 
 /// The id of the service executable we'd start, read once per process (every client starts the
 /// same one).
-fn our_build_id(service_exe: &Path) -> Result<&'static str> {
+fn our_build_id(service_exe: &Path) -> Result<&'static str, Cant> {
     static ID: OnceLock<String> = OnceLock::new();
     if let Some(id) = ID.get() {
         return Ok(id);
     }
-    let id = proto::exe_id(service_exe).with_context(|| format!("can't read {}", service_exe.display()))?;
+    let id = proto::exe_id(service_exe).map_err(|e| Cant::Read { path: service_exe.to_owned(), error: e.into() })?;
     Ok(ID.get_or_init(|| id))
 }
 
-fn spawn_service(service_exe: &Path) -> Result<()> {
-    std::fs::create_dir_all(data_dir())?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log"))?;
+fn spawn_service(service_exe: &Path) -> Result<(), Cant> {
+    let data_dir_error = |e: std::io::Error| Cant::DataDir(e.into());
+    std::fs::create_dir_all(data_dir()).map_err(data_dir_error)?;
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log")).map_err(data_dir_error)?;
     let mut command = Command::new(service_exe);
-    command.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+    command.stdin(Stdio::null()).stdout(log.try_clone().map_err(data_dir_error)?).stderr(log);
     // Own process group, so Ctrl+C in the client's terminal doesn't reach the service.
-    transport::detached(&mut command).spawn().with_context(|| format!("failed to start {}", service_exe.display()))?;
+    transport::detached(&mut command).spawn().map_err(|e| Cant::Spawn { exe: service_exe.to_owned(), error: e.into() })?;
     Ok(())
 }
 
@@ -444,7 +454,7 @@ impl Socket {
         self.client = None;
         let ours = match our_build_id(&self.service_exe) {
             Ok(ours) => ours,
-            Err(e) => return Observed::Failed(format!("{e:#}")),
+            Err(cant) => return Observed::Failed(cant),
         };
         let Ok(mut client) = Client::connect_raw() else {
             return held();
@@ -478,7 +488,7 @@ impl Socket {
         self.client = None;
         let ours = match our_build_id(&self.service_exe) {
             Ok(ours) => ours,
-            Err(e) => return Observed::Failed(format!("{e:#}")),
+            Err(cant) => return Observed::Failed(cant),
         };
         let Ok(mut client) = Client::connect_raw() else {
             // Nothing on the socket to tell: as a hello finds it.
@@ -510,7 +520,7 @@ impl Socket {
             Ok(()) => Observed::Signalled,
             // Gone since: as a hello finds it.
             Err(peer::Error::Gone) => held(),
-            Err(peer::Error::Refused(e)) => Observed::Failed(format!("{e:#}")),
+            Err(peer::Error::Refused(refusal)) => Observed::Failed(Cant::Tell(refusal)),
         }
     }
 
@@ -521,8 +531,8 @@ impl Socket {
         match proto::exe_id(&self.service_exe) {
             Ok(now) if now == build_id => Observed::Hello { build: Build::Updated },
             Ok(now) if now == ours => Observed::Hello { build: Build::Other },
-            Ok(_) => Observed::Failed(format!("{} is changing", self.service_exe.display())),
-            Err(e) => Observed::Failed(format!("can't read {}: {e}", self.service_exe.display())),
+            Ok(_) => Observed::Failed(Cant::Changing(self.service_exe.clone())),
+            Err(e) => Observed::Failed(Cant::Read { path: self.service_exe.clone(), error: e.into() }),
         }
     }
 }
@@ -546,7 +556,7 @@ impl World for Socket {
             Do::Terminate => self.terminate(),
             Do::Spawn => match spawn_service(&self.service_exe) {
                 Ok(()) => Observed::Spawned,
-                Err(e) => Observed::Failed(format!("{e:#}")),
+                Err(cant) => Observed::Failed(cant),
             },
             Do::Wait(until) => {
                 std::thread::sleep(until.saturating_duration_since(Instant::now()));
@@ -568,22 +578,24 @@ impl World for Socket {
 /// Off Unix there's no process on a socket to tell: a Terminate fails, saying so.
 #[cfg(not(unix))]
 mod peer {
+    use crate::connection::TellRefusal;
+
     pub struct Target;
 
     #[derive(Debug)]
     pub enum Error {
         #[allow(dead_code, reason = "the Unix peer's arm, matched alike; nothing here to be gone")]
         Gone,
-        Refused(anyhow::Error),
+        Refused(TellRefusal),
     }
 
     impl Target {
         pub fn of<S>(_: &S) -> Result<Self, Error> {
-            Err(Error::Refused(anyhow::anyhow!("unsupported on Windows: telling the service to quit")))
+            Err(Error::Refused(TellRefusal::Unsupported))
         }
 
         pub fn terminate(self) -> Result<(), Error> {
-            Err(Error::Refused(anyhow::anyhow!("unsupported on Windows: telling the service to quit")))
+            Err(Error::Refused(TellRefusal::Unsupported))
         }
     }
 }
@@ -596,7 +608,7 @@ fn held() -> Observed {
     match data_dir_held() {
         Ok(true) => Observed::Going { progress: None },
         Ok(false) => Observed::Gone,
-        Err(e) => Observed::Failed(format!("can't read {}: {e}", proto::files::lock_path().display())),
+        Err(e) => Observed::Failed(Cant::Read { path: proto::files::lock_path(), error: e.into() }),
     }
 }
 

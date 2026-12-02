@@ -2901,7 +2901,7 @@ fn row_setting(row: Row) -> Option<&'static str> {
 /// the status bar as an error, which outlives the sheet.
 fn answer(row: Row) -> Done<Result<Settings, Failure>> {
     Box::new(move |s: &mut Phantom, result, _| {
-        if let Err(failure @ (Failure::Failed(_) | Failure::Error(_))) = &result {
+        if let Err(failure @ (Failure::Failed(_) | Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_))) = &result {
             let of = row_setting(row).map(|key| display::setting_short(key).to_owned()).unwrap_or_default();
             let why = display::sentence(&format!("{failure:#}"));
             let open = row_setting(row).map(crate::model::retry::open_settings);
