@@ -743,6 +743,7 @@ impl Watcher {
         let hearing = heard.clone();
         let handler = move |result: DebounceEventResult| match result {
             Ok(events) => {
+                eprintln!("DBG {:?}", events.iter().map(|e| (e.event.kind, e.event.paths.clone())).collect::<Vec<_>>());
                 let roots = roots.lock().unwrap();
                 // Back to the paths as the engine knows them, by the deepest watched folder.
                 let as_watched = |path: PathBuf| {
