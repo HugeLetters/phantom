@@ -862,6 +862,11 @@ impl Model {
                         p.theirs.insert(f);
                     }
                 }
+                // One set Off that it read and found whole too, as any check (`checked`): it's the
+                // torrent's once it's set Normal again (#708).
+                for f in (0..FILES).filter(|&f| off[f] && disk[f] != OnDisk::Absent && p.have[f]) {
+                    p.noted[f] = Note::Read;
+                }
                 let (have, noted) = (p.have, p.noted);
                 p.left_by(&disk, &inodes, &have, &noted);
             }
@@ -4890,4 +4895,20 @@ fn a_file_put_back_by_hand_and_deleted_while_its_destination_is_gone_isnt_counte
     };
     replay(&start());
     replay(&start().into_iter().chain([DestinationBack { pack: 1 }]).collect::<Vec<_>>());
+}
+
+/// #708: a file put back by hand, set Off, then a Move. The Move's check in full finds every piece
+/// that was had of it, so it's noted as any Off file a check reads whole (`checked`, the gate's
+/// `judged`), and set Normal again it's the torrent's: it seeds. The model's Move noted only the
+/// files it gets, so it found the file at its path no note names, and said Files don't match.
+#[test]
+fn a_file_put_back_by_hand_set_off_and_moved_is_the_torrents_once_set_normal_again() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 0, file: 2 },
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        Move(0),
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+    ]);
 }
