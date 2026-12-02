@@ -12,7 +12,7 @@ The service writes one log, `service.log`, in the data dir. Read it when somethi
 
 The rotated file sits beside each: `service.log.1`.
 
-The path comes from `proto::data_dir` (`proto/src/lib.rs:1674`). The client opens the file for append and gives it to the service as stdout and stderr (`client/src/lib.rs:396`); the service's `tracing` writes to stderr (`service/src/run.rs:179`).
+The path comes from `proto::files::data_dir` (`proto/src/files.rs`). The client opens the file for append and gives it to the service as stdout and stderr (`client/src/lib.rs:396`); the service's `tracing` writes to stderr (`service/src/run.rs:179`).
 
 - **Read it, never start a service on the user's data dir.**
 - **Capped at two files** (`service/src/log.rs`): when `service.log` reaches 5 MiB (`log::CAP`) the service renames it to `service.log.1`, replacing the one before, and a new `service.log` takes over its stderr, so panics follow. At most 10 MiB stay, the oldest lines go first, and a long run's start may be gone: read `service.log.1` first when `service.log` begins mid-run. A run starts after its `service listening` line. 5 MiB is weeks of a normal run (info lines are few); a noisy `RUST_LOG` fills it in hours, and the older half is lost then. Only a stderr that is the data dir's own `service.log` rotates: a terminal, or a log a test redirects the service to elsewhere, grows as before. The check runs on each line written, so a log already over the cap at start rotates with its first line.
@@ -65,6 +65,6 @@ Every `warn!` is a line worth reading first, and the service's one `error!`, a s
 ## When a test fails
 
 - **In-process tests** (the engine against a temp dir, the GUI's fake) install no subscriber: there is no log, and `RUST_LOG` does nothing. Debug them with `eprintln!` or `dbg!`; nextest shows a failing test's captured output.
-- **Tests that spawn a real service** (`service/tests/`, `client` tests) set `PHANTOM_DATA_DIR` to a temp dir (`service/tests/fake/mod.rs:20`), so the log is `service.log` there, and the service's output never reaches nextest's capture. The dir goes when the test ends: to read it, keep the dir for the run (e.g. `tempfile`'s `keep`, temporarily), or read it from inside the test as `service/tests/settings.rs:200` does (`std::fs::read_to_string(proto::data_dir().join("service.log"))`).
+- **Tests that spawn a real service** (`service/tests/`, `client` tests) set `PHANTOM_DATA_DIR` to a temp dir (`service/tests/fake/mod.rs:20`), so the log is `service.log` there, and the service's output never reaches nextest's capture. The dir goes when the test ends: to read it, keep the dir for the run (e.g. `tempfile`'s `keep`, temporarily), or read it from inside the test as `service/tests/settings.rs:200` does (`std::fs::read_to_string(proto::files::data_dir().join("service.log"))`).
 - The spawned-service tests in `service/tests/` print `service.log` to stderr when they end (`fake::isolate`'s guard; nextest shows it for a failure only) and run their service at `service=debug`. Keep what `isolate` returns in a `let _log`, declared after the temp dir.
 - `RUST_LOG` set on a `scripts/heavy.sh` run reaches the test and its spawned service (`scripts/heavy.sh:133`).

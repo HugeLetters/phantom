@@ -11,7 +11,7 @@ pub mod file;
 use std::io;
 use std::path::Path;
 
-use proto::tolerant;
+use proto::{files, tolerant};
 use serde::{Deserialize, Serialize};
 
 use crate::model::layout::{Column, ColumnOrder, ColumnWidths, PaneHeight, PaneTab, WindowPrefs};
@@ -102,7 +102,7 @@ pub fn repair(path: &Path) -> io::Result<Vec<String>> {
     };
     let (value, reset) = decode(&bytes);
     if !reset.is_empty() {
-        std::fs::write(tolerant::invalid_copy(path), &bytes)?;
+        std::fs::write(files::invalid_copy(path), &bytes)?;
         std::fs::write(path, serde_json::to_vec_pretty(&value)?)?;
     }
     Ok(reset)
@@ -239,7 +239,7 @@ mod tests {
             file[SETTINGS_SIZE] = bad;
             std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
             prop_assert!(repair(&path).unwrap().is_empty());
-            prop_assert!(!tolerant::invalid_copy(&path).exists());
+            prop_assert!(!files::invalid_copy(&path).exists());
             prop_assert_eq!(decode(&std::fs::read(&path).unwrap()).0, GuiSettings { settings_window_size: None, ..settings });
         }
 
@@ -251,7 +251,7 @@ mod tests {
             file[WRITTEN] = json!("nonsense");
             std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
             prop_assert!(repair(&path).unwrap().is_empty());
-            prop_assert!(!tolerant::invalid_copy(&path).exists());
+            prop_assert!(!files::invalid_copy(&path).exists());
             prop_assert_eq!(decode(&std::fs::read(&path).unwrap()).0, GuiSettings { app_icon_written: None, ..settings });
         }
 
@@ -264,7 +264,7 @@ mod tests {
             let good = serde_json::to_vec(&settings).unwrap();
             std::fs::write(&path, &good).unwrap();
             prop_assert!(repair(&path).unwrap().is_empty());
-            prop_assert!(!tolerant::invalid_copy(&path).exists());
+            prop_assert!(!files::invalid_copy(&path).exists());
             prop_assert_eq!(&std::fs::read(&path).unwrap(), &good, "left alone");
 
             let mut file: Value = serde_json::from_slice(&good).unwrap();
@@ -365,7 +365,7 @@ mod tests {
             let bad = serde_json::to_vec(&file).unwrap();
             std::fs::write(&path, &bad).unwrap();
             prop_assert_eq!(repair(&path).unwrap(), vec![name]);
-            prop_assert_eq!(std::fs::read(tolerant::invalid_copy(&path)).unwrap(), bad);
+            prop_assert_eq!(std::fs::read(files::invalid_copy(&path)).unwrap(), bad);
             let repaired: GuiSettings = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             prop_assert_eq!(&repaired, &expected);
             prop_assert!(decode(&std::fs::read(&path).unwrap()).1.is_empty(), "the repaired file reads clean");

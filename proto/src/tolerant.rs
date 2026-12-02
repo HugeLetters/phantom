@@ -1,9 +1,7 @@
 //! Reading a settings file that may be wrong. Settings are the defaults plus whatever the file
 //! overrides; a value that doesn't decode counts as missing, and its field's name is reported so a
-//! client can say so. Shared by `settings.json` (service) and `gui.json` (GUI).
-
-use std::io;
-use std::path::{Path, PathBuf};
+//! client can say so. Shared by `settings.json` (service) and `gui.json` (GUI). Pure: reading and
+//! writing the files is [`crate::files`].
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -44,27 +42,6 @@ pub fn decode<T: Default + Serialize + DeserializeOwned>(bytes: &[u8], internal:
         }
     }
     Decoded { value: serde_json::from_value(Value::Object(fields)).unwrap_or_default(), reset }
-}
-
-/// The file at `path` as a `T`; a file that isn't there is the defaults. When fields were reset,
-/// a copy of the file is kept beside it (`settings.json` → `settings.invalid.json`) before the
-/// caller writes the repaired settings over it.
-pub fn load<T: Default + Serialize + DeserializeOwned>(path: &Path, internal: &[&str]) -> io::Result<Decoded<T>> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Decoded { value: T::default(), reset: vec![] }),
-        Err(e) => return Err(e),
-    };
-    let decoded = decode(&bytes, internal);
-    if !decoded.reset.is_empty() {
-        std::fs::write(invalid_copy(path), &bytes)?;
-    }
-    Ok(decoded)
-}
-
-/// Where the copy of a bad `settings.json` is kept: `settings.invalid.json`.
-pub fn invalid_copy(path: &Path) -> PathBuf {
-    path.with_extension("invalid.json")
 }
 
 #[cfg(test)]
@@ -155,24 +132,6 @@ mod tests {
             let mut file = serde_json::to_value(&s).unwrap();
             file[extra] = value.into();
             prop_assert_eq!(decode::<Sample>(&json(&file), &INTERNAL), Decoded { value: s, reset: vec![] });
-        }
-
-        #[test]
-        fn a_bad_file_is_kept_as_it_was_and_a_good_one_isnt_copied(
-            s in sample(),
-            garbage in "[^{]*".prop_filter("not json", |g| serde_json::from_str::<Value>(g).is_err()),
-        ) {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("settings.json");
-            prop_assert_eq!(load::<Sample>(&path, &INTERNAL).unwrap(), Decoded { value: Sample::default(), reset: vec![] });
-            std::fs::write(&path, serde_json::to_vec(&s).unwrap()).unwrap();
-            prop_assert!(load::<Sample>(&path, &INTERNAL).unwrap().reset.is_empty());
-            prop_assert!(!invalid_copy(&path).exists());
-            std::fs::write(&path, &garbage).unwrap();
-            let d = load::<Sample>(&path, &INTERNAL).unwrap();
-            prop_assert_eq!((d.value, d.reset.len()), (Sample::default(), 3));
-            prop_assert_eq!(std::fs::read_to_string(invalid_copy(&path)).unwrap(), garbage);
-            prop_assert_eq!(invalid_copy(&path), dir.path().join("settings.invalid.json"));
         }
 
         #[test]

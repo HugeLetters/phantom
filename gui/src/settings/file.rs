@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 
 /// Where the file is: in the data dir.
 pub fn path() -> PathBuf {
-    proto::data_dir().join("gui.json")
+    proto::files::data_dir().join("gui.json")
 }
 
 /// [`keep_at`], a failure logged.
@@ -35,7 +35,7 @@ pub fn read_at<T: DeserializeOwned>(path: &Path, key: &str) -> Option<T> {
 /// Keeps `value` under `key` in the file at `path`, `None` removing it.
 pub fn keep_at<T: Serialize + ?Sized>(path: &Path, key: &str, value: Option<&T>) -> io::Result<()> {
     let mut file = match std::fs::read(path) {
-        Ok(bytes) => object(&bytes).map_or_else(|| std::fs::write(proto::tolerant::invalid_copy(path), &bytes).map(|()| Map::new()), Ok)?,
+        Ok(bytes) => object(&bytes).map_or_else(|| std::fs::write(proto::files::invalid_copy(path), &bytes).map(|()| Map::new()), Ok)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(e) => return Err(e),
     };
@@ -92,7 +92,7 @@ mod tests {
         let path = dir.path().join("gui.json");
         std::fs::write(&path, b"{ not json").unwrap();
         keep_at(&path, "look_preset", Some(&json!(1))).unwrap();
-        assert_eq!(std::fs::read(proto::tolerant::invalid_copy(&path)).unwrap(), b"{ not json");
+        assert_eq!(std::fs::read(proto::files::invalid_copy(&path)).unwrap(), b"{ not json");
         assert_eq!(read_at::<i32>(&path, "look_preset"), Some(1));
     }
 }

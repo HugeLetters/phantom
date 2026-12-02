@@ -202,13 +202,13 @@ fn packs(root: &Path) -> Vec<Vec<u8>> {
 
 /// How many times the services of this data dir restarted their engine, from their log.
 fn engine_restarts() -> usize {
-    let log = std::fs::read_to_string(proto::data_dir().join("service.log")).unwrap_or_default();
+    let log = std::fs::read_to_string(proto::files::data_dir().join("service.log")).unwrap_or_default();
     log.matches("restarting the engine").count()
 }
 
 /// The limits the data dir's services last ran their sessions with, from their log.
 fn limits_applied() -> Option<SpeedLimits> {
-    let log = std::fs::read_to_string(proto::data_dir().join("service.log")).unwrap_or_default();
+    let log = std::fs::read_to_string(proto::files::data_dir().join("service.log")).unwrap_or_default();
     let line = log.lines().rev().find(|l| l.contains("speed limits"))?;
     let bps = |name: &str| -> Option<SpeedLimit> {
         let value = line.split(&format!("{name}=")).nth(1)?.split_whitespace().next()?;
@@ -219,7 +219,7 @@ fn limits_applied() -> Option<SpeedLimits> {
 
 /// The pid of the service holding the data dir's lock.
 fn service_pid() -> String {
-    let out = Command::new("lsof").args(["-t"]).arg(proto::lock_path()).output().unwrap();
+    let out = Command::new("lsof").args(["-t"]).arg(proto::files::lock_path()).output().unwrap();
     String::from_utf8(out.stdout).unwrap().lines().next().expect("a service holds the lock").to_owned()
 }
 
@@ -308,7 +308,7 @@ impl Case {
         let mut last = None;
         loop {
             let held = keeps_awake(&pid);
-            if !proto::socket_path().exists() {
+            if !proto::files::socket_path().exists() {
                 break;
             }
             last = Some(held);

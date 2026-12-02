@@ -76,7 +76,7 @@ fn notice_need(s: &Phantom, ui: &Ui, newest: &crate::notice::Notice) -> f32 {
 fn connection_button(s: &Phantom, ui: &Ui) -> Option<El> {
     let button = match &s.connection {
         Connection::Lost { .. } => ui.button("show-log", client::display::show_log()).on_press(|s: &mut Phantom| {
-            crate::platform::show(s, &proto::data_dir().join("service.log"), crate::platform::Show::Reveal);
+            crate::platform::show(s, &proto::files::data_dir().join("service.log"), crate::platform::Show::Reveal);
         }),
         Connection::Stuck { .. } => ui.button("try-again", client::display::try_again()).on_press(|s: &mut Phantom| s.service.retry()),
         Connection::Outdated => ui.button("restart", client::display::restart_app()).on_press_tx(crate::platform::restart),

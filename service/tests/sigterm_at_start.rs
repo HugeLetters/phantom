@@ -8,7 +8,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use proto::socket_path;
+use proto::files::socket_path;
 
 mod fake;
 

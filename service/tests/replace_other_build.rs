@@ -6,7 +6,8 @@ use std::os::unix::net::UnixListener;
 use std::sync::mpsc;
 
 use client::Client;
-use proto::{Request, Response, socket_path};
+use proto::files::socket_path;
+use proto::{Request, Response};
 
 /// Stands in for a service of another build: answers `Hello` with a foreign id, tells `done` when
 /// it is asked to shut down, then stops listening.

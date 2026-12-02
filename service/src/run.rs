@@ -190,7 +190,7 @@ pub async fn main() -> Result<()> {
         .with_writer(|| crate::log::Stderr)
         .init();
 
-    let dir = proto::data_dir();
+    let dir = proto::files::data_dir();
     fs::create_dir_all(&dir)?;
     // Only our user may reach the socket inside.
     fs::set_permissions(&dir, Permissions::from_mode(0o700))?;
@@ -198,7 +198,7 @@ pub async fn main() -> Result<()> {
     let observed = |what| Event::Observed { what, at: Instant::now() };
     let mut state = State::Starting;
     // Held for the service's whole life: guarantees a single service per data dir.
-    let Some(_lock) = acquire_lock(proto::lock_path()).await? else {
+    let Some(_lock) = acquire_lock(proto::files::lock_path()).await? else {
         info!("another service is running, exiting: {:?}", lifetime::decide(&state, &observed(Observed::LockHeld)));
         return Ok(());
     };
@@ -212,7 +212,7 @@ pub async fn main() -> Result<()> {
     // on the socket, and a signal before these would end it unhandled, without its stop.
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
-    let socket = proto::socket_path();
+    let socket = proto::files::socket_path();
     let _ = fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;
     info!(socket = %socket.display(), pid = std::process::id(), "service listening");

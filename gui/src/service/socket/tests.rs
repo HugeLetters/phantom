@@ -7,7 +7,8 @@ use std::os::unix::net::UnixListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use proto::{Request, Response, socket_path};
+use proto::files::socket_path;
+use proto::{Request, Response};
 
 use super::*;
 
@@ -29,7 +30,7 @@ fn isolate(dir: &std::path::Path) -> std::path::PathBuf {
 /// Holds the data dir as a service of another build does: answers every `Hello` with a foreign
 /// id, and tells `told` when it's asked to shut down, then goes (the socket, then the lock).
 fn other_build_service(told: mpsc::Sender<()>) {
-    let lock = File::create(proto::lock_path()).unwrap();
+    let lock = File::create(proto::files::lock_path()).unwrap();
     lock.try_lock().unwrap();
     let listener = UnixListener::bind(socket_path()).unwrap();
     thread::spawn(move || {

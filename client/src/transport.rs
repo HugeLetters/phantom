@@ -1,4 +1,4 @@
-//! The connection to the service, which is a Unix socket (`proto::socket_path`). Windows has no
+//! The connection to the service, which is a Unix socket (`proto::files::socket_path`). Windows has no
 //! such socket here yet: [`Stream`] there is a stand-in whose [`connect`](Stream::connect) fails,
 //! so the client and its callers still type-check for Windows (a gap in docs/platform-parity.md,
 //! "Windows gaps").

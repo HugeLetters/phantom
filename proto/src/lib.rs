@@ -1,11 +1,12 @@
 //! The contract between the service and its clients: every request a client can make, every
-//! answer, and the data they carry. No I/O; clients reach the service through the `client` crate.
+//! answer, and the data they carry. Pure data, except [`files`]; clients reach the service through the `client` crate.
 //! Data, not sentences: a refusal is a [`Refusal`] with its facts, which `client` words.
 //!
-//! Wire format: one JSON object per line over a Unix socket at [`socket_path`]. Cap'n Proto and
+//! Wire format: one JSON object per line over a Unix socket at [`files::socket_path`]. Cap'n Proto and
 //! QUIC were considered and rejected: the messages are tiny (a few KB per second) and both sides
 //! are on the same machine, so JSON's simplicity and debuggability win.
 
+pub mod files;
 pub mod tolerant;
 
 use std::num::{NonZeroU16, NonZeroU32};
@@ -1770,30 +1771,6 @@ impl TorrentInfo {
     pub fn eta(&self) -> Option<Duration> {
         self.content?.eta(self.download_bytes_per_sec)
     }
-}
-
-/// `~/Library/Application Support/Phantom` on macOS, `$XDG_DATA_HOME/phantom` elsewhere.
-/// `PHANTOM_DATA_DIR` overrides it, e.g. to run an isolated service for testing.
-pub fn data_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("PHANTOM_DATA_DIR") {
-        return PathBuf::from(dir);
-    }
-    let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is not set"));
-    if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support/Phantom");
-    }
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("phantom")
-}
-
-/// Where the service listens and clients find it: part of the contract, like the messages.
-pub fn socket_path() -> PathBuf {
-    data_dir().join("service.sock")
-}
-
-/// Held by the service for its whole life, from before it binds the socket until after it has
-/// stopped: while it's held, a service is there, starting, serving or stopping.
-pub fn lock_path() -> PathBuf {
-    data_dir().join("service.lock")
 }
 
 #[cfg(test)]
