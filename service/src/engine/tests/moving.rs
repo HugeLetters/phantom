@@ -21,6 +21,27 @@ pub(super) async fn moved(engine: &Engine, id: u64) {
     sampled(engine, id).await;
 }
 
+/// Sends `command` and waits until the engine has crashed where `crashed` was armed, as the crash
+/// sets it (a Move's copy takes as long as the machine is loaded, so no deadline short of a hang).
+pub(super) async fn crashes(engine: &Engine, id: u64, command: TorrentCommand, crashed: &std::sync::atomic::AtomicBool) {
+    crashes_during(async { drop(engine.command(id, command).await) }, crashed).await;
+}
+
+/// [`crashes`] for a command sent some other way: `ask` is it, to the end.
+pub(super) async fn crashes_during(ask: impl Future<Output = ()>, crashed: &std::sync::atomic::AtomicBool) {
+    let seen = async {
+        while !crashed.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(120), async {
+        tokio::select! { _ = seen => {}, _ = ask => {} }
+    })
+    .await
+    .expect("it never crashed there");
+    assert!(crashed.load(Ordering::SeqCst), "it crashed there");
+}
+
 pub(super) fn move_to(dir: &Path) -> TorrentCommand {
     TorrentCommand::Move { to: AbsolutePath::new(dir).unwrap(), clash: None, name: None }
 }
@@ -247,8 +268,7 @@ async fn a_crash_after_a_move_is_written_ahead_is_put_back_at_the_start() {
         let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hold = crashed.clone();
         engine.inspect(move |a| a.move_hold.crash_before_take_out = Some(hold)).await;
-        let _ = tokio::time::timeout(Duration::from_secs(2), engine.command(id, move_to(&elsewhere))).await;
-        assert!(crashed.load(Ordering::SeqCst), "it crashed there");
+        crashes(&engine, id, move_to(&elsewhere), &crashed).await;
         (id, before)
     };
     let engine = engine(dir.path()).await;
@@ -277,8 +297,7 @@ async fn a_crash_once_the_old_files_are_gone_finishes_the_move_at_the_start() {
         let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hold = crashed.clone();
         engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await;
-        let _ = tokio::time::timeout(Duration::from_secs(5), engine.command(id, move_to(&elsewhere))).await;
-        assert!(crashed.load(Ordering::SeqCst), "it crashed there");
+        crashes(&engine, id, move_to(&elsewhere), &crashed).await;
         (id, find(&engine, id).await.info_hash, before)
     };
     let mine = elsewhere.join("pack/a.bin");

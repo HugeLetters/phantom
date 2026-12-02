@@ -281,8 +281,7 @@ async fn a_crash_mid_rename_is_put_back_or_finished_at_the_start() {
                 false => engine.inspect(move |a| a.move_hold.crash_before_take_out = Some(hold)).await,
                 true => engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await,
             }
-            let _ = tokio::time::timeout(Duration::from_secs(5), engine.command(id, rename("New"))).await;
-            assert!(crashed.load(Ordering::SeqCst), "once moved {once_moved}: it crashed there");
+            super::moving::crashes(&engine, id, rename("New"), &crashed).await;
             (id, find(&engine, id).await.info_hash, before)
         };
         let engine = engine(dir.path()).await;
