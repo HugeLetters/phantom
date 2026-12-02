@@ -203,7 +203,7 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
         Focus::List
     };
     let mut ctx = Context::main(s, focus);
-    ctx.selected.there = ctx.selected.torrents.iter().map(|t| t.id).collect();
+    ctx.looked = ctx.looked.assuming_there(ctx.selected.torrents.iter().map(|t| t.id));
     ctx.palette = crate::model::palette::opens(s);
     ctx
 }

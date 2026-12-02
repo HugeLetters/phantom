@@ -4,7 +4,7 @@
 //! deleting, sorting, and the details pane of the one selected torrent with its files' priorities.
 //! No drawing; views call these. Each helper takes only the pieces it uses.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -61,18 +61,8 @@ pub struct Phantom {
     pub relauncher: Box<dyn crate::platform::Relauncher>,
     /// Whether a relaunch has started: Restart then does nothing more until the app has quit.
     pub relaunching: bool,
-    /// Whether the path Open and Reveal would show was on disk when the menu now open opened, or
-    /// their shortcut was last pressed ([`look_at_disk`]): the menus offer them only if so, and
-    /// never look again while they're drawn (#307).
-    pub torrents_there: std::collections::BTreeSet<TorrentId>,
-    /// The same for the folder each location is in, its torrent's destination: Reveal is offered
-    /// while it is, for a location that isn't there yet (a torrent at 0%).
-    pub torrents_beside: std::collections::BTreeSet<TorrentId>,
-    /// The same for the selected files (by index) in the details pane's Files list ([`look_at_file`]): the
-    /// file menu offers Open and Reveal in Finder only if some is, and the palette too (#33).
-    pub files_there: std::collections::BTreeSet<usize>,
-    /// The same for the torrent's destination, with files selected ([`look_at_file`]).
-    pub file_beside: bool,
+    /// What the last look at the disk found, for Open and Reveal ([`Looked`]).
+    pub looked: Looked,
     /// Which menu is open.
     pub menu: Menu,
     pub connection: Connection,
@@ -369,10 +359,7 @@ impl Phantom {
             finder: Box::new(Shown::default()),
             relauncher: Box::new(crate::platform::Relaunched::default()),
             relaunching: false,
-            torrents_there: Default::default(),
-            torrents_beside: Default::default(),
-            files_there: Default::default(),
-            file_beside: false,
+            looked: Looked::default(),
             menu: Menu::Closed,
             connection: Connection::Connecting,
             bar: Bar::default(),
@@ -605,8 +592,58 @@ pub(crate) fn selected_in_pane<'a>(
 }
 
 /// Whether file `f` is at its path, as the service last looked, and not missing.
-fn on_disk(f: &File) -> bool {
+pub fn on_disk(f: &File) -> bool {
     f.on_disk && !f.missing
+}
+
+/// What the last look at the disk found of what Open and Reveal would show, taken when a menu
+/// opens or their shortcut is pressed ([`look_at_disk`], [`look_at_file`]): the menus and the
+/// palette offer them only for what was there, and never look again while they're drawn (#307).
+/// Open shows what was there; Reveal also where it goes, while it isn't there yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Looked {
+    /// The selected torrents whose location was on disk.
+    torrents_there: BTreeSet<TorrentId>,
+    /// Those whose destination, the folder the location is in, was (a torrent at 0%, say).
+    torrents_beside: BTreeSet<TorrentId>,
+    /// The details pane's selected files (by index) that were at their path.
+    files_there: BTreeSet<usize>,
+    /// The pane's torrent's destination was on disk, with files selected.
+    file_beside: bool,
+}
+
+impl Looked {
+    /// Open shows torrent `id`'s location: it was there.
+    pub fn opens(&self, id: TorrentId) -> bool {
+        self.torrents_there.contains(&id)
+    }
+
+    /// Reveal shows torrent `id`'s location, or its destination while the location isn't there.
+    pub fn reveals(&self, id: TorrentId) -> bool {
+        self.opens(id) || self.torrents_beside.contains(&id)
+    }
+
+    /// Open shows file `index` of the pane's: it's on disk, as the service says ([`on_disk`]), and
+    /// it was at its path.
+    pub fn opens_file(&self, index: usize, on_disk: bool) -> bool {
+        on_disk && self.files_there.contains(&index)
+    }
+
+    /// Reveal shows where the selected files go, whichever Open shows: their destination was there.
+    pub fn reveals_files(&self) -> bool {
+        self.file_beside
+    }
+
+    /// As if every location of `ids` were on disk: what the menu bar offers, which never looks.
+    pub fn assuming_there(self, ids: impl IntoIterator<Item = TorrentId>) -> Looked {
+        Looked { torrents_there: ids.into_iter().collect(), ..self }
+    }
+
+    /// Found so: the torrents `there`, and those whose destination was `beside`.
+    #[cfg(test)]
+    pub fn found(there: impl IntoIterator<Item = TorrentId>, beside: impl IntoIterator<Item = TorrentId>) -> Looked {
+        Looked { torrents_there: there.into_iter().collect(), torrents_beside: beside.into_iter().collect(), ..Looked::default() }
+    }
 }
 
 /// The priority every selected file has, if they all have the same: what's checked in the menu.
@@ -629,15 +666,15 @@ pub fn look_at_disk(s: &mut Phantom) {
         targets.iter().filter(|(_, p)| there(p)).map(|(id, _)| *id).collect(),
         targets.iter().filter(|(_, p)| destination(p).is_some_and(there)).map(|(id, _)| *id).collect(),
     );
-    (s.torrents_there, s.torrents_beside) = found;
+    (s.looked.torrents_there, s.looked.torrents_beside) = found;
 }
 
 /// [`look_at_disk`] for the files Open and Reveal would show in the Files list: the selected ones.
 pub fn look_at_file(s: &mut Phantom) {
     let targets = file_targets(&s.table, &s.torrents, &s.pane);
-    s.files_there = targets.iter().filter(|t| s.finder.exists(&t.path)).map(|t| t.index).collect();
+    s.looked.files_there = targets.iter().filter(|t| s.finder.exists(&t.path)).map(|t| t.index).collect();
     let location = s.pane.details.as_ref().map(|d| d.location.to_path_buf());
-    s.file_beside = !targets.is_empty() && location.as_deref().and_then(destination).is_some_and(|p| s.finder.exists(p));
+    s.looked.file_beside = !targets.is_empty() && location.as_deref().and_then(destination).is_some_and(|p| s.finder.exists(p));
 }
 
 /// Where a torrent's files go: the folder its location is in (the location is its file or folder).

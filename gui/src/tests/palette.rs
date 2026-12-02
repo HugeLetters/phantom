@@ -968,7 +968,7 @@ fn a_typo_finds_a_command_only_where_nothing_matches_as_typed() {
 #[test]
 fn a_name_match_ranks_above_a_keyword_match() {
     let mut rt = app(with_an_album());
-    rt.update(|s, _| s.torrents_there = [1].into());
+    rt.update(|s, _| s.looked = crate::model::Looked::found([1], []));
     select(&mut rt, 1);
     cmd_p(&mut rt);
     type_text(&mut rt, "open");

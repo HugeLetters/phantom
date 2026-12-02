@@ -2117,8 +2117,8 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         for (label, action, _) in MENU_ITEMS {
             if action.is_none_or(|a| t.actions.does(a))
                 && match action {
-                    Some(Do::Open) => s.torrents_there.contains(&t.id),
-                    Some(Do::Reveal) => s.torrents_there.contains(&t.id) || s.torrents_beside.contains(&t.id),
+                    Some(Do::Open) => s.looked.opens(t.id),
+                    Some(Do::Reveal) => s.looked.reveals(t.id),
                     _ => true,
                 }
             {
@@ -2143,11 +2143,11 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         let selected = crate::model::selected_files(&s.pane);
         let files: Vec<&proto::File> = details.files.iter().filter(|f| t.id == details.id && selected.contains(&f.index)).collect();
         let on_disk = |f: &&proto::File| f.on_disk && !f.missing;
-        let only_on_disk = files.iter().any(|f| s.files_there.contains(&f.index) && on_disk(f));
+        let only_on_disk = files.iter().any(|f| s.looked.opens_file(f.index, on_disk(f)));
         if !files.is_empty() {
             let names = [
                 (only_on_disk && t.actions.does(Do::Open), "Open"),
-                ((s.file_beside || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
+                ((s.looked.reveals_files() || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),
