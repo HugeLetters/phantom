@@ -4121,7 +4121,7 @@ fn key_now(d: &mut Desk, key: KeyEvent) {
 /// An edit of Night's Accent, as the Look sheet's color field makes it, with no frame run.
 fn set_night_accent(d: &mut Desk) -> Value {
     let value = Value::Color(Some(Rgb([1, 2, 3])));
-    let set = value.clone();
+    let set = value;
     d.settings.update(move |s, _| crate::model::settings::set_theme(s, Side::Both, "accent", set));
     value
 }
@@ -4142,7 +4142,7 @@ fn a_late_icon_undo_does_not_end_a_look_sheet_opened_after_the_icon_sheet() {
     let set = set_night_accent(&mut d);
     d.settle();
     assert!(d.settings.find("edit-sheet").is_some(), "the Look sheet is still open");
-    assert_eq!(night_accent(&d), [Some(set.clone()), Some(set)], "its edit stays");
+    assert_eq!(night_accent(&d), [Some(set), Some(set)], "its edit stays");
     assert_ne!(night_accent(&d), before);
     assert_eq!(d.settings.state.app_icon.choice, Some(pairs[2].icons()), "the icon sheet kept what it showed");
     d.settings.update(|s, _| crate::model::settings::presets::close(s));
