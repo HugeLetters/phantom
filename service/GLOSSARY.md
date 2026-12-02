@@ -59,7 +59,8 @@ only the phase and is never refused.
 
 **Note**:
 Phantom's record of which file at a path is a torrent's own, and why: Phantom made it, a check
-read it and found enough of it (a piece where none was had, else at least what was had; a piece
+read it and found enough of it (a piece where none was had, else every piece that was had of it,
+plus any more, whatever their bytes add up to; a piece
 made of zero bytes alone counts for nothing, as any file of zeros holds it, nor does one read from
 what Phantom kept aside of the file where the file itself holds other bytes or none (past its
 end)), or the person chose

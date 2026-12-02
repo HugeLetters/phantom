@@ -1259,14 +1259,12 @@ impl MemoryService {
                     }
                     Some(None) | None => lifecycle::gate::At::Nothing,
                 };
-                let have = if theirs { 0 } else { f.progress_bytes };
-                let read = lifecycle::gate::Read {
-                    gets: f.priority == Priority::Normal,
-                    missing: missing.contains(&f.index),
-                    at,
-                    bar: f.progress_bytes,
-                    have,
-                };
+                // The pretend disk has no pieces: a file had any of is had whole or not at all, as one
+                // piece standing for them all. The torrent's own holds every one; the person's none.
+                let had: lifecycle::gate::Pieces = if f.progress_bytes > 0 { [0].into() } else { Default::default() };
+                let have = if theirs { lifecycle::gate::Pieces::new() } else { had.clone() };
+                let read =
+                    lifecycle::gate::Read { gets: f.priority == Priority::Normal, missing: missing.contains(&f.index), at, bar: had, have };
                 (f.index, read)
             })
             .collect()

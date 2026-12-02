@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
+use lifecycle::gate::Pieces;
 use proto::{AbsolutePath, TorrentId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -128,12 +129,17 @@ pub struct Saved {
     /// takes it for its bar (`before_check`). None: nothing is known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
-    /// What librqbit had of each file, by index, as a check began (#374): a check must find at least as
-    /// much of a file (a piece, of one it had none of) for it to be the torrent's. Kept for a file till a
-    /// check finds it the torrent's, across a crash or a cancel too; never lowered by what a check read
-    /// of a file that wasn't (`notes::bar`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub before_check: Vec<u64>,
+    /// Which pieces librqbit had, as `had` is kept: one bit each, as librqbit saves them
+    /// (`bitv`). The bar of a check that begins with the torrent out of librqbit, its saved pieces
+    /// gone (#374). Empty: none known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "hex")]
+    pub had_pieces: Vec<u8>,
+    /// The pieces librqbit had of each file, by index, as a check began (#374): a check must find
+    /// every one of them in a file, plus any more (a piece, of one it had none of), for it to be the
+    /// torrent's. Kept for a file till a check finds it the torrent's, across a crash or a cancel too;
+    /// never lowered by what a check read of a file that wasn't (`notes::bar`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "bar", with = "ranges")]
+    pub before_check: Vec<Pieces>,
     /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again
     /// ([`Phase::DeleteFailed`](super::machine::Phase::DeleteFailed)): it comes back so at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -208,6 +214,54 @@ pub struct Names {
     pub now: Option<String>,
 }
 
+/// Saved bits as they're kept: two hex digits a byte.
+mod hex {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(bits: &[u8], to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(&bits.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
+        let hex = String::deserialize(from)?;
+        hex.as_bytes()
+            .chunks(2)
+            .map(|two| std::str::from_utf8(two).ok().filter(|d| d.len() == 2).and_then(|d| u8::from_str_radix(d, 16).ok()))
+            .map(|byte| byte.ok_or_else(|| D::Error::custom(format!("not saved bits: {hex:?}"))))
+            .collect()
+    }
+}
+
+/// Each file's pieces as they're kept: runs of them, `[first, last]`.
+mod ranges {
+    use lifecycle::gate::Pieces;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(files: &[Pieces], to: S) -> Result<S::Ok, S::Error> {
+        let runs: Vec<Vec<[u32; 2]>> = files
+            .iter()
+            .map(|pieces| {
+                let mut runs: Vec<[u32; 2]> = Vec::new();
+                for &p in pieces {
+                    match runs.last_mut() {
+                        Some(run) if run[1] + 1 == p => run[1] = p,
+                        _ => runs.push([p, p]),
+                    }
+                }
+                runs
+            })
+            .collect();
+        serde::Serialize::serialize(&runs, to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Pieces>, D::Error> {
+        let runs = Vec::<Vec<[u32; 2]>>::deserialize(from)?;
+        // A damaged run (backwards, or longer than any torrent's pieces) holds none.
+        let fits = |[first, last]: &[u32; 2]| first <= last && last - first < 1 << 24;
+        Ok(runs.into_iter().map(|runs| runs.iter().filter(|r| fits(r)).flat_map(|&[first, last]| first..=last).collect()).collect())
+    }
+}
+
 fn is_holding(state: &letgo::State) -> bool {
     *state == letgo::State::Holding
 }
@@ -232,7 +286,8 @@ pub struct Record {
     pub unchecked: bool,
     pub round: lifecycle::seeding::Round,
     pub had: Vec<u64>,
-    pub before_check: Vec<u64>,
+    pub had_pieces: Vec<u8>,
+    pub before_check: Vec<Pieces>,
     pub delete_failed: Vec<proto::Kept>,
     pub deleting: Vec<PathBuf>,
     pub trashed: Vec<Trashed>,
@@ -360,6 +415,7 @@ impl Record {
             unchecked,
             round,
             had,
+            had_pieces,
             before_check,
             delete_failed,
             deleting,
@@ -387,6 +443,7 @@ impl Record {
             unchecked,
             round,
             had,
+            had_pieces,
             before_check,
             delete_failed,
             deleting,
@@ -421,6 +478,7 @@ impl Record {
             unchecked: false,
             round: Default::default(),
             had: Vec::new(),
+            had_pieces: Vec::new(),
             before_check: Vec::new(),
             delete_failed: Vec::new(),
             deleting: Vec::new(),
@@ -449,6 +507,7 @@ impl Record {
             unchecked: self.unchecked,
             round: self.round,
             had: self.had.clone(),
+            had_pieces: self.had_pieces.clone(),
             before_check: self.before_check.clone(),
             delete_failed: self.delete_failed.clone(),
             deleting: self.deleting.clone(),
@@ -1021,6 +1080,8 @@ mod tests {
         record.gets = Gets::Only([1].into());
         record.unchecked = true;
         record.had = vec![9, 3];
+        record.had_pieces = vec![0b1010_0000, 0x0f];
+        record.before_check = vec![[1, 3, 4, 5].into(), Pieces::new(), [9].into()];
         store.save([&record]).unwrap();
         let loaded = load(dir.path());
         assert_eq!(loaded.records, vec![record.clone()]);

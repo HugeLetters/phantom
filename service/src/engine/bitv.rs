@@ -54,6 +54,27 @@ pub fn file_progress(saved: &[u8], lens: &[u64], piece_length: u32) -> Vec<u64> 
         .collect()
 }
 
+/// Which pieces `saved` holds of each file of `lens` bytes, laid end to end in pieces of
+/// `piece_length`: those it has that hold a byte of the file. A file of no bytes has none.
+pub fn file_pieces(saved: &[u8], lens: &[u64], piece_length: u32) -> Vec<lifecycle::gate::Pieces> {
+    let piece_length = u64::from(piece_length.max(1));
+    let has = |piece: u64| saved.get((piece / 8) as usize).is_some_and(|byte| byte & (0x80 >> (piece % 8)) != 0);
+    let mut start = 0;
+    lens.iter()
+        .map(|&len| {
+            let end = start + len;
+            let pieces = (start / piece_length)..end.div_ceil(piece_length);
+            start = end;
+            pieces.filter(|&p| has(p)).filter_map(|p| u32::try_from(p).ok()).collect()
+        })
+        .collect()
+}
+
+/// The pieces either of `a` and `b` has.
+pub fn either(a: &[u8], b: &[u8]) -> Vec<u8> {
+    (0..a.len().max(b.len())).map(|i| a.get(i).copied().unwrap_or(0) | b.get(i).copied().unwrap_or(0)).collect()
+}
+
 /// Clears the pieces in `ranges` in the file at `path`, librqbit's or one kept aside, through a
 /// temporary file and a rename: a crash leaves it before or after, never half. None saved: nothing.
 pub fn clear(path: &Path, ranges: impl IntoIterator<Item = (u32, u32)>) -> std::io::Result<()> {
@@ -193,6 +214,17 @@ mod tests {
         assert_eq!(file_progress(&[0b0100_0000], &lens, 10), vec![5, 5, 0]);
         assert_eq!(file_progress(&[0b0001_0000], &lens, 10), vec![0, 0, 2]);
         assert_eq!(file_progress(&[], &lens, 10), vec![0, 0, 0]);
+    }
+
+    /// The pieces a file has are those it has a byte of: a shared one is each file's.
+    #[test]
+    fn a_files_pieces_are_those_had_that_hold_a_byte_of_it() {
+        let lens = [15, 5, 0, 12];
+        let set = |of: &[u32]| of.iter().copied().collect::<lifecycle::gate::Pieces>();
+        let none = set(&[]);
+        assert_eq!(file_pieces(&[0b1111_0000], &lens, 10), vec![set(&[0, 1]), set(&[1]), none.clone(), set(&[2, 3])]);
+        assert_eq!(file_pieces(&[0b0101_0000], &lens, 10), vec![set(&[1]), set(&[1]), none.clone(), set(&[3])]);
+        assert_eq!(file_pieces(&[], &lens, 10), vec![none.clone(), none.clone(), none.clone(), none]);
     }
 
     #[test]
