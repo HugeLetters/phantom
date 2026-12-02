@@ -6,7 +6,7 @@
 //! Only stderr that is the data dir's `service.log` rotates: a terminal, or a log a test or
 //! script chose, is left alone.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::fs::MetadataExt;
@@ -39,7 +39,7 @@ fn rotate_if_full(log: &Path, cap: u64, fd: BorrowedFd<'_>) -> io::Result<bool> 
     }
     // Not the data dir's log (a test's own file), or already moved by another process.
     let Ok(at_path) = fs::metadata(log) else { return Ok(false) };
-    if (at_path.dev(), at_path.ino()) != (open.st_dev as u64, open.st_ino as u64) {
+    if (at_path.dev() as _, at_path.ino() as _) != (open.st_dev, open.st_ino) {
         return Ok(false);
     }
     // The new file first: if it can't be made, the log keeps growing as before.
@@ -77,6 +77,7 @@ impl Write for Stderr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
 
     fn append(log: &Path) -> File {
         OpenOptions::new().create(true).append(true).open(log).unwrap()
