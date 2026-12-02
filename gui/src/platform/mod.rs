@@ -174,6 +174,12 @@ pub enum ShowError {
 pub trait Finder {
     /// `Err` says, as a sentence, why it couldn't.
     fn show(&mut self, path: &Path, how: Show) -> Result<(), ShowError>;
+    /// Several at once, an answer for each path in order. By default one call each; a finder that
+    /// can hand the system several in one call (Reveal: Finder selects items that share a folder
+    /// in one window) does.
+    fn show_many(&mut self, paths: &[PathBuf], how: Show) -> Vec<Result<(), ShowError>> {
+        paths.iter().map(|p| self.show(p, how)).collect()
+    }
     /// Whether something is at `path` right now (a link counts, and isn't followed): the one look
     /// at the disk that Open and Reveal's offer rests on, taken when a menu holding them opens or
     /// their shortcut is pressed (#307).
@@ -219,6 +225,28 @@ impl SystemFinder {
             wake,
             failed: Arc::default(),
         }
+    }
+
+    /// [`Self::show_on_linux`] for several paths revealed in one `ShowItems` call: a failure comes
+    /// back through `failed`, once for each path.
+    #[cfg(target_os = "linux")]
+    fn reveal_many_on_linux(&self, paths: &[&PathBuf]) {
+        let items: Vec<(PathBuf, bool)> = paths.iter().map(|p| ((*p).clone(), p.is_dir())).collect();
+        let (failed, wake) = (self.failed.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            let paths: Vec<&Path> = items.iter().map(|(p, _)| p.as_path()).collect();
+            let mut processes = file_manager::Processes;
+            if file_manager::run(&[file_manager::show_items(&paths)], &mut processes).is_ok() {
+                return;
+            }
+            // No `ShowItems`: each on its own, with its folder opened in its place.
+            for (path, is_dir) in &items {
+                if let Err(why) = file_manager::run(&file_manager::commands(path, Show::Reveal, *is_dir), &mut processes) {
+                    failed.lock().unwrap().push((path.clone(), Show::Reveal, ShowError::NoFinder(why)));
+                    wake();
+                }
+            }
+        });
     }
 
     /// `gdbus` and `xdg-open` run to their end, so on a thread of their own; a failure comes back
@@ -271,6 +299,27 @@ impl Finder for SystemFinder {
         std::mem::take(&mut *self.failed.lock().unwrap())
     }
 
+    /// Reveal is one call with every path, where the platform takes a list: the Mac's `open -R a b`
+    /// and Linux's `ShowItems`, so the file manager selects items that share a folder in one
+    /// window. Open is one call per item, as its default has it.
+    fn show_many(&mut self, paths: &[PathBuf], how: Show) -> Vec<Result<(), ShowError>> {
+        if how != Show::Reveal || paths.len() < 2 {
+            return paths.iter().map(|p| self.show(p, how)).collect();
+        }
+        let there: Vec<&PathBuf> = paths.iter().filter(|p| p.exists()).collect();
+        let started = match there.is_empty() {
+            true => Ok(()),
+            #[cfg(target_os = "linux")]
+            false => {
+                self.reveal_many_on_linux(&there);
+                Ok(())
+            }
+            #[cfg(not(target_os = "linux"))]
+            false => Command::new("open").arg("-R").args(&there).spawn().map(drop).map_err(|e| ShowError::NoFinder(e.to_string())),
+        };
+        paths.iter().map(|p| if p.exists() { started.clone() } else { Err(ShowError::NotOnDisk) }).collect()
+    }
+
     fn exists(&self, path: &Path) -> bool {
         std::fs::symlink_metadata(path).is_ok()
     }
@@ -287,7 +336,7 @@ impl Finder for SystemFinder {
 /// Opens nothing and remembers what it was asked, in order, for tests and headless runs. Clones
 /// share the record.
 #[derive(Clone, Default)]
-pub struct Shown(Arc<Mutex<Vec<(PathBuf, Show)>>>, Arc<Mutex<Vec<PathBuf>>>);
+pub struct Shown(Arc<Mutex<Vec<(PathBuf, Show)>>>, Arc<Mutex<Vec<PathBuf>>>, Arc<Mutex<Vec<(Show, Vec<PathBuf>)>>>);
 
 impl Shown {
     /// The disk it stands for has nothing at `path` from now on; before, everything is there.
@@ -306,12 +355,30 @@ impl Shown {
     pub fn all(&self) -> Vec<(PathBuf, Show)> {
         self.0.lock().unwrap().clone()
     }
+
+    /// The calls it was made, each with the paths it held: one per Open, one for all that a
+    /// Reveal showed at once.
+    #[cfg(test)]
+    pub fn calls(&self) -> Vec<(Show, Vec<PathBuf>)> {
+        self.2.lock().unwrap().clone()
+    }
 }
 
 impl Finder for Shown {
     fn show(&mut self, path: &Path, how: Show) -> Result<(), ShowError> {
         self.0.lock().unwrap().push((path.to_owned(), how));
+        self.2.lock().unwrap().push((how, vec![path.to_owned()]));
         Ok(())
+    }
+
+    /// As [`SystemFinder`]'s: a Reveal of several is one call.
+    fn show_many(&mut self, paths: &[PathBuf], how: Show) -> Vec<Result<(), ShowError>> {
+        if how != Show::Reveal || paths.len() < 2 {
+            return paths.iter().map(|p| self.show(p, how)).collect();
+        }
+        self.0.lock().unwrap().extend(paths.iter().map(|p| (p.clone(), how)));
+        self.2.lock().unwrap().push((how, paths.to_vec()));
+        paths.iter().map(|_| Ok(())).collect()
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -319,9 +386,38 @@ impl Finder for Shown {
     }
 }
 
-/// Opens or reveals the one selected file of the torrent the pane shows, if the file menu offers it:
-/// Open for a file on disk; Reveal for it too, or for a file that isn't, then its folder opened, else
-/// the torrent's destination. A failure shows in the status bar.
+/// What a list of items to show is of: it words the dialog that asks before many are opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    Torrents,
+    Files,
+}
+
+/// The most items opened at once with no question: above it a dialog asks first ("Open 12
+/// torrents?"). Reveal never asks.
+pub const OPEN_WITHOUT_ASKING: usize = 10;
+
+/// An Open of many items, waiting for the person's answer to the dialog that asks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenMany {
+    pub items: Vec<Item>,
+    pub what: What,
+}
+
+/// The answer to the dialog: Open hands the system every item, Cancel opens nothing. The dialog
+/// closes either way.
+pub fn answer_open_many(s: &mut Phantom, open: bool) {
+    let Some(OpenMany { items, .. }) = s.open_many.take() else { return };
+    if open {
+        let failed = hand_over(s, items, Show::Open);
+        cant_show_all(s, Show::Open, failed);
+    }
+}
+
+/// Opens or reveals the selected files of the torrent the pane shows, if the file menu offers it:
+/// Open for those on disk, the others skipped; Reveal for each, a file that isn't on disk showing its
+/// folder, else the torrent's destination. A failure shows in the status bar, one notice for all
+/// that failed.
 pub fn show_file(s: &mut Phantom, how: Show) {
     let item = match how {
         Show::Open => crate::commands::OnFiles::Open,
@@ -330,14 +426,18 @@ pub fn show_file(s: &mut Phantom, how: Show) {
     if !crate::commands::on_files(s).contains(&item) {
         return;
     }
-    let Some(path) = crate::model::file_target(&s.table, &s.torrents, &s.pane) else { return };
     let Some(details) = s.pane.details.as_ref() else { return };
     let (of, location) = (details.id, details.location.to_path_buf());
-    let (shown, as_) = match how {
-        Show::Open => (path, how),
-        Show::Reveal => file_reveal_place(&*s.finder, &path, &location),
-    };
-    show_as(s, &shown, as_, how, Some(of));
+    let targets = crate::model::file_targets(&s.table, &s.torrents, &s.pane);
+    let items = targets.into_iter().filter_map(|t| match how {
+        Show::Open => (t.on_disk && s.files_there.contains(&t.index)).then_some(Item { path: t.path, of: Some(of), how }),
+        Show::Reveal => {
+            let (path, as_) = file_reveal_place(&*s.finder, &t.path, &location);
+            Some(Item { path, of: Some(of), how: as_ })
+        }
+    });
+    let items: Vec<Item> = items.collect();
+    show_all(s, items, how, What::Files);
 }
 
 /// What Reveal shows for a file that's at `path` in the torrent at `location`: the file itself if
@@ -359,6 +459,13 @@ fn reveal_place(finder: &dyn Finder, location: &Path) -> (PathBuf, Show) {
         Some(destination) if !finder.exists(location) => (destination.to_owned(), Show::Open),
         _ => (location.to_owned(), Show::Reveal),
     }
+}
+
+/// Return's or a double-click's Open in the Files list: the selected files, looked at on the disk
+/// first, done only where the file menu offers Open (some on disk): nothing otherwise.
+pub fn open_file(s: &mut Phantom) {
+    crate::model::look_at_file(s);
+    show_file(s, Show::Open);
 }
 
 /// Restarts the app, as the status bar's "Phantom was updated" offers: a relaunch is started that
@@ -458,22 +565,103 @@ pub fn show(s: &mut Phantom, path: &Path, how: Show) {
 
 /// [`show`] for a file of torrent `of`: a failure for want of the file offers to Check it.
 pub fn show_of(s: &mut Phantom, path: &Path, how: Show, of: Option<TorrentId>) {
-    show_as(s, path, how, how, of);
+    show_all(s, vec![Item { path: path.to_owned(), of, how }], how, What::Files);
 }
 
-/// [`show_of`] for `asked`, shown as `how`: a Reveal of what isn't there opens its folder. That
-/// folder can vanish between the look and the click: the notice then names a folder and offers
-/// nothing (Show folder would be outside the destination, Check isn't about it).
-fn show_as(s: &mut Phantom, path: &Path, how: Show, asked: Show, of: Option<TorrentId>) {
-    let Err(e) = s.finder.show(path, how) else { return };
-    if how == asked {
-        return cant_show(s, path, asked, e, of);
+/// Something to hand the system: `path`, of torrent `of` if it's one's, shown as `how`: an Open, or
+/// a Reveal (which, of what isn't there, opens its folder instead).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub path: PathBuf,
+    pub of: Option<TorrentId>,
+    pub how: Show,
+}
+
+/// An item the system wasn't handed, and why. `folder`: it was a folder opened in place of what a
+/// Reveal asked for.
+struct Failure {
+    item: Item,
+    error: ShowError,
+    folder: bool,
+}
+
+/// Hands each item to the system (a Reveal asked for, `asked`), and tells what failed: one notice,
+/// whether one failed or several.
+pub fn show_all(s: &mut Phantom, items: Vec<Item>, asked: Show, what: What) {
+    let failed = show_items(s, items, asked, what);
+    cant_show_all(s, asked, failed);
+}
+
+/// Hands the system every item, and returns those it refused. This is the one place every Open and
+/// Reveal goes through (Return, the keys, the menus and the palette): an Open of more than
+/// [`OPEN_WITHOUT_ASKING`] items asks first, in a dialog ([`answer_open_many`]), and hands over
+/// nothing yet; Reveal never asks. An item twice (two torrents beside the same destination) is
+/// shown once.
+fn show_items(s: &mut Phantom, mut items: Vec<Item>, asked: Show, what: What) -> Vec<Failure> {
+    let mut seen = Vec::new();
+    items.retain(|i| {
+        !std::mem::replace(&mut seen.contains(&(i.path.clone(), i.how)), true) && {
+            seen.push((i.path.clone(), i.how));
+            true
+        }
+    });
+    if asked == Show::Open && items.len() > OPEN_WITHOUT_ASKING {
+        crate::overlay::opening(s, crate::overlay::Overlay::OpenMany);
+        s.open_many = Some(OpenMany { items, what });
+        return Vec::new();
     }
-    let (short, reason) = match e {
-        ShowError::NotOnDisk => (display::cant_open_folder(), display::not_on_disk().to_owned()),
-        ShowError::NoFinder(reason) => (display::cant_start_finder(), reason),
+    hand_over(s, items, asked)
+}
+
+/// [`show_items`] with the question answered: every item to the system, the Reveals in one call and
+/// the Opens one by one, and those it refused.
+fn hand_over(s: &mut Phantom, items: Vec<Item>, asked: Show) -> Vec<Failure> {
+    let mut errors: Vec<Option<ShowError>> = vec![None; items.len()];
+    for how in [Show::Reveal, Show::Open] {
+        let at: Vec<usize> = (0..items.len()).filter(|i| items[*i].how == how).collect();
+        if at.is_empty() {
+            continue;
+        }
+        let paths: Vec<PathBuf> = at.iter().map(|i| items[*i].path.clone()).collect();
+        for (i, answer) in at.into_iter().zip(s.finder.show_many(&paths, how)) {
+            errors[i] = answer.err();
+        }
+    }
+    items.into_iter().zip(errors).filter_map(|(item, error)| Some(Failure { folder: item.how != asked, item, error: error? })).collect()
+}
+
+/// Tells why items couldn't be shown, in one notice: with one, as [`cant_show`] (a folder opened in
+/// place of what isn't there names the folder and offers nothing: Show folder would be outside the
+/// destination, Check isn't about it); with several, each path and its reason in the list.
+fn cant_show_all(s: &mut Phantom, asked: Show, mut failed: Vec<Failure>) {
+    let reason = |e: &ShowError| match e {
+        ShowError::NotOnDisk => display::not_on_disk().to_owned(),
+        ShowError::NoFinder(why) => why.clone(),
     };
-    s.bar.tell(Notice::error(short).with_listing(display::show_failed_listing(path, &reason)));
+    match failed.len() {
+        0 => {}
+        1 => {
+            let Failure { item, error, folder } = failed.remove(0);
+            if !folder {
+                return cant_show(s, &item.path, asked, error, item.of);
+            }
+            let short = match error {
+                ShowError::NotOnDisk => display::cant_open_folder(),
+                ShowError::NoFinder(_) => display::cant_start_finder(),
+            };
+            s.bar.tell(Notice::error(short).with_listing(display::show_failed_listing(&item.path, &reason(&error))));
+        }
+        n => {
+            let reasons: Vec<String> = failed.iter().map(|f| reason(&f.error)).collect();
+            let listing =
+                display::show_failed_listings(failed.iter().map(|f| f.item.path.as_path()).zip(reasons.iter().map(String::as_str)));
+            let short = match failed.iter().all(|f| matches!(f.error, ShowError::NoFinder(_))) {
+                true => display::cant_start_finder().to_owned(),
+                false => display::cant_show_many(asked.action(), n),
+            };
+            s.bar.tell(Notice::error(short).with_listing(listing));
+        }
+    }
 }
 
 /// Tells the Shows that failed on the finder's own thread, as [`show`] tells its failures; whether
@@ -501,48 +689,57 @@ fn cant_show(s: &mut Phantom, path: &Path, how: Show, e: ShowError, of: Option<T
     s.bar.tell(notice.with_actions(folder.map(crate::notice::NoticeAction::folder).into_iter().chain(check).collect()));
 }
 
-/// A command key's Open or Reveal for torrent `id` (⌘O, ⇧⌘O): looks at the disk, then does it only
-/// if the command is offered now, as the menu would offer it; as for any item not offered, nothing
-/// happens otherwise (#307).
-pub fn press_torrent(s: &mut Phantom, id: TorrentId, how: Show) {
-    let target = s.torrents.iter().find(|t| t.id == id).and_then(reveal_target).map(Path::to_owned);
-    crate::model::look_at_disk(s, target);
+/// The selected torrents, in the list's order, the service lists `how` for, with where each is.
+fn locations(s: &Phantom, how: Show) -> Vec<(TorrentId, PathBuf)> {
+    let selected = crate::model::selected_torrents(&s.table);
+    let listed = s.torrents.iter().filter(|t| selected.contains(&t.id) && t.actions.does(how.action()));
+    listed.filter_map(|t| Some((t.id, reveal_target(t)?.to_owned()))).collect()
+}
+
+/// Opens or reveals the selected torrents' locations that were on disk at the last look
+/// ([`crate::model::look_at_disk`]) and the service lists the action for, the others skipped; a
+/// Reveal of one that isn't there shows its destination, if that was ([`reveal_place`]). A failure
+/// shows in the status bar, one notice for all.
+pub fn show_torrents(s: &mut Phantom, how: Show) {
+    let places = locations(s, how).into_iter().filter(|(id, _)| match how {
+        Show::Open => s.torrents_there.contains(id),
+        Show::Reveal => s.torrents_there.contains(id) || s.torrents_beside.contains(id),
+    });
+    let items: Vec<Item> = places
+        .map(|(id, path)| match how {
+            Show::Open => Item { path, of: Some(id), how },
+            Show::Reveal => {
+                let (path, how) = reveal_place(&*s.finder, &path);
+                Item { path, of: Some(id), how }
+            }
+        })
+        .collect();
+    show_all(s, items, how, What::Torrents);
+}
+
+/// A command key's Open or Reveal (⌘O, ⇧⌘O) for the selected torrents: looks at the disk, then does
+/// it only if the command is offered now, as the menu would offer it; as for any item not offered,
+/// nothing happens otherwise (#307).
+pub fn press_torrents(s: &mut Phantom, how: Show) {
+    crate::model::look_at_disk(s);
     let command = match how {
         Show::Open => crate::commands::OnTorrents::Open,
         Show::Reveal => crate::commands::OnTorrents::Reveal,
     };
     if crate::commands::on_torrents(s).contains(&command) {
-        show_torrent(s, id, how);
+        show_torrents(s, how);
     }
 }
 
-/// Return's or a double-click's Open for torrent `id`: a direct request, so a location that's gone
-/// is said so, as a failed Open says it (#312).
-pub fn open_torrent(s: &mut Phantom, id: TorrentId) {
-    let Some(path) = located(s, id, Show::Open) else { return };
-    if s.finder.exists(&path) {
-        show_torrent(s, id, Show::Open);
-    } else {
-        cant_show(s, &path, Show::Open, ShowError::NotOnDisk, Some(id));
-    }
-}
-
-/// Where torrent `id` is, if the service lists `how` for it.
-fn located(s: &Phantom, id: TorrentId, how: Show) -> Option<PathBuf> {
-    s.torrents.iter().find(|t| t.id == id).filter(|t| t.actions.does(how.action())).and_then(reveal_target).map(Path::to_owned)
-}
-
-/// Opens or reveals torrent `id`'s location, if the service lists that action for it; a Reveal of
-/// a location that isn't on disk shows its destination ([`reveal_place`]). A failure shows in the
-/// status bar.
-pub fn show_torrent(s: &mut Phantom, id: TorrentId, how: Show) {
-    let Some(t) = s.torrents.iter().find(|t| t.id == id).filter(|t| t.actions.does(how.action())) else { return };
-    let Some(path) = reveal_target(t).map(Path::to_owned) else { return };
-    let (shown, as_) = match how {
-        Show::Open => (path, how),
-        Show::Reveal => reveal_place(&*s.finder, &path),
-    };
-    show_as(s, &shown, as_, how, Some(id));
+/// Return's or a double-click's Open for the selected torrents: a direct request, so each location
+/// that's gone is said so, as a failed Open says it (#312), in one notice with any other failure.
+pub fn open_torrents(s: &mut Phantom) {
+    let (there, gone): (Vec<_>, Vec<_>) = locations(s, Show::Open).into_iter().partition(|(_, p)| s.finder.exists(p));
+    let item = |(id, path): (TorrentId, PathBuf)| Item { path, of: Some(id), how: Show::Open };
+    let mut failed: Vec<Failure> =
+        gone.into_iter().map(|g| Failure { item: item(g), error: ShowError::NotOnDisk, folder: false }).collect();
+    failed.extend(show_items(s, there.into_iter().map(item).collect(), Show::Open, What::Torrents));
+    cant_show_all(s, Show::Open, failed);
 }
 
 #[cfg(test)]

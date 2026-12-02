@@ -203,6 +203,12 @@ enum Action {
     },
     /// Double-click a row: it's selected, and opened if it can be.
     DoubleClick(TorrentId),
+    /// Click a row, extend the selection to a neighbour with ⇧↓ (⇧↑ for the last row) if `more`,
+    /// then Return: Open, for every torrent selected. Ends with a click on the row, selecting it alone.
+    ListReturn {
+        id: TorrentId,
+        more: bool,
+    },
     /// ⌘P: the command palette lists what the selection's row menu offers, then the app's commands
     /// (Undo named after what it takes back, while there is something); filtered by `query`'s
     /// letters, if any; then Escape closes it, nothing run, the selection kept.
@@ -239,6 +245,14 @@ enum Action {
     /// then Escape closes it.
     FileMenu {
         row: usize,
+    },
+    /// Click the album's file at this row (selecting it alone), then Return, or double-click it
+    /// instead: that opens the file, only while it's on disk. With `more`, the selection is
+    /// extended to a neighbouring file before Return: Return opens every file selected that's on disk.
+    FileOpen {
+        row: usize,
+        double: bool,
+        more: bool,
     },
     /// The album's file at this row, selected, set Off (if it isn't), deleted by hand, then set Normal
     /// again or put back (#276): Off and gone, it shows none of it and its menu has no Move to Trash;
@@ -740,6 +754,7 @@ impl ReferenceStateMachine for Screen {
             4 => id.clone().prop_map(Action::Select),
             3 => (id.clone(), leave, any::<bool>()).prop_map(|(id, leave, small)| Action::RowMenu { id, leave, small }),
             2 => id.clone().prop_map(Action::DoubleClick),
+            2 => (id.clone(), any::<bool>()).prop_map(|(id, more)| Action::ListReturn { id, more }),
             2 => proptest::option::weighted(0.4, proptest::sample::select(vec!["re", "ren", "p", "del", "undo", "zz"]))
                 .prop_map(|query| Action::Palette { query }),
             4 => id.clone().prop_map(Action::Toggle),
@@ -750,6 +765,7 @@ impl ReferenceStateMachine for Screen {
             4 => windows,
             3 => (0..3usize, any::<bool>()).prop_map(|(row, select)| Action::SetFile { row, select }),
             2 => (0..3usize).prop_map(|row| Action::FileMenu { row }),
+            2 => (0..3usize, any::<bool>(), any::<bool>()).prop_map(|(row, double, more)| Action::FileOpen { row, double, more }),
             2 => (id.clone(), files.clone()).prop_map(|(id, files)| Action::FilesDeleted { id, files }),
             album => (0..3usize, any::<bool>()).prop_map(|(row, back)| Action::OffGoneNormal { row, back }),
             2 => (id.clone(), files).prop_map(|(id, files)| Action::FilesPutBack { id, files }),
@@ -796,6 +812,7 @@ impl ReferenceStateMachine for Screen {
             Action::Select(id)
             | Action::RowMenu { id, .. }
             | Action::DoubleClick(id)
+            | Action::ListReturn { id, .. }
             | Action::Toggle(id)
             | Action::FilesDeleted { id, .. }
             | Action::FilesPutBack { id, .. }
@@ -834,8 +851,10 @@ impl ReferenceStateMachine for Screen {
                     rows.send(waiting.links, waiting.field, true);
                 }
             }
-            Action::Select(id) | Action::DoubleClick(id) => rows.selected = Some(*id),
-            Action::SetFile { .. } | Action::FileMenu { .. } if rows.rows.contains_key(&ALBUM) => rows.selected = Some(ALBUM),
+            Action::Select(id) | Action::DoubleClick(id) | Action::ListReturn { id, .. } => rows.selected = Some(*id),
+            Action::SetFile { .. } | Action::FileMenu { .. } | Action::FileOpen { .. } if rows.rows.contains_key(&ALBUM) => {
+                rows.selected = Some(ALBUM)
+            }
             Action::OffGoneNormal { .. } => rows.selected = Some(ALBUM),
             Action::RowMenu { id, leave, .. } => {
                 rows.selected = Some(*id);
@@ -1213,7 +1232,7 @@ impl StateMachineTest for Screen {
                     Some(REVEAL) => Some(Show::Reveal),
                     _ => None,
                 };
-                assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, how), "what {leave:?} shows");
+                assert_eq!(sut.shown.all()[before..], shown_by(rt, how), "what {leave:?} shows");
                 if *small {
                     rt.set_viewport((960.0, 900.0), 2.0);
                     step(rt);
@@ -1223,7 +1242,26 @@ impl StateMachineTest for Screen {
             Action::DoubleClick(id) => {
                 let before = sut.shown.all().len();
                 double_click(rt, &format!("rows/{id}/name"));
-                assert_eq!(sut.shown.all()[before..], shown_by(rt, *id, Some(Show::Open)), "what a double-click on row {id} shows");
+                assert_eq!(sut.shown.all()[before..], shown_by(rt, Some(Show::Open)), "what a double-click on row {id} shows");
+            }
+            // Return opens every torrent selected.
+            Action::ListReturn { id, more } => {
+                close_notes(rt);
+                press(rt, &format!("rows/{id}"));
+                if *more {
+                    for to in [Key::Down, Key::Up] {
+                        if selected_torrents(&rt.state.table).len() > 1 {
+                            break;
+                        }
+                        rt.key(KeyEvent { key: to, mods: Mods { shift: true, ..Default::default() } });
+                        step(rt);
+                    }
+                }
+                let before = sut.shown.all().len();
+                rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+                step(rt);
+                assert_eq!(sut.shown.all()[before..], shown_by(rt, Some(Show::Open)), "what Return on row {id} shows");
+                press(rt, &format!("rows/{id}"));
             }
             // The row's own toggle: it acts on that torrent alone and leaves the selection. A click
             // under a dialog does nothing; one on a disabled toggle (a torrent moving) does nothing too.
@@ -1338,6 +1376,54 @@ impl StateMachineTest for Screen {
                     assert!(now.on_disk && !now.missing && now.progress_bytes == 0, "set Normal, made again from nothing: {now:?}");
                 }
             }
+            Action::FileOpen { row, double, more } => {
+                if rows.rows.contains_key(&ALBUM) {
+                    press(rt, &format!("rows/{ALBUM}"));
+                }
+                let key = format!("files/viewport/rows/{row}");
+                let file = |rt: &Runtime<Phantom>| {
+                    rt.state
+                        .pane
+                        .details
+                        .as_ref()
+                        .filter(|d| d.id == ALBUM)
+                        .and_then(|d| d.files.get(*row).map(|f| (f.clone(), d.location.clone())))
+                };
+                // Its details may be on their way still: then there's no file to click.
+                if let Some((_, location)) = file(rt).filter(|_| rt.find(&key).is_some()) {
+                    let before = sut.shown.all().len();
+                    if *double {
+                        double_click(rt, &format!("{key}/path"));
+                    } else {
+                        press(rt, &key);
+                        if *more {
+                            // A neighbour too: the one below, the last file having the one above.
+                            let to = if *row < 2 { Key::Down } else { Key::Up };
+                            rt.key(KeyEvent { key: to, mods: Mods { shift: true, ..Default::default() } });
+                            step(rt);
+                        }
+                        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+                        step(rt);
+                    }
+                    let torrent = shown_torrent(&rt.state.table, &rt.state.torrents, &rt.state.pane).expect("a torrent shown");
+                    // Every file selected that's on disk, in the list's order; a double-click selects its file alone.
+                    let selected = selected_files(&rt.state.pane);
+                    assert_eq!(selected.len() == 1, !*more || *double, "the selection after the gesture");
+                    assert!(selected.contains(row), "the file clicked is selected");
+                    let files = rt.state.pane.details.as_ref().map(|d| d.files.clone()).unwrap_or_default();
+                    let opens = files.iter().filter(|f| selected.contains(&f.index) && f.on_disk && !f.missing);
+                    let want: Vec<_> = match torrent.actions.does(Do::Open) {
+                        true => opens.map(|f| (location.join(&f.path), Show::Open)).collect(),
+                        false => Vec::new(),
+                    };
+                    assert_eq!(
+                        sut.shown.all()[before..],
+                        want,
+                        "what {} on file {row} opens",
+                        if *double { "a double-click" } else { "Return" }
+                    );
+                }
+            }
             Action::OffGoneNormal { row, back } => {
                 press(rt, &format!("rows/{ALBUM}"));
                 let file = |rt: &Runtime<Phantom>| {
@@ -1402,9 +1488,13 @@ impl StateMachineTest for Screen {
                     let trash = drawn.iter().flatten().any(|l| l == "Move to Trash");
                     assert_eq!(trash, there > 0 && torrent.actions.does(Do::TrashFiles), "Move to Trash while a selected file is on disk");
                     let open = drawn.iter().flatten().any(|l| l == "Open");
-                    assert_eq!(open, selected.len() == 1 && there == 1 && torrent.actions.does(Do::Open), "Open for one file on disk");
+                    assert_eq!(open, there > 0 && torrent.actions.does(Do::Open), "Open while a selected file is on disk");
                     let reveal = drawn.iter().flatten().any(|l| l == REVEAL);
-                    assert_eq!(reveal, selected.len() == 1 && torrent.actions.does(Do::Reveal), "Reveal for one file, on disk or not");
+                    assert_eq!(
+                        reveal,
+                        !selected.is_empty() && torrent.actions.does(Do::Reveal),
+                        "Reveal for the selected files, on disk or not"
+                    );
                     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
                     step(rt);
                     assert!(drawn_menu(rt, "file-menu").is_none(), "Escape closes the file menu");
@@ -1871,16 +1961,20 @@ fn right_click(rt: &mut Runtime<Phantom>, key: &str) {
     }
 }
 
-/// What opening or revealing (`how`, if anything) torrent `id` shows: its location, when the
-/// service lists the action for it, and the torrent is the only one selected.
-fn shown_by(rt: &Runtime<Phantom>, id: TorrentId, how: Option<Show>) -> Vec<(std::path::PathBuf, Show)> {
+/// What opening or revealing (`how`, if anything) shows: the location of each selected torrent, in
+/// the list's order, the service lists the action for; a location two torrents share, once.
+fn shown_by(rt: &Runtime<Phantom>, how: Option<Show>) -> Vec<(std::path::PathBuf, Show)> {
     let s = &rt.state;
     let Some(how) = how else { return Vec::new() };
-    let offered = s.torrents.iter().find(|t| t.id == id).filter(|t| t.actions.does(how.action()));
-    match (offered.and_then(|t| t.location.clone()), selected_torrents(&s.table).len()) {
-        (Some(location), 1) => vec![(location.into_path_buf(), how)],
-        _ => Vec::new(),
+    let selected = selected_torrents(&s.table);
+    let offered = s.torrents.iter().filter(|t| selected.contains(&t.id) && t.actions.does(how.action()));
+    let mut shown: Vec<(std::path::PathBuf, Show)> = Vec::new();
+    for item in offered.filter_map(|t| t.location.clone()).map(|location| (location.into_path_buf(), how)) {
+        if !shown.contains(&item) {
+            shown.push(item);
+        }
     }
+    shown
 }
 
 /// Double-clicks the element at `key`, if it's there.
@@ -1979,8 +2073,8 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         for (label, action, _) in MENU_ITEMS {
             if action.is_none_or(|a| t.actions.does(a))
                 && match action {
-                    Some(Do::Open) => s.target_there,
-                    Some(Do::Reveal) => s.target_there || s.target_beside,
+                    Some(Do::Open) => s.torrents_there.contains(&t.id),
+                    Some(Do::Reveal) => s.torrents_there.contains(&t.id) || s.torrents_beside.contains(&t.id),
                     _ => true,
                 }
             {
@@ -2005,13 +2099,11 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         let selected = crate::model::selected_files(&s.pane);
         let files: Vec<&proto::File> = details.files.iter().filter(|f| t.id == details.id && selected.contains(&f.index)).collect();
         let on_disk = |f: &&proto::File| f.on_disk && !f.missing;
-        let only_on_disk = s.file_there && matches!(files.as_slice(), [f] if on_disk(f));
-        // Reveal needs only one file: not on disk, it shows its folder, else the destination.
-        let lone = files.len() == 1;
+        let only_on_disk = files.iter().any(|f| s.files_there.contains(&f.index) && on_disk(f));
         if !files.is_empty() {
             let names = [
                 (only_on_disk && t.actions.does(Do::Open), "Open"),
-                (lone && (s.file_beside || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
+                ((s.file_beside || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),
@@ -2250,6 +2342,40 @@ fn a_refused_undo_of_a_remove_tells_its_error_after_removed() {
     };
     let steps = [Action::AddAll(vec![Link::File(2), Link::File(2)]), Action::Select(2), Action::Remove, Action::Undo(Which::Main)];
     replay(setup, steps);
+}
+
+/// #600's review, found by the generated test: two torrents of one file share a location; both
+/// selected, Return opens that location once (`platform::show_items` shows an item twice once).
+/// The model expected one Open per torrent.
+#[test]
+fn return_on_two_torrents_at_one_location_opens_it_once() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: true,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let steps = [Action::AddAll(vec![Link::File(2), Link::File(2), Link::BadFile(0)]), Action::ListReturn { id: 2, more: true }];
+    replay(setup, steps);
+}
+
+/// #600's review, found by the generated test: two of the album's files selected, both on disk; the
+/// file menu offers Open, for every selected file, and Reveal. The model had both for one file only.
+#[test]
+fn the_file_menu_of_two_files_on_disk_offers_open_and_reveal() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: false,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    replay(setup, [Action::FileOpen { row: 0, double: false, more: true }, Action::FileMenu { row: 0 }]);
 }
 
 /// An example of what #236 found on master. In one frame the app applied a snapshot built for

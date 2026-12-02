@@ -775,7 +775,10 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
         rt.state.finder = Box::new(Refusing);
         rt.update(|s, _| s.torrents[0].location = Some(proto::AbsolutePath::new(FOLDER).unwrap()));
         let from = at(&rt);
-        rt.update(|s, _| crate::platform::show_torrent(s, 0, how));
+        rt.update(|s, _| {
+            s.table.select("0");
+            crate::platform::press_torrents(s, how);
+        });
         settle(&mut rt);
         only_fixed_words(&mut rt, from, &[FOLDER], &format!("{how:?} refused"));
         dismiss(&mut rt);

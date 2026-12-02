@@ -1892,6 +1892,188 @@ fn each_open_key_opens_the_selected_torrent_and_shift_cmd_o_reveals_it() {
     assert_eq!(hows, [Show::Open, Show::Open, Show::Reveal], "⌘O and Return open; ⇧⌘O reveals");
 }
 
+/// Two torrents selected, and where each is on disk, in the list's order.
+fn two_selected(rt: &mut Runtime<Phantom>) -> Vec<std::path::PathBuf> {
+    tap(rt, "rows/0");
+    rt.key(shift(Key::Down));
+    settle(rt);
+    assert_eq!(selected_torrents(&rt.state.table).len(), 2, "two torrents selected");
+    rt.state.torrents.iter().map(|t| t.location.clone().expect("a location").into_path_buf()).collect()
+}
+
+/// Open and Reveal act on every selected torrent: Return and ⌘O open each, one open apiece; ⇧⌘O
+/// reveals them in one call.
+#[test]
+fn open_and_reveal_act_on_every_selected_torrent() {
+    use crate::platform::Show;
+    let mut rt = app(with_an_album());
+    let shown = finder(&mut rt);
+    let places = two_selected(&mut rt);
+    rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
+    settle(&mut rt);
+    shortcut(&mut rt, OnTorrents::Open);
+    shortcut(&mut rt, OnTorrents::Reveal);
+    let (a, b) = (places[0].clone(), places[1].clone());
+    assert_eq!(
+        shown.calls(),
+        [
+            (Show::Open, vec![a.clone()]),
+            (Show::Open, vec![b.clone()]),
+            (Show::Open, vec![a.clone()]),
+            (Show::Open, vec![b.clone()]),
+            (Show::Reveal, vec![a, b])
+        ],
+        "Return and ⌘O: one open each; ⇧⌘O: one reveal of both"
+    );
+    assert_eq!(notice(&rt), None, "nothing failed");
+}
+
+/// The row menu and the palette offer Open and Reveal while some selected torrent is on disk, and
+/// picking one shows those on disk, skipping the rest: a Reveal of one with nothing on disk but its
+/// destination shows that (#596), one with neither is skipped.
+#[test]
+fn open_and_reveal_skip_a_selected_torrent_that_is_not_on_disk() {
+    use crate::platform::Show;
+    let mut rt = app(with_an_album());
+    let shown = finder(&mut rt);
+    let places = two_selected(&mut rt);
+    let (first, second) = (places[0].clone(), places[1].clone());
+    let destination = second.parent().expect("a destination").to_owned();
+    shown.lose(&second);
+    shortcut(&mut rt, OnTorrents::Open);
+    assert_eq!(shown.calls(), [(Show::Open, vec![first.clone()])], "only the one on disk is opened, and nothing said");
+    shortcut(&mut rt, OnTorrents::Reveal);
+    assert_eq!(
+        shown.calls()[1..],
+        [(Show::Reveal, vec![first.clone()]), (Show::Open, vec![destination.clone()])],
+        "the one on disk is revealed; the other shows where it goes"
+    );
+    assert_eq!(notice(&rt), None);
+    let menu = row_menu(&mut rt, 0);
+    assert!(menu.contains(&"Open".to_owned()) && menu.contains(&REVEAL.to_owned()), "offered for the one on disk: {menu:?}");
+    let before = shown.calls().len();
+    row_pick(&mut rt, 0, "Open");
+    assert_eq!(shown.calls()[before..], [(Show::Open, vec![first.clone()])], "the menu's Open skips the other too");
+    // Nothing of the second on disk, nor its destination: skipped by Reveal.
+    shown.lose(&destination);
+    let before = shown.calls().len();
+    shortcut(&mut rt, OnTorrents::Reveal);
+    assert_eq!(shown.calls()[before..], [(Show::Reveal, vec![first.clone()])], "the one with nothing there is skipped");
+    shown.lose(&first);
+    let menu = row_menu(&mut rt, 0);
+    assert!(!menu.contains(&"Open".to_owned()) && !menu.contains(&REVEAL.to_owned()), "none on disk, none offered: {menu:?}");
+}
+
+/// Return opens every selected torrent; a location that's gone is said so, the failures of several
+/// in one notice.
+#[test]
+fn return_with_several_torrents_selected_opens_all_and_says_what_failed_in_one_notice() {
+    use crate::platform::Show;
+    let mut rt = app(with_an_album());
+    let shown = finder(&mut rt);
+    let places = two_selected(&mut rt);
+    shown.lose(&places[1]);
+    rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
+    settle(&mut rt);
+    assert_eq!(shown.calls(), [(Show::Open, vec![places[0].clone()])], "the one on disk is opened");
+    assert_eq!(notice(&rt), Some("Can't open the file"), "the other is said");
+    shown.lose(&places[0]);
+    let before = rt.state.bar.entries().len();
+    rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
+    settle(&mut rt);
+    assert_eq!(shown.calls().len(), 1, "nothing more opened");
+    assert_eq!(notice(&rt), Some("Can't open 2 files"), "both gone: one notice");
+    assert_eq!(rt.state.bar.entries().len(), before + 1, "one notice, not one each");
+}
+
+/// A double-click opens only the row clicked: its first click selects that row alone, as a click
+/// does, so the earlier selection isn't opened.
+#[test]
+fn a_double_click_with_several_torrents_selected_opens_only_the_row_clicked() {
+    use crate::platform::Show;
+    let mut rt = app(with_an_album());
+    let shown = finder(&mut rt);
+    let places = two_selected(&mut rt);
+    let (x, y) = rt.find("rows/1/name").expect("row 1");
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
+    settle(&mut rt);
+    assert_eq!(selected_torrents(&rt.state.table), [1], "the row clicked is the selection");
+    assert_eq!(shown.calls(), [(Show::Open, vec![places[1].clone()])], "only that row opens");
+}
+
+/// `n` torrents, every one selected, the Finder recording what it's asked.
+pub(crate) fn all_selected(n: u64) -> (Runtime<Phantom>, crate::platform::Shown) {
+    let mut rt = app(MemoryService::new().with_torrents((0..n).map(|i| torrent(i, &format!("t{i}"))).collect()));
+    let shown = finder(&mut rt);
+    tap(&mut rt, "rows/0");
+    rt.key(KeyEvent { key: Key::Command('a'), mods: Mods { cmd: true, ..Default::default() } });
+    settle(&mut rt);
+    assert_eq!(selected_torrents(&rt.state.table).len(), n as usize, "every torrent selected");
+    (rt, shown)
+}
+
+/// Whether the dialog that asks before many are opened is up, and what it asks.
+pub(crate) fn open_many_asks(rt: &Runtime<Phantom>) -> Option<String> {
+    let elements = rt.elements();
+    elements
+        .iter()
+        .any(|e| e.key.as_deref() == Some("open-many-dialog") && !e.exiting)
+        .then(|| elements.iter().find(|e| e.key.as_deref() == Some("open-many-title")).and_then(|e| e.text.clone()).unwrap_or_default())
+}
+
+/// Ten items open with no question: Return and ⌘O just open them.
+#[test]
+fn ten_torrents_open_without_asking() {
+    let (mut rt, shown) = all_selected(10);
+    rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
+    settle(&mut rt);
+    shortcut(&mut rt, OnTorrents::Open);
+    assert_eq!(open_many_asks(&rt), None, "no dialog");
+    assert_eq!(shown.calls().len(), 20, "ten by Return, ten by ⌘O");
+}
+
+/// Eleven ask once, by Return, ⌘O and the row menu alike: Cancel opens nothing, Open opens all
+/// eleven, and Reveal never asks. While the dialog is up the keys under it do nothing.
+#[test]
+fn eleven_torrents_ask_before_opening_and_cancel_opens_nothing() {
+    let (mut rt, shown) = all_selected(11);
+    let routes: [(&str, fn(&mut Runtime<Phantom>)); 3] = [
+        ("Return", |rt| {
+            rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
+            settle(rt);
+        }),
+        ("⌘O", |rt| shortcut(rt, OnTorrents::Open)),
+        ("the menu", |rt| row_pick(rt, 0, "Open")),
+    ];
+    for (route, go) in routes {
+        go(&mut rt);
+        assert_eq!(open_many_asks(&rt).as_deref(), Some("Open 11 torrents?"), "{route} asks");
+        assert_eq!(shown.calls(), [], "{route}: nothing opened yet");
+        // The window under it is modal: a command key does nothing.
+        shortcut(&mut rt, OnTorrents::Open);
+        assert_eq!(shown.calls(), [], "{route}: keys are blocked");
+        tap(&mut rt, "open-many-cancel");
+        assert_eq!(open_many_asks(&rt), None, "{route}: Cancel closes it");
+        assert_eq!(shown.calls(), [], "{route}: and opens nothing");
+    }
+    shortcut(&mut rt, OnTorrents::Reveal);
+    assert_eq!(open_many_asks(&rt), None, "Reveal never asks");
+    assert_eq!(shown.calls().len(), 1, "one call for all eleven");
+    let before = shown.calls().len();
+    shortcut(&mut rt, OnTorrents::Open);
+    tap(&mut rt, "open-many-open");
+    assert_eq!(open_many_asks(&rt), None, "Open closes it");
+    assert_eq!(shown.calls().len(), before + 11, "all eleven opened, one each");
+    // Return is its default.
+    shortcut(&mut rt, OnTorrents::Open);
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    settle(&mut rt);
+    assert_eq!(shown.calls().len(), before + 22, "Return in the dialog opens");
+}
+
 #[test]
 fn cmd_backspace_deletes_at_once_and_backspace_removes_at_once() {
     let service = with_an_album();

@@ -1219,12 +1219,12 @@
     Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
     —
     Cut  ⌘X  (greyed)  (hidden)  @cut:
-    Copy Magnet Link  ⌘C  @copy:
+    Copy Magnet Links  ⌘C  @copy:
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Open  (⌘O)  (greyed)  #open
-    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
     —
     Resume  (Space)  #resume
     Check  #check
@@ -1395,6 +1395,8 @@
         —
         Other…  None None None  #move-other
     —
+    Copy magnet links  Some("⌘C") Some(Copy) None  #copy-magnet
+    —
     Remove 3 torrents (keep files)  Some("⌫") Some(Remove) None  #remove
     Delete 3 torrents (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
@@ -1426,6 +1428,7 @@
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
+    Torrents | Copy magnet links | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
     Torrents | Remove 3 torrents (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
     Torrents | Delete 3 torrents (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
@@ -8414,8 +8417,6 @@
     Resume (disabled) Some(Resume) None  #resume
     Check (disabled) Some(Verify) None  #check
     —
-    Open (disabled) Some(Open) None  #open
-    Reveal in Finder (disabled) Some(Reveal) None  #reveal
     Move to (disabled) Some(MoveTo) None  #move
     Rename… (disabled) Some(Rename) None  #rename
     —

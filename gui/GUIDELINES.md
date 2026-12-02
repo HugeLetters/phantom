@@ -41,6 +41,42 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   never stacks (`tests/settings/fit.rs`).
 - **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`).
 
+## Gestures
+
+- **The same gesture does the same thing in every list.** A double-click or Return opens: a torrent
+  in the torrent list, a file in the Files list. Where nothing can be opened, a file that isn't on
+  disk does nothing in the Files list, while a torrent's location that's gone says so (#312). A field
+  keeps its own Return. Enforced: `a_double_click_on_a_file_opens_it`,
+  `return_in_the_files_list_opens_the_selected_file`,
+  `return_in_a_field_does_not_open_the_selected_file` and
+  `a_file_not_on_disk_is_not_opened_by_a_double_click_or_return` in `gui/src/tests/files.rs`, and
+  the generated test's `FileOpen` step.
+- **An action applies to every selected item.** Open, Reveal, Return, Copy magnet link, Pause,
+  Resume, Remove, Delete and the priorities each do their work for the whole selection, skipping
+  what it can't be done to (Open and Reveal skip an item that isn't on disk), and are offered when
+  it can be done to any of them. The rule is the command's declaration (`commands.rs`), which the
+  row menu, the palette, the menu bar and the keys all ask. The few that need one, Rename, are
+  offered only with exactly one selected. A priority shows the cursor's value as current, but sets
+  all.
+- **A double-click opens only the row clicked:** its first click selects that row alone, as a single
+  click does, so the earlier selection isn't opened. Return, ⌘O and the menus act on everything
+  selected.
+- **Reveal hands the system every path in one call; Open opens one by one**, and asks first above 10
+  items: "Open 12 torrents?" or "Open 300 files?", with Cancel and Open (the default), by every
+  route, in a modal dialog like the clash dialog. Reveal never asks. A failure of several is one
+  notice.
+
+  Enforced: `open_and_reveal_act_on_every_selected_torrent`,
+  `open_and_reveal_skip_a_selected_torrent_that_is_not_on_disk`,
+  `return_with_several_torrents_selected_opens_all_and_says_what_failed_in_one_notice`,
+  `a_double_click_with_several_torrents_selected_opens_only_the_row_clicked`,
+  `ten_torrents_open_without_asking` and `eleven_torrents_ask_before_opening_and_cancel_opens_nothing`
+  in `gui/src/tests.rs`; `return_with_several_files_selected_opens_each` and
+  `several_files_selected_open_those_on_disk_and_skip_the_rest` in `gui/src/tests/files.rs`;
+  `copy_magnet_link_is_offered_and_run_for_several_selected` in `gui/src/tests/menu_bar.rs`;
+  `the_palette_asks_before_opening_eleven_torrents` in `gui/src/tests/palette.rs`; and the generated
+  test's `ListReturn` and `FileOpen` steps.
+
 ## Platforms
 
 Off macOS the app says what that platform says (`shortcuts.rs`, `client::display::reveal`):

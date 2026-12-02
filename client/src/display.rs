@@ -427,6 +427,12 @@ pub fn copy_magnet_link() -> &'static str {
     "Copy magnet link"
 }
 
+/// The command that copies the selected torrents' magnet links, worded for `n` of them: "Copy magnet
+/// link", "Copy magnet links" with several.
+pub fn copy_magnet_choice(n: usize) -> &'static str {
+    if n > 1 { "Copy magnet links" } else { copy_magnet_link() }
+}
+
 /// That Copy magnet link worked for `n` torrents: "Copied 3 magnet links".
 pub fn copied_magnets(n: usize) -> String {
     if n == 1 { copied_magnet().to_owned() } else { format!("Copied {n} magnet links") }
@@ -605,6 +611,23 @@ pub fn cant_open_folder() -> &'static str {
     "Can't open the folder"
 }
 
+/// The dialog that asks before many are opened at once: "Open 12 torrents?", "Open 300 files?".
+pub fn open_many_question(n: usize, torrents: bool) -> String {
+    format!("Open {n} {}?", if torrents { "torrents" } else { "files" })
+}
+
+/// Its buttons, Cancel then Open, the default.
+pub fn open_many_choices() -> [&'static str; 2] {
+    ["Cancel", "Open"]
+}
+
+/// What the status bar says when opening or revealing `n` files failed, merged into one notice:
+/// "Can't open 3 files". Each file and its reason are the list's.
+pub fn cant_show_many(action: Action, n: usize) -> String {
+    let verb = if action == Action::Reveal { "reveal" } else { "open" };
+    format!("Can't {verb} {n} files")
+}
+
 /// What the status bar says when Finder itself can't be started: "Can't open Finder" (Linux:
 /// "Can't open Files"). The reason is the list's.
 pub fn cant_start_finder() -> &'static str {
@@ -614,6 +637,11 @@ pub fn cant_start_finder() -> &'static str {
 /// The list of a failed Open or Reveal: the path on a line of its own, then why.
 pub fn show_failed_listing(path: &std::path::Path, reason: &str) -> Listing {
     Listing { groups: vec![vec![Line::Path(path.display().to_string()), Line::Muted(sentence(reason))]] }
+}
+
+/// The list of several failed Opens or Reveals in one notice: each path with its reason, a group each.
+pub fn show_failed_listings<'a>(failed: impl IntoIterator<Item = (&'a std::path::Path, &'a str)>) -> Listing {
+    Listing { groups: failed.into_iter().flat_map(|(path, reason)| show_failed_listing(path, reason).groups).collect() }
 }
 
 /// The button of a failed Open or Reveal that opens the file's folder, when that is on disk.

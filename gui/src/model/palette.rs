@@ -63,7 +63,7 @@ use rune::{TextEdit, Tx};
 use proto::Settings;
 
 use super::settings::{self as st, Control, SERVICE, Side, Switch, Tab};
-use super::{Phantom, details_torrent, look_at_disk, look_at_file, reveal_target, selected_in_pane};
+use super::{Phantom, look_at_disk, look_at_file, selected_in_pane};
 use crate::changes::Target;
 use crate::commands::{Command, Context, Focus, InApp, Offer, OnFiles, OnTorrents, Scope, Selected, Sheet, on_files, on_torrents};
 use crate::shortcuts::{Chord, Named, chord};
@@ -212,7 +212,7 @@ pub fn heading<H: Host>(s: &H, group: Group) -> String {
 fn main_heading(s: &Phantom, group: Group) -> String {
     match group {
         Group::Torrents => {
-            let selected = Selected::of(&s.table, &s.torrents, s.target_there, s.target_beside);
+            let selected = Selected::of(&s.table, &s.torrents, &s.torrents_there, &s.torrents_beside);
             match selected.torrents.as_slice() {
                 [t] => t.display_name().to_owned(),
                 many => format!("{} torrents", many.len()),
@@ -380,7 +380,7 @@ pub trait Host: Sized + 'static {
 /// (while the Files list shows some selected), then the app's. Move to… (which asks for a folder)
 /// is followed by "Move to <folder>" for each folder Move to ▸ offers.
 pub fn offered(s: &Phantom) -> Vec<Entry> {
-    let selected = Selected::of(&s.table, &s.torrents, s.target_there, s.target_beside);
+    let selected = Selected::of(&s.table, &s.torrents, &s.torrents_there, &s.torrents_beside);
     let offered = on_torrents(s);
     let can_delete = offered.contains(&OnTorrents::Delete);
     let n = selected.torrents.len();
@@ -1386,8 +1386,7 @@ impl Host for Phantom {
     /// of the file.
     fn opening(&mut self) {
         crate::overlay::opening(self, crate::overlay::Overlay::Palette);
-        let target = details_torrent(&self.table, &self.torrents).and_then(|t| reveal_target(t).map(|p| p.to_owned()));
-        look_at_disk(self, target);
+        look_at_disk(self);
         look_at_file(self);
         // One palette at a time: it previews in both windows.
         self.settings.post(|w, _| {

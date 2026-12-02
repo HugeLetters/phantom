@@ -64,14 +64,14 @@ pub struct Phantom {
     /// Whether the path Open and Reveal would show was on disk when the menu now open opened, or
     /// their shortcut was last pressed ([`look_at_disk`]): the menus offer them only if so, and
     /// never look again while they're drawn (#307).
-    pub target_there: bool,
-    /// The same for the folder that location is in, the torrent's destination: Reveal is offered
+    pub torrents_there: std::collections::BTreeSet<TorrentId>,
+    /// The same for the folder each location is in, its torrent's destination: Reveal is offered
     /// while it is, for a location that isn't there yet (a torrent at 0%).
-    pub target_beside: bool,
-    /// The same for the one selected file, in the details pane's Files list ([`look_at_file`]): the
-    /// file menu offers Open and Reveal in Finder only if so, and the palette too (#33).
-    pub file_there: bool,
-    /// The same for the torrent's destination, with one file selected ([`look_at_file`]).
+    pub torrents_beside: std::collections::BTreeSet<TorrentId>,
+    /// The same for the selected files (by index) in the details pane's Files list ([`look_at_file`]): the
+    /// file menu offers Open and Reveal in Finder only if some is, and the palette too (#33).
+    pub files_there: std::collections::BTreeSet<usize>,
+    /// The same for the torrent's destination, with files selected ([`look_at_file`]).
     pub file_beside: bool,
     /// Which menu is open.
     pub menu: Menu,
@@ -125,6 +125,8 @@ pub struct Phantom {
     pub changes: crate::changes::Changes,
     /// The clash dialog of a Move, while it asks what to do with a torrent's files in the new folder (#24, #270).
     pub clash: Option<moving::Clash>,
+    /// The dialog that asks before many items are opened at once, while it's up.
+    pub open_many: Option<crate::platform::OpenMany>,
     /// A torrent's name being edited in its row (#331).
     pub rename: renaming::Rename,
     /// The command palette (⌘P, #33).
@@ -374,9 +376,9 @@ impl Phantom {
             finder: Box::new(Shown::default()),
             relauncher: Box::new(crate::platform::Relaunched::default()),
             relaunching: false,
-            target_there: false,
-            target_beside: false,
-            file_there: false,
+            torrents_there: Default::default(),
+            torrents_beside: Default::default(),
+            files_there: Default::default(),
             file_beside: false,
             menu: Menu::Closed,
             connection: Connection::Connecting,
@@ -405,6 +407,7 @@ impl Phantom {
             restoring: Default::default(),
             changes: crate::changes::Changes::default(),
             clash: None,
+            open_many: None,
             rename: Default::default(),
             palette: Default::default(),
             mounted: Default::default(),
@@ -623,21 +626,28 @@ pub fn common_priority(table: &TableState, torrents: &[TorrentInfo], pane: &Deta
     files.iter().all(|f| f.priority == first).then_some(first)
 }
 
-/// Looks at the disk for the path Open and Reveal would show, for the menu that's opening or the
-/// shortcut pressed: `target` is where, if there's one. The one look; nothing offered rests on
-/// another until the next (#307). Also at its destination: Reveal still shows where the files
+/// Looks at the disk for the locations Open and Reveal would show, those of the selected torrents,
+/// for the menu that's opening or the shortcut pressed. The one look; nothing offered rests on
+/// another until the next (#307). Also at each destination: Reveal still shows where the files
 /// will go while the location isn't there yet.
-pub fn look_at_disk(s: &mut Phantom, target: Option<PathBuf>) {
-    s.target_there = target.as_deref().is_some_and(|p| s.finder.exists(p));
-    s.target_beside = target.as_deref().and_then(destination).is_some_and(|p| s.finder.exists(p));
+pub fn look_at_disk(s: &mut Phantom) {
+    let selected = selected_torrents(&s.table);
+    let targets: Vec<(TorrentId, &Path)> =
+        s.torrents.iter().filter(|t| selected.contains(&t.id)).filter_map(|t| Some((t.id, reveal_target(t)?))).collect();
+    let there = |p: &Path| s.finder.exists(p);
+    let found = (
+        targets.iter().filter(|(_, p)| there(p)).map(|(id, _)| *id).collect(),
+        targets.iter().filter(|(_, p)| destination(p).is_some_and(there)).map(|(id, _)| *id).collect(),
+    );
+    (s.torrents_there, s.torrents_beside) = found;
 }
 
-/// [`look_at_disk`] for the file Open and Reveal would show in the Files list: the only one selected.
+/// [`look_at_disk`] for the files Open and Reveal would show in the Files list: the selected ones.
 pub fn look_at_file(s: &mut Phantom) {
-    let target = file_target(&s.table, &s.torrents, &s.pane);
-    let location = target.as_ref().and(s.pane.details.as_ref()).map(|d| d.location.to_path_buf());
-    s.file_there = target.is_some_and(|p| s.finder.exists(&p));
-    s.file_beside = location.as_deref().and_then(destination).is_some_and(|p| s.finder.exists(p));
+    let targets = file_targets(&s.table, &s.torrents, &s.pane);
+    s.files_there = targets.iter().filter(|t| s.finder.exists(&t.path)).map(|t| t.index).collect();
+    let location = s.pane.details.as_ref().map(|d| d.location.to_path_buf());
+    s.file_beside = !targets.is_empty() && location.as_deref().and_then(destination).is_some_and(|p| s.finder.exists(p));
 }
 
 /// Where a torrent's files go: the folder its location is in (the location is its file or folder).
@@ -645,13 +655,20 @@ pub fn destination(location: &Path) -> Option<&Path> {
     location.parent()
 }
 
-/// Where the only selected file is on disk: the torrent's location for a single-file torrent,
-/// else the file's path in its folder.
-pub fn file_target(table: &TableState, torrents: &[TorrentInfo], pane: &DetailsPane) -> Option<PathBuf> {
-    let details = pane.details.as_ref()?;
-    let (_, files) = selected_in_pane(table, torrents, pane)?;
-    let [file] = &files[..] else { return None };
-    Some(if details.files.len() == 1 { details.location.to_path_buf() } else { details.location.join(&file.path) })
+/// A selected file of the pane's torrent, and where it is (or would be) on disk.
+pub struct FileTarget {
+    pub index: usize,
+    /// The torrent's location for a single-file torrent, else the file's path in its folder.
+    pub path: PathBuf,
+    /// What the service says: it's at its path (#276).
+    pub on_disk: bool,
+}
+
+/// Each selected file of the pane's torrent, in the list's order, with where it is.
+pub fn file_targets(table: &TableState, torrents: &[TorrentInfo], pane: &DetailsPane) -> Vec<FileTarget> {
+    let (Some(details), Some((_, files))) = (pane.details.as_ref(), selected_in_pane(table, torrents, pane)) else { return Vec::new() };
+    let path = |f: &File| if details.files.len() == 1 { details.location.to_path_buf() } else { details.location.join(&f.path) };
+    files.into_iter().map(|f| FileTarget { index: f.index, path: path(f), on_disk: on_disk(f) }).collect()
 }
 
 /// A right-click on file `index`'s row selects it alone first if it isn't selected; else the

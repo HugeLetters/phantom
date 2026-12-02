@@ -1,14 +1,16 @@
 //! The overlays that open over the page: the status bar's notices popover, the menus (the row
-//! menu, the file menu), the clash dialog of a Move (#24) and the command palette (#33). One at a
+//! menu, the file menu), the clash dialog of a Move (#24), the dialog that asks before many are
+//! opened at once, and the command palette (#33). One at a
 //! time, by one rule: opening one closes the others ([`opening`]). Each keeps its own machine; this
 //! only says which closes which.
 //!
-//! | opening ↓ / closes → | popover | menu | clash dialog | palette |
-//! |---|---|---|---|---|
-//! | popover (a click) | | ✓ | ✓ | ✓ |
-//! | menu | ✓ | | ✓ | ✓ |
-//! | clash dialog (a Move's answer) | ✓ | ✓ | | ✓ |
-//! | palette (⌘P) | ✓ | ✓ | ✓ | |
+//! | opening ↓ / closes → | popover | menu | clash dialog | open dialog | palette |
+//! |---|---|---|---|---|---|
+//! | popover (a click) | | ✓ | ✓ | ✓ | ✓ |
+//! | menu | ✓ | | ✓ | ✓ | ✓ |
+//! | clash dialog (a Move's answer) | ✓ | ✓ | | ✓ | ✓ |
+//! | open dialog (Open of many) | ✓ | ✓ | ✓ | | ✓ |
+//! | palette (⌘P) | ✓ | ✓ | ✓ | ✓ | |
 
 use crate::menu;
 use crate::model::Phantom;
@@ -18,11 +20,13 @@ pub enum Overlay {
     Notices,
     Menu,
     Clash,
+    /// The dialog that asks before many items are opened at once.
+    OpenMany,
     Palette,
 }
 
 impl Overlay {
-    pub const ALL: [Overlay; 4] = [Overlay::Notices, Overlay::Menu, Overlay::Clash, Overlay::Palette];
+    pub const ALL: [Overlay; 5] = [Overlay::Notices, Overlay::Menu, Overlay::Clash, Overlay::OpenMany, Overlay::Palette];
 }
 
 /// What opening `which` closes: every other overlay.
@@ -40,6 +44,8 @@ pub fn opening(s: &mut Phantom, which: Overlay) {
             Overlay::Menu => s.menu = s.menu.then(menu::Event::Close),
             // Its Move dropped, nothing sent.
             Overlay::Clash => crate::model::moving::abandon(s),
+            // Nothing opened.
+            Overlay::OpenMany => s.open_many = None,
             Overlay::Palette => crate::model::palette::close(s),
         }
     }
@@ -50,6 +56,8 @@ pub fn opening(s: &mut Phantom, which: Overlay) {
 pub fn up(s: &Phantom) -> Option<Overlay> {
     if s.clash.is_some() {
         Some(Overlay::Clash)
+    } else if s.open_many.is_some() {
+        Some(Overlay::OpenMany)
     } else if s.menu.is_open() {
         Some(Overlay::Menu)
     } else if s.palette.is_open() {
@@ -101,7 +109,7 @@ mod tests {
             explained: None,
         };
         for which in Overlay::ALL {
-            for open in 0..16u8 {
+            for open in 0..32u8 {
                 let mut rt = crate::tests::app(MemoryService::new());
                 rt.update(move |s, _| {
                     if open & 1 != 0 {
@@ -118,6 +126,9 @@ mod tests {
                     if open & 8 != 0 {
                         crate::model::palette::open(s);
                     }
+                    if open & 16 != 0 {
+                        s.open_many = Some(crate::platform::OpenMany { items: Vec::new(), what: crate::platform::What::Files });
+                    }
                     match which {
                         Overlay::Notices => {
                             s.bar.tell(Notice::warning("c"));
@@ -129,15 +140,20 @@ mod tests {
                             opening(s, Overlay::Clash);
                             s.clash = Some(clash());
                         }
+                        Overlay::OpenMany => {
+                            opening(s, Overlay::OpenMany);
+                            s.open_many = Some(crate::platform::OpenMany { items: Vec::new(), what: crate::platform::What::Files });
+                        }
                         Overlay::Palette => crate::model::palette::open(s),
                     }
                 });
                 let s = &rt.state;
-                assert_eq!(up(s), Some(which), "{which:?} over {open:04b}");
-                assert!(!s.bar.is_open() || which == Overlay::Notices, "the popover still open after {which:?} over {open:04b}");
-                assert!(!s.menu.is_open() || which == Overlay::Menu, "a menu still open after {which:?} over {open:04b}");
-                assert!(s.clash.is_none() || which == Overlay::Clash, "the clash dialog still open after {which:?} over {open:04b}");
-                assert!(!s.palette.is_open() || which == Overlay::Palette, "the palette still open after {which:?} over {open:04b}");
+                assert_eq!(up(s), Some(which), "{which:?} over {open:05b}");
+                assert!(!s.bar.is_open() || which == Overlay::Notices, "the popover still open after {which:?} over {open:05b}");
+                assert!(!s.menu.is_open() || which == Overlay::Menu, "a menu still open after {which:?} over {open:05b}");
+                assert!(s.clash.is_none() || which == Overlay::Clash, "the clash dialog still open after {which:?} over {open:05b}");
+                assert!(s.open_many.is_none() || which == Overlay::OpenMany, "the open dialog still open after {which:?} over {open:05b}");
+                assert!(!s.palette.is_open() || which == Overlay::Palette, "the palette still open after {which:?} over {open:05b}");
             }
         }
     }

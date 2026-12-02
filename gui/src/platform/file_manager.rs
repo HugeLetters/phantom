@@ -41,26 +41,32 @@ pub fn commands(path: &Path, how: Show, is_dir: bool) -> Vec<Cmd> {
         Show::Open => vec![Cmd::new("xdg-open", [path])],
         Show::Reveal => {
             let folder = if is_dir { Some(path) } else { path.parent() };
-            let show_items = Cmd::new(
-                "gdbus",
-                [
-                    "call",
-                    "--session",
-                    "--timeout",
-                    "5",
-                    "--dest",
-                    "org.freedesktop.FileManager1",
-                    "--object-path",
-                    "/org/freedesktop/FileManager1",
-                    "--method",
-                    "org.freedesktop.FileManager1.ShowItems",
-                    &format!("['{}']", file_uri(path)),
-                    "",
-                ],
-            );
-            std::iter::once(show_items).chain(folder.map(|f| Cmd::new("xdg-open", [f]))).collect()
+            std::iter::once(show_items(&[path])).chain(folder.map(|f| Cmd::new("xdg-open", [f]))).collect()
         }
     }
+}
+
+/// FreeDesktop's `FileManager1.ShowItems` through `gdbus`, for every path in one call: it takes a
+/// list, so the file manager selects items that share a folder in one window.
+pub fn show_items(paths: &[&Path]) -> Cmd {
+    let uris: Vec<String> = paths.iter().map(|path| format!("'{}'", file_uri(path))).collect();
+    Cmd::new(
+        "gdbus",
+        [
+            "call",
+            "--session",
+            "--timeout",
+            "5",
+            "--dest",
+            "org.freedesktop.FileManager1",
+            "--object-path",
+            "/org/freedesktop/FileManager1",
+            "--method",
+            "org.freedesktop.FileManager1.ShowItems",
+            &format!("[{}]", uris.join(", ")),
+            "",
+        ],
+    )
 }
 
 /// `path` as a `file://` URI: every byte but a letter, digit, `-._~` and `/` percent-encoded, so
@@ -117,7 +123,7 @@ mod tests {
     }
 
     /// The `ShowItems` call, written out: the one `gdbus` line Nautilus answers.
-    fn show_items(uri_list: &str) -> Cmd {
+    fn show_items_call(uri_list: &str) -> Cmd {
         Cmd::new(
             "gdbus",
             [
@@ -144,13 +150,20 @@ mod tests {
         let file = Path::new("/home/me/Downloads/Film/film.mkv");
         assert_eq!(
             commands(file, Show::Reveal, false),
-            [show_items("['file:///home/me/Downloads/Film/film.mkv']"), Cmd::new("xdg-open", ["/home/me/Downloads/Film"])]
+            [show_items_call("['file:///home/me/Downloads/Film/film.mkv']"), Cmd::new("xdg-open", ["/home/me/Downloads/Film"])]
         );
         let folder = Path::new("/home/me/Downloads/Film");
         assert_eq!(
             commands(folder, Show::Reveal, true),
-            [show_items("['file:///home/me/Downloads/Film']"), Cmd::new("xdg-open", ["/home/me/Downloads/Film"])]
+            [show_items_call("['file:///home/me/Downloads/Film']"), Cmd::new("xdg-open", ["/home/me/Downloads/Film"])]
         );
+    }
+
+    /// Several items are one `ShowItems` call with a list.
+    #[test]
+    fn several_items_are_revealed_in_one_show_items_call() {
+        let (a, b) = (Path::new("/home/me/Downloads/a.mkv"), Path::new("/home/me/Downloads/b.mkv"));
+        assert_eq!(show_items(&[a, b]), show_items_call("['file:///home/me/Downloads/a.mkv', 'file:///home/me/Downloads/b.mkv']"));
     }
 
     /// Open is `xdg-open` of the path, for a file or a folder.

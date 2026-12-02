@@ -542,6 +542,45 @@ fn a_screen_that_registers_no_command_offers_none() {
     assert!(!listed.iter().any(|l| l == "Rename…"), "no header, no Rename…: {listed:?}");
 }
 
+/// Copy magnet link acts on all selected: with several selected the palette lists it as "links",
+/// and running it copies every link, a line each.
+#[test]
+fn the_palette_offers_and_runs_copy_magnet_links_for_several_selected() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    rt.key(KeyEvent { key: Key::Command('a'), mods: Mods { cmd: true, ..Default::default() } });
+    settle(&mut rt);
+    assert!(rt.state.torrents.len() > 1, "several to select");
+    cmd_p(&mut rt);
+    let listed = labels(&rt);
+    assert!(listed.iter().any(|l| l == "Copy magnet links"), "plural: {listed:?}");
+    assert!(!listed.iter().any(|l| l == "Copy magnet link"), "not both: {listed:?}");
+    type_text(&mut rt, "copy magnet links");
+    press(&mut rt, Key::Enter);
+    let links: Vec<String> = rt.state.torrents.iter().map(client::magnet_link).collect();
+    let copied = rt.copy_request.take().expect("copied");
+    assert_eq!(copied.lines().collect::<Vec<_>>(), links, "every link, a line each");
+}
+
+/// Eleven torrents asked about before they open, from the palette too: Cancel opens nothing, and
+/// Open opens all eleven.
+#[test]
+fn the_palette_asks_before_opening_eleven_torrents() {
+    let (mut rt, shown) = super::all_selected(11);
+    cmd_p(&mut rt);
+    type_text(&mut rt, "open");
+    press(&mut rt, Key::Enter);
+    assert_eq!(super::open_many_asks(&rt).as_deref(), Some("Open 11 torrents?"));
+    assert_eq!(shown.calls(), [], "nothing opened yet");
+    super::tap(&mut rt, "open-many-cancel");
+    assert_eq!(shown.calls(), [], "Cancel opens nothing");
+    cmd_p(&mut rt);
+    type_text(&mut rt, "open");
+    press(&mut rt, Key::Enter);
+    super::tap(&mut rt, "open-many-open");
+    assert_eq!(shown.calls().len(), 11, "Open opens each");
+}
+
 /// The headings the open palette draws, top to bottom, with the labels of the commands under each.
 fn drawn_groups(rt: &Runtime<Phantom>) -> Vec<(String, Vec<String>)> {
     let elements = rt.elements();
@@ -929,7 +968,7 @@ fn a_typo_finds_a_command_only_where_nothing_matches_as_typed() {
 #[test]
 fn a_name_match_ranks_above_a_keyword_match() {
     let mut rt = app(with_an_album());
-    rt.update(|s, _| s.target_there = true);
+    rt.update(|s, _| s.torrents_there = [1].into());
     select(&mut rt, 1);
     cmd_p(&mut rt);
     type_text(&mut rt, "open");
