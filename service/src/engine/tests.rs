@@ -268,7 +268,7 @@ async fn watching(engine: &Engine, folder: &Path) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
-    panic!("the watcher never reported a change under {}", folder.display());
+    panic!("the watcher never reported a change under {}\n{}", folder.display(), super::files::DIAG.lock().unwrap().join("\n"));
 }
 
 /// Waits until the engine's file watcher is watching `folder`. Elsewhere than macOS (inotify) the

@@ -658,6 +658,18 @@ pub fn to_watch<'a>(torrents: impl IntoIterator<Item = (&'a Path, Option<PathBuf
 
 /// Watches folders for removed and renamed paths. Its own thread starts and stops watching them,
 /// so the caller never waits on the disk.
+#[cfg(test)]
+pub static DIAG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+#[cfg(test)]
+pub fn diag(line: String) {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let t = START.get_or_init(std::time::Instant::now).elapsed();
+    let mut d = DIAG.lock().unwrap();
+    if d.len() < 60 {
+        d.push(format!("{:>8.3}s {line}", t.as_secs_f64()));
+    }
+}
+
 pub struct Watcher {
     /// To that thread: the folders to watch now.
     wanted: Arc<Wanted>,
@@ -735,6 +747,12 @@ impl Watcher {
         let started = watching.clone();
         let handler = move |result: DebounceEventResult| match result {
             Ok(events) => {
+                #[cfg(test)]
+                diag(format!(
+                    "debounced {} events: {:?}",
+                    events.len(),
+                    events.iter().take(4).map(|e| (format!("{:?}", e.event.kind), e.event.paths.clone())).collect::<Vec<_>>()
+                ));
                 let roots = roots.lock().unwrap();
                 // Back to the paths as the engine knows them, by the deepest watched folder.
                 let as_watched = |path: PathBuf| {
@@ -763,7 +781,11 @@ impl Watcher {
                     changed(paths);
                 }
             }
-            Err(errors) => errors.iter().for_each(|e| warn!(error = %e, "file watcher")),
+            Err(errors) => {
+                #[cfg(test)]
+                diag(format!("errors {errors:?}"));
+                errors.iter().for_each(|e| warn!(error = %e, "file watcher"))
+            }
         };
         // No cache of file ids: filling it walks every folder under a watched one (following
         // links), which reads folders that aren't the torrents' at all, such as another app's
@@ -833,6 +855,8 @@ impl Watching {
             .map(|(path, _)| path.clone())
             .collect();
         for path in stale {
+            #[cfg(test)]
+            diag(format!("unwatch {}", path.display()));
             self.watched.remove(&path);
             self.folders.lock().unwrap().retain(|_, watched| *watched != path);
             let _ = self.debouncer.unwatch(&path);
@@ -844,6 +868,8 @@ impl Watching {
             #[cfg(test)]
             self.gate.wait();
             let at = folder(path);
+            #[cfg(test)]
+            diag(format!("watch {} {:?}", path.display(), depth));
             let Ok(real) = path.canonicalize() else { continue };
             if self.debouncer.watch(path, depth.mode()).is_ok() {
                 self.folders.lock().unwrap().insert(real, path.clone());

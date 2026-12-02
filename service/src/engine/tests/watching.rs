@@ -48,7 +48,7 @@ async fn reported_in(engine: &Engine, folder: &Path) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
-    panic!("the watcher never reported a file removed in {}", folder.display());
+    panic!("the watcher never reported a file removed in {}\n{}", folder.display(), super::super::files::DIAG.lock().unwrap().join("\n"));
 }
 
 /// Files and folders made, renamed and removed under a destination, outside any torrent's own
