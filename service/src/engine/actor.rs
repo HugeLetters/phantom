@@ -751,7 +751,7 @@ impl Actor {
                 _ = size_checks.tick() => {
                     self.watch_folders();
                     self.size_check_all().await;
-                    self.keep_rounds();
+                    self.keep_regularly();
                     // A file let go of is, once its torrent can be taken out.
                     self.let_go().await;
                     #[cfg(test)]
@@ -1667,14 +1667,21 @@ impl Actor {
         self.seeding
     }
 
-    /// Keeps each torrent's seeding round in the store.
-    fn keep_rounds(&mut self) {
+    /// Keeps each torrent's seeding round in the store, and what librqbit has of it
+    /// ([`Torrent::keep_had`]): kept only as its phase changed, a crash brought back fewer pieces
+    /// than were had, and a check's bar with them, so a person's file put since was taken for one
+    /// where none was had (#764, #768).
+    fn keep_regularly(&mut self) {
         let mut changed = false;
+        let session = self.session_folder();
         for torrent in self.torrents.values_mut() {
             if torrent.record.round != torrent.meter.round {
                 torrent.record.round = torrent.meter.round;
                 changed = true;
             }
+            let was = (torrent.record.had.clone(), torrent.record.had_pieces.clone());
+            torrent.keep_had(torrent.pieces(&session));
+            changed |= (&torrent.record.had, &torrent.record.had_pieces) != (&was.0, &was.1);
         }
         if changed {
             self.save();

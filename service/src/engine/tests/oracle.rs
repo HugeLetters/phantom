@@ -2120,3 +2120,20 @@ async fn a_persons_cut_file_isnt_grown_after_a_delete_undone_and_a_restart() {
     ];
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
 }
+
+/// #764, found by this test: a person's cut-short a.bin put while the service was down after a
+/// crash, then the drive gone and back, and a Check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_cut_file_put_before_a_crash_isnt_grown_once_the_drive_is_back() {
+    let steps = vec![
+        Step::Between { by: By::Put { file: 0, kind: Cut }, crash: true },
+        Step::By(By::DriveGone),
+        Step::Settle,
+        Step::By(By::DriveBack),
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::Do(Do::Check),
+    ];
+    strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
+}

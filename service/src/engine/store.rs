@@ -123,7 +123,8 @@ pub struct Saved {
     /// What it did in its seeding round ([`lifecycle::seeding`]): librqbit forgets what it
     /// uploaded at every stop. Kept at the regular size check and when the service stops.
     pub round: lifecycle::seeding::Round,
-    /// What librqbit had of each file, by index, as its phase last changed or the service stopped:
+    /// What librqbit had of each file, by index, as its phase last changed, at the regular size check
+    /// or as the service stopped:
     /// the first size check at the next start, before librqbit has it again, judges its files by it
     /// where librqbit's saved pieces are gone (they go as it's taken out), and a check begun then
     /// takes it for its bar (`before_check`). None: nothing is known.

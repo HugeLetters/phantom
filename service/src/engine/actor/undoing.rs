@@ -15,13 +15,13 @@ use proto::{AbsolutePath, CantUndo, Priority, TorrentId, UndoAction, Undoable};
 use tracing::warn;
 
 use super::super::machine::letgo;
-use super::super::notes::{self, Identity, Note, Why};
+use super::super::notes::{Identity, Note, Why};
 use super::super::store::{Info, Record, Saved};
 use super::super::undo::machine::{Phase as StepPhase, What};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
 use super::steps::{Ended, Over};
-use super::{Actor, Phase, Polled, PutBack, State, Torrent, Trashed, by_file, lib, seeding, trash};
+use super::{Actor, Phase, Polled, PutBack, State, Torrent, Trashed, lib, seeding, trash};
 
 impl Actor {
     /// Records where an item of torrent `id`'s Delete went, as it goes (each move is reported twice:
@@ -689,23 +689,11 @@ impl Actor {
         // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
         // nothing saved that says it has that file (#542).
         let pieces = bitv::path(&self.session_folder(), hash);
-        let full = if !stash.unchanged() {
+        if !stash.unchanged() {
             tracing::info!(id, "its files changed since it was kept aside: checked in full");
-            true
+            bitv::forget(&pieces);
         } else if has_one_gone(&record, &stash.bitv()) {
             tracing::info!(id, "a file it has pieces of is gone: checked in full");
-            true
-        } else {
-            false
-        };
-        if full {
-            // The bar that check must clear (ADR 0014): what was had of each file as it was kept aside,
-            // from the stash's pieces before they go, as at a start. Not the record's `had_pieces`:
-            // kept only as the phase changes, they can say none was had, and one piece of a person's
-            // file put since would be enough (#768).
-            if let Ok(bits) = std::fs::read(stash.bitv()) {
-                record.before_check = notes::bar(&record.before_check, &by_file(&record, &bits));
-            }
             bitv::forget(&pieces);
         } else {
             stash.restore_pieces(&pieces)?;
