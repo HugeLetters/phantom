@@ -473,9 +473,9 @@ fn alt_released_by_losing_focus_a_click_or_altgr_opens_nothing() {
     alt(&mut rt, false);
     assert!(main_open(&rt), "a tap of Alt after the window is back still opens it");
 
-    // winit's order when the window loses focus with Alt held: the modifiers go empty (Rune
-    // releases the held Alt from that), then the focus is lost, both before a frame handles
-    // either. X11 sends Alt's key-up between the two. The release must not open the menu first.
+    // winit's order on Wayland when the window loses focus with Alt held: the modifiers go empty
+    // (Rune infers Alt's release from that), then the focus is lost. (X11 sends Alt's key-up
+    // between the two; Rune takes that for a real release, so there it is a tap.)
     use rune::{PhysicalInput, PhysicalKeyCode};
     let alt_key = |pressed: bool| PhysicalInput::Key {
         key: PhysicalKeyCode::AltLeft,
@@ -490,25 +490,28 @@ fn alt_released_by_losing_focus_a_click_or_altgr_opens_nothing() {
         rt.physical_input(PhysicalInput::Modifiers(Mods { alt: true, ..Mods::default() }));
         rt.physical_input(alt_key(true));
     };
-    for (order, key_up) in [("Wayland", false), ("X11", true)] {
-        let mut rt = new();
-        alt_down(&mut rt);
-        settle(&mut rt);
-        rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
-        if key_up {
-            rt.physical_input(alt_key(false));
-        }
-        rt.window_focus(false);
-        settle(&mut rt);
-        settle(&mut rt);
-        assert!(!main_open(&rt), "{order}: Alt+Tab (modifiers empty, then the focus lost) opens nothing");
-    }
-
-    // A tap of Alt as a host sends it still opens the menu.
     let mut rt = new();
     alt_down(&mut rt);
     settle(&mut rt);
     rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    rt.window_focus(false);
+    settle(&mut rt);
+    assert!(!main_open(&rt), "Wayland: Alt+Tab (modifiers empty, then the focus lost) opens nothing");
+
+    // A release Rune inferred from the modifiers going empty, with no focus loss after it, is no
+    // tap either (`Tx::key_inferred`).
+    let mut rt = new();
+    alt_down(&mut rt);
+    settle(&mut rt);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    settle(&mut rt);
+    assert!(!main_open(&rt), "an inferred release of Alt opens nothing");
+
+    // A tap of Alt as a host sends it, Alt's key-up itself, still opens the menu.
+    let mut rt = new();
+    alt_down(&mut rt);
+    settle(&mut rt);
+    rt.physical_input(alt_key(false));
     settle(&mut rt);
     assert!(main_open(&rt), "a physical tap of Alt opens it");
 

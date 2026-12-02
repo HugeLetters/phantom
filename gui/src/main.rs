@@ -56,8 +56,6 @@ use windows::{Inbox, Which, Window};
 fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     // What Settings asked first: a change made there is older than anything the service sends now.
     let posted = Inbox::run(s, |s| &s.inbox, tx);
-    // After the frame's input: a tap of Alt released with a focus loss queued behind it is no tap.
-    let posted = views::main_menu::settle(s) || posted;
     let incoming = s.service.poll(now);
     let changed = posted || s.finder.news() || !incoming.is_empty();
     let changed = platform::tell_failed(s) || changed;
@@ -127,7 +125,7 @@ fn scripted_drag(now: f64, tx: &mut Tx) {
 /// (`shortcuts::in_menu`); Escape closes the status bar's popover, or else clears
 /// the selection, which closes the details pane.
 fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if views::main_menu::on_key(s, ev) || shortcuts::in_menu(s, ev, tx) {
+    if views::main_menu::on_key(s, ev, tx) || shortcuts::in_menu(s, ev, tx) {
         return true;
     }
     match ev.key {
