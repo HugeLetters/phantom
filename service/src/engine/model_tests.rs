@@ -363,6 +363,10 @@ struct Pack {
     open: [Option<u32>; FILES],
     /// Added to librqbit in this step, which opens its files afresh.
     reopens: bool,
+    /// Out of librqbit since a restart or a Move, until it's checked or added again: a file at its path
+    /// that isn't the one noted (replaced by hand since) shows none of what was had of it until a check
+    /// reads it (the engine's `Torrent::replaced`, ADR 0014: nothing records which files were missing).
+    out: bool,
     /// It let go of pieces it had: it's added again without them once it's Ready.
     letting_go: bool,
     /// The files Phantom let librqbit write as it let it run (#374), made then if they weren't there:
@@ -480,6 +484,7 @@ impl Pack {
         self.forget_absent(disk);
         self.theirs.clear();
         self.reopens = true;
+        self.out = false;
         self.letting_go = false;
         self.unchecked = false;
         self.uncounted.extend(std::mem::take(&mut self.missing).into_keys());
@@ -666,6 +671,7 @@ impl Model {
                     trashed: Vec::new(),
                     open: [None; FILES],
                     reopens: false,
+                    out: false,
                     letting_go: false,
                     granted: [false; FILES],
                     noted: [Note::None; FILES],
@@ -830,6 +836,7 @@ impl Model {
         let replaced: [bool; FILES] = std::array::from_fn(|f| disk[f] != OnDisk::Absent && p.open[f] != Some(inodes[f]));
         p.open = [None; FILES];
         p.reopens = p.missing.is_empty() && !p.unchecked;
+        p.out = true;
         // A file replaced by hand isn't the torrent's any more: its note goes (#374).
         (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.noted[f] = Note::None);
         if !(p.unchecked && !p.missing.is_empty()) {
@@ -1515,6 +1522,7 @@ impl Model {
             let Torrent::Pack(p) = t else { continue };
             p.uncounted.clear();
             p.open = [None; FILES];
+            p.out = true;
             p.granted = [false; FILES];
             p.letting_go = false;
             // One whose check was cancelled with files missing isn't kept as not checked (the record's
@@ -1561,10 +1569,11 @@ impl Model {
                 if checked {
                     p.have = read;
                 }
-                // Missing files, or Unchecked, it isn't checked at the start: nothing is found of its own.
+                // Missing files, or Unchecked, it isn't checked at the start: nothing is found of its own,
+                // and a file replaced by hand keeps the note of the one that was there (#663).
                 if replaced && (!p.missing.is_empty() || p.unchecked) {
-                    for f in (0..FILES).filter(|&f| !p.off[f]) {
-                        p.noted[f] = if self.disk[p.pack][f] == OnDisk::Absent { Note::None } else { Note::Read };
+                    for f in (0..FILES).filter(|&f| !p.off[f] && self.disk[p.pack][f] == OnDisk::Absent) {
+                        p.noted[f] = Note::None;
                     }
                 } else if replaced {
                     // Of what it reads, only what's noted as it is, or whole, is its own (#374).
@@ -1608,7 +1617,11 @@ impl Model {
                     off_had: Vec::new(),
                 },
                 Torrent::Pack(p) => {
-                    let counted = |f: usize| !p.off[f] && p.have[f] && !p.missing.contains_key(&f) && !p.uncounted.contains(&f);
+                    let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
+                    // Out of librqbit, one replaced by hand at its path isn't counted till a check reads it.
+                    let replaced = |f: usize| p.out && disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i) if i != inodes[f]);
+                    let counted =
+                        |f: usize| !p.off[f] && p.have[f] && !p.missing.contains_key(&f) && !p.uncounted.contains(&f) && !replaced(f);
                     // How far a check has got isn't the model's to say; nothing is known of one not checked.
                     let progress_bytes = match p.status() {
                         _ if p.unchecked => 0,
@@ -2432,9 +2445,16 @@ impl Model {
                 p.check(&mut self.disk[k], &mut self.folder[k], &self.inodes[k], self.checks_held, BTreeMap::new());
             } else if p.letting_go && ready {
                 (p.letting_go, p.reopens) = (false, true);
+            } else if p.out && ready && p.differs(&self.disk[k], &self.inodes[k]) {
+                // Out of librqbit since a restart, Ready again (a missing file set Off): added, checked in
+                // full as a file it gets isn't the one noted (#393, #663).
+                p.check(&mut self.disk[k], &mut self.folder[k], &self.inodes[k], self.checks_held, BTreeMap::new());
+            } else if p.out && ready {
+                p.reopens = true;
             }
             let disk = &self.disk[k];
             if std::mem::take(&mut p.reopens) {
+                p.out = false;
                 p.granted = [false; FILES];
                 p.open = std::array::from_fn(|f| match disk[f] {
                     OnDisk::Absent => None,
@@ -4659,4 +4679,24 @@ fn a_file_put_where_one_went_missing_before_a_crash_isnt_counted_till_its_checke
         DeleteFile { pack: 0, file: 1 },
         Burst(vec![Overwrite { pack: 0, file: 0 }, Kill]),
     ]);
+}
+
+/// #663, found by 256-case runs: a torrent missing a file after a crash or a restart is out of
+/// librqbit, and a file of it replaced by hand at its path, overwritten or put back, before the
+/// restart or after, isn't the one noted: none of what was had of it is counted till a check reads
+/// it (the engine's `Torrent::replaced`).
+#[test]
+fn a_file_replaced_by_hand_while_out_of_librqbit_isnt_counted_till_its_checked() {
+    use Step::*;
+    let start = || [Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 0 }];
+    for end in [Kill, Restart] {
+        for write in [Overwrite { pack: 0, file: 1 }, PutBack { pack: 0, file: 1 }] {
+            replay(&start().into_iter().chain([end.clone(), write]).collect::<Vec<_>>());
+        }
+    }
+    replay(&start().into_iter().chain([PutBack { pack: 0, file: 1 }, Kill]).collect::<Vec<_>>());
+    // Ready again as its missing file is set Off: added to librqbit, checked in full for the one put
+    // back (#393), which it finds whole.
+    let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
+    replay(&start().into_iter().chain([Kill, PutBack { pack: 0, file: 1 }, off]).collect::<Vec<_>>());
 }
