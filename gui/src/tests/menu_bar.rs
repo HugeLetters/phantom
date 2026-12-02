@@ -128,26 +128,9 @@ fn the_menus_with_a_torrent_selected() {
     let titles: Vec<String> = menu(s, MAIN, "Torrent").into_iter().map(|l| l.trim_end_matches("  (greyed)").to_owned()).collect();
     assert_eq!(
         titles,
-        [
-            "Open  ⌘O",
-            "Reveal in Finder  ⇧⌘O",
-            "—",
-            "Pause  Space",
-            "Check",
-            "Cancel Check",
-            "Cancel Move",
-            "Download Over Them",
-            "—",
-            "Move To…",
-            "Rename…",
-            "—",
-            "Remove  ⌫",
-            "Delete  ⌘⌫"
-        ]
+        ["Open  ⌘O", "Reveal in Finder  ⇧⌘O", "—", "Pause  Space", "Check", "—", "Move To…", "Rename…", "—", "Remove  ⌫", "Delete  ⌘⌫"]
     );
-    for (id, on) in
-        [("pause", true), ("cancel-check", false), ("cancel-move", false), ("download-over", false), ("rename", true), ("remove", true)]
-    {
+    for (id, on) in [("pause", true), ("rename", true), ("remove", true)] {
         assert_eq!(enabled(s, MAIN, id), on, "{id}");
     }
     assert_eq!(menu(s, MAIN, "View").last().map(String::as_str), Some("Command Palette…  ⌘P"));
@@ -190,7 +173,7 @@ fn undo_names_the_change_and_is_greyed_without_one() {
 #[test]
 fn what_is_behind_something_is_greyed() {
     let mut rt = three();
-    let torrent = ["open", "pause", "check", "cancel-check", "cancel-move", "move", "rename", "remove", "delete", "reveal"];
+    let torrent = ["open", "pause", "check", "move", "rename", "remove", "delete", "reveal"];
     let none = |rt: &Runtime<Phantom>, around, why: &str| {
         for id in torrent.into_iter().chain(["palette", "sort-name", "column-size"]) {
             assert!(!enabled(&rt.state, around, id), "{id}: {why}");

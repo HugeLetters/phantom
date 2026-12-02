@@ -25,9 +25,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -86,9 +83,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -147,9 +141,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -308,9 +299,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -369,9 +357,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -430,9 +415,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -612,9 +594,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -673,9 +652,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -734,9 +710,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -924,9 +897,304 @@
     —
     Resume  (Space)  #resume
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
+    —
+    Move To…  #move
+    Rename…  #rename
+    —
+    Remove  (⌫)  #remove
+    Delete  (⌘⌫)  #delete
+  View:
+    Columns ▸
+        ✓ Name  #column-name
+        ✓ Progress  #column-progress
+        ✓ Status  #column-status
+        ✓ Size  #column-size
+        ✓ Down  #column-down
+        ✓ Up  #column-up
+        ✓ Peers  #column-peers
+        ✓ ETA  #column-eta
+    Sort By ▸
+        Name  #sort-name
+        Progress  #sort-progress
+        Status  #sort-status
+        Size  #sort-size
+        Down  #sort-down
+        Up  #sort-up
+        Peers  #sort-peers
+        ETA  #sort-eta
+    Command Palette…  [⌘P]  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, no window in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  #add-file
+    —
+    Close Window  [⌘W]  (greyed)  #close-window
+  Edit:
+    Undo  ⌘Z  (greyed)  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy  ⌘C  (greyed)  @copy:
+    Paste  ⌘V  (greyed)  @paste:
+    Select All  ⌘A  (greyed)  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  (greyed)  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, panel in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  (greyed)  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo  ⌘Z  @undo:
+    Redo  ⇧⌘Z  @redo:
+    —
+    Cut  ⌘X  @cut:
+    Copy  ⌘C  @copy:
+    Paste  ⌘V  @paste:
+    Select All  ⌘A  @selectAll:
+  Torrent:
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    —
+    Resume  (Space)  (greyed)  #resume
+    Check  (greyed)  #check
+    —
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove  (⌫)  (greyed)  #remove
+    Delete  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ row menu:
+    Resume  None Some(Resume) None  #resume
+    Check  None Some(Verify) None  #check
+    —
+    Move to ▸ Some(MoveTo) open: false  #move
+        Downloads  Some("Default") None None  #move-to:/Users/me/Downloads
+        —
+        Other…  None None None  #move-other
+    Rename…  None Some(Rename) None  #rename
+    —
+    Copy magnet link  Some("⌘C") Some(Copy) None  #copy-magnet
+    —
+    Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+ file menu:
+ keys (torrent list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(true)
+    ↩ → Some("open"), offered: Some(true)
+    ⇧⌘O → Some("reveal"), offered: Some(true)
+    ⌘C → Some("copy-magnet"), offered: Some(true)
+    ⌫ → Some("remove"), offered: Some(true)
+    ⌘⌫ → Some("delete"), offered: Some(true)
+    ⇧⌘A → Some("add-file"), offered: Some(true)
+    ⌘Z → Some("undo"), offered: Some(true)
+    ⌘P → Some("palette"), offered: Some(true)
+ keys (file list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(true)
+    ↩ → Some("open"), offered: Some(true)
+    ⇧⌘O → Some("reveal"), offered: Some(true)
+    ⌘C → None, offered: None
+    ⌫ → None, offered: None
+    ⌘⌫ → Some("trash"), offered: Some(true)
+    ⇧⌘A → None, offered: None
+    ⌘Z → None, offered: None
+    ⌘P → None, offered: None
+ main palette:
+    Torrents | Resume | None | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
+    Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
+    Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
+    Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
+    Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
+    Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
+    Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
+    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
+    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
+    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
+    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
+    Settings | Look Presets | None | None | Some("Appearance") | None | choices: true | Setting(Presets)
+    Settings | Edit… | None | None | Some("Appearance ▸ Active look") | None | choices: false | Place(EditLook)
+    Settings | Default download folder | None | None | Some("General") | Some("Downloads") | choices: false | Setting(Service("default_destination"))
+    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
+    Settings | Stop seeding at ratio | None | None | Some("General") | Some("Never") | choices: false | Setting(Service("seed_ratio"))
+    Settings | Stop seeding after | None | None | Some("General") | Some("Never") | choices: false | Setting(Service("seed_time"))
+    Settings | Listening port | None | None | Some("Network") | Some("Automatic (now 51413)") | choices: false | Setting(Service("listen_port"))
+    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
+    Settings | Download limit | None | None | Some("Network") | Some("Unlimited") | choices: false | Setting(Service("download_limit"))
+    Settings | Upload limit | None | None | Some("Network") | Some("Unlimited") | choices: false | Setting(Service("upload_limit"))
+    Settings | Theme | None | None | Some("Appearance ▸ Edit…") | Some("Phantom") | choices: true | Setting(Theme { key: "theme", side: Both })
+    Settings | Tone ☀ | None | None | Some("Appearance ▸ Edit…") | Some("Light") | choices: true | Setting(Theme { key: "tone", side: Only(Light) })
+    Settings | Tone ☾ | None | None | Some("Appearance ▸ Edit…") | Some("Dark") | choices: true | Setting(Theme { key: "tone", side: Only(Dark) })
+    Settings | Corners | None | None | Some("Appearance ▸ Edit… ▸ Look") | Some("Small") | choices: true | Setting(Theme { key: "corners", side: Both })
+    Settings | Motion | None | None | Some("Appearance ▸ Edit… ▸ Look") | Some("Follow Reduce Motion") | choices: true | Setting(Theme { key: "motion", side: Both })
+    Settings | Background ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "background", side: Only(Light) })
+    Settings | Background ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#121314") | choices: false | Setting(Theme { key: "background", side: Only(Dark) })
+    Settings | Surface ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#ffffff") | choices: false | Setting(Theme { key: "surface", side: Only(Light) })
+    Settings | Surface ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#1c1d20") | choices: false | Setting(Theme { key: "surface", side: Only(Dark) })
+    Settings | Text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#1a1c1f") | choices: false | Setting(Theme { key: "text", side: Only(Light) })
+    Settings | Text ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#eff0f2") | choices: false | Setting(Theme { key: "text", side: Only(Dark) })
+    Settings | Accent ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#2f7fe3") | choices: false | Setting(Theme { key: "accent", side: Only(Light) })
+    Settings | Accent ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#4392f7") | choices: false | Setting(Theme { key: "accent", side: Only(Dark) })
+    Settings | Border ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#e5e5e5") | choices: false | Setting(Theme { key: "border", side: Only(Light) })
+    Settings | Border ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#28292b") | choices: false | Setting(Theme { key: "border", side: Only(Dark) })
+    Settings | Danger ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#a83634") | choices: false | Setting(Theme { key: "danger", side: Only(Light) })
+    Settings | Danger ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#ff847d") | choices: false | Setting(Theme { key: "danger", side: Only(Dark) })
+    Settings | Warning ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#8e5500") | choices: false | Setting(Theme { key: "warning", side: Only(Light) })
+    Settings | Warning ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#dfa11a") | choices: false | Setting(Theme { key: "warning", side: Only(Dark) })
+    Settings | Success ☀ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#00792f") | choices: false | Setting(Theme { key: "success", side: Only(Light) })
+    Settings | Success ☾ | None | None | Some("Appearance ▸ Edit… ▸ Colors") | Some("#5dc879") | choices: false | Setting(Theme { key: "success", side: Only(Dark) })
+    Settings | Muted text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#606369") | choices: false | Setting(Theme { key: "muted_text", side: Only(Light) })
+    Settings | Muted text ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#a2a5aa") | choices: false | Setting(Theme { key: "muted_text", side: Only(Dark) })
+    Settings | Faint text ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#808287") | choices: false | Setting(Theme { key: "faint_text", side: Only(Light) })
+    Settings | Faint text ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#878a8e") | choices: false | Setting(Theme { key: "faint_text", side: Only(Dark) })
+    Settings | Window ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "window", side: Only(Light) })
+    Settings | Window ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#121314") | choices: false | Setting(Theme { key: "window", side: Only(Dark) })
+    Settings | Sheet and dialog ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#f0f1f4") | choices: false | Setting(Theme { key: "sheet", side: Only(Light) })
+    Settings | Sheet and dialog ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#121314") | choices: false | Setting(Theme { key: "sheet", side: Only(Dark) })
+    Settings | Panel ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#ffffff") | choices: false | Setting(Theme { key: "panel", side: Only(Light) })
+    Settings | Panel ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#1c1d20") | choices: false | Setting(Theme { key: "panel", side: Only(Dark) })
+    Settings | Hover ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#efefef") | choices: false | Setting(Theme { key: "hover", side: Only(Light) })
+    Settings | Hover ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#202123") | choices: false | Setting(Theme { key: "hover", side: Only(Dark) })
+    Settings | Pressed ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#e3e3e4") | choices: false | Setting(Theme { key: "pressed", side: Only(Light) })
+    Settings | Pressed ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#232426") | choices: false | Setting(Theme { key: "pressed", side: Only(Dark) })
+    Settings | Track ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#e0e1e1") | choices: false | Setting(Theme { key: "track", side: Only(Light) })
+    Settings | Track ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#28292b") | choices: false | Setting(Theme { key: "track", side: Only(Dark) })
+    Settings | Off ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#c7c7c8") | choices: false | Setting(Theme { key: "off", side: Only(Light) })
+    Settings | Off ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#2f3133") | choices: false | Setting(Theme { key: "off", side: Only(Dark) })
+    Settings | Hairline ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dedede") | choices: false | Setting(Theme { key: "hairline", side: Only(Light) })
+    Settings | Hairline ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#292a2c") | choices: false | Setting(Theme { key: "hairline", side: Only(Dark) })
+    Settings | Strong border ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dedede") | choices: false | Setting(Theme { key: "strong_border", side: Only(Light) })
+    Settings | Strong border ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#292a2c") | choices: false | Setting(Theme { key: "strong_border", side: Only(Dark) })
+    Settings | Focus ring ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#2f7fe3") | choices: false | Setting(Theme { key: "focus_ring", side: Only(Light) })
+    Settings | Focus ring ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#4392f7") | choices: false | Setting(Theme { key: "focus_ring", side: Only(Dark) })
+    Settings | Danger fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#ffe5e1") | choices: false | Setting(Theme { key: "danger_fill", side: Only(Light) })
+    Settings | Danger fill ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#402624") | choices: false | Setting(Theme { key: "danger_fill", side: Only(Dark) })
+    Settings | Danger edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#febab4") | choices: false | Setting(Theme { key: "danger_edge", side: Only(Light) })
+    Settings | Danger edge ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#6c3531") | choices: false | Setting(Theme { key: "danger_edge", side: Only(Dark) })
+    Settings | Warning fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#fdecd1") | choices: false | Setting(Theme { key: "warning_fill", side: Only(Light) })
+    Settings | Warning fill ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#382c15") | choices: false | Setting(Theme { key: "warning_fill", side: Only(Dark) })
+    Settings | Warning edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#eac992") | choices: false | Setting(Theme { key: "warning_edge", side: Only(Light) })
+    Settings | Warning edge ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#5e4205") | choices: false | Setting(Theme { key: "warning_edge", side: Only(Dark) })
+    Settings | Success fill ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#dcf7e1") | choices: false | Setting(Theme { key: "success_fill", side: Only(Light) })
+    Settings | Success fill ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#1f3423") | choices: false | Setting(Theme { key: "success_fill", side: Only(Dark) })
+    Settings | Success edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#a9ddb2") | choices: false | Setting(Theme { key: "success_edge", side: Only(Light) })
+    Settings | Success edge ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#235430") | choices: false | Setting(Theme { key: "success_edge", side: Only(Dark) })
+ Settings isn't shown
+== Cut selected, a check, a move and a mismatch under way
+ menu bar, main in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo  ⌘Z  (greyed)  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy Magnet Link  ⌘C  @copy:
+    Paste and Add  ⌘V  @paste:
+    Select All  ⌘A  @selectAll:
+  Torrent:
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
+    —
+    Resume  (Space)  #resume
+    Check  #check
+    Cancel Check  #cancel-check
+    Cancel Move  #cancel-move
+    Download Over Them  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -1084,6 +1352,9 @@
  row menu:
     Resume  None Some(Resume) None  #resume
     Check  None Some(Verify) None  #check
+    Cancel check  None Some(CancelCheck) None  #cancel-check
+    Cancel move  None Some(CancelMove) None  #cancel-move
+    Download over them  None Some(DownloadOver) None  #download-over
     —
     Move to ▸ Some(MoveTo) open: false  #move
         Downloads  Some("Default") None None  #move-to:/Users/me/Downloads
@@ -1121,6 +1392,9 @@
  main palette:
     Torrents | Resume | None | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
+    Torrents | Cancel check | None | Some(CancelCheck) | None | None | choices: false | Action(Torrents(CancelCheck))
+    Torrents | Cancel move | None | Some(CancelMove) | None | None | choices: false | Action(Torrents(CancelMove))
+    Torrents | Download over them | None | Some(DownloadOver) | None | None | choices: false | Action(Torrents(DownloadOver))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
@@ -1228,9 +1502,6 @@
     —
     Resume  (Space)  #resume
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  (greyed)  #rename
@@ -1289,9 +1560,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1350,9 +1618,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1532,9 +1797,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1593,9 +1855,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1654,9 +1913,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1816,9 +2072,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1877,9 +2130,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1938,9 +2188,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2125,9 +2372,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2186,9 +2430,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2247,9 +2488,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2434,9 +2672,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2495,9 +2730,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2556,9 +2788,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2743,9 +2972,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -2804,9 +3030,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -2865,9 +3088,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -3052,9 +3272,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -3114,9 +3331,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -3176,9 +3390,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -3238,9 +3449,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -3500,9 +3708,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -3562,9 +3767,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -3624,9 +3826,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -3686,9 +3885,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -3948,9 +4144,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -4010,9 +4203,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4072,9 +4262,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4134,9 +4321,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4396,9 +4580,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -4458,9 +4639,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4520,9 +4698,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4582,9 +4757,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4772,9 +4944,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -4834,9 +5003,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4896,9 +5062,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -4958,9 +5121,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -5148,9 +5308,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -5210,9 +5367,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -5272,9 +5426,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -5334,9 +5485,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -5614,9 +5762,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -5676,9 +5821,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -5738,9 +5880,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -5800,9 +5939,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6029,9 +6165,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -6091,9 +6224,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6153,9 +6283,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6215,9 +6342,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6421,9 +6545,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -6483,9 +6604,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6545,9 +6663,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6607,9 +6722,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6774,9 +6886,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -6836,9 +6945,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6898,9 +7004,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -6960,9 +7063,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -7176,9 +7276,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -7238,9 +7335,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -7300,9 +7394,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -7362,9 +7453,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -7568,9 +7656,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -7630,9 +7715,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -7692,9 +7774,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -7754,9 +7833,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -7970,9 +8046,6 @@
     —
     Pause  (Space)  #pause
     Check  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -8031,9 +8104,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -8092,9 +8162,6 @@
     —
     Pause  (Space)  (greyed)  #pause
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -8256,9 +8323,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -8317,9 +8381,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -8378,9 +8439,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -8528,9 +8586,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -8589,9 +8644,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -8650,9 +8702,6 @@
     —
     Resume  (Space)  (greyed)  #resume
     Check  (greyed)  #check
-    Cancel Check  (greyed)  #cancel-check
-    Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
