@@ -675,9 +675,9 @@ async fn a_delete_leaves_a_file_set_off_that_was_missing_as_the_check_that_found
 }
 
 /// A seeding torrent whose a.bin the person replaced by hand, seen while it was being written (empty):
-/// Missing files for it. Then the person's bytes land, and a Check reads them in full and finds none
-/// of it the torrent's: it began with the file returning, so it ends with it still missing (#607). The
-/// engine, the torrent and the person's bytes.
+/// Missing files for it. Then the person's bytes land, and the check their return sets off reads them
+/// in full and finds none of it the torrent's: it began with the file returning, so it ends with it
+/// still missing (#607). The engine, the torrent and the person's bytes.
 async fn missing_with_the_persons_file_checked(dir: &Path) -> (Engine, u64, Vec<u8>) {
     let engine = engine(dir).await;
     let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -688,9 +688,9 @@ async fn missing_with_the_persons_file_checked(dir: &Path) -> (Engine, u64, Vec<
     std::fs::write(&a, b"").unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
     std::fs::write(&a, &theirs).unwrap();
-    engine.command(id, TorrentCommand::Check).await.unwrap();
-    until(&engine, id, |s| *s != Status::Checking).await;
-    settled(&engine).await;
+    // The check its return sets off, not a Check pressed: one pressed once that's over would read it
+    // as any file (it isn't returning then), a race.
+    judged(&engine, id).await;
     assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "its own a.bin is still missing");
     (engine, id, theirs)
 }

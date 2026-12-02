@@ -54,7 +54,7 @@ use tracing::warn;
 /// How long the watcher gathers events before reporting them.
 const DEBOUNCE: Duration = Duration::from_millis(250);
 
-pub use lifecycle::disk::{Disk, Expected, Found, Gone, Seen, Stamp};
+pub use lifecycle::disk::{Disk, Expected, Found, Stamp};
 
 use super::notes::{self, Identity, Note};
 #[cfg(test)]
@@ -772,7 +772,7 @@ mod tests {
     fn a_missing_file_is_back_when_a_file_that_can_be_it_appears() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.bin");
-        let gone = Gone::found(&found(path.clone(), 100, 60));
+        let gone = lifecycle::disk::Gone::found(&found(path.clone(), 100, 60));
         assert!(!gone.is_back(stamp(&path)), "still gone");
         std::fs::write(&path, [0; 50]).unwrap();
         assert!(!gone.is_back(stamp(&path)), "too short to hold what librqbit had");

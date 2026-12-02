@@ -1882,7 +1882,7 @@ fn seeded(status: &Status) -> (State, Pretend, Option<Unavailable>) {
         Status::Checking => (state(Wants::Run, Phase::Checking { returning: BTreeMap::new() }), Pretend::Checking { since: None }, None),
         Status::Unchecked => (state(Wants::Stop, Phase::Unchecked { gone: BTreeMap::new() }), Pretend::Stopped, None),
         Status::DestinationUnavailable { reason } => (
-            state(Wants::Run, Phase::DestinationUnavailable { reason: reason.clone(), gone: BTreeMap::new() }),
+            state(Wants::Run, Phase::DestinationUnavailable { reason: reason.clone(), files: BTreeSet::new(), gone: BTreeMap::new() }),
             Pretend::Stopped,
             Some(reason.clone()),
         ),

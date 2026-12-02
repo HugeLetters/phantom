@@ -819,7 +819,7 @@ impl Actor {
             }
             Some(_) | None => {}
         }
-        torrent.keep_known();
+        torrent.keep_had();
         self.save();
         // The stash isn't named any more.
         self.save_undo();
