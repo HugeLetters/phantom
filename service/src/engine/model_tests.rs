@@ -366,7 +366,8 @@ struct Pack {
     /// Out of librqbit since a restart or a Move, until it's checked or added again: a file at its path
     /// that isn't the one noted (replaced by hand since) shows none of what was had of it until a check
     /// reads it (the engine's `Torrent::replaced`, ADR 0014: nothing records which files were missing).
-    /// So is one whose destination is away (`unavailable`), which librqbit no longer holds (#694).
+    /// So is one whose destination is away (`unavailable`), which librqbit no longer holds (#694),
+    /// even if the file is deleted while it's away, as nothing looks at its path then (#707).
     out: bool,
     /// It let go of pieces it had: it's added again without them once it's Ready.
     letting_go: bool,
@@ -1628,9 +1629,10 @@ impl Model {
                 Torrent::Pack(p) => {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
                     // Out of librqbit (as its destination is away too, #694), one replaced by hand at its
-                    // path isn't counted till a check reads it.
+                    // path isn't counted till a check reads it. Away, nothing looks at its path: one
+                    // deleted since is as it was when it went (#707).
                     let replaced = |f: usize| {
-                        (p.out || p.unavailable) && disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
+                        (p.unavailable || (p.out && disk[f] != OnDisk::Absent)) && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
                     };
                     let counted =
                         |f: usize| !p.off[f] && p.have[f] && !p.missing.contains_key(&f) && !p.uncounted.contains(&f) && !replaced(f);
@@ -4874,4 +4876,18 @@ fn a_delete_of_files_not_matching_once_the_persons_file_is_deleted_by_hand_leave
         DeleteFile { pack: 1, file: 1 },
         Delete(0),
     ]);
+}
+
+/// #707, found by PR #705's long runs: a file put back by hand as its torrent runs isn't counted once
+/// its destination is gone (#694), and deleted by hand while away it still isn't: nothing reads it
+/// till the destination is back (the engine's `Torrent::replaced` is kept while it's out of reach,
+/// #690), and what was had of it stays unknown till a check reads it (ADR 0014).
+#[test]
+fn a_file_put_back_by_hand_and_deleted_while_its_destination_is_gone_isnt_counted() {
+    use Step::*;
+    let start = || {
+        [Add { pack: Some(1), paused: false }, PutBack { pack: 1, file: 2 }, DestinationGone { pack: 1 }, DeleteFile { pack: 1, file: 2 }]
+    };
+    replay(&start());
+    replay(&start().into_iter().chain([DestinationBack { pack: 1 }]).collect::<Vec<_>>());
 }
