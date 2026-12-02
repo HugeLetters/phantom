@@ -50,11 +50,20 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   files read-only and grants writing later (`engine/slots.rs`, #374, #430).
 - **Fastresume trusts the `.bitv` after sampling a few pieces.** With `fastresume: true` librqbit loads
   the saved bitfield, hashes the first had piece of each file plus a random sample of at most 64 more,
-  drops the bitfield and checks in full on any mismatch, and otherwise trusts the rest
-  (`torrent_state/initializing.rs:24`, `:86-186`). A torrent that errored before skips it (`:198`).
-  *Phantom:* a torrent added back with its pieces is `Lib::Resuming` while librqbit samples
-  (`engine/machine/lib.rs`); one whose files may have changed is added with its `.bitv` deleted
-  (`bitv::forget`), so librqbit checks it in full.
+  and trusts the rest (`torrent_state/initializing.rs:24`, `:86-186`). Only a sample it **can't read**
+  makes it delete the `.bitv` and check in full: `check_piece` answers a hash that doesn't match with
+  `Ok(false)`, and `validate_fastresume` tests only `is_err()` (`:157`), so a sampled piece that
+  doesn't match is kept with the rest, librqbit only logging the mismatch (#765). A torrent that
+  errored before skips it (`:198`). *Phantom:* a torrent added back with its pieces is
+  `Lib::Resuming` while librqbit samples (`engine/machine/lib.rs`), and a resume notes nothing
+  (ADR 0014); one whose files may have changed is added with its `.bitv` deleted (`bitv::forget`), so
+  librqbit checks it in full.
+- **A check of every piece saves a new `.bitv`; a resume writes into the one it loaded.**
+  `store_initial_check` writes it aside and renames it in (`session_persistence/json.rs:213-239`);
+  `DiskBackedBitV` opens the file once and its flusher task `pwrite`s every later save into that
+  handle, in place (`bitv.rs:46-100`). *Phantom:* tells a check from a resume by the file at the path
+  being another than the one librqbit was given, which it holds open meanwhile so no new file takes
+  its inode (`bitv::Saved`, #374, #765); never by its change time, which an in-place save moves.
 - **A check ends by setting each selected file to its full length**, through the file it opened
   (`torrent_state/initializing.rs:~275`; `ensure_file_length` is `fs.rs:94`). That moves the file's
   modification time. *Phantom:* a file already in the Trash must stay as it went, so
@@ -158,7 +167,9 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
 - **The `.bitv` is saved every 16 MiB of verified pieces, when the torrent finishes, and when its
   bitfield drops; not on pause** (`torrent_state/live/mod.rs:173`, `:879-886`; `bitv.rs:28`, `Drop for
   DiskBackedBitV`, which only queues the write on a flusher task and logs "error flushing bitv on
-  drop" if that task is dead).
+  drop" if that task is dead). That task keeps the file it opened: a session stopped and another
+  started in the same process can see the old one's last save land in place, with the same bits,
+  after the new one loaded the file (#765).
 - **`Session::stop` pauses every torrent and cancels the session's tasks, but drops no torrent**
   (`session.rs:1082-1107`), so the pieces since the last save aren't saved by it. Upstream:
   [rqbit#735](https://github.com/ikatson/rqbit/issues/735) (tracked in #90, #26); whether it's still
@@ -187,6 +198,7 @@ Each is described above; this is the list to scan, with what removes it.
 | a check sets each file to full length | `keep_untouched` | not expected |
 | a late write through an old storage | `Slots` and the gate refuse it; `parts.rs` keeps it aside | not expected |
 | ids come from saved torrents | `preferred_id` from Phantom's ids | not expected |
+| a sampled piece that doesn't match is kept | a resume notes nothing; a file not the one noted is checked in full | upstream treats a mismatch as broken, or the fork does |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
