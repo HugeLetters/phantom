@@ -6,6 +6,7 @@ mod generated;
 // The menu bar is macOS's alone, its keys and names too.
 #[cfg(target_os = "macos")]
 mod menu_bar;
+mod menu_keys;
 mod moving;
 mod notice_actions;
 mod notices;

@@ -22,21 +22,20 @@ pub fn open(s: &mut Phantom, index: usize, press: PointerPress, _: &mut Tx) {
 /// `window` is the window's size, when known: the menu stays inside it.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Menu::Open(Open::File { at }) = s.menu else { return };
-    let checked = common_priority(&s.table, &s.torrents, &s.pane);
-    ui.context_menu(
-        "file-menu",
-        Some(at),
-        window,
-        entries(&on_files_offered(s), checked),
-        move |s: &mut Phantom, picked, tx| {
-            s.menu = s.menu.then(Event::Close);
-            if let Some(item) = on_files(s).into_iter().find(|i| i.spec().id == picked) {
-                run(s, item, tx);
-            }
-        },
-        |s: &mut Phantom| s.menu = s.menu.then(Event::Close),
-        layer,
-    );
+    ui.context_menu("file-menu", Some(at), window, drawn(s), pick, |s: &mut Phantom| s.menu = s.menu.then(Event::Close), layer);
+}
+
+/// The file menu's entries, as it's drawn now.
+pub fn drawn(s: &Phantom) -> Vec<Entry> {
+    entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane))
+}
+
+/// What a pick in the menu does: closes it and runs the item, if it's still offered.
+pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
+    s.menu = s.menu.then(Event::Close);
+    if let Some(item) = on_files(s).into_iter().find(|i| i.spec().id == picked) {
+        run(s, item, tx);
+    }
 }
 
 /// The menu's entries: Open and Reveal, then the priorities under their title, then Move to Trash,

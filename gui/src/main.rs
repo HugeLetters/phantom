@@ -123,10 +123,11 @@ fn scripted_drag(now: f64, tx: &mut Tx) {
 /// The main window's keys. ⌘W closes the window (File ▸ Close Window is the same key), Settings
 /// staying as it is, and keeps downloading; ⌘Q quits (the service follows once no client is left);
 /// ⌘, opens Settings, as the menu item does; ⌘Z undoes the newest change, a torrent action or a
-/// setting's (through the shortcut table); Escape closes the status bar's popover, or else clears
+/// setting's (through the shortcut table); a key an open menu shows runs its item
+/// (`shortcuts::in_menu`); Escape closes the status bar's popover, or else clears
 /// the selection, which closes the details pane.
 fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if views::main_menu::on_key(s, ev) {
+    if views::main_menu::on_key(s, ev) || shortcuts::in_menu(s, ev, tx) {
         return true;
     }
     match ev.key {

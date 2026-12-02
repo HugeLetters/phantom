@@ -31,9 +31,7 @@ const OPEN_AFTER: std::time::Duration = std::time::Duration::from_millis(200);
 /// element was drawn at the last frame, by key: the menu's rows, for the pointer over them.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn(&str) -> Option<[f32; 4]>, layer: &mut Vec<El>) {
     let Menu::Open(open @ Open::Row { at, .. }) = s.menu else { return };
-    let items = on_torrents_offered(s);
-    let sub = s.move_sub == Some(open);
-    let entries = entries(&items, selected_torrents(&s.table).len(), &recent::offered(s), sub);
+    let entries = drawn(s, open);
     // Which entries are rows the pointer can rest on, by their place: the kit keys each
     // "row-menu-item<place>". Move to ▸ is the one that opens.
     let rows: Vec<(usize, bool)> = entries
@@ -82,9 +80,15 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
     }
 }
 
+/// The entries of the row menu `open`, as it's drawn now.
+pub fn drawn(s: &Phantom, open: Open) -> Vec<Entry> {
+    let sub = s.move_sub == Some(open);
+    entries(&on_torrents_offered(s), selected_torrents(&s.table).len(), &recent::offered(s), sub)
+}
+
 /// What a pick in the menu does: Move to opens or closes its submenu; a folder of it moves the
-/// selection there, Other… asks for one; any other item runs its command.
-fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
+/// selection there, Other… asks for one; any other item runs its command and closes the menu.
+pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
     if picked == OnTorrents::MoveTo.spec().id {
         let Menu::Open(open) = s.menu else { return };
         s.move_sub = (s.move_sub != Some(open)).then_some(open);
