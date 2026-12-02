@@ -1228,9 +1228,11 @@ impl World {
         }
         if let Some(id) = moved {
             // A Move of a torrent known to have files not its own takes only those its notes name
-            // (#374, decided): every other file at its paths stays where it is.
+            // (#374, decided): every other file at its paths stays where it is. One something earlier
+            // may have taken elsewhere (a Delete's folder, whole), and that hasn't settled since, still
+            // may be there (#726).
             let left = self.left_by_move(id).await;
-            self.theirs.iter_mut().for_each(|t| t.relocated = !left.contains(&t.file));
+            self.theirs.iter_mut().for_each(|t| t.relocated |= !left.contains(&t.file));
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
@@ -2046,4 +2048,22 @@ async fn a_copy_of_its_own_file_put_during_a_check_goes_with_a_move_that_comes_a
     ];
     let case = |steps: &Vec<Step>| Case { start: Start::Nothing, peer: false, paused: false, before: None, steps: steps.clone() };
     strictly([&rename, &mv].into_iter().flat_map(|steps| std::iter::repeat_n(case(steps), WIDTH / 2))).await;
+}
+
+/// #726: a person's file put at a path while the torrent runs, never checked, goes to the Trash with a
+/// Delete's folder whole (#374: a file replaced by hand and never checked goes with the rest). A
+/// Move that comes after, before anything settles, leaves the file now at that path; the oracle had
+/// taken that to mean the one in the Trash stayed too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_a_delete_took_stays_relocated_through_a_move_that_leaves_its_path() {
+    let steps = vec![
+        Step::By(By::Put { file: 0, kind: OnePiece }),
+        Step::During(Do::Delete, By::Put { file: 0, kind: Longer }),
+        Step::By(By::Put { file: 0, kind: Longer }),
+        Step::Do(Do::Move { replace: false }),
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+    ];
+    strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
 }
