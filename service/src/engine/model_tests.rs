@@ -4700,3 +4700,22 @@ fn a_file_replaced_by_hand_while_out_of_librqbit_isnt_counted_till_its_checked()
     let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
     replay(&start().into_iter().chain([Kill, PutBack { pack: 0, file: 1 }, off]).collect::<Vec<_>>());
 }
+
+/// #690, found by PR #650's Linux tests: a file replaced by hand around a crash, then the torrent's
+/// destination goes. What was had of the file still isn't counted, as no check read it (ADR 0014),
+/// and once the destination is back the check reads it and counts what it finds.
+#[test]
+fn a_file_replaced_by_hand_stays_uncounted_while_its_destination_is_away() {
+    use Step::*;
+    let start = || {
+        [
+            Add { pack: Some(0), paused: true },
+            DeleteFile { pack: 0, file: 0 },
+            DeleteFile { pack: 0, file: 2 },
+            Burst(vec![Overwrite { pack: 0, file: 0 }, Kill]),
+            DestinationGone { pack: 0 },
+        ]
+    };
+    replay(&start());
+    replay(&start().into_iter().chain([DestinationBack { pack: 0 }]).collect::<Vec<_>>());
+}
