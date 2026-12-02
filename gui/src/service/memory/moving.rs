@@ -327,12 +327,7 @@ impl MemoryService {
             .iter()
             .filter(|f| leaves.contains(&f.index) && there(f))
             .map(|f| {
-                let gone = lifecycle::disk::Gone {
-                    path: to.join(&f.path),
-                    size_bytes: f.size_bytes,
-                    progress_bytes: 0,
-                    seen: lifecycle::disk::Seen::NotYet,
-                };
+                let gone = lifecycle::disk::Gone { path: to.join(&f.path), size_bytes: f.size_bytes, progress_bytes: 0 };
                 (f.index, gone)
             })
             .collect()

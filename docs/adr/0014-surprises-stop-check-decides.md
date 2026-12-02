@@ -30,6 +30,7 @@ Two things still happen without a press, as neither can lose data: a destination
 - **Reading trashed files.** Move to Trash closes the file and forgets its pieces at once (one let-go); nothing is read or seeded from the Trash, so the Trash isn't watched and trashed files have no kept-aside parts.
 - **Move special cases.** A Move is refused while files are missing ("Check first"); any surprise mid-move rolls it back, and the torrent shows Missing files.
 - **#372's crash record** of which files were missing: the gate's note decides after a crash.
+- **The in-run "is it back?" check** (`Seen`, `check_ended`, a check's `returning` files): a file put at a missing file's path while the torrent runs is checked, and the gate judges it, as after a crash or a stop. Another file there shows Files don't match, as it does after a restart, where it showed Missing files.
 - **#361 and gate PR 7** ("notes may skip checks") are parked, to revisit only if check time becomes a real complaint.
 
 **Undo after re-downloading a trashed file is allowed.** A file the user trashed and then set Normal again is downloaded anew at its path. If the thing at the path is Phantom's own new download (the gate's file note says Phantom made it), ⌘Z moves that new copy to the Trash (never erased), puts the old copy back, restores the priorities and runs a Check. Anything else at the path (the user's own file, or one Phantom can't vouch for) refuses the undo, and the old copy stays in the Trash for Finder's Put Back.
@@ -52,6 +53,7 @@ What users see in each removed case:
 - An undo that fails partway or is cut short by a crash: the torrent comes back Missing files for what didn't return.
 - A Delete that fails or is cut short by a crash: the torrent stays listed in Error ("Couldn't move 2 files to the Trash"); Delete again.
 - A Move while files are missing: refused, "Check first".
+- Another file put at a missing file's path while the torrent runs: Files don't match, as after a restart (it said Missing files). Cancel check of that check leaves it Unchecked, as any cancelled check.
 - A file replaced by hand before a Move to Trash or a Move: it goes with the rest (as #374 decided), and once it's back or moved the torrent shows Files don't match.
 - A destination that comes back unchanged: a full Check, as on master today (PR 7 would have skipped it).
 
@@ -72,6 +74,6 @@ The no-migration rule applies: `undo.json` entries, `parts/` logs and the record
 1. This ADR, with ADR 0008 marked.
 2. Move to Trash forgets the file at once: close, let go of its pieces, trash; its undo puts back, restores priorities and runs a Check; Phantom's own new copy at the path goes to the Trash first (told as today until gate PR 5's note takes over), anything else refuses. Deletes most of `trashed.rs`, the Trash watching and trashed files' parts, and trims the oracle and model in the same PR.
 3. Gate PRs 5 and 6 (notes, default deny, Files don't match), with no trashed files left to integrate; the new-copy check moves onto the note.
-4. The old decision points come out, as #374 set the bar, with #372's crash record and the Move special cases (refused while files are missing), closing #404 and the #373 class.
+4. The old decision points come out, as #374 set the bar, with #372's crash record, the in-run "is it back?" check, and the Move special cases (refused while files are missing), closing #404 and the #373 class.
 5. Every undo ends in a Check, and nothing is finished after a crash: an undo or Delete cut short leaves what happened, shown as Missing files or Error, and Absorbed goes.
 6. #361 and PR 7 stay parked.

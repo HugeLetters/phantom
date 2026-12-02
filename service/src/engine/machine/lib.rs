@@ -88,14 +88,14 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
         Lib::Resuming(_) => matches!(s.phase, P::DestinationUnavailable { .. } | P::Moving { .. }).then_some(Do::TakeOut),
         Lib::Out => match &s.phase {
             // A check is entered by adding it, with nothing saved.
-            P::CheckDue { .. } | P::Checking { .. } => Some(Do::Check),
+            P::CheckDue | P::Checking => Some(Do::Check),
             // Back with what it had.
             P::Ready => Some(Do::Resume),
             // Out until it's checked, or for good: never added, an error until Resume or Check, its
             // files away, missing, unchecked, or on their way to the Trash.
             P::FetchingInfo
             | P::FetchFailed { .. }
-            | P::Unchecked { .. }
+            | P::Unchecked
             | P::FilesDontMatch { .. }
             | P::DestinationUnavailable { .. }
             | P::Error { .. }
@@ -110,7 +110,7 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
             match (&s.phase, doing) {
                 // Away or not checked: out, so librqbit writes nothing there and offers nothing of
                 // it, until a check brings it back.
-                (P::Unchecked { .. } | P::DestinationUnavailable { .. }, _) => Some(Do::TakeOut),
+                (P::Unchecked | P::DestinationUnavailable { .. }, _) => Some(Do::TakeOut),
                 // librqbit can't follow its files to a new folder: it lets go of them while they move.
                 (P::Moving { .. }, _) => Some(Do::TakeOut),
                 // A check reads files on their way to the Trash: it's taken out, which ends it, as a
@@ -119,8 +119,8 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
                 (
                     P::FetchingInfo
                     | P::FetchFailed { .. }
-                    | P::CheckDue { .. }
-                    | P::Checking { .. }
+                    | P::CheckDue
+                    | P::Checking
                     | P::Ready
                     | P::FilesDontMatch { .. }
                     | P::Error { .. }
@@ -192,7 +192,7 @@ mod tests {
 
     /// Where the lifecycle wants it: out of librqbit until it's checked.
     fn out(phase: &Phase) -> bool {
-        matches!(phase, Phase::Unchecked { .. } | Phase::DestinationUnavailable { .. } | Phase::Moving { .. })
+        matches!(phase, Phase::Unchecked | Phase::DestinationUnavailable { .. } | Phase::Moving { .. })
     }
 
     #[test]
@@ -216,7 +216,7 @@ mod tests {
                 then: |s, _, todo| {
                     *todo
                         == match &s.phase {
-                            Phase::CheckDue { .. } | Phase::Checking { .. } => Some(Do::Check),
+                            Phase::CheckDue | Phase::Checking => Some(Do::Check),
                             Phase::Ready => Some(Do::Resume),
                             _ => None,
                         }

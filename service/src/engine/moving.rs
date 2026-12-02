@@ -184,12 +184,7 @@ impl Plan {
     /// The files it leaves where they are, the person's, by index, each as it's missing at its new
     /// path, `len` bytes long (by index), none of it had.
     pub fn left(&self, len: impl Fn(usize) -> u64) -> BTreeMap<usize, lifecycle::disk::Gone> {
-        let gone = |i: &Item| lifecycle::disk::Gone {
-            path: self.new(i),
-            size_bytes: len(i.index),
-            progress_bytes: 0,
-            seen: lifecycle::disk::Seen::NotYet,
-        };
+        let gone = |i: &Item| lifecycle::disk::Gone { path: self.new(i), size_bytes: len(i.index), progress_bytes: 0 };
         self.items.iter().filter(|i| i.left).map(|i| (i.index, gone(i))).collect()
     }
 

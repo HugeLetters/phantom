@@ -679,7 +679,7 @@ impl Actor {
         let phase = match (!saved.delete_failed.is_empty(), saved.unchecked) {
             (true, unchecked) => Phase::DeleteFailed { kept: saved.delete_failed.clone(), away: None, unchecked },
             // Its check was cancelled: back as it went, as at a restart.
-            (false, true) => Phase::Unchecked { gone: Default::default() },
+            (false, true) => Phase::Unchecked,
             (false, false) => Phase::Ready,
         };
         // Its .torrent is kept with its record, at the save once it's back.

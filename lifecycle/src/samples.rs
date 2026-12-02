@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use proto::{AbsolutePath, Action, Kept, KeptWhy, NotMoved, Ratio, Reached, SeedTime, Unavailable};
 
-use crate::disk::{Disk, Expected, Found, Gone, Seen, Stamp};
+use crate::disk::{Disk, Expected, Found, Gone, Stamp};
 use crate::moving::{self, Stage};
 use crate::{Broke, Do, Event, Lib, Observation, Phase, State, Wants};
 use machine::Every;
@@ -23,12 +23,12 @@ pub fn stamp(inode: u64, len: u64) -> Stamp {
 pub const WAS: u64 = 1;
 pub const OTHER: u64 = 2;
 
-pub fn gone_as(seen: Seen) -> Gone {
-    Gone { path: PathBuf::from("/x/a"), size_bytes: 10, progress_bytes: 5, seen }
+pub fn gone_as() -> Gone {
+    Gone { path: PathBuf::from("/x/a"), size_bytes: 10, progress_bytes: 5 }
 }
 
 pub fn gone() -> BTreeMap<usize, Gone> {
-    [(0, gone_as(Seen::Was(Some(stamp(WAS, 10)))))].into()
+    [(0, gone_as())].into()
 }
 
 pub fn found(index: usize, at: Option<Stamp>) -> (usize, Found) {
@@ -52,7 +52,7 @@ pub fn elsewhere() -> AbsolutePath {
 
 /// The person's file a move left where it was (#374): missing at the new place, none of it had.
 fn left() -> Gone {
-    Gone { path: "/y/a".into(), size_bytes: 10, progress_bytes: 0, seen: Seen::NotYet }
+    Gone { path: "/y/a".into(), size_bytes: 10, progress_bytes: 0 }
 }
 
 /// A move at each stage.
@@ -75,20 +75,20 @@ pub fn drive() -> Unavailable {
 every!(Phase {
     Phase::FetchingInfo => [Phase::FetchingInfo],
     Phase::FetchFailed { .. } => [Phase::FetchFailed { detail: "no peers".into() }],
-    Phase::CheckDue { .. } => [Phase::CheckDue { returning: BTreeMap::new() }, Phase::CheckDue { returning: gone() }],
-    Phase::Checking { .. } => [Phase::Checking { returning: BTreeMap::new() }, Phase::Checking { returning: gone() }],
+    Phase::CheckDue => [Phase::CheckDue],
+    Phase::Checking => [Phase::Checking],
     Phase::Ready => [Phase::Ready],
-    Phase::Unchecked { .. } => [Phase::Unchecked { gone: BTreeMap::new() }, Phase::Unchecked { gone: gone() }],
+    Phase::Unchecked => [Phase::Unchecked],
     Phase::FilesDontMatch { .. } => [
         Phase::missing(gone()),
-        Phase::missing([(0, gone_as(Seen::NotYet)), (1, gone_as(Seen::Was(None)))].into()),
+        Phase::missing([(0, gone_as()), (1, gone_as())].into()),
         // Files there that aren't its own (#374): one alone, and beside one missing.
         Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
         Phase::FilesDontMatch { files: [1].into(), gone: gone() },
     ],
     Phase::DestinationUnavailable { .. } => [
         Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: BTreeMap::new() },
-        Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: [(0, gone_as(Seen::NotYet)), (1, gone_as(Seen::Was(None)))].into() },
+        Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: [(0, gone_as()), (1, gone_as())].into() },
         // A file not its own beside one missing, as it went (#374).
         Phase::DestinationUnavailable { reason: drive(), files: [1].into(), gone: gone() },
     ],
@@ -99,15 +99,15 @@ every!(Phase {
     ],
     Phase::Deleting { .. } => [
         Phase::Deleting { was: Box::new(Phase::Ready) },
-        Phase::Deleting { was: Box::new(Phase::missing(BTreeMap::from([(0, gone_as(Seen::NotYet))]))) },
-        Phase::Deleting { was: Box::new(Phase::Unchecked { gone: BTreeMap::new() }) },
+        Phase::Deleting { was: Box::new(Phase::missing(BTreeMap::from([(0, gone_as())]))) },
+        Phase::Deleting { was: Box::new(Phase::Unchecked) },
     ],
     Phase::Deleted => [Phase::Deleted],
     Phase::Moving { .. } => {
         let from = [
             Phase::Ready,
-            Phase::Checking { returning: gone() },
-            Phase::Unchecked { gone: BTreeMap::new() },
+            Phase::Checking,
+            Phase::Unchecked,
             Phase::missing(gone()),
             Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
         ];

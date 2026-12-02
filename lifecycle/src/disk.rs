@@ -18,25 +18,13 @@ pub struct Expected {
     pub progress_bytes: u64,
 }
 
-/// A missing file, by what librqbit had of it before it went and what was at its path since.
+/// A missing file, by what librqbit had of it before it went.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gone {
     pub path: PathBuf,
     pub size_bytes: u64,
-    /// What librqbit had of it before it went: a file put back must hold at least as much.
+    /// What librqbit had of it before it went.
     pub progress_bytes: u64,
-    pub seen: Seen,
-}
-
-/// What was at a missing file's path when it was last judged.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub enum Seen {
-    /// Not size-checked yet: the next size check records what's there (the file librqbit made again
-    /// when it restored the torrent, or the one a check just found isn't the file that went)
-    /// without taking it for the file put back.
-    NotYet,
-    /// This file (`None`: none).
-    Was(Option<Stamp>),
 }
 
 /// Which file is at a path, and its size and when it was last changed: another file, or the same
@@ -129,17 +117,18 @@ impl Disk {
 }
 
 impl Gone {
-    /// Gone as found, with what's at its path.
+    /// Gone as found.
     pub fn found(found: &Found) -> Self {
         let Expected { path, size_bytes, progress_bytes, .. } = found.file.clone();
-        Self { path, size_bytes, progress_bytes, seen: Seen::Was(found.at) }
+        Self { path, size_bytes, progress_bytes }
     }
 
-    /// Whether a file that can be the missing one is at its path `now`: of a size it can have, and
-    /// not what was there when it was last judged.
-    pub fn is_back(&self, now: Option<Stamp>) -> bool {
-        let (Seen::Was(seen), Some(now)) = (self.seen, now) else { return false };
-        now.len <= self.size_bytes && now.len >= self.progress_bytes && Some(now) != seen
+    /// Whether `found`, at its path now, is a file it can be: not missing, nor longer than the
+    /// torrent's, nor shorter than what librqbit had of it before it went (what it has now can be
+    /// nothing: out of librqbit, nothing is known). Only such a file is checked: nothing writes into
+    /// one that can't be it (#374).
+    pub fn fits(&self, found: &Found) -> bool {
+        found.at.is_some_and(|at| at.len <= self.size_bytes && at.len >= self.progress_bytes) && !found.is_missing()
     }
 }
 
@@ -149,7 +138,6 @@ mod tests {
 
     const SIZE: u64 = 100;
     const PROGRESS: u64 = 40;
-    const THEN: u64 = 1;
     const NOW: u64 = 2;
 
     fn stamp(inode: u64, len: u64) -> Stamp {
@@ -161,15 +149,23 @@ mod tests {
         Found::of(file, Some(stamp(NOW, len)))
     }
 
-    fn gone() -> Gone {
-        Gone { path: "a".into(), size_bytes: SIZE, progress_bytes: PROGRESS, seen: Seen::Was(Some(stamp(THEN, 0))) }
-    }
-
     /// A file holding exactly what's counted has every counted byte: one byte less has lost some.
     #[test]
     fn a_file_as_long_as_its_progress_is_on_disk_and_one_byte_shorter_is_missing() {
         assert!(!found(PROGRESS).is_missing());
         assert!(found(PROGRESS - 1).is_missing());
+    }
+
+    /// A file put where one went fits it while it holds what was had of it, and isn't longer than the
+    /// torrent's, whatever librqbit says it has now.
+    #[test]
+    fn a_file_put_where_one_went_fits_it_between_what_was_had_and_its_size() {
+        let gone = Gone::found(&found(0));
+        let now = |len| Found { file: Expected { progress_bytes: 0, ..found(len).file }, ..found(len) };
+        assert!(gone.fits(&now(PROGRESS)) && gone.fits(&now(SIZE)));
+        assert!(!gone.fits(&now(PROGRESS - 1)), "shorter than what was had");
+        assert!(!gone.fits(&now(SIZE + 1)), "longer than the torrent's");
+        assert!(!gone.fits(&Found { at: None, ..now(SIZE) }), "nothing there");
     }
 
     /// A file as long as its torrent is the torrent's: one byte longer is not as it was.
@@ -212,17 +208,5 @@ mod tests {
         assert!(none(1, false, false).is_missing());
         assert!(none(0, false, true).is_missing(), "made or checked, and gone since (#385)");
         assert!(none(0, true, false).is_missing(), "a folder or a link there");
-    }
-
-    #[test]
-    fn a_file_as_long_as_its_progress_is_back_and_one_byte_shorter_is_not() {
-        assert!(gone().is_back(Some(stamp(NOW, PROGRESS))));
-        assert!(!gone().is_back(Some(stamp(NOW, PROGRESS - 1))));
-    }
-
-    #[test]
-    fn a_file_as_long_as_its_torrent_is_back_and_one_byte_longer_is_not() {
-        assert!(gone().is_back(Some(stamp(NOW, SIZE))));
-        assert!(!gone().is_back(Some(stamp(NOW, SIZE + 1))));
     }
 }

@@ -676,8 +676,8 @@ async fn a_delete_leaves_a_file_set_off_that_was_missing_as_the_check_that_found
 
 /// A seeding torrent whose a.bin the person replaced by hand, seen while it was being written (empty):
 /// Missing files for it. Then the person's bytes land, and the check their return sets off reads them
-/// in full and finds none of it the torrent's: it began with the file returning, so it ends with it
-/// still missing (#607). The engine, the torrent and the person's bytes.
+/// in full and finds none of it the torrent's: Files don't match, as after a restart (ADR 0014 step
+/// 4). The engine, the torrent and the person's bytes.
 async fn missing_with_the_persons_file_checked(dir: &Path) -> (Engine, u64, Vec<u8>) {
     let engine = engine(dir).await;
     let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -688,17 +688,15 @@ async fn missing_with_the_persons_file_checked(dir: &Path) -> (Engine, u64, Vec<
     std::fs::write(&a, b"").unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
     std::fs::write(&a, &theirs).unwrap();
-    // The check its return sets off, not a Check pressed: one pressed once that's over would read it
-    // as any file (it isn't returning then), a race.
     judged(&engine, id).await;
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "its own a.bin is still missing");
+    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "the person's a.bin isn't its own");
     (engine, id, theirs)
 }
 
-/// A Delete of a torrent Missing files leaves the file at a missing one's path that its check read and
-/// found not its own, as it does one set Off (#607): only the torrent's own go to the Trash.
+/// A Delete leaves the file put at a missing one's path that a check read and found not its own, as it
+/// does one set Off (#607): only the torrent's own go to the Trash.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_delete_while_missing_leaves_the_persons_file_its_check_found_not_its_own() {
+async fn a_delete_leaves_the_persons_file_put_where_one_went_missing() {
     let temp = temp();
     let dir = temp.path();
     let (engine, id, theirs) = missing_with_the_persons_file_checked(dir).await;
@@ -712,7 +710,7 @@ async fn a_delete_while_missing_leaves_the_persons_file_its_check_found_not_its_
 
 /// As above, with a Move: the torrent's own files move, the person's stays where it was.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_while_missing_leaves_the_persons_file_its_check_found_not_its_own() {
+async fn a_move_leaves_the_persons_file_put_where_one_went_missing() {
     let temp = temp();
     let dir = temp.path();
     let (engine, id, theirs) = missing_with_the_persons_file_checked(dir).await;
@@ -739,8 +737,10 @@ async fn a_delete_after_a_move_that_left_the_persons_file_takes_the_folder_whole
     std::fs::create_dir_all(&elsewhere).unwrap();
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     super::moving::moved(&engine, id).await;
-    // The person's, put at a path it gets that's missing there, which no check has read.
-    let extra = bytes(2 * PIECE, 0x33);
+    // The person's, put at a path it gets that's missing there, which no check reads: longer than the
+    // torrent's file can be, so it's no file put back (`Gone::fits`). One that fits would be checked as it
+    // came, and found the person's (ADR 0014 step 4), racing the Delete.
+    let extra = bytes(8 * PIECE, 0x33);
     std::fs::write(elsewhere.join("pack/a.bin"), &extra).unwrap();
     engine.command(id, TorrentCommand::Delete).await.unwrap();
     assert!(engine.listing().await.iter().all(|t| t.id != id), "deleted");

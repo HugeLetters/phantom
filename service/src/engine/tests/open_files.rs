@@ -113,7 +113,8 @@ async fn no_file_is_open_while_the_destination_is_away() {
 
 /// A file replaced by hand while the torrent is paused, by another of its size: the Resume finds it
 /// isn't the file it had open (#374), so it's checked, which opens, reads and judges the one there,
-/// has none of its pieces, and changes none of it: its files don't match.
+/// has none of its pieces, and changes none of it: its files don't match. Failed twice in a row on
+/// #649's Linux CI (old file still open as Files don't match showed); not reproduced locally.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
     let dir = temp();
@@ -127,6 +128,14 @@ async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
     let now = open_on(&file(dir.path(), "b.bin"));
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
+    // The check's storage closed the old file as it opened the new one, but a look at the open files
+    // under way then (a size check, say) holds it till that look ends.
+    for _ in 0..1000 {
+        if was() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert_eq!((was(), now()), (0, 1), "checked");
     let had: Vec<u64> = files_on(&engine, id).await.into_iter().map(|f| f.1).collect();
     assert_eq!(had, [FULL, 0, FULL]);

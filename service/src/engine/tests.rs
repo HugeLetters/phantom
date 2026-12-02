@@ -2178,7 +2178,7 @@ async fn setting_the_missing_file_off_of_a_paused_torrent_leaves_it_paused() {
 
 /// #366's review: a file deleted by hand, its destination gone, the service stopped, the destination
 /// back before the next start. Another file put at the missing file's path then isn't the torrent's
-/// own: it's left as it is, and the torrent stays Missing files. The count shown for the missing
+/// own: it's left as it is, and its files don't match (ADR 0014 step 4). The count shown for the
 /// file is not what's saved or decided from.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destination_was_gone_isnt_downloaded_over() {
@@ -2204,8 +2204,8 @@ async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destinat
 
     // Its size check sees the file, and a check ends.
     judged(&engine, id).await;
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "not the file that went");
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, true));
+    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "not the file that went");
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, false), "there, not its own: none of it counted");
     assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), other, "not written over");
     engine.stop().await;
 }
@@ -2426,7 +2426,7 @@ async fn a_missing_file_put_back_is_checked_and_the_torrent_runs_again_as_it_was
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_put_back_that_is_not_the_one_that_went_leaves_the_torrent_missing_files() {
+async fn a_file_put_back_that_is_not_the_one_that_went_doesnt_match() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
@@ -2436,20 +2436,20 @@ async fn a_file_put_back_that_is_not_the_one_that_went_leaves_the_torrent_missin
     let before = librqbit_torrent(&engine, id).await;
 
     std::fs::write(file(dir.path(), "b.bin"), vec![0; 2 * PIECE]).unwrap();
-    // Checked (added again), and found not to be it.
+    // Checked (added again), and found not to be it: its files don't match (ADR 0014 step 4).
     for _ in 0..100 {
-        if librqbit_torrent(&engine, id).await != before && find(&engine, id).await.status == Status::MissingFiles {
+        if librqbit_torrent(&engine, id).await != before && find(&engine, id).await.status == Status::FilesDontMatch {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_ne!(librqbit_torrent(&engine, id).await, before, "checked");
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, true));
+    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, false), "there, not its own: none of it counted");
     let checked = librqbit_torrent(&engine, id).await;
     settled(&engine).await;
     assert_eq!(librqbit_torrent(&engine, id).await, checked, "not checked over and over");
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
     engine.stop().await;
 }
 
