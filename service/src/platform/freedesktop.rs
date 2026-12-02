@@ -6,6 +6,10 @@
 //! and its copy is no item Undo knows. macOS's Trash never does this: a drive without one says so
 //! (`KeptWhy::NoTrash`), and so does Linux now. [`goes`] and [`verdict`] decide from what
 //! [`look`] saw on the disks; Linux's [`crate::platform::trash`] asks [`guarded`] first.
+//!
+//! It also keeps a trash's list (`<trash>/info/<name>.trashinfo`, one per item in
+//! `<trash>/files`) as the engine moves items: where an item went ([`went_to`]), and its entry
+//! taken away ([`untrashed`]) and written again ([`retrashed`]) as an undo puts it back.
 
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -144,6 +148,81 @@ fn writable(path: &Path) -> bool {
     let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
     // SAFETY: a NUL-terminated path that lives through the call.
     unsafe { libc::access(c.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
+/// Of the items the `.trashinfo` files at `infos` are about, the one whose device and inode are
+/// `was`. Every listed item is looked at, not only those listed with the path it had: a
+/// `.Trash-<uid>` may record that path otherwise than as it was given.
+pub fn went_to<'a>(infos: impl IntoIterator<Item = &'a Path>, was: (u64, u64)) -> Option<PathBuf> {
+    let is = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| (m.dev(), m.ino()) == was);
+    infos.into_iter().filter_map(in_trash).find(|p| is(p))
+}
+
+/// The item a `.trashinfo` file at `info` (`<trash>/info/<name>.trashinfo`) is about:
+/// `<trash>/files/<name>`.
+pub fn in_trash(info: &Path) -> Option<PathBuf> {
+    let name = info.file_name()?.as_bytes().strip_suffix(b".trashinfo")?;
+    Some(info.parent()?.parent()?.join("files").join(std::ffi::OsStr::from_bytes(name)))
+}
+
+/// Where the item at `in_trash` (`<trash>/files/<name>`) is listed: `<trash>/info/<name>.trashinfo`.
+/// `None` if `in_trash` isn't in a trash's `files` folder.
+fn info_of(in_trash: &Path) -> Option<PathBuf> {
+    let (files, name) = (in_trash.parent()?, in_trash.file_name()?);
+    let trash = files.parent().filter(|_| files.file_name() == Some(std::ffi::OsStr::new("files")))?;
+    let mut info = name.to_owned();
+    info.push(".trashinfo");
+    Some(trash.join("info").join(info))
+}
+
+/// An item at `in_trash` (`<trash>/files/<name>`) was put back out of the trash: its
+/// `<trash>/info/<name>.trashinfo` goes, so the trash doesn't list it any longer. An undo that
+/// can't finish writes it again ([`retrashed`]).
+pub fn untrashed(in_trash: &Path) {
+    if let Some(info) = info_of(in_trash) {
+        let _ = std::fs::remove_file(info);
+    }
+}
+
+/// What an undo that can't finish put back from `original` went back to the trash at `in_trash`:
+/// the trash item it's in is listed again, with a new `.trashinfo` (its path, and now as when it
+/// was deleted), so the trash shows it and empties it. That item is `in_trash` itself, or the
+/// folder there it's in, when only the torrent's own files of a folder went back
+/// (`engine::trash::take_back`): then the first of them writes the folder's. Nothing is written
+/// over a `.trashinfo` there.
+pub fn retrashed(original: &Path, in_trash: &Path) {
+    // The highest folder above that's an item in a trash's `files`, `in_trash` itself at the least.
+    let item = in_trash.ancestors().enumerate().filter(|(_, a)| info_of(a).is_some_and(|i| i.parent().is_some_and(Path::is_dir))).last();
+    let Some((depth, item)) = item else { return };
+    let (Some(info), Some(original)) = (info_of(item), original.ancestors().nth(depth)) else { return };
+    let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&info) else { return };
+    let written =
+        std::io::Write::write_all(&mut file, format!("[Trash Info]\nPath={}\nDeletionDate={}\n", uri_path(original), now()).as_bytes());
+    if written.is_err() {
+        drop(file);
+        let _ = std::fs::remove_file(info);
+    }
+}
+
+/// `path` as a `.trashinfo`'s `Path` holds it: each byte other than an unreserved one or `/`
+/// percent-encoded.
+fn uri_path(path: &Path) -> String {
+    path.as_os_str()
+        .as_bytes()
+        .iter()
+        .map(|&b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Now, in local time, as a `.trashinfo`'s `DeletionDate` holds it: `YYYY-MM-DDThh:mm:ss`.
+fn now() -> String {
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: `time` reads no pointer when given null; `localtime_r` writes only into `tm`.
+    unsafe { libc::localtime_r(&libc::time(std::ptr::null_mut()), &mut tm) };
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
 #[cfg(test)]
