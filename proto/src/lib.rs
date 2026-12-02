@@ -974,6 +974,18 @@ pub enum TorrentRefusal {
     },
 }
 
+impl TorrentRefusal {
+    /// Why a torrent has no details, as the list has it (`None`: not in it): not in the list,
+    /// fetching its info failed, or it has none yet.
+    pub fn without_details(torrent: Option<&TorrentInfo>) -> Self {
+        match torrent.map(|t| &t.status) {
+            None => Self::NotInList,
+            Some(Status::Error { failure: TorrentFailure::FetchFailed { .. } }) => Self::FetchFailed,
+            Some(_) => Self::NoInfoYet,
+        }
+    }
+}
+
 /// Why a Move didn't happen.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -1080,6 +1092,19 @@ pub struct Snapshot {
     /// every client at once. `None` from a service that doesn't send them.
     #[serde(default)]
     pub settings: Option<Configured>,
+}
+
+impl Snapshot {
+    /// Torrent `id` as the list has it, if it's there.
+    pub fn torrent(&self, id: TorrentId) -> Option<&TorrentInfo> {
+        self.torrents.iter().find(|t| t.id == id)
+    }
+
+    /// Torrent `id`'s details, or why there are none ([`TorrentRefusal::without_details`]). A
+    /// snapshot has the details only of the torrents it watches.
+    pub fn details_of(&self, id: TorrentId) -> Result<&Details, TorrentRefusal> {
+        self.details.iter().find(|d| d.id == id).ok_or_else(|| TorrentRefusal::without_details(self.torrent(id)))
+    }
 }
 
 /// The service's settings at one moment, and the changes it can undo.
@@ -1718,6 +1743,41 @@ impl TorrentInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Why a torrent has no details, decided in one place for every client: not in the list, its
+    /// fetch failed, or no info yet (fetching, or not watched).
+    #[test]
+    fn a_snapshot_says_why_a_torrent_has_no_details() {
+        let torrent = |id, status| TorrentInfo {
+            id,
+            info_hash: format!("hash{id}"),
+            name: None,
+            status,
+            content: None,
+            uploaded_bytes: 0,
+            download_bytes_per_sec: 0,
+            upload_bytes_per_sec: 0,
+            live_peers: 0,
+            original_name: None,
+            trackers: Vec::new(),
+            location: None,
+            actions: Actions::default(),
+        };
+        let failed = Status::Error { failure: TorrentFailure::FetchFailed { detail: "no peers".into() } };
+        let details = Details { id: 1, files: Vec::new(), location: AbsolutePath::new("/d/a").unwrap() };
+        let snapshot = Snapshot {
+            torrents: vec![torrent(1, Status::Paused), torrent(2, Status::FetchingInfo), torrent(3, failed), torrent(4, Status::Paused)],
+            details: vec![details.clone()],
+            ..Snapshot::default()
+        };
+        assert_eq!(snapshot.details_of(1), Ok(&details));
+        assert_eq!(snapshot.details_of(2), Err(TorrentRefusal::NoInfoYet));
+        assert_eq!(snapshot.details_of(3), Err(TorrentRefusal::FetchFailed));
+        assert_eq!(snapshot.details_of(4), Err(TorrentRefusal::NoInfoYet), "not watched");
+        assert_eq!(snapshot.details_of(5), Err(TorrentRefusal::NotInList));
+        assert_eq!(snapshot.torrent(3).map(|t| t.id), Some(3));
+        assert_eq!(snapshot.torrent(5), None);
+    }
 
     #[test]
     fn an_unavailable_destination_travels_as_its_case() {

@@ -246,9 +246,8 @@ fn main() -> Result<()> {
             }
         }
         Command::Magnet { id } => {
-            let listing = client.list()?;
-            let torrent =
-                listing.iter().find(|t| t.id == id).ok_or(Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotInList }))?;
+            let snapshot = client.snapshot(Vec::new())?;
+            let torrent = snapshot.torrent(id).ok_or(Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotInList }))?;
             println!("{}", client::magnet_link(torrent));
         }
         Command::Files { id } => print_files(&client.details(id)?),

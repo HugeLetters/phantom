@@ -17,8 +17,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use connection::{Build, Cant, Do, Lost, Observed, State, World};
 use proto::files::{data_dir, socket_path};
 use proto::{
-    AbsolutePath, AddSource, Added, Details, Refusal, Request, Response, Setting, Settings, Snapshot, Status, TorrentCommand, TorrentId,
-    TorrentInfo, TorrentRefusal,
+    AbsolutePath, AddSource, Added, Details, Refusal, Request, Response, Setting, Settings, Snapshot, TorrentCommand, TorrentId,
+    TorrentInfo,
 };
 
 pub mod connection;
@@ -271,15 +271,7 @@ impl Client {
     /// is when it isn't in the list or has no info yet.
     pub fn details(&mut self, id: TorrentId) -> Result<Details, Failure> {
         let snapshot = self.snapshot_here(vec![id])?;
-        if let Some(details) = snapshot.details.into_iter().find(|d| d.id == id) {
-            return Ok(details);
-        }
-        let why = match snapshot.torrents.iter().find(|t| t.id == id).map(|t| &t.status) {
-            None => TorrentRefusal::NotInList,
-            Some(Status::Error { failure: proto::TorrentFailure::FetchFailed { .. } }) => TorrentRefusal::FetchFailed,
-            Some(_) => TorrentRefusal::NoInfoYet,
-        };
-        Err(Failure::Refused(Refusal::Torrent { id, why }))
+        snapshot.details_of(id).cloned().map_err(|why| Failure::Refused(Refusal::Torrent { id, why }))
     }
 
     /// Undoes the last Remove or Delete: what it undid.
