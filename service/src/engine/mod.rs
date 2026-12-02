@@ -613,7 +613,14 @@ impl Engine {
     /// Runs `f` on the actor and returns what it returns.
     #[cfg(test)]
     async fn inspect<T: Send + 'static>(&self, f: impl FnOnce(&mut Actor) -> T + Send + 'static) -> T {
-        self.ask(|reply| Message::Inspect(Box::new(move |actor| drop(reply.send(f(actor)))))).await.unwrap()
+        self.try_inspect(f).await.unwrap()
+    }
+
+    /// [`Self::inspect`] of an engine that may be stopping: `Err` once it is, as a test of a case
+    /// that already failed finds it (#736).
+    #[cfg(test)]
+    async fn try_inspect<T: Send + 'static>(&self, f: impl FnOnce(&mut Actor) -> T + Send + 'static) -> Result<T, Failure> {
+        self.ask(|reply| Message::Inspect(Box::new(move |actor| drop(reply.send(f(actor)))))).await
     }
 }
 
