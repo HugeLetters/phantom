@@ -1061,20 +1061,64 @@ pub struct AppIcon {
     /// The SVGs of the icons drawn from the tints last kept, by id and half: what the Dock shows
     /// ([`Self::shown`]), while a sheet shows picks not kept yet.
     drawn_kept: Vec<(&'static str, Appearance, String)>,
+    /// Renders started, and whether [`Self::poll_drawn`] is held: for a test of what shows meanwhile.
+    #[cfg(test)]
+    pub(crate) started: std::cell::Cell<usize>,
+    #[cfg(test)]
+    pub(crate) hold_renders: bool,
     show: Box<dyn FnMut(IconChange<'_>)>,
 }
 
-/// An icon drawn from its settings in one half: the SVG, and its image once there's a cache to
-/// render it, which renders it once (resvg, in Rune's worker) and keeps it while it's the same.
+/// An icon drawn from its settings in one half: the SVG it's drawn from now, and the image shown.
+/// The image is the last render that finished, never one still being made: a new SVG keeps showing
+/// the old image until its render is done, then swaps (no white tile in between). Renders don't
+/// pile up while a color is dragged: at most one runs (resvg, in Rune's worker, which can't be
+/// called off once begun), and `svg` waits for it, each newer one replacing the one waiting, so
+/// the ones between are never rendered at all ([`Drawn::drive`], [`Drawn::promote`]).
 struct Drawn {
     id: &'static str,
     half: Appearance,
+    /// What the icon is drawn from now.
     svg: String,
+    /// The last finished render: what shows.
     image: Option<rune::Image>,
+    /// The render running, of an SVG that may already be one behind `svg`.
+    rendering: Option<rune::Image>,
+    /// `svg` hasn't been started yet: it waits for `rendering`, or for a cache.
+    queued: bool,
 }
 
-/// How big a drawn icon is rendered: [`crate::platform::app_icon::ICON_SIZE`] pixels, 512 pt at 2×.
-const DRAWN_PT: f32 = 512.0;
+impl Drawn {
+    fn new(id: &'static str, half: Appearance, svg: String) -> Self {
+        Self { id, half, svg, image: None, rendering: None, queued: true }
+    }
+
+    /// Starts rendering `svg` if it hasn't been and nothing else is rendering.
+    fn drive(&mut self, cache: Option<&rune::ImageCache>, #[cfg(test)] started: &std::cell::Cell<usize>) {
+        if let (true, None, Some(cache)) = (self.queued, &self.rendering, cache) {
+            self.rendering = Some(cache.svg(self.svg.as_bytes().to_vec(), DRAWN_PT, 2.0));
+            self.queued = false;
+            #[cfg(test)]
+            started.set(started.get() + 1);
+        }
+    }
+
+    /// Shows the render that's finished, if one has (one that failed leaves the old image).
+    /// Whether the image shown changed.
+    fn promote(&mut self) -> bool {
+        let Some(done) = self.rendering.take_if(|r| r.is_ready()) else { return false };
+        if done.error().is_some() {
+            return false;
+        }
+        self.image = Some(done);
+        true
+    }
+}
+
+/// How big a drawn icon is rendered: 128 pt at 2× (256 px), twice what the biggest tile of one
+/// shows (the Customize sheet's, 64 pt), whatever it costs: the full 1024 px took 90 ms, this 5 ms.
+/// The Dock and the bundle don't show it (they take the SVG, `AppIcon::shown`).
+const DRAWN_PT: f32 = 128.0;
 
 /// What reading an image file came to ([`AppIcon::poll`]).
 #[derive(Debug, PartialEq, Eq)]
@@ -1126,6 +1170,10 @@ impl AppIcon {
             tints_kept: IconSettings::new(),
             drawn: Vec::new(),
             drawn_kept: Vec::new(),
+            #[cfg(test)]
+            started: std::cell::Cell::new(0),
+            #[cfg(test)]
+            hold_renders: false,
             show: Box::new(show),
         };
         // A half whose icon isn't there (a shipped one that's gone) follows the theme; an image
@@ -1215,15 +1263,24 @@ impl AppIcon {
 
     /// Draws each icon that has settings for the look each half of `looks` shows: one whose SVG is
     /// what it was keeps its image, so an icon is rendered again only when what it's drawn from
-    /// changes; one at its Original is the shipped picture, drawn by nobody.
+    /// changes, and then the image it had shows until the new one is done ([`Drawn`]); one at its
+    /// Original is the shipped picture, drawn by nobody.
     pub fn redraw(&mut self, looks: &Looks) {
         let mut drawn = Vec::new();
         for (id, half, svg) in Self::drawings(&self.tints, looks) {
-            let same = self.drawn.iter().position(|d| d.id == id && d.half == half && d.svg == svg);
-            drawn.push(match same {
-                Some(i) => self.drawn.swap_remove(i),
-                None => Drawn { id, half, image: self.render(&svg), svg },
-            });
+            let before = self.drawn.iter().position(|d| d.id == id && d.half == half);
+            let mut next = match before.map(|i| self.drawn.swap_remove(i)) {
+                Some(d) if d.svg == svg => d,
+                // The old image stays, and a render still running: this SVG waits for it.
+                Some(d) => Drawn { svg, queued: true, ..d },
+                None => Drawn::new(id, half, svg),
+            };
+            next.drive(
+                self.cache.as_deref(),
+                #[cfg(test)]
+                &self.started,
+            );
+            drawn.push(next);
         }
         self.drawn = drawn;
         self.drawn_kept = if self.tints_kept == self.tints {
@@ -1251,8 +1308,29 @@ impl AppIcon {
         drawn
     }
 
-    fn render(&self, svg: &str) -> Option<rune::Image> {
-        self.cache.as_ref().map(|cache| cache.svg(svg.as_bytes().to_vec(), DRAWN_PT, 2.0))
+    /// Takes the renders that have finished, once per frame: each shows from now on, and the SVG
+    /// waiting behind it, the latest one, starts. Whether an image shown changed.
+    pub fn poll_drawn(&mut self) -> bool {
+        #[cfg(test)]
+        if self.hold_renders {
+            return false;
+        }
+        let mut changed = false;
+        for d in &mut self.drawn {
+            changed |= d.promote();
+            d.drive(
+                self.cache.as_deref(),
+                #[cfg(test)]
+                &self.started,
+            );
+        }
+        changed
+    }
+
+    /// Whether any icon is still being rendered or waits to be.
+    #[cfg(test)]
+    pub fn rendering(&self) -> bool {
+        self.drawn.iter().any(|d| d.rendering.is_some() || d.queued)
     }
 
     /// The SVG the icon `id` is drawn from in `half`, if it's drawn from its settings.
@@ -1268,9 +1346,9 @@ impl AppIcon {
         }
     }
 
-    /// Every image drawn from settings: for a headless run to wait for.
+    /// Every image drawn from settings, shown or being rendered: for a headless run to wait for.
     pub fn drawn_images(&self) -> impl Iterator<Item = &rune::Image> {
-        self.drawn.iter().filter_map(|d| d.image.as_ref())
+        self.drawn.iter().flat_map(|d| d.image.iter().chain(&d.rendering))
     }
 
     /// Reads the image files kept: what [`Self::poll`] then takes as they're read. One that can't
@@ -1394,10 +1472,12 @@ impl AppIcon {
             self.images = manifest.everyone().map(|icon| (icon.id.clone(), cache.load(icon.bytes.clone()))).collect();
         }
         self.cache = Some(cache);
-        for i in 0..self.drawn.len() {
-            if self.drawn[i].image.is_none() {
-                self.drawn[i].image = self.render(&self.drawn[i].svg);
-            }
+        for d in &mut self.drawn {
+            d.drive(
+                self.cache.as_deref(),
+                #[cfg(test)]
+                &self.started,
+            );
         }
     }
 

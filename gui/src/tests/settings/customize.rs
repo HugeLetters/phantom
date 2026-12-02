@@ -113,9 +113,10 @@ fn the_default_is_original_and_draws_the_shipped_icon() {
     assert!(icon.tints.is_empty(), "nothing kept");
     icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
     icon.redraw(&looks);
+    settle(&mut icon);
     let drawn = icon.image_in("phantom", Appearance::Dark).expect("drawn").clone();
     assert_ne!(Some(drawn.id()), icon.image("phantom").map(|i| i.id()), "Dark shows the tinted icon");
-    assert_eq!(drawn.wait().ok(), Some([1024, 1024]), "rendered at icon size");
+    assert_eq!(drawn.wait().ok(), Some([256, 256]), "rendered at the size the tiles need");
     assert_eq!(icon.image_in("phantom", Appearance::Light).map(|i| i.id()), icon.image("phantom").map(|i| i.id()), "Light as shipped");
     // The same inputs again render nothing new; another look's Accent, followed, does.
     icon.redraw(&looks);
@@ -422,4 +423,71 @@ fn the_tile_picker_fits_the_minimum_window() {
             (d, format!("customize-tile-{half}-popup"))
         });
     }
+}
+
+/// Every render done and shown.
+fn settle(icon: &mut AppIcon) {
+    while icon.rendering() {
+        for image in icon.drawn_images() {
+            let _ = image.wait();
+        }
+        icon.poll_drawn();
+    }
+}
+
+/// An icon drawn in Dark with a cache, its renders held until released, and the looks.
+fn held_icon() -> (AppIcon, Looks, Rc<rune::ImageCache>) {
+    let looks = Looks::default();
+    let cache = Rc::new(rune::ImageCache::new(Arc::new(|| {})));
+    let mut icon = AppIcon::new(Some(manifest()), None, looks.app_icons(), |_| {});
+    icon.load_images(cache.clone());
+    (icon, looks, cache)
+}
+
+fn color(icon: &mut AppIcon, looks: &Looks, at: u8) {
+    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([at, 0x7e, 0xd0])));
+    icon.redraw(looks);
+}
+
+/// A tile color changed shows the picture it had until the new one is rendered, never an empty
+/// tile (white): the swap is the render finishing.
+#[test]
+fn a_color_change_keeps_the_last_picture_until_the_new_one_is_ready() {
+    let (mut icon, looks, cache) = held_icon();
+    color(&mut icon, &looks, 0x10);
+    settle(&mut icon);
+    let first = icon.image_in("phantom", Appearance::Dark).expect("drawn").id();
+
+    icon.hold_renders = true;
+    color(&mut icon, &looks, 0x90);
+    for image in icon.drawn_images() {
+        let _ = image.wait();
+    }
+    assert_eq!(
+        icon.image_in("phantom", Appearance::Dark).map(|i| i.id()),
+        Some(first),
+        "the render is done but not taken: the old picture"
+    );
+    icon.hold_renders = false;
+    settle(&mut icon);
+    let second = cache.svg(icon.drawing("phantom", Appearance::Dark).expect("drawn").as_bytes().to_vec(), 128.0, 2.0).id();
+    assert_ne!(first, second);
+    assert_eq!(icon.image_in("phantom", Appearance::Dark).map(|i| i.id()), Some(second), "then the new one");
+}
+
+/// A burst of changes (a color dragged) renders the first, which was already running, and the
+/// last: the thirty between are never rendered.
+#[test]
+fn a_burst_of_color_changes_renders_only_the_last() {
+    let (mut icon, looks, cache) = held_icon();
+    icon.hold_renders = true;
+    for at in 0..30 {
+        color(&mut icon, &looks, at * 8);
+    }
+    assert_eq!(icon.started.get(), 1, "one running, the rest wait");
+    icon.hold_renders = false;
+    settle(&mut icon);
+    assert_eq!(icon.started.get(), 2, "the running one, then the latest");
+    let last = cache.svg(icon.drawing("phantom", Appearance::Dark).expect("drawn").as_bytes().to_vec(), 128.0, 2.0).id();
+    assert_eq!(icon.image_in("phantom", Appearance::Dark).map(|i| i.id()), Some(last), "what shows is the last color");
 }

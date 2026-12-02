@@ -383,10 +383,12 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     model::settings::tell_editing(s);
     // An image file added as an icon that's been read.
     let loaded = model::settings::poll_icons(s);
+    // A tile color rendered: it replaces the one shown.
+    let drawn = s.app_icon.poll_drawn();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     offer_dock(s);
     s.size.settle(tx.clock());
-    posted || loaded
+    posted || loaded || drawn
 }
 
 /// Linux: the dock's icon follows what the App icon shows with the tints kept (`dock_icon`).
@@ -468,6 +470,7 @@ fn setup(s: &mut SettingsWindow, waker: Waker) {
         for image in s.app_icon.images.iter().map(|(_, image)| image).chain(s.app_icon.drawn_images()) {
             let _ = image.wait();
         }
+        s.app_icon.poll_drawn();
     }
 }
 
