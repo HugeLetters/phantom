@@ -442,7 +442,7 @@ impl Pack {
         if self.checking {
             return Status::Checking;
         }
-        if self.unchecked && self.missing.is_empty() {
+        if self.unchecked {
             return Status::Unchecked;
         }
         // Not one Unchecked, which says nothing of its files: Missing files, if any are gone.
@@ -1510,10 +1510,6 @@ impl Model {
             p.out = true;
             p.granted = [false; FILES];
             p.letting_go = false;
-            // One whose check was cancelled with files missing isn't kept as not checked (the record's
-            // `unchecked` is of one that says Unchecked), and nothing is had of it: started, it's checked
-            // in full, librqbit having saved nothing (its check began by dropping it).
-            let full = p.unchecked && !p.missing.is_empty() && !p.unavailable && !p.delete_failed;
             // Which files were missing isn't kept (ADR 0014, #372's record gone): away, it learns of them
             // once it's back; else the start's size check finds those gone, had or noted, and what's at
             // the others' paths is the gate's to judge.
@@ -1525,13 +1521,11 @@ impl Model {
                 p.have = [false; FILES];
                 continue;
             }
-            if full {
-                (p.unchecked, p.have) = (false, [false; FILES]);
-            }
+            // Unchecked, it stays so: nothing is known of its files till a check, which a start's size
+            // check isn't, so none is missing (the glossary's Unchecked, across a restart too).
             let disk = self.disk[p.pack];
-            let gone: Vec<usize> = (0..FILES).filter(|&f| p.gone(&disk, f)).collect();
-            for f in gone {
-                p.missing.insert(f);
+            if !p.unchecked {
+                p.missing.extend((0..FILES).filter(|&f| p.gone(&disk, f)));
             }
             // Not in librqbit while it's Missing files or not checked.
             p.reopens = p.missing.is_empty() && !p.unchecked;
@@ -1547,7 +1541,7 @@ impl Model {
                 // A file it gets at its path that isn't the one noted: checked in full as it's added
                 // back, which notes what it reads (#393). One not checked isn't added: nothing is known
                 // of what it has, the destination gone or not.
-                let replaced = p.differs(&self.disk[p.pack], &self.inodes[p.pack]) || (full && p.missing.is_empty());
+                let replaced = p.differs(&self.disk[p.pack], &self.inodes[p.pack]);
                 let checked = (replaced && !p.unchecked) || (0..FILES).any(|f| p.have[f] && !read[f]);
                 // Its files that weren't its own are found again by the check, if there's one (#374).
                 p.theirs.clear();
@@ -5034,5 +5028,22 @@ fn a_move_during_a_check_of_a_file_put_back_while_another_is_missing_is_refused(
         Check(0),
         Move(0),
         ReleaseChecks,
+    ]);
+}
+
+/// #633's Long runs: a check of a torrent missing a file, cancelled, then a restart. Unchecked stays
+/// Unchecked across it, whatever files went: the engine keeps it so, and only a check says what's
+/// there. The model made it Missing files at the start, as it did when a cancelled check left the
+/// files that were returning missing (gone with ADR 0014 step 4's in-run part, #649). Its shrunk steps.
+#[test]
+fn an_unchecked_torrent_missing_a_file_stays_unchecked_across_a_restart() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
+        ReleaseTrash,
+        Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+        Restart,
     ]);
 }
