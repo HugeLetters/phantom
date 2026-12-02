@@ -4613,3 +4613,18 @@ fn an_off_file_deleted_while_files_dont_match_isnt_let_go_of() {
         Step::DeleteFile { pack: 1, file: 1 },
     ]);
 }
+
+/// #623's Long runs: two files missing, the person's put where one was, then a crash. Nothing records
+/// which files were missing (ADR 0014); the start finds the other still gone (Missing files) and
+/// doesn't check it, and what was had of the person's file isn't shown till a check reads it. The
+/// engine counted it from what it had before it went.
+#[test]
+fn a_file_put_where_one_went_missing_before_a_crash_isnt_counted_till_its_checked() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 0 },
+        DeleteFile { pack: 0, file: 1 },
+        Burst(vec![Overwrite { pack: 0, file: 0 }, Kill]),
+    ]);
+}
