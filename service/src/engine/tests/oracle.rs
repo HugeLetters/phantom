@@ -2093,3 +2093,47 @@ async fn a_persons_file_a_delete_took_stays_relocated_through_a_move_that_leaves
     ];
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
 }
+
+/// #768, found by this test: a person's cut-short c.bin put where the whole torrent's was, a crash
+/// (Missing files, never checked); a Delete, which takes the whole folder, undone while the person
+/// puts a longer b.bin. The files changed since they were kept aside, so the undo's add checked them
+/// in full, with no bar: the record, out of librqbit, kept no piece as had (its pieces are kept only as
+/// its phase changes), and the stash's, which had them all, were forgotten unread. One piece of c.bin
+/// was enough where none was had: it was noted the torrent's, and grown to its full length once
+/// b.bin was emptied and the service restarted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_cut_file_isnt_grown_after_a_delete_undone_and_a_restart() {
+    let steps = vec![
+        Step::By(By::Put { file: 2, kind: Cut }),
+        Step::Crash,
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::Do(Do::Delete),
+        Step::During(Do::Undo, By::Put { file: B, kind: Longer }),
+        Step::Settle,
+        Step::By(By::Put { file: B, kind: Empty }),
+        Step::Restart,
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+    ];
+    strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
+}
+
+/// #764, found by this test: a person's cut-short a.bin put while the service was down after a
+/// crash, then the drive gone and back, and a Check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_cut_file_put_before_a_crash_isnt_grown_once_the_drive_is_back() {
+    let steps = vec![
+        Step::Between { by: By::Put { file: 0, kind: Cut }, crash: true },
+        Step::By(By::DriveGone),
+        Step::Settle,
+        Step::By(By::DriveBack),
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::Do(Do::Check),
+    ];
+    strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
+}
