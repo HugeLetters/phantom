@@ -608,7 +608,8 @@ pub fn take_back<'a>(trash: &Trash, items: impl IntoIterator<Item = &'a Trashed>
 
 /// A test trash's gate: open, held (it waits after each item it takes, so a Delete under way
 /// has moved its first), held for the items under one folder only (one torrent's, while the
-/// others go on), or abandoned (a killed service's: it takes nothing more).
+/// others go on), held before the first item under one folder (a slow drive's: that torrent's
+/// Delete has moved nothing yet), or abandoned (a killed service's: it takes nothing more).
 #[cfg(test)]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub enum Hold {
@@ -616,6 +617,7 @@ pub enum Hold {
     Open,
     Held,
     HeldUnder(PathBuf),
+    HeldBefore(PathBuf),
     Abandoned,
 }
 
@@ -638,6 +640,12 @@ pub fn waiters(gate: &Gate) -> usize {
 #[cfg(test)]
 pub fn hold_under(gate: &Gate, folder: &Path) {
     set(gate, Hold::HeldUnder(folder.to_owned()));
+}
+
+/// Holds `gate` shut before each item under `folder` is taken, and for those alone.
+#[cfg(test)]
+pub fn hold_before(gate: &Gate, folder: &Path) {
+    set(gate, Hold::HeldBefore(folder.to_owned()));
 }
 
 /// Holds `gate` shut, or opens it.
@@ -686,7 +694,7 @@ impl Bin for Folder {
     fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
         // One count for every trash: a service started again in the same folder goes on from it.
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        if self.abandoned() {
+        if self.abandoned() || !wait_before(&self.gate, path) {
             return Err(KeptWhy::Interrupted);
         }
         let moved = (|| {
@@ -727,12 +735,23 @@ impl Bin for Folder {
 /// crash leaves it). A move's copy waits here too, after each chunk.
 #[cfg(test)]
 pub fn wait_at(gate: &Gate, item: &Path) -> bool {
-    let (hold, changed, waiting) = &**gate;
-    let shut = |hold: &mut Hold| match hold {
+    wait_while(gate, |hold| match hold {
         Hold::Held => true,
         Hold::HeldUnder(folder) => item.starts_with(folder),
-        Hold::Open | Hold::Abandoned => false,
-    };
+        Hold::HeldBefore(_) | Hold::Open | Hold::Abandoned => false,
+    })
+}
+
+/// Waits at `gate` before `item` is taken, while it's held before those under a folder `item` is
+/// in: whether to go on (not once it's abandoned).
+#[cfg(test)]
+fn wait_before(gate: &Gate, item: &Path) -> bool {
+    wait_while(gate, |hold| matches!(hold, Hold::HeldBefore(folder) if item.starts_with(&*folder)))
+}
+
+#[cfg(test)]
+fn wait_while(gate: &Gate, shut: impl Fn(&mut Hold) -> bool) -> bool {
+    let (hold, changed, waiting) = &**gate;
     let mut held = hold.lock().unwrap();
     if shut(&mut held) {
         waiting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
