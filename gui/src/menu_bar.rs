@@ -246,15 +246,10 @@ fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
         // key then (and AppKit matches none), but still work picked.
         let keys = if files && matches!(c, Remove | Delete) { None } else { keys };
         let enabled = Command::from(c).offer(ctx) == Offer::Enabled;
-<<<<<<< HEAD
         let Spec { id, name, icon, .. } = c.spec();
-        own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()), icon)
-=======
-        let Spec { id, name, .. } = c.spec();
-        let item = own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()));
+        let item = own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()), icon);
         // Cancel Check and the like are left out while they don't apply ([`Command::listed_in_bar`]).
         Command::from(c).listed_in_bar(ctx).then_some(item)
->>>>>>> 074e2707 (Cancel Check, Cancel Move and Download Over Them are left out of the menus while they don't apply (#711))
     };
     let of = |c: OnTorrents| item(c, c.spec().keys.first().copied());
     let sep = Some(Item::Separator);
