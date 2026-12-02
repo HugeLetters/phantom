@@ -1997,6 +1997,28 @@ async fn a_persons_one_piece_file_put_after_a_move_onto_a_longer_one_isnt_writte
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
 }
 
+/// #723, found by this test: a person's b.bin holding the torrent's own bytes but for the piece it
+/// shares with c.bin (cut short there, or the person's bytes after), put as c.bin is set Off while
+/// the torrent is whole. c.bin then goes and its pieces are let go of, the shared one too, and a
+/// longer file is put at its path. The restart's check of b.bin took it for the torrent's, as it held
+/// every piece then had of it, and the shared piece, downloaded again, was written into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_put_as_its_neighbour_is_set_off_isnt_written_once_their_shared_piece_goes() {
+    let cases = [Cut, Filled].into_iter().flat_map(|kind| {
+        let steps = vec![
+            Step::During(Do::Off { file: 2 }, By::Put { file: B, kind }),
+            Step::By(By::TakeAway { file: 2 }),
+            Step::Settle,
+            Step::By(By::Put { file: 2, kind: Longer }),
+            Step::Restart,
+            Step::Settle,
+            Step::PeerOpens,
+            Step::Settle,
+        ];
+        std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, 3)
+    });
+    strictly(cases).await;
+}
 /// #621: `b.bin` a hard link to the torrent's own bytes, read only; the pieces it shares with its
 /// neighbours, written as they download, are kept aside. The person's file put at its path, a check
 /// read those kept bytes over it and took it for the torrent's, and they were written into it.
