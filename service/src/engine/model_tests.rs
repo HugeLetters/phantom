@@ -2699,6 +2699,9 @@ struct Sut {
     undos: Vec<tokio::task::JoinHandle<Result<proto::Undone, super::Failure>>>,
     /// Each pack's destination is its other one, as its torrent moved.
     elsewhere: [bool; PACKS],
+    /// Whether every pieces file is written again in place, with the bits it holds, as librqbit
+    /// makes a torrent's storage: as the flusher of a session stopped before does, late (#765).
+    late_saves: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// A step that fails with the gate held still ends: the runtime waits for the trash's thread.
@@ -2806,7 +2809,15 @@ impl Sut {
         };
         // A check in full waits; librqbit's sampling of what it saved, as a let-go adds a torrent
         // back, doesn't (#273): it's no check, and what's held behind it would wait for the gate.
-        let guard = super::files::Guard::default().holding_full_checks(self.checks.clone(), super::session_folder(&config.data_dir));
+        let session = super::session_folder(&config.data_dir);
+        let late_saves = (self.late_saves.clone(), session.clone());
+        let init_in: super::files::InitIn = Arc::new(move |destination, init| {
+            if late_saves.0.load(std::sync::atomic::Ordering::SeqCst) {
+                write_saves_again(&late_saves.1);
+            }
+            super::files::init_in(destination, init)
+        });
+        let guard = super::files::Guard::new(init_in).holding_full_checks(self.checks.clone(), session);
         let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
             Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
         });
@@ -3067,6 +3078,7 @@ impl StateMachineTest for EngineModel {
             pending: Vec::new(),
             undos: Vec::new(),
             elsewhere: [false; PACKS],
+            late_saves: Arc::default(),
         };
         sut.start();
         sut
@@ -3362,6 +3374,21 @@ fn write(dir: &Path, path: &Path, bytes: &[u8]) {
     let new = dir.join("new.bin");
     std::fs::write(&new, bytes).unwrap();
     std::fs::rename(&new, path).unwrap();
+}
+
+/// Writes every pieces file in `session` again in place, with the bits it holds: what the flusher of
+/// a session stopped before does when its last save lands late (#765).
+fn write_saves_again(session: &Path) {
+    use std::os::unix::fs::FileExt;
+    for entry in std::fs::read_dir(session).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "bitv")
+            && let Ok(bits) = std::fs::read(&path)
+            && let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path)
+        {
+            file.write_all_at(&bits, 0).unwrap();
+        }
+    }
 }
 
 /// 16 cases, or `PROPTEST_CASES`; shrinking is bounded, since every step runs a real engine.
@@ -5289,6 +5316,25 @@ fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match() {
         Restart,
         SetPriority { id: 0, file: 0, priority: Priority::Normal },
     ]);
+}
+
+/// #765: the same with the pieces file written again in place, with the same bits, as librqbit makes
+/// the torrent's storage at each add that resumes it: the flusher of the session stopped before, late.
+/// That's no check: librqbit read only a few of the pieces saved. The engine follows the model as
+/// above. (The person's own bytes there instead: `tests/late_save.rs`, which the model can't restart.)
+#[test]
+fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match_its_pieces_saved_late() {
+    use Step::*;
+    replay_with(
+        &[
+            Add { pack: Some(0), paused: false },
+            PutBack { pack: 0, file: 0 },
+            SetPriority { id: 0, file: 0, priority: Priority::Off },
+            Restart,
+            SetPriority { id: 0, file: 0, priority: Priority::Normal },
+        ],
+        |n, sut| sut.late_saves.store(n >= 3, std::sync::atomic::Ordering::SeqCst),
+    );
 }
 
 /// #734, found by #729's Long runs: an Unchecked torrent (its check cancelled), a file put back by
