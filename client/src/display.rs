@@ -846,10 +846,36 @@ pub fn cant_undo_line(undo: &Undoable, why: &CantUndo, stranded: &[AbsolutePath]
         why => cant_undo_reason(why, &undo.torrents).lines(),
     };
     let listing = Listing::new(&names_listed(&names), "").then(reason);
+    // A crash cut it short with its drive away (#400): all it was putting back, a path a line.
+    let maybe = match why {
+        CantUndo::DestinationMaybeBack { reason, items } => std::iter::once(Line::Muted(maybe_back(reason, false)))
+            .chain(items.iter().map(|p| Line::Path(p.display().to_string())))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let listing = listing.then(maybe);
     let stranded = (!stranded.is_empty()).then(|| {
         std::iter::once(Line::Muted("Still in place:".into())).chain(stranded.iter().map(|p| Line::Path(p.display().to_string()))).collect()
     });
     (format!("Couldn't undo the {}", undo_action(undo.action)), listing.then(stranded.unwrap_or_default()))
+}
+
+/// What leads into the items an undo a crash cut short may have put back on a destination now out
+/// of reach (#400): "Some of these may already be back on MyDisk:". A folder is named by its path in
+/// a sentence (`path`, the CLI's), else by its name, as a list holds no path inside a sentence: its
+/// path is the line above.
+fn maybe_back(reason: &proto::Unavailable, path: bool) -> String {
+    use proto::Unavailable as U;
+    let place = match reason {
+        U::DriveNotConnected { name } => name.clone(),
+        U::FolderMissing { path: at } | U::NoPermission { path: at } | U::NotAFolder { path: at } | U::CantOpen { path: at } => {
+            match (path, at.file_name()) {
+                (false, Some(name)) => name.to_string_lossy().into_owned(),
+                _ => at.display().to_string(),
+            }
+        }
+    };
+    format!("Some of these may already be back on {place}:")
 }
 
 /// What leads into the name of the torrent whose files clash with those of one an Undo would bring
@@ -877,7 +903,7 @@ pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named]) -> Reason {
         CantUndo::PutBackFailed { path, detail } => {
             Reason::at(format!("Couldn't go back ({}), so everything stays in the Trash", without_os_code(detail)), path)
         }
-        CantUndo::Destination { reason } => unavailable_reason(reason),
+        CantUndo::Destination { reason } | CantUndo::DestinationMaybeBack { reason, .. } => unavailable_reason(reason),
         other => Reason::new(sentence(&cant_undo_why(other, torrents))),
     }
 }
@@ -914,6 +940,10 @@ fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> String {
             format!("setting the priorities of its files again failed ({detail}), so they went back to the Trash")
         }
         CantUndo::Destination { reason } => format!("its destination is unavailable. {}", unavailable(reason)),
+        CantUndo::DestinationMaybeBack { reason, items } => {
+            let items: Vec<String> = items.iter().map(|p| p.display().to_string()).collect();
+            format!("its destination is unavailable. {}. {} {}", unavailable(reason), maybe_back(reason, true), items.join(", "))
+        }
         CantUndo::Failed { detail } => format!("it failed ({detail})"),
         CantUndo::Error { error } => format!("it failed: {}", service_error(error).to_lowercase()),
         CantUndo::Refused { refusal: why } => format!("it was refused: {}", refused_of_undo(why, torrents)),
@@ -1913,6 +1943,40 @@ mod tests {
         assert_eq!(cant_undo(&undo, &why, &[]).1, "Its files would clash with another torrent's, Album, at /d/Album/a.flac");
     }
 
+    /// #400: an undo a crash cut short with its drive away names all it was putting back as maybe
+    /// back there: in the list a path a line, under the drive's name; in the CLI in its sentence.
+    #[test]
+    fn a_resumed_undo_refused_with_its_drive_away_names_what_may_be_back() {
+        let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![proto::Named { id: 1, name: "A".into() }] };
+        let why = CantUndo::DestinationMaybeBack {
+            reason: proto::Unavailable::DriveNotConnected { name: "MyDisk".into() },
+            items: vec![at("/Volumes/MyDisk/A"), at("/Volumes/MyDisk/A.nfo")],
+        };
+        let (_, list) = cant_undo_line(&undo, &why, &[]);
+        assert_eq!(
+            list.lines().cloned().collect::<Vec<_>>(),
+            [
+                Line::Name("A".into()),
+                Line::Muted("Drive MyDisk isn't connected".into()),
+                Line::Muted("Some of these may already be back on MyDisk:".into()),
+                Line::Path("/Volumes/MyDisk/A".into()),
+                Line::Path("/Volumes/MyDisk/A.nfo".into()),
+            ]
+        );
+        assert_eq!(
+            cant_undo(&undo, &why, &[]).1,
+            "Its destination is unavailable. Drive MyDisk isn't connected. Some of these may already be back on MyDisk: /Volumes/MyDisk/A, /Volumes/MyDisk/A.nfo"
+        );
+        let folder = CantUndo::DestinationMaybeBack {
+            reason: proto::Unavailable::FolderMissing { path: at("/Volumes/MyDisk/Films") },
+            items: vec![at("/Volumes/MyDisk/Films/A")],
+        };
+        assert!(
+            cant_undo(&undo, &folder, &[])
+                .1
+                .ends_with("Some of these may already be back on /Volumes/MyDisk/Films: /Volumes/MyDisk/Films/A")
+        );
+    }
     #[test]
     fn a_refused_undos_stranded_paths_are_listed_each_on_a_line() {
         let undo = Undoable {

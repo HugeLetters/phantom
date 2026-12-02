@@ -662,6 +662,9 @@ pub enum CantUndo {
     AddFailed { detail: String },
     /// The torrent's destination can't be reached.
     Destination { reason: Unavailable },
+    /// The torrent's destination can't be reached by an undo a crash cut short (#400): any of
+    /// `items`, all it was putting back, may be back there already, as nothing records which went.
+    DestinationMaybeBack { reason: Unavailable, items: Vec<AbsolutePath> },
     /// A Move to Trash's files were back, but setting their priorities again failed: `detail` is why.
     PriorityFailed { detail: String },
     /// The undo failed for a reason that isn't one of the above (the service couldn't finish it, say):
