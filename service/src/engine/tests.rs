@@ -158,15 +158,28 @@ async fn find(engine: &Engine, id: u64) -> TorrentInfo {
     engine.listing().await.into_iter().find(|t| t.id == id).unwrap_or_else(|| panic!("no torrent {id}"))
 }
 
-/// Waits up to 10 seconds for the torrent's status to be one `want` takes.
+/// The longest a wait for a status lasts. A status takes a few polls of librqbit (500 ms each) to
+/// show: a start after its check, then the finish; on a loaded CI machine the engine's actor was
+/// seen to wait 20 s for its turn (#396). A wait ends the moment the status is there, so the limit
+/// costs a passing run nothing; it only bounds a hang.
+const STATUS_WITHIN: Duration = Duration::from_secs(60);
+
+/// Waits up to [`STATUS_WITHIN`] for the torrent's status to be one `want` takes.
 async fn until(engine: &Engine, id: u64, want: impl Fn(&Status) -> bool) {
-    for _ in 0..1000 {
-        if want(&find(engine, id).await.status) {
+    let started = std::time::Instant::now();
+    loop {
+        let status = find(engine, id).await.status;
+        if want(&status) {
             return;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        if started.elapsed() > STATUS_WITHIN {
+            // The polls say whether the actor ran at all (few: it was starved) or ran and the
+            // torrent stayed put.
+            let polls = engine.inspect(|a| a.polls).await;
+            panic!("torrent {id} is {status:?} after {:?}, {polls} polls of librqbit", started.elapsed());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("torrent {id} is {:?}", find(engine, id).await.status);
 }
 
 /// Waits up to 10 seconds for librqbit to be done reading the pieces it saved of torrent `id`, as
@@ -181,15 +194,9 @@ async fn sampled(engine: &Engine, id: u64) {
     panic!("torrent {id} is still resuming");
 }
 
-/// Waits up to 10 seconds for the torrent's status, e.g. while its files are checked.
+/// Waits up to [`STATUS_WITHIN`] for the torrent's status, e.g. while its files are checked.
 async fn wait_for(engine: &Engine, id: u64, status: Status) {
-    for _ in 0..1000 {
-        if find(engine, id).await.status == status {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    panic!("torrent {id} is {:?}, not {status:?}", find(engine, id).await.status);
+    until(engine, id, |s| *s == status).await;
 }
 
 /// Waits for the engine's next `n` size checks, each whole after this call: what one sees, and what
