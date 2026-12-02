@@ -83,8 +83,11 @@ async fn finishes(ends_first: bool) {
     let seen = seen.lock().unwrap().clone();
     let last = seen.len() - 1;
     for (i, (status, progress)) in seen.iter().enumerate() {
+        // A Pause that comes after the last piece is had leaves it Done (complete and paused), and
+        // on a loaded machine a round can get that far.
+        let complete = *progress == a.len() as u64;
         let expected =
-            matches!(status, Status::Downloading | Status::Paused) || (*status == Status::Seeding && *progress == a.len() as u64);
+            matches!(status, Status::Downloading | Status::Paused) || (complete && matches!(status, Status::Seeding | Status::Done { .. }));
         assert!(expected, "{status:?} at {progress} ({i} of {last})");
     }
     assert!(seen.windows(2).all(|w| w[0].1 <= w[1].1), "what's had is kept: {seen:?}");
