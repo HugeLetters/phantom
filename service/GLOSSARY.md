@@ -87,3 +87,12 @@ with a plausible size? Reads no data; the file watcher and a regular sweep run i
 Missing files is noticed, and a file put at each missing one's path: that one is checked, and the
 gate judges whose it is, as at a start. A Check (a hash check, reading every piece) is the expensive one.
 _Avoid_: look, scan, quick check
+
+## The service itself
+
+**Lifetime**:
+What the service process is doing as a whole, apart from any torrent: starting, idle (no client
+connected), serving clients, restarting the engine with new settings, stopping, exiting. It decides
+whether a request is answered now, waits for the engine or is refused (once stopping). One loop in
+`run` owns it (`lifetime.rs`).
+_Avoid_: machine (for this; four things in `service` are machines), state (alone)

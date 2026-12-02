@@ -1,9 +1,9 @@
 //! The service: runs the [`Engine`] and serves `proto` requests on a Unix socket, one per data
-//! dir, and keeps the settings. `run`'s loop owns its lifetime, a [`machine`]: it stops
-//! [`IDLE_GRACE`](machine::IDLE_GRACE) after the last client disconnects, or when asked to, and
+//! dir, and keeps the settings. `run`'s loop owns its [`lifetime`]: it stops
+//! [`IDLE_GRACE`](lifetime::IDLE_GRACE) after the last client disconnects, or when asked to, and
 //! refuses every request while it stops; a stop that makes no progress for
 //! [`proto::STOP_WITHIN`] exits without it, logged as an error ([`watch_stop`]). A new listening port or UPnP setting restarts the engine,
-//! as librqbit can't change its listener while it runs: the machine's `Restarting`, during which
+//! as librqbit can't change its listener while it runs: the lifetime's `Restarting`, during which
 //! requests that need the engine wait and the others are answered. While a torrent downloads it
 //! keeps the Mac awake, when the setting is on ([`awake`]).
 
@@ -24,9 +24,9 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
 
-use crate::{awake, engine, machine, settings};
+use crate::{awake, engine, lifetime, settings};
 use engine::{Destination, Engine, Failure};
-use machine::{Admit, Command, Do, Event, Needs, Observed, State};
+use lifetime::{Admit, Command, Do, Event, Needs, Observed, State};
 use proto::tolerant::Decoded;
 use settings::actor::SettingsActor;
 use settings::{Settings, Stored};
@@ -103,7 +103,7 @@ impl Service {
     /// Whether a request that needs nothing that restarts is answered: refused once the service
     /// is stopping.
     fn admit(&self) -> Result<(), Refusal> {
-        machine::decide(&self.lifetime.borrow(), &Event::Command(Command::Request(Needs::Nothing))).map(drop)
+        lifetime::decide(&self.lifetime.borrow(), &Event::Command(Command::Request(Needs::Nothing))).map(drop)
     }
 
     /// The engine, for a request that needs it: at once, or once a restart is over; refused once
@@ -111,7 +111,7 @@ impl Service {
     pub(crate) async fn running(&self) -> Result<Arc<Running>, Refusal> {
         let mut lifetime = self.lifetime.clone();
         loop {
-            let admitted = machine::admit(&lifetime.borrow_and_update(), Needs::Engine);
+            let admitted = lifetime::admit(&lifetime.borrow_and_update(), Needs::Engine);
             match admitted {
                 Admit::Refused(refusal) => return Err(refusal),
                 // Between the state and the slot, a restart may just have taken it.
@@ -199,7 +199,7 @@ pub async fn main() -> Result<()> {
     let mut state = State::Starting;
     // Held for the service's whole life: guarantees a single service per data dir.
     let Some(_lock) = acquire_lock(proto::lock_path()).await? else {
-        info!("another service is running, exiting: {:?}", machine::decide(&state, &observed(Observed::LockHeld)));
+        info!("another service is running, exiting: {:?}", lifetime::decide(&state, &observed(Observed::LockHeld)));
         return Ok(());
     };
 
@@ -218,7 +218,7 @@ pub async fn main() -> Result<()> {
     info!(socket = %socket.display(), pid = std::process::id(), "service listening");
 
     let (events, mut inbox) = mpsc::unbounded_channel();
-    state = machine::decide(&state, &observed(Observed::Ready)).expect("observed");
+    state = lifetime::decide(&state, &observed(Observed::Ready)).expect("observed");
     let (lifetime, published) = watch::channel(state.clone());
     let (settings, actor) = SettingsActor::new(rules::State::new(settings, started_at()));
     let service = Arc::new(Service {
@@ -241,7 +241,7 @@ pub async fn main() -> Result<()> {
     tokio::spawn(accept(listener, service.clone()));
     tokio::spawn(follow_downloads(service.clone()));
     while state != State::Exiting {
-        let event = match machine::next(&state) {
+        let event = match lifetime::next(&state) {
             Some(Do::StopEngine) => {
                 service.stop_engine(&socket, Patience::SHUTDOWN, every(LOOK_EVERY), || crate::platform::exit_now(1)).await;
                 observed(Observed::EngineStopped)
@@ -265,7 +265,7 @@ pub async fn main() -> Result<()> {
             }
         };
         // Only a request, which `serve` decides on its own, can be refused.
-        if let Ok(decided) = machine::decide(&state, &event) {
+        if let Ok(decided) = lifetime::decide(&state, &event) {
             if decided != state && matches!(decided, State::Stopping | State::Exiting) {
                 match &event {
                     Event::Command(command) => info!("{decided:?}: {command:?}"),
@@ -519,7 +519,7 @@ async fn serve_requests(stream: UnixStream, service: &Service) -> Result<()> {
                 // again meets one that's going, never this one answering.
                 let mut lifetime = service.lifetime.clone();
                 let _ = service.events.send(Event::Command(Command::Shutdown));
-                while machine::admit(&lifetime.borrow_and_update(), Needs::Nothing) != Admit::Refused(Refusal::Stopping) {
+                while lifetime::admit(&lifetime.borrow_and_update(), Needs::Nothing) != Admit::Refused(Refusal::Stopping) {
                     if lifetime.changed().await.is_err() {
                         break;
                     }
