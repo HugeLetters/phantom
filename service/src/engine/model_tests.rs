@@ -576,6 +576,13 @@ impl Pack {
         matches!(self.status(), Status::Seeding | Status::Downloading) && !self.letting_go && !self.deleting && !self.delete_failed
     }
 
+    /// Whether a Move or a Rename of it is refused for a file it's missing: one it knows of, or one
+    /// gone since the last size check, which the engine makes first, whatever it's doing (a check
+    /// due, under way or cancelled too: ADR 0014). Nothing moves.
+    fn refuses_a_move(&self, disk: &[OnDisk; FILES]) -> bool {
+        !self.missing.is_empty() || (0..FILES).any(|f| self.gone(disk, f))
+    }
+
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.
     fn gone(&self, disk: &[OnDisk; FILES], f: usize) -> bool {
         !self.off[f] && disk[f] == OnDisk::Absent && (self.have[f] || self.noted[f] != Note::None)
@@ -814,9 +821,7 @@ impl Model {
         if p.deleting || p.delete_failed || p.unavailable {
             return Answer::Err;
         }
-        // Not while files are missing, or gone since the last size check, which the engine makes first
-        // (ADR 0014: Check first). Nothing moves.
-        if !p.missing.is_empty() || (0..FILES).any(|f| p.gone(&self.disk[p.pack], f)) {
+        if p.refuses_a_move(&self.disk[p.pack]) {
             return Answer::Err;
         }
         let (pack, off) = (p.pack, p.off);
@@ -1903,23 +1908,33 @@ impl ReferenceStateMachine for EngineModel {
                     .boxed(),
             ));
         }
-        // A Move once a Check or a Resume of a torrent missing a file has begun, or been cancelled
-        // (CheckDue, Unchecked): those phases no longer list what's missing, and the Move must still
-        // not go on without it (ADR 0014, #633's review).
-        // Often with the file deleted by hand just before, so the torrent is missing it.
+        // A Move once a Check or a Resume of a torrent missing a file has begun (CheckDue, Checking,
+        // held at the checks' gate), or been cancelled (Unchecked): those phases don't list what's
+        // missing, and the Move must still not go on without it (ADR 0014, #633). Often with a file
+        // deleted by hand just before, so the torrent is missing it, and sometimes another put back
+        // first, so the check is of a file put back while one is still gone.
         let movable: Vec<(TorrentId, usize)> =
             packs.iter().filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
         if !movable.is_empty() && !model.checks_held && model.pending.is_empty() {
-            let then_move =
-                (proptest::sample::select(movable), proptest::option::of(0..FILES), 0..4usize).prop_map(|((id, pack), file, how)| {
+            let then_move = (proptest::sample::select(movable), proptest::option::of(0..FILES), any::<bool>(), 0..6usize).prop_map(
+                |((id, pack), file, put_back, how)| {
                     let begin = if how % 2 == 0 { Step::Check(id) } else { Step::Resume(id) };
-                    let mut burst: Vec<Step> = file.map(|file| Step::DeleteFile { pack, file }).into_iter().collect();
-                    burst.extend(match how < 2 {
-                        true => vec![begin, Step::Move(id)],
-                        false => vec![Step::HoldChecks, begin, Step::CancelCheck(id), Step::ReleaseChecks, Step::Move(id)],
+                    let mut burst: Vec<Step> = Vec::new();
+                    if let Some(file) = file {
+                        let other = (file + 1) % FILES;
+                        burst.push(Step::DeleteFile { pack, file });
+                        if put_back {
+                            burst.extend([Step::DeleteFile { pack, file: other }, Step::PutBack { pack, file: other }]);
+                        }
+                    }
+                    burst.extend(match how / 2 {
+                        0 => vec![begin, Step::Move(id)],
+                        1 => vec![Step::HoldChecks, begin, Step::CancelCheck(id), Step::ReleaseChecks, Step::Move(id)],
+                        _ => vec![Step::HoldChecks, begin, Step::Move(id), Step::ReleaseChecks],
                     });
                     Step::Burst(burst)
-                });
+                },
+            );
             steps.push((6, then_move.boxed()));
         }
         // ⌘Z while the Delete on top waits: it's aborted (#190).
@@ -2159,15 +2174,16 @@ impl ReferenceStateMachine for EngineModel {
                     && ids.iter().collect::<BTreeSet<_>>().len() == ids.len()
             }
             Step::Undo => !model.held && model.pending.is_empty() && !model.checks_held,
-            // Nothing waits (the trash's gate, a rollback, a check), and the pack is one the model's
-            // single disk per pack can follow (`movable`).
+            // Nothing waits (the trash's gate, a rollback), and the pack is one the model's single disk
+            // per pack can follow (`movable`). With checks held, only one refused: the model can't follow
+            // a Move racing a check, but one refused before anything moves races nothing (ADR 0014).
             Step::Move(id) => {
                 !model.held
                     && model.pending.is_empty()
-                    && !model.checks_held
                     && match model.torrents.get(id) {
+                        Some(Torrent::Pack(p)) if model.checks_held => p.refuses_a_move(&model.disk[p.pack]),
                         Some(Torrent::Pack(p)) => model.movable(p.pack),
-                        Some(Torrent::Magnet) | None => true,
+                        Some(Torrent::Magnet) | None => !model.checks_held,
                     }
             }
             Step::EmptyTrash => !model.held && model.pending.is_empty(),
@@ -4995,5 +5011,28 @@ fn a_move_after_a_check_cancelled_while_a_file_is_missing_is_refused() {
         CancelCheck(0),
         ReleaseChecks,
         Move(0),
+    ]);
+}
+
+/// As above, with the check under way, held at the checks' gate: refused too, waiting for the check.
+#[test]
+fn a_move_during_a_check_of_a_torrent_missing_a_file_is_refused() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 0 }, HoldChecks, Check(0), Move(0), ReleaseChecks]);
+}
+
+/// A check of a file put back while another is still gone: the Move is refused for that one.
+#[test]
+fn a_move_during_a_check_of_a_file_put_back_while_another_is_missing_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 0 },
+        DeleteFile { pack: 0, file: 1 },
+        PutBack { pack: 0, file: 1 },
+        HoldChecks,
+        Check(0),
+        Move(0),
+        ReleaseChecks,
     ]);
 }

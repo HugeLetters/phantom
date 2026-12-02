@@ -829,6 +829,28 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
     }
 }
 
+/// Whether a Move or a Rename of a torrent in `phase` may go on, `missing` saying whether a file it
+/// gets isn't on disk as it must be, by the size check made just before (ADR 0014): not while one
+/// is, whatever it's doing, so a Move never goes without a file. Asked once [`decide`] took the
+/// command: what it refuses comes first. During a check its end says what's there; else Check first.
+pub fn may_move(phase: &Phase, missing: bool) -> Result<(), Refusal> {
+    match phase {
+        _ if !missing => Ok(()),
+        Phase::CheckDue | Phase::Checking => Err(Refusal::BeingChecked),
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::Ready
+        | Phase::Unchecked
+        | Phase::FilesDontMatch { .. }
+        | Phase::DestinationUnavailable { .. }
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleting { .. }
+        | Phase::Deleted
+        | Phase::Moving { .. } => Err(Refusal::FilesMissing),
+    }
+}
+
 /// What a torrent moving from `was` is once its move, at `stage`, is over: as it was, but a check
 /// under way (librqbit let go of it, which ends it) is due again, and one that took files already
 /// in the new destination (Use existing) is checked there. None was missing as it began: a Move is
@@ -1677,6 +1699,18 @@ mod tests {
     }
 
     // The rest of the machine.
+
+    /// A Move or a Rename with a file missing on disk is refused whatever the phase, saying to wait
+    /// during a check and to Check first otherwise; with none missing it's `decide`'s alone.
+    #[test]
+    fn a_move_with_a_file_missing_is_refused_in_every_phase() {
+        for s in State::every() {
+            assert_eq!(may_move(&s.phase, false), Ok(()), "{s:?}");
+            let checking = matches!(s.phase, Phase::CheckDue | Phase::Checking);
+            let why = if checking { Refusal::BeingChecked } else { Refusal::FilesMissing };
+            assert_eq!(may_move(&s.phase, true), Err(why), "{s:?}");
+        }
+    }
 
     #[test]
     fn a_status_follows_from_the_torrent_alone() {

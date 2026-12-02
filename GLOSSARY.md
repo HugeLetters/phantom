@@ -250,9 +250,10 @@ settings undo` takes. A default folder that can't be reached any more goes back 
 **Move to…**:
 Change the destination of the selected torrents (the row menu's **Move to ▸**, or `phantom move`), downloading or after: its
 files go into the new folder, renamed on the same drive or copied to another, then the originals
-go; it keeps what it had, without a full check, its id and its row. Refused while files of it are
-missing, or put back and not checked yet ("Some of its files are missing: Check first"): a Check
-says what's there first. It's **Moving** meanwhile,
+go; it keeps what it had, without a full check, its id and its row. Refused while any file it gets
+is missing on disk, whatever it's doing ("Some of its files are missing: Check first", or during a
+check "Its files are being checked: wait for the check to finish"): a Check says what's there
+first. It's **Moving** meanwhile,
 with how much is copied. Where files of the torrent's are already, it asks first: **Use existing**
 (they're kept and checked; the torrent's own copies of them go to the Trash), **Replace** (those go
 to the Trash and the torrent's take their place; other files there stay), **Cancel**; each

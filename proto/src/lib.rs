@@ -1002,6 +1002,9 @@ pub enum TorrentRefusal {
     /// A Move or a Rename while some of its files are missing (ADR 0014): nothing moves. A Check
     /// first says what's there.
     FilesMissing,
+    /// A Move or a Rename while its files are being checked and some are missing: nothing moves. The
+    /// check's end says what's there.
+    BeingChecked,
     /// A Rename (#331): something is at `path`, the new name in its destination, already: nothing
     /// goes over it.
     NameTaken {

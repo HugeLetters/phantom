@@ -45,7 +45,7 @@ use lifecycle::moving::{self as stages, Stage, Task};
 use proto::{AbsolutePath, Action, Answered, CantUndo, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
 use tracing::warn;
 
-use super::super::files::Destination;
+use super::super::files::{self, Destination};
 use super::super::moving::{self, Refused, Restored, Stop};
 use super::super::notes::{self, Identity};
 use super::super::store::{Moving, Names};
@@ -220,6 +220,7 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::Rename)).await?;
+        self.may_move(id)?;
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
         if record.disk_name().as_deref() == Some(name.as_str()) {
             return Ok(false);
@@ -273,6 +274,25 @@ impl Actor {
         })
     }
 
+    /// Whether torrent `id` may move now, as [`lifecycle::may_move`] decides from its files on disk:
+    /// refused while one it gets isn't there as it must be, whatever its phase says (ADR 0014). While a
+    /// check is due, under way or was cancelled, nothing is known since it began, so each file is held
+    /// to what was had of it then (`before_check`, kept through a cancel and a restart), not to what
+    /// librqbit says during or after it.
+    fn may_move(&self, id: TorrentId) -> Result<(), Failure> {
+        let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
+        let phase = &torrent.lifecycle.phase;
+        let unknown = matches!(phase, Phase::CheckDue | Phase::Checking) || phase.unchecked();
+        let bar = |i: usize| if unknown { torrent.record.before_check.get(i).copied().unwrap_or(0) } else { 0 };
+        let expected: Vec<files::Expected> = super::expected(torrent)
+            .into_iter()
+            .map(|e| files::Expected { progress_bytes: e.progress_bytes.max(bar(e.index)), ..e })
+            .collect();
+        let shared = torrent.record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
+        let missing = files::disk_of(&expected, &torrent.record.notes, &shared).files.values().any(files::Found::is_missing);
+        lifecycle::may_move(phase, missing).map_err(|why| Failure::torrent(id, why))
+    }
+
     /// Torrent `id`'s plan for a move into `to`, decided on it as it is now: whether it moves,
     /// and what takes what. Folders are told by what they are on disk, not by how they're spelled:
     /// one it's in already, or one inside its own, is refused. Nothing is changed.
@@ -286,6 +306,7 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::Move)).await?;
+        self.may_move(id)?;
         let refused = |why| Failure::torrent(id, why);
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
         let to = Destination::parse(to).map_err(|reason| Failure::Refused(proto::Refusal::Destination { reason }))?.into_path();
@@ -949,6 +970,7 @@ fn undo_refused(id: TorrentId, why: TorrentRefusal) -> CantUndo {
         | R::AlreadyThere
         | R::NotMoved { .. }
         | R::FilesMissing
+        | R::BeingChecked
         | R::OnlyCase
         | R::OnlyNormalization
         | R::ClashChanged { .. }

@@ -327,7 +327,7 @@ pub fn not_moved(why: &NotMoved) -> String {
         NotMoved::DiskFull => "The new destination's disk is full".into(),
         NotMoved::CopyGone { path } => format!("{} went from the new destination while it was copied", path.display()),
         NotMoved::SourceGone { path } => format!("{} went from where it was while it moved", path.display()),
-        NotMoved::SourceReplaced { path } => format!("Something else was put at {} while it moved", path.display()),
+        NotMoved::SourceReplaced { path } => format!("{} was replaced while it moved", path.display()),
         NotMoved::NotAFolder { path } => format!("Something at {} is in the way", path.display()),
         NotMoved::Taken { path } => format!("Something was put at {} while it moved", path.display()),
         NotMoved::Cancelled => "Cancelled".into(),
@@ -342,7 +342,7 @@ pub fn not_moved_reason(why: &NotMoved) -> Reason {
         NotMoved::Unavailable { reason } => unavailable_reason(reason),
         NotMoved::CopyGone { path } => Reason::at("Gone from the new destination while it was copied", path),
         NotMoved::SourceGone { path } => Reason::at("Gone from where it was while it moved", path),
-        NotMoved::SourceReplaced { path } => Reason::at("Something else was put there while it moved", path),
+        NotMoved::SourceReplaced { path } => Reason::at("Replaced while it moved", path),
         NotMoved::NotAFolder { path } => Reason::at("Something is in the way at", path),
         NotMoved::Taken { path } => Reason::at("Something was put there while it moved", path),
         other => Reason::new(not_moved(other)),
@@ -1388,6 +1388,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
         TorrentRefusal::ClashChanged { path } => Reason::at("Its new folder changed while it waited", path),
         TorrentRefusal::AnothersFiles { path } => Reason::at("Another torrent has its files at", path),
         TorrentRefusal::FilesMissing => Reason::new(files_missing()),
+        TorrentRefusal::BeingChecked => Reason::new(being_checked()),
         TorrentRefusal::NameTaken { path } => Reason::at("Something is already at", path),
         TorrentRefusal::NameOfAnother { path, other } => Reason::at(format!("{other} keeps its files at"), path),
         TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
@@ -1442,6 +1443,7 @@ fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
         TorrentRefusal::NotMoved { why, .. } => format!("Not moved: {}", lower(&not_moved(why))),
         TorrentRefusal::FilesMissing => files_missing().into(),
+        TorrentRefusal::BeingChecked => being_checked().into(),
         TorrentRefusal::NameTaken { path } => format!("Something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => format!("{other} keeps its files at {}", path.display()),
         TorrentRefusal::OnlyCase => only_case().into(),
@@ -1453,6 +1455,11 @@ fn torrent_reason(why: &TorrentRefusal) -> String {
 /// A Move or a Rename refused while files are missing (ADR 0014).
 fn files_missing() -> &'static str {
     "Some of its files are missing: Check first"
+}
+
+/// A Move or a Rename refused while its files are being checked, some of them missing (ADR 0014).
+fn being_checked() -> &'static str {
+    "Its files are being checked: wait for the check to finish"
 }
 
 /// `s` with its first letter lowercase, as a sentence's tail.
@@ -1732,6 +1739,7 @@ fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::AlreadyThere => format!("{name} is in that folder already"),
         TorrentRefusal::NotMoved { name: torrent, why } => format!("Couldn't move {torrent}: {}", lower(&not_moved(why))),
         TorrentRefusal::FilesMissing => format!("{name} is missing some of its files: Check first"),
+        TorrentRefusal::BeingChecked => format!("{name}'s files are being checked: wait for the check to finish"),
         TorrentRefusal::NameTaken { path } => format!("{name} can't take that name: something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => {
             format!("{name} can't take that name: {other} keeps its files at {}", path.display())
@@ -2210,6 +2218,7 @@ mod label_tests {
             TorrentRefusal::AlreadyThere,
             TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull },
             TorrentRefusal::FilesMissing,
+            TorrentRefusal::BeingChecked,
             TorrentRefusal::NameTaken { path: path() },
             TorrentRefusal::NameOfAnother { path: path(), other: "Theirs".into() },
             TorrentRefusal::OnlyCase,
@@ -2243,6 +2252,7 @@ mod label_tests {
                 | TorrentRefusal::AlreadyThere
                 | TorrentRefusal::NotMoved { .. }
                 | TorrentRefusal::FilesMissing
+                | TorrentRefusal::BeingChecked
                 | TorrentRefusal::NameTaken { .. }
                 | TorrentRefusal::NameOfAnother { .. }
                 | TorrentRefusal::OnlyCase
