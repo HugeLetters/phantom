@@ -86,9 +86,26 @@ struct Shown {
     /// Where each file starts in the torrent, by index.
     starts: Vec<u64>,
     bits: Vec<u8>,
+    /// The pieces, by file, whose bytes of it were read from what's kept aside, the file holding other
+    /// bytes there or none (#621): a check didn't find those in the file, whatever they hash to.
+    lent: BTreeMap<usize, Vec<u8>>,
 }
 
 impl Shown {
+    /// Marks the pieces `[from, to)` of file `file` is in as read from what's kept aside.
+    fn lent(&mut self, file: usize, from: u64, to: u64) {
+        let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
+        if from >= to {
+            return;
+        }
+        let bits = self.lent.entry(file).or_insert_with(|| vec![0; self.bits.len()]);
+        for piece in (start + from) / length..=(start + to - 1) / length {
+            if let Some(byte) = bits.get_mut((piece / 8) as usize) {
+                *byte |= 0x80 >> (piece % 8);
+            }
+        }
+    }
+
     /// Marks the pieces `buf`, at `offset` in file `file`, has a byte other than zero in.
     fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
         let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
@@ -291,6 +308,14 @@ impl Trashed {
     pub fn shown(&self, info_hash: &str) -> Vec<u8> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Vec::new() };
         torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).bits.clone()
+    }
+
+    /// The pieces, by file, whose bytes of it its storage read from what's kept aside since it was
+    /// last opened, the file holding other bytes there or none: one bit each, as [`Trashed::shown`]. A
+    /// check didn't find them in the file (#621).
+    pub fn lent(&self, info_hash: &str) -> BTreeMap<usize, Vec<u8>> {
+        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeMap::new() };
+        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).lent.clone()
     }
 
     /// Runs `f` while every file of torrent `info_hash` is being written, as by a write of librqbit's.
@@ -500,15 +525,19 @@ impl Files {
     }
 
     /// File `index`'s bytes from `offset` into `buf`: what's in `file` (if it's open), with what's kept
-    /// of it over them. All of them, or it fails.
-    fn read_into(&self, index: usize, file: Option<&std::fs::File>, offset: u64, buf: &mut [u8]) -> Result<()> {
+    /// of it over them. All of them, or it fails. The ranges of them, in the file, whose kept bytes the
+    /// file doesn't hold (#621).
+    fn read_into(&self, index: usize, file: Option<&std::fs::File>, offset: u64, buf: &mut [u8]) -> Result<Vec<(u64, u64)>> {
         let read = match file {
             Some(file) => read_up_to(file, offset, buf)?,
             None => 0,
         };
         let parts = self.torrent.slots.parts();
-        if (read == buf.len() && !parts.has(index)) || parts.read_over(index, offset, buf, read)? {
-            return Ok(());
+        if read == buf.len() && !parts.has(index) {
+            return Ok(Vec::new());
+        }
+        if let Some(lent) = parts.read_over(index, offset, buf, read)? {
+            return Ok(lent);
         }
         match file {
             Some(_) => bail!("file {index} ends before {}", offset + buf.len() as u64),
@@ -663,6 +692,7 @@ impl TorrentStorage for Files {
             piece_length: u64::from(metadata.info.lengths().default_piece_length()),
             starts: metadata.file_infos.iter().map(|info| info.offset_in_torrent).collect(),
             bits: vec![0; pieces.div_ceil(8) as usize],
+            lent: BTreeMap::new(),
         };
         let mut files = Vec::with_capacity(metadata.file_infos.len());
         for info in &metadata.file_infos {
@@ -694,12 +724,14 @@ impl TorrentStorage for Files {
                 return Ok(());
             }
             // What's kept of it, over the file: one let go of, or moved by hand, too.
-            match opened {
+            let lent = match opened {
                 Opened::Open(f) | Opened::Closed(Some(f)) => self.read_into(file, Some(f), offset, buf),
                 Opened::Closed(None) => self.read_into(file, None, offset, buf),
                 Opened::HandedOn => bail!("file {file} was handed on"),
             }?;
-            self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).saw(file, offset, buf);
+            let mut shown = self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            shown.saw(file, offset, buf);
+            lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
             Ok(())
         })
     }
@@ -798,7 +830,7 @@ mod tests {
     /// covers is judged by its own part, across a piece's end and in a file further in.
     #[test]
     fn only_the_pieces_read_with_a_byte_other_than_zero_are_marked() {
-        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1] };
+        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1], lent: BTreeMap::new() };
         shown.saw(0, 0, &[0, 0, 0, 0, 0, 7]);
         assert_eq!(shown.bits, [0b0100_0000], "piece 0 zeros, piece 1 not");
         shown.saw(1, 2, &[1]);
@@ -904,6 +936,31 @@ mod tests {
         let mut buf = [0; 10];
         files.pread_exact(0, 4, &mut buf).unwrap();
         assert_eq!(buf, [1; 10], "the file as it is, nothing over it");
+    }
+
+    /// #621: what's kept aside of a closed file is read over it, but a piece is lent only where the file
+    /// holds other bytes than the kept ones, or none: a check didn't find those in the file.
+    #[test]
+    fn a_piece_read_from_whats_kept_aside_is_lent_only_where_the_file_holds_other_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let trashed = kept(&dir.path().join("data"));
+        let path = dir.path().join("a.bin");
+        std::fs::write(&path, [1; 100]).unwrap();
+        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
+        *trashed.torrent("t").shown.lock().unwrap() = Shown { piece_length: 16, starts: vec![0], bits: vec![0; 1], lent: BTreeMap::new() };
+        files.pwrite_all(0, 16, &[2; 8]).unwrap();
+        files.pwrite_all(0, 48, &[1; 8]).unwrap();
+        files.pwrite_all(0, 96, &[3; 8]).unwrap();
+        let mut buf = [0; 104];
+        files.pread_exact(0, 0, &mut buf).unwrap();
+        assert_eq!((buf[16], buf[48], buf[100]), (2, 1, 3), "what's kept, over the file");
+        assert_eq!(std::fs::read(&path).unwrap(), [1; 100], "the file as it was");
+        assert_eq!(
+            trashed.lent("t"),
+            BTreeMap::from([(0, vec![0b0100_0010])]),
+            "pieces 1 (other bytes) and 6 (past its end), not 3 (the same)"
+        );
     }
 
     /// #376: librqbit writes 0 bytes into the file before a chunk. Not a byte, not a file, nor its

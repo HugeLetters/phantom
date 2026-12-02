@@ -2365,7 +2365,9 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
 /// What a check that just ended found of each of `record`'s files, of the `have` librqbit says: the
 /// bytes of the pieces it has (its pieces file in its `session` folder) that hold a byte other than
 /// zero, as its storage in `trashed` read them. A piece of zeros alone proves nothing of whose a file
-/// is: any file of zeros holds it (#374). Nothing read, or nothing saved: `have` as it is.
+/// is: any file of zeros holds it (#374). Nor does one whose bytes of a file were read from what's
+/// kept aside of it, the file holding others: the person's, put at its path since, say (#621).
+/// Nothing read, or nothing saved: `have` as it is.
 fn counted(have: &[u64], session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<u64> {
     let shown = trashed.shown(&record.info_hash);
     let (Some(info), Ok(saved)) = (record.info.as_ref(), std::fs::read(bitv::path(session, &record.info_hash))) else {
@@ -2376,7 +2378,14 @@ fn counted(have: &[u64], session: &Path, record: &Record, trashed: &super::trash
     }
     let both: Vec<u8> = saved.iter().zip(shown.iter().chain(std::iter::repeat(&0))).map(|(a, b)| a & b).collect();
     let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
-    let shows = bitv::file_progress(&both, &lens, info.piece_length);
+    let mut shows = bitv::file_progress(&both, &lens, info.piece_length);
+    for (i, lent) in trashed.lent(&record.info_hash) {
+        // Only file `i`'s count: a piece lent to it may still be whole in its neighbours.
+        let own: Vec<u8> = both.iter().zip(lent.iter().chain(std::iter::repeat(&0))).map(|(a, b)| a & !b).collect();
+        if let (Some(show), Some(&found)) = (shows.get_mut(i), bitv::file_progress(&own, &lens, info.piece_length).get(i)) {
+            *show = found;
+        }
+    }
     have.iter().enumerate().map(|(i, h)| (*h).min(shows.get(i).copied().unwrap_or(0))).collect()
 }
 

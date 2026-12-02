@@ -60,7 +60,9 @@ only the phase and is never refused.
 **Note**:
 Phantom's record of which file at a path is a torrent's own, and why: Phantom made it, a check
 read it and found enough of it (a piece where none was had, else at least what was had; a piece
-made of zero bytes alone counts for nothing, as any file of zeros holds it), or the person chose
+made of zero bytes alone counts for nothing, as any file of zeros holds it, nor does one read from
+what Phantom kept aside of the file where the file itself holds other bytes or none (past its
+end)), or the person chose
 **Download over them**. It names the file (its disk, inode and when it was made), not what's in it. A torrent's
 file noted and gone is missing, whatever was had of it; one at its path that isn't the noted file
 makes the torrent checked in full before it resumes from the pieces librqbit saved. A file moved

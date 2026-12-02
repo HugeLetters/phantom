@@ -108,14 +108,23 @@ impl Parts {
     }
 
     /// What file `index`'s log holds of the bytes from `offset` goes into `buf`, over what's there, the
-    /// first `read` of them read already from the file: whether `buf` is whole.
-    pub fn read_over(&self, index: usize, offset: u64, buf: &mut [u8], read: usize) -> std::io::Result<bool> {
+    /// first `read` of them read already from the file. None if `buf` isn't whole; else the ranges
+    /// put over it whose kept bytes the file doesn't hold: other bytes there, or none (past its end).
+    pub fn read_over(&self, index: usize, offset: u64, buf: &mut [u8], read: usize) -> std::io::Result<Option<Vec<(u64, u64)>>> {
         let end = offset + buf.len() as u64;
         let mut covered = vec![(offset, offset + read as u64)];
+        let mut differ = Vec::new();
         let logs = self.lock();
         if let Some(log) = logs.by_file.get(&index) {
+            let mut kept = Vec::new();
             for (from, to, at) in log.over(offset, end) {
-                log.file.read_exact_at(&mut buf[(from - offset) as usize..(to - offset) as usize], at)?;
+                let (a, b) = ((from - offset) as usize, (to - offset) as usize);
+                kept.resize(b - a, 0);
+                log.file.read_exact_at(&mut kept, at)?;
+                if b > read || buf[a..b] != kept[..] {
+                    differ.push((from, to));
+                }
+                buf[a..b].copy_from_slice(&kept);
                 covered.push((from, to));
             }
         }
@@ -123,11 +132,11 @@ impl Parts {
         let mut at = offset;
         for (from, to) in covered {
             if from > at {
-                return Ok(false);
+                return Ok(None);
             }
             at = at.max(to);
         }
-        Ok(at >= end)
+        Ok((at >= end).then_some(differ))
     }
 
     /// Whether anything of file `index` is kept.
@@ -310,7 +319,7 @@ mod tests {
 
     fn read(parts: &Parts, offset: u64, len: usize) -> (bool, Vec<u8>) {
         let mut buf = vec![0; len];
-        let whole = parts.read_over(0, offset, &mut buf, 0).unwrap();
+        let whole = parts.read_over(0, offset, &mut buf, 0).unwrap().is_some();
         (whole, buf)
     }
 
