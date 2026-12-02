@@ -625,6 +625,9 @@ pub struct Watcher {
     /// waits in the kernel, e.g. on a macOS privacy prompt nobody answers.
     #[cfg(test)]
     pub gate: Arc<Gate>,
+    /// What the thread has started watching, as [`Watching::folders`].
+    #[cfg(all(test, not(target_os = "macos")))]
+    folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
 }
 
 /// The folders to watch, from the [`Watcher`] to its thread: only the latest set, as a later one
@@ -660,6 +663,8 @@ impl Watcher {
     pub fn start(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> Result<Self> {
         let watching = Arc::new(Mutex::new(BTreeMap::<PathBuf, PathBuf>::new()));
         let roots = watching.clone();
+        #[cfg(all(test, not(target_os = "macos")))]
+        let started = watching.clone();
         let handler = move |result: DebounceEventResult| match result {
             Ok(events) => {
                 let roots = roots.lock().unwrap();
@@ -700,7 +705,16 @@ impl Watcher {
             wanted,
             #[cfg(test)]
             gate,
+            #[cfg(all(test, not(target_os = "macos")))]
+            folders: started,
         })
+    }
+
+    /// The folders the thread is watching now, as they were asked for: one is in once its
+    /// watching has started, for a test to wait on instead of a time.
+    #[cfg(all(test, not(target_os = "macos")))]
+    pub fn watched(&self) -> BTreeSet<PathBuf> {
+        self.folders.lock().unwrap().values().cloned().collect()
     }
 
     /// Watches exactly `folders`, once its thread gets to it. One that can't be watched, e.g.
