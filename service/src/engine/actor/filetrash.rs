@@ -134,7 +134,7 @@ impl Actor {
         let gone: BTreeSet<usize> =
             previous.iter().filter(|(_, _, path)| moved.iter().any(|t| &t.from == path)).map(|(i, _, _)| *i).collect();
         self.let_go_of_trashed(id, &gone);
-        let aborted = self.steps.machine().steps.get(&seq).is_some_and(|s| s.phase == lifecycle::undo::Phase::Aborting);
+        let aborted = self.steps.machine().steps.get(&seq).is_some_and(|s| s.phase == ::undo::Phase::Aborting);
         let name = self.torrents.get(&id).map(name_of);
         let over = match (name.clone(), self.torrents.get(&id).map(|t| t.record.info_hash.clone()), running) {
             (Some(name), Some(info_hash), Some(running)) if aborted || !moved.is_empty() => {

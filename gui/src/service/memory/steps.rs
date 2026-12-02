@@ -1,4 +1,4 @@
-//! The fake's side of Undo's machine ([`lifecycle::undo`], #190), the engine's own: every command
+//! The fake's side of Undo's machine ([`::undo`], #190), the engine's own: every command
 //! for a torrent is a step in its lane from the moment it comes; a Remove, a Delete and a Move to
 //! Trash are on the undo stack too, in the order they came. The machine says which to start; the
 //! fake carries each out, at once or once its time on the app clock has passed (`trash_takes`,
@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lifecycle::undo::{self, Arrival, Do, Observed, Part, Phase, What, view};
+use ::undo::{self, Arrival, Do, Observed, Part, Phase, What, view};
 use lifecycle::{Event, Phase as Lifecycle, State};
 use proto::{Named, NotBack, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 

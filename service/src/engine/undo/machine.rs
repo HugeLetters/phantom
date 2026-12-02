@@ -1,19 +1,19 @@
-//! The undo stack's machine is the shared one ([`lifecycle::undo`], #150, #190), which the GUI's fake
+//! The undo stack's machine is the shared one ([`::undo`], #150, #190), which the GUI's fake
 //! service runs too, over the engine's own [`Running`] steps and [`Entry`]s.
 
-pub use lifecycle::undo::{Arrival, Command, DEPTH, Do, Phase, World, decide, next};
+pub use ::undo::{Arrival, Command, DEPTH, Do, Phase, World, decide, next};
 use proto::TorrentCommand;
 
 use super::{Entry, Running};
 
-pub type State = lifecycle::undo::State<Running, Entry, TorrentCommand>;
-pub type Event = lifecycle::undo::Event<Running, Entry, TorrentCommand>;
-pub type Observed = lifecycle::undo::Observed<Running, Entry, TorrentCommand>;
-pub type Step = lifecycle::undo::Step<Running, Entry, TorrentCommand>;
-pub type What = lifecycle::undo::What<Running, Entry, TorrentCommand>;
-pub type Pressed = lifecycle::undo::Pressed<Entry>;
+pub type State = ::undo::State<Running, Entry, TorrentCommand>;
+pub type Event = ::undo::Event<Running, Entry, TorrentCommand>;
+pub type Observed = ::undo::Observed<Running, Entry, TorrentCommand>;
+pub type Step = ::undo::Step<Running, Entry, TorrentCommand>;
+pub type What = ::undo::What<Running, Entry, TorrentCommand>;
+pub type Pressed = ::undo::Pressed<Entry>;
 
-impl lifecycle::undo::Undoes for Entry {
+impl ::undo::Undoes for Entry {
     fn absorbs(&self, older: &Entry) -> bool {
         Entry::absorbs(self, older)
     }
@@ -30,7 +30,7 @@ impl lifecycle::undo::Undoes for Entry {
 /// The torrents `stack` names, by info hash: each entry's, each part of a step under way's (an
 /// action's, an undo's), so what's kept aside of them stays while an undo may bring them back.
 pub fn info_hashes(stack: &State) -> std::collections::BTreeSet<String> {
-    use lifecycle::undo::Part;
+    use ::undo::Part;
     let entries = stack.stack.iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values()).map(|e| e.info_hash.clone());
     let steps = stack.steps.values().flat_map(|step| match &step.what {
         What::Action(parts) => parts
@@ -95,12 +95,9 @@ pub fn sample_state() -> State {
         renaming: None,
     };
     state.stack.push(Pressed { seq: 4, torrents: one(9), done: None });
-    state.steps.insert(
-        4,
-        Step { torrents: one(9), what: What::Action([(9, lifecycle::undo::Part::Doing(running))].into()), phase: Phase::Running },
-    );
+    state.steps.insert(4, Step { torrents: one(9), what: What::Action([(9, ::undo::Part::Doing(running))].into()), phase: Phase::Running });
     let undoing = samples(6).pop().unwrap();
-    let parts = [(undoing.id, lifecycle::undo::Part::Doing(undoing.clone()))].into();
+    let parts = [(undoing.id, ::undo::Part::Doing(undoing.clone()))].into();
     state.steps.insert(5, Step { torrents: one(undoing.id), what: What::Undo { of: 0, parts }, phase: Phase::Running });
     state.lanes.insert(9, [4].into());
     state.lanes.insert(undoing.id, [5].into());

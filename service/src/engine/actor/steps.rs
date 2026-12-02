@@ -1,4 +1,4 @@
-//! Steps (#190, ADR 0008): the actor's side of Undo's machine ([`lifecycle::undo`]). Every command
+//! Steps (#190, ADR 0008): the actor's side of Undo's machine ([`::undo`]). Every command
 //! for a torrent is a step there from the moment it comes, in its torrent's lane: a Remove, a
 //! Delete or a Move to Trash also on the undo stack, in the order the commands came (one of several
 //! torrents is one step, in all their lanes, with a part per torrent: #235); an undo of one; any
@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lifecycle::undo::{Part, view};
+use ::undo::{Part, view};
 use proto::{Named, NotBack, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
@@ -316,7 +316,7 @@ impl Steps {
                     // Of one torrent, its failure as it was.
                     (true, Some(failed), [_]) => Err(failed),
                     (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                        lifecycle::undo::undone(of, action, tally.back, tally.refused).map_err(Failure::Refused)
+                        ::undo::undone(of, action, tally.back, tally.refused).map_err(Failure::Refused)
                     }
                 };
                 match reply {
@@ -700,7 +700,7 @@ impl Actor {
     /// Starts step `seq`'s part on torrent `id`; one that ends at once is reported over. One whose
     /// torrent librqbit is reading the saved pieces of (resuming: at a start, after an undo or a
     /// let-go) is held until that's over, as behind a step running on its lane: it shows done already
-    /// (`lifecycle::undo::view`), and what comes after waits behind it.
+    /// (`::undo::view`), and what comes after waits behind it.
     async fn start(&mut self, seq: u64, id: TorrentId) {
         if self.holds(id) {
             self.held.insert((seq, id));

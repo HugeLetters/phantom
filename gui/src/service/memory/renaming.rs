@@ -8,8 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+use ::undo::{Part, What};
 use lifecycle::moving::{self as stages, AtName, Go};
-use lifecycle::undo::{Part, What};
 use lifecycle::{Event, Phase};
 use proto::{AbsolutePath, Action, CantUndo, TorrentCommand, TorrentId, TorrentRefusal};
 

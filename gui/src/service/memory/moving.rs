@@ -5,7 +5,7 @@
 //! first, and so does one waiting behind it on its lane; its destination going restores it. Refused
 //! as the engine refuses it, by the same ladder (`lifecycle::moving::ladder`) over what the fake
 //! knows: into the folder it's in already, or into one inside its own, say. As it
-//! starts, the Moves to Trash of it leave the stack, moved (the shared rule, `lifecycle::undo`). A folder
+//! starts, the Moves to Trash of it leave the stack, moved (the shared rule, `::undo`). A folder
 //! [`holding`](MemoryService::holding) a file of the torrent's already clashes, refused until the
 //! person chooses; one a move [`fails into`](MemoryService::move_failing) fails it halfway, and it's
 //! back where it was.
@@ -13,8 +13,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use ::undo::{Part, What};
 use lifecycle::moving::{self as stages, AtName, Go, Stage};
-use lifecycle::undo::{Part, What};
 use lifecycle::{Event, Observation, Phase};
 use proto::{AbsolutePath, Action, Clash, NotMoved, Refusal, TorrentId, TorrentRefusal, UndoAction};
 
@@ -131,7 +131,7 @@ impl MemoryService {
         self.moving
             .insert(id, Moving { seq, to: to.clone(), name: new_name.map(String::from), adopted, leaves: BTreeSet::new(), since: None });
         // Undo can't put files of it back from the Trash any more: they'd go to the old destination.
-        self.decide(lifecycle::undo::Observed::Moving(id));
+        self.decide(::undo::Observed::Moving(id));
         self.event(id, Event::Observed(Observation::MoveStarted { to: to.clone() }));
         if let Some(m) = self.machines.get_mut(&id) {
             m.librqbit = Pretend::Stopped;
@@ -228,8 +228,8 @@ impl MemoryService {
     /// client hears it was cancelled. Whether one waited.
     pub(super) fn dequeue_move(&mut self, id: TorrentId) -> bool {
         let Some(seq) = self.undo.waiting(id) else { return false };
-        let event = lifecycle::undo::Event::Command(lifecycle::undo::Command::Dequeue(id));
-        let Ok(next) = lifecycle::undo::decide(&self.undo, &event) else { return false };
+        let event = ::undo::Event::Command(::undo::Command::Dequeue(id));
+        let Ok(next) = ::undo::decide(&self.undo, &event) else { return false };
         self.undo = next;
         self.world.follow(&event, &self.undo);
         self.changed = true;
@@ -310,7 +310,7 @@ impl MemoryService {
         };
         self.event(id, Event::Observed(Observation::Move(stages::Event::Ended)));
         self.refresh(id);
-        self.decide(lifecycle::undo::Observed::Finished(mover.seq, id, None));
+        self.decide(::undo::Observed::Finished(mover.seq, id, None));
         self.step_answered(mover.seq, id, failed);
     }
 

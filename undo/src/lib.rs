@@ -64,6 +64,8 @@
 //!
 //! [ADR 0008]: ../../docs/adr/0008-undo-is-inverse-commands-in-the-service.md
 
+#![deny(clippy::wildcard_enum_match_arm)]
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::marker::PhantomData;
 
@@ -736,10 +738,10 @@ pub fn undone(
 /// (its lifecycle; `None`: not in the list): the torrent must be one moving files to the Trash would do
 /// something to now, and its destination reachable. Nothing is found by looking at the disk here;
 /// the service's `trash::can_put_back` does that.
-pub fn files_back(torrent: Option<&crate::State>) -> Result<(), CantUndo> {
+pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
     use proto::{Action, Answer, TorrentRefusal as R};
     let Some(state) = torrent else { return Err(CantUndo::NotInList) };
-    match crate::answer(state, Action::TrashFiles) {
+    match lifecycle::answer(state, Action::TrashFiles) {
         Answer::Does | Answer::DoesNothing { .. } => Ok(()),
         Answer::Refused { why } => Err(match why {
             R::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
@@ -770,7 +772,7 @@ pub fn files_back(torrent: Option<&crate::State>) -> Result<(), CantUndo> {
             | R::ClashChanged { .. }
             | R::AnothersFiles { .. }
             | R::NotWaitingToMove
-            // The lifecycle never says it: the steps do (`crate::undo::view`).
+            // The lifecycle never says it: the steps do (`undo::view`).
             | R::BeingPutBack => CantUndo::NotInList,
         }),
     }

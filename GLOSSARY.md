@@ -11,8 +11,8 @@ domain's glossary, next to its code; read this one and the glossary of the domai
 - [GUI](gui/GLOSSARY.md): how the app looks (themes, Look Presets, the App icon) and its Notices
 - [Service](service/GLOSSARY.md): how the service runs a torrent: Wants, Phase, Step, Observation
 
-`client/`, `cli/`, `lifecycle/` and `proto/` have no words of their own: `client/` and `cli/` use the
-words below, and `lifecycle/` and `proto/` carry the service's.
+`client/`, `cli/`, `lifecycle/`, `undo/`, `settings_changes/` and `proto/` have no words of their own: `client/` and `cli/` use the
+words below, and `lifecycle/`, `undo/`, `settings_changes/` and `proto/` carry the service's.
 
 ## Torrents
 

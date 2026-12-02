@@ -26,12 +26,12 @@
 //! told otherwise); without either they're refused, as by the real service.
 //!
 //! Remove, Delete and Move to Trash can be undone, last first, on the service's own machine
-//! ([`lifecycle::undo`], #190, in `steps.rs`): every command is a step on its torrent's lane, those
+//! ([`::undo`], #190, in `steps.rs`): every command is a step on its torrent's lane, those
 //! three on the stack too, from the moment they come; ⌘Z takes the top one at once, aborting one
 //! still running. The torrent comes back as it was before the command, under its id; refused while
 //! one with its info hash is in the list.
 //!
-//! Its settings change by the real service's machine ([`lifecycle::settings`]), answered by the
+//! Its settings change by the real service's machine ([`settings_changes`]), answered by the
 //! next poll: a default destination [`unreachable`](MemoryService::unreachable) is refused, and a
 //! pinned port another program [`has taken`](MemoryService::port_taken) is listened on through a
 //! temporary one.
@@ -44,12 +44,12 @@ use std::time::Duration;
 
 use lifecycle::disk::{Disk as Found, Expected, Stamp};
 use lifecycle::seeding::Meter;
-use lifecycle::settings::{self as rules, port};
 use lifecycle::{Do, Event, Lib as Librqbit, Observation, Phase, State, Wants};
 use proto::{
     AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, Needs, Priority, Refusal, Setting, Settings, Snapshot, Status,
     TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,
 };
+use settings_changes::{self as rules, port};
 
 use client::Failure;
 
@@ -176,7 +176,7 @@ pub struct MemoryService {
     /// Undo's machine, the engine's own: the undo stack and each torrent's lane (`steps.rs`); the
     /// Undos asked for, handled at the next poll.
     undo: steps::Machine,
-    world: lifecycle::undo::World,
+    world: ::undo::World,
     undos: Vec<Done<Result<proto::Undone, Failure>>>,
     /// An undo takes this long on the app clock to put back (instant by default), as the real
     /// service's does while it moves files.
@@ -239,7 +239,7 @@ impl PartialEq for Left {
 }
 
 /// As the engine's: a Delete of a torrent takes the place of its partial Delete before it (by id).
-impl lifecycle::undo::Undoes for Left {
+impl ::undo::Undoes for Left {
     fn absorbs(&self, older: &Self) -> bool {
         self.action == UndoAction::Delete && older.action == UndoAction::Delete && self.info.id == older.info.id
     }
@@ -1330,7 +1330,7 @@ impl MemoryService {
     /// priorities as the steps on its lane make them.
     fn details(&self, id: TorrentId) -> Option<Details> {
         let t = self.torrents.iter().find(|t| t.id == id)?;
-        let lifecycle::undo::view::Shown { was: None, priorities, .. } = self.shown(id)? else { return None };
+        let ::undo::view::Shown { was: None, priorities, .. } = self.shown(id)? else { return None };
         let files: Vec<File> = self
             .files
             .get(&id)?
@@ -1705,7 +1705,7 @@ impl MemoryService {
         });
         if let Phase::Moving { was, .. } = &machine.state.phase {
             machine.state.phase = (**was).clone();
-            info = lifecycle::undo::view::seen_as(info, Some(&machine.state));
+            info = ::undo::view::seen_as(info, Some(&machine.state));
         }
         Left {
             action,
@@ -1793,7 +1793,7 @@ impl MemoryService {
         let refuse = |why| Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() }));
         let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
         let Some(machine) = self.machines.get(&id).filter(|_| same) else { return refuse(proto::CantUndo::NotInList) };
-        if let Err(why) = lifecycle::undo::files_back(Some(&machine.state)) {
+        if let Err(why) = ::undo::files_back(Some(&machine.state)) {
             return refuse(why);
         }
         // A new copy at the path of one, set Normal and downloaded since (#276), goes to the Trash,

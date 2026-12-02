@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use lifecycle::settings::Changes as ServiceChanges;
 use machine::every;
 use machine::{DecideRow, Every, Row, decide_table, sequences};
 use proptest::prelude::*;
+use settings_changes::Changes as ServiceChanges;
 
 use super::*;
 
@@ -738,7 +738,7 @@ enum Message {
     },
 }
 
-/// The service, as `lifecycle::settings` keeps its changes; a value per setting, each change a new
+/// The service, as `settings_changes` keeps its changes; a value per setting, each change a new
 /// one. Its undo stack, numbered on, and its snapshots by `(epoch, version)`.
 struct Service {
     values: BTreeMap<SettingName, u64>,

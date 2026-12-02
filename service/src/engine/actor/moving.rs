@@ -267,8 +267,8 @@ impl Actor {
         let machine = self.steps.machine();
         let behind = machine.lanes.get(&id).into_iter().flatten().skip_while(|s| **s != seq).skip(1);
         behind.filter_map(|s| machine.steps.get(s)).any(|step| {
-            matches!(&step.what, lifecycle::undo::What::Action(parts)
-                if matches!(parts.get(&id), Some(lifecycle::undo::Part::Doing(r)) if matches!(r.action, UndoAction::Remove | UndoAction::Delete)))
+            matches!(&step.what, ::undo::What::Action(parts)
+                if matches!(parts.get(&id), Some(::undo::Part::Doing(r)) if matches!(r.action, UndoAction::Remove | UndoAction::Delete)))
         })
     }
 

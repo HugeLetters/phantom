@@ -326,7 +326,7 @@ pub enum Control {
 
 /// A service setting's text field: how it's drawn, what it shows of the settings, and its text
 /// read as the change it asks for. Only the text is read here: what the change then does, and
-/// what's refused, the service's `lifecycle::settings` decides (the fake's too).
+/// what's refused, the service's `settings_changes` decides (the fake's too).
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
     /// The field's key: `port-field`.

@@ -27,7 +27,7 @@ app alone keeps is [gui/RECIPES.md](../gui/RECIPES.md). The matches over `Settin
 6. **The GUI**, `gui/src/model/settings.rs`: one `ServiceSetting::new(…)` row in `SERVICE` (and its
    length), with its tab, control and keywords. The screen, the palette and the sheet read that
    row: add no list of settings anywhere, and nothing to the fake (`gui/src/service/memory.rs`),
-   which runs `lifecycle::settings`. A control `Control` has no kind for is a new variant there,
+   which runs `settings_changes`. A control `Control` has no kind for is a new variant there,
    with its view in `gui/src/views/settings.rs`.
 
 Tests:

@@ -15,6 +15,8 @@
 //! any before, from the number it's started at (the service's start, in nanoseconds, so a later
 //! service's are larger and never one a client still holds).
 
+#![deny(clippy::wildcard_enum_match_arm)]
+
 pub mod port;
 
 use std::collections::VecDeque;

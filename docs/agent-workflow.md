@@ -60,7 +60,7 @@
       files) gets its own issue; a new model-only cause gets an entry in #773. An oracle failure (a
       person's files) always gets its own issue at once. The *Long runs* job (engine and lifecycle at
       `PROPTEST_CASES=256`, GUI generated tests at 500) also runs on a PR that touches
-      `service/src/engine/`, `lifecycle/`, `gui/src/model`, `gui/src/tests/generated.rs`,
+      `service/src/engine/`, `lifecycle/`, `undo/`, `settings_changes/`, `gui/src/model`, `gui/src/tests/generated.rs`,
       `cases/` or `proptest-regressions/`; on any other PR it skips its steps and passes at once.
       `master` is protected: merge only on green. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
@@ -72,7 +72,7 @@
       reaches the desk through the existing automation. Run a long run locally only to reproduce
       a CI failure, with its seed (`PROPTEST_CASES` as in CI).
 
-   `lifecycle` and `machine` deny `clippy::wildcard_enum_match_arm`, so a `decide` stays one
+   `lifecycle`, `undo`, `settings_changes` and `machine` deny `clippy::wildcard_enum_match_arm`, so a `decide` stays one
    written decision per state and event. The Windows gaps CI finds are listed in
    [docs/platform-parity.md](platform-parity.md#windows-gaps).
 

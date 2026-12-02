@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
-use lifecycle::settings as rules;
 use proto::{Refusal, Request, Response, ServiceError, Setting};
+use settings_changes as rules;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
@@ -732,9 +732,9 @@ impl Service {
 
 #[cfg(test)]
 mod set_tests {
-    use lifecycle::settings::restored;
     use proptest::prelude::*;
     use proto::{Direction, SettingName, SpeedLimit};
+    use settings_changes::restored;
 
     use super::*;
 
@@ -1038,7 +1038,7 @@ mod set_tests {
             })?;
         }
 
-        /// The service's settings are the machine's (`lifecycle::settings`), as the GUI's fake's
+        /// The service's settings are the machine's (`settings_changes`), as the GUI's fake's
         /// are (`gui/src/service/memory/settings_tests.rs`), so the two can't disagree: over
         /// generated changes and undos, what it answers and keeps is what the machine decides from
         /// what it kept before.

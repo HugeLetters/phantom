@@ -64,7 +64,7 @@ mod tests {
     fn torrent(why: Option<TorrentRefusal>) -> TorrentInfo {
         let t = TorrentInfo { actions: proto::Actions::new(|_| Answer::Does), ..crate::tests::torrent(0, "Zero") };
         match why {
-            Some(why) => lifecycle::undo::view::put_back(t, why),
+            Some(why) => ::undo::view::put_back(t, why),
             None => t,
         }
     }

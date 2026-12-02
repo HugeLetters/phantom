@@ -44,7 +44,7 @@ Each pass is a question; the pointer says where to look.
   forbids it?
 - **Undo ends in a Check.** Does every undo of a Remove, Delete or Move to Trash run a Check of
   the whole torrent before it seeds? A refusal before anything moves changes nothing; a failure
-  after it began leaves what came back. See `engine/undo.rs`, `lifecycle/src/undo.rs`.
+  after it began leaves what came back. See `engine/undo.rs`, `undo/src/lib.rs`.
 - **Surprises stop.** Does a surprise stop the torrent in one of the named states (Missing
   files, Files don't match, Destination unavailable, Error) instead of a new recovery path? A
   fix that adds a path beside Check is the pattern ADR 0014 removed; if fixes in one area keep
@@ -106,7 +106,7 @@ Render with the steps in [agent-workflow.md](agent-workflow.md) (step 5), reachi
   fails one past it. Independent cases run `side_by_side`; engine properties use
   `cases::proptest!` or `cases::prop_state_machine!`.
 - **Seeds become named tests.** A fix's shrunk case is a named test, and its seed line is gone
-  from `proptest-regressions/` (`lifecycle/`, `service/`, `gui/`) in the same PR.
+  from `proptest-regressions/` (`lifecycle/`, `undo/`, `settings_changes/`, `service/`, `gui/`) in the same PR.
 - **Property first.** Is a new behavior a property or a step of the generated sequences, with an
   example test only for what can't be generated, and the PR saying why?
 - **Isolation.** Does anything that starts a real service set `PHANTOM_DATA_DIR` and

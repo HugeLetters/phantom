@@ -23,6 +23,8 @@ workspace = true
 [dependencies]
 proto.workspace = true
 lifecycle.workspace = true
+undo.workspace = true
+settings_changes.workspace = true
 machine.workspace = true
 client.workspace = true
 anyhow.workspace = true
