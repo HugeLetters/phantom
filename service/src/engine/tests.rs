@@ -6261,3 +6261,21 @@ async fn a_persons_file_at_the_path_of_a_file_set_normal_again_refuses_the_undo(
     assert!(matches!(&why, proto::CantUndo::PathTaken { .. }), "{why:?}");
     engine.stop().await;
 }
+
+/// #643: a stop, or a kill as a crash would, answers once the engine's connection to the records is
+/// closed: the next start opens them at once, as after a process that ended. The last connection
+/// closing takes the database's log (`records.db-wal`) with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_records_are_closed_when_a_stop_or_a_kill_answers() {
+    for crash in [false, true] {
+        let dir = temp();
+        let engine = engine(dir.path()).await;
+        assert!(dir.path().join("data/records.db-wal").exists(), "open, it has a log");
+        match crash {
+            true => engine.kill().await,
+            false => engine.stop().await,
+        }
+        assert!(!dir.path().join("data/records.db-wal").exists(), "closed when it answers (crash: {crash})");
+        drop(engine);
+    }
+}

@@ -683,6 +683,9 @@ impl Actor {
                     Some(Message::Kill(reply)) => {
                         self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
                         self.session.stop().await;
+                        // Gone before the answer, the records' connection with it, as a process
+                        // that died closed it: the next start opens them at once (#643).
+                        drop(self);
                         let _ = reply.send(());
                         return;
                     }
