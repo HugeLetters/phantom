@@ -1574,13 +1574,10 @@ impl Model {
                 if checked {
                     p.have = read;
                 }
-                // Missing files, or Unchecked, it isn't checked at the start: nothing is found of its own,
-                // and a file replaced by hand keeps the note of the one that was there (#663).
-                if replaced && (!p.missing.is_empty() || p.unchecked) {
-                    for f in (0..FILES).filter(|&f| !p.off[f] && self.disk[p.pack][f] == OnDisk::Absent) {
-                        p.noted[f] = Note::None;
-                    }
-                } else if replaced {
+                // Missing files, or Unchecked, it isn't checked nor added at the start: nothing is found of
+                // its own, and every note stays, that of a file replaced by hand (#663) and that of a missing
+                // one (#701), which only an add drops: it's missing again at the next start.
+                if replaced && p.missing.is_empty() && !p.unchecked {
                     // Of what it reads, only what's noted as it is, or whole, is its own (#374).
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
                     for f in (0..FILES).filter(|&f| !p.off[f]) {
@@ -4829,4 +4826,14 @@ fn an_off_file_open_with_none_had_deleted_by_hand_and_set_normal_is_downloaded_w
         HoldChecks,
         SetPriority { id: 1, file: 0, priority: Priority::Normal },
     ]);
+}
+
+/// #701, found by PR #696's long runs: a running torrent with a file put back by hand and another
+/// deleted, then two crashes. At the first start it's Missing files, so neither checked nor added to
+/// librqbit, and the missing file keeps its note: at the second start it's Missing files again. The
+/// model dropped that note, so it found nothing missing and downloaded the file anew.
+#[test]
+fn a_missing_file_keeps_its_note_through_a_start_that_doesnt_add_its_torrent() {
+    use Step::*;
+    replay(&[Add { pack: Some(1), paused: false }, PutBack { pack: 1, file: 0 }, DeleteFile { pack: 1, file: 2 }, Kill, Kill]);
 }
