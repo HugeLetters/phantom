@@ -11,7 +11,7 @@ use proto::{
     Undoable, Volume, Why as AnswerWhy,
 };
 
-use crate::machine::{State, Why};
+use crate::connection::{Lost, State};
 use crate::setting::ValueProblem;
 use crate::{Failure, LinkProblem, OpenRefusal};
 
@@ -1541,19 +1541,19 @@ pub fn connection_why(state: &State) -> Option<String> {
     match state {
         State::Lost { why, .. } => Some(sentence(&lost(why))),
         State::Stuck { refused } => Some(stuck(refused.as_deref())),
-        State::Outdated => Some(sentence(&lost(&Why::Outdated))),
+        State::Outdated => Some(sentence(&lost(&Lost::Outdated))),
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
     }
 }
 
-/// Why a link is stuck, as one sentence: the service didn't stop when asked, nor when told to quit,
+/// Why a connection is stuck, as one sentence: the service didn't stop when asked, nor when told to quit,
 /// or (`refused`, why) couldn't be told.
 pub fn stuck(refused: Option<&str>) -> String {
     match refused {
         Some(refused) => format!(
             "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit ({refused}). End phantom-service, then try again"
         ),
-        None => sentence(&lost(&Why::StillRunning)),
+        None => sentence(&lost(&Lost::StillRunning)),
     }
 }
 
@@ -1573,17 +1573,17 @@ pub fn cant_restart() -> &'static str {
 }
 
 /// Why a client lost the service, or never reached it.
-pub fn lost(why: &Why) -> String {
+pub fn lost(why: &Lost) -> String {
     match why {
-        Why::OldDidNotStop => "the old service didn't stop".into(),
-        Why::StillRunning => {
+        Lost::OldDidNotStop => "the old service didn't stop".into(),
+        Lost::StillRunning => {
             "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again".into()
         }
-        Why::DidNotStart => "the service didn't start; see service.log in the data dir".into(),
-        Why::StoppedEarly => "the service stopped right after it started; see service.log in the data dir".into(),
-        Why::Taken => "a service of another build started instead".into(),
-        Why::Outdated => "Phantom was updated: restart the app".into(),
-        Why::Failed(e) => e.clone(),
+        Lost::DidNotStart => "the service didn't start; see service.log in the data dir".into(),
+        Lost::StoppedEarly => "the service stopped right after it started; see service.log in the data dir".into(),
+        Lost::Taken => "a service of another build started instead".into(),
+        Lost::Outdated => "Phantom was updated: restart the app".into(),
+        Lost::Failed(e) => e.clone(),
     }
 }
 

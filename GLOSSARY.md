@@ -139,6 +139,12 @@ _Avoid_: daemon, engine, backend
 Something that shows and controls the service's torrents: the Phantom app or the `phantom`
 command.
 
+**Connection**:
+A client's way to the service, as `client::connection` reaches it: connecting, replacing a
+service of another build or one that's stopping, starting one, and losing it (`Lost`, with why).
+The app's connection thread runs it for as long as the app does.
+_Avoid_: link (a link is what Add takes: a magnet link or a .torrent URL)
+
 ## Actions
 
 **Add**:

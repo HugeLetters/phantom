@@ -67,12 +67,12 @@ fn a_target_that_cant_be_named_waits_for_the_hello() {
     assert!(socket.take().is_some(), "its connection is kept");
 
     // A build being installed (neither ours nor the one answering): looked at again, not stuck;
-    // the look fails the same, so the link is Lost, which retries.
+    // the look fails the same, so the connection is Lost, which retries.
     write("changing");
     *build.lock().unwrap() = Some("another".into());
     assert_eq!(socket.terminate_target(|_| refused()), Observed::Going { progress: None });
     let at = Instant::now();
-    let state = State::Terminating { deadline: at + machine::TERMINATE_WITHIN, step: machine::Step::Act };
-    assert!(matches!(machine::settle(state, &mut socket), State::Lost { why: machine::Why::Failed(_), .. }));
+    let state = State::Terminating { deadline: at + connection::TERMINATE_WITHIN, step: connection::Step::Act };
+    assert!(matches!(connection::settle(state, &mut socket), State::Lost { why: connection::Lost::Failed(_), .. }));
     let _ = std::fs::remove_dir_all(&dir);
 }

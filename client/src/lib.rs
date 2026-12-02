@@ -2,8 +2,8 @@
 //! checks the service is the build it would start and has one blocking method per request. Each answers
 //! with a [`Failure`] when it fails: refused, with the reason, or an error. [`display`] renders what it returns for people, the service's typed reasons too.
 //!
-//! Connecting is a [`machine`], shared by every client: the CLI runs it until it's connected or
-//! lost ([`Client::connect_or_spawn`]); the app's link thread runs it for as long as the app does,
+//! Connecting is a machine, [`connection`], shared by every client: the CLI runs it until it's connected or
+//! lost ([`Client::connect_or_spawn`]); the app's connection thread runs it for as long as the app does,
 //! through the same [`Socket`].
 
 use std::fs::File;
@@ -14,15 +14,15 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use machine::{Build, Do, Observed, State, World};
+use connection::{Build, Do, Observed, State, World};
 use proto::{
     AbsolutePath, AddSource, Added, Details, Refusal, Request, Response, Setting, Settings, Snapshot, Status, TorrentCommand, TorrentId,
     TorrentInfo, TorrentRefusal, data_dir, socket_path,
 };
 
+pub mod connection;
 pub mod display;
 mod link;
-pub mod machine;
 #[cfg(unix)]
 mod peer;
 pub mod setting;
@@ -149,9 +149,9 @@ impl Client {
     /// that isn't `service_exe`'s build, or is stopping, is waited for to go and replaced.
     pub fn connect_or_spawn(service_exe: &Path) -> Result<Self> {
         let mut socket = Socket::new(service_exe);
-        match machine::settle(State::Connecting, &mut socket) {
+        match connection::settle(State::Connecting, &mut socket) {
             State::Lost { why, .. } => bail!("{}", display::lost(&why)),
-            State::Outdated => bail!("{}", display::lost(&machine::Why::Outdated)),
+            State::Outdated => bail!("{}", display::lost(&connection::Lost::Outdated)),
             State::Stuck { refused } => bail!("{}", display::stuck(refused.as_deref())),
             State::Connected { .. } => Ok(socket.take().expect("connected through a hello")),
             State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => {
@@ -160,7 +160,7 @@ impl Client {
         }
     }
 
-    /// Another connection to the service a link reached, as it is: no hello, no starting one.
+    /// Another connection to the service the machine reached, as it is: no hello, no starting one.
     pub fn open() -> Result<Self> {
         Self::connect_raw()
     }
@@ -419,7 +419,7 @@ fn spawn_service(service_exe: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The socket and the real clock, which a link reaches the service through.
+/// The socket and the real clock, which a connection reaches the service through.
 pub struct Socket {
     service_exe: PathBuf,
     /// The connection that answered the last hello.
@@ -427,7 +427,7 @@ pub struct Socket {
 }
 
 impl Socket {
-    /// For a link that starts `service_exe`.
+    /// For a connection that starts `service_exe`.
     pub fn new(service_exe: &Path) -> Self {
         Self { service_exe: service_exe.to_owned(), client: None }
     }
@@ -534,8 +534,8 @@ impl World for Socket {
             Do::Hello => self.hello(),
             Do::Shutdown => {
                 if let Some(mut client) = self.client.take() {
-                    // However it ends, the link looks again.
-                    let _ = client.reader.get_ref().set_read_timeout(Some(machine::REPLACE_WITHIN));
+                    // However it ends, the connection looks again.
+                    let _ = client.reader.get_ref().set_read_timeout(Some(connection::REPLACE_WITHIN));
                     let _ = client.shutdown().and_then(|()| client.wait_closed());
                 }
                 Observed::Closed
@@ -576,7 +576,7 @@ mod peer {
     }
 }
 
-/// How long a service has to answer a link's hello.
+/// How long a service has to answer a connection's hello.
 const HELLO_WITHIN: Duration = Duration::from_secs(5);
 
 /// With nothing on the socket: Going while a service still holds the data dir, else Gone.

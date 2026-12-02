@@ -1,15 +1,15 @@
 //! The real service, over its Unix socket.
 //!
-//! One link thread owns the connection: it runs `client`'s [`machine`] (connecting, replacing a
+//! One connection thread owns the connection: it runs `client`'s [`connection`] (connecting, replacing a
 //! service from another build or one that's stopping, starting one), and once connected
 //! subscribes on the long-lived connection that keeps the service running while the app is open
 //! (window closed or not). A reader thread forwards each snapshot the service pushes, with the
-//! details of the torrents the app watches; the stream ending is how the link learns the service
+//! details of the torrents the app watches; the stream ending is how the thread learns the service
 //! went. Nothing polls, and nothing else connects, starts or replaces a service.
 //!
-//! A command is a message to the link with its completion ([ADR 0007]): held until connected
+//! A command is a message to the thread with its completion ([ADR 0007]): held until connected
 //! (also while a service that stopped or crashed is restarted), failed while lost or outdated.
-//! Once connected the link opens it a connection of its own, on its own thread, so a .torrent URL
+//! Once connected the thread opens it a connection of its own, on its own thread, so a .torrent URL
 //! that takes a while to download never blocks pausing or the list; the thread queues the
 //! command's completion, with the result, after a snapshot it takes on that connection, so the
 //! answer's effect shows first (the app keeps the later of two snapshots).
@@ -23,7 +23,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
-use client::machine::{self, Command, Do, Event, Observed, Requests, State, Verdict, Why, World};
+use client::connection::{self, Command, Do, Event, Lost, Observed, Requests, State, Verdict, World};
 use client::{Client, Failure, Socket, Watcher, display};
 use proto::{AbsolutePath, AddSource, Added, Refusal, Setting, Settings, TorrentCommand, TorrentId};
 
@@ -33,14 +33,14 @@ use rune::Tx;
 
 pub struct SocketService {
     shared: Arc<Shared>,
-    link: Sender<ToLink>,
+    thread: Sender<ToThread>,
 }
 
-/// A command, given the connection the link opened for it, or why there's none.
+/// A command, given the connection the thread opened for it, or why there's none.
 type Job = Box<dyn FnOnce(Result<Client, Failure>) + Send>;
 
-/// What the link hears.
-enum ToLink {
+/// What the thread hears.
+enum ToThread {
     Job(Job),
     /// The person tries again.
     Retry,
@@ -72,34 +72,34 @@ impl Shared {
 }
 
 impl SocketService {
-    /// Starts the link thread, which starts the service if none is running.
+    /// Starts the connection thread, which starts the service if none is running.
     pub fn start(wake: impl Fn() + Send + Sync + 'static) -> Self {
-        Self::link(wake, |_| Link::new(State::Connecting, socket()))
+        Self::spawn(wake, |_| ConnectionThread::new(State::Connecting, socket()))
     }
 
     /// As [`start`](Self::start), but connects and takes the first snapshot before returning, for
     /// headless runs whose virtual clock would otherwise draw before the list arrives.
     pub fn start_loaded(wake: impl Fn() + Send + Sync + 'static) -> Self {
-        Self::link(wake, |shared| {
-            let mut link = Link::new(State::Connecting, socket());
-            link.state = machine::settle(State::Connecting, &mut link.socket);
-            link.show(shared);
+        Self::spawn(wake, |shared| {
+            let mut owner = ConnectionThread::new(State::Connecting, socket());
+            owner.state = connection::settle(State::Connecting, &mut owner.socket);
+            owner.show(shared);
             if let Ok(snapshot) = Client::open().and_then(|c| Ok(c.snapshot(Vec::new())?)) {
                 shared.live(Live::Snapshot(snapshot));
             }
-            link
+            owner
         })
     }
 
-    fn link(wake: impl Fn() + Send + Sync + 'static, link: impl FnOnce(&Shared) -> Link) -> Self {
+    fn spawn(wake: impl Fn() + Send + Sync + 'static, owner: impl FnOnce(&Shared) -> ConnectionThread) -> Self {
         let shared =
             Arc::new(Shared { incoming: Mutex::default(), watching: Mutex::default(), watcher: Mutex::default(), wake: Box::new(wake) });
-        let (to_link, heard) = mpsc::channel();
-        let mut link = link(&shared);
-        let on_link = shared.clone();
-        let ended = to_link.clone();
-        thread::spawn(move || link.run(&on_link, &heard, &ended));
-        Self { shared, link: to_link }
+        let (to_thread, heard) = mpsc::channel();
+        let mut owner = owner(&shared);
+        let on_thread = shared.clone();
+        let ended = to_thread.clone();
+        thread::spawn(move || owner.run(&on_thread, &heard, &ended));
+        Self { shared, thread: to_thread }
     }
 
     /// Runs `op` on a connection of its own, then takes a snapshot on it so its effect shows at
@@ -120,8 +120,8 @@ impl SocketService {
                 Err(e) => shared.push(answer(done, Err(e))),
             }
         });
-        // The link only ends with the app.
-        let _ = self.link.send(ToLink::Job(job));
+        // The thread only ends with the app.
+        let _ = self.thread.send(ToThread::Job(job));
     }
 }
 
@@ -209,8 +209,8 @@ impl Service for SocketService {
     }
 
     fn retry(&mut self) {
-        // The link only ends with the app.
-        let _ = self.link.send(ToLink::Retry);
+        // The thread only ends with the app.
+        let _ = self.thread.send(ToThread::Retry);
     }
 
     fn poll(&mut self, _now: f64) -> Vec<Incoming> {
@@ -235,29 +235,29 @@ fn add(c: &mut Client, request: &AddRequest, destination: Option<AbsolutePath>) 
     c.add(source, false, destination)
 }
 
-/// The link thread's own: the machine's state and the socket it runs through, whose connection,
-/// once connected, keeps the service running until the link subscribes on it.
-struct Link {
+/// The connection thread's own: the machine's state and the socket it runs through, whose connection,
+/// once connected, keeps the service running until the thread subscribes on it.
+struct ConnectionThread {
     state: State,
     socket: Socket,
     /// Its connection is the subscription numbered this, whose reader thread tells when it ends.
     subscribed: Option<u64>,
     /// Subscriptions so far.
     subscriptions: u64,
-    /// Commands that came before the link connected: the machine says what becomes of each.
+    /// Commands that came before the thread connected: the machine says what becomes of each.
     requests: Requests<Job>,
     /// The state the app was last told.
     shown: Option<State>,
 }
 
-impl Link {
+impl ConnectionThread {
     fn new(state: State, socket: Socket) -> Self {
         Self { state, socket, subscribed: None, subscriptions: 0, requests: Requests::default(), shown: None }
     }
 
-    /// Runs the link until the app ends: turns of the machine, and once connected the
+    /// Runs the thread until the app ends: turns of the machine, and once connected the
     /// subscription and commands as they come.
-    fn run(&mut self, shared: &Arc<Shared>, heard: &Receiver<ToLink>, ended: &Sender<ToLink>) {
+    fn run(&mut self, shared: &Arc<Shared>, heard: &Receiver<ToThread>, ended: &Sender<ToThread>) {
         loop {
             self.show(shared);
             if matches!(self.state, State::Connected { .. }) {
@@ -266,7 +266,7 @@ impl Link {
             let held = self.requests.settle(&self.state);
             self.carry_out(held);
             let now = Instant::now();
-            let until = match machine::next(&self.state, now) {
+            let until = match connection::next(&self.state, now) {
                 Some(Do::Wait(until)) => Some(until),
                 Some(act) => {
                     let what = self.socket.run(&act);
@@ -281,19 +281,19 @@ impl Link {
                 None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match received {
-                Ok(ToLink::Job(job)) => {
+                Ok(ToThread::Job(job)) => {
                     let verdicts = self.requests.ask(&self.state, job);
                     self.carry_out(verdicts);
                 }
-                Ok(ToLink::Retry) => {
-                    self.state = machine::decide(&self.state, &Event::Command(Command::Retry)).expect("trying again is never refused");
+                Ok(ToThread::Retry) => {
+                    self.state = connection::decide(&self.state, &Event::Command(Command::Retry)).expect("trying again is never refused");
                 }
-                // An older one's end, closed when the link was no longer connected, is no news.
-                Ok(ToLink::Ended { n, what }) if self.subscribed == Some(n) => {
+                // An older one's end, closed when the thread was no longer connected, is no news.
+                Ok(ToThread::Ended { n, what }) if self.subscribed == Some(n) => {
                     self.subscribed = None;
                     self.observe(shared, what);
                 }
-                Ok(ToLink::Ended { .. }) => {}
+                Ok(ToThread::Ended { .. }) => {}
                 Err(RecvTimeoutError::Timeout) => self.observe(shared, Observed::Tick),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -310,9 +310,9 @@ impl Link {
         }
     }
 
-    /// Subscribes on the link's connection, unless it has; a reader thread forwards the snapshots
-    /// and tells the link when the stream ends: the service going, or gone.
-    fn subscribe(&mut self, shared: &Arc<Shared>, ended: &Sender<ToLink>) {
+    /// Subscribes on the thread's connection, unless it has; a reader thread forwards the snapshots
+    /// and tells the thread when the stream ends: the service going, or gone.
+    fn subscribe(&mut self, shared: &Arc<Shared>, ended: &Sender<ToThread>) {
         if self.subscribed.is_some() {
             return;
         }
@@ -341,18 +341,19 @@ impl Link {
                     Err(_) => break Observed::Closed,
                 }
             };
-            let _ = ended.send(ToLink::Ended { n, what });
+            let _ = ended.send(ToThread::Ended { n, what });
         });
     }
 
     fn observe(&mut self, shared: &Shared, what: Observed) {
-        self.state = machine::decide(&self.state, &Event::Observed { what, at: Instant::now() }).expect("observations are never refused");
+        self.state =
+            connection::decide(&self.state, &Event::Observed { what, at: Instant::now() }).expect("observations are never refused");
         if matches!(self.state, State::Connected { .. }) {
             return;
         }
         // The connection of a hello that led nowhere is dropped, not kept open. One from another
         // build leads to its Shutdown, which is sent on it.
-        if machine::next(&self.state, Instant::now()) != Some(Do::Shutdown) {
+        if connection::next(&self.state, Instant::now()) != Some(Do::Shutdown) {
             drop(self.socket.take());
         }
         // No longer connected: a subscription left ends, and its end is no news.
@@ -371,7 +372,7 @@ impl Link {
     }
 }
 
-/// Runs a command on a connection the link opens for it, on a thread of its own.
+/// Runs a command on a connection the thread opens for it, on a thread of its own.
 fn start(job: Job) {
     match Client::open() {
         Ok(connection) => drop(thread::spawn(move || job(Ok(connection)))),
@@ -379,7 +380,7 @@ fn start(job: Job) {
     }
 }
 
-fn lost(why: &Why) -> Failure {
+fn lost(why: &Lost) -> Failure {
     anyhow!("{}", display::lost(why)).into()
 }
 

@@ -548,7 +548,7 @@ pub enum Fault {
 }
 
 /// How long a client waits for a service it asked to go, or saw stopping, before it tells it to
-/// quit (`client::machine`). For one it asked, counted from the last rise it saw in the stop's
+/// quit (`client::connection`). For one it asked, counted from the last rise it saw in the stop's
 /// progress ([`Response::Stopping`]), so a long stop that goes on is never cut short (#625).
 pub const REPLACE_WITHIN: Duration = Duration::from_secs(30);
 

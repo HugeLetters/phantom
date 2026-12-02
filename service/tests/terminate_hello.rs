@@ -14,7 +14,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use client::Socket;
-use client::machine::{Build, Do, Observed, World};
+use client::connection::{Build, Do, Observed, World};
 use proto::{Refusal, Response, socket_path};
 
 mod fake;
@@ -80,7 +80,7 @@ fn a_hello_refused_or_unanswered_is_told_to_quit_and_an_updated_build_is_not() {
     let _log = fake::isolate(dir.path());
     let copy = dir.path().join("phantom-service");
     std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
-    // The link's own build, then the build installed since: only the hash counts.
+    // The client's own build, then the build installed since: only the hash counts.
     let exe = dir.path().join("installed");
     std::fs::write(&exe, "ours").unwrap();
     let mut socket = Socket::new(&exe);

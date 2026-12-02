@@ -1,4 +1,4 @@
-//! The link thread against a stand-in for a service of another build, over a real socket in a
+//! The connection thread against a stand-in for a service of another build, over a real socket in a
 //! temp data dir.
 
 use std::fs::File;
@@ -11,7 +11,7 @@ use proto::{Request, Response, socket_path};
 
 use super::*;
 
-/// The data and download dirs in `dir`, and what the link would start: any file, as only its hash
+/// The data and download dirs in `dir`, and what the thread would start: any file, as only its hash
 /// is ours (it can't be run, so a start fails, which is past what these tests look at).
 fn isolate(dir: &std::path::Path) -> std::path::PathBuf {
     // SAFETY: nextest runs each test in a process of its own, so nothing else reads the
@@ -56,7 +56,7 @@ fn other_build_service(told: mpsc::Sender<()>) {
     });
 }
 
-/// The app's link meets a service of another build: it asks that service to stop, on the
+/// The app's connection thread meets a service of another build: it asks that service to stop, on the
 /// connection its hello came through, rather than dropping that connection first and asking
 /// nobody (the app stuck on "Restarting the service…" until the deadline, again and again).
 #[test]
@@ -66,20 +66,20 @@ fn the_link_asks_a_service_of_another_build_to_stop() {
 
     let (told, shutdown) = mpsc::channel();
     other_build_service(told);
-    let service = SocketService::link(|| {}, |_| Link::new(State::Connecting, Socket::new(&ours)));
+    let service = SocketService::spawn(|| {}, |_| ConnectionThread::new(State::Connecting, Socket::new(&ours)));
 
     shutdown.recv_timeout(Duration::from_secs(10)).expect("the service of another build was asked to stop");
     drop(service);
 }
 
-/// Try again reaches the link thread: a stuck link connects anew (and, with nothing on the socket,
+/// Try again reaches the connection thread: a stuck connection connects anew (and, with nothing on the socket,
 /// goes on to start a service).
 #[test]
 fn try_again_takes_the_link_out_of_stuck() {
     let dir = tempfile::tempdir().unwrap();
     let ours = isolate(dir.path());
     let stuck = State::Stuck { refused: None };
-    let mut service = SocketService::link(|| {}, |_| Link::new(stuck.clone(), Socket::new(&ours)));
+    let mut service = SocketService::spawn(|| {}, |_| ConnectionThread::new(stuck.clone(), Socket::new(&ours)));
     let states = |service: &mut SocketService| -> Vec<State> {
         service
             .poll(0.0)
@@ -93,7 +93,7 @@ fn try_again_takes_the_link_out_of_stuck() {
     let until = Instant::now() + Duration::from_secs(10);
     let mut seen = Vec::new();
     while !seen.contains(&stuck) {
-        assert!(Instant::now() < until, "the link never showed stuck: {seen:?}");
+        assert!(Instant::now() < until, "the thread never showed stuck: {seen:?}");
         seen.extend(states(&mut service));
         thread::sleep(Duration::from_millis(10));
     }

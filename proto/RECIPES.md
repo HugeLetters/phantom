@@ -22,7 +22,7 @@ The compiler lists what is left: `Service::handle` and the matches over `Action`
    answers, a variant of `Message` (`service/src/engine/actor.rs`), its arm in the actor's loop and
    its method on `Engine` (`service/src/engine/mod.rs`).
 4. **The client**: one method on `Client` (`client/src/lib.rs`) for the request; the words of each
-   new refusal in `refusal` and the answers' words in `client/src/display.rs`. `client::machine`
+   new refusal in `refusal` and the answers' words in `client/src/display.rs`. `client::connection`
    routes every request alike: add nothing there.
 5. **The fake and the seam**, `gui/src/service/mod.rs`: a method of the `Service` trait, its
    `SocketService` body in `socket.rs` (a call of the `Client` method) and its `MemoryService`

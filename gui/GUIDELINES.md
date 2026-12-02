@@ -23,7 +23,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   "Another Phantom is still running" with Try again. Enforced:
   `a_wrong_connection_offers_its_button_after_its_words` in `gui/src/tests/notices.rs` (the words
   and their button) and `a_service_that_wont_go_is_told_to_quit_then_stuck` in
-  `client/src/machine/tests.rs` (the link gets there, and stops).
+  `client/src/connection/tests.rs` (the connection gets there, and stops).
 
 ## Layout
 

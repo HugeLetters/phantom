@@ -1,4 +1,4 @@
-//! The link against a fake world on a virtual clock: whatever holds the data dir (nothing, our
+//! The connection against a fake world on a virtual clock: whatever holds the data dir (nothing, our
 //! build, another build, one starting or stopping, each taking its time), how a service started
 //! does, and what happens to it while connected (properties from #113); and the requests that
 //! come in between: held, run or refused as the machine says (#121).
@@ -12,7 +12,7 @@ use super::*;
 /// A service in the fake world.
 #[derive(Debug, Clone)]
 struct Service {
-    /// Which one it is, so the link can be held to asking each to stop at most once.
+    /// Which one it is, so the connection can be held to asking each to stop at most once.
     id: usize,
     build: Is,
     /// Holds the data dir from then on; before it's a process that hasn't taken the lock yet.
@@ -53,7 +53,7 @@ enum Is {
 }
 
 impl Is {
-    /// As the link's hello tells it.
+    /// As the connection's hello tells it.
     fn seen(self) -> Build {
         match self {
             Is::Ours => Build::Ours,
@@ -63,7 +63,7 @@ impl Is {
     }
 }
 
-/// What a service the link starts does.
+/// What a service the connection starts does.
 #[derive(Debug, Clone)]
 enum Start {
     /// It can't be run.
@@ -75,7 +75,7 @@ enum Start {
     Starts { build: Is, locks_in: Duration, up_in: Duration },
 }
 
-/// Something that happens to the service while the link is connected, `after` the last.
+/// Something that happens to the service while the connection is connected, `after` the last.
 #[derive(Debug, Clone)]
 enum Trouble {
     Crash,
@@ -90,9 +90,9 @@ struct Fake {
     troubles: Vec<(Duration, Trouble)>,
     /// The last observation, so `Shutdown` can tell whether it came after a hello.
     last: Option<Observed>,
-    /// The services the link asked to stop.
+    /// The services the connection asked to stop.
     asked: Vec<usize>,
-    /// The services the link told to quit.
+    /// The services the connection told to quit.
     signalled: Vec<usize>,
     /// Services so far, for the next's id.
     services: usize,
@@ -128,7 +128,7 @@ impl Fake {
     /// Whether the services in this world do what's asked in time.
     fn works(&self) -> bool {
         let margin = 2 * TICK;
-        // Gone within the deadline from when the link first sees it: once up and asked to stop, or
+        // Gone within the deadline from when the connection first sees it: once up and asked to stop, or
         // else once told to quit, at that deadline.
         let gone = |s: &Service| s.gone_at.or(s.stops_in.map(|d| s.up_at.max(self.now) + d));
         let asked = |s: &Service| gone(s).is_some_and(|gone| gone + margin < self.now + REPLACE_WITHIN);
@@ -306,7 +306,7 @@ struct Turn {
     service: Option<usize>,
 }
 
-/// The link in `world` from Connecting, until it's connected with no trouble left, outdated, or
+/// The connection in `world` from Connecting, until it's connected with no trouble left, outdated, or
 /// has taken `turns`.
 fn run(world: &mut Fake, turns: usize) -> Vec<Turn> {
     let mut state = State::Connecting;
@@ -334,7 +334,7 @@ fn connected(state: &State) -> bool {
     matches!(state, State::Connected { .. })
 }
 
-/// Where a link settles: connected, lost, stuck or outdated, after the turns in between.
+/// Where a connection settles: connected, lost, stuck or outdated, after the turns in between.
 fn settles(state: &State) -> bool {
     matches!(state, State::Connected { .. } | State::Lost { .. } | State::Stuck { .. } | State::Outdated)
 }
@@ -354,7 +354,7 @@ proptest! {
                 prop_assert_eq!(after == State::Outdated, what == Observed::Hello { build: Build::Updated });
             }
             if matches!(before, State::Spawning { .. }) && what == (Observed::Hello { build: Build::Other }) {
-                prop_assert!(matches!(after, State::Lost { why: Why::Taken, .. }), "{:?}", after);
+                prop_assert!(matches!(after, State::Lost { why: Lost::Taken, .. }), "{:?}", after);
             }
         }
     }
@@ -382,7 +382,7 @@ proptest! {
         }
     }
 
-    /// Wherever it is, a link is connected, lost or outdated within `TURNS`.
+    /// Wherever it is, a connection is connected, lost or outdated within `TURNS`.
     #[test]
     fn it_settles_within_the_turns(mut world in fake()) {
         let mut since = 0;
@@ -392,7 +392,7 @@ proptest! {
         }
     }
 
-    /// With services that stop and start in time, the link connects within `TURNS`, at first and
+    /// With services that stop and start in time, the connection connects within `TURNS`, at first and
     /// after each trouble (a service that stops or crashes after a while is no service: it starts
     /// a new one, and requests wait), and is never lost or outdated.
     #[test]
@@ -407,7 +407,7 @@ proptest! {
         prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
     }
 
-    /// A service is asked to make way once at most between two connections: a link never goes
+    /// A service is asked to make way once at most between two connections: a connection never goes
     /// round Replacing, Lost and Connecting back to asking the same service again, waiting again
     /// for as long as it runs. (One only seen stopping is waited for, Lost and looked at again, as
     /// long as it takes: that's no asking.)
@@ -428,7 +428,7 @@ proptest! {
     }
 
     /// A service of another build that goes neither when asked nor when told to quit: told once
-    /// the asking's deadline passed, then stuck, where the link does nothing more (no retry by
+    /// the asking's deadline passed, then stuck, where the connection does nothing more (no retry by
     /// itself), and never lost.
     #[test]
     fn a_service_that_wont_go_is_told_to_quit_then_stuck(mut world in fake().prop_map(older_that_stays)) {
@@ -508,7 +508,7 @@ proptest! {
             prop_assert_ne!(act.as_ref(), Some(&Do::Terminate));
             prop_assert!(!matches!(after, State::Stuck { .. }), "stuck");
         }
-        let lost = trace.iter().any(|t| matches!(t.after, State::Lost { why: Why::OldDidNotStop, .. }));
+        let lost = trace.iter().any(|t| matches!(t.after, State::Lost { why: Lost::OldDidNotStop, .. }));
         prop_assert!(lost, "lost while it stops");
         prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
     }
@@ -548,8 +548,16 @@ fn base() -> Instant {
     *BASE.get_or_init(Instant::now)
 }
 
-fn whys() -> Vec<Why> {
-    vec![Why::OldDidNotStop, Why::StillRunning, Why::DidNotStart, Why::StoppedEarly, Why::Taken, Why::Outdated, Why::Failed("x".into())]
+fn losses() -> Vec<Lost> {
+    vec![
+        Lost::OldDidNotStop,
+        Lost::StillRunning,
+        Lost::DidNotStart,
+        Lost::StoppedEarly,
+        Lost::Taken,
+        Lost::Outdated,
+        Lost::Failed("x".into()),
+    ]
 }
 
 every!(State {
@@ -561,7 +569,7 @@ every!(State {
     State::Stuck { .. } => [None, Some("x".to_owned())].map(|refused| State::Stuck { refused }),
     State::Spawning { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Spawning { deadline: base(), step }),
     State::Connected { .. } => [State::Connected { since: base() }],
-    State::Lost { .. } => whys().into_iter().map(|why| State::Lost { why, retry_at: base() }),
+    State::Lost { .. } => losses().into_iter().map(|why| State::Lost { why, retry_at: base() }),
     State::Outdated => [State::Outdated],
 });
 
@@ -589,16 +597,16 @@ fn waiting(s: &State) -> bool {
     matches!(s, State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. })
 }
 
-fn why_of(s: &State) -> Option<Why> {
+fn why_of(s: &State) -> Option<Lost> {
     match s {
         State::Lost { why, .. } => Some(why.clone()),
-        State::Stuck { .. } => Some(Why::StillRunning),
-        State::Outdated => Some(Why::Outdated),
+        State::Stuck { .. } => Some(Lost::StillRunning),
+        State::Outdated => Some(Lost::Outdated),
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
     }
 }
 
-fn decide_rows() -> Vec<DecideRow<Link>> {
+fn decide_rows() -> Vec<DecideRow<Connection>> {
     vec![
         Row {
             says: "a request in a state that's reached or being reached leaves it as it is",
@@ -616,7 +624,7 @@ fn decide_rows() -> Vec<DecideRow<Link>> {
             then: |_, _, out| out.as_ref() == Ok(&State::Connecting),
         },
         Row {
-            says: "trying again anywhere else changes nothing: the link is on its way already",
+            says: "trying again anywhere else changes nothing: the connection is on its way already",
             when: |s, e| matches!(e, Event::Command(Command::Retry)) && !matches!(s, State::Stuck { .. }),
             then: |s, _, out| out.as_ref() == Ok(s),
         },
@@ -627,8 +635,8 @@ fn decide_rows() -> Vec<DecideRow<Link>> {
 /// What a service that won't go comes to: one asked to stop (another build) is told to quit past
 /// the asking's deadline, stuck past the telling's, and stuck it stays whatever is observed, never
 /// lost on the way but by a failed hello, so it never tries again by itself. One only seen stopping
-/// (ours too) is never told: past the deadline the link is lost, and looks again by itself.
-fn wont_go() -> Vec<DecideRow<Link>> {
+/// (ours too) is never told: past the deadline the connection is lost, and looks again by itself.
+fn wont_go() -> Vec<DecideRow<Connection>> {
     fn tick_at(e: &Event) -> Option<Instant> {
         match e {
             Event::Observed { what: Observed::Tick, at } => Some(*at),
@@ -644,7 +652,7 @@ fn wont_go() -> Vec<DecideRow<Link>> {
         }),
         Row::always("a tick past the deadline of one only seen stopping: lost, never told", |s, e, out| match (s, tick_at(e)) {
             (State::Replacing { deadline, asked: false, .. }, Some(at)) if at >= *deadline => {
-                *out == Ok(State::Lost { why: Why::OldDidNotStop, retry_at: at + RETRY_AFTER })
+                *out == Ok(State::Lost { why: Lost::OldDidNotStop, retry_at: at + RETRY_AFTER })
             }
             _ => true,
         }),
@@ -683,7 +691,7 @@ fn wont_go() -> Vec<DecideRow<Link>> {
         }),
         Row::always("a hello that fails while it's looked at: lost, as anywhere else", |s, e, out| match (s, e) {
             (State::Terminating { step: Step::LookAt(_), .. }, Event::Observed { what: Observed::Failed(why), at }) => {
-                *out == Ok(State::Lost { why: Why::Failed(why.clone()), retry_at: *at + RETRY_AFTER })
+                *out == Ok(State::Lost { why: Lost::Failed(why.clone()), retry_at: *at + RETRY_AFTER })
             }
             _ => true,
         }),
@@ -730,25 +738,25 @@ fn a_request_routes_by_the_state() {
 
 #[test]
 fn decide_by_the_table() {
-    decide_table::<Link>(&decide_rows(), &wont_go());
+    decide_table::<Connection>(&decide_rows(), &wont_go());
 }
 
 #[test]
 fn decide_by_generated_sequences() {
-    sequences::<Link>(State::every(), 12, &decide_rows(), &wont_go());
+    sequences::<Connection>(State::every(), 12, &decide_rows(), &wont_go());
 }
 
 /// A request in the driver: the number it came as.
 type Job = u32;
 
-/// A link with requests, in a fake world: turns of the link, and requests asked between them.
+/// A connection with requests, in a fake world: turns of the connection, and requests asked between them.
 struct Driver {
     world: Fake,
     state: State,
     requests: Requests<Job>,
     asked: Job,
     ran: Vec<Job>,
-    refused: Vec<(Job, Why)>,
+    refused: Vec<(Job, Lost)>,
 }
 
 impl Driver {
@@ -783,7 +791,7 @@ impl Driver {
         self.carry_out(verdicts)
     }
 
-    /// One turn of the link, then what's held settled; false when it has none to take.
+    /// One turn of the connection, then what's held settled; false when it has none to take.
     fn turn(&mut self) -> Result<bool, TestCaseError> {
         let act = next(&self.state, self.world.now());
         let what = match &act {
@@ -812,9 +820,9 @@ fn ops() -> impl Strategy<Value = Vec<Op>> {
 }
 
 proptest! {
-    /// Requests interleaved with a link's turns in any world: each is run exactly once, or refused
+    /// Requests interleaved with a connection's turns in any world: each is run exactly once, or refused
     /// with why; none runs while not connected (nor is refused unless lost or outdated); the held
-    /// run in the order they came, after the link connects; and none is left held once it settles.
+    /// run in the order they came, after the connection connects; and none is left held once it settles.
     #[test]
     fn every_request_runs_once_or_is_refused(world in fake(), ops in ops()) {
         let mut d = Driver::new(world);
@@ -843,7 +851,7 @@ proptest! {
         prop_assert!(d.ran.windows(2).all(|w| w[0] < w[1]), "ran out of order: {:?}", d.ran);
     }
 
-    /// Asked while the link is being reached, a request waits, and once it connects runs: with a
+    /// Asked while the connection is being reached, a request waits, and once it connects runs: with a
     /// working service, none is ever refused.
     #[test]
     fn with_a_working_service_none_is_refused(world in fake().prop_filter("works", Fake::works), ops in ops()) {
