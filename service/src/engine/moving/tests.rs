@@ -209,7 +209,11 @@ cases::proptest! {
         let staged = stage(&plan, |_, _| {}, &stop, &between);
         let destroyed = destroyed.into_inner();
         let stopped = stop.load(Ordering::SeqCst);
-        if deleted_staged.get() && !stopped {
+        // A file it moves gone before its turn: the move never goes on without it (ADR 0014).
+        let gone_moving = c.gone.is_some_and(|n| !kept(n));
+        if gone_moving {
+            prop_assert!(staged.is_err(), "a source gone, staged all the same: {staged:?}");
+        } else if deleted_staged.get() && !stopped && !source_gone.get() {
             prop_assert!(matches!(staged, Err(Stop::Failed(NotMoved::CopyGone { .. }))), "a staged file deleted: {staged:?}");
         }
         // How it ends: moved, or back where it was, always, whatever the person deleted meanwhile.
@@ -519,11 +523,11 @@ fn a_landing_taken_back_leaves_every_original_and_what_replace_was_chosen_for() 
 }
 
 /// A nit of #264's seventh review: a file the person put in place of an original before its turn
-/// to stage (another file at its path, not the one the plan found) stays out of the move. Renamed
-/// into staging, a move going back would send the person's file to the Trash, as a copy whose
-/// original is gone.
+/// to stage (another file at its path, not the one the plan found) isn't staged, and fails the move
+/// (ADR 0014: a surprise takes it back). Renamed into staging, a move going back would send the
+/// person's file to the Trash, as a copy whose original is gone.
 #[test]
-fn a_file_put_in_place_of_an_original_before_its_turn_stays_out_of_the_move() {
+fn a_file_put_in_place_of_an_original_before_its_turn_fails_the_move_and_stays_where_it_is() {
     for renames in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let (plan, trash, trash_dir) = set_up(dir.path(), None, None, renames);
@@ -532,9 +536,8 @@ fn a_file_put_in_place_of_an_original_before_its_turn_stays_out_of_the_move() {
         let mine = vec![9; bytes(2).len()];
         std::fs::write(plan.from.join("t/mine"), &mine).unwrap();
         std::fs::rename(plan.from.join("t/mine"), &old).unwrap();
-        let mut plan = plan;
-        staged(&mut plan);
-        assert_eq!(plan.items[2].staged, None, "renames {renames}: not staged");
+        let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| true);
+        assert!(matches!(staged, Err(Stop::Failed(NotMoved::SourceReplaced { .. }))), "renames {renames}: {staged:?}");
         assert_eq!(restore(&plan, &trash, &Progress::default()), Restored { warnings: Vec::new(), replaced: true }, "renames {renames}");
         assert_eq!(std::fs::read(&old).unwrap(), mine, "renames {renames}: the person's, where they put it");
         assert!(all_bytes(&trash_dir).is_empty(), "renames {renames}: nothing in the Trash");
@@ -559,9 +562,9 @@ fn use_existing_with_the_persons_file_gone_by_the_end_keeps_the_torrents_own_cop
 
 /// Use existing, the person's file gone by the end, and the torrent's own copy can't take the free
 /// path (here: its folder there made read-only as the last file lands): the copy stays in the old
-/// destination, and the file is missing in the new one, so the person is told.
+/// destination, told as a warning; what's at the new path then is the size check's (ADR 0014).
 #[test]
-fn use_existing_whose_own_copy_cant_take_the_free_path_is_missing() {
+fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() {
     use std::os::unix::fs::PermissionsExt;
     for renames in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -579,8 +582,6 @@ fn use_existing_whose_own_copy_cant_take_the_free_path_is_missing() {
         let warnings = finish(&plan, &trash, &locked);
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(warnings.as_ref().is_ok_and(|w| w.len() == 1), "renames {renames}: {warnings:?}");
-        left_out(&mut plan);
-        assert_eq!(plan.missing(), vec![0], "renames {renames}: a.bin is missing");
         assert_eq!(std::fs::read(plan.from.join("t/a.bin")).unwrap(), bytes(0), "renames {renames}: its own copy, where it was");
     }
 }

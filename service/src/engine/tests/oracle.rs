@@ -1215,8 +1215,6 @@ impl World {
             (Do::Add, Ok(Some(id))) => self.id = Some(id),
             (Do::Resume, Ok(_)) => self.paused = false,
             (Do::Pause, Ok(_)) => self.paused = true,
-            // Moved, without the files that weren't there: the choice it was sent with was taken.
-            (Do::Move { .. }, Err(Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::MovedWithout { .. }, .. }))) => {}
             // Refused: nothing is asked of it, so nothing allowed or excused by it.
             (_, Err(_)) if meanwhile.is_none() => {
                 self.recent = recent;
@@ -1821,19 +1819,20 @@ async fn a_file_off_and_gone_set_normal_while_stopped_is_downloaded() {
     .await;
 }
 
-/// Moved without a file that was gone, using another that was there: the answer is no refusal, and
-/// what the choice allowed stays allowed.
+/// A Move while a file is gone (a link at its path), with another there at the new place: refused
+/// (ADR 0014: Check first), so the choice it was sent with takes nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_without_a_missing_file_takes_the_choice_it_was_sent_with() {
+async fn a_move_while_a_file_is_missing_takes_nothing_it_was_sent_to_take() {
     let put = Step::By(By::PutAtTarget { file: B, kind: Shorter });
     let gone = [Step::By(By::Put { file: 0, kind: Link }), Step::Do(Do::TrashFile { file: 2 }), Step::Settle];
     let steps = [gone.to_vec(), vec![Step::PeerOpens, Step::Settle, put, Step::Do(Do::Move { replace: false })]].concat();
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, false).await;
 }
 
-/// #406: a Move that uses one file there leaves the person's where another was missing as it is.
+/// #406, ADR 0014: a Move asked to use one file there, while another is missing with the person's
+/// file at its path, is refused: neither the person's file nor the one at the new place is taken.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_that_uses_a_file_there_leaves_one_where_a_file_was_missing() {
+async fn a_move_while_a_file_is_missing_leaves_the_persons_file_there_and_takes_none() {
     let cases = [Same, Shorter, Empty, OnePiece, Cut, HardLink, Edit, Longer].into_iter().flat_map(|kind| {
         [false, true].map(|peer| {
             let gone = [Step::Settle, Step::By(By::TakeAway { file: B }), Step::Settle, put(kind)];

@@ -878,9 +878,9 @@ async fn a_move_of_a_torrent_whose_files_dont_match_leaves_the_persons_file() {
 }
 
 /// A Rename (a Move within its destination under a new name) of a torrent whose files don't match
-/// takes only its own too: the person's file stays at the old name, where they put it. Its undo is
-/// refused while the old name holds it, as a Rename into anything there is (never merged into a
-/// folder): nothing moves, and the person's file is as it was.
+/// takes only its own too: the person's file stays at the old name, where they put it, and it's
+/// missing at the new one. Its undo, a Rename back, is refused while files are missing (ADR 0014:
+/// Check first): nothing moves, and the person's file is as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rename_of_a_torrent_whose_files_dont_match_leaves_the_persons_file_at_the_old_name() {
     let dir = temp();
@@ -894,7 +894,29 @@ async fn a_rename_of_a_torrent_whose_files_dont_match_leaves_the_persons_file_at
     assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
     let refused = engine.undo().await.unwrap_err();
     let Failure::Refused(proto::Refusal::Undo { why, .. }) = refused else { panic!("{refused:?}") };
-    assert_eq!(why, proto::CantUndo::PathTaken { path: AbsolutePath::new(downloads.join("pack")).unwrap() });
+    let files_missing = proto::Refusal::Torrent { id, why: proto::TorrentRefusal::FilesMissing };
+    assert_eq!(why, proto::CantUndo::Refused { refusal: Box::new(files_missing) });
+    assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), theirs, "the person's as it was");
+    assert!(std::fs::read(downloads.join("renamed/b.bin")).unwrap() == b, "nothing moved");
+    engine.stop().await;
+}
+
+/// As above, with a Check before ⌘Z: it finds the torrent isn't missing a.bin under the new name (none
+/// of it was had, and no note names a file there), so the Rename back is refused for what's at the
+/// old name, the person's file: the name is taken (ADR 0014's third gate rule). Nothing moves.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renames_undo_after_a_check_is_refused_for_the_persons_file_at_the_old_name() {
+    let dir = temp();
+    let (_seeder, engine, id, theirs, _, b) = not_matching(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap() }).await.unwrap();
+    super::moving::moved(&engine, id).await;
+    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    until(&engine, id, |s| !matches!(s, Status::Checking | Status::MissingFiles)).await;
+    let refused = engine.undo().await.unwrap_err();
+    let Failure::Refused(proto::Refusal::Undo { why, .. }) = refused else { panic!("{refused:?}") };
+    assert!(matches!(why, proto::CantUndo::PathTaken { .. }), "{why:?}");
     assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), theirs, "the person's as it was");
     assert!(std::fs::read(downloads.join("renamed/b.bin")).unwrap() == b, "nothing moved");
     engine.stop().await;

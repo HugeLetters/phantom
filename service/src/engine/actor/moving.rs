@@ -20,7 +20,8 @@
 //! Once it's over the torrent is size-checked where its files are now, then added back to librqbit
 //! with the pieces it had, which librqbit samples as at a start: no full check. Unless a file of it
 //! wasn't the one librqbit had open (replaced by hand), or was taken as it was in the new destination
-//! (Use existing): then it's checked in full, once nothing else of it is missing (#406).
+//! (Use existing): then it's checked in full. Refused while files of it are missing (ADR 0014): a
+//! Check first says what's there.
 //!
 //! Each write-ahead save that the move relies on must land: one that fails before the take-out
 //! refuses the move, one that fails as the files are staged fails it, restored, and one that fails
@@ -44,7 +45,7 @@ use lifecycle::moving::{self as stages, Stage, Task};
 use proto::{AbsolutePath, Action, Answered, CantUndo, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
 use tracing::warn;
 
-use super::super::files::Destination;
+use super::super::files::{self, Destination};
 use super::super::moving::{self, Refused, Restored, Stop};
 use super::super::notes::{self, Identity};
 use super::super::store::{Moving, Names};
@@ -219,6 +220,7 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::Rename)).await?;
+        self.may_move(id)?;
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
         if record.disk_name().as_deref() == Some(name.as_str()) {
             return Ok(false);
@@ -272,6 +274,32 @@ impl Actor {
         })
     }
 
+    /// Whether torrent `id` may move now, as [`lifecycle::may_move`] decides from its files on disk:
+    /// refused while one it gets isn't there as it must be, whatever its phase says (ADR 0014). While a
+    /// check is due, under way or was cancelled, nothing is known since it began, so each file is held
+    /// to what was had of it then (`before_check`, kept through a cancel and a restart), not to what
+    /// librqbit says during or after it.
+    fn may_move(&self, id: TorrentId) -> Result<(), Failure> {
+        let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
+        let phase = &torrent.lifecycle.phase;
+        let unknown = matches!(phase, Phase::CheckDue | Phase::Checking) || phase.unchecked();
+        let bar = match (&torrent.record.info, unknown) {
+            (Some(info), true) => {
+                let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+                bitv::pieces_bytes(&torrent.record.before_check, &lens, info.piece_length)
+            }
+            _ => Vec::new(),
+        };
+        let bar = |i: usize| bar.get(i).copied().unwrap_or(0);
+        let expected: Vec<files::Expected> = super::expected(torrent)
+            .into_iter()
+            .map(|e| files::Expected { progress_bytes: e.progress_bytes.max(bar(e.index)), ..e })
+            .collect();
+        let shared = torrent.record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
+        let missing = files::disk_of(&expected, &torrent.record.notes, &shared).files.values().any(files::Found::is_missing);
+        lifecycle::may_move(phase, missing).map_err(|why| Failure::torrent(id, why))
+    }
+
     /// Torrent `id`'s plan for a move into `to`, decided on it as it is now: whether it moves,
     /// and what takes what. Folders are told by what they are on disk, not by how they're spelled:
     /// one it's in already, or one inside its own, is refused. Nothing is changed.
@@ -285,6 +313,7 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::Move)).await?;
+        self.may_move(id)?;
         let refused = |why| Failure::torrent(id, why);
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
         let to = Destination::parse(to).map_err(|reason| Failure::Refused(proto::Refusal::Destination { reason }))?.into_path();
@@ -710,8 +739,8 @@ impl Actor {
 
     /// Torrent `id`'s move is over: as it was before, where its files are now, size-checked there
     /// first, then added back to librqbit with the pieces it had. The Move's client hears how it
-    /// went: moved (without the files that weren't in the old destination: they're missing), or
-    /// why not.
+    /// went: moved, or why not. A file of it not at its new path (taken by hand once the move was
+    /// past its point of no return) is the size check's: Missing files (ADR 0014).
     async fn move_ended(&mut self, id: TorrentId) {
         let mover = self.moves.remove(&id).unwrap_or_default();
         let session = self.session_folder();
@@ -719,11 +748,9 @@ impl Actor {
         let Phase::Moving { stage, .. } = &torrent.lifecycle.phase else { return };
         let renames = mover.step.as_ref().is_some_and(StepOf::renames);
         let name = name_of(&torrent.record);
-        // Moved: what isn't at its new path is out of it, missing there.
-        if let (Stage::RemovingOld { .. }, Some(moving)) = (stage, torrent.record.moving.as_mut()) {
-            moving::left_out(&mut moving.plan);
-            // The person's files it left are no longer at the torrent's paths: the last check's finding
-            // of them goes (#607), or a later Move or Delete would take it for one still there.
+        // The person's files it left are no longer at the torrent's paths: the last check's finding of
+        // them goes (#607), or a later Move or Delete would take it for one still there.
+        if let (Stage::RemovingOld { .. }, Some(moving)) = (stage, torrent.record.moving.as_ref()) {
             let left: BTreeSet<usize> = moving.plan.items.iter().filter(|i| i.left).map(|i| i.index).collect();
             torrent.record.theirs.retain(|i| !left.contains(i));
         }
@@ -740,21 +767,7 @@ impl Actor {
         let answer = match stage {
             Stage::Restoring { why } if renames => Err(Failure::torrent(id, TorrentRefusal::NotRenamed { name, why: why.clone() })),
             Stage::Restoring { why } => Err(Failure::torrent(id, TorrentRefusal::NotMoved { name, why: why.clone() })),
-            // Renamed: a file missing is missing under its new name, as it was under the old.
-            Stage::TakingOut | Stage::Copying { .. } | Stage::RemovingOld { .. } if renames => Ok(()),
-            Stage::TakingOut | Stage::Copying { .. } | Stage::RemovingOld { .. } => {
-                let paths = torrent.record.paths();
-                let missing: Vec<AbsolutePath> = plan
-                    .iter()
-                    .flat_map(|p| p.missing())
-                    .filter(|i| torrent.record.gets(*i))
-                    .filter_map(|i| AbsolutePath::new(paths.get(i)?.clone()).ok())
-                    .collect();
-                match missing.is_empty() {
-                    true => Ok(()),
-                    false => Err(Failure::torrent(id, TorrentRefusal::MovedWithout { name, files: missing })),
-                }
-            }
+            Stage::TakingOut | Stage::Copying { .. } | Stage::RemovingOld { .. } => Ok(()),
         };
         let adopted = match stage {
             Stage::RemovingOld { adopted, .. } => adopted.clone(),
@@ -798,9 +811,8 @@ impl Actor {
         torrent.lifecycle = super::decide(&torrent.lifecycle, &moved(stages::Event::Ended)).expect("never refused");
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         match torrent.record.moving.take() {
-            // Checked in full once librqbit has it again, which Missing files puts off (#406). None of
-            // a file taken as it was there is had till then: what librqbit said of it was of the
-            // torrent's own.
+            // Checked in full once librqbit has it again. None of a file taken as it was there is had
+            // till then: what librqbit said of it was of the torrent's own.
             Some(_) if !adopted.is_empty() => {
                 bitv::forget(&bitv::path(&session, &torrent.record.info_hash));
                 for &i in adopted.iter().chain(&mover.replaced) {
@@ -964,7 +976,8 @@ fn undo_refused(id: TorrentId, why: TorrentRefusal) -> CantUndo {
         | R::IntoItself
         | R::AlreadyThere
         | R::NotMoved { .. }
-        | R::MovedWithout { .. }
+        | R::FilesMissing
+        | R::BeingChecked
         | R::OnlyCase
         | R::OnlyNormalization
         | R::ClashChanged { .. }

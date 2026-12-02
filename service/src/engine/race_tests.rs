@@ -683,10 +683,7 @@ impl Sut {
             files.keys().map(|p| p.strip_prefix(root).unwrap().to_owned()).collect()
         };
         let unavailable = self.disk.lock().unwrap().unavailable[pack];
-        let moved = matches!(
-            answer,
-            Ok(()) | Err(super::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::MovedWithout { .. }, .. }))
-        );
+        let moved = answer.is_ok();
         let (old_folder, new_folder) = (old_root.join(&name), new_root.join(&name));
         if moved {
             self.elsewhere.retain(|e| *e != id);

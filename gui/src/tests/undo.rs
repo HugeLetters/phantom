@@ -474,7 +474,7 @@ fn an_old_notices_undo_is_off_after_a_newer_remove_and_says_why() {
     tap(&mut rt, "notice-action");
     quiet(&mut rt);
     assert!(listed(&rt).is_empty(), "nothing came back");
-    assert_eq!(rt.state.why_off_note.as_deref(), Some(display::undo_off(&display::UndoOff::Newer).as_str()));
+    assert_eq!(rt.state.why_off_note.as_deref(), Some(display::undo_off(&display::UndoOff::Newer, &[]).as_str()));
     assert!(rt.find("notice-action-why").is_some(), "the reason shows under the button");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
@@ -968,7 +968,7 @@ fn a_push_and_an_undo_between_two_snapshots_still_age_the_oldest() {
     quiet(&mut rt);
     let notices = shorts(&rt);
     assert!(notices.contains(&"Removed".to_owned()), "the oldest aged, and stays: {notices:?}");
-    assert_eq!(press_undo_of(&mut rt, "Removed"), Some(display::undo_off(&UndoOff::PastLimit)));
+    assert_eq!(press_undo_of(&mut rt, "Removed"), Some(display::undo_off(&UndoOff::PastLimit, &[])));
 }
 
 /// Refused for another client (the CLI's `phantom undo`): the notice stays, its Undo off with why.
@@ -1090,7 +1090,20 @@ fn an_undo_that_failed_without_a_refusal_says_it_failed_not_past_the_last_twenty
     undos.observe(&[Left { seq: 1, why: failed }]);
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
     assert_ne!(off, UndoOff::PastLimit);
-    assert_eq!(display::undo_off(&off), "Couldn't be undone: it failed (the list couldn't be changed)");
+    assert_eq!(display::undo_off(&off, &[]), "Couldn't be undone: it failed (the list couldn't be changed)");
+}
+
+/// The tooltip of an Undo whose entry left the stack, refused for a torrent, names it: never "torrent 7".
+#[test]
+fn the_reason_an_undo_is_off_names_the_torrent_a_refusal_is_about() {
+    use crate::model::{Happened, undone::Undos};
+    use proto::{CantUndo, Leave, Left, Refusal, TorrentRefusal};
+    let why = CantUndo::Refused { refusal: Box::new(Refusal::Torrent { id: 7, why: TorrentRefusal::FilesMissing }) };
+    let mut undos = Undos::default();
+    undos.observe(&[Left { seq: 1, why: Leave::Refused { why, stranded: Vec::new() } }]);
+    let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
+    let album = [proto::Named { id: 7, name: "Album".into() }];
+    assert_eq!(display::undo_off(&off, &album), "Couldn't be undone: it was refused: Album is missing some of its files: Check first");
 }
 
 // Optimistic Undo (#200): a notice leaves the moment Undo is pressed, and comes back if it's refused.

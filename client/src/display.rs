@@ -326,6 +326,8 @@ pub fn not_moved(why: &NotMoved) -> String {
         NotMoved::Unavailable { reason } => unavailable(reason),
         NotMoved::DiskFull => "The new destination's disk is full".into(),
         NotMoved::CopyGone { path } => format!("{} went from the new destination while it was copied", path.display()),
+        NotMoved::SourceGone { path } => format!("{} went from where it was while it moved", path.display()),
+        NotMoved::SourceReplaced { path } => format!("{} was replaced while it moved", path.display()),
         NotMoved::NotAFolder { path } => format!("Something at {} is in the way", path.display()),
         NotMoved::Taken { path } => format!("Something was put at {} while it moved", path.display()),
         NotMoved::Cancelled => "Cancelled".into(),
@@ -339,6 +341,8 @@ pub fn not_moved_reason(why: &NotMoved) -> Reason {
     match why {
         NotMoved::Unavailable { reason } => unavailable_reason(reason),
         NotMoved::CopyGone { path } => Reason::at("Gone from the new destination while it was copied", path),
+        NotMoved::SourceGone { path } => Reason::at("Gone from where it was while it moved", path),
+        NotMoved::SourceReplaced { path } => Reason::at("Replaced while it moved", path),
         NotMoved::NotAFolder { path } => Reason::at("Something is in the way at", path),
         NotMoved::Taken { path } => Reason::at("Something was put there while it moved", path),
         other => Reason::new(not_moved(other)),
@@ -720,13 +724,14 @@ pub enum UndoOff {
     Moved,
 }
 
-pub fn undo_off(why: &UndoOff) -> String {
+/// `torrents` are the ones the app knows by name, for a refusal about one.
+pub fn undo_off(why: &UndoOff, torrents: &[proto::Named]) -> String {
     match why {
         UndoOff::Newer => "A newer Remove, Delete, Move to Trash or Rename comes first: undo that one before this".into(),
         UndoOff::PastLimit => {
             format!("Only the last {} Removes, Deletes, Moves to Trash and Renames can be undone", proto::UNDO_DEPTH)
         }
-        UndoOff::Refused(why, stranded) => couldnt_undo(&cant_undo_whole(why, stranded)),
+        UndoOff::Refused(why, stranded) => couldnt_undo(&cant_undo_whole(why, stranded, torrents)),
         UndoOff::Moved => "Moved to another folder since".into(),
     }
 }
@@ -772,7 +777,7 @@ pub fn undone(undo: &Undoable) -> String {
 /// An undo that couldn't be done, as the CLI prints it: "Couldn't undo Delete of Album", and why,
 /// with what stayed out of the Trash, if anything did.
 pub fn cant_undo(undo: &Undoable, why: &CantUndo, stranded: &[AbsolutePath]) -> (String, String) {
-    let more = sentence(&cant_undo_whole(why, stranded));
+    let more = sentence(&cant_undo_whole(why, stranded, &undo.torrents));
     (format!("Couldn't undo {} of {}", undo_action(undo.action), undo_names(undo)), with_magnet(more, why))
 }
 
@@ -838,7 +843,7 @@ pub fn cant_undo_line(undo: &Undoable, why: &CantUndo, stranded: &[AbsolutePath]
         CantUndo::AnotherHasFiles { other, path, .. } => {
             vec![Line::Muted(files_would_clash().into()), Line::Name(other.name.clone()), Line::Path(path.display().to_string())]
         }
-        why => cant_undo_reason(why).lines(),
+        why => cant_undo_reason(why, &undo.torrents).lines(),
     };
     let listing = Listing::new(&names_listed(&names), "").then(reason);
     let stranded = (!stranded.is_empty()).then(|| {
@@ -864,7 +869,7 @@ pub fn not_back_line(not: &proto::NotBack) -> (String, Listing) {
 
 /// Why an undo couldn't be done, as a list says it: short words, the path of what's in the way on
 /// a line of its own.
-pub fn cant_undo_reason(why: &CantUndo) -> Reason {
+pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named]) -> Reason {
     match why {
         CantUndo::NotInTrash { path } => Reason::at("Not in the Trash any more", path),
         CantUndo::PathTaken { path } => Reason::at("Something is already at", path),
@@ -873,21 +878,22 @@ pub fn cant_undo_reason(why: &CantUndo) -> Reason {
             Reason::at(format!("Couldn't go back ({}), so everything stays in the Trash", without_os_code(detail)), path)
         }
         CantUndo::Destination { reason } => unavailable_reason(reason),
-        other => Reason::new(sentence(&cant_undo_why(other))),
+        other => Reason::new(sentence(&cant_undo_why(other, torrents))),
     }
 }
 
-fn cant_undo_whole(why: &CantUndo, stranded: &[AbsolutePath]) -> String {
+fn cant_undo_whole(why: &CantUndo, stranded: &[AbsolutePath], torrents: &[proto::Named]) -> String {
     match stranded {
-        [] => cant_undo_why(why),
+        [] => cant_undo_why(why, torrents),
         paths => {
             let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-            format!("{}. {} couldn't go back to the Trash: it's where it was", cant_undo_why(why), paths.join(", "))
+            format!("{}. {} couldn't go back to the Trash: it's where it was", cant_undo_why(why, torrents), paths.join(", "))
         }
     }
 }
 
-fn cant_undo_why(why: &CantUndo) -> String {
+/// `torrents` are the undo's own: a refusal about one is worded with its name, as the app words it.
+fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> String {
     match why {
         // As the app says it ("Already in the list"): added again since, nothing touched.
         CantUndo::InList => already_in_list().to_lowercase(),
@@ -910,10 +916,21 @@ fn cant_undo_why(why: &CantUndo) -> String {
         CantUndo::Destination { reason } => format!("its destination is unavailable. {}", unavailable(reason)),
         CantUndo::Failed { detail } => format!("it failed ({detail})"),
         CantUndo::Error { error } => format!("it failed: {}", service_error(error).to_lowercase()),
-        CantUndo::Refused { refusal: why } => format!("it was refused: {}", refusal(why)),
+        CantUndo::Refused { refusal: why } => format!("it was refused: {}", refused_of_undo(why, torrents)),
         CantUndo::PutBackFailed { path, detail } => {
             format!("{} couldn't go back ({detail}), so everything stays in the Trash", path.display())
         }
+    }
+}
+
+/// A refusal of an undo's part, as the CLI words it, its torrent by name when the undo knows it.
+fn refused_of_undo(why: &Refusal, torrents: &[proto::Named]) -> String {
+    match why {
+        Refusal::Torrent { id, why } => match torrents.iter().find(|t| t.id == *id) {
+            Some(named) => torrent(&named.name, why),
+            None => refusal(&Refusal::Torrent { id: *id, why: why.clone() }),
+        },
+        other => refusal(other),
     }
 }
 
@@ -1383,8 +1400,8 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
         }
         TorrentRefusal::ClashChanged { path } => Reason::at("Its new folder changed while it waited", path),
         TorrentRefusal::AnothersFiles { path } => Reason::at("Another torrent has its files at", path),
-        TorrentRefusal::MovedWithout { files, .. } => Reason::new("Moved, but these weren't in its old destination: it's Missing files")
-            .still("", files.iter().map(|f| f.display().to_string()).collect()),
+        TorrentRefusal::FilesMissing => Reason::new(files_missing()),
+        TorrentRefusal::BeingChecked => Reason::new(being_checked()),
         TorrentRefusal::NameTaken { path } => Reason::at("Something is already at", path),
         TorrentRefusal::NameOfAnother { path, other } => Reason::at(format!("{other} keeps its files at"), path),
         TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
@@ -1438,15 +1455,24 @@ fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::IntoItself => "That folder is inside its own".into(),
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
         TorrentRefusal::NotMoved { why, .. } => format!("Not moved: {}", lower(&not_moved(why))),
-        TorrentRefusal::MovedWithout { files, .. } => {
-            format!("Moved, but {} weren't in its old destination: it's Missing files", paths(files))
-        }
+        TorrentRefusal::FilesMissing => files_missing().into(),
+        TorrentRefusal::BeingChecked => being_checked().into(),
         TorrentRefusal::NameTaken { path } => format!("Something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => format!("{other} keeps its files at {}", path.display()),
         TorrentRefusal::OnlyCase => only_case().into(),
         TorrentRefusal::OnlyNormalization => only_normalization().into(),
         TorrentRefusal::NotRenamed { why, .. } => format!("Not renamed: {}", lower(&not_moved(why))),
     }
+}
+
+/// A Move or a Rename refused while files are missing (ADR 0014).
+fn files_missing() -> &'static str {
+    "Some of its files are missing: Check first"
+}
+
+/// A Move or a Rename refused while its files are being checked, some of them missing (ADR 0014).
+fn being_checked() -> &'static str {
+    "Its files are being checked: wait for the check to finish"
 }
 
 /// `s` with its first letter lowercase, as a sentence's tail.
@@ -1587,7 +1613,12 @@ pub fn refusal(refusal: &Refusal) -> String {
         Refusal::NothingToUndo => "nothing to undo".into(),
         Refusal::Undone => "undone before it finished".into(),
         Refusal::Undo { undo, why, stranded } => {
-            let said = format!("can't undo {} of {}: {}", undo_action(undo.action), undo_names(undo), cant_undo_whole(why, stranded));
+            let said = format!(
+                "can't undo {} of {}: {}",
+                undo_action(undo.action),
+                undo_names(undo),
+                cant_undo_whole(why, stranded, &undo.torrents)
+            );
             match why {
                 CantUndo::AnotherHasFiles { magnet: Some(link), .. } => format!("{said}. Its magnet link: {link}"),
                 _ => said,
@@ -1725,9 +1756,8 @@ fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::IntoItself => format!("{name} can't move into a folder inside its own"),
         TorrentRefusal::AlreadyThere => format!("{name} is in that folder already"),
         TorrentRefusal::NotMoved { name: torrent, why } => format!("Couldn't move {torrent}: {}", lower(&not_moved(why))),
-        TorrentRefusal::MovedWithout { name: torrent, files } => {
-            format!("Moved {torrent} without {}, which weren't in its old destination: it's Missing files", paths(files))
-        }
+        TorrentRefusal::FilesMissing => format!("{name} is missing some of its files: Check first"),
+        TorrentRefusal::BeingChecked => format!("{name}'s files are being checked: wait for the check to finish"),
         TorrentRefusal::NameTaken { path } => format!("{name} can't take that name: something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => {
             format!("{name} can't take that name: {other} keeps its files at {}", path.display())
@@ -1846,7 +1876,7 @@ mod tests {
         assert_eq!((taken.text.as_str(), taken.paths.clone()), ("Something is already at", vec!["/Users/me/Downloads/Album".to_owned()]));
         let full = refused_why(&TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull });
         assert_eq!(full.text, "The new destination's disk is full", "no \"Not moved:\", the line says it");
-        let gone = cant_undo_reason(&CantUndo::NotInTrash { path });
+        let gone = cant_undo_reason(&CantUndo::NotInTrash { path }, &[]);
         assert_eq!((gone.text.as_str(), gone.paths.len()), ("Not in the Trash any more", 1));
         let kept = [Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: "Operation not permitted (os error 1)".into() } }];
         let still = refused_why(&TorrentRefusal::NotTrashed { name: "Pack".into(), kept: kept.to_vec() });
@@ -1957,9 +1987,28 @@ mod tests {
     #[test]
     fn an_undo_that_failed_or_was_refused_otherwise_is_worded() {
         let error = CantUndo::Error { error: ServiceError::AddAgainFailed { id: 3, detail: "no room".into() } };
-        assert!(!cant_undo_why(&error).contains("AddAgainFailed"), "{}", cant_undo_why(&error));
+        assert!(!cant_undo_why(&error, &[]).contains("AddAgainFailed"), "{}", cant_undo_why(&error, &[]));
         let refused = CantUndo::Refused { refusal: Box::new(Refusal::Stopping) };
-        assert_eq!(cant_undo_why(&refused), "it was refused: the service is stopping");
+        assert_eq!(cant_undo_why(&refused, &[]), "it was refused: the service is stopping");
+    }
+
+    /// A refused Undo of a Rename names its torrent, as the app words the refusal, not "torrent 7".
+    #[test]
+    fn an_undo_refused_for_a_torrent_names_it() {
+        let album = vec![proto::Named { id: 7, name: "Album".into() }];
+        let missing = |why| CantUndo::Refused { refusal: Box::new(Refusal::Torrent { id: 7, why }) };
+        assert_eq!(
+            cant_undo_why(&missing(TorrentRefusal::FilesMissing), &album),
+            "it was refused: Album is missing some of its files: Check first"
+        );
+        assert_eq!(
+            cant_undo_why(&missing(TorrentRefusal::BeingChecked), &album),
+            "it was refused: Album's files are being checked: wait for the check to finish"
+        );
+        let undo = Undoable { seq: 1, action: UndoAction::Rename, torrents: album };
+        let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::FilesMissing), &[]);
+        assert_eq!(short, "Couldn't undo the Rename");
+        assert!(list.plain().contains("It was refused: Album is missing some of its files: Check first"), "{}", list.plain());
     }
 
     #[test]
@@ -2205,7 +2254,8 @@ mod label_tests {
             TorrentRefusal::IntoItself,
             TorrentRefusal::AlreadyThere,
             TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull },
-            TorrentRefusal::MovedWithout { name: "Album".into(), files: vec![path()] },
+            TorrentRefusal::FilesMissing,
+            TorrentRefusal::BeingChecked,
             TorrentRefusal::NameTaken { path: path() },
             TorrentRefusal::NameOfAnother { path: path(), other: "Theirs".into() },
             TorrentRefusal::OnlyCase,
@@ -2238,7 +2288,8 @@ mod label_tests {
                 | TorrentRefusal::IntoItself
                 | TorrentRefusal::AlreadyThere
                 | TorrentRefusal::NotMoved { .. }
-                | TorrentRefusal::MovedWithout { .. }
+                | TorrentRefusal::FilesMissing
+                | TorrentRefusal::BeingChecked
                 | TorrentRefusal::NameTaken { .. }
                 | TorrentRefusal::NameOfAnother { .. }
                 | TorrentRefusal::OnlyCase
