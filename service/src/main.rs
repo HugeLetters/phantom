@@ -9,6 +9,8 @@ mod awake;
 #[cfg(unix)]
 mod engine;
 #[cfg(unix)]
+mod log;
+#[cfg(unix)]
 mod machine;
 #[cfg(unix)]
 mod platform;

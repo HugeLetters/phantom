@@ -183,6 +183,8 @@ pub async fn main() -> Result<()> {
         )
         // No color codes when logging to service.log.
         .with_ansi(std::io::stderr().is_terminal())
+        // Stderr, which caps service.log (#573).
+        .with_writer(|| crate::log::Stderr)
         .init();
 
     let dir = proto::data_dir();
