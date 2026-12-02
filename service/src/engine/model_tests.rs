@@ -1615,6 +1615,7 @@ impl Model {
                     files: Vec::new(),
                     unchecked_progress: Vec::new(),
                     off_had: Vec::new(),
+                    leaves: BTreeSet::new(),
                 },
                 Torrent::Pack(p) => {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
@@ -1653,6 +1654,7 @@ impl Model {
                         files,
                         unchecked_progress: if p.unchecked && !p.deleting { vec![0; FILES] } else { Vec::new() },
                         off_had,
+                        leaves: p.left.clone(),
                     }
                 }
             })
@@ -1757,6 +1759,10 @@ struct Listed {
     /// Trash isn't had any more (#234); one in it for an undo shows none (#276). Not compared of the
     /// others.
     off_had: Vec<bool>,
+    /// The files a Delete leaves where they are, as its last check (or a grant since) found them not
+    /// its own (the record's `theirs`): compared so a step waits for a check no status shows, such as
+    /// one a grant starts once the torrent runs again (#691).
+    leaves: BTreeSet<usize>,
 }
 
 /// Whether a torrent showing `status` is one librqbit runs or holds stopped as it is: what it has
@@ -2427,7 +2433,8 @@ impl Model {
     }
 
     /// [`Model::reopen`], but the torrents `busy`, with steps waiting on their lanes, aren't added
-    /// back as they let go of pieces: that waits for an idle lane.
+    /// back as they let go of pieces: that waits for an idle lane. Nor one whose files don't match:
+    /// stopped till Check or Resume (ADR 0014), it lets go of nothing meanwhile (#646, #691).
     fn reopen_but(&mut self, busy: &BTreeSet<TorrentId>) {
         for (id, t) in self.torrents.iter_mut() {
             let Torrent::Pack(p) = t else { continue };
@@ -2438,6 +2445,7 @@ impl Model {
                 && !p.unavailable
                 && !p.delete_failed
                 && !p.deleting
+                && p.theirs.is_empty()
                 && !busy.contains(id);
             // Added back with its saved pieces, but a file it gets isn't the one noted: checked in full
             // instead (#393).
@@ -2479,9 +2487,13 @@ impl Model {
                 continue;
             }
             // The file librqbit has open of one it gets is gone from its path (the person's, deleted by
-            // hand, which nothing called missing): the grant finds it isn't the file the check read, and
-            // it's checked again.
-            if (0..FILES).any(|f| !p.off[f] && !p.granted[f] && p.open[f].is_some() && self.disk[p.pack][f] == OnDisk::Absent) {
+            // hand, which nothing called missing), or another is there (put there by hand while it was
+            // stopped, its files not matching: #691): the grant finds it isn't the file the check read,
+            // and it's checked again.
+            let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
+            if (0..FILES)
+                .any(|f| !p.off[f] && !p.granted[f] && p.open[f].is_some_and(|open| disk[f] == OnDisk::Absent || open != inodes[f]))
+            {
                 p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held, BTreeMap::new());
                 // Added again, it has its files open as they are; once its check ends it's let run.
                 p.reopens = false;
@@ -2738,6 +2750,8 @@ impl Sut {
         let unchecked: BTreeSet<TorrentId> = self.rt.block_on(
             engine.inspect(|actor| actor.torrents.iter().filter(|(_, t)| t.lifecycle.phase.unchecked()).map(|(id, _)| *id).collect()),
         );
+        let theirs: BTreeMap<TorrentId, BTreeSet<usize>> =
+            self.rt.block_on(engine.inspect(|actor| actor.torrents.iter().map(|(id, t)| (*id, t.record.theirs.clone())).collect()));
         let torrents = listing
             .into_iter()
             .map(|t| {
@@ -2774,7 +2788,8 @@ impl Sut {
                     }
                     _ => Vec::new(),
                 };
-                Listed { id: t.id, status, progress_bytes: progress, files, unchecked_progress, off_had }
+                let leaves = theirs.get(&t.id).cloned().unwrap_or_default();
+                Listed { id: t.id, status, progress_bytes: progress, files, unchecked_progress, off_had, leaves }
             })
             .collect();
         let disk = std::array::from_fn(|k| std::array::from_fn(|f| on_disk(&self.file(k, f), &self.content(k, f))));
@@ -3714,6 +3729,46 @@ fn an_undo_of_a_delete_again_puts_back_the_file_written_by_hand_and_leaves_the_p
         Delete(1),
         Undo,
         ReleaseTrash,
+    ]);
+}
+
+/// #691: a Delete held, taken back, finds the person's b.bin (other bytes) not its own: Files don't
+/// match. The person writes the torrent's own b.bin back, and moves a.bin to the Trash. The torrent
+/// stays as it is till Check or Resume (ADR 0014): it doesn't let go of a.bin's pieces, which would
+/// have it added back and checked. So the next Delete leaves b.bin, as the last check found it, and
+/// takes c.bin alone. The model let it go and checked, so it took b.bin and c.bin, the folder whole.
+#[test]
+fn a_move_to_trash_while_files_dont_match_checks_nothing_so_a_delete_still_leaves_the_file_written_by_hand() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Overwrite { pack: 1, file: 1 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
+        ReleaseTrash,
+        PutBack { pack: 1, file: 1 },
+        TrashFiles { id: 0, files: vec![0] },
+        Burst(vec![HoldTrash, Delete(0)]),
+    ]);
+}
+
+/// #691: as above, with a.bin the person's. Moved to the Trash, it no longer stops the torrent, which
+/// runs again: its grant finds c.bin, written back by hand while it was stopped, isn't the file its
+/// check read, and checks it (#438), which finds every file there its own. So the next Delete takes
+/// the folder whole. The model didn't check, kept a.bin as one to leave, and left c.bin; the engine
+/// took the folder once its check ended, and left c.bin when the Delete came first.
+#[test]
+fn a_torrent_running_again_once_the_persons_file_went_to_the_trash_is_checked_for_a_file_written_by_hand() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Overwrite { pack: 1, file: 0 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Burst(vec![Undo, TrashFiles { id: 0, files: vec![1] }]),
+        ReleaseTrash,
+        PutBack { pack: 1, file: 2 },
+        TrashFiles { id: 0, files: vec![0] },
+        Burst(vec![HoldTrash, Delete(0)]),
     ]);
 }
 
