@@ -430,7 +430,7 @@ pub fn show_file(s: &mut Phantom, how: Show) {
     let (of, location) = (details.id, details.location.to_path_buf());
     let targets = crate::model::file_targets(&s.table, &s.torrents, &s.pane);
     let items = targets.into_iter().filter_map(|t| match how {
-        Show::Open => (t.on_disk && s.files_there.contains(&t.index)).then_some(Item { path: t.path, of: Some(of), how }),
+        Show::Open => s.looked.opens_file(t.index, t.on_disk).then_some(Item { path: t.path, of: Some(of), how }),
         Show::Reveal => {
             let (path, as_) = file_reveal_place(&*s.finder, &t.path, &location);
             Some(Item { path, of: Some(of), how: as_ })
@@ -702,8 +702,8 @@ fn locations(s: &Phantom, how: Show) -> Vec<(TorrentId, PathBuf)> {
 /// shows in the status bar, one notice for all.
 pub fn show_torrents(s: &mut Phantom, how: Show) {
     let places = locations(s, how).into_iter().filter(|(id, _)| match how {
-        Show::Open => s.torrents_there.contains(id),
-        Show::Reveal => s.torrents_there.contains(id) || s.torrents_beside.contains(id),
+        Show::Open => s.looked.opens(*id),
+        Show::Reveal => s.looked.reveals(*id),
     });
     let items: Vec<Item> = places
         .map(|(id, path)| match how {

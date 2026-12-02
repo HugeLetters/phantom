@@ -36,7 +36,7 @@
 //! each view registers its commands as it's built, so a theme's screen that leaves one out leaves it
 //! offered nowhere), the selection, and what the service lists as each torrent's actions
 //! (`proto::Actions`), never on a guess: Open and Reveal also on the disk, looked at once as the
-//! menu or the palette opens (`Phantom::torrents_there`, #307; Reveal also `torrents_beside`). What a command does is Phantom's
+//! menu or the palette opens (`model::Looked`, #307). What a command does is Phantom's
 //! (`model`), never a view's.
 
 use std::collections::BTreeSet;
@@ -47,7 +47,7 @@ use rune_kit::TableState;
 
 use crate::listed::listed_enum;
 use crate::model::settings::{SettingsWindow, Side, Tab};
-use crate::model::{Phantom, details_torrent, selected_in_pane, selected_torrents};
+use crate::model::{Looked, Phantom, details_torrent, on_disk, selected_in_pane, selected_torrents};
 use crate::shortcuts::{Chord, Keys, Named, PLATFORM, chord};
 use crate::theme::preset::{Appearance, LookPreset};
 use crate::ui::Icon;
@@ -187,12 +187,10 @@ pub struct Context<'a> {
     pub focus: Focus,
     /// The main window's selected torrents.
     pub selected: Selected<'a>,
-    /// The selected files of the torrent the details pane shows, and which of them (by index) were
-    /// at their path at the last look: what Open and Reveal show.
+    /// The selected files of the torrent the details pane shows.
     pub files: Option<(&'a TorrentInfo, Vec<&'a proto::File>)>,
-    pub files_there: BTreeSet<usize>,
-    /// The torrent's destination was on disk at the last look, with files selected.
-    pub file_beside: bool,
+    /// What the last look at the disk found: what Open and Reveal show.
+    pub looked: Looked,
     /// The commands the screen shown offers; none: every one.
     pub mounted: Option<&'a Mounted>,
     /// There's a change to take back.
@@ -234,10 +232,9 @@ impl<'a> Context<'a> {
             tab: Tab::default(),
             sheet: Sheet::Closed,
             focus,
-            selected: Selected { torrents: Vec::new(), there: BTreeSet::new(), beside: BTreeSet::new() },
+            selected: Selected { torrents: Vec::new() },
             files: None,
-            files_there: BTreeSet::new(),
-            file_beside: false,
+            looked: Looked::default(),
             mounted: None,
             undo: false,
             palette: false,
@@ -249,13 +246,12 @@ impl<'a> Context<'a> {
 
     /// The main window's, with `focus`: the selection, the pane's files, what's mounted.
     pub fn main(s: &'a Phantom, focus: Focus) -> Context<'a> {
-        let selected = Selected::of(&s.table, &s.torrents, &s.torrents_there, &s.torrents_beside);
+        let selected = Selected::of(&s.table, &s.torrents);
         Context {
             put_back: selected.torrents.iter().filter(|t| put_back(t)).map(|t| t.id).collect(),
             selected,
             files: selected_in_pane(&s.table, &s.torrents, &s.pane),
-            files_there: s.files_there.clone(),
-            file_beside: s.file_beside,
+            looked: s.looked.clone(),
             mounted: Some(&s.mounted),
             undo: s.changes.state.top().is_some(),
             ..Context::empty(Which::Main, focus)
@@ -280,9 +276,8 @@ impl<'a> Context<'a> {
     /// One that some selected torrent does and whose location was on disk at the last look: Open and
     /// Reveal show those, and skip the others.
     pub fn shown(&self, c: OnTorrents) -> bool {
-        let (there, beside) = (&self.selected.there, &self.selected.beside);
         // Reveal also where only the destination is: it opens that.
-        let place = |t: &TorrentInfo| there.contains(&t.id) || (c == OnTorrents::Reveal && beside.contains(&t.id));
+        let place = |t: &TorrentInfo| if c == OnTorrents::Reveal { self.looked.reveals(t.id) } else { self.looked.opens(t.id) };
         self.live() && self.offers(c) && self.selected.torrents.iter().any(|t| place(t) && self.does(t, c))
     }
 
@@ -315,7 +310,7 @@ impl<'a> Context<'a> {
     /// Some selected file is on disk (#276: what's at its path, not what it downloaded) and was at
     /// its path at the last look: Open and Reveal show those, and skip the others.
     pub fn some_file_shown(&self) -> bool {
-        self.files.as_ref().is_some_and(|(_, files)| files.iter().any(|f| on_disk(f) && self.files_there.contains(&f.index)))
+        self.files.as_ref().is_some_and(|(_, files)| files.iter().any(|f| self.looked.opens_file(f.index, on_disk(f))))
     }
 
     pub fn some_file_on_disk(&self) -> bool {
@@ -337,10 +332,6 @@ impl<'a> Context<'a> {
         let rows = self.look.as_ref()?.rows.as_ref()?;
         rows.iter().find(|(k, ..)| *k == key).map(|(.., joined)| *joined)
     }
-}
-
-fn on_disk(f: &proto::File) -> bool {
-    f.on_disk && !f.missing
 }
 
 const OPEN_KEYS: Keys = Keys::all(&[chord(Named::Letter('o'), true, false), chord(Named::Return, false, false)]);
@@ -608,21 +599,16 @@ impl OnTorrents {
     }
 }
 
-/// The selected torrents as the service lists them, and whether the location Open and Reveal show
-/// was on disk at the last look.
+/// The selected torrents as the service lists them.
 #[derive(Clone)]
 pub struct Selected<'a> {
     pub torrents: Vec<&'a TorrentInfo>,
-    /// Those of them whose location was on disk at the last look ([`crate::model::look_at_disk`]).
-    pub there: BTreeSet<TorrentId>,
-    /// Those whose destination, the folder the location is in, was on disk at the last look.
-    pub beside: BTreeSet<TorrentId>,
 }
 
 impl<'a> Selected<'a> {
-    pub fn of(table: &TableState, torrents: &'a [TorrentInfo], there: &BTreeSet<TorrentId>, beside: &BTreeSet<TorrentId>) -> Selected<'a> {
+    pub fn of(table: &TableState, torrents: &'a [TorrentInfo]) -> Selected<'a> {
         let ids = selected_torrents(table);
-        Selected { torrents: torrents.iter().filter(|t| ids.contains(&t.id)).collect(), there: there.clone(), beside: beside.clone() }
+        Selected { torrents: torrents.iter().filter(|t| ids.contains(&t.id)).collect() }
     }
 }
 
@@ -724,7 +710,7 @@ impl OnFiles {
                 keys: REVEAL_KEYS,
                 keywords: REVEAL_KEYWORDS,
                 scope,
-                when: Some(|ctx, c| ctx.pane(c) && (ctx.file_beside || ctx.some_file_shown())),
+                when: Some(|ctx, c| ctx.pane(c) && (ctx.looked.reveals_files() || ctx.some_file_shown())),
                 run: |s, _, _| show_file(s, Show::Reveal),
             },
             OnFiles::Priority(Priority::Normal) => Decl {
@@ -1174,9 +1160,11 @@ mod tests {
                         1 => true,
                         _ => i == 0,
                     };
-                    let ids = |kind: usize| torrents.iter().enumerate().filter(|(i, _)| pick(kind, *i)).map(|(_, t)| t.id).collect();
-                    let selected = Selected { torrents: torrents.iter().collect(), there: ids(there), beside: ids(beside) };
-                    let ctx = Context { selected, ..Context::empty(Which::Main, Focus::List) };
+                    let ids =
+                        |kind: usize| torrents.iter().enumerate().filter(|(i, _)| pick(kind, *i)).map(|(_, t)| t.id).collect::<Vec<_>>();
+                    let selected = Selected { torrents: torrents.iter().collect() };
+                    let looked = Looked::found(ids(there), ids(beside));
+                    let ctx = Context { selected, looked, ..Context::empty(Which::Main, Focus::List) };
                     for c in OnTorrents::ALL {
                         let does = |t: &TorrentInfo| c.action().is_none_or(|a| t.actions.does(a));
                         let (any, all) = (torrents.iter().any(does), n > 0 && torrents.iter().all(does));
@@ -1199,7 +1187,8 @@ mod tests {
     #[test]
     fn nothing_selected_offers_no_torrent_command() {
         let ctx = Context {
-            selected: Selected { torrents: Vec::new(), there: BTreeSet::from([0]), beside: BTreeSet::from([0]) },
+            selected: Selected { torrents: Vec::new() },
+            looked: Looked::found([0], [0]),
             ..Context::empty(Which::Main, Focus::List)
         };
         assert!(OnTorrents::ALL.iter().all(|c| Command::from(*c).offer(&ctx) == Offer::Disabled));
