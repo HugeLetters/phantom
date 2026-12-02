@@ -122,6 +122,14 @@ impl Gone {
         let Expected { path, size_bytes, progress_bytes, .. } = found.file.clone();
         Self { path, size_bytes, progress_bytes }
     }
+
+    /// Whether `found`, at its path now, is a file it can be: not missing, nor longer than the
+    /// torrent's, nor shorter than what librqbit had of it before it went (what it has now can be
+    /// nothing: out of librqbit, nothing is known). Only such a file is checked: nothing writes into
+    /// one that can't be it (#374).
+    pub fn fits(&self, found: &Found) -> bool {
+        found.at.is_some_and(|at| at.len <= self.size_bytes && at.len >= self.progress_bytes) && !found.is_missing()
+    }
 }
 
 #[cfg(test)]
@@ -146,6 +154,18 @@ mod tests {
     fn a_file_as_long_as_its_progress_is_on_disk_and_one_byte_shorter_is_missing() {
         assert!(!found(PROGRESS).is_missing());
         assert!(found(PROGRESS - 1).is_missing());
+    }
+
+    /// A file put where one went fits it while it holds what was had of it, and isn't longer than the
+    /// torrent's, whatever librqbit says it has now.
+    #[test]
+    fn a_file_put_where_one_went_fits_it_between_what_was_had_and_its_size() {
+        let gone = Gone::found(&found(0));
+        let now = |len| Found { file: Expected { progress_bytes: 0, ..found(len).file }, ..found(len) };
+        assert!(gone.fits(&now(PROGRESS)) && gone.fits(&now(SIZE)));
+        assert!(!gone.fits(&now(PROGRESS - 1)), "shorter than what was had");
+        assert!(!gone.fits(&now(SIZE + 1)), "longer than the torrent's");
+        assert!(!gone.fits(&Found { at: None, ..now(SIZE) }), "nothing there");
     }
 
     /// A file as long as its torrent is the torrent's: one byte longer is not as it was.

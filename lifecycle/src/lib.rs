@@ -907,10 +907,10 @@ fn still_missing(gone: &BTreeMap<usize, Gone>, disk: &Disk) -> BTreeMap<usize, G
     kept.chain(more).collect()
 }
 
-/// Whether a file is at the path of each of `gone`, of a size it can have: a check reads them, and
-/// the gate judges whose each is (`gate::judged`).
+/// Whether a file is at the path of each of `gone` that it can be ([`Gone::fits`]): a check reads
+/// them, and the gate judges whose each is (`gate::judged`).
 fn all_there(gone: &BTreeMap<usize, Gone>, disk: &Disk) -> bool {
-    gone.keys().all(|i| disk.files.get(i).is_some_and(|f| f.at.is_some() && !f.is_missing()))
+    gone.iter().all(|(i, g)| disk.files.get(i).is_some_and(|f| g.fits(f)))
 }
 
 /// A torrent missing `gone` size-checked ([`still_missing`]). None left: Ready; a file at each
@@ -1148,8 +1148,11 @@ mod tests {
         let still: BTreeMap<usize, Gone> = gone.iter().filter(|(i, _)| disk.files.contains_key(i)).map(|(i, g)| (*i, g.clone())).collect();
         let more: BTreeMap<usize, Gone> =
             disk.files.iter().filter(|(i, f)| !gone.contains_key(i) && f.is_missing()).map(|(i, f)| (*i, Gone::found(f))).collect();
-        let there = |i: &usize| disk.files[i].at.is_some() && !disk.files[i].is_missing();
-        let back = more.is_empty() && still.keys().all(there);
+        let there = |i: &usize, g: &Gone| {
+            let f = &disk.files[i];
+            f.at.is_some_and(|at| at.len <= g.size_bytes && at.len >= g.progress_bytes) && !f.is_missing()
+        };
+        let back = more.is_empty() && still.iter().all(|(i, g)| there(i, g));
         let now: BTreeMap<usize, Gone> = still.into_iter().chain(more).collect();
         match (now.is_empty(), back) {
             (true, _) => Phase::Ready,
