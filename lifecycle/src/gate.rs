@@ -10,8 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::Phase;
 use crate::disk::Noted;
 
+/// Pieces of a torrent, by their index in it.
+pub type Pieces = BTreeSet<u32>;
+
 /// What a check's end knows of one of a torrent's files.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Read {
     /// The torrent gets it (Normal), rather than it being set Off.
     pub gets: bool,
@@ -19,12 +22,12 @@ pub struct Read {
     pub missing: bool,
     /// What's at its path, as the check read it.
     pub at: At,
-    /// The bar the check must clear for it: what was had of it as the check began, never lowered by
-    /// a check that found the file not its own ([`enough`]).
-    pub bar: u64,
-    /// What the check found of it: the bytes of its pieces that hash, but those made of zero bytes
-    /// alone, which any file of zeros holds.
-    pub have: u64,
+    /// The bar the check must clear for it: the pieces of it that were had as the check began, never
+    /// lowered by a check that found the file not its own ([`enough`]).
+    pub bar: Pieces,
+    /// What the check found of it: its pieces that hash, but those made of zero bytes alone, which
+    /// any file of zeros holds.
+    pub have: Pieces,
 }
 
 /// What's at a file's path as a check ends.
@@ -52,11 +55,12 @@ pub struct Judged {
     pub theirs: BTreeSet<usize>,
 }
 
-/// Whether a check found enough of a file at its path for it to be the torrent's: `has` bytes of it
-/// where `had` was had as the check began. At least one piece where none was had, else at least what
-/// was had: a file holding less isn't the one that was, whatever pieces of it match.
-pub fn enough(had: u64, has: u64) -> bool {
-    if had == 0 { has > 0 } else { has >= had }
+/// Whether a check found enough of a file at its path for it to be the torrent's: the pieces `has` of
+/// it, where `had` were had as the check began. At least one piece where none was had, else every
+/// piece that was had, plus any more: a file missing one isn't the one that was, however many more
+/// of the torrent's bytes it holds (a damaged copy too, which Download over them replaces).
+pub fn enough(had: &Pieces, has: &Pieces) -> bool {
+    if had.is_empty() { !has.is_empty() } else { had.is_subset(has) }
 }
 
 /// What a check's end makes of each of a torrent's `files`, by index. A file busy is judged by none
@@ -68,7 +72,7 @@ pub fn enough(had: u64, has: u64) -> bool {
 pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
     let mut judged = Judged::default();
     for (&i, read) in files {
-        let found = enough(read.bar, read.have);
+        let found = enough(&read.bar, &read.have);
         if read.missing && read.gets {
             if let At::File { noted, empty: false } = read.at
                 && noted != Noted::Same
@@ -221,8 +225,8 @@ mod tests {
         }
     }
 
-    fn read(gets: bool, at: At, bar: u64, have: u64) -> Read {
-        Read { gets, missing: false, at, bar, have }
+    fn read(gets: bool, at: At, bar: &[u32], have: &[u32]) -> Read {
+        Read { gets, missing: false, at, bar: pieces(bar), have: pieces(have) }
     }
 
     const NOTED: At = At::File { noted: Noted::Same, empty: false };
@@ -232,39 +236,39 @@ mod tests {
     #[test]
     fn a_checks_end_judges_each_file_by_its_note_and_its_bar() {
         let cases: [(&str, Read, bool, bool, bool); 15] = [
-            ("noted, whatever it holds", read(true, NOTED, 3, 0), true, false, false),
-            ("one piece where none was had", read(true, UNNOTED, 0, 1), true, false, false),
-            ("nothing where none was had", read(true, UNNOTED, 0, 0), false, true, true),
-            ("less than was had", read(true, UNNOTED, 3, 2), false, true, true),
-            ("as much as was had", read(true, UNNOTED, 3, 3), true, false, false),
-            ("Off, not its own: left by a Delete, but it doesn't stop", read(false, UNNOTED, 3, 0), false, false, true),
-            ("empty, no note: no one's yet", read(true, At::File { noted: Noted::None, empty: true }, 0, 0), false, false, false),
-            ("busy: judged by none of it", read(true, At::Busy, 0, 5), false, false, false),
-            ("nothing there, enough had: its bar is met", read(true, At::Nothing, 0, 1), true, false, false),
+            ("noted, whatever it holds", read(true, NOTED, &[0, 1, 2], &[]), true, false, false),
+            ("one piece where none was had", read(true, UNNOTED, &[], &[0]), true, false, false),
+            ("nothing where none was had", read(true, UNNOTED, &[], &[]), false, true, true),
+            ("a piece that was had missing", read(true, UNNOTED, &[0, 1, 2], &[0, 1, 3]), false, true, true),
+            ("every piece that was had", read(true, UNNOTED, &[0, 1, 2], &[0, 1, 2]), true, false, false),
+            ("Off, not its own: left by a Delete, but it doesn't stop", read(false, UNNOTED, &[0, 1, 2], &[]), false, false, true),
+            ("empty, no note: no one's yet", read(true, At::File { noted: Noted::None, empty: true }, &[], &[]), false, false, false),
+            ("busy: judged by none of it", read(true, At::Busy, &[], &[0, 1, 2, 3, 4]), false, false, false),
+            ("nothing there, enough had: its bar is met", read(true, At::Nothing, &[], &[0]), true, false, false),
             (
                 "missing, not its own: left by a Delete, but it stays missing",
-                Read { missing: true, ..read(true, UNNOTED, 3, 0) },
+                Read { missing: true, ..read(true, UNNOTED, &[0, 1, 2], &[]) },
                 false,
                 false,
                 true,
             ),
-            ("missing, noted: no one else's", Read { missing: true, ..read(true, NOTED, 3, 0) }, false, false, false),
+            ("missing, noted: no one else's", Read { missing: true, ..read(true, NOTED, &[0, 1, 2], &[]) }, false, false, false),
             (
                 "missing, enough of it: not its own yet, nor theirs",
-                Read { missing: true, ..read(true, UNNOTED, 3, 3) },
+                Read { missing: true, ..read(true, UNNOTED, &[0, 1, 2], &[0, 1, 2]) },
                 false,
                 false,
                 false,
             ),
-            ("missing, nothing at its path: no one's", Read { missing: true, ..read(true, At::Nothing, 0, 0) }, false, false, false),
+            ("missing, nothing at its path: no one's", Read { missing: true, ..read(true, At::Nothing, &[], &[]) }, false, false, false),
             (
                 "missing, empty, no note: no one's yet",
-                Read { missing: true, ..read(true, At::File { noted: Noted::None, empty: true }, 0, 0) },
+                Read { missing: true, ..read(true, At::File { noted: Noted::None, empty: true }, &[], &[]) },
                 false,
                 false,
                 false,
             ),
-            ("missing, set Off: judged as any", Read { missing: true, ..read(false, UNNOTED, 3, 0) }, false, false, true),
+            ("missing, set Off: judged as any", Read { missing: true, ..read(false, UNNOTED, &[0, 1, 2], &[]) }, false, false, true),
         ];
         for (says, read, own, dont_match, theirs) in cases {
             let judged = judged(&BTreeMap::from([(0, read)]));
@@ -276,14 +280,41 @@ mod tests {
         }
     }
 
+    fn pieces(of: &[u32]) -> Pieces {
+        of.iter().copied().collect()
+    }
+
     /// The grant's fourth case (#374): a check that opened the file found a piece of one none was had
-    /// of, else at least what was had.
+    /// of, else every piece that was had of it, plus any more. Bytes don't count: a file holding more
+    /// of the torrent's bytes than were had, but not a piece that was, isn't the one that was.
     #[test]
-    fn a_check_finds_enough_of_a_file_with_a_piece_where_none_was_had_else_what_was() {
-        assert!(enough(0, 1), "a piece, none had");
-        assert!(!enough(0, 0), "nothing of it matches");
-        assert!(enough(100, 100) && enough(100, 150), "what was had, or more");
-        assert!(!enough(100, 99), "less than was had: another file");
+    fn a_check_finds_enough_of_a_file_holding_every_piece_that_was_had() {
+        let cases: [(&str, &[u32], &[u32], bool); 6] = [
+            ("every piece had, and more", &[1, 3], &[1, 2, 3], true),
+            ("every piece had", &[1, 3], &[1, 3], true),
+            ("one had missing, as many found", &[1, 3], &[1, 2], false),
+            ("none of those had", &[1, 3], &[0, 2], false),
+            ("none had: a piece is enough", &[], &[2], true),
+            ("none had, none found", &[], &[], false),
+        ];
+        for (says, had, has, found) in cases {
+            assert_eq!(enough(&pieces(had), &pieces(has)), found, "{says}");
+        }
+    }
+
+    proptest::proptest! {
+        /// However many more pieces a check finds, it never finds enough of a file missing one that was
+        /// had of it.
+        #[test]
+        fn a_file_missing_a_piece_that_was_had_is_never_enough(
+            had in proptest::collection::btree_set(0u32..64, 1..16),
+            more in proptest::collection::btree_set(0u32..64, 0..64),
+            pick in proptest::arbitrary::any::<proptest::sample::Index>(),
+        ) {
+            let gone = *had.iter().nth(pick.index(had.len())).expect("had isn't empty");
+            let has: Pieces = had.union(&more).copied().filter(|p| *p != gone).collect();
+            proptest::prop_assert!(!enough(&had, &has), "{gone} had, not found in {has:?}");
+        }
     }
 
     /// Download over them takes the files that don't match, unless one is another torrent's own: then

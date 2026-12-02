@@ -133,3 +133,60 @@ async fn a_shared_piece_isnt_written_into_a_persons_file_at_an_off_files_path() 
     assert_eq!(as_it_is(&downloads.join("pack/b.bin")), was, "the person's file as it was, set Normal");
     engine.stop().await;
 }
+
+/// The bar is the pieces that were had, not their bytes (#374, option A). `b.bin`, set Off with the
+/// person's file at its path, had only the piece it shares with `a.bin`, kept aside. The person puts
+/// another file there, holding the torrent's bytes but for 8 KiB of their own at each end: three
+/// times the torrent's bytes that were had, but not the shared piece, whichever end of `b.bin` it is
+/// at (the torrent lists the files in the order the folder is read, which differs on Linux). Set
+/// Normal, it isn't taken for the torrent's, so what was kept aside isn't written over it, whether
+/// the file is a hard link or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_missing_a_piece_that_was_had_isnt_the_torrents_however_much_more_it_holds() {
+    // 24576 and 40960 bytes: in either order one piece is a.bin's and b.bin's, and b.bin's other
+    // pieces are its alone.
+    let (a, b) = (bytes(24576, 3), bytes(40960, 5));
+    side_by_side(2, [false, true], |linked| {
+        let (a, b) = (a.clone(), b.clone());
+        async move {
+            let dir = temp();
+            let seeded = dir.path().join("seed/pack");
+            std::fs::create_dir_all(&seeded).unwrap();
+            std::fs::write(seeded.join("a.bin"), &a).unwrap();
+            std::fs::write(seeded.join("b.bin"), &b).unwrap();
+            let (_seeder, torrent, hash, _) = seed(dir.path(), &seeded, PIECE as u32).await;
+            let downloads = dir.path().join("downloads");
+            let engine = engine(dir.path()).await;
+            let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
+            wait_for(&engine, id, Status::Paused).await;
+            let off = index_of(&engine, id, "b.bin").await;
+            engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Off }).await.unwrap();
+            let path = downloads.join("pack/b.bin");
+            std::fs::create_dir_all(downloads.join("pack")).unwrap();
+            std::fs::write(&path, vec![9; b.len()]).unwrap();
+            engine.command(id, TorrentCommand::Resume).await.unwrap();
+            wait_for(&engine, id, Status::Seeding).await;
+            assert!(std::fs::read(downloads.join("pack/a.bin")).unwrap() == a, "linked {linked}: a.bin complete");
+            let kept = super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string());
+            assert!(kept.is_file(), "linked {linked}: the shared piece kept aside");
+
+            // The person's other file, put in its place.
+            let own = bytes(8192, 9);
+            let theirs = [&own, &b[8192..b.len() - 8192], &own].concat();
+            std::fs::remove_file(&path).unwrap();
+            if linked {
+                let elsewhere = dir.path().join("theirs.bin");
+                std::fs::write(&elsewhere, &theirs).unwrap();
+                std::fs::hard_link(&elsewhere, &path).unwrap();
+            } else {
+                std::fs::write(&path, &theirs).unwrap();
+            }
+            let was = as_it_is(&path);
+            engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Normal }).await.unwrap();
+            wait_for(&engine, id, Status::FilesDontMatch).await;
+            assert_eq!(as_it_is(&path), was, "linked {linked}: the person's file as it was");
+            engine.stop().await;
+        }
+    })
+    .await;
+}

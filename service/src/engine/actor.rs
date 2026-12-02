@@ -356,8 +356,8 @@ struct Deleting {
 
 /// A torrent as it was added to librqbit, whose check, if librqbit runs one, isn't noted yet (#374).
 pub(super) struct Unnoted {
-    /// What was had of each file as it was added: the bar a file its check reads must clear.
-    had: Vec<u64>,
+    /// The pieces had of each file as it was added: the bar a file its check reads must clear.
+    had: Vec<gate::Pieces>,
     /// The pieces librqbit had saved of it then (their file, as it was), if any.
     saved: Option<bitv::Saved>,
 }
@@ -505,7 +505,8 @@ impl Actor {
                 #[cfg(test)]
                 chosen_running: 0,
             };
-            torrent.keep_had();
+            // Out of librqbit: what its record says it had.
+            torrent.keep_had(None);
             torrents.insert(id, torrent);
         }
         let (went_tx, went) = mpsc::unbounded_channel();
@@ -1076,8 +1077,9 @@ impl Actor {
             }
         }
         let mut running = Vec::new();
+        let session = self.session_folder();
         for torrent in self.torrents.values_mut() {
-            torrent.keep_had();
+            torrent.keep_had(torrent.pieces(&session));
             torrent.record.round = torrent.meter.round;
             match &torrent.lib {
                 lib::Lib::In(handle) if matches!(handle.stats().state, TorrentStatsState::Live) => running.push(handle.clone()),
@@ -1184,8 +1186,8 @@ impl Actor {
             // what a check read of a file that wasn't (#374).
             let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
             if checks(&torrent.lifecycle.phase) && !checks(&before) && !before.unchecked() {
-                let had = Some(progress(torrent)).filter(|p| !p.is_empty()).unwrap_or_else(|| torrent.record.had.clone());
-                torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
+                let had = torrent.pieces(&session).unwrap_or_else(|| torrent.record.had_pieces.clone());
+                torrent.record.before_check = notes::bar(&torrent.record.before_check, &by_file(&torrent.record, &had));
             }
             // librqbit's check since the torrent was added is over: the files it read are noted, those
             // it found enough of; those it didn't, at their paths, aren't the torrent's, and stop it
@@ -1200,12 +1202,7 @@ impl Actor {
                 let added = torrent.unnoted.take().expect("just seen");
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
                     torrent.record.before_check = notes::bar(&torrent.record.before_check, &added.had);
-                    // What librqbit said it has as the check ended, not what it says a moment later.
-                    let have = match &event {
-                        Event::Observed(Observation::Idle { have }) if !have.is_empty() => have.clone(),
-                        _ => progress(torrent),
-                    };
-                    let have = counted(&have, &session, &torrent.record, self.guard.trashed());
+                    let have = counted(&session, &torrent.record, self.guard.trashed());
                     let theirs = note_checked(torrent, self.guard.trashed(), &have);
                     #[cfg(test)]
                     if let Some(noted) = self.on_noted.take() {
@@ -1221,7 +1218,7 @@ impl Actor {
             // the store writes what differs from its last successful one (#370).
             let phase_changed = torrent.lifecycle.phase != before;
             if phase_changed {
-                torrent.keep_had();
+                torrent.keep_had(torrent.pieces(&session));
             }
             let record = &mut torrent.record;
             if wants_changed
@@ -1369,11 +1366,12 @@ impl Actor {
         // Not its own: its files don't match, and nothing writes into them (#374).
         let theirs: BTreeSet<usize> = refused.iter().filter(|(_, r)| *r == Refused::Theirs).map(|(i, _)| *i).collect();
         if !theirs.is_empty() {
+            let session = self.session_folder();
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.theirs.extend(&theirs);
             torrent.lifecycle =
                 decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
-            torrent.keep_had();
+            torrent.keep_had(torrent.pieces(&session));
             self.save();
             return Ok(false);
         }
@@ -1487,10 +1485,12 @@ impl Actor {
         // trust), taken as it ends.
         let session = self.session_folder();
         let torrent = self.torrents.get_mut(&id).expect("just found");
-        let had = saved_progress(&session, &torrent.record)
-            .or_else(|| Some(progress(torrent)))
-            .filter(|p| p.iter().any(|b| *b > 0))
-            .unwrap_or_else(|| torrent.record.had.clone());
+        let had = std::fs::read(&saved)
+            .ok()
+            .or_else(|| torrent.pieces(&session))
+            .filter(|p| p.iter().any(|b| *b != 0))
+            .unwrap_or_else(|| torrent.record.had_pieces.clone());
+        let had = by_file(&torrent.record, &had);
         if checks {
             torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
             // Saved before the pieces go, which a crash between would leave with no bar at all.
@@ -1614,6 +1614,13 @@ impl Actor {
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
+        // Which pieces it has, before they go with it: the bar of a check begun while it's out (#374).
+        let session = self.session_folder();
+        if let Some(torrent) = self.torrents.get_mut(&id)
+            && let Some(pieces) = torrent.pieces(&session)
+        {
+            torrent.record.had_pieces = pieces;
+        }
         self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.lib = lib::Lib::Out;
@@ -2375,32 +2382,50 @@ impl Torrent {
     pub(super) fn kept(&self) -> super::store::Saved {
         let mut saved = self.record.saved();
         saved.had = if self.lifecycle.phase.unchecked() { Vec::new() } else { progress(self) };
+        if self.lifecycle.phase.unchecked() {
+            saved.had_pieces.clear();
+        }
         saved
     }
 
-    /// Puts what librqbit has of each file in its record. Saved as it's learnt, not only at a stop, as
-    /// taking it out of librqbit drops the pieces it saved, and a check begun at a start after a crash
-    /// takes it for the bar a file must clear to be the torrent's (#370, #374).
-    pub(super) fn keep_had(&mut self) {
+    /// Which pieces librqbit has of it now, one bit each as it saves them: as it tells them, running
+    /// or stopped; else (it failed) those it saved, in its `session` folder. None while it checks, or
+    /// reads its saved pieces, and once it's out of librqbit.
+    pub(super) fn pieces(&self, session: &Path) -> Option<Vec<u8>> {
+        let handle = self.lib.torrent()?;
+        if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
+            return None;
+        }
+        handle.pieces().or_else(|| Some(std::fs::read(bitv::path(session, &self.record.info_hash)).unwrap_or_default()))
+    }
+
+    /// Puts what librqbit has of each file in its record, in bytes and the `pieces` it has now, if it
+    /// says. Saved as it's learnt, not only at a stop, as taking it out of librqbit drops the pieces it
+    /// saved, and a check begun at a start after a crash takes it for the bar a file must clear to be
+    /// the torrent's (#370, #374).
+    pub(super) fn keep_had(&mut self, pieces: Option<Vec<u8>>) {
         let phase = &self.lifecycle.phase;
-        let had = match phase {
+        let (had, had_pieces) = match phase {
             // Whatever is on disk is what a check of no file put back takes.
-            Phase::CheckDue { returning } | Phase::Checking { returning } if returning.is_empty() => Vec::new(),
-            phase if phase.unchecked() => Vec::new(),
+            Phase::CheckDue { returning } | Phase::Checking { returning } if returning.is_empty() => (Vec::new(), Vec::new()),
+            phase if phase.unchecked() => (Vec::new(), Vec::new()),
             // librqbit says nothing while it checks, nor the last poll of one away at a start.
-            _ => Some(progress(self)).filter(|p| !p.is_empty()).unwrap_or_else(|| self.record.had.clone()),
+            _ => (
+                Some(progress(self)).filter(|p| !p.is_empty()).unwrap_or_else(|| self.record.had.clone()),
+                pieces.unwrap_or_else(|| self.record.had_pieces.clone()),
+            ),
         };
-        self.record.had = had;
+        (self.record.had, self.record.had_pieces) = (had, had_pieces);
     }
 }
 
 /// Notes the files a check of `torrent` just read, as it ends, from its storage in `trashed`, as
-/// [`gate::judged`] decides, librqbit having `have` of each as it ended: each the torrent's is noted
+/// [`gate::judged`] decides, finding the pieces `have` of each as it ended: each the torrent's is noted
 /// ([`notes::checked`]), its bar met; one it gets that it found none at, found missing, or found too
 /// little of, has no note; one set Off that it found too little of keeps its note, if any. Those it
 /// gets that aren't its own are returned, by index: they stop it. The record keeps every one that
 /// isn't, set Off too (`Record::theirs`), which a Delete leaves.
-fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: &[u64]) -> BTreeSet<usize> {
+fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: &[gate::Pieces]) -> BTreeSet<usize> {
     let identities = trashed.identities(&torrent.record.info_hash);
     let missing = missing(&torrent.lifecycle.phase);
     let normal = torrent.record.normal();
@@ -2421,9 +2446,9 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
                 Some(None) => gate::At::Nothing,
                 None => gate::At::Busy,
             };
-            let bar = record.before_check.get(i).copied().unwrap_or(0);
-            let read =
-                gate::Read { gets: normal.contains(&i), missing: missing.contains(&i), at, bar, have: have.get(i).copied().unwrap_or(0) };
+            let bar = record.before_check.get(i).cloned().unwrap_or_default();
+            let have = have.get(i).cloned().unwrap_or_default();
+            let read = gate::Read { gets: normal.contains(&i), missing: missing.contains(&i), at, bar, have };
             (i, read)
         })
         .collect();
@@ -2452,31 +2477,37 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
     judged.dont_match
 }
 
-/// What a check that just ended found of each of `record`'s files, of the `have` librqbit says: the
-/// bytes of the pieces it has (its pieces file in its `session` folder) that hold a byte other than
+/// What a check that just ended found of each of `record`'s files: the pieces librqbit has (its
+/// pieces file in its `session` folder, written anew as the check ended) that hold a byte other than
 /// zero, as its storage in `trashed` read them. A piece of zeros alone proves nothing of whose a file
 /// is: any file of zeros holds it (#374). Nor does one whose bytes of a file were read from what's
 /// kept aside of it, the file holding others: the person's, put at its path since, say (#621).
-/// Nothing read, or nothing saved: `have` as it is.
-fn counted(have: &[u64], session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<u64> {
+/// Nothing read: the pieces it has as they are. Nothing saved: none.
+fn counted(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<gate::Pieces> {
+    let Some(info) = record.info.as_ref() else { return Vec::new() };
+    let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+    let Ok(saved) = std::fs::read(bitv::path(session, &record.info_hash)) else { return vec![gate::Pieces::new(); lens.len()] };
     let shown = trashed.shown(&record.info_hash);
-    let (Some(info), Ok(saved)) = (record.info.as_ref(), std::fs::read(bitv::path(session, &record.info_hash))) else {
-        return have.to_vec();
-    };
     if shown.is_empty() {
-        return have.to_vec();
+        return bitv::file_pieces(&saved, &lens, info.piece_length);
     }
     let both: Vec<u8> = saved.iter().zip(shown.iter().chain(std::iter::repeat(&0))).map(|(a, b)| a & b).collect();
-    let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
-    let mut shows = bitv::file_progress(&both, &lens, info.piece_length);
+    let mut found = bitv::file_pieces(&both, &lens, info.piece_length);
     for (i, lent) in trashed.lent(&record.info_hash) {
-        // Only file `i`'s count: a piece lent to it may still be whole in its neighbours.
+        // Only file `i`'s: a piece lent to it may still be whole in its neighbours.
         let own: Vec<u8> = both.iter().zip(lent.iter().chain(std::iter::repeat(&0))).map(|(a, b)| a & !b).collect();
-        if let (Some(show), Some(&found)) = (shows.get_mut(i), bitv::file_progress(&own, &lens, info.piece_length).get(i)) {
-            *show = found;
+        if let (Some(file), Some(pieces)) = (found.get_mut(i), bitv::file_pieces(&own, &lens, info.piece_length).get_mut(i)) {
+            *file = std::mem::take(pieces);
         }
     }
-    have.iter().enumerate().map(|(i, h)| (*h).min(shows.get(i).copied().unwrap_or(0))).collect()
+    found
+}
+
+/// The pieces `bits` holds of each of `record`'s files, by index: none known without its info.
+fn by_file(record: &Record, bits: &[u8]) -> Vec<gate::Pieces> {
+    let Some(info) = record.info.as_ref() else { return Vec::new() };
+    let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+    bitv::file_pieces(bits, &lens, info.piece_length)
 }
 
 /// Whether librqbit is done with what it reads of `torrent` as it was last added (its saved pieces, or

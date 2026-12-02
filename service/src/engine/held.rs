@@ -38,19 +38,26 @@ impl Held {
         stats
     }
 
-    /// What its pieces say it has of each file; `None` unless the session still has it, running or
-    /// stopped.
-    fn file_progress(&self) -> Option<Vec<u64>> {
+    /// The pieces it has now, one bit each as librqbit saves them; `None` unless the session still has
+    /// it, running or stopped.
+    pub fn pieces(&self) -> Option<Vec<u8>> {
         let session = self.session.upgrade()?;
         let id = TorrentIdOrHash::Id(self.torrent.id());
         // Taken out and added again, its id is another's.
         session.get(id).filter(|t| Arc::ptr_eq(t, &self.torrent))?;
         let (pieces, _) = Api::new(session, None).api_dump_haves(id).ok()?;
+        Some(pieces.as_raw_slice().to_vec())
+    }
+
+    /// What its pieces say it has of each file; `None` unless the session still has it, running or
+    /// stopped.
+    fn file_progress(&self) -> Option<Vec<u64>> {
+        let pieces = self.pieces()?;
         let (lens, piece_length) = self
             .torrent
             .with_metadata(|m| (m.file_infos.iter().map(|f| f.len).collect::<Vec<_>>(), m.info.lengths().default_piece_length()))
             .ok()?;
-        Some(bitv::file_progress(pieces.as_raw_slice(), &lens, piece_length))
+        Some(bitv::file_progress(&pieces, &lens, piece_length))
     }
 }
 

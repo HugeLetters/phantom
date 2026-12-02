@@ -40,6 +40,8 @@ Two things still happen without a press, as neither can lose data: a destination
 - **Download over them is refused for a file another torrent in the list owns** (its note names it), naming that torrent ("Used by …"): moving it to the Trash would take a file another torrent seeds or downloads. Refused whole, naming the first, when only some are: a press that did part of what it says would need its own wording, and the person can move the other torrent first.
 - **A Move or a Rename of a torrent known to have files not its own takes only Phantom's**, as a Delete does: the person's stay where they are, and at the new place they're missing (Missing files, which Resume checks and downloads). A Move that carried them along would relocate the person's files, which they never asked. A Rename leaves the person's file at the old name, so its undo is refused while it's there, as any Rename into a name that's taken. A file replaced by hand and never checked is still unknown, and goes with the rest, as #374 decided.
 
+**The bar is the pieces that were had, not their bytes** (#374, decided after #621). A check takes a file for the torrent's only if it finds every piece of it that was had, plus any more (or, where none was had, one). A file holding as many of the torrent's bytes, but not a piece that was had, isn't the one that was: taking it, the grant would write what was kept aside of that piece over the person's bytes. The cost: a damaged copy of the torrent's own file, missing a piece that was had, doesn't match, and the person chooses Download over them.
+
 ## Consequences
 
 What users see in each removed case:
