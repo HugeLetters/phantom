@@ -95,17 +95,15 @@ const INTERNAL: [&str; 3] = ["app_icon_written", "recent_folders", "settings_win
 /// Reads `path` and, if some of it was invalid, keeps a copy and writes the repaired file. Returns
 /// the names reset; the file not being there is none.
 pub fn repair(path: &Path) -> io::Result<Vec<String>> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    let (value, reset) = decode(&bytes);
-    if !reset.is_empty() {
-        std::fs::write(files::invalid_copy(path), &bytes)?;
-        std::fs::write(path, serde_json::to_vec_pretty(&value)?)?;
-    }
-    Ok(reset)
+    Ok(repair_file(path)?.reset)
+}
+
+/// [`files::repair`] with [`decode`], for the one repair every read of `gui.json` goes through.
+fn repair_file(path: &Path) -> io::Result<tolerant::Decoded<GuiSettings>> {
+    files::repair(path, |bytes| {
+        let (value, reset) = decode(bytes);
+        tolerant::Decoded { value, reset }
+    })
 }
 
 /// `bytes` as settings, and the names of those reset: each key as [`tolerant::decode`] reads it,

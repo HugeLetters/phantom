@@ -4,8 +4,9 @@
 //! file back through a temporary file and a rename: no store holds the file between changes,
 //! and no change drops another's key.
 //!
-//! A file that isn't a JSON object when a change comes is kept as `gui.invalid.json`, as startup
-//! repair keeps one, and the change starts a new file.
+//! A file that's damaged when a change comes (not a JSON object, say) is repaired as startup
+//! repair does it ([`super::repair`]): kept as `gui.invalid.json`, then what's valid of it is
+//! kept, the rest at its defaults, and the change goes on top.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -34,8 +35,10 @@ pub fn read_at<T: DeserializeOwned>(path: &Path, key: &str) -> Option<T> {
 
 /// Keeps `value` under `key` in the file at `path`, `None` removing it.
 pub fn keep_at<T: Serialize + ?Sized>(path: &Path, key: &str, value: Option<&T>) -> io::Result<()> {
+    // A damaged file is kept aside and repaired first, as at startup.
+    super::repair_file(path)?;
     let mut file = match std::fs::read(path) {
-        Ok(bytes) => object(&bytes).map_or_else(|| std::fs::write(proto::files::invalid_copy(path), &bytes).map(|()| Map::new()), Ok)?,
+        Ok(bytes) => object(&bytes).unwrap_or_default(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(e) => return Err(e),
     };
@@ -94,5 +97,19 @@ mod tests {
         keep_at(&path, "look_preset", Some(&json!(1))).unwrap();
         assert_eq!(std::fs::read(proto::files::invalid_copy(&path)).unwrap(), b"{ not json");
         assert_eq!(read_at::<i32>(&path, "look_preset"), Some(1));
+    }
+
+    /// A file that isn't a JSON object is repaired as a startup repair would: kept aside, then
+    /// every key at its default (what valid keys it had, it keeps), with the change on top.
+    #[test]
+    fn a_file_that_is_not_an_object_is_repaired_before_a_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gui.json");
+        std::fs::write(&path, b"[1, 2]").unwrap();
+        keep_at(&path, "look_preset", Some(&json!(1))).unwrap();
+        assert_eq!(std::fs::read(proto::files::invalid_copy(&path)).unwrap(), b"[1, 2]");
+        let mut expected = object(&serde_json::to_vec(&crate::settings::GuiSettings::default()).unwrap()).unwrap();
+        expected.insert("look_preset".into(), json!(1));
+        assert_eq!(object(&std::fs::read(&path).unwrap()), Some(expected));
     }
 }
