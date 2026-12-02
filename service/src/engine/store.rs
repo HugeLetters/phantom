@@ -514,6 +514,11 @@ impl Record {
         })
     }
 
+    /// Its own folder on disk, for a torrent of several files; a torrent of one file has none.
+    pub fn own_folder(&self) -> Option<PathBuf> {
+        if self.info.as_ref()?.single() { None } else { self.location() }
+    }
+
     /// Each file's path, by index.
     pub fn paths(&self) -> Vec<PathBuf> {
         let (Some(info), Some(folder)) = (&self.info, self.output_folder()) else { return Vec::new() };
