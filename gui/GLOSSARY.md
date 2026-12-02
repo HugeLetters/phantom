@@ -260,10 +260,14 @@ _Avoid_: header menu, main menu (for this)
 Linux's way into Phantom from the app grid and the dock: `io.github.hugeletters.phantom.desktop`
 in `~/.local/share/applications`, named after the app id the windows report, and its icon in the
 hicolor theme: the default App icon's SVG, or, while another is chosen or the default customized,
-that one drawn into PNGs (256 and 512 px) in its place, for the half the Appearance shows. The GUI
-writes them at each launch (not a headless one, nor one on another data dir) unless they're already
-as it would write them, so they point at wherever it last ran from, and the icon again whenever
-the App icon or the Appearance changes. `scripts/install-linux.sh` has it write them too.
+that one drawn into PNGs (256 and 512 px), for the half the Appearance shows. Each picture has an
+icon name of its own, the app id and a hash of the picture (`io.github.hugeletters.phantom-1a2b3c4d`),
+which the entry's `Icon=` names: GNOME Shell takes a new name a few seconds after the entry changes,
+but never reads a name's files again. The GUI writes them at each launch (not a headless one, nor
+one on another data dir) unless they're already as it would write them, so they point at wherever
+it last ran from, and the icon again whenever the App icon or the Appearance changes; the pictures
+before are removed once the icon has been still for 15 s. `scripts/install-linux.sh` has it write
+them too.
 _Avoid_: launcher, shortcut
 
 **Restoring**:
