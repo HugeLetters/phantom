@@ -192,6 +192,8 @@ pub trait World {
     fn now(&self) -> Instant;
     /// Carries out `act` and says what came of it.
     fn run(&mut self, act: &Do) -> Observed;
+    /// The connection is now in `state`: told after every decision, before what it asks is carried out.
+    fn observed(&mut self, _state: &State) {}
 }
 
 /// What a request does in a state: the one place that says it.
@@ -395,12 +397,34 @@ pub fn next(state: &State, now: Instant) -> Option<Do> {
     }
 }
 
-/// One turn of a connection: carries out what `state` asks for and decides on what came of it. `None`
+/// One step of a connection: carries out what `state` asks for and decides on what came of it. `None`
 /// once connected, stuck or outdated.
 pub fn step(state: &State, world: &mut impl World) -> Option<State> {
     let act = next(state, world.now())?;
-    let what = world.run(&act);
-    Some(decide(state, &Event::Observed { what, at: world.now() }).expect("observations are never refused"))
+    Some(carry_out(state, world, &act))
+}
+
+/// `act` carried out in `state`, and what came of it decided.
+fn carry_out(state: &State, world: &mut impl World, act: &Do) -> State {
+    let what = world.run(act);
+    let state = decide(state, &Event::Observed { what, at: world.now() }).expect("observations are never refused");
+    world.observed(&state);
+    state
+}
+
+/// One turn of a connection that also hears from outside (the app's thread): `event` decided, then
+/// what each state asks carried out, until the connection waits ([`Do::Wait`], for the caller to
+/// carry out while it listens) or has nothing to do (connected, stuck or outdated). A request
+/// changes no state: [`Requests`] says what becomes of it.
+pub fn turn(state: &State, world: &mut impl World, event: &Event) -> State {
+    let mut state = decide(state, event).unwrap_or_else(|_| state.clone());
+    world.observed(&state);
+    loop {
+        match next(&state, world.now()) {
+            Some(Do::Wait(_)) | None => return state,
+            Some(act) => state = carry_out(&state, world, &act),
+        }
+    }
 }
 
 /// Turns of a connection from `state` until it's connected, lost, stuck or outdated.
