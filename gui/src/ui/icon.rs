@@ -68,6 +68,8 @@ pub enum Icon {
     ResumeSolid,
     /// Two solid bars: Pause.
     PauseSolid,
+    /// Three lines (☰): the band's main menu, off the Mac.
+    Menu,
 }
 
 every!(Icon {
@@ -100,6 +102,7 @@ every!(Icon {
     Icon::Next => [Icon::Next],
     Icon::ResumeSolid => [Icon::ResumeSolid],
     Icon::PauseSolid => [Icon::PauseSolid],
+    Icon::Menu => [Icon::Menu],
 });
 
 impl Ui {

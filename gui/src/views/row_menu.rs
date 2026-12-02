@@ -146,7 +146,7 @@ pub fn entries(items: &[(OnTorrents, Offer)], n: usize, folders: &[recent::Offer
         };
         entries.push(match (item, offer) {
             (_, Offer::PutBack | Offer::Disabled | Offer::Hidden) => {
-                Entry::Disabled { id: spec.id.into(), label, icon: spec.icon, checked: None }
+                Entry::Disabled { id: spec.id.into(), label, hint: None, icon: spec.icon, checked: None }
             }
             (OnTorrents::MoveTo, Offer::Enabled) => {
                 Entry::Sub { id: spec.id.into(), label, icon: spec.icon, entries: move_to_entries(folders), open: sub }

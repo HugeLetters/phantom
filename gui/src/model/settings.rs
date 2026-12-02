@@ -1504,6 +1504,7 @@ pub fn open_reset(s: &mut SettingsWindow, reset: &[String]) {
 /// Brings Settings to the front; closed, it opens, asking the service for its settings.
 pub fn open(s: &mut SettingsWindow) {
     s.window.raise();
+    s.main.post(|s, _| s.settings_shown = true);
     if s.sheet.is_some() {
         return;
     }
@@ -1565,6 +1566,7 @@ pub fn closed(s: &mut SettingsWindow) {
     close_over(s);
     leave_all(s);
     s.sheet = None;
+    s.main.post(|s, _| s.settings_shown = false);
     // A saved preset's sheet goes with it, and so does its preview.
     presets::preview(s);
 }

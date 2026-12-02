@@ -61,7 +61,7 @@ pub struct LookChip {
 }
 
 impl Ui {
-    /// A window's whole page (Settings, #257): `top` (its tabs) in the titlebar band, level with
+    /// A window's whole page (Settings, #257): `top` (its tabs) in the band, level with
     /// the traffic lights, over `body`, which scrolls when the window is short; nothing while
     /// `body` is `None` (the window is closed). `title` names the page for a screen reader; it
     /// isn't drawn. The page is modal, keyed `<key>-sheet`: once its body is new or nothing in it

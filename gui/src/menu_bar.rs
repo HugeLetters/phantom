@@ -8,6 +8,9 @@
 //! A key runs once: the Torrent menu's are only shown ([`Keys::Shown`]) and run in the window
 //! (`shortcuts`), so a field keeps its ⌫ and Space; the others are AppKit's to match
 //! ([`Keys::Matched`]), and the window never sees one it matched.
+//!
+//! The same menus are the band's main menu (☰) off the Mac (`views::main_menu`): an item of
+//! macOS's says what it does there ([`Elsewhere`]), as AppKit's action does on the Mac.
 
 use proto::TorrentId;
 use rune::Tx;
@@ -51,12 +54,25 @@ pub enum Item {
         keys: Chord,
         enabled: bool,
         shown: bool,
+        elsewhere: Elsewhere,
     },
     /// One of macOS's that's left as it is.
     System {
         title: &'static str,
         keys: Option<Chord>,
+        elsewhere: Elsewhere,
     },
+}
+
+/// What an item of macOS's does in the main menu, where AppKit isn't.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Elsewhere {
+    /// Its key, sent to the window as if typed, as AppKit's action hands it on (Edit's items, Quit).
+    Key,
+    /// A pick of Phantom's own.
+    Pick(Pick),
+    /// The Mac's alone (About, Hide): the main menu leaves it out.
+    MacOnly,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +105,9 @@ pub enum Pick {
     Column(Column),
     Sort(Column),
     MainWindow,
+    /// Window ▸ Minimize and Zoom off the Mac, which AppKit does there.
+    Minimize,
+    Zoom,
 }
 
 /// The menu bar for the app as it is.
@@ -103,12 +122,12 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
         Menu {
             name: "Phantom",
             items: vec![
-                Item::System { title: "About Phantom", keys: None },
+                Item::System { title: "About Phantom", keys: None, elsewhere: Elsewhere::MacOnly },
                 own("settings", "Settings…", Keys::Matched(letter(',')), true, Pick::Settings),
                 Item::Separator,
-                Item::System { title: "Hide Phantom", keys: Some(letter('h')) },
+                Item::System { title: "Hide Phantom", keys: Some(letter('h')), elsewhere: Elsewhere::MacOnly },
                 Item::Separator,
-                Item::System { title: "Quit Phantom", keys: Some(letter('q')) },
+                Item::System { title: "Quit Phantom", keys: Some(letter('q')), elsewhere: Elsewhere::Key },
             ],
         },
         Menu {
@@ -126,14 +145,34 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
         Menu {
             name: "Window",
             items: vec![
-                standard("performMiniaturize:", "Minimize", letter('m'), around.front.is_some(), true),
-                Item::System { title: "Zoom", keys: None },
+                Item::Standard {
+                    action: "performMiniaturize:",
+                    title: "Minimize".into(),
+                    keys: letter('m'),
+                    enabled: around.front.is_some(),
+                    shown: true,
+                    elsewhere: Elsewhere::Pick(Pick::Minimize),
+                },
+                Item::System { title: "Zoom", keys: None, elsewhere: Elsewhere::Pick(Pick::Zoom) },
                 Item::Separator,
                 own("main-window", "Phantom", Keys::None, true, Pick::MainWindow),
-            ],
+            ]
+            .into_iter()
+            .chain(windows(s))
+            .collect(),
         },
         Menu { name: "Help", items: Vec::new() },
     ]
+}
+
+/// The Window menu's list of windows. The Mac's is two sources: Phantom's own "Phantom", which
+/// brings the main window back also when it's closed, and AppKit's list of the app's windows
+/// (Rune sets `NSApp.windowsMenu`), which has Settings, titled "Settings", while it's open. So the
+/// declaration lists Settings as one of macOS's own (not placed on the Mac, where AppKit has it)
+/// while it shows (`Phantom::settings_shown`), and a pick of it brings Settings to the front, as
+/// AppKit's entry does; the main menu (☰) off the Mac draws it from here.
+fn windows(s: &Phantom) -> Option<Item> {
+    s.settings_shown.then_some(Item::System { title: "Settings", keys: None, elsewhere: Elsewhere::Pick(Pick::Settings) })
 }
 
 /// The main window's context as the menu bar sees it: what has the keyboard, the disk looked at when
@@ -143,7 +182,8 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
         Focus::Panel
     } else if around.front != Some(Which::Main) {
         Focus::Away
-    } else if !matches!(overlay::up(s), None | Some(Overlay::Notices)) {
+    } else if !matches!(overlay::up(s), None | Some(Overlay::Notices)) && s.menu != crate::menu::Menu::Open(crate::menu::Open::Main) {
+        // The main menu is the menu bar's stand-in: what it greys is what's behind it.
         Focus::Modal
     } else if main_field(s) {
         Focus::Field
@@ -259,7 +299,7 @@ fn palette_context(s: &Phantom, around: Around) -> Context<'_> {
 
 /// Does what a picked item does, if the menu bar still offers it ([`build`]).
 pub fn run(s: &mut Phantom, pick: &Pick, around: Around, tx: &mut Tx) {
-    let offered = build(s, around).iter().flat_map(Menu::own).any(|own| own.enabled && own.pick == *pick);
+    let offered = build(s, around).iter().any(|menu| menu.offers(pick));
     if !offered {
         return;
     }
@@ -287,10 +327,23 @@ pub fn run(s: &mut Phantom, pick: &Pick, around: Around, tx: &mut Tx) {
         }
         Pick::Sort(c) => crate::model::sort_by(s, *c),
         Pick::MainWindow => s.window.raise(),
+        Pick::Minimize => tx.minimize(),
+        Pick::Zoom => tx.toggle_maximized(),
     }
 }
 
 impl Menu {
+    /// Whether `pick` is one of the menu's, and enabled: Phantom's own, or one of macOS's that's a
+    /// pick of Phantom's elsewhere.
+    pub fn offers(&self, pick: &Pick) -> bool {
+        let elsewhere = self.items.iter().any(|item| match item {
+            Item::Standard { enabled, elsewhere: Elsewhere::Pick(p), .. } => *enabled && p == pick,
+            Item::System { elsewhere: Elsewhere::Pick(p), .. } => p == pick,
+            Item::Standard { .. } | Item::System { .. } | Item::Separator | Item::Own(_) | Item::Submenu { .. } => false,
+        });
+        elsewhere || self.own().any(|own| own.enabled && own.pick == *pick)
+    }
+
     /// Phantom's own items, its submenus' too.
     pub fn own(&self) -> impl Iterator<Item = &Own> {
         self.items.iter().flat_map(|item| match item {
@@ -315,8 +368,9 @@ fn app(command: InApp, ctx: &Context) -> Item {
     own(id, &title_case(name), keys.first().map_or(Keys::None, |k| Keys::Matched(*k)), enabled, Pick::App(command))
 }
 
+/// One of Edit's: where AppKit isn't, its key goes to the window.
 fn standard(action: &'static str, title: &str, keys: Chord, enabled: bool, shown: bool) -> Item {
-    Item::Standard { action, title: title.into(), keys, enabled, shown }
+    Item::Standard { action, title: title.into(), keys, enabled, shown, elsewhere: Elsewhere::Key }
 }
 
 /// A command's name as menus have it: "Move to…" is "Move To…", "Reveal in Finder" stays.

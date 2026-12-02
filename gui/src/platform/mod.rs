@@ -5,6 +5,7 @@
 //! same two hooks get a launch's magnet link or file from its arguments ([`launch_args`]).
 
 pub mod app_icon;
+pub mod band;
 pub mod desktop_entry;
 pub mod dock_icon;
 #[cfg(target_os = "linux")]

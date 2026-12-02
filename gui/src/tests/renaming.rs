@@ -97,7 +97,7 @@ fn in_header(rt: &Runtime<Phantom>) -> bool {
 }
 
 /// Rename… opens the field in the details pane's header, so it's offered whenever the pane shows
-/// one torrent, whether or not the list shows its Name column: hidden by the header menu, or
+/// one torrent, whether or not the list shows its Name column: hidden by the columns menu, or
 /// dropped by a narrow window (ADR 0013).
 #[test]
 fn rename_opens_in_the_header_with_the_name_column_hidden_or_dropped() {

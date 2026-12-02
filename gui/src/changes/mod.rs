@@ -382,8 +382,7 @@ pub fn press_action(s: &mut Phantom, seq: u64) {
     }
 }
 
-/// Whether ⌘Z has a change to take back ([`press`]), for the menu bar.
-#[cfg(any(target_os = "macos", test))]
+/// Whether ⌘Z has a change to take back ([`press`]), for the menu bar and the main menu.
 pub fn can_undo(s: &Phantom) -> bool {
     match &s.changes.session {
         Some(session) => session.top(&s.changes.state).is_some(),

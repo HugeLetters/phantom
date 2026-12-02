@@ -155,6 +155,11 @@ fn tab_stop(control: El) -> El {
     control.on_key_any(|_, _| false)
 }
 
+/// [`keyed`], for a screen that builds a kit component itself (the band's main menu button).
+pub fn keyed_el(key: impl Into<String>, e: El) -> El {
+    keyed(key, e)
+}
+
 /// Gives a kit component a key, for tests, scripts and anchoring menus.
 fn keyed(key: impl Into<String>, e: El) -> El {
     el().key(key).child(e)

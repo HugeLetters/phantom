@@ -223,6 +223,33 @@ right-click menus and the palette leave out what doesn't apply, but the right-cl
 torrent's commands while an Undo puts it back (#468). Copy copies the selected torrents' magnet links and Paste
 adds what's pasted (Copy Magnet Link, Paste and Add), in a field the text.
 
+**Band**:
+The strip across the top of the main window, the same on every OS: the window buttons, the toolbar
+(the link field, Add, Add file…) and, off the Mac, the main menu, with no title bar of the system's
+above it. Its free room moves the window. What the OS puts at its two ends is the band seam's
+(`platform::band`, `WindowFrame`: one adapter per OS). The ends swap with the window buttons' side;
+the field, Add and Add file… keep their order. Not the details pane's *header* (the name's lines) or
+the list's column *header*, which keep that word.
+_Avoid_: header (for the band), title bar, toolbar (for the whole band), header bar
+
+**Window buttons**:
+The window's own close, minimize and maximize: the traffic lights on the Mac, Rune's GNOME-style ones on Linux where the compositor leaves the frame to the client (else the system's own, above the band, and the band has none). They
+sit where the OS puts them, in its order (GNOME's `button-layout`: by default close alone at the
+right), in every theme; a theme may restyle them, never move them.
+_Avoid_: traffic lights (for every OS), caption buttons, decorations
+
+**Main menu**:
+The ☰ button in the band off the Mac, at the end away from the window buttons, and its menu: the
+menu bar's menus (File, Edit, Torrent, View, Window) as its submenus, then Settings… and Quit
+Phantom, with the menu bar's items, keys and greying, built from the same declaration. A tap of Alt
+or F10 opens it.
+_Avoid_: hamburger, app menu, primary menu
+
+**Columns menu**:
+The menu on a right-click of the list's column header: it hides and shows the columns (all but the
+last one showing), as View ▸ Columns does. Not the main menu.
+_Avoid_: header menu, main menu (for this)
+
 **Menu entry**:
 Linux's way into Phantom from the app grid and the dock: `io.github.hugeletters.phantom.desktop`
 in `~/.local/share/applications`, named after the app id the windows report, and its icon in the

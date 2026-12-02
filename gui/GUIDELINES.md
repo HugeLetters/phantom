@@ -31,7 +31,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   appears, it's never cut or shortened: it wraps, and a path or a link wraps whole on a line of
   its own. Enforced: `gui/src/tests/settings/fit.rs` (Settings and the Look sheet, at every width,
   both Tones), `notice_actions.rs` (paths and reasons in the notice list), `moving.rs` (a clash's
-  path), `tooltips.rs`. A compact view may cut with "…" when the full text is one step away: a
+  path), `tooltips.rs`. A placeholder is a hint, not a name, so it's cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). A compact view may cut with "…" when the full text is one step away: a
   table cell has its tooltip (`ui/table.rs`), the palette's labels theirs (`ui/palette.rs`), a
   dropdown's trigger its open menu.
 - **A notice's line fits whole in the status bar** at the 640 pt minimum width; the totals give
@@ -51,6 +51,15 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 | Remove: ⌫ | Remove: Delete |
 | Delete: ⌘⌫ | Delete: Ctrl+Delete (Backspace is only text's) |
 | Reveal in Finder | Show in Files |
+
+- **The window buttons sit where the OS puts them, in its order, in every theme; a theme restyles
+  them, never moves them.** The band's ends swap with their side, the main menu (☰) at the
+  other end (the field, Add and Add file… keep their order), nothing cut at the 640 pt minimum but the link field's placeholder, which ends in "…" (`gui/src/tests/band.rs`,
+  `the_band_fits_whole_wherever_the_window_buttons_are`).
+- **Off the Mac the menu bar is the main menu (☰)**: the same items, keys and greying, from one
+  declaration (`menu_bar.rs`; `the_main_menu_shows_the_menu_bars_items_greyed_as_it_greys_them`),
+  and the same windows in Window ▸ (Phantom, and Settings while it's open; `the_main_menus_window_list_is_the_macs`).
+  What's the Mac's alone (About, Hide, Help's search) is left out.
 
 ## Sheets and windows
 

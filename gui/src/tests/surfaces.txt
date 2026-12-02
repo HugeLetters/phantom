@@ -3083,6 +3083,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -3144,6 +3145,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -3205,6 +3207,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -3266,6 +3269,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -3527,6 +3531,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -3588,6 +3593,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -3649,6 +3655,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -3710,6 +3717,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -3971,6 +3979,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -4032,6 +4041,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -4093,6 +4103,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -4154,6 +4165,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -4415,6 +4427,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -4476,6 +4489,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -4537,6 +4551,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -4598,6 +4613,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -4787,6 +4803,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -4848,6 +4865,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -4909,6 +4927,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -4970,6 +4989,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -5159,6 +5179,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -5220,6 +5241,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -5281,6 +5303,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -5342,6 +5365,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -5621,6 +5645,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -5682,6 +5707,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -5743,6 +5769,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -5804,6 +5831,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -6032,6 +6060,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -6093,6 +6122,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -6154,6 +6184,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -6215,6 +6246,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -6420,6 +6452,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -6481,6 +6514,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -6542,6 +6576,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -6603,6 +6638,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -6769,6 +6805,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -6830,6 +6867,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -6891,6 +6929,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -6952,6 +6991,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -7167,6 +7207,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -7228,6 +7269,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -7289,6 +7331,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -7350,6 +7393,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause
@@ -7555,6 +7599,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, settings in front:
   Phantom:
@@ -7616,6 +7661,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, no window in front:
   Phantom:
@@ -7677,6 +7723,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  menu bar, panel in front:
   Phantom:
@@ -7738,6 +7785,7 @@
     Zoom
     —
     Phantom  #main-window
+    Settings
   Help:
  row menu:
     Pause  None Some(Pause) None  #pause

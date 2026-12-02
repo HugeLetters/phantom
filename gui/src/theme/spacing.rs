@@ -26,7 +26,7 @@ pub struct Spacing {
 
     /// The window's margin, either side of the list, the pane and the status bar.
     pub margin: f32,
-    /// The titlebar band's height, which the toolbar fills.
+    /// The band's height, which the toolbar fills.
     pub toolbar: f32,
     /// A table's row, and its header.
     pub row: f32,

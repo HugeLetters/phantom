@@ -149,8 +149,8 @@ impl Chord {
     }
 
     /// The key event that is this chord, as this platform's Rune reports it: off macOS the
-    /// primary modifier is the Control key, `cmd` and `ctrl` both.
-    #[cfg(test)]
+    /// primary modifier is the Control key, `cmd` and `ctrl` both. The main menu sends it for an
+    /// item of macOS's that hands the window its key.
     pub fn event(self) -> KeyEvent {
         let key = match self.key {
             Named::Letter(c) => Key::Command(c),
