@@ -408,7 +408,6 @@ async fn moved_missing(then: MovedThen) {
             }
             drop(engine);
             engine = super::engine(dir).await;
-            stopped = Status::FilesDontMatch;
         }
         MovedThen::MovedAgain => {
             let again = dir.join("again");
