@@ -614,9 +614,10 @@ fn goes(kind: &EventKind) -> bool {
 
 /// Whether nothing is at `path` now. A path removed moments after it was made or written comes
 /// from FSEvents with the flags of all that, and the debouncer reports it as a creation or a write
-/// ([`goes`] says no): a path that's gone is gone whatever the event's kind says.
+/// ([`goes`] says no): a path that's gone is gone whatever the event's kind says. Only on macOS:
+/// inotify's kinds are exact.
 fn gone(path: &Path) -> bool {
-    matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    cfg!(target_os = "macos") && matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Whether a change at `changed` can make a file at or under `location` go missing: it's the
