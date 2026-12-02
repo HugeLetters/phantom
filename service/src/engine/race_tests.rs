@@ -44,7 +44,8 @@
 //! on. Commands for it meanwhile wait their turn, but Check and another Move, refused at once; a
 //! Remove or a Delete cancels it first; a stop puts back what it moved, and so does a start after a
 //! crash cut it short. However it ends, nothing it staged is left, and its files are in exactly one
-//! of the two destinations: the new one if it moved, else the old, as they were.
+//! of the two destinations: the new one if it moved, else the old, as they were. But those a check
+//! found not its own, which a Move leaves where they are, as they were (ADR 0014).
 //!
 //! 16 cases per `cargo test`; `PROPTEST_CASES=256 cargo test -p service race` runs more.
 
@@ -330,6 +331,8 @@ struct Moving {
     elsewhere: bool,
     answer: tokio::task::JoinHandle<Result<(), super::Failure>>,
     old: Files,
+    /// What of `old` the move leaves where it is: not its own.
+    stays: Files,
     new: Files,
     behind: Vec<tokio::task::JoinHandle<Result<(), super::Failure>>>,
 }
@@ -613,6 +616,28 @@ impl Sut {
         root.join(format!("pack{pack}"))
     }
 
+    /// Before a move of the pack's torrent `id`: the bytes of its files, and of those the ones it
+    /// leaves where they are, as a Delete does (ADR 0014): once a check found a file not its own, it
+    /// takes only those its notes name (`gate::takes`). A file an earlier torrent of the pack's left
+    /// there that the check found nothing of its own in, all zeros, is one (#745).
+    fn before_move(&self, pack: usize, id: TorrentId) -> (Files, Files) {
+        let old = bytes_under(&self.here(pack).join(format!("pack{pack}")));
+        let taken = self.rt.block_on(self.engine().inspect(move |a| {
+            let t = &a.torrents[&id];
+            match lifecycle::gate::takes(&t.lifecycle.phase, &t.record.theirs, &super::actor::noted_now(&t.record)) {
+                lifecycle::gate::Takes::All => None,
+                lifecycle::gate::Takes::Only(only) => Some(
+                    t.record.paths().into_iter().enumerate().filter(|(i, _)| only.contains(i)).map(|(_, p)| p).collect::<BTreeSet<_>>(),
+                ),
+            }
+        }));
+        let stays = match taken {
+            None => Files::new(),
+            Some(taken) => old.iter().filter(|(p, _)| !taken.contains(*p)).map(|(p, b)| (p.clone(), b.clone())).collect(),
+        };
+        (old, stays)
+    }
+
     /// [`Step::Move`].
     fn start_move(&mut self, pack: usize, held: bool, copies: bool) {
         let Some(&(id, Stage::Told, _)) = self.model.get(&pack) else { return };
@@ -621,7 +646,7 @@ impl Sut {
         }
         let goes_elsewhere = !self.elsewhere.contains(&id);
         let to = if goes_elsewhere { elsewhere(self.dir.path(), pack) } else { destination(self.dir.path(), pack) };
-        let old = bytes_under(&self.here(pack).join(format!("pack{pack}")));
+        let (old, stays) = self.before_move(pack, id);
         let new = bytes_under(&to.join(format!("pack{pack}")));
         let gate = self.move_gate.clone();
         self.rt.block_on(
@@ -642,7 +667,7 @@ impl Sut {
         // Refused (its destination out of reach, say), or nothing to move: as any move that ended,
         // never one held at its gate.
         let ended = answer.is_finished();
-        self.moving = Some(Moving { pack, id, elsewhere: goes_elsewhere, answer, old, new, behind: Vec::new() });
+        self.moving = Some(Moving { pack, id, elsewhere: goes_elsewhere, answer, old, stays, new, behind: Vec::new() });
         if !held || ended {
             self.move_ends();
         }
@@ -653,16 +678,26 @@ impl Sut {
         super::trash::hold(&self.move_gate, false);
         let Some(m) = self.moving.take() else { return };
         let answer = self.rt.block_on(async { tokio::time::timeout(SETTLE, m.answer).await }).expect("every move is answered").unwrap();
-        self.moved(m.pack, m.id, m.elsewhere, &answer, &m.old, &m.new);
+        self.moved(m.pack, m.id, m.elsewhere, &answer, &m.old, &m.stays, &m.new);
         for waiting in m.behind {
             let _ = self.rt.block_on(async { tokio::time::timeout(SETTLE, waiting).await }).expect("what waited behind a move is answered");
         }
     }
 
     /// A move of the pack's torrent `id` ended as `answer` says: moved, its files are in the new
-    /// destination and none in the old; else none of them is in the new one but what was there,
-    /// and the old has each it had. Nothing is staged in either.
-    fn moved(&mut self, pack: usize, id: TorrentId, elsewhere_now: bool, answer: &Result<(), super::Failure>, old: &Files, new: &Files) {
+    /// destination and none in the old but those it `stays` as they were; else none of them is in
+    /// the new one but what was there, and the old has each it had. Nothing is staged in either.
+    #[allow(clippy::too_many_arguments, reason = "each is a fact of the move the check compares")]
+    fn moved(
+        &mut self,
+        pack: usize,
+        id: TorrentId,
+        elsewhere_now: bool,
+        answer: &Result<(), super::Failure>,
+        old: &Files,
+        stays: &Files,
+        new: &Files,
+    ) {
         let name = format!("pack{pack}");
         let (home, other) = (destination(self.dir.path(), pack), elsewhere(self.dir.path(), pack));
         let (old_root, new_root) = if elsewhere_now { (home, other) } else { (other, home) };
@@ -690,9 +725,13 @@ impl Sut {
             if elsewhere_now {
                 self.elsewhere.insert(id);
             }
-            assert!(bytes_under(&old_folder).is_empty(), "moved, and something of it is left in the old destination");
+            let left = bytes_under(&old_folder);
+            let extra: Vec<_> = left.keys().filter(|p| !stays.contains_key(*p)).collect();
+            assert!(extra.is_empty(), "moved, and something of it is left in the old destination: {extra:?}");
             if !unavailable {
-                assert!(names(old, &old_folder).is_subset(&names(&bytes_under(&new_folder), &new_folder)), "moved, without all it had");
+                assert_eq!(left, *stays, "moved, and the files not its own didn't stay as they were");
+                let taken: BTreeSet<_> = names(old, &old_folder).difference(&names(stays, &old_folder)).cloned().collect();
+                assert!(taken.is_subset(&names(&bytes_under(&new_folder), &new_folder)), "moved, without all it had");
             }
         } else if !unavailable {
             assert_eq!(bytes_under(&new_folder), *new, "not moved ({answer:?}), and the new destination changed");
@@ -715,7 +754,7 @@ impl Sut {
         }
         let goes_elsewhere = !self.elsewhere.contains(&id);
         let to = if goes_elsewhere { elsewhere(self.dir.path(), pack) } else { destination(self.dir.path(), pack) };
-        let old = bytes_under(&self.here(pack).join(format!("pack{pack}")));
+        let (old, stays) = self.before_move(pack, id);
         let new = bytes_under(&to.join(format!("pack{pack}")));
         let finish_gate = super::trash::Gate::default();
         super::trash::hold_under(&finish_gate, &to);
@@ -732,7 +771,7 @@ impl Sut {
         if answer.is_finished() {
             // Refused, or nothing to place: as any move that ended.
             let answer = self.rt.block_on(answer).unwrap();
-            return self.moved(pack, id, goes_elsewhere, &answer, &old, &new);
+            return self.moved(pack, id, goes_elsewhere, &answer, &old, &stays, &new);
         }
         self.seeder.open.send_replace(false);
         self.rt.block_on(self.engine().kill());
@@ -741,7 +780,7 @@ impl Sut {
         let _ = self.rt.block_on(answer);
         self.start();
         // The start finishes it: the record names the new destination.
-        self.moved(pack, id, goes_elsewhere, &Ok(()), &old, &new);
+        self.moved(pack, id, goes_elsewhere, &Ok(()), &old, &stays, &new);
         self.seeder.open.send_replace(true);
     }
 
@@ -769,7 +808,7 @@ impl Sut {
         self.move_gate = Default::default();
         self.start();
         // The start puts it back.
-        self.moved(m.pack, m.id, m.elsewhere, &Err(proto::Refusal::Stopping.into()), &m.old, &m.new);
+        self.moved(m.pack, m.id, m.elsewhere, &Err(proto::Refusal::Stopping.into()), &m.old, &m.stays, &m.new);
         self.seeder.open.send_replace(true);
     }
 
@@ -1102,11 +1141,11 @@ impl Sut {
                     for waiting in m.behind {
                         let _ = self.rt.block_on(waiting);
                     }
-                    (m.pack, m.id, m.elsewhere, answer, m.old, m.new)
+                    (m.pack, m.id, m.elsewhere, answer, m.old, m.stays, m.new)
                 });
                 self.start();
-                if let Some((pack, id, elsewhere, answer, old, new)) = ended {
-                    self.moved(pack, id, elsewhere, &answer, &old, &new);
+                if let Some((pack, id, elsewhere, answer, old, stays, new)) = ended {
+                    self.moved(pack, id, elsewhere, &answer, &old, &stays, &new);
                 }
                 // Fetching info doesn't survive a restart; the actor knows the rest once librqbit
                 // restores them. One being added may or may not have made it.
@@ -1993,5 +2032,21 @@ fn a_move_of_a_torrent_whose_destination_went_as_it_was_created_then_a_remove() 
         Arrive { pack: 1 },
         Move { pack: 1, held: true, copies: false },
         Remove { pack: 1, delete: false },
+    ]);
+}
+
+/// #745, found by a long run: a Remove cut short by a crash, the torrent added again, a restart
+/// while librqbit adds it, then a move.
+#[test]
+fn a_move_after_a_remove_cut_short_and_the_torrent_added_again_leaves_nothing_behind() {
+    run(&[
+        Add { pack: 0, paused: false },
+        Arrive { pack: 0 },
+        Add { pack: 0, paused: false },
+        CrashAsRemoved { pack: 0, delete: false, both: false, held: false },
+        Add { pack: 0, paused: false },
+        Open { pack: 0 },
+        Restart,
+        Move { pack: 0, held: false, copies: false },
     ]);
 }
