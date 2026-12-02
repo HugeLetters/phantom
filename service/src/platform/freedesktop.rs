@@ -51,7 +51,7 @@ pub struct Folder {
 
 /// Which trash the crate would move the item to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Goes {
+enum Goes {
     /// One at the top of the item's drive, on device `.0`.
     Drive(u64),
     /// The home trash.
@@ -61,7 +61,7 @@ pub enum Goes {
 /// Which trash the crate would take for an item, as it chooses (`delete_all_canonicalized`): the
 /// home trash on the home trash's drive; elsewhere the drive's own, falling back to the home trash
 /// when it may not write there.
-pub fn goes(seen: &Seen) -> Goes {
+fn goes(seen: &Seen) -> Goes {
     if seen.home_drive {
         return Goes::Home;
     }
@@ -71,7 +71,7 @@ pub fn goes(seen: &Seen) -> Goes {
 
 /// Whether the item may go to the trash: only to one on its own device, where it's renamed and
 /// never copied. Elsewhere it's kept, as on a Mac's drive with no Trash.
-pub fn verdict(seen: &Seen) -> Result<(), KeptWhy> {
+fn verdict(seen: &Seen) -> Result<(), KeptWhy> {
     let dev = match goes(seen) {
         Goes::Drive(dev) => dev,
         Goes::Home => seen.home,
