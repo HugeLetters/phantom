@@ -379,6 +379,10 @@ struct Pack {
     /// Its destination went while it was checked, or not checked: nothing is known of what it had
     /// while it's away, so only a note tells a file it had once it's back.
     had_unknown: bool,
+    /// The files replaced by hand at their paths as its destination went (there, not the one noted): the
+    /// last look that reached them, which the engine's `Torrent::replaced` keeps while it's away. One
+    /// deleted before it went isn't among them (#734), one deleted since still is (#707).
+    went_replaced: [bool; FILES],
     /// The bar a check must clear for each file (the record's `before_check`): it had the file as a
     /// check began, and no check since found it its own. While a check is under way or was cancelled,
     /// a file with a bar that isn't there is missing: a Move or a Rename is refused (ADR 0014).
@@ -683,6 +687,7 @@ impl Model {
                     granted: [false; FILES],
                     noted: [Note::None; FILES],
                     had_unknown: false,
+                    went_replaced: [false; FILES],
                     bar: [false; FILES],
                     theirs: BTreeSet::new(),
                     left: BTreeSet::new(),
@@ -1464,8 +1469,10 @@ impl Model {
     /// missing files is shown counted, as before it went (#366). It remembers them, to judge once it's back (#464).
     fn destination_gone(&mut self, pack: usize) {
         self.unavailable[pack] = true;
+        let (disk, inodes) = (self.disk[pack], self.inodes[pack]);
         if let Some(p) = self.pack_torrent(pack) {
             p.unavailable = true;
+            p.went_replaced = std::array::from_fn(|f| disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i) if i != inodes[f]));
             // Taken out of librqbit, which a partly deleted one isn't: it's stopped there.
             p.out |= !p.delete_failed;
             for &f in &p.missing {
@@ -1615,13 +1622,13 @@ impl Model {
                 },
                 Torrent::Pack(p) => {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
-                    // Out of librqbit (as its destination is away too, #694), one replaced by hand at its
-                    // path isn't counted till a check reads it. Away, nothing looks at its path: one
-                    // deleted since is as it was when it went (#707). Nor while its Delete waits, which
-                    // lists it as it was (#706).
-                    let replaced = |f: usize| {
-                        (p.unavailable || (p.out && (disk[f] != OnDisk::Absent || p.deleting)))
-                            && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
+                    // Out of librqbit, one replaced by hand at its path isn't counted till a check reads it,
+                    // nor while its Delete waits, which lists it as it was (#706). Away (partly deleted
+                    // too, #694, #724), nothing looks at its paths: those replaced as it went stay so,
+                    // deleted since or not (#707, #734).
+                    let replaced = |f: usize| match p.unavailable {
+                        true => p.went_replaced[f],
+                        false => p.out && (disk[f] != OnDisk::Absent || p.deleting) && matches!(p.noted[f], Note::Of(i) if i != inodes[f]),
                     };
                     // One whose files don't match shows none had of a file not its own (the engine's
                     // `mark_mismatched`), whatever was had of it before.
@@ -5166,5 +5173,24 @@ fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match() {
         SetPriority { id: 0, file: 0, priority: Priority::Off },
         Restart,
         SetPriority { id: 0, file: 0, priority: Priority::Normal },
+    ]);
+}
+
+/// #734, found by #729's Long runs: an Unchecked torrent (its check cancelled), a file put back by
+/// hand and then deleted, then the destination goes. The last look that reached the file found it
+/// gone, not replaced (the engine's `Torrent::replaced`, kept while away, #690), so it's counted as
+/// a deleted file of an Unchecked torrent is. The model took any file whose note differs as
+/// replaced while away, though it was gone before it went.
+#[test]
+fn a_file_put_back_by_hand_and_deleted_before_its_destination_goes_isnt_replaced_while_away() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        HoldChecks,
+        Check(0),
+        CancelCheck(0),
+        PutBack { pack: 1, file: 0 },
+        DeleteFile { pack: 1, file: 0 },
+        DestinationGone { pack: 1 },
     ]);
 }
