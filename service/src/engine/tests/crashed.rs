@@ -391,7 +391,7 @@ async fn moved_missing(then: MovedThen) {
     judged(&engine, id).await;
     // Copied, it's checked there, but with b.bin missing there that check judges nothing: Missing files
     // as the others, till Resume's check finds the file it took as a.bin not its own (#374).
-    let stopped = Status::MissingFiles;
+    let mut stopped = Status::MissingFiles;
     wait_for(&engine, id, stopped.clone()).await;
     let mut there = elsewhere.join("b.bin");
     assert!(!there.exists(), "{then:?}: the person's file didn't move");
@@ -408,6 +408,9 @@ async fn moved_missing(then: MovedThen) {
             }
             drop(engine);
             engine = super::engine(dir).await;
+            // Nothing of b.bin's being missing is kept (ADR 0014): the start checks the file it took as
+            // a.bin, which isn't its own.
+            stopped = Status::FilesDontMatch;
         }
         MovedThen::MovedAgain => {
             let again = dir.join("again");
