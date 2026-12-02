@@ -1219,9 +1219,15 @@ impl Sut {
         if delete {
             self.deleted.insert(id, m.old);
         } else {
+            // Its destination went meanwhile (`GoesWhileCreated`): its files are where that took them.
+            let gone = {
+                let disk = self.disk.lock().unwrap();
+                disk.unavailable[pack] && disk.gone_from[pack].as_deref() == Some(old_root.as_path())
+            };
+            let kept = if gone { moved_away(self.dir.path(), pack) } else { old_root.clone() };
             assert_eq!(
-                bytes_under(&old_root.join(&name)).keys().collect::<Vec<_>>(),
-                m.old.keys().collect::<Vec<_>>(),
+                bytes_under(&kept.join(&name)).keys().map(|p| p.strip_prefix(&kept).unwrap()).collect::<Vec<_>>(),
+                m.old.keys().map(|p| p.strip_prefix(&old_root).unwrap()).collect::<Vec<_>>(),
                 "removed, its files kept"
             );
         }
@@ -2048,5 +2054,18 @@ fn a_move_after_a_remove_cut_short_and_the_torrent_added_again_leaves_nothing_be
         Open { pack: 0 },
         Restart,
         Move { pack: 0, held: false, copies: false },
+    ]);
+}
+
+/// #773 (entry 6): the pack's destination goes as the librqbit put-back of a Move cancelled by a
+/// Remove creates its files: the files are whole where the drive's contents went, not at the path.
+#[test]
+fn a_remove_cancelling_a_move_as_the_destination_goes_keeps_its_files_where_they_went() {
+    run(&[
+        Add { pack: 0, paused: false },
+        Arrive { pack: 0 },
+        GoesWhileCreated { pack: 0, during: false },
+        Move { pack: 0, held: true, copies: false },
+        Remove { pack: 0, delete: false },
     ]);
 }

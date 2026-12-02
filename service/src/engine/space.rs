@@ -210,7 +210,7 @@ pub fn cache() -> &'static Cache {
 /// Finder's figures for the volume `folder` is on (a call into Foundation: it may block like
 /// `statfs` does, so it's only made from a probe's own thread).
 pub fn finder(folder: &Path) -> Finder {
-    let (free_bytes, name) = crate::platform::volume(folder);
+    let (free_bytes, name) = crate::platform::finder(folder);
     Finder { free_bytes, name }
 }
 
