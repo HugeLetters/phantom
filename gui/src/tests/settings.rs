@@ -3372,9 +3372,14 @@ fn every_setting_is_on_exactly_one_tab() {
     }
 }
 
+/// The sheet's cases are split over [`PARTS`] tests, each a third of 32 cases, or of `PROPTEST_CASES`:
+/// a case computes about a second (rendering), so one test of 32 is over the 20 s budget, where the
+/// parts run on other cores.
+const PARTS: u32 = 3;
+
 fn config() -> Config {
-    let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
-    Config { cases, max_shrink_iters: 1024, ..Config::default() }
+    let cases: u32 = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
+    Config { cases: cases.div_ceil(PARTS), max_shrink_iters: 1024, ..Config::default() }
 }
 
 /// Runs `steps` from `m` as the property test does, each checked after.
@@ -3429,7 +3434,13 @@ prop_state_machine! {
     #![proptest_config(config())]
 
     #[test]
-    fn the_settings_sheet_shows_what_is_stored_and_refusals_change_nothing(sequential 1..24 => Sheet);
+    fn the_settings_sheet_shows_what_is_stored_and_refusals_change_nothing_part_1(sequential 1..24 => Sheet);
+
+    #[test]
+    fn the_settings_sheet_shows_what_is_stored_and_refusals_change_nothing_part_2(sequential 1..24 => Sheet);
+
+    #[test]
+    fn the_settings_sheet_shows_what_is_stored_and_refusals_change_nothing_part_3(sequential 1..24 => Sheet);
 }
 
 /// Settings open on Appearance, with the Active look `preset` and nothing saved.
