@@ -18,7 +18,7 @@ works there.
 | The ☰'s side when the window opens in full screen with the buttons at the left: Rune reports no insets there, so the ☰ is at the left (the default layout's buttons are at the right) until the window has been out of full screen | `Linux::buttons` | none |
 | A `button-layout` that splits the window buttons across both sides (`close:minimize,maximize`): Rune draws one side's only, the one with close on it, else the one with more | `Still::gnome` copies Rune's `ButtonLayout::parse`; Rune's `linux.rs` | none; recheck with Rune's update (#599) |
 | A menu entry the app writes itself, and a tarball to share | `scripts/package-linux.sh` (not on master) | #506, PR #546 |
-| Keep-awake on GNOME: the service holds logind `idle` and `sleep` block locks (`systemd-inhibit --list`, checked 2026-11-29 on the laptop), but GNOME's `SessionManager.IsInhibited` (flags 4, 8) stays false and `GetInhibitors` is empty, so whether GNOME skips its idle suspend is unconfirmed. Settling it needs GNOME's own SessionManager (a direct zbus dependency); logind may refuse the `sleep` lock (seen over ssh: `InteractiveAuthorizationRequired`), and the code then holds `idle` alone (`prevent_with` tests) | `service/src/platform/linux.rs` `prevent_idle_sleep` | none |
+| Keep-awake on GNOME: the service holds logind `idle` and `sleep` block locks (`systemd-inhibit --list`, checked 2026-11-29 on the laptop), but GNOME's `SessionManager.IsInhibited` (flags 4, 8) stays false and `GetInhibitors` is empty, so whether GNOME skips its idle suspend is unconfirmed. Settling it needs GNOME's own SessionManager (a direct zbus dependency); logind may refuse the `sleep` lock (seen over ssh: `InteractiveAuthorizationRequired`), and the service then holds `idle` alone (`awake::hold_first` tests) | `service/src/platform/linux.rs` `prevent_idle_sleep`, `service/src/awake.rs` `hold_first` | none |
 
 ## Carried over (checked)
 
@@ -59,7 +59,7 @@ works there.
 | The bundle is the menu entry, the icon and the open handlers; the system hands links and files over as events | The app writes its own `.desktop` and icon, which lists it for magnet links and .torrent files without making it their default; Rune delivers a launch's arguments, not events, so `launch_args` rewrites a magnet or path for it | #506, PR #546, `gui/src/platform/launch_args.rs` |
 | The menu bar, at the top of the screen | The band's main menu (☰), the same menus as submenus; Settings… and Quit at its end | `gui/src/views/main_menu.rs` |
 | Traffic lights at the band's left | GNOME's window buttons where its `button-layout` puts them, in its order; the ☰ at the other end | `gui/src/platform/band.rs` |
-| A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::finder` |
+| A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::volume` |
 | Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::normalized`, `platform::full_fsync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::data_dir` |

@@ -8,14 +8,14 @@ pub mod machine;
 
 use std::sync::Mutex;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
 use machine::{Assertion, Command, Do, Event, Observed, State};
 
-use crate::platform;
+use crate::platform::{self, Hold};
 
 /// The handle: every call is a message to the actor's task.
 pub struct KeepAwake {
@@ -123,7 +123,7 @@ impl Power for System {
         if self.held.is_some() {
             return Ok(());
         }
-        self.held = Some(platform::prevent_idle_sleep(NAME)?);
+        self.held = Some(hold_first(platform::HOLDS, |hold| platform::prevent_idle_sleep(NAME, hold))?);
         Ok(())
     }
 
@@ -136,6 +136,23 @@ impl Power for System {
     }
 }
 
+/// The first of `holds` (the most first) that `create` gets, the last refusal if none: Linux's
+/// logind may refuse its sleep lock ([`Hold::Idle`]), and holding off idle alone is better than
+/// nothing. Each refusal with a lesser hold left to ask for is logged.
+fn hold_first<T>(holds: &[Hold], create: impl Fn(Hold) -> Result<T>) -> Result<T> {
+    let mut refused = None;
+    for &hold in holds {
+        if let Some((e, more)) = refused.take() {
+            warn!(error = %format!("{e:#}"), refused = ?more, asking = ?hold, "refused a hold against sleep; asking for less");
+        }
+        match create(hold) {
+            Ok(held) => return Ok(held),
+            Err(e) => refused = Some((e, hold)),
+        }
+    }
+    Err(refused.map_or_else(|| anyhow!("no hold against sleep to ask for"), |(e, _)| e))
+}
+
 impl Drop for System {
     fn drop(&mut self) {
         self.release();
@@ -144,6 +161,7 @@ impl Drop for System {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
 
     use anyhow::bail;
@@ -230,6 +248,38 @@ mod tests {
                 prop_assert_eq!(core.assertion == Assertion::Held, p.held);
             }
         }
+    }
+
+    /// What's asked for, in order, of Linux's holds, answered from `answers` (`true`: granted).
+    fn asked(answers: &[bool]) -> (Result<&'static str>, Vec<Hold>) {
+        let calls = RefCell::new(Vec::new());
+        let held = hold_first(&[Hold::Sleep, Hold::Idle], |hold| {
+            let granted = answers[calls.borrow().len()];
+            calls.borrow_mut().push(hold);
+            if granted { Ok("held") } else { bail!("refused") }
+        });
+        (held, calls.into_inner())
+    }
+
+    #[test]
+    fn the_hold_asks_for_sleep_first() {
+        let (held, calls) = asked(&[true]);
+        assert_eq!(held.unwrap(), "held");
+        assert_eq!(calls, [Hold::Sleep]);
+    }
+
+    #[test]
+    fn a_refused_sleep_lock_falls_back_to_idle_alone() {
+        let (held, calls) = asked(&[false, true]);
+        assert_eq!(held.unwrap(), "held");
+        assert_eq!(calls, [Hold::Sleep, Hold::Idle]);
+    }
+
+    #[test]
+    fn every_hold_refused_is_an_error() {
+        let (held, calls) = asked(&[false, false]);
+        assert!(held.is_err());
+        assert_eq!(calls, [Hold::Sleep, Hold::Idle]);
     }
 
     /// The handle, on its task: a stop returns once released.
