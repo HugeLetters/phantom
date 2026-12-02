@@ -6,7 +6,7 @@
 //!   it's in the Trash, so nothing reads it, writes it or seeds it from there, and whatever was kept
 //!   aside of it goes. The actor then lets go of its pieces (`machine::letgo`). Its undo puts it
 //!   back and checks the torrent, which reads it at its path.
-//! - A file deleted by hand while librqbit has it open is [closed](Trashed::look) off the actor, so
+//! - A file deleted by hand while librqbit has it open is [closed](Trashed::close_deleted) off the actor, so
 //!   its space is freed (#244).
 //!
 //! [ADR 0014]: ../../../docs/adr/0014-surprises-stop-check-decides.md
@@ -51,7 +51,7 @@ pub enum At {
     Length,
     /// A read with its file in hand, as one from a disk that doesn't answer holds it.
     Reading,
-    /// A look closing a file deleted by hand ([`Trashed::look`]), off the actor.
+    /// A probe closing a file deleted by hand ([`Trashed::close_deleted`]), off the actor.
     Close,
 }
 
@@ -217,7 +217,7 @@ impl Trashed {
     /// The files librqbit's storage of torrent `info_hash` has open that aren't the ones at their
     /// paths any more (replaced, moved or deleted by hand, or put there where none was), by index: librqbit's pieces of them are
     /// of the files it has open, not of what's there. One being read or written now counts, as
-    /// nothing can tell. Each is looked at on disk (`fstat`, `stat`).
+    /// nothing can tell. Each is probed on disk (`fstat`, `stat`).
     pub fn replaced(&self, info_hash: &str) -> BTreeSet<usize> {
         let mut replaced = BTreeSet::new();
         self.torrent(info_hash).slots.each(|index, path, file| {
@@ -256,12 +256,12 @@ impl Trashed {
         granting.grant(&self.torrent(info_hash).slots, files)
     }
 
-    /// A look at torrent `info_hash` off the actor: closes the files `closable` (those missing, or
+    /// A probe of torrent `info_hash` off the actor: closes the files `closable` (those missing, or
     /// let go of) that are gone for good (deleted by hand while librqbit has them open: no name left
     /// anywhere), so their space is freed at once; one moved elsewhere has its space still, and stays
-    /// open. Looks at each (`fstat`), so never on the actor; waits for nothing, as [`Trashed::let_go`]:
-    /// one librqbit is reading or opening now is left for the next look. Which of them it closed.
-    pub fn look(&self, info_hash: &str, closable: &BTreeSet<usize>) -> BTreeSet<usize> {
+    /// open. Probes each (`fstat`), so never on the actor; waits for nothing, as [`Trashed::let_go`]:
+    /// one librqbit is reading or opening now is left for the next probe. Which of them it closed.
+    pub fn close_deleted(&self, info_hash: &str, closable: &BTreeSet<usize>) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeSet::new() };
         let mut closed = BTreeSet::new();
         torrent.slots.each(|index, _, file| {
@@ -327,7 +327,7 @@ impl Trashed {
     /// Closes the files `files` (by index) of torrent `info_hash`, let go of (set Off and gone from
     /// their paths), so librqbit reads none of them any more, and the torrent is to be added back
     /// without their pieces. Touches no disk. Waits for nothing: one librqbit is reading or opening
-    /// now is left open, for the next look to find again. Which of them it closed.
+    /// now is left open, for the next probe to find again. Which of them it closed.
     pub fn let_go(&self, info_hash: &str, files: &BTreeSet<usize>) -> BTreeSet<usize> {
         let torrent = self.torrent(info_hash);
         let mut closed = BTreeSet::new();

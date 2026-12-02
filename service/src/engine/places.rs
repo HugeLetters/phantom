@@ -85,7 +85,7 @@ impl Places {
     }
 
     /// Says where torrent `id`, being added, has its `files`, and returns once no undo is putting
-    /// anything back there. Nothing of them is made before. The disk is looked at off the actor and
+    /// anything back there. Nothing of them is made before. The disk is probed off the actor and
     /// holding nothing: said first, an undo that comes meanwhile sees them.
     pub async fn claim(&self, id: TorrentId, files: Vec<PathBuf>) {
         let files = Arc::new(files);
@@ -100,7 +100,7 @@ impl Places {
             }
             let files = files.clone();
             let taken = tokio::task::spawn_blocking(move || kept.iter().any(|kept| overlap(&files, kept))).await;
-            // A look that failed is no reason to write there.
+            // A probe that failed is no reason to write there.
             if matches!(taken, Ok(false)) {
                 return;
             }

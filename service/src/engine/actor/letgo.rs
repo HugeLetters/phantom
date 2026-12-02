@@ -9,8 +9,8 @@
 //! again, and nothing offers those pieces any more: librqbit can't withdraw a piece it has, and
 //! drops a peer whose piece it can't read.
 //!
-//! The files a torrent misses or lets go of are looked at off the actor, in a thread per torrent
-//! with a timeout, as the destinations' disks are (`looks.rs`): one deleted for good is closed
+//! The files a torrent misses or lets go of are probed off the actor, in a thread per torrent
+//! with a timeout, as the destinations' disks are (`probes.rs`): one deleted for good is closed
 //! there, so its space is freed (#244).
 //!
 //! A crash between the steps is finished at the next start ([`clear_at_start`]), before any torrent
@@ -27,8 +27,8 @@ use proto::TorrentId;
 use tracing::warn;
 
 use super::super::bitv;
-use super::super::looks;
 use super::super::machine::letgo::{self, Pieces};
+use super::super::probes;
 use super::super::store::Record;
 use super::super::trashed::Trashed;
 use super::super::undo::Stash;
@@ -44,12 +44,12 @@ pub(in super::super) enum CrashAt {
     AddingBack,
 }
 
-/// The torrents whose open files are looked at, by info hash, each with the files it's missing or
+/// The torrents whose open files are probed, by info hash, each with the files it's missing or
 /// lets go of (by index), whose handles are closed if they're deleted for good.
 pub(in super::super) type Wanted = BTreeMap<String, BTreeSet<usize>>;
 
-/// Looks at the torrents `wanted` names every `every`, each in a thread of its own (an `fstat` of
-/// an open file can hang on a network volume that stops answering), while `listening`: each look
+/// Probes the torrents `wanted` names every `every`, each in a thread of its own (an `fstat` of
+/// an open file can hang on a network volume that stops answering), while `listening`: each probe
 /// closes the files the torrent is missing (or lets go of) that were deleted by hand, there and
 /// then, so their space is freed at once, and the actor never touches the disk for it.
 pub(super) fn watch(
@@ -58,9 +58,9 @@ pub(super) fn watch(
     every: Duration,
     listening: impl Fn() -> bool + Send + Sync + 'static,
 ) {
-    let look: Arc<dyn Fn(&String, &BTreeSet<usize>) -> BTreeSet<usize> + Send + Sync> =
-        Arc::new(move |hash, closable| trashed.look(hash, closable));
-    looks::watch(look, wanted, every, move |_, _| listening());
+    let probe: Arc<dyn Fn(&String, &BTreeSet<usize>) -> BTreeSet<usize> + Send + Sync> =
+        Arc::new(move |hash, closable| trashed.close_deleted(hash, closable));
+    probes::watch(probe, wanted, every, move |_, _| listening());
 }
 
 impl Actor {
@@ -227,7 +227,7 @@ impl Actor {
     /// of its pieces without `pieces`: then it's added back as any torrent Ready and out of librqbit
     /// is, resuming. Out of librqbit already (a crash cut it short, and putting its pieces back
     /// failed at the start), only its pieces are put back. Until they are, it's tried again at the
-    /// next look. Adding it back failing, it's an Error, as an add that fails is, until Resume or
+    /// next probe. Adding it back failing, it's an Error, as an add that fails is, until Resume or
     /// Check adds it again.
     async fn add_back_without(&mut self, id: TorrentId, pieces: &Pieces, stash: &Stash) {
         match self.torrents.get(&id).map(|t| &t.lib) {

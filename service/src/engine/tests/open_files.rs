@@ -128,8 +128,8 @@ async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
     let now = open_on(&file(dir.path(), "b.bin"));
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
-    // The check's storage closed the old file as it opened the new one, but a look at the open files
-    // under way then (a size check, say) holds it till that look ends.
+    // The check's storage closed the old file as it opened the new one, but a probe of the open files
+    // under way then (a size check, say) holds it till that probe ends.
     for _ in 0..1000 {
         if was() == 0 {
             break;

@@ -441,7 +441,7 @@ impl Drop for Handle {
         let mut now = self.slots.lock();
         let closed = now.take_if(|now| Arc::ptr_eq(now, &opening));
         drop(now);
-        // Closed with `now` free: `opening` is the last of it, but for a look under way, which closes
+        // Closed with `now` free: `opening` is the last of it, but for a probe under way, which closes
         // it as it ends.
         drop((closed, opening));
     }
@@ -544,17 +544,17 @@ mod tests {
                 }
                 // Waiting for the write, or (the bug) handed on already.
                 let early = next.try_recv();
-                // A look waits for neither.
-                let (looked_tx, looked) = mpsc::channel();
+                // A probe waits for neither.
+                let (probed_tx, probed) = mpsc::channel();
                 s.spawn(move || {
                     let mut busy = Vec::new();
                     slots.each(|i, _, file| busy.extend(file.try_read().is_err().then_some(i)));
-                    looked_tx.send(busy).unwrap();
+                    probed_tx.send(busy).unwrap();
                 });
-                let looked = looked.recv_timeout(Duration::from_secs(10));
+                let probed = probed.recv_timeout(Duration::from_secs(10));
                 go.send(()).unwrap();
                 assert!(early.is_err(), "handed on with a write of file {index} under way");
-                assert_eq!(looked.expect("a look waits for nothing"), [index], "waited for");
+                assert_eq!(probed.expect("a probe waits for nothing"), [index], "waited for");
             });
             let new = next.recv().unwrap();
             assert_eq!(std::fs::read(&path).unwrap()[0], 7, "the write under way ended as it would have");
@@ -669,28 +669,28 @@ mod tests {
         assert_eq!(std::fs::read(dir.path("a")).unwrap()[0], 6);
     }
 
-    /// A handle drops while a look has a file locked, on a disk that doesn't answer, say: it doesn't
-    /// wait for it, and the look closes the files as it ends.
+    /// A handle drops while a probe has a file locked, on a disk that doesn't answer, say: it doesn't
+    /// wait for it, and the probe closes the files as it ends.
     #[test]
     fn a_handle_drops_without_waiting_for_a_look() {
         let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
         let open = open_on(&dir.path("a"));
         let handle = dir.open(&slots);
-        let (looking_tx, looking) = mpsc::channel();
+        let (probing_tx, probing) = mpsc::channel();
         let (go, go_rx) = mpsc::channel::<()>();
         let (dropped_tx, dropped) = mpsc::channel();
         std::thread::scope(|s| {
-            let looked = &slots;
+            let probed = &slots;
             s.spawn(move || {
-                looked.each(|index, _, file| {
+                probed.each(|index, _, file| {
                     let _looked_at = file.try_read().unwrap();
                     if index == 0 {
-                        looking_tx.send(()).unwrap();
+                        probing_tx.send(()).unwrap();
                         go_rx.recv().unwrap();
                     }
                 })
             });
-            looking.recv().unwrap();
+            probing.recv().unwrap();
             s.spawn(move || {
                 drop(handle);
                 dropped_tx.send(()).unwrap();
@@ -700,14 +700,14 @@ mod tests {
             // Nor does the next add.
             let again = dir.open(&slots);
             go.send(()).unwrap();
-            assert!(dropped.is_ok(), "waited for the look");
-            assert_eq!(meanwhile, 1, "the look has it");
+            assert!(dropped.is_ok(), "waited for the probe");
+            assert_eq!(meanwhile, 1, "the probe has it");
             assert!(write(&again, 0, 1));
         });
         assert_eq!(open(), 0, "closed by then");
     }
 
-    /// A handle from before an `init` drops while a look still keeps what it had open: it closes nothing
+    /// A handle from before an `init` drops while a probe still keeps what it had open: it closes nothing
     /// of the newer one.
     #[test]
     fn an_old_handle_that_drops_under_a_look_closes_nothing_of_a_newer_one() {

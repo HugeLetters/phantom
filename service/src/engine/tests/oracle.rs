@@ -722,7 +722,7 @@ impl World {
             Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
         });
         let guard = super::super::files::Guard::default().with_gate(super::super::files::At::Read, self.gate.clone());
-        self.engine = Some(Engine::start_with(config, add_into, guard, super::super::Looks::real()).await.unwrap());
+        self.engine = Some(Engine::start_with(config, add_into, guard, super::super::Probes::real()).await.unwrap());
     }
 
     async fn stop(&mut self, crash: bool) {
