@@ -15,6 +15,12 @@ mod app_icon;
 #[path = "../src/settings"]
 mod settings {
     pub mod file;
+
+    /// The app's own repairs a damaged `gui.json` before a change (`gui/src/settings.rs`); these
+    /// tests keep only into a file of their own making.
+    pub fn repair_file(_: &std::path::Path) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "macos")]
