@@ -30,6 +30,9 @@ pub(super) struct Moving {
     /// The name it takes there (#270), once moved.
     name: Option<String>,
     adopted: BTreeSet<usize>,
+    /// The files it leaves where they are, the person's, on disk or not (as the engine's plan has
+    /// them): decided as it places the files, forgotten of the check's findings once it ends.
+    leaves: BTreeSet<usize>,
     since: Option<f64>,
 }
 
@@ -127,7 +130,8 @@ impl MemoryService {
         // A folder that holds it holds every file of it.
         let adopts = taken && clash.is_some_and(|a| a.choice == Clash::UseExisting);
         let adopted = self.files.get(&id).into_iter().flatten().filter(|_| adopts).map(|f| f.index).collect();
-        self.moving.insert(id, Moving { seq, to: to.clone(), name: new_name.map(String::from), adopted, since: None });
+        self.moving
+            .insert(id, Moving { seq, to: to.clone(), name: new_name.map(String::from), adopted, leaves: BTreeSet::new(), since: None });
         // Undo can't put files of it back from the Trash any more: they'd go to the old destination.
         self.decide(lifecycle::undo::Observed::Moving(id));
         self.event(id, Event::Observed(Observation::MoveStarted { to: to.clone() }));
@@ -254,7 +258,9 @@ impl MemoryService {
         for id in ids {
             let Some(stage) = self.stage(id) else { continue };
             if let Stage::TakingOut | Stage::Copying { .. } = stage {
+                let leaves = self.leaves_of_move(id);
                 let mover = self.moving.get_mut(&id).expect("just found");
+                mover.leaves = leaves;
                 let since = *mover.since.get_or_insert(now);
                 let done = if self.move_secs > 0.0 { ((now - since) / self.move_secs).min(1.0) } else { 1.0 };
                 let total = self.files.get(&id).into_iter().flatten().map(|f| f.progress_bytes).sum::<u64>();
@@ -291,8 +297,11 @@ impl MemoryService {
                         if let Some(Some(stamp)) = m.on_disk.insert(f.index, None) {
                             self.left_behind.insert(from.join(&f.path), stamp);
                         }
-                        m.theirs.remove(&f.index);
-                        m.found.remove(&f.index);
+                    }
+                    // Every file it leaves is no longer at the torrent's paths, found or not on disk (#607).
+                    for i in &mover.leaves {
+                        m.theirs.remove(i);
+                        m.found.remove(i);
                     }
                 }
                 self.destinations.insert(id, mover.to.to_path_buf());
@@ -312,12 +321,11 @@ impl MemoryService {
     /// (`lifecycle::gate::takes`): the person's, each missing at its new path, none of it had.
     fn left_by_move(&self, id: TorrentId, to: &AbsolutePath) -> BTreeMap<usize, lifecycle::disk::Gone> {
         let (Some(m), Some(files)) = (self.machines.get(&id), self.files.get(&id)) else { return BTreeMap::new() };
-        let noted: BTreeSet<usize> = m.on_disk.iter().filter(|(i, at)| at.is_some() && !m.theirs.contains(i)).map(|(i, _)| *i).collect();
-        let lifecycle::gate::Takes::Only(taken) = lifecycle::gate::takes(&m.state.phase, &m.found, &noted) else { return BTreeMap::new() };
+        let leaves = self.leaves_of_move(id);
         let there = |f: &proto::File| m.on_disk.get(&f.index).is_some_and(Option::is_some);
         files
             .iter()
-            .filter(|f| !taken.contains(&f.index) && there(f))
+            .filter(|f| leaves.contains(&f.index) && there(f))
             .map(|f| {
                 let gone = lifecycle::disk::Gone {
                     path: to.join(&f.path),
@@ -328,6 +336,15 @@ impl MemoryService {
                 (f.index, gone)
             })
             .collect()
+    }
+
+    /// Every file torrent `id`'s move leaves where it is, as the engine's plan does: those a Delete
+    /// wouldn't take (`lifecycle::gate::takes`), whether or not they're on disk.
+    fn leaves_of_move(&self, id: TorrentId) -> BTreeSet<usize> {
+        let (Some(m), Some(files)) = (self.machines.get(&id), self.files.get(&id)) else { return BTreeSet::new() };
+        let noted: BTreeSet<usize> = m.on_disk.iter().filter(|(i, at)| at.is_some() && !m.theirs.contains(i)).map(|(i, _)| *i).collect();
+        let lifecycle::gate::Takes::Only(taken) = lifecycle::gate::takes(&m.state.phase, &m.found, &noted) else { return BTreeSet::new() };
+        files.iter().map(|f| f.index).filter(|i| !taken.contains(i)).collect()
     }
 
     fn stage(&self, id: TorrentId) -> Option<Stage> {

@@ -47,7 +47,8 @@ pub struct Judged {
     pub own: BTreeSet<usize>,
     /// Those it gets that aren't its own: it stops, Files don't match, and nothing writes into them.
     pub dont_match: BTreeSet<usize>,
-    /// Every file at its path that isn't its own, set Off too: a Delete or a Move leaves them.
+    /// Every file at its path that isn't its own, set Off or missing too: a Delete or a Move leaves
+    /// them.
     pub theirs: BTreeSet<usize>,
 }
 
@@ -58,17 +59,25 @@ pub fn enough(had: u64, has: u64) -> bool {
     if had == 0 { has > 0 } else { has >= had }
 }
 
-/// What a check's end makes of each of a torrent's `files`, by index. A file it gets that's missing,
-/// or one busy, is judged by none of it; an empty one with no note is no one's yet: the gate makes it
-/// the torrent's. One set Off isn't missing: what the check read of it is judged as any, so a Delete
-/// leaves it if it isn't the torrent's own, however it was missing as the check began.
+/// What a check's end makes of each of a torrent's `files`, by index. A file busy is judged by none
+/// of it; an empty one with no note is no one's yet: the gate makes it the torrent's. One it gets
+/// that's missing still is never its own, and never stops it: it's Missing files. But a file at its
+/// path that the check read and found not its own is the person's, and a Delete or a Move leaves it
+/// (#607). One set Off isn't missing: what the check read of it is judged as any, so a Delete leaves
+/// it if it isn't the torrent's own, however it was missing as the check began.
 pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
     let mut judged = Judged::default();
     for (&i, read) in files {
+        let found = enough(read.bar, read.have);
         if read.missing && read.gets {
+            if let At::File { noted, empty: false } = read.at
+                && noted != Noted::Same
+                && !found
+            {
+                judged.theirs.insert(i);
+            }
             continue;
         }
-        let found = enough(read.bar, read.have);
         match read.at {
             At::Busy => {}
             At::Nothing if read.gets && found => drop(judged.own.insert(i)),
@@ -222,7 +231,7 @@ mod tests {
     /// A check's end, file by file: each kind of fact and what it makes of it.
     #[test]
     fn a_checks_end_judges_each_file_by_its_note_and_its_bar() {
-        let cases: [(&str, Read, bool, bool, bool); 11] = [
+        let cases: [(&str, Read, bool, bool, bool); 15] = [
             ("noted, whatever it holds", read(true, NOTED, 3, 0), true, false, false),
             ("one piece where none was had", read(true, UNNOTED, 0, 1), true, false, false),
             ("nothing where none was had", read(true, UNNOTED, 0, 0), false, true, true),
@@ -232,7 +241,29 @@ mod tests {
             ("empty, no note: no one's yet", read(true, At::File { noted: Noted::None, empty: true }, 0, 0), false, false, false),
             ("busy: judged by none of it", read(true, At::Busy, 0, 5), false, false, false),
             ("nothing there, enough had: its bar is met", read(true, At::Nothing, 0, 1), true, false, false),
-            ("missing", Read { missing: true, ..read(true, UNNOTED, 3, 0) }, false, false, false),
+            (
+                "missing, not its own: left by a Delete, but it stays missing",
+                Read { missing: true, ..read(true, UNNOTED, 3, 0) },
+                false,
+                false,
+                true,
+            ),
+            ("missing, noted: no one else's", Read { missing: true, ..read(true, NOTED, 3, 0) }, false, false, false),
+            (
+                "missing, enough of it: not its own yet, nor theirs",
+                Read { missing: true, ..read(true, UNNOTED, 3, 3) },
+                false,
+                false,
+                false,
+            ),
+            ("missing, nothing at its path: no one's", Read { missing: true, ..read(true, At::Nothing, 0, 0) }, false, false, false),
+            (
+                "missing, empty, no note: no one's yet",
+                Read { missing: true, ..read(true, At::File { noted: Noted::None, empty: true }, 0, 0) },
+                false,
+                false,
+                false,
+            ),
             ("missing, set Off: judged as any", Read { missing: true, ..read(false, UNNOTED, 3, 0) }, false, false, true),
         ];
         for (says, read, own, dont_match, theirs) in cases {

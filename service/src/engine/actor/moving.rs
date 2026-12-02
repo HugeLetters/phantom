@@ -718,6 +718,10 @@ impl Actor {
         // Moved: what isn't at its new path is out of it, missing there.
         if let (Stage::RemovingOld { .. }, Some(moving)) = (stage, torrent.record.moving.as_mut()) {
             moving::left_out(&mut moving.plan);
+            // The person's files it left are no longer at the torrent's paths: the last check's finding
+            // of them goes (#607), or a later Move or Delete would take it for one still there.
+            let left: BTreeSet<usize> = moving.plan.items.iter().filter(|i| i.left).map(|i| i.index).collect();
+            torrent.record.theirs.retain(|i| !left.contains(i));
         }
         let plan = torrent.record.moving.as_ref().map(|m| m.plan.clone());
         // Where its files are: back where they were, or moved.

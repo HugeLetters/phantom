@@ -507,6 +507,7 @@ impl Pack {
         // What it read of the files it gets is noted, those noted as they are, or it found whole (the
         // model's files are whole or nothing: enough of each, #374); one it found none at, or missing
         // again, isn't. One there it found none of, no note naming it, isn't its own.
+        let noted = self.noted;
         for f in (0..FILES).filter(|&f| !self.off[f]) {
             let own = self.have[f] || self.noted[f] == Note::Of(inodes[f]);
             let there = disk[f] != OnDisk::Absent && !self.missing.contains_key(&f);
@@ -516,17 +517,18 @@ impl Pack {
             }
         }
         let have = self.have;
-        self.left_by(disk, inodes, &have);
+        self.left_by(disk, inodes, &have, &noted);
     }
 
-    /// Those its check just read are left by a Delete: the files it found not its own, and those set
-    /// Off it read that aren't either (none of each found, no note naming it), which stop nothing.
-    /// What decides is what the check found, not whether an Off came before it ended (#374).
-    fn left_by(&mut self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], have: &[bool; FILES]) {
+    /// Those its check just read are left by a Delete or a Move: the files it found not its own, and
+    /// those set Off, or that it gets and are missing still, that it read and that aren't either (none
+    /// of each found, no note naming it as it began, `noted`), which stop nothing (#607). What decides
+    /// is what the check found, not whether an Off came before it ended (#374).
+    fn left_by(&mut self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], have: &[bool; FILES], noted: &[Note; FILES]) {
         self.left.clone_from(&self.theirs);
-        let theirs = |f: usize| disk[f] != OnDisk::Absent && !have[f] && self.noted[f] != Note::Of(inodes[f]);
-        let off: Vec<usize> = (0..FILES).filter(|&f| self.off[f] && theirs(f)).collect();
-        self.left.extend(off);
+        let theirs = |f: usize| disk[f] != OnDisk::Absent && !have[f] && noted[f] != Note::Of(inodes[f]);
+        let read: Vec<usize> = (0..FILES).filter(|&f| (self.off[f] || self.missing.contains_key(&f)) && theirs(f)).collect();
+        self.left.extend(read);
     }
 
     /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
@@ -842,8 +844,8 @@ impl Model {
                         p.theirs.insert(f);
                     }
                 }
-                let have = p.have;
-                p.left_by(&disk, &inodes, &have);
+                let (have, noted) = (p.have, p.noted);
+                p.left_by(&disk, &inodes, &have, &noted);
             }
             if !p.missing.is_empty() {
                 (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.have[f] = false);
@@ -1539,7 +1541,8 @@ impl Model {
                             p.theirs.insert(f);
                         }
                     }
-                    p.left_by(disk, inodes, &read);
+                    let noted = p.noted;
+                    p.left_by(disk, inodes, &read, &noted);
                 }
             }
             // What's at a missing file's path at start isn't taken for the file put back.
@@ -4339,6 +4342,24 @@ fn a_file_set_off_while_missing_during_the_check_that_finds_it_not_its_own_is_le
         Overwrite { pack: 0, file: 0 },
         Check(0),
         SetPriority { id: 0, file: 0, priority: Priority::Off },
+        ReleaseChecks,
+        Delete(0),
+    ]);
+}
+
+/// #607: a file the torrent gets, missing (seen while the person's copy was written), then the
+/// person's bytes at its path. The check that reads them began with the file returning, so it ends
+/// with it still missing: Missing files, and a Delete leaves the person's file, as one set Off. The
+/// engine's check judged no missing file it gets, and its Delete took the folder whole.
+#[test]
+fn a_missing_file_the_check_finds_not_its_own_is_left_by_a_delete() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 0 },
+        HoldChecks,
+        Overwrite { pack: 0, file: 0 },
+        Check(0),
         ReleaseChecks,
         Delete(0),
     ]);
