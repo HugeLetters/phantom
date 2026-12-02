@@ -30,6 +30,8 @@ pub mod setting;
 #[cfg(all(test, unix))]
 mod terminate_tests;
 mod transport;
+#[cfg(all(test, unix))]
+mod words_tests;
 
 use transport::Stream;
 

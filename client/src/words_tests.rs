@@ -1,0 +1,139 @@
+//! The words a connection that fails shows, pinned (#780): the CLI's error and the app's hover over
+//! "Service unavailable" or "Another Phantom is still running", each from a real cause on a real
+//! socket in a temp data dir. The CLI prints `Error: ` and the same words; the hover makes them a
+//! sentence.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
+use std::path::Path;
+
+use proto::files::socket_path;
+use proto::{Request, Response};
+
+use super::*;
+use crate::connection::{Event, Lost, Step, decide};
+use crate::display::connection_why;
+
+/// The hover over the status bar once `what` is seen while connecting: lost, with why.
+fn lost_with(what: Observed) -> String {
+    let state = decide(&State::Connecting, &Event::Observed { what, at: Instant::now() }).unwrap();
+    assert!(matches!(state, State::Lost { .. }), "{state:?}");
+    connection_why(&state).unwrap()
+}
+
+/// Answers every hello on the socket as `build`.
+fn serve(build: &'static str) {
+    let listener = UnixListener::bind(socket_path()).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            std::thread::spawn(move || {
+                let stream = stream.unwrap();
+                let mut writer = stream.try_clone().unwrap();
+                for line in BufReader::new(stream).lines() {
+                    let Ok(Request::Hello) = serde_json::from_str::<Request>(&line.unwrap()) else { break };
+                    let hello = Response::Hello { build_id: build.into(), service_version: "x".into() };
+                    writeln!(writer, "{}", serde_json::to_string(&hello).unwrap()).unwrap();
+                }
+            });
+        }
+    });
+}
+
+fn set_data_dir(dir: &Path) {
+    // SAFETY: the only test of this process's environment (a test of its own per nextest).
+    unsafe { std::env::set_var("PHANTOM_DATA_DIR", dir) };
+}
+
+#[test]
+fn each_way_a_connection_fails_says_why() {
+    for (state, said) in [
+        (Lost::OldDidNotStop, "The old service didn't stop"),
+        (Lost::DidNotStart, "The service didn't start; see service.log in the data dir"),
+        (Lost::StoppedEarly, "The service stopped right after it started; see service.log in the data dir"),
+        (Lost::Taken, "A service of another build started instead"),
+        (Lost::StillRunning, "A Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again"),
+        (Lost::Outdated, "Phantom was updated: restart the app"),
+    ]
+    .map(|(why, said)| (State::Lost { why, retry_at: Instant::now() }, said))
+    .into_iter()
+    .chain([
+        (State::Outdated, "Phantom was updated: restart the app"),
+        (
+            State::Stuck { refused: None },
+            "A Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again",
+        ),
+    ]) {
+        assert_eq!(connection_why(&state).as_deref(), Some(said), "{state:?}");
+    }
+}
+
+/// One test: the environment and our build's id are the process's, so the causes come in turn, the
+/// one that needs our build unread first.
+#[test]
+fn each_cause_on_the_socket_says_why() {
+    let dir = std::env::temp_dir().join(format!("phantom-words-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    set_data_dir(&data);
+    let exe = dir.join("phantom-service");
+    let mut socket = Socket::new(&exe);
+
+    // Our own build can't be read: the CLI's error, and the hover.
+    let missing = format!("can't read {}: No such file or directory (os error 2)", exe.display());
+    let cli = Client::connect_or_spawn(&exe).err().expect("no service to reach");
+    assert_eq!(cli.to_string(), missing);
+    assert_eq!(format!("{cli:#}"), missing);
+    assert_eq!(lost_with(socket.run(&Do::Hello)), display::sentence(&missing));
+
+    std::fs::write(&exe, "ours").unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let ours = proto::exe_id(&exe).unwrap();
+
+    // The data dir's lock can't be read (root reads it anyway).
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        let lock = proto::files::lock_path();
+        std::fs::write(&lock, "").unwrap();
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(lost_with(socket.run(&Do::Hello)), format!("Can't read {}: Permission denied (os error 13)", lock.display()));
+        std::fs::remove_file(&lock).unwrap();
+    }
+
+    // Starting it fails: it can't be run, or the data dir can't be made.
+    assert_eq!(lost_with(socket.run(&Do::Spawn)), format!("Failed to start {}: Permission denied (os error 13)", exe.display()));
+    let file = dir.join("a-file");
+    std::fs::write(&file, "").unwrap();
+    set_data_dir(&file.join("data"));
+    assert_eq!(lost_with(socket.run(&Do::Spawn)), "Not a directory (os error 20)");
+    set_data_dir(&data);
+
+    serve("another");
+    // `phantom stop` meets another build (it says only "service is not running").
+    let other = Client::connect_to_build_of(&exe).err().expect("another build");
+    assert_eq!(other.to_string(), format!("service is build another, we start {ours}"));
+
+    // Told to quit, the process on the socket isn't a phantom-service: this test is.
+    let at = Instant::now();
+    let telling = State::Terminating { deadline: at + connection::TERMINATE_WITHIN, step: Step::Act };
+    let what = socket.run(&Do::Terminate);
+    let stuck = decide(&telling, &Event::Observed { what, at }).unwrap();
+    assert!(matches!(stuck, State::Stuck { .. }), "{stuck:?}");
+    let said = connection_why(&stuck).unwrap();
+    let (start, end) = (
+        format!(
+            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit (the process on the service's socket ({}) is ",
+            std::process::id()
+        ),
+        ", not phantom-service). End phantom-service, then try again",
+    );
+    assert!(said.starts_with(&start) && said.ends_with(end), "{said}");
+
+    // Our build changes as it's looked at: being installed, or gone.
+    std::fs::write(&exe, "changing").unwrap();
+    assert_eq!(lost_with(socket.run(&Do::Hello)), format!("{} is changing", exe.display()));
+    std::fs::remove_file(&exe).unwrap();
+    assert_eq!(lost_with(socket.run(&Do::Hello)), format!("Can't read {}: No such file or directory (os error 2)", exe.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
