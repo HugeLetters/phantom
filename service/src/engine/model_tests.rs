@@ -4476,9 +4476,9 @@ fn a_file_set_off_while_missing_during_the_check_that_finds_it_not_its_own_is_le
 }
 
 /// #607: a file the torrent gets, missing (seen while the person's copy was written), then the
-/// person's bytes at its path. The check that reads them began with the file returning, so it ends
-/// with it still missing: Missing files, and a Delete leaves the person's file, as one set Off. The
-/// engine's check judged no missing file it gets, and its Delete took the folder whole.
+/// person's bytes at its path. The check that reads them finds it not its own: Files don't match, and
+/// a Delete leaves the person's file. The engine's check judged no missing file it gets, and its Delete
+/// took the folder whole.
 #[test]
 fn a_missing_file_the_check_finds_not_its_own_is_left_by_a_delete() {
     use Step::*;

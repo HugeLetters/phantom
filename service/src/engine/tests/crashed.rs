@@ -379,11 +379,11 @@ enum MovedThen {
     SetOff,
 }
 
-/// #406: `b.bin` is missing, a person's file at its path, as a Move uses another file at `a.bin`'s
-/// new one. It's still Missing files, with nothing of `a.bin` had till it's checked (once it is, a.bin
-/// isn't its own either: its files don't match, #374). The check that found the person's file back
-/// read it and found it not its own, so the Move leaves it where it was (#607), and it's as it was
-/// there, whatever comes; at the new place `b.bin` is missing.
+/// #406: `b.bin` went, and a person's file is put at its path, which the check its arrival set off
+/// finds not its own (its files don't match), as a Move uses another file at `a.bin`'s new one. The
+/// Move leaves the person's file where it was (#607), and it's as it was there, whatever comes; at the
+/// new place `b.bin` is missing: Missing files, with nothing of `a.bin` had till it's checked (once
+/// it is, a.bin isn't its own either: its files don't match, #374).
 async fn moved_missing(then: MovedThen) {
     let dir = temp();
     let dir = dir.path();
@@ -396,9 +396,9 @@ async fn moved_missing(then: MovedThen) {
     std::fs::rename(&b, &own).unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
     std::fs::write(&b, other()).unwrap();
-    // Looked at, and told not to be the one that went.
-    size_checks(&engine, 2).await;
-    wait_for(&engine, id, Status::MissingFiles).await;
+    // Looked at, checked, and found not the one that went: its files don't match (ADR 0014 step 4).
+    judged(&engine, id).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     let elsewhere = dir.join("elsewhere/pack");
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::write(elsewhere.join("a.bin"), other()).unwrap();
