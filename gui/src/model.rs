@@ -958,9 +958,11 @@ fn cant_undo(
     stranded: &[proto::AbsolutePath],
     name: Option<&str>,
 ) -> Notice {
-    let path = match stranded.first() {
-        Some(path) => Some(std::path::PathBuf::from(path.display().to_string())),
-        None => display::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from),
+    let path = match (stranded.first(), why) {
+        (Some(path), _) => Some(std::path::PathBuf::from(path.display().to_string())),
+        // Its drive is away (#400): nothing of it to reveal.
+        (None, proto::CantUndo::DestinationMaybeBack { .. }) => None,
+        (None, _) => display::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from),
     };
     let mut actions: Vec<NoticeAction> = path.iter().map(|p| NoticeAction::reveal(p)).collect();
     // Another torrent has its files (#371): the refused one stays off the list and its step is

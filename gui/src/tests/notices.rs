@@ -1103,6 +1103,33 @@ fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
     }
 }
 
+/// #400: an undo a crash cut short, refused with its destination out of reach, lists every item it
+/// was putting back as maybe back there, a path a line as what's still in place is, and offers no
+/// Reveal: the drive is away.
+#[test]
+fn a_resumed_undo_refused_with_its_drive_away_lists_what_may_be_back() {
+    use proto::{AbsolutePath, CantUndo, Named, NotBack, Unavailable, UndoAction};
+    let path = |p: &str| AbsolutePath::new(p).unwrap();
+    let not = |reason| NotBack {
+        torrent: Named { id: 2, name: "Sintel".into() },
+        action: UndoAction::Delete,
+        why: CantUndo::DestinationMaybeBack { reason, items: vec![path("/Volumes/MyDisk/Sintel"), path("/Volumes/MyDisk/Sintel.nfo")] },
+        stranded: vec![],
+    };
+    let drive = crate::model::not_back_notice(&not(Unavailable::DriveNotConnected { name: "MyDisk".into() }));
+    assert_eq!(drive.short, "Couldn't undo the Delete");
+    assert_eq!(
+        drive.more.as_ref().unwrap().plain(),
+        "Sintel\nDrive MyDisk isn't connected\nSome of these may already be back on MyDisk:\n/Volumes/MyDisk/Sintel\n/Volumes/MyDisk/Sintel.nfo"
+    );
+    assert!(drive.actions.is_empty(), "no Reveal: the drive is away");
+    let folder = crate::model::not_back_notice(&not(Unavailable::FolderMissing { path: path("/Volumes/MyDisk/Films") }));
+    assert_eq!(
+        folder.more.as_ref().unwrap().plain(),
+        "Sintel\nFolder doesn't exist\n/Volumes/MyDisk/Films\nSome of these may already be back on Films:\n/Volumes/MyDisk/Sintel\n/Volumes/MyDisk/Sintel.nfo"
+    );
+    assert!(folder.actions.is_empty(), "no Reveal of the folder that isn't there");
+}
 /// Rule 4: a notice whose path is on disk offers Reveal in Finder (the torrent list kept aside, files
 /// a refused Delete's undo left); one whose path isn't, doesn't. A failed Open of a
 /// file that isn't there offers its folder.

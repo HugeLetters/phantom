@@ -695,8 +695,9 @@ async fn an_undo_a_crash_cut_short_before_its_check_whose_torrent_was_added_agai
 
 /// A crash between an undo's start being saved and its check, then the start after with the
 /// destination's drive away, and its Trash with it (#400): refused as its check would have, the
-/// destination unavailable, and dropped. Nothing of it is listed, and once the drive is back its
-/// files are still in the Trash, not taken for emptied from it.
+/// destination unavailable, naming every item it was putting back as maybe back there, and dropped.
+/// Nothing of it is listed, and once the drive is back its files are still in the Trash, not taken
+/// for emptied from it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_undo_a_crash_cut_short_before_its_check_whose_drive_is_away_is_refused() {
     let dir = temp();
@@ -708,6 +709,15 @@ async fn an_undo_a_crash_cut_short_before_its_check_whose_drive_is_away_is_refus
     engine.command(a, TorrentCommand::Delete).await.unwrap();
     let trash = bytes_in(&trash_dir);
     engine.inspect(|actor| actor.save_undoing_unchecked()).await;
+    // All it puts back, as its step records it: what the refusal names as maybe back.
+    let items: Vec<AbsolutePath> = engine
+        .inspect(|actor| {
+            super::super::undo::undoing(actor.steps.machine())
+                .flat_map(|e| e.put_back.iter().map(|t| AbsolutePath::new(&t.from).unwrap()))
+                .collect()
+        })
+        .await;
+    assert!(!items.is_empty() && items.iter().all(|i| i.starts_with(&downloads)), "{items:?}");
     engine.kill().await;
     take_away(&downloads);
     take_away(&trash_dir);
@@ -715,7 +725,8 @@ async fn an_undo_a_crash_cut_short_before_its_check_whose_drive_is_away_is_refus
     let engine = super::engine(dir.path()).await;
     undos_over(&engine).await;
     let left = engine.subscribe().borrow().snapshot.left.last().unwrap().why.clone();
-    let why = proto::CantUndo::Destination { reason: Unavailable::FolderMissing { path: AbsolutePath::new(&downloads).unwrap() } };
+    let reason = Unavailable::FolderMissing { path: AbsolutePath::new(&downloads).unwrap() };
+    let why = proto::CantUndo::DestinationMaybeBack { reason, items };
     assert_eq!(left, proto::Leave::Refused { why, stranded: vec![] });
     assert_eq!(engine.listing().await.len(), 0, "not listed");
     assert_eq!(top(&engine).await, None, "dropped");
@@ -738,6 +749,15 @@ async fn a_move_to_trash_undo_a_crash_cut_short_before_its_check_whose_drive_is_
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
     let trash = bytes_in(&trash_dir);
     engine.inspect(|actor| actor.save_undoing_unchecked()).await;
+    // All it puts back, as its step records it: what the refusal names as maybe back.
+    let items: Vec<AbsolutePath> = engine
+        .inspect(|actor| {
+            super::super::undo::undoing(actor.steps.machine())
+                .flat_map(|e| e.put_back.iter().map(|t| AbsolutePath::new(&t.from).unwrap()))
+                .collect()
+        })
+        .await;
+    assert!(!items.is_empty() && items.iter().all(|i| i.starts_with(&downloads)), "{items:?}");
     engine.kill().await;
     take_away(&downloads);
     take_away(&trash_dir);
@@ -745,7 +765,8 @@ async fn a_move_to_trash_undo_a_crash_cut_short_before_its_check_whose_drive_is_
     let engine = super::engine(dir.path()).await;
     undos_over(&engine).await;
     let left = engine.subscribe().borrow().snapshot.left.last().unwrap().why.clone();
-    let why = proto::CantUndo::Destination { reason: Unavailable::FolderMissing { path: AbsolutePath::new(&downloads).unwrap() } };
+    let reason = Unavailable::FolderMissing { path: AbsolutePath::new(&downloads).unwrap() };
+    let why = proto::CantUndo::DestinationMaybeBack { reason, items };
     assert_eq!(left, proto::Leave::Refused { why, stranded: vec![] });
     assert_eq!(top(&engine).await, None, "dropped");
     bring_back(&downloads);

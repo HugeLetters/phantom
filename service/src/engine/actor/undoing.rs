@@ -882,7 +882,8 @@ impl Actor {
     /// now: refused as its check would have, before anything goes back (#400). Its drive away, the
     /// drive's Trash is too, and every item would be taken for emptied from it. What it put back
     /// before the crash went inside that destination, so it's away with it, and stays where it went:
-    /// nothing can take it back to the Trash from here.
+    /// nothing can take it back to the Trash from here, and nothing records which went, so the
+    /// refusal names every item as maybe back.
     fn away(&self, entry: &Entry) -> Option<CantUndo> {
         let destination = match &entry.back {
             Back::Gone { saved, .. } => saved.destination.clone(),
@@ -890,7 +891,12 @@ impl Actor {
             // A partial Delete's goes through its check (`start_undo`); a Rename's renames.
             Back::InList { .. } | Back::Renamed { .. } => return None,
         };
-        files::unavailable(&destination).map(|reason| CantUndo::Destination { reason })
+        let reason = files::unavailable(&destination)?;
+        let items: Vec<AbsolutePath> = entry.put_back.iter().map(|t| absolute(t.from.clone())).collect();
+        Some(match items.is_empty() {
+            true => CantUndo::Destination { reason },
+            false => CantUndo::DestinationMaybeBack { reason, items },
+        })
     }
 
     /// The top step's undo saved as running, none of it checked yet: where a test kills it.
