@@ -364,7 +364,7 @@ pub fn can_undo(s: &Phantom) -> bool {
 /// Album"; else "Undo", as while a field of Settings is being edited with Settings in front, whose
 /// own undo ⌘Z then is.
 pub fn menu_title(s: &Phantom) -> String {
-    let editing = s.front == Which::Settings && s.settings_editing;
+    let editing = s.front == Which::Settings && s.settings_told.editing;
     let top = match &s.changes.session {
         Some(session) => session
             .top(&s.changes.state)

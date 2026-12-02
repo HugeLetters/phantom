@@ -122,7 +122,7 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
     // The window's own commands: not behind a dialog, a menu or the palette.
     let live = ctx.live();
     let settings = around.front == Some(Which::Settings) && !around.panel;
-    let field = around.panel || if settings { s.settings_field } else { main && main_field(s) };
+    let field = around.panel || if settings { s.settings_told.field } else { main && main_field(s) };
     vec![
         Menu {
             name: "Phantom",
@@ -181,10 +181,10 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
 /// brings the main window back also when it's closed, and AppKit's list of the app's windows
 /// (Rune sets `NSApp.windowsMenu`), which has Settings, titled "Settings", while it's open. So the
 /// declaration lists Settings as one of macOS's own (not placed on the Mac, where AppKit has it)
-/// while it shows (`Phantom::settings_shown`), and a pick of it brings Settings to the front, as
+/// while it shows (`Phantom::settings_told`), and a pick of it brings Settings to the front, as
 /// AppKit's entry does; the main menu (☰) off the Mac draws it from here.
 fn windows(s: &Phantom) -> Option<Item> {
-    s.settings_shown.then_some(Item::System { title: "Settings", keys: None, elsewhere: Elsewhere::Pick(Pick::Settings) })
+    s.settings_told.shown.then_some(Item::System { title: "Settings", keys: None, elsewhere: Elsewhere::Pick(Pick::Settings) })
 }
 
 /// The main window's context as the menu bar sees it: what has the keyboard, the disk looked at when
@@ -273,7 +273,7 @@ fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
 }
 
 /// The palette's item is the front window's: Settings' opens there ([`run`]), as its palette offers
-/// something, which it tells the main window (`settings_palette`).
+/// something, which it tells the main window (`Phantom::settings_told`).
 fn view(s: &Phantom, live: bool, around: Around) -> Menu {
     let shown = s.drawn_columns.borrow();
     let columns = crate::views::columns_menu::wanted(s, &shown);
@@ -305,7 +305,7 @@ fn palette_context(s: &Phantom, around: Around) -> Context<'_> {
     match around.front {
         Some(Which::Settings) => {
             let focus = if around.panel { Focus::Panel } else { Focus::List };
-            Context { palette: s.settings_palette, ..Context::empty(Which::Settings, focus) }
+            Context { palette: s.settings_told.palette, ..Context::empty(Which::Settings, focus) }
         }
         Some(Which::Main) | None => context(s, around),
     }
