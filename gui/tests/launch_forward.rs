@@ -2,9 +2,10 @@
 //! hand the running one a magnet as `magnet://?…` and the file as an absolute `file://…` URI,
 //! the forms Rune's single instance routes to `on_open_url` and `on_open_files`
 //! (`gui/src/platform/launch_args.rs`). The running Phantom is a socket this test listens on, in a
-//! temporary runtime folder, speaking Rune's hand-off protocol (`open_url/instance.rs` and
-//! `instance/linux.rs`, rev 2f15e4a): the message is MAGIC, the body's length (u32, little-endian)
-//! and the body (NUL-separated arguments), and the answer is one byte, `A`. That covers the
+//! temporary runtime folder, speaking Rune's hand-off protocol (`open_url/instance/frame.rs` and
+//! `instance/linux.rs`, rev 0e48b55): the message is MAGIC, the body's length (u32, little-endian)
+//! and the body (records: a tag byte, a u32 little-endian length, the bytes; tag 4 is an
+//! argument), and the answer is one byte, `A`. That covers the
 //! re-execution, its environment and argv0, and the hand-off. What the running GUI does with the
 //! URI is `platform::open_url` and `platform::open_files`, tried in `gui/src/tests.rs`.
 //! Nothing here opens a window: a launch that is handed on exits before it makes one.
@@ -17,8 +18,10 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 const APP_ID: &str = "io.github.hugeletters.phantom";
-/// Rune's `handoff::MAGIC`.
-const MAGIC: &[u8] = b"rune-instance 2\0";
+/// Rune's `frame::MAGIC_V3`, what a launch sends.
+const MAGIC: &[u8] = b"rune-instance 3\0";
+/// Rune's `frame::TAG_ARG`: a record holding one argument.
+const TAG_ARG: u8 = 4;
 const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000aa&dn=Big+Buck+Bunny";
 
 /// `instance_id` of a GUI on `data_dir` (`gui/src/platform/instance.rs`): FNV-1a of its bytes.
@@ -30,7 +33,8 @@ fn instance_id(data_dir: &Path) -> String {
 }
 
 /// Launches `phantom-gui args` from `cwd` against a listener standing in for the running Phantom;
-/// returns the arguments it was handed (after Rune's own `--rune-…` ones).
+/// returns the arguments it was handed (Rune's launch id and activation token come in records of
+/// their own).
 fn handed_over(cwd: &Path, args: &[&str]) -> Vec<String> {
     let runtime = tempfile::Builder::new().prefix("pr").tempdir_in("/tmp").unwrap();
     let (home, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -74,8 +78,17 @@ fn handed_over(cwd: &Path, args: &[&str]) -> Vec<String> {
     stream.write_all(b"A").unwrap();
     assert!(gui.wait().unwrap().success(), "a launch that was handed on exits at once");
 
-    let args: Vec<String> = String::from_utf8(body).unwrap().split('\0').map(str::to_owned).collect();
-    args.into_iter().filter(|a| !a.starts_with("--rune-")).collect()
+    let mut args = Vec::new();
+    let mut rest = body.as_slice();
+    while let [tag, a, b, c, d, tail @ ..] = rest {
+        let (record, tail) = tail.split_at(u32::from_le_bytes([*a, *b, *c, *d]) as usize);
+        if *tag == TAG_ARG {
+            args.push(String::from_utf8(record.to_vec()).unwrap());
+        }
+        rest = tail;
+    }
+    assert!(rest.is_empty(), "the body ends on a whole record");
+    args
 }
 
 #[test]
