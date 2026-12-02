@@ -24,10 +24,12 @@ use super::steps::{Ended, Over};
 use super::{Actor, Phase, Polled, PutBack, State, Torrent, Trashed, lib, seeding, trash};
 
 impl Actor {
-    /// Records where an item of torrent `id`'s Delete went, as it goes.
+    /// Records where an item of torrent `id`'s Delete went, as it goes (each move is reported twice:
+    /// as it goes, and with the rest at the end). Two of the same path are two items: a file a
+    /// partial Delete moved, and the one written there by hand that a Delete again moved (#677).
     pub(super) fn went(&mut self, id: TorrentId, moved: Trashed) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        if torrent.record.trashed.iter().all(|t| t.from != moved.from) {
+        if !torrent.record.trashed.contains(&moved) {
             torrent.record.trashed.push(moved);
             self.save();
         }
