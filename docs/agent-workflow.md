@@ -42,16 +42,19 @@
       run --workspace` (and `cargo clippy --workspace --all-targets`) takes a slot only if one is
       free right now; otherwise it exits 75 at once and you rely on CI. A quiet machine finishes the
       suite in about a minute, CI in 5–12. It never replaces CI.
-   2. *PR CI, required to merge* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint
-      (fmt, clippy `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`),
-      Windows (a real MSVC `cargo check`). The *Long runs* job (engine and lifecycle at
+   2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
+      `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`), Windows (a real
+      MSVC `cargo check`). All but macOS are required; macOS isn't, because its runners are often
+      short (a quarter of runs get none). The *Long runs* job (engine and lifecycle at
       `PROPTEST_CASES=256`, GUI generated tests at 500) also runs on a PR that touches
       `service/src/engine/`, `lifecycle/`, `gui/src/model`, `gui/src/tests/generated.rs`,
       `cases/` or `proptest-regressions/`; on any other PR it skips its steps and passes at once.
       `master` is protected: merge only on green. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
-      If the macOS job gets no runner for 30 minutes, run the macOS part locally
-      (`scripts/heavy.sh`, `PHANTOM_HEAVY_WHERE=mac`) and say so in the PR.
+      Don't merge on a red macOS job: a failure there is a failure. If it gets no runner (cancelled
+      with no steps run), rerun it once; if that gets none either, run the macOS part locally
+      (`PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh <seconds> cargo nextest run --workspace`, then
+      `cargo test -p gui --test appkit --test open_events`) and say so in the PR.
    3. *Master CI:* after every merge the same workflow runs the long runs again. A failure
       reaches the desk through the existing automation. Run a long run locally only to reproduce
       a CI failure, with its seed (`PROPTEST_CASES` as in CI).
