@@ -1521,8 +1521,10 @@ impl Actor {
         }
         let record = &self.torrents[&id].record;
         // A check finds what's on disk: nothing is left to let go of (#234), a file gone for good
-        // having none of its pieces once it's checked.
-        if checks && matches!(record.letting_go, machine::letgo::State::Gone { .. }) {
+        // having none of its pieces once it's checked. So does librqbit's own, with nothing saved: one
+        // put back at its path is read there, as the undo of a Remove that came before the let-go
+        // ended does (#622).
+        if (checks || !saved.exists()) && matches!(record.letting_go, machine::letgo::State::Gone { .. }) {
             self.torrents.get_mut(&id).expect("just found").record.letting_go = machine::letgo::State::Holding;
             self.save();
         }

@@ -5310,3 +5310,36 @@ fn the_undo_of_a_move_to_trash_over_a_new_download_set_off_again() {
         Undo,
     ]);
 }
+
+/// #622: a file deleted by hand, another moved to the Trash (Off, its pieces to be let go of once the
+/// torrent can be taken out of librqbit, which Missing files holds back), the torrent removed, the
+/// trashed file put back by hand, then ⌘Z on the Remove. Nothing saved, librqbit checks it in full,
+/// which reads the file at its path whole: nothing is left to let go of. The engine let go of it all
+/// the same once the check ended, as only a check it ordered ended the let-go: none had of it.
+#[test]
+fn an_undone_remove_checks_an_off_file_put_back_by_hand_before_its_let_go_ended() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 0 },
+        TrashFiles { id: 0, files: vec![1] },
+        Remove(0),
+        PutBack { pack: 0, file: 1 },
+        Undo,
+    ]);
+}
+
+/// #622's deep-hunt case: the same with a held Delete undone instead of a Remove.
+#[test]
+fn an_undone_delete_checks_an_off_file_put_back_by_hand_before_its_let_go_ended() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 0 },
+        TrashFiles { id: 0, files: vec![2] },
+        PutBack { pack: 0, file: 2 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
+        ReleaseTrash,
+    ]);
+}
