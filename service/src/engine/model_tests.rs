@@ -336,8 +336,9 @@ struct Pack {
     have: [bool; FILES],
     /// The files found missing; it's Missing files while there are any.
     missing: BTreeSet<usize>,
-    /// Files whose bytes can't be read now (their destination went while they were missing):
-    /// shown with none counted, though librqbit's `have` is what it was (#366).
+    /// Files whose bytes can't be read now (their destination went while they were missing, or a
+    /// restart came while it was away): shown with none counted, though librqbit's `have` is what it
+    /// was (#366).
     uncounted: BTreeSet<usize>,
     /// Its destination is unavailable: it's Destination unavailable, and `running` says whether it runs
     /// again once it's back.
@@ -377,8 +378,9 @@ struct Pack {
     /// gone is missing, whatever was had of it (#385); one at its path that isn't the one noted makes
     /// an add back with saved pieces check in full (#393).
     noted: [Note; FILES],
-    /// Its destination went while it was checked, or not checked: nothing is known of what it had
-    /// while it's away, so only a note tells a file it had once it's back.
+    /// Its destination went while it was checked: nothing is known of what it had while it's away, so
+    /// only a note tells a file it had once it's back. Not after a cancelled check: what librqbit last
+    /// said it had stays, and a file of it that went is Missing files once it's back (#688).
     had_unknown: bool,
     /// The files replaced by hand at their paths as its destination went (there, not the one noted): the
     /// last look that reached them, which the engine's `Torrent::replaced` keeps while it's away. One
@@ -1606,10 +1608,8 @@ impl Model {
             p.went_replaced = std::array::from_fn(|f| disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i) if i != inodes[f]));
             // Taken out of librqbit, which a partly deleted one isn't: it's stopped there.
             p.out |= !p.delete_failed;
-            for &f in &p.missing {
-                p.have[f] = false;
-            }
-            p.had_unknown = p.checking || p.unchecked;
+            // What it had of a missing file stays (shown uncounted): the next check's bar (#767).
+            p.had_unknown = p.checking;
             p.checking = false;
             // Partly deleted, it stays unchecked while away, and once back (#645).
             if !p.delete_failed {
@@ -1673,11 +1673,20 @@ impl Model {
             // once it's back; else the start's size check finds those gone, had or noted, and what's at
             // the others' paths is the gate's to judge.
             p.missing.clear();
-            // Away, or partly in the Trash (its error comes back with it): nothing is known of what
-            // it has until it's back and checked.
-            if p.unavailable || p.delete_failed {
+            // Partly in the Trash (its error comes back with it): nothing is known of what it has until
+            // it's checked.
+            if p.delete_failed {
                 p.reopens = false;
                 p.have = [false; FILES];
+                continue;
+            }
+            // Away: none is counted till it's back and checked, but what it had of the files it gets is
+            // still the next check's bar (#767).
+            if p.unavailable {
+                p.reopens = false;
+                let off = p.off;
+                p.have = std::array::from_fn(|f| p.have[f] && !off[f]);
+                p.uncounted = (0..FILES).collect();
                 continue;
             }
             // Unchecked, it stays so: nothing is known of its files till a check, which a start's size
@@ -1710,8 +1719,10 @@ impl Model {
                 let checked = (replaced && !p.unchecked) || (0..FILES).any(|f| p.have[f] && !read[f]);
                 // Its files that weren't its own are found again by the check, if there's one (#374).
                 p.theirs.clear();
+                // Not of a file missing: it isn't added, and what it had of it is the next check's bar (#767).
                 if checked {
-                    p.have = read;
+                    let missing = &p.missing;
+                    p.have = std::array::from_fn(|f| if missing.contains(&f) { p.have[f] } else { read[f] });
                 }
                 // Missing files, or Unchecked, it isn't checked nor added at the start: nothing is found of
                 // its own, and every note stays, that of a file replaced by hand (#663) and that of a missing
@@ -5650,5 +5661,92 @@ fn an_off_file_put_back_by_hand_then_a_held_delete_undone_and_the_file_set_norma
         Undo,
         ReleaseTrash,
         SetPriority { id: 0, file: 1, priority: Priority::Normal },
+    ]);
+}
+
+/// #688: a Check of a torrent missing a file, cancelled, then its destination goes and comes back.
+/// The check back isn't the person's: the file Phantom had, gone, is Missing files, not got from
+/// nothing (#688's decision, ADR 0014).
+#[test]
+fn a_file_gone_before_a_cancelled_check_is_missing_once_its_destination_is_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        DeleteFile { pack: 1, file: 0 },
+        HoldChecks,
+        Check(0),
+        CancelCheck(0),
+        ReleaseChecks,
+        DestinationGone { pack: 1 },
+        DestinationBack { pack: 1 },
+    ]);
+}
+
+/// #688's Long runs case: as above, with a Move refused between.
+#[test]
+fn a_file_gone_before_a_cancelled_check_and_a_refused_move_is_missing_once_its_destination_is_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+        DestinationGone { pack: 0 },
+        DestinationBack { pack: 0 },
+    ]);
+}
+
+/// #767: a file deleted by hand, the destination gone and back (Missing files, not added to
+/// librqbit), then the person's Check, cancelled. What was had of the file is still the bar, so it's
+/// missing, and the Move is refused (ADR 0014).
+#[test]
+fn a_move_after_a_cancelled_check_of_a_torrent_back_missing_a_file_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        DeleteFile { pack: 0, file: 0 },
+        DestinationGone { pack: 0 },
+        EmptyTrash,
+        DestinationBack { pack: 0 },
+        Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+    ]);
+}
+
+/// #767's second case: as above, with a crash in place of the destination going.
+#[test]
+fn a_move_after_a_cancelled_check_of_a_torrent_restarted_missing_a_file_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        DeleteFile { pack: 0, file: 0 },
+        Kill,
+        Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+    ]);
+}
+
+/// #760's Long runs (seed `4d78ad86…`): #767's crash case beside a magnet.
+#[test]
+fn a_move_after_a_cancelled_check_of_a_torrent_restarted_missing_a_file_beside_a_magnet_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: None, paused: false },
+        Add { pack: Some(0), paused: true },
+        DeleteFile { pack: 0, file: 0 },
+        Kill,
+        Burst(vec![HoldChecks, Check(1), CancelCheck(1), ReleaseChecks, Move(1)]),
+    ]);
+}
+
+/// #767's family, found replaying #773's cause-2 seeds: a crash while the destination is away. Back
+/// Missing files, the torrent isn't added to librqbit, and what it had of the gone file is still the
+/// bar of the next check.
+#[test]
+fn a_move_after_a_cancelled_check_of_a_torrent_restarted_away_missing_a_file_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        DeleteFile { pack: 0, file: 0 },
+        DestinationGone { pack: 0 },
+        Kill,
+        DestinationBack { pack: 0 },
+        Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
     ]);
 }
