@@ -1525,7 +1525,8 @@ impl Model {
             // check isn't, so none is missing (the glossary's Unchecked, across a restart too).
             let disk = self.disk[p.pack];
             if !p.unchecked {
-                p.missing.extend((0..FILES).filter(|&f| p.gone(&disk, f)));
+                let gone: Vec<usize> = (0..FILES).filter(|&f| p.gone(&disk, f)).collect();
+                p.missing.extend(gone);
             }
             // Not in librqbit while it's Missing files or not checked.
             p.reopens = p.missing.is_empty() && !p.unchecked;
