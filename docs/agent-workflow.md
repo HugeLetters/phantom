@@ -45,7 +45,9 @@
    2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
       `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`), Windows (a real
       MSVC `cargo check`). All but macOS are required; macOS isn't, because its runners are often
-      short (a quarter of runs get none). The *Long runs* job (engine and lifecycle at
+      short (a quarter of runs get none). *Long runs* is also not required for now, until master
+      passes it three times in a row (open engine-model cases): read every failure anyway, and a
+      case that isn't in an open issue blocks the merge until it's replayed on master. The *Long runs* job (engine and lifecycle at
       `PROPTEST_CASES=256`, GUI generated tests at 500) also runs on a PR that touches
       `service/src/engine/`, `lifecycle/`, `gui/src/model`, `gui/src/tests/generated.rs`,
       `cases/` or `proptest-regressions/`; on any other PR it skips its steps and passes at once.
