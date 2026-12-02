@@ -1488,9 +1488,13 @@ impl StateMachineTest for Screen {
                     let trash = drawn.iter().flatten().any(|l| l == "Move to Trash");
                     assert_eq!(trash, there > 0 && torrent.actions.does(Do::TrashFiles), "Move to Trash while a selected file is on disk");
                     let open = drawn.iter().flatten().any(|l| l == "Open");
-                    assert_eq!(open, selected.len() == 1 && there == 1 && torrent.actions.does(Do::Open), "Open for one file on disk");
+                    assert_eq!(open, there > 0 && torrent.actions.does(Do::Open), "Open while a selected file is on disk");
                     let reveal = drawn.iter().flatten().any(|l| l == REVEAL);
-                    assert_eq!(reveal, selected.len() == 1 && torrent.actions.does(Do::Reveal), "Reveal for one file, on disk or not");
+                    assert_eq!(
+                        reveal,
+                        !selected.is_empty() && torrent.actions.does(Do::Reveal),
+                        "Reveal for the selected files, on disk or not"
+                    );
                     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
                     step(rt);
                     assert!(drawn_menu(rt, "file-menu").is_none(), "Escape closes the file menu");
@@ -2356,6 +2360,22 @@ fn return_on_two_torrents_at_one_location_opens_it_once() {
     };
     let steps = [Action::AddAll(vec![Link::File(2), Link::File(2), Link::BadFile(0)]), Action::ListReturn { id: 2, more: true }];
     replay(setup, steps);
+}
+
+/// #600's review, found by the generated test: two of the album's files selected, both on disk; the
+/// file menu offers Open, for every selected file, and Reveal. The model had both for one file only.
+#[test]
+fn the_file_menu_of_two_files_on_disk_offers_open_and_reveal() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: false,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    replay(setup, [Action::FileOpen { row: 0, double: false, more: true }, Action::FileMenu { row: 0 }]);
 }
 
 /// An example of what #236 found on master. In one frame the app applied a snapshot built for
