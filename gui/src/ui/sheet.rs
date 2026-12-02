@@ -740,6 +740,26 @@ impl Ui {
         self.button(key, label).small().accessible(accessible).tab_stop().on_press(on_press).build()
     }
 
+    /// A halves row's Join or Split, keyed `<prefix>-split` while it's `joined` and `<prefix>-join`
+    /// while it's split, for a Look Preset's editor and the App icon's Customize alike.
+    pub fn join_control<S: 'static>(
+        &self,
+        prefix: &str,
+        label: &str,
+        joined: bool,
+        split: impl Fn(&mut S) + 'static,
+        join: impl Fn(&mut S) + 'static,
+    ) -> El {
+        let (what, shown, accessible) = match joined {
+            true => ("split", "Split", format!("{label} for each Appearance")),
+            false => ("join", "Join", format!("One {label} for both Appearances")),
+        };
+        self.join_toggle(format!("{prefix}-{what}"), shown, &accessible, move |s: &mut S| match joined {
+            true => split(s),
+            false => join(s),
+        })
+    }
+
     /// One setting: `label` on the left, `control` on the right, and under them `notes`, each in
     /// its tone: what the value means, why a value was refused.
     pub fn setting_row(&self, key: &str, label: &str, control: El, notes: Vec<(String, Tone)>) -> El {

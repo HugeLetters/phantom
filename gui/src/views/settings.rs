@@ -434,14 +434,13 @@ fn headings(
 /// A row's Join or Split, keyed `edit-<key>-split` while it's joined and `edit-<key>-join` while
 /// it's split.
 fn join_control(ui: &Ui, key: &'static str, label: &str, joined: bool) -> El {
-    let (what, shown, accessible) = match joined {
-        true => ("split", "Split", format!("{label} for each Appearance")),
-        false => ("join", "Join", format!("One {label} for both Appearances")),
-    };
-    ui.join_toggle(format!("{EDIT}-{key}-{what}"), shown, &accessible, move |s: &mut SettingsWindow| match joined {
-        true => split_row(s, key),
-        false => join_row(s, key),
-    })
+    ui.join_control(
+        &format!("{EDIT}-{key}"),
+        label,
+        joined,
+        move |s: &mut SettingsWindow| split_row(s, key),
+        move |s: &mut SettingsWindow| join_row(s, key),
+    )
 }
 
 /// A setting's row, one theme in both halves: one control across both columns, drawn in both
