@@ -28,7 +28,9 @@ fn main() {}
 #[cfg(target_os = "macos")]
 fn main() {
     assert!(objc2::MainThreadMarker::new().is_some(), "not on the main thread");
-    let tests: [(&str, fn()); 4] = [
+    let tests: [(&str, fn()); 6] = [
+        ("the_dock_shows_a_drawing_where_the_tints_draw_one", macos::the_dock_shows_a_drawing_where_the_tints_draw_one),
+        ("a_drawing_becomes_a_1024_px_png", macos::a_drawing_becomes_a_1024_px_png),
         ("a_shown_key_is_no_key_of_the_menu", macos::a_shown_key_is_no_key_of_the_menu),
         ("the_standard_items_are_worded_greyed_and_left_out", macos::the_standard_items_are_worded_greyed_and_left_out),
         ("phantom_writes_the_bundle_icon_once_and_resets_only_its_own", macos::phantom_writes_the_bundle_icon_once_and_resets_only_its_own),
@@ -73,6 +75,40 @@ mod macos {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
         }
+    }
+
+    fn manifest() -> crate::app_icon::Manifest {
+        crate::app_icon::Manifest::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../design/icons/app")).unwrap()
+    }
+
+    /// The Dock shows a half's drawing (the tints kept draw its icon) over the icon the choice
+    /// resolves to; else that icon, the default one being the bundle's own.
+    pub fn the_dock_shows_a_drawing_where_the_tints_draw_one() {
+        use crate::app_icon::Icons;
+        use crate::app_icon::appkit::{DockImage, dock_image};
+        let manifest = manifest();
+        let theme = Icons::One { icon: "phantom".into() };
+        let drawn = [None, Some("<svg/>".to_owned())];
+        assert_eq!(dock_image(&manifest, None, &theme, &drawn, true), DockImage::Drawn("<svg/>"), "Dark drawn");
+        assert_eq!(dock_image(&manifest, None, &theme, &drawn, false), DockImage::Bundle, "Light as shipped");
+        let moon = Icons::One { icon: "full-moon".into() };
+        let none = [None, None];
+        assert!(
+            matches!(dock_image(&manifest, Some(&moon), &theme, &none, false), DockImage::Icon(icon) if icon.id == "full-moon"),
+            "another icon"
+        );
+    }
+
+    /// A drawing is drawn off the main thread into a PNG of 1024 px, which AppKit reads.
+    pub fn a_drawing_becomes_a_1024_px_png() {
+        use crate::app_icon::appkit::drawn_png;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect x="100" y="100" width="824" height="824" fill="#3f7ed0"/></svg>"##;
+        let png =
+            std::thread::spawn(move || drawn_png(svg, &rune::ImageCache::new(std::sync::Arc::new(|| {})))).join().unwrap().expect("drawn");
+        let image = image(&png).expect("AppKit reads it");
+        // A PNG without a resolution is read at 72 dpi: a point per pixel.
+        let size = image.size();
+        assert_eq!((size.width, size.height), (1024.0, 1024.0));
     }
 
     pub fn phantom_writes_the_bundle_icon_once_and_resets_only_its_own() {

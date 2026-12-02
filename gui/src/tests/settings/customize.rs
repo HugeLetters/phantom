@@ -188,6 +188,45 @@ fn a_pick_sets_the_tile_by_hand_and_it_sticks() {
     );
 }
 
+/// The dock shows the tints kept: a pick in Customize, Escape and Cancel leave it as it was, Done
+/// gives it the drawing, and a launch with the tints saved gives it the drawing at once.
+#[test]
+fn the_dock_shows_the_tints_kept_by_done() {
+    use crate::platform::dock_icon::Shown;
+    let dock =
+        |icon: &AppIcon| icon.shown().map(|halves| halves.map(|h| if let Shown::Drawn(svg) = h { Some(svg.to_owned()) } else { None }));
+    let pick = |d: &mut Desk| {
+        press(d, "customize-tile-light-swatch");
+        let (x, y) = d.settings.find("customize-tile-light-square").expect("its square");
+        d.settings.pointer_down(x, y);
+        d.settings.pointer_up(x, y);
+        d.settle();
+        assert!(d.settings.state.app_icon.drawing("phantom", Appearance::Light).is_some(), "the sheet shows the pick");
+    };
+    let (mut d, _) = sheet(960.0);
+    let shipped = Some([None, None]);
+    assert_eq!(dock(&d.settings.state.app_icon), shipped);
+    pick(&mut d);
+    assert_eq!(dock(&d.settings.state.app_icon), shipped, "a live pick");
+    key(&mut d, Key::Escape);
+    key(&mut d, Key::Escape);
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Escape closed it");
+    assert_eq!(dock(&d.settings.state.app_icon), shipped, "Escape");
+    press(&mut d, "app-icon-customize");
+    pick(&mut d);
+    press(&mut d, "customize-cancel");
+    assert_eq!(dock(&d.settings.state.app_icon), shipped, "Cancel");
+    press(&mut d, "app-icon-customize");
+    pick(&mut d);
+    let svg = d.settings.state.app_icon.drawing("phantom", Appearance::Light).map(str::to_owned);
+    press(&mut d, "customize-done");
+    assert_eq!(dock(&d.settings.state.app_icon), Some([svg.clone(), None]), "Done");
+    let looks = Looks::default();
+    let mut launched = AppIcon::new(Some(manifest()), None, looks.app_icons(), |_| {}).with_tints(d.settings.state.app_icon.tints.clone());
+    launched.redraw(&looks);
+    assert_eq!(dock(&launched), Some([svg, None]), "a launch with the tints saved");
+}
+
 /// The picker's Original and Follow the look: each sets its half, the one in use off.
 #[test]
 fn original_and_follow_the_look() {
