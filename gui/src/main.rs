@@ -33,8 +33,8 @@ mod windows;
 use std::num::NonZeroU16;
 use std::time::Instant;
 
+use client::connection::{Lost, Step};
 use client::display;
-use client::machine::{Step, Why};
 use proto::{AbsolutePath, Content, File, ListenPort, Priority, Settings, Status, TorrentInfo, Unavailable};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -1110,7 +1110,7 @@ fn spec() -> AppSpec<Phantom> {
                 connection(s, Connection::Replacing { deadline: Instant::now(), step: Step::Act, asked: true, progress: None })
             }),
             ("spawning", |s| connection(s, Connection::Spawning { deadline: Instant::now(), step: Step::Act })),
-            ("lost", |s| connection(s, Connection::Lost { why: Why::DidNotStart, retry_at: Instant::now() })),
+            ("lost", |s| connection(s, Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() })),
             ("stuck", |s| connection(s, Connection::Stuck { refused: None })),
             ("outdated", |s| connection(s, Connection::Outdated)),
             // The list, ready for files to be dropped (scripts); `bad…` ones fail.

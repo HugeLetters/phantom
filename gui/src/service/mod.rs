@@ -59,8 +59,8 @@ pub trait Service {
     /// Have every [`Live::Snapshot`] carry the details of these torrents (those with info), until
     /// told others.
     fn watch_details(&mut self, ids: Vec<TorrentId>);
-    /// The person tries again: a link stuck on a service that won't go connects anew
-    /// ([`client::machine::Command::Retry`]).
+    /// The person tries again: a connection stuck on a service that won't go connects anew
+    /// ([`client::connection::Command::Retry`]).
     fn retry(&mut self);
     /// Everything that came since the last call, in order. `now` is the app clock in seconds.
     fn poll(&mut self, now: f64) -> Vec<Incoming>;
@@ -115,5 +115,5 @@ pub enum AddError {
     Failed(Failure),
 }
 
-/// The link to the service: `client`'s connection machine, whose state the status bar words.
-pub use client::machine::State as Connection;
+/// The connection to the service: `client`'s connection machine, whose state the status bar words.
+pub use client::connection::State as Connection;

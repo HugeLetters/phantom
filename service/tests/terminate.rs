@@ -1,5 +1,5 @@
-//! A link tells the service to quit (SIGTERM) only once it's certain the process on the socket is a
-//! `phantom-service` of another build: anything else is left alone, and the link says why.
+//! A client tells the service to quit (SIGTERM) only once it's certain the process on the socket is a
+//! `phantom-service` of another build: anything else is left alone, and the client says why.
 
 #![cfg(unix)]
 
@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use client::Socket;
-use client::machine::{Build, Do, Observed, World};
+use client::connection::{Build, Do, Observed, World};
 use proto::{Request, Response, socket_path};
 
 mod fake;
@@ -48,7 +48,7 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
     let dir = tempfile::tempdir().unwrap();
     let _log = fake::isolate(dir.path());
     let exe = Path::new(env!("CARGO_BIN_EXE_phantom-service"));
-    // The link's own build is another: any file, as only its hash counts.
+    // The client's own build is another: any file, as only its hash counts.
     let ours = dir.path().join("ours");
     std::fs::write(&ours, "our build").unwrap();
     let mut socket = Socket::new(&ours);

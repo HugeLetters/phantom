@@ -899,7 +899,7 @@ fn a_move_whose_new_folder_changed_while_it_waited_is_listed_with_why() {
 fn a_wrong_connection_offers_its_button_after_its_words() {
     use crate::platform::{Show, Shown};
     use crate::service::Connection;
-    use client::machine::Why;
+    use client::connection::Lost;
 
     let service = MemoryService::new();
     let probe = service.probe();
@@ -908,7 +908,7 @@ fn a_wrong_connection_offers_its_button_after_its_words() {
     assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Connected"));
     assert!(rt.find("show-log").is_none() && rt.find("restart").is_none(), "nothing to do while it's fine");
 
-    rt.update(|s, _| s.connection = Connection::Lost { why: Why::DidNotStart, retry_at: std::time::Instant::now() });
+    rt.update(|s, _| s.connection = Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() });
     settle(&mut rt);
     assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Service unavailable"), "why is the hover's, not the line's");
     let shown = Shown::default();
@@ -1268,7 +1268,7 @@ fn a_look_preset_undo_names_no_preset_in_the_bar() {
 #[test]
 fn the_connections_words_are_red_when_its_dot_is() {
     use crate::service::Connection;
-    use client::machine::Why;
+    use client::connection::Lost;
     let mut rt = app(MemoryService::new());
     settle(&mut rt);
     let words = |rt: &Runtime<Phantom>| drawn_color(rt, "connection").expect("the words");
@@ -1278,7 +1278,7 @@ fn the_connections_words_are_red_when_its_dot_is() {
         words(&rt)
     };
     for (state, said) in [
-        (Connection::Lost { why: Why::DidNotStart, retry_at: std::time::Instant::now() }, "Service unavailable"),
+        (Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() }, "Service unavailable"),
         (Connection::Stuck { refused: None }, "Another Phantom is still running"),
         (Connection::Outdated, "Phantom was updated"),
     ] {
