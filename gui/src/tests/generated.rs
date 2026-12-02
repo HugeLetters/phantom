@@ -378,6 +378,13 @@ enum Said {
     AsksForFolder,
 }
 
+/// What a press that took rows out of the list did, as Undo would take it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Press {
+    Remove,
+    Delete,
+}
+
 /// A note about a batch of adds, or a move that failed, as the screen shows it until it's
 /// dismissed.
 #[derive(Debug, Clone, PartialEq)]
@@ -388,23 +395,25 @@ struct Note {
     failed: Vec<(String, client::display::Reason)>,
     /// A move's, not adds'.
     moved: bool,
-    /// An undo's that another torrent's files refused (#371): "Couldn't undo the Remove", the two
-    /// names (the fake's own, which the model leaves to it) and Copy magnet link.
-    undo: bool,
+    /// An undo's that another torrent's files refused (#371), named after the press it would have
+    /// taken back: "Couldn't undo the Remove" (or "the Delete", #698), the two names (the fake's
+    /// own, which the model leaves to it) and Copy magnet link.
+    undo: Option<Press>,
 }
 
 impl Note {
     fn title(&self) -> String {
         match (self.undo, self.moved) {
-            (true, _) => "Couldn't undo the Remove".into(),
-            (false, true) => client::display::commands_failed(Do::Move, 1, 1),
-            (false, false) => client::display::adds_failed(self.failed.len(), self.total),
+            (Some(Press::Remove), _) => "Couldn't undo the Remove".into(),
+            (Some(Press::Delete), _) => "Couldn't undo the Delete".into(),
+            (None, true) => client::display::commands_failed(Do::Move, 1, 1),
+            (None, false) => client::display::adds_failed(self.failed.len(), self.total),
         }
     }
 
-    /// An undo of a Remove that another torrent's files refused.
-    fn undo_refused() -> Note {
-        Note { total: 1, failed: Vec::new(), moved: false, undo: true }
+    /// An undo of `press` that another torrent's files refused.
+    fn undo_refused(press: Press) -> Note {
+        Note { total: 1, failed: Vec::new(), moved: false, undo: Some(press) }
     }
 
     /// A move of torrent `id` that failed, for `why`.
@@ -418,7 +427,7 @@ impl Note {
         let name = if id == 0 { "a" } else { "Album" };
         let failure = client::Failure::Refused(proto::Refusal::Torrent { id, why });
         let (what, why) = client::display::command_failure(name, &failure);
-        Note { total: 1, failed: vec![(what, why)], moved: true, undo: false }
+        Note { total: 1, failed: vec![(what, why)], moved: true, undo: None }
     }
 
     /// What its entry draws: the title, then each failure and its reason.
@@ -471,7 +480,7 @@ struct Rows {
     frame_of_landing: u64,
     /// The rows removed or deleted, oldest first, by press, as Undo brings them back: one press,
     /// one entry.
-    removed: Vec<Vec<(TorrentId, Option<Link>)>>,
+    removed: Vec<(Press, Vec<(TorrentId, Option<Link>)>)>,
     /// What the last Undo did: the rows it brought back, how many it couldn't, and how many of those
     /// because another torrent has its files (#371), the rest because it was added again; nothing,
     /// with nothing to undo.
@@ -513,6 +522,14 @@ impl Rows {
             at: BTreeMap::new(),
             away: BTreeSet::new(),
         }
+    }
+
+    /// Whether the row menu of torrent `id` offers Delete, where the model knows: an added file's
+    /// torrent has its files from the start, so it does while its destination is there (Delete
+    /// is refused while it's gone). None for the others: a magnet's info comes on a clock the model
+    /// doesn't follow, and their Undo is never refused for another's files.
+    fn deletable(&self, id: TorrentId) -> Option<bool> {
+        self.rows.get(&id).copied().flatten().filter(|l| l.is_file()).map(|_| !self.away.contains(&id))
     }
 
     /// Whether torrent `id` is one the person moves now: one of the album's two (a magnet's info
@@ -598,7 +615,7 @@ impl Rows {
         }
         // The field's add: its answer may touch the field, while it still holds the link.
         let holds = sent.field.is_some() && sent.links.iter().all(|l| self.field.trim() == l.text());
-        let mut note = Note { total: 0, failed: Vec::new(), moved: false, undo: false };
+        let mut note = Note { total: 0, failed: Vec::new(), moved: false, undo: None };
         let button = sent.field == Some(Via::Button);
         for link in sent.links {
             // A failure, the field's too, goes to its batch's notice.
@@ -796,7 +813,7 @@ impl ReferenceStateMachine for Screen {
             Action::Clash(_) => rows.clash.is_some(),
             Action::Wait(_) => true,
             _ if rows.clash.is_some() => false,
-            Action::Undo(which) => shows(*which) && rows.room(rows.removed.last().map_or(1, Vec::len)),
+            Action::Undo(which) => shows(*which) && rows.room(rows.removed.last().map_or(1, |(_, entry)| entry.len())),
             // Not under a move: what waits behind it would be refused once it's back, which only the
             // service knows (the engine's race tests, and the fake's own, take that).
             Action::DestinationGone(id) if rows.moving.as_ref().is_some_and(|m| m.id == *id) => false,
@@ -860,9 +877,19 @@ impl ReferenceStateMachine for Screen {
                 rows.selected = Some(*id);
                 if matches!(leave, Leave::Click(Pick::Remove { .. }) | Leave::Keys(Pick::Remove { .. }) | Leave::Hint(Pick::Remove { .. }))
                 {
+                    let press = match leave {
+                        Leave::Click(Pick::Remove { delete: true })
+                        | Leave::Keys(Pick::Remove { delete: true })
+                        | Leave::Hint(Pick::Remove { delete: true })
+                            if rows.deletable(*id) == Some(true) =>
+                        {
+                            Press::Delete
+                        }
+                        _ => Press::Remove,
+                    };
                     rows.selected = None;
                     rows.gone(*id);
-                    rows.removed.extend(rows.rows.remove_entry(id).map(|row| vec![row]));
+                    rows.removed.extend(rows.rows.remove_entry(id).map(|row| (press, vec![row])));
                 }
                 if let Leave::Click(Pick::Move(Some(folder)))
                 | Leave::Keys(Pick::Move(Some(folder)))
@@ -875,7 +902,7 @@ impl ReferenceStateMachine for Screen {
             Action::Remove => {
                 if let Some(id) = rows.selected.take() {
                     rows.gone(id);
-                    rows.removed.extend(rows.rows.remove_entry(&id).map(|row| vec![row]));
+                    rows.removed.extend(rows.rows.remove_entry(&id).map(|row| (Press::Remove, vec![row])));
                 }
             }
             Action::Clash(pick) => {
@@ -899,7 +926,7 @@ impl ReferenceStateMachine for Screen {
                 rows.selected = None;
                 let all: Vec<(TorrentId, Option<Link>)> = std::mem::take(&mut rows.rows).into_iter().collect();
                 if !all.is_empty() {
-                    rows.removed.push(all);
+                    rows.removed.push((Press::Remove, all));
                 }
             }
             Action::OpenSettings => (rows.shown.settings, rows.shown.front) = (true, Some(Which::Settings)),
@@ -918,7 +945,7 @@ impl ReferenceStateMachine for Screen {
             // their hashes (#371), the one put back first has it.
             Action::Undo(which) => {
                 rows.shown.front = Some(*which);
-                rows.undid = rows.removed.pop().map(|entry| {
+                rows.undid = rows.removed.pop().map(|(press, entry)| {
                     let mut back: Vec<(TorrentId, Option<Link>)> = Vec::new();
                     let (mut refused, mut places) = (0, 0);
                     for (id, link) in entry {
@@ -929,7 +956,7 @@ impl ReferenceStateMachine for Screen {
                             (true, _) => refused += 1,
                             (false, true) => {
                                 (refused, places) = (refused + 1, places + 1);
-                                rows.errors.push(Note::undo_refused());
+                                rows.errors.push(Note::undo_refused(press));
                             }
                             (false, false) => back.push((id, link)),
                         }
@@ -1055,7 +1082,7 @@ impl StateMachineTest for Screen {
                 let note = rows.dismissed.as_ref().expect("dismissed");
                 let mut drawn = texts_under(rt, &format!("notice/{id}"));
                 match note.undo {
-                    true => {
+                    Some(_) => {
                         assert_eq!(drawn.first(), Some(&note.title()), "the notice says what failed");
                         let apart = "Its files would clash with another torrent's:";
                         assert!(
@@ -1063,7 +1090,7 @@ impl StateMachineTest for Screen {
                             "{drawn:?}"
                         );
                     }
-                    false => {
+                    None => {
                         while matches!(drawn.last().map(String::as_str), Some("Try again" | "Move to…")) {
                             drawn.pop();
                         }
@@ -1155,6 +1182,10 @@ impl StateMachineTest for Screen {
                     }
                     found
                 });
+                // Delete is offered where the model says it is (#698).
+                if let (Some(Pick::Remove { delete: true }), Some(offers)) = (pick, rows_before.deletable(*id)) {
+                    assert_eq!(offered.iter().any(|l| l.starts_with("Delete")), offers, "Delete offered for torrent {id}: {offered:?}");
+                }
                 if label.as_deref().is_some_and(|l| l.starts_with("Resume")) {
                     resumed = selected_for(&rt.state.table, &rt.state.torrents, Do::Resume);
                 }
@@ -2341,6 +2372,29 @@ fn a_refused_undo_of_a_remove_tells_its_error_after_removed() {
         tight: false,
     };
     let steps = [Action::AddAll(vec![Link::File(2), Link::File(2)]), Action::Select(2), Action::Remove, Action::Undo(Which::Main)];
+    replay(setup, steps);
+}
+
+/// #698, found by the generated test: as #512's, but the second torrent is Deleted from its row
+/// menu, by the shortcut its item shows. The refused Undo names what it would take back,
+/// "Couldn't undo the Delete"; the model said Remove for every press.
+#[test]
+fn a_refused_undo_of_a_delete_names_the_delete() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: true,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let delete = Leave::Hint(Pick::Remove { delete: true });
+    let steps = [
+        Action::AddAll(vec![Link::File(1), Link::File(1)]),
+        Action::RowMenu { id: 2, leave: delete, small: false },
+        Action::Undo(Which::Main),
+    ];
     replay(setup, steps);
 }
 
