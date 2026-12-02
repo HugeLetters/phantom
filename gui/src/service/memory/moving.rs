@@ -100,7 +100,7 @@ impl MemoryService {
         }
         // Not while a file it gets is gone from the pretend disk, whatever its phase (ADR 0014), as the
         // engine's.
-        let gets = self.files.get(&id).into_iter().flatten().filter(|f| f.priority == Priority::Normal);
+        let gets = self.files.get(&id).into_iter().flatten().filter(|f| f.priority == proto::Priority::Normal);
         let missing = gets.into_iter().any(|f| m.on_disk.get(&f.index) == Some(&None));
         if let Err(why) = lifecycle::may_move(&m.state.phase, missing) {
             return refused(why);

@@ -1426,20 +1426,13 @@ mod tests {
             // Moving (#24).
             Row {
                 says: "a Move, or a Rename (#331), goes from wherever its files are known to be (the actor carries it out); refused \
-                       while its destination is unavailable, it's partly in the Trash, or files are missing or put back and not \
-                       checked yet (ADR 0014: Check first)",
+                       while its destination is unavailable, it's partly in the Trash, or it knows of files missing (ADR 0014: \
+                       Check first; one gone that its phase doesn't know of is `may_move`'s)",
                 when: |s, e| active(&s.phase) && matches!(command(e), Some(Action::Move | Action::Rename)),
                 then: |s, e, r| match &s.phase {
                     Phase::DestinationUnavailable { .. } => unavailable(s, e, r),
                     Phase::DeleteFailed { .. } => *r == Err(Refusal::PartlyDeleted),
-                    Phase::CheckDue { returning: gone }
-                    | Phase::Checking { returning: gone }
-                    | Phase::Unchecked { gone }
-                    | Phase::FilesDontMatch { gone, .. }
-                        if !gone.is_empty() =>
-                    {
-                        *r == Err(Refusal::FilesMissing)
-                    }
+                    Phase::FilesDontMatch { gone, .. } if !gone.is_empty() => *r == Err(Refusal::FilesMissing),
                     _ => stays(s, r),
                 },
             },
