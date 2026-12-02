@@ -636,6 +636,9 @@ async fn a_slow_delete_holds_up_nothing_else() {
     super::trash::hold(&gate, true);
     let deleting = tokio::spawn(engine.command_later(slow.id, TorrentCommand::Delete));
     held_at_the_gate(&gate).await;
+    // The trash's thread can reach the gate before the actor publishes the list without the torrent:
+    // the actor has handled the Delete once it answers this.
+    engine.inspect(|_| ()).await;
     assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [other.id], "gone from the list at once");
     let answered = tokio::time::timeout(Duration::from_secs(5), engine.command(other.id, TorrentCommand::Resume)).await;
     assert!(answered.expect("answered while the Delete waits").is_ok());
