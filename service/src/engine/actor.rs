@@ -381,7 +381,7 @@ pub(super) struct Torrent {
     /// Its files at their paths (by index), as the last size check found them.
     pub(super) there: BTreeSet<usize>,
     /// Those it gets at their paths that aren't the file its note names (replaced by hand), as the last
-    /// size check found them: out of librqbit (at a start that didn't check it, after a crash or a
+    /// size check that reached them found them (kept while its destination is out of reach): out of librqbit (at a start that didn't check it, after a crash or a
     /// stop), what was had of each isn't shown until a check reads it (ADR 0014: nothing records which
     /// files were missing).
     pub(super) replaced: BTreeSet<usize>,
@@ -1749,6 +1749,8 @@ impl Actor {
             Some(Observation::Files(disk)) => {
                 disk.files.iter().filter(|(_, f)| f.at.is_some() && f.noted == lifecycle::disk::Noted::Differs).map(|(&i, _)| i).collect()
             }
+            // Out of reach, what was had of one is as unknown as it was until a check reads it (#690).
+            Some(Observation::DestinationGone { .. }) => std::mem::take(&mut torrent.replaced),
             Some(_) | None => BTreeSet::new(),
         };
     }
