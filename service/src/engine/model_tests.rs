@@ -542,9 +542,12 @@ impl Pack {
     }
 
     /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
-    /// pieces librqbit saved, it's checked in full instead (#393).
+    /// pieces librqbit saved, it's checked in full instead (#393). One a check read during this step
+    /// (`Note::Read`) is the one there: checked already, it isn't checked again (#693).
     fn differs(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> bool {
-        (0..FILES).any(|f| !self.off[f] && disk[f] != OnDisk::Absent && self.noted[f] != Note::Of(inodes[f]))
+        (0..FILES).any(|f| {
+            !self.off[f] && disk[f] != OnDisk::Absent && !matches!(self.noted[f], Note::Read) && self.noted[f] != Note::Of(inodes[f])
+        })
     }
 
     /// Cancel check: a check under way ends, its work lost. Unchecked, saying Missing files while
@@ -4718,4 +4721,23 @@ fn a_file_replaced_by_hand_stays_uncounted_while_its_destination_is_away() {
     };
     replay(&start());
     replay(&start().into_iter().chain([DestinationBack { pack: 0 }]).collect::<Vec<_>>());
+}
+
+/// #693: a file put back by hand at a torrent's path, Phantom's own beside it, then a restart. The
+/// restart's check finds the put-back file whole and notes all three as the torrent's, and it
+/// downloads on. The model took the notes that check had just made for a file replaced by hand and
+/// checked the torrent again in the same step, finding Phantom's own files not its own: Files don't
+/// match. The Delete and the Add again leave the torrent with no had pieces nor older notes.
+#[test]
+fn a_file_put_back_by_hand_is_checked_once_at_a_restart_and_its_torrent_downloads_on() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![HoldTrash, Delete(0)]),
+        ReleaseTrash,
+        HoldTrash,
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 0, file: 0 },
+        Restart,
+    ]);
 }
