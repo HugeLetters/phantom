@@ -26,13 +26,20 @@ pub(crate) fn rotated(log: &Path) -> PathBuf {
 
 /// Rotates `log` if `fd` is that file and has reached `cap`: true when it did.
 fn rotate_if_full(log: &Path, cap: u64, fd: BorrowedFd<'_>) -> io::Result<bool> {
-    let open = File::from(fd.try_clone_to_owned()?).metadata()?;
-    if !open.is_file() || open.len() < cap {
+    // One fstat, no dup: the common path, a log below the cap, costs this alone.
+    let mut open = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `fd` is open for the call, and fstat fills `open` when it returns 0.
+    if unsafe { libc::fstat(fd.as_raw_fd(), open.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fstat succeeded.
+    let open = unsafe { open.assume_init() };
+    if open.st_mode & libc::S_IFMT != libc::S_IFREG || (open.st_size as u64) < cap {
         return Ok(false);
     }
     // Not the data dir's log (a test's own file), or already moved by another process.
     let Ok(at_path) = fs::metadata(log) else { return Ok(false) };
-    if (at_path.dev(), at_path.ino()) != (open.dev(), open.ino()) {
+    if (at_path.dev(), at_path.ino()) != (open.st_dev as u64, open.st_ino as u64) {
         return Ok(false);
     }
     // The new file first: if it can't be made, the log keeps growing as before.
