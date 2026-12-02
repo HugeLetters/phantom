@@ -4869,3 +4869,19 @@ fn a_file_replaced_by_hand_stays_uncounted_while_its_torrents_undone_delete_wait
         Undo,
     ]);
 }
+
+/// #648 (master's Long runs on #619's merge): with checks held, an Off file of a torrent whose files
+/// don't match deleted by hand. The engine lets go of an Off file gone only when Ready, so it stays
+/// Files don't match; the model let go of it and re-added it, checking (held). Fails on `58ac88ae` and
+/// `63224cc7`; #646's model fix (#623) covers it.
+#[test]
+fn an_off_file_deleted_with_checks_held_while_files_dont_match_isnt_let_go_of() {
+    use Step::*;
+    replay(&[
+        Overwrite { pack: 1, file: 0 },
+        Add { pack: Some(1), paused: false },
+        HoldChecks,
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        DeleteFile { pack: 1, file: 2 },
+    ]);
+}
