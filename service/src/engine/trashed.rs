@@ -72,8 +72,7 @@ struct Torrent {
     changes: RwLock<()>,
     /// Its open files, which every storage of it has a handle of.
     slots: Arc<Slots>,
-    /// The pieces its storage found a byte other than zero in since it was last opened, and those
-    /// librqbit told it are complete.
+    /// The pieces its storage found a byte other than zero in since it was last opened.
     shown: Mutex<Shown>,
 }
 
@@ -90,9 +89,6 @@ struct Shown {
     /// The pieces, by file, whose bytes of it were read from what's kept aside, the file holding other
     /// bytes there or none (#621): a check didn't find those in the file, whatever they hash to.
     lent: BTreeMap<usize, Vec<u8>>,
-    /// The pieces librqbit told it are complete since it was last opened: those it got and checked.
-    /// With the pieces it had saved by then, they're the pieces it has (`Trashed::completed`).
-    completed: Vec<u8>,
 }
 
 impl Shown {
@@ -107,13 +103,6 @@ impl Shown {
             if let Some(byte) = bits.get_mut((piece / 8) as usize) {
                 *byte |= 0x80 >> (piece % 8);
             }
-        }
-    }
-
-    /// Marks piece `piece` complete.
-    fn complete(&mut self, piece: u32) {
-        if let Some(byte) = self.completed.get_mut((piece / 8) as usize) {
-            *byte |= 0x80 >> (piece % 8);
         }
     }
 
@@ -319,14 +308,6 @@ impl Trashed {
     pub fn shown(&self, info_hash: &str) -> Vec<u8> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Vec::new() };
         torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).bits.clone()
-    }
-
-    /// The pieces librqbit told torrent `info_hash`'s storage are complete since it was last opened,
-    /// one bit each as [`Trashed::shown`]: what it got and checked since, which it saves only now and
-    /// then. With what it had saved as it was opened, the pieces it has.
-    pub fn completed(&self, info_hash: &str) -> Vec<u8> {
-        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Vec::new() };
-        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).completed.clone()
     }
 
     /// The pieces, by file, whose bytes of it its storage read from what's kept aside since it was
@@ -712,7 +693,6 @@ impl TorrentStorage for Files {
             starts: metadata.file_infos.iter().map(|info| info.offset_in_torrent).collect(),
             bits: vec![0; pieces.div_ceil(8) as usize],
             lent: BTreeMap::new(),
-            completed: vec![0; pieces.div_ceil(8) as usize],
         };
         let mut files = Vec::with_capacity(metadata.file_infos.len());
         for info in &metadata.file_infos {
@@ -806,11 +786,6 @@ impl TorrentStorage for Files {
         })
     }
 
-    fn on_piece_completed(&self, piece: librqbit_core::lengths::ValidPieceIndex) -> Result<()> {
-        self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).complete(piece.get());
-        Ok(())
-    }
-
     fn take(&self) -> Result<Box<dyn TorrentStorage>> {
         Ok(Box::new(Files {
             layout: self.layout.clone(),
@@ -855,7 +830,7 @@ mod tests {
     /// covers is judged by its own part, across a piece's end and in a file further in.
     #[test]
     fn only_the_pieces_read_with_a_byte_other_than_zero_are_marked() {
-        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1], lent: BTreeMap::new(), completed: Vec::new() };
+        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1], lent: BTreeMap::new() };
         shown.saw(0, 0, &[0, 0, 0, 0, 0, 7]);
         assert_eq!(shown.bits, [0b0100_0000], "piece 0 zeros, piece 1 not");
         shown.saw(1, 2, &[1]);
@@ -973,8 +948,7 @@ mod tests {
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
         files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
-        *trashed.torrent("t").shown.lock().unwrap() =
-            Shown { piece_length: 16, starts: vec![0], bits: vec![0; 1], lent: BTreeMap::new(), completed: Vec::new() };
+        *trashed.torrent("t").shown.lock().unwrap() = Shown { piece_length: 16, starts: vec![0], bits: vec![0; 1], lent: BTreeMap::new() };
         files.pwrite_all(0, 16, &[2; 8]).unwrap();
         files.pwrite_all(0, 48, &[1; 8]).unwrap();
         files.pwrite_all(0, 96, &[3; 8]).unwrap();

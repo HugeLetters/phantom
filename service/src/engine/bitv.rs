@@ -70,11 +70,6 @@ pub fn file_pieces(saved: &[u8], lens: &[u64], piece_length: u32) -> Vec<lifecyc
         .collect()
 }
 
-/// The pieces either of `a` and `b` has.
-pub fn either(a: &[u8], b: &[u8]) -> Vec<u8> {
-    (0..a.len().max(b.len())).map(|i| a.get(i).copied().unwrap_or(0) | b.get(i).copied().unwrap_or(0)).collect()
-}
-
 /// Clears the pieces in `ranges` in the file at `path`, librqbit's or one kept aside, through a
 /// temporary file and a rename: a crash leaves it before or after, never half. None saved: nothing.
 pub fn clear(path: &Path, ranges: impl IntoIterator<Item = (u32, u32)>) -> std::io::Result<()> {

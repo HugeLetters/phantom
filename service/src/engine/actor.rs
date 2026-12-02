@@ -1079,7 +1079,7 @@ impl Actor {
         let mut running = Vec::new();
         let session = self.session_folder();
         for torrent in self.torrents.values_mut() {
-            torrent.keep_had(torrent.pieces(&session, self.guard.trashed()));
+            torrent.keep_had(torrent.pieces(&session));
             torrent.record.round = torrent.meter.round;
             match &torrent.lib {
                 lib::Lib::In(handle) if matches!(handle.stats().state, TorrentStatsState::Live) => running.push(handle.clone()),
@@ -1186,7 +1186,7 @@ impl Actor {
             // what a check read of a file that wasn't (#374).
             let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
             if checks(&torrent.lifecycle.phase) && !checks(&before) && !before.unchecked() {
-                let had = torrent.pieces(&session, self.guard.trashed()).unwrap_or_else(|| torrent.record.had_pieces.clone());
+                let had = torrent.pieces(&session).unwrap_or_else(|| torrent.record.had_pieces.clone());
                 torrent.record.before_check = notes::bar(&torrent.record.before_check, &by_file(&torrent.record, &had));
             }
             // librqbit's check since the torrent was added is over: the files it read are noted, those
@@ -1218,7 +1218,7 @@ impl Actor {
             // the store writes what differs from its last successful one (#370).
             let phase_changed = torrent.lifecycle.phase != before;
             if phase_changed {
-                torrent.keep_had(torrent.pieces(&session, self.guard.trashed()));
+                torrent.keep_had(torrent.pieces(&session));
             }
             let record = &mut torrent.record;
             if wants_changed
@@ -1371,7 +1371,7 @@ impl Actor {
             torrent.record.theirs.extend(&theirs);
             torrent.lifecycle =
                 decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
-            torrent.keep_had(torrent.pieces(&session, self.guard.trashed()));
+            torrent.keep_had(torrent.pieces(&session));
             self.save();
             return Ok(false);
         }
@@ -1487,7 +1487,7 @@ impl Actor {
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let had = std::fs::read(&saved)
             .ok()
-            .or_else(|| torrent.pieces(&session, self.guard.trashed()))
+            .or_else(|| torrent.pieces(&session))
             .filter(|p| p.iter().any(|b| *b != 0))
             .unwrap_or_else(|| torrent.record.had_pieces.clone());
         let had = by_file(&torrent.record, &had);
@@ -1617,7 +1617,7 @@ impl Actor {
         // Which pieces it has, before they go with it: the bar of a check begun while it's out (#374).
         let session = self.session_folder();
         if let Some(torrent) = self.torrents.get_mut(&id)
-            && let Some(pieces) = torrent.pieces(&session, self.guard.trashed())
+            && let Some(pieces) = torrent.pieces(&session)
         {
             torrent.record.had_pieces = pieces;
         }
@@ -2388,17 +2388,15 @@ impl Torrent {
         saved
     }
 
-    /// Which pieces librqbit has of it now, one bit each as it saves them: those it saved, in its
-    /// `session` folder, and those its storage in `trashed` was told are complete since it was added,
-    /// which it saves only now and then. None while it checks, or reads its saved pieces, and once
-    /// it's out of librqbit.
-    pub(super) fn pieces(&self, session: &Path, trashed: &super::trashed::Trashed) -> Option<Vec<u8>> {
+    /// Which pieces librqbit has of it now, one bit each as it saves them: as it tells them, running
+    /// or stopped; else (it failed) those it saved, in its `session` folder. None while it checks, or
+    /// reads its saved pieces, and once it's out of librqbit.
+    pub(super) fn pieces(&self, session: &Path) -> Option<Vec<u8>> {
         let handle = self.lib.torrent()?;
         if matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
             return None;
         }
-        let saved = std::fs::read(bitv::path(session, &self.record.info_hash)).unwrap_or_default();
-        Some(bitv::either(&saved, &trashed.completed(&self.record.info_hash)))
+        handle.pieces().or_else(|| Some(std::fs::read(bitv::path(session, &self.record.info_hash)).unwrap_or_default()))
     }
 
     /// Puts what librqbit has of each file in its record, in bytes and the `pieces` it has now, if it

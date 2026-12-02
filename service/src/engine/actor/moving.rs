@@ -785,7 +785,7 @@ impl Actor {
         // What was had of a file replaced by hand is the bar the check must clear to take the file at its
         // path for the torrent's (#374), though none of it is had once moved: else a piece of the
         // person's file that matches would be enough, as where none was had.
-        let pieces = torrent.pieces(&session, self.guard.trashed()).unwrap_or_else(|| torrent.record.had_pieces.clone());
+        let pieces = torrent.pieces(&session).unwrap_or_else(|| torrent.record.had_pieces.clone());
         let had: Vec<lifecycle::gate::Pieces> = super::by_file(&torrent.record, &pieces)
             .into_iter()
             .enumerate()
@@ -826,7 +826,7 @@ impl Actor {
             }
             Some(_) | None => {}
         }
-        torrent.keep_had(torrent.pieces(&session, self.guard.trashed()));
+        torrent.keep_had(torrent.pieces(&session));
         self.save();
         // The stash isn't named any more.
         self.save_undo();

@@ -135,25 +135,25 @@ async fn a_shared_piece_isnt_written_into_a_persons_file_at_an_off_files_path() 
 }
 
 /// The bar is the pieces that were had, not their bytes (#374, option A). `b.bin`, set Off with the
-/// person's file at its path, had only the pieces it shares with `a.bin` and `c.bin` (1 and 3),
-/// kept aside. The person puts another file there, holding pieces 1 and 2 of it, then bytes of their
-/// own: more of the torrent's bytes than were had, but not piece 3. Set Normal, it isn't taken for
-/// the torrent's, so what was kept aside of piece 3 isn't written over its end, whether the file is
-/// a hard link or not.
+/// person's file at its path, had only the piece it shares with `a.bin`, kept aside. The person puts
+/// another file there, holding the torrent's bytes but for 8 KiB of their own at each end: three
+/// times the torrent's bytes that were had, but not the shared piece, whichever end of `b.bin` it is
+/// at (the torrent lists the files in the order the folder is read, which differs on Linux). Set
+/// Normal, it isn't taken for the torrent's, so what was kept aside isn't written over it, whether
+/// the file is a hard link or not.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_missing_a_piece_that_was_had_isnt_the_torrents_however_much_more_it_holds() {
-    // 24576, 32768 and 24576 bytes: piece 1 is a.bin's end and b.bin's start, piece 3 b.bin's end
-    // and c.bin's start, piece 2 b.bin's alone.
-    let (a, b, c) = (bytes(24576, 3), bytes(32768, 5), bytes(24576, 7));
+    // 24576 and 40960 bytes: in either order one piece is a.bin's and b.bin's, and b.bin's other
+    // pieces are its alone.
+    let (a, b) = (bytes(24576, 3), bytes(40960, 5));
     side_by_side(2, [false, true], |linked| {
-        let (a, b, c) = (a.clone(), b.clone(), c.clone());
+        let (a, b) = (a.clone(), b.clone());
         async move {
             let dir = temp();
             let seeded = dir.path().join("seed/pack");
             std::fs::create_dir_all(&seeded).unwrap();
-            for (name, bytes) in [("a.bin", &a), ("b.bin", &b), ("c.bin", &c)] {
-                std::fs::write(seeded.join(name), bytes).unwrap();
-            }
+            std::fs::write(seeded.join("a.bin"), &a).unwrap();
+            std::fs::write(seeded.join("b.bin"), &b).unwrap();
             let (_seeder, torrent, hash, _) = seed(dir.path(), &seeded, PIECE as u32).await;
             let downloads = dir.path().join("downloads");
             let engine = engine(dir.path()).await;
@@ -167,12 +167,12 @@ async fn a_file_missing_a_piece_that_was_had_isnt_the_torrents_however_much_more
             engine.command(id, TorrentCommand::Resume).await.unwrap();
             wait_for(&engine, id, Status::Seeding).await;
             assert!(std::fs::read(downloads.join("pack/a.bin")).unwrap() == a, "linked {linked}: a.bin complete");
-            assert!(std::fs::read(downloads.join("pack/c.bin")).unwrap() == c, "linked {linked}: c.bin complete");
             let kept = super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string());
-            assert!(kept.is_file(), "linked {linked}: pieces 1 and 3 kept aside");
+            assert!(kept.is_file(), "linked {linked}: the shared piece kept aside");
 
             // The person's other file, put in its place.
-            let theirs = [&b[..PIECE + 8192], &bytes(8192, 9)].concat();
+            let own = bytes(8192, 9);
+            let theirs = [&own, &b[8192..b.len() - 8192], &own].concat();
             std::fs::remove_file(&path).unwrap();
             if linked {
                 let elsewhere = dir.path().join("theirs.bin");

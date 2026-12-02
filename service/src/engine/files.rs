@@ -483,10 +483,6 @@ impl TorrentStorage for Untouchable {
         self.touching(|| self.storage.ensure_file_length(file, len))
     }
 
-    fn on_piece_completed(&self, piece: librqbit_core::lengths::ValidPieceIndex) -> Result<()> {
-        self.storage.on_piece_completed(piece)
-    }
-
     fn take(&self) -> Result<Box<dyn TorrentStorage>> {
         Ok(Box::new(Untouchable { storage: self.storage.take()?, untouched: self.untouched.clone() }))
     }
@@ -531,10 +527,6 @@ impl TorrentStorage for Guarded {
 
     fn ensure_file_length(&self, file: usize, len: u64) -> Result<()> {
         self.storage.ensure_file_length(file, len)
-    }
-
-    fn on_piece_completed(&self, piece: librqbit_core::lengths::ValidPieceIndex) -> Result<()> {
-        self.storage.on_piece_completed(piece)
     }
 
     fn take(&self) -> Result<Box<dyn TorrentStorage>> {

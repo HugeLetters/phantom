@@ -5685,7 +5685,6 @@ dependencies = [
  "keepawake",
  "libc",
  "librqbit",
- "librqbit-core",
  "libsql",
  "lifecycle",
  "machine",
