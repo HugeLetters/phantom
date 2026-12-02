@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use lifecycle::undo::Part;
-use proto::{CantUndo, Named, Priority, TorrentId, TorrentInfo, UndoAction, Undoable};
+use proto::{Named, Priority, TorrentId, TorrentInfo, UndoAction, Undoable};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -235,50 +235,6 @@ impl Entry {
             Back::Files { .. } | Back::Renamed { .. } => (None, None),
         };
         named.into_iter().chain(saved).map(|s| s.dir.as_path())
-    }
-}
-
-/// Whether the files a Move to Trash moved can be put back into a torrent that's `torrent` now
-/// (its lifecycle; `None`: not in the list): the torrent must be one moving files to the Trash would do
-/// something to now, and its destination reachable. Nothing is found by looking at the disk here;
-/// [`super::trash::can_put_back`] does that.
-pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
-    use proto::{Action, Answer, TorrentRefusal as R};
-    let Some(state) = torrent else { return Err(CantUndo::NotInList) };
-    match lifecycle::answer(state, Action::TrashFiles) {
-        Answer::Does | Answer::DoesNothing { .. } => Ok(()),
-        Answer::Refused { why } => Err(match why {
-            R::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
-            R::Deleting | R::PartlyDeleted => CantUndo::Deleting,
-            R::NotInList
-            | R::NoInfoYet
-            | R::FetchFailed
-            | R::NotChecking
-            | R::NothingToDownloadOver
-            | R::UsedBy { .. }
-            | R::NoFile { .. }
-            | R::NotTrashed { .. }
-            | R::FilesNotTrashed { .. }
-            | R::Clash { .. }
-            | R::IntoItself
-            | R::AlreadyThere
-            | R::NotMoved { .. }
-            // A Move to Trash's undo waits its turn on a lane while the torrent moves: never this.
-            | R::Moving
-            | R::FilesMissing
-            | R::BeingChecked
-            | R::NameTaken { .. }
-            | R::NameOfAnother { .. }
-            | R::OnlyCase
-            | R::OnlyNormalization
-            | R::NotRenamed { .. }
-            | R::WaitingToMove
-            | R::ClashChanged { .. }
-            | R::AnothersFiles { .. }
-            | R::NotWaitingToMove
-            // The lifecycle never says it: the steps do (`lifecycle::undo::view`).
-            | R::BeingPutBack => CantUndo::NotInList,
-        }),
     }
 }
 
@@ -549,32 +505,6 @@ mod tests {
         assert!(kept.dir.exists() && named_by_a_record.dir.exists());
         assert!(!unnamed.dir.exists());
         assert_eq!(std::fs::read(kept.dir.join("torrent")).unwrap(), b"t", "the .torrent, without one in the session folder");
-    }
-
-    /// A Move to Trash's undo is carried out only for a torrent that's in the list, the same one, and
-    /// that moving files to the Trash would do something to now (every phase and what's wanted; each phase's
-    /// reason by its own arm, no `_`): the lifecycle's own answer, in the words of Undo.
-    #[test]
-    fn a_file_trash_is_undone_only_where_trashing_files_would_do_something() {
-        use ::machine::Every;
-        use lifecycle::Phase as P;
-        use proto::{Action, Answer};
-        assert_eq!(files_back(None), Err(CantUndo::NotInList), "not in the list");
-        for state in lifecycle::State::every() {
-            let got = files_back(Some(&state));
-            let does = lifecycle::answer(&state, Action::TrashFiles) == Answer::Does;
-            let want = match &state.phase {
-                P::DestinationUnavailable { reason, .. } => Err(CantUndo::Destination { reason: reason.clone() }),
-                P::Deleting { .. } | P::DeleteFailed { .. } => Err(CantUndo::Deleting),
-                P::FetchingInfo | P::FetchFailed { .. } | P::Deleted => Err(CantUndo::NotInList),
-                // Moving, it waits its turn on its lane, then is carried out where the files are.
-                P::CheckDue | P::Checking | P::Ready | P::Unchecked | P::FilesDontMatch { .. } | P::Error { .. } | P::Moving { .. } => {
-                    Ok(())
-                }
-            };
-            assert_eq!(got, want, "{state:?}");
-            assert_eq!(got.is_ok(), does, "it agrees with what moving files to the Trash does: {state:?}");
-        }
     }
 
     /// A Move to Trash takes the place of no entry and no entry takes its: the torrent stays in the

@@ -732,6 +732,50 @@ pub fn undone(
     Err(proto::Refusal::Undo { undo, why, stranded })
 }
 
+/// Whether the files a Move to Trash moved can be put back into a torrent that's `torrent` now
+/// (its lifecycle; `None`: not in the list): the torrent must be one moving files to the Trash would do
+/// something to now, and its destination reachable. Nothing is found by looking at the disk here;
+/// the service's `trash::can_put_back` does that.
+pub fn files_back(torrent: Option<&crate::State>) -> Result<(), CantUndo> {
+    use proto::{Action, Answer, TorrentRefusal as R};
+    let Some(state) = torrent else { return Err(CantUndo::NotInList) };
+    match crate::answer(state, Action::TrashFiles) {
+        Answer::Does | Answer::DoesNothing { .. } => Ok(()),
+        Answer::Refused { why } => Err(match why {
+            R::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
+            R::Deleting | R::PartlyDeleted => CantUndo::Deleting,
+            R::NotInList
+            | R::NoInfoYet
+            | R::FetchFailed
+            | R::NotChecking
+            | R::NothingToDownloadOver
+            | R::UsedBy { .. }
+            | R::NoFile { .. }
+            | R::NotTrashed { .. }
+            | R::FilesNotTrashed { .. }
+            | R::Clash { .. }
+            | R::IntoItself
+            | R::AlreadyThere
+            | R::NotMoved { .. }
+            // A Move to Trash's undo waits its turn on a lane while the torrent moves: never this.
+            | R::Moving
+            | R::FilesMissing
+            | R::BeingChecked
+            | R::NameTaken { .. }
+            | R::NameOfAnother { .. }
+            | R::OnlyCase
+            | R::OnlyNormalization
+            | R::NotRenamed { .. }
+            | R::WaitingToMove
+            | R::ClashChanged { .. }
+            | R::AnothersFiles { .. }
+            | R::NotWaitingToMove
+            // The lifecycle never says it: the steps do (`crate::undo::view`).
+            | R::BeingPutBack => CantUndo::NotInList,
+        }),
+    }
+}
+
 /// Undo's machine as a [`Machine`](machine::Machine), for the harness.
 pub struct Steps<R, E, C>(PhantomData<(R, E, C)>);
 

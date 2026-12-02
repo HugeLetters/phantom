@@ -1356,3 +1356,27 @@ fn an_undo_of_a_selection_refused_in_part_says_which_part_in_why_it_left() {
     };
     assert_eq!(sim.state.left.back(), Some(&left(1, Leave::Undone { refused: vec![not] })));
 }
+
+/// A Move to Trash's undo is carried out only for a torrent that's in the list, the same one, and
+/// that moving files to the Trash would do something to now (every phase and what's wanted; each phase's
+/// reason by its own arm, no `_`): the lifecycle's own answer, in the words of Undo.
+#[test]
+fn a_file_trash_is_undone_only_where_trashing_files_would_do_something() {
+    use crate::Phase as P;
+    use ::machine::Every;
+    use proto::{Action, Answer};
+    assert_eq!(files_back(None), Err(CantUndo::NotInList), "not in the list");
+    for state in crate::State::every() {
+        let got = files_back(Some(&state));
+        let does = crate::answer(&state, Action::TrashFiles) == Answer::Does;
+        let want = match &state.phase {
+            P::DestinationUnavailable { reason, .. } => Err(CantUndo::Destination { reason: reason.clone() }),
+            P::Deleting { .. } | P::DeleteFailed { .. } => Err(CantUndo::Deleting),
+            P::FetchingInfo | P::FetchFailed { .. } | P::Deleted => Err(CantUndo::NotInList),
+            // Moving, it waits its turn on its lane, then is carried out where the files are.
+            P::CheckDue | P::Checking | P::Ready | P::Unchecked | P::FilesDontMatch { .. } | P::Error { .. } | P::Moving { .. } => Ok(()),
+        };
+        assert_eq!(got, want, "{state:?}");
+        assert_eq!(got.is_ok(), does, "it agrees with what moving files to the Trash does: {state:?}");
+    }
+}
