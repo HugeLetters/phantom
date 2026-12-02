@@ -737,8 +737,10 @@ async fn a_delete_after_a_move_that_left_the_persons_file_takes_the_folder_whole
     std::fs::create_dir_all(&elsewhere).unwrap();
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     super::moving::moved(&engine, id).await;
-    // The person's, put at a path it gets that's missing there, which no check has read.
-    let extra = bytes(2 * PIECE, 0x33);
+    // The person's, put at a path it gets that's missing there, which no check reads: longer than the
+    // torrent's file can be, so it's no file put back (`Gone::fits`). One that fits would be checked as it
+    // came, and found the person's (ADR 0014 step 4), racing the Delete.
+    let extra = bytes(8 * PIECE, 0x33);
     std::fs::write(elsewhere.join("pack/a.bin"), &extra).unwrap();
     engine.command(id, TorrentCommand::Delete).await.unwrap();
     assert!(engine.listing().await.iter().all(|t| t.id != id), "deleted");
