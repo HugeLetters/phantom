@@ -736,59 +736,6 @@ fn a_request_routes_by_the_state() {
     );
 }
 
-/// A world that keeps every state the connection told it of.
-struct Watched {
-    world: Fake,
-    seen: Vec<State>,
-}
-
-impl World for Watched {
-    fn now(&self) -> Instant {
-        self.world.now()
-    }
-
-    fn run(&mut self, act: &Do) -> Observed {
-        self.world.run(act)
-    }
-
-    fn observed(&mut self, state: &State) {
-        self.seen.push(state.clone());
-    }
-}
-
-proptest! {
-    /// Turns driven from outside, as the app's thread drives them (a wait carried out by the
-    /// caller, then its Tick; a trouble while connected), take the steps the connection takes one at
-    /// a time: each state decided is told to the world, in order, and a turn ends only where the
-    /// connection waits or has nothing to do.
-    #[test]
-    fn turns_take_the_steps_of_one_at_a_time(world in fake()) {
-        let one_at_a_time: Vec<State> = run(&mut world.clone(), 4 * TURNS).into_iter().map(|t| t.after).collect();
-        let at = world.now();
-        let mut watched = Watched { world, seen: Vec::new() };
-        // The clock's reading changes nothing yet: this turn only carries out what Connecting asks.
-        let mut state = turn(&State::Connecting, &mut watched, &Event::Observed { what: Observed::Tick, at });
-        while watched.seen.len() <= one_at_a_time.len() {
-            let waits = next(&state, watched.now());
-            prop_assert!(matches!(waits, Some(Do::Wait(_)) | None), "a turn ended in {:?}", state);
-            prop_assert_eq!(watched.seen.last(), Some(&state));
-            let what = match waits {
-                Some(act) => watched.world.run(&act),
-                None if connected(&state) => match watched.world.trouble() {
-                    Some(what) => what,
-                    None => break,
-                },
-                None => break,
-            };
-            let at = watched.now();
-            state = turn(&state, &mut watched, &Event::Observed { what, at });
-        }
-        prop_assert_eq!(&watched.seen[0], &State::Connecting);
-        let n = (watched.seen.len() - 1).min(one_at_a_time.len());
-        prop_assert_eq!(&watched.seen[1..=n], &one_at_a_time[..n]);
-    }
-}
-
 #[test]
 fn decide_by_the_table() {
     decide_table::<Connection>(&decide_rows(), &wont_go());

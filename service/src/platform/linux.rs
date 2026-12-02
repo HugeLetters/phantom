@@ -2,7 +2,6 @@
 //! a platform Phantom ships for: this is what lets the workspace build and its tests run there.
 
 use std::ffi::{CStr, CString};
-use std::mem::ManuallyDrop;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -10,29 +9,37 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use proto::KeptWhy;
 
-use super::{Fs, Hold, freedesktop};
+use super::Fs;
 
-/// A held inhibitor (systemd's, or the desktop's screen saver's). Only [`release`] lets it go: one
-/// dropped is held until the process ends, as on macOS.
-pub struct Assertion(ManuallyDrop<keepawake::KeepAwake>);
+/// A held inhibitor (systemd's, or the desktop's screen saver's): released when dropped, and when
+/// the process ends.
+pub struct Assertion(#[allow(dead_code)] keepawake::KeepAwake);
 
-/// Both of logind's block locks, then the `idle` one alone.
-pub const HOLDS: &[Hold] = &[Hold::Sleep, Hold::Idle];
-
-/// Holds off idle sleep under `name`, through `keepawake`: logind's `idle` block lock, and its
-/// `sleep` one for [`Hold::Sleep`].
-pub fn prevent_idle_sleep(name: &str, hold: Hold) -> Result<Assertion> {
-    let sleep = match hold {
-        Hold::Sleep => true,
-        Hold::Idle => false,
-    };
-    let held = keepawake::Builder::default().idle(true).sleep(sleep).reason(name).app_name("Phantom").create().context("keepawake")?;
-    Ok(Assertion(ManuallyDrop::new(held)))
+/// Holds off idle sleep under `name`, through `keepawake`. It asks logind for two block locks,
+/// `idle` and `sleep`: GNOME suspends an idle laptop itself and honors only the second. logind may
+/// refuse `sleep` (polkit's default varies by machine; on the laptop, to a caller outside a local
+/// session, a service started over ssh, with `InteractiveAuthorizationRequired`): then the `idle`
+/// lock alone is taken, as before, rather than none.
+pub fn prevent_idle_sleep(name: &str) -> Result<Assertion> {
+    prevent_with(|sleep| {
+        let held = keepawake::Builder::default().idle(true).sleep(sleep).reason(name).app_name("Phantom").create()?;
+        Ok(Assertion(held))
+    })
 }
 
-/// Releases `assertion`: `keepawake` lets its locks go when dropped.
+/// Asks `create` for a hold with sleep, and for one without when that is refused. The seam for tests.
+fn prevent_with<T>(create: impl Fn(bool) -> Result<T>) -> Result<T> {
+    create(true)
+        .or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "logind refused the sleep lock; holding off idle sleep only");
+            create(false)
+        })
+        .context("keepawake")
+}
+
+/// Releases `assertion`: dropping it does.
 pub fn release(assertion: Assertion) -> Result<()> {
-    drop(ManuallyDrop::into_inner(assertion.0));
+    drop(assertion);
     Ok(())
 }
 
@@ -52,33 +59,97 @@ pub fn disk(folder: &Path) -> Option<Fs> {
     Some(Fs { mount, fsid: [fsid as i32, (fsid >> 32) as i32], free_bytes: (fs.f_bavail as u64).saturating_mul(fs.f_frsize as u64) })
 }
 
-/// Nothing the volume says of itself: a disk's free space is `statvfs`'s and its name its mount's.
-pub fn volume(_folder: &Path) -> (Option<u64>, Option<String>) {
+/// No Finder: no figures of its own, so a disk's free space is `statvfs`'s and its name its mount's.
+pub fn finder(_folder: &Path) -> (Option<u64>, Option<String>) {
     (None, None)
 }
 
 /// Moves `path` to the FreeDesktop trash (`trash`: the home trash, or the `.Trash-<uid>` at the top
 /// of the drive it's on), only to one on its own drive: one the crate would copy it to, from
-/// another drive, is refused as a drive with no Trash ([`freedesktop`]). Where it went: the
+/// another drive, is refused as a drive with no Trash ([`super::freedesktop`]). Where it went: the
 /// item in the trash that is the file that was at `path`, by device and inode, which the trash's
 /// rename keeps; `None` if none is (its list can't be read).
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
     let failed = |e: trash::Error| KeptWhy::Failed { detail: e.to_string() };
     let was = std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()));
-    freedesktop::guarded(path, freedesktop::look, || trash::delete(path).map_err(failed))?;
+    super::freedesktop::guarded(path, super::freedesktop::look, || trash::delete(path).map_err(failed))?;
     let (Some(was), Ok(items)) = (was, trash::os_limited::list()) else { return Ok(None) };
-    Ok(freedesktop::went_to(items.iter().map(|i| Path::new(&i.id)), was))
+    Ok(went_to(items.iter().map(|i| Path::new(&i.id)), was))
 }
 
-/// An item put back out of the trash: its `.trashinfo` goes ([`freedesktop::untrashed`]).
+/// Of the items the `.trashinfo` files at `infos` are about, the one whose device and inode are
+/// `was`. Every listed item is looked at, not only those listed with the path it had: a
+/// `.Trash-<uid>` may record that path otherwise than as it was given.
+fn went_to<'a>(infos: impl IntoIterator<Item = &'a Path>, was: (u64, u64)) -> Option<PathBuf> {
+    let is = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| (m.dev(), m.ino()) == was);
+    infos.into_iter().filter_map(in_trash).find(|p| is(p))
+}
+
+/// The item a `.trashinfo` file at `info` (`<trash>/info/<name>.trashinfo`) is about:
+/// `<trash>/files/<name>`.
+fn in_trash(info: &Path) -> Option<PathBuf> {
+    let name = info.file_name()?.as_bytes().strip_suffix(b".trashinfo")?;
+    Some(info.parent()?.parent()?.join("files").join(std::ffi::OsStr::from_bytes(name)))
+}
+
+/// Where the item at `in_trash` (`<trash>/files/<name>`) is listed: `<trash>/info/<name>.trashinfo`.
+/// `None` if `in_trash` isn't in a trash's `files` folder.
+fn info_of(in_trash: &Path) -> Option<PathBuf> {
+    let (files, name) = (in_trash.parent()?, in_trash.file_name()?);
+    let trash = files.parent().filter(|_| files.file_name() == Some(std::ffi::OsStr::new("files")))?;
+    let mut info = name.to_owned();
+    info.push(".trashinfo");
+    Some(trash.join("info").join(info))
+}
+
+/// An item at `in_trash` (`<trash>/files/<name>`) was put back out of the trash: its
+/// `<trash>/info/<name>.trashinfo` goes, so the trash doesn't list it any longer. An undo that
+/// can't finish writes it again ([`retrashed`]).
 pub fn untrashed(in_trash: &Path) {
-    freedesktop::untrashed(in_trash);
+    if let Some(info) = info_of(in_trash) {
+        let _ = std::fs::remove_file(info);
+    }
 }
 
-/// What an undo that can't finish put back went back to the trash: listed again
-/// ([`freedesktop::retrashed`]).
+/// What an undo that can't finish put back from `original` went back to the trash at `in_trash`:
+/// the trash item it's in is listed again, with a new `.trashinfo` (its path, and now as when it
+/// was deleted), so the trash shows it and empties it. That item is `in_trash` itself, or the
+/// folder there it's in, when only the torrent's own files of a folder went back
+/// (`engine::trash::take_back`): then the first of them writes the folder's. Nothing is written
+/// over a `.trashinfo` there.
 pub fn retrashed(original: &Path, in_trash: &Path) {
-    freedesktop::retrashed(original, in_trash);
+    // The highest folder above that's an item in a trash's `files`, `in_trash` itself at the least.
+    let item = in_trash.ancestors().enumerate().filter(|(_, a)| info_of(a).is_some_and(|i| i.parent().is_some_and(Path::is_dir))).last();
+    let Some((depth, item)) = item else { return };
+    let (Some(info), Some(original)) = (info_of(item), original.ancestors().nth(depth)) else { return };
+    let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&info) else { return };
+    let written =
+        std::io::Write::write_all(&mut file, format!("[Trash Info]\nPath={}\nDeletionDate={}\n", uri_path(original), now()).as_bytes());
+    if written.is_err() {
+        drop(file);
+        let _ = std::fs::remove_file(info);
+    }
+}
+
+/// `path` as a `.trashinfo`'s `Path` holds it: each byte other than an unreserved one or `/`
+/// percent-encoded.
+fn uri_path(path: &Path) -> String {
+    path.as_os_str()
+        .as_bytes()
+        .iter()
+        .map(|&b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Now, in local time, as a `.trashinfo`'s `DeletionDate` holds it: `YYYY-MM-DDThh:mm:ss`.
+fn now() -> String {
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: `time` reads no pointer when given null; `localtime_r` writes only into `tm`.
+    unsafe { libc::localtime_r(&libc::time(std::ptr::null_mut()), &mut tm) };
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
 /// Renames `from` to `to` only if nothing is at `to` (`renameat2` with `RENAME_NOREPLACE`): the
@@ -144,9 +215,7 @@ pub mod sandbox {
         pub fn lists(&self, in_trash: &Path, original: &Path) -> bool {
             assert!(in_trash.starts_with(self.trash()), "{} is in the test's trash", in_trash.display());
             let items = trash::os_limited::list().unwrap();
-            items
-                .iter()
-                .any(|i| i.original_path() == original && super::freedesktop::in_trash(Path::new(&i.id)).as_deref() == Some(in_trash))
+            items.iter().any(|i| i.original_path() == original && super::in_trash(Path::new(&i.id)).as_deref() == Some(in_trash))
         }
     }
 
@@ -165,7 +234,43 @@ pub mod sandbox {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
+    use anyhow::bail;
+
     use super::*;
+
+    /// What the hold is asked for, in order, answered from `answers` (`true`: granted).
+    fn asked(answers: &[bool]) -> (Result<&'static str>, Vec<bool>) {
+        let calls = RefCell::new(Vec::new());
+        let held = prevent_with(|sleep| {
+            let granted = answers[calls.borrow().len()];
+            calls.borrow_mut().push(sleep);
+            if granted { Ok("held") } else { bail!("refused") }
+        });
+        (held, calls.into_inner())
+    }
+
+    #[test]
+    fn the_hold_asks_for_idle_and_sleep_first() {
+        let (held, calls) = asked(&[true]);
+        assert_eq!(held.unwrap(), "held");
+        assert_eq!(calls, [true]);
+    }
+
+    #[test]
+    fn a_refused_sleep_lock_falls_back_to_idle_alone() {
+        let (held, calls) = asked(&[false, true]);
+        assert_eq!(held.unwrap(), "held");
+        assert_eq!(calls, [true, false]);
+    }
+
+    #[test]
+    fn both_refused_is_an_error() {
+        let (held, calls) = asked(&[false, false]);
+        assert!(held.is_err());
+        assert_eq!(calls, [true, false]);
+    }
 
     /// Where an item went is the one listed with the trashed file's device and inode, or none: never
     /// another item, such as an older one deleted from the same path.
@@ -180,7 +285,7 @@ mod tests {
         std::fs::write(&other, b"other").unwrap();
         let infos: Vec<PathBuf> = trash::os_limited::list().unwrap().into_iter().map(|i| PathBuf::from(i.id)).collect();
         let at = |p: &Path| std::fs::symlink_metadata(p).map(|m| (m.dev(), m.ino())).unwrap();
-        assert_eq!(freedesktop::went_to(infos.iter().map(PathBuf::as_path), at(&to)), Some(to.clone()));
-        assert_eq!(freedesktop::went_to(infos.iter().map(PathBuf::as_path), at(&other)), None, "no item is that file");
+        assert_eq!(went_to(infos.iter().map(PathBuf::as_path), at(&to)), Some(to.clone()));
+        assert_eq!(went_to(infos.iter().map(PathBuf::as_path), at(&other)), None, "no item is that file");
     }
 }
