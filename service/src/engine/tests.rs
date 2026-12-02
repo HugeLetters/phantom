@@ -69,6 +69,17 @@ async fn engine_size_checking_every(dir: &Path, size_check_every: Duration) -> E
 
 /// With a trash that keeps the paths in `refusing`, and waits while `gate` is held.
 async fn engine_with(dir: &Path, size_check_every: Duration, refusing: Arc<Mutex<Vec<PathBuf>>>, gate: super::trash::Gate) -> Engine {
+    engine_polling(dir, size_check_every, super::POLL_EVERY, refusing, gate).await
+}
+
+/// [`engine_with`], librqbit polled every `poll_every`: a test that waits for a loop of polls ends sooner.
+async fn engine_polling(
+    dir: &Path,
+    size_check_every: Duration,
+    poll_every: Duration,
+    refusing: Arc<Mutex<Vec<PathBuf>>>,
+    gate: super::trash::Gate,
+) -> Engine {
     Engine::start(Config {
         data_dir: dir.join("data"),
         download_dir: dir.join("downloads"),
@@ -76,7 +87,7 @@ async fn engine_with(dir: &Path, size_check_every: Duration, refusing: Arc<Mutex
         upnp: false,
         offline: true,
         size_check_every,
-        poll_every: super::POLL_EVERY,
+        poll_every,
         trash: super::trash::into(dir.join("trash"), refusing, gate),
         speed_limits: Default::default(),
         seeding: Default::default(),

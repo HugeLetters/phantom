@@ -144,7 +144,9 @@ async fn a_dangling_link_in_place_of_a_torrents_folder_has_nothing_made_where_it
 
 /// An Off file with a link at its path, sharing a piece with a wanted file: the piece's write
 /// can't go through the link, so the torrent is in Error (Resume tries again, as for a folder at
-/// the path), and what the link points to stays as it was (bytes and modification time).
+/// the path), and what the link points to stays as it was (bytes and modification time). The
+/// Error comes when the piece's writes, kept aside again at each poll, pass the file's cap
+/// (about 14 of them), so librqbit is polled every 20 ms: at the real 500 ms it took 9 s (#604).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     let dir = temp();
@@ -161,7 +163,9 @@ async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     std::fs::write(&target, vec![7u8; 40960]).unwrap();
     let was = as_it_is(&target);
 
-    let engine = engine(dir.path()).await;
+    let engine =
+        super::engine_polling(dir.path(), Duration::from_millis(20), Duration::from_millis(20), Default::default(), Default::default())
+            .await;
     let id = add_made(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), true).await.unwrap().id;
     let b = index_of(&engine, id, "b.bin").await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
