@@ -1901,7 +1901,8 @@ async fn a_torrent_not_checked_whose_destination_comes_back_is_checked() {
 /// An undo puts back a torrent missing a file it had (#542): what librqbit saved of that file can't
 /// hold, so it's checked in full at once, as librqbit does once its sampling finds the file gone.
 /// Before that, a stop let what it saved say it has the file, which the next start took for a
-/// file gone while the service was stopped: Missing files, or not, by how far librqbit had got.
+/// file gone while the service was stopped: Missing files, or not, by how far librqbit had got. It
+/// comes back Missing files, as it went: the undo's check isn't the person's (#757, #688's decision).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_undo_of_a_torrent_missing_a_file_has_it_checked_in_full() {
     let dir = temp();
@@ -1923,7 +1924,8 @@ async fn an_undo_of_a_torrent_missing_a_file_has_it_checked_in_full() {
     assert!(!saved.exists(), "nothing saved says it has b.bin: {} pieces", std::fs::read(&saved).map_or(0, |b| super::bitv::pieces(&b)));
     gate.hold(false);
     undo.await.unwrap().unwrap();
-    wait_for(&engine, id, Status::Downloading).await;
+    wait_for(&engine, id, Status::MissingFiles).await;
+    assert!(!dir.path().join("downloads/pack/b.bin").exists(), "not made again");
     engine.stop().await;
 }
 
@@ -4164,7 +4166,8 @@ async fn undo_after_the_trashed_item_was_deleted_is_refused_dropped_and_changes_
 
 /// 4. (#162) Delete, then one file taken out of the trashed folder, then Undo. Recorded as it is:
 /// the folder is still there and is the same one, so the undo goes ahead; the torrent comes back
-/// Downloading, with that file made again empty and to be downloaded, and no word of it.
+/// Missing files, that file not made again: a file that went is a surprise, and only the person's
+/// Check gets it from nothing (#757, #688's decision).
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_after_some_files_left_the_trash_goes_ahead_with_the_folder_that_is_there() {
     let dir = temp();
@@ -4177,14 +4180,16 @@ async fn undo_after_some_files_left_the_trash_goes_ahead_with_the_folder_that_is
     engine.undo().await.expect("the undo isn't refused: the folder is there");
     assert!(file(dir.path(), "a.bin").exists() && file(dir.path(), "c.bin").exists());
     until(&engine, id, |s| *s != Status::Checking).await;
-    let status = find(&engine, id).await.status;
-    assert_eq!(status, Status::Downloading, "not Seeding: it wants b.bin again");
+    wait_for(&engine, id, Status::MissingFiles).await;
     assert_eq!(
         files_on(&engine, id).await,
-        [("a.bin".to_owned(), FULL, false), ("b.bin".to_owned(), 0, false), ("c.bin".to_owned(), FULL, false)],
-        "the others whole, b.bin made again empty"
+        [("a.bin".to_owned(), FULL, false), ("b.bin".to_owned(), 0, true), ("c.bin".to_owned(), FULL, false)],
+        "the others whole, b.bin missing"
     );
-    assert!(file(dir.path(), "b.bin").exists(), "an empty b.bin is on disk again");
+    assert!(!file(dir.path(), "b.bin").exists(), "not made again");
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Downloading).await;
+    assert!(file(dir.path(), "b.bin").exists(), "the person's Check gets it from nothing");
     engine.stop().await;
 }
 
@@ -5896,6 +5901,7 @@ mod checks;
 mod counted;
 mod crashed;
 mod deny;
+mod gone_as_added;
 mod letgo;
 mod links;
 mod moving;
