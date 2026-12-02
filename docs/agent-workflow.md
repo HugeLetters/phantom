@@ -31,6 +31,14 @@
    worded "Decided X; say if you object", so work goes on while the user reads. New screens, new
    behaviour, installs, data formats, dependencies and anything public still wait for an answer.
 
+   **Seam changes: a sketch first.** Before building anything that adds or changes a seam (a
+   public type or function of a crate, a crate boundary, the protocol, stored data, or a rule
+   moving into `lifecycle`), stop and report a short sketch: the signatures, who calls what, and
+   a small diagram if it helps. The coordinator takes it to the user, and you build only once they
+   agree. Bug fixes, tests and changes inside one module don't need one. A new or changed ADR goes
+   the same way before it's committed. A PR that changes a seam updates
+   [ARCHITECTURE.md](../ARCHITECTURE.md) in the same PR.
+
    **UI wording and layout rules** are in [gui/GUIDELINES.md](../gui/GUIDELINES.md). When the user
    corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.
 4. **Checks:** three tiers; CI does the wide ones, so you don't.
