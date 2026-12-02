@@ -381,7 +381,7 @@ pub(super) struct Torrent {
     /// Its files at their paths (by index), as the last size check found them.
     pub(super) there: BTreeSet<usize>,
     /// Those it gets at their paths that aren't the file its note names (replaced by hand), as the last
-    /// size check that reached them found them (kept while its destination is out of reach): out of librqbit (at a start that didn't check it, after a crash or a
+    /// size check that reached them found them, less those a check noted since (kept while its destination is out of reach): out of librqbit (at a start that didn't check it, after a crash or a
     /// stop), what was had of each isn't shown until a check reads it (ADR 0014: nothing records which
     /// files were missing).
     pub(super) replaced: BTreeSet<usize>,
@@ -1717,6 +1717,15 @@ impl Actor {
         }
     }
 
+    /// Tells the actor `paths` changed, as the file watcher does: the size check it sets off comes
+    /// after whatever the actor is doing now.
+    #[cfg(test)]
+    pub(super) fn heard(&self, paths: Vec<PathBuf>) {
+        if let Some(inbox) = self.inbox.upgrade() {
+            let _ = inbox.try_send(Message::FilesChanged(paths));
+        }
+    }
+
     /// Size-checks the torrent, for its machine to decide what that means.
     pub(super) async fn size_check(&mut self, id: TorrentId) {
         self.note_made(id);
@@ -2486,6 +2495,10 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, have: 
     // Those it took for its own have met the bar; the others keep it for the next check.
     notes::met(&mut torrent.record.before_check, &judged.own);
     torrent.record.theirs = judged.theirs;
+    // A file it just noted as the one at its path isn't replaced by hand any more, though no size
+    // check has looked since: the destination may go before one does, keeping what it last found (#740).
+    let now = noted_now(&torrent.record);
+    torrent.replaced.retain(|i| !now.contains(i));
     judged.dont_match
 }
 

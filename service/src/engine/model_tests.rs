@@ -5278,6 +5278,20 @@ fn a_file_put_back_by_hand_and_deleted_before_its_destination_goes_isnt_replaced
     ]);
 }
 
+/// #740, found by a 256-case run: a file deleted by hand and put back, then the destination goes.
+/// The check that judged the file put back noted it: it's counted while the destination is away,
+/// whether or not a size check looked at it again before it went.
+#[test]
+fn a_file_deleted_and_put_back_by_hand_then_the_destination_goes() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 2 },
+        PutBack { pack: 0, file: 2 },
+        DestinationGone { pack: 0 },
+    ]);
+}
+
 /// #725, found by the deep hunt: the person overwrites a.bin (its files don't match), Move to Trash
 /// takes b.bin and c.bin, then the person deletes a.bin by hand and Phantom makes it again. Setting
 /// them Off checks the torrent again (a.bin isn't the file it read), and the Trash closes them while
