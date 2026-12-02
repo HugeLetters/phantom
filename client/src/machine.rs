@@ -25,8 +25,9 @@ use std::time::{Duration, Instant};
 
 /// How often a link looks again while it waits for a service to go or to answer.
 pub const TICK: Duration = Duration::from_millis(100);
-/// How long a service has to go once it's asked to, or seen stopping.
-pub const REPLACE_WITHIN: Duration = Duration::from_secs(30);
+/// How long a service has to go once it's asked to, or seen stopping: shared with the service,
+/// whose own stop deadline is shorter (`proto::STOP_WITHIN`).
+pub use proto::REPLACE_WITHIN;
 /// How long a service told to quit (SIGTERM) has to go, once it didn't when asked.
 pub const TERMINATE_WITHIN: Duration = Duration::from_secs(10);
 /// How long a service started has to answer.

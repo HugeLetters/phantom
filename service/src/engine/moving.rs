@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use proto::{AbsolutePath, Answered, Clash, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
 
+use super::Progress;
 use super::trash::{self, Trash};
 
 /// How much a copy reads at a time: what it says it copied, and stops, between.
@@ -626,10 +627,11 @@ pub struct Landed {
 /// folders that can't be flushed, stop it: those that had go back into staging ([`unland`]), and
 /// it's why, the old destination as it was. `between` (a test's gate) after each: false stops it
 /// there, as a crash.
-pub fn land(plan: &Plan, trash: &Trash, between: &dyn Fn(&Path) -> bool) -> Result<Landed, NotMoved> {
+pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&Path) -> bool) -> Result<Landed, NotMoved> {
     let mut landed = Landed::default();
     let mut blocked = make_top_folder(plan, &mut landed.made).err();
     for item in plan.items.iter().filter(|i| !i.kept && blocked.is_none()) {
+        progress.made();
         let Some(staged) = item.staged else { continue };
         match place(plan, item, staged, trash, &mut landed.made, &mut landed.trashed) {
             Ok(()) => landed.items.push(item.index),
@@ -659,7 +661,7 @@ pub fn land(plan: &Plan, trash: &Trash, between: &dyn Fn(&Path) -> bool) -> Resu
         blocked = parents.iter().find_map(|dir| sync_dir(dir).err().map(|e| not_moved(&e, &plan.to, dir)));
     }
     let Some(why) = blocked else { return Ok(landed) };
-    unland(plan, trash, &landed);
+    unland(plan, trash, progress, &landed);
     Err(why)
 }
 
@@ -701,8 +703,9 @@ fn make_top_folder(plan: &Plan, made: &mut Vec<PathBuf>) -> Result<(), NotMoved>
 /// first, and what Replace sent to the Trash for them comes back (but what a run a crash cut short
 /// sent there, which stays in the Trash); then the folders it made go. [`restore`] then puts the
 /// move back.
-pub fn unland(plan: &Plan, trash: &Trash, landed: &Landed) {
+pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) {
     for item in plan.items.iter().rev().filter(|i| landed.items.contains(&i.index)) {
+        progress.made();
         let (at, new) = (plan.staged(item), plan.new(item));
         if ino(&new) != item.staged || trash::rename_free(&new, &at).is_err() {
             tracing::warn!(path = %new.display(), "a move that couldn't finish left a file in its new destination");
@@ -737,9 +740,10 @@ pub fn unland(plan: &Plan, trash: &Trash, landed: &Landed) {
 /// staging folder. Run again after a crash, it goes on from where it was, whatever is at the new
 /// paths by then: it never goes back. What can't be done is told, as warnings. Use existing whose
 /// file at the path is gone by then: the torrent's own copy takes the free path.
-pub fn remove_old(plan: &Plan, trash: &Trash) -> Vec<String> {
+pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String> {
     let mut warnings = Vec::new();
     for item in &plan.items {
+        progress.made();
         let old = plan.old(item);
         let Some(m) = reached(&plan.from, &item.path) else { continue };
         let new = plan.new(item);
@@ -869,9 +873,10 @@ pub fn left_out(plan: &mut Plan) {
 /// goes to the Trash, the Trash's own way, and so does one renamed whose old path can't be had
 /// (something of the person's there now, or where a folder goes). Then the staging folder goes. A
 /// start after a crash runs it again: what's back already is.
-pub fn restore(plan: &Plan, trash: &Trash) -> Restored {
+pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Restored {
     let mut restored = Restored::default();
     for item in plan.items.iter().filter(|i| !i.kept) {
+        progress.made();
         let (Some((source, len)), Some(at)) = (item.source, meta(&plan.staged(item)).filter(|m| m.file_type().is_file())) else {
             continue;
         };

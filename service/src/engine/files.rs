@@ -17,7 +17,11 @@
 //!   whether it's the file it was.
 //! - [`Watcher`] watches the torrents' destinations, recursively, so a torrent's own folder going
 //!   is seen too, and reports the paths removed or renamed under them (and some more, see
-//!   [`goes`]), so the actor size-checks at once.
+//!   [`goes`]), so the actor size-checks at once. It starts watching a folder on its own thread,
+//!   never the actor's: starting reads the folder, and a read can wait in the kernel without end
+//!   (on macOS, a folder under a privacy prompt waits until someone answers it). It reads nothing
+//!   inside the folder: notify's cache of file ids, which walks the whole tree to pair the two
+//!   halves of a rename, is off, as only the paths matter here.
 //!   The actor also size-checks every torrent every few seconds, for what the watcher misses (a file
 //!   cut short, or a destination that couldn't be watched).
 //! - At start each torrent's files are size-checked from its record before it's added to librqbit,
@@ -43,7 +47,7 @@ use librqbit::storage::filesystem::FilesystemStorageFactory;
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
 use librqbit::{ManagedTorrentShared, TorrentMetadata};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, event::ModifyKind};
-use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
+use notify_debouncer_full::{DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
 use proto::{AbsolutePath, Unavailable};
 use tracing::warn;
 
@@ -612,21 +616,51 @@ pub fn touches(changed: &Path, location: &Path) -> bool {
     changed.starts_with(location) || location.starts_with(changed)
 }
 
-/// Watches folders for removed and renamed paths.
+/// Watches folders for removed and renamed paths. Its own thread starts and stops watching them,
+/// so the caller never waits on the disk.
 pub struct Watcher {
-    debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    /// To that thread: the folders to watch now.
+    wanted: Arc<Wanted>,
+    /// Where a test holds the start of watching a folder: it stands for a folder whose reading
+    /// waits in the kernel, e.g. on a macOS privacy prompt nobody answers.
+    #[cfg(test)]
+    pub gate: Arc<Gate>,
+}
+
+/// The folders to watch, from the [`Watcher`] to its thread: only the latest set, as a later one
+/// replaces one the thread hasn't taken yet; `closed` once the watcher is dropped.
+#[derive(Default)]
+struct Wanted {
+    latest: Mutex<(Option<BTreeSet<PathBuf>>, bool)>,
+    changed: std::sync::Condvar,
+}
+
+impl Wanted {
+    /// The next set to watch, once there's one; `None` once the watcher is dropped.
+    fn next(&self) -> Option<BTreeSet<PathBuf>> {
+        let latest = self.latest.lock().unwrap();
+        let mut latest = self.changed.wait_while(latest, |(set, closed)| set.is_none() && !*closed).unwrap();
+        if latest.1 { None } else { latest.0.take() }
+    }
+}
+
+/// The debouncer and what it watches, on the watcher's thread.
+struct Watching {
+    debouncer: Debouncer<RecommendedWatcher, NoCache>,
     /// Each watched folder by its real path, which events name: e.g. `/private/var/…` for a
     /// folder watched as `/var/…`, a symbolic link.
-    watching: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
+    folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
+    #[cfg(test)]
+    gate: Arc<Gate>,
 }
 
 impl Watcher {
-    /// `changed` gets the paths removed or renamed under the watched folders, on the watcher's
+    /// `changed` gets the paths removed or renamed under the watched folders, on the debouncer's
     /// own thread.
     pub fn start(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> Result<Self> {
         let watching = Arc::new(Mutex::new(BTreeMap::<PathBuf, PathBuf>::new()));
         let roots = watching.clone();
-        let debouncer = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| match result {
+        let handler = move |result: DebounceEventResult| match result {
             Ok(events) => {
                 let roots = roots.lock().unwrap();
                 // Back to the paths as the engine knows them.
@@ -641,22 +675,63 @@ impl Watcher {
                 }
             }
             Err(errors) => errors.iter().for_each(|e| warn!(error = %e, "file watcher")),
+        };
+        // No cache of file ids: filling it walks every folder under a watched one (following
+        // links), which reads folders that aren't the torrents' at all, such as another app's
+        // library under ~/Movies behind a privacy prompt.
+        let debouncer = new_debouncer_opt(DEBOUNCE, None, handler, NoCache, notify::Config::default())?;
+        #[cfg(test)]
+        let gate = Arc::<Gate>::default();
+        let mut on_its_thread = Watching {
+            debouncer,
+            folders: watching,
+            #[cfg(test)]
+            gate: gate.clone(),
+        };
+        let wanted = Arc::<Wanted>::default();
+        let sets = wanted.clone();
+        // Ends once the watcher is dropped; one held in the kernel ends with the process.
+        std::thread::Builder::new().name("phantom-watch".into()).spawn(move || {
+            while let Some(folders) = sets.next() {
+                on_its_thread.watch(&folders);
+            }
         })?;
-        Ok(Self { debouncer, watching })
+        Ok(Self {
+            wanted,
+            #[cfg(test)]
+            gate,
+        })
     }
 
-    /// Watches exactly `folders`. One that can't be watched, e.g. because it isn't there, is
-    /// tried again on the next call.
-    pub fn watch(&mut self, folders: BTreeSet<PathBuf>) {
-        let mut watching = self.watching.lock().unwrap();
-        for (_, gone) in watching.extract_if(.., |_, watched| !folders.contains(watched)) {
+    /// Watches exactly `folders`, once its thread gets to it. One that can't be watched, e.g.
+    /// because it isn't there, is tried again on the next call.
+    pub fn watch(&self, folders: BTreeSet<PathBuf>) {
+        self.wanted.latest.lock().unwrap().0 = Some(folders);
+        self.wanted.changed.notify_all();
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.wanted.latest.lock().unwrap().1 = true;
+        self.wanted.changed.notify_all();
+    }
+}
+
+impl Watching {
+    fn watch(&mut self, folders: &BTreeSet<PathBuf>) {
+        let gone: Vec<PathBuf> =
+            self.folders.lock().unwrap().extract_if(.., |_, watched| !folders.contains(watched)).map(|(_, watched)| watched).collect();
+        for gone in gone {
             let _ = self.debouncer.unwatch(&gone);
         }
-        let watched: BTreeSet<PathBuf> = watching.values().cloned().collect();
+        let watched: BTreeSet<PathBuf> = self.folders.lock().unwrap().values().cloned().collect();
         for folder in folders.difference(&watched) {
+            #[cfg(test)]
+            self.gate.wait();
             let Ok(real) = folder.canonicalize() else { continue };
             if self.debouncer.watch(folder, RecursiveMode::Recursive).is_ok() {
-                watching.insert(real, folder.clone());
+                self.folders.lock().unwrap().insert(real, folder.clone());
             }
         }
     }

@@ -720,6 +720,7 @@ impl Actor {
     /// Starts what [`Actor::start`] held, whatever librqbit is doing: the service stops.
     pub(super) async fn start_held(&mut self) {
         for (seq, id) in std::mem::take(&mut self.held) {
+            self.progress.made();
             self.start_now(seq, id).await;
         }
     }

@@ -97,6 +97,35 @@ impl Bin for System {
     }
 }
 
+/// `trash`, with each item it takes or gives back counted as `progress` ([`super::Progress`]).
+pub fn counted(trash: Trash, progress: super::Progress) -> Trash {
+    Arc::new(Counted { trash, progress })
+}
+
+struct Counted {
+    trash: Trash,
+    progress: super::Progress,
+}
+
+impl Bin for Counted {
+    fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
+        self.trash.take(path)
+    }
+
+    fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
+        self.trash.give_back(from, to)
+    }
+
+    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
+        self.trash.return_to(path, to)
+    }
+
+    fn after_each(&self, item: &Path) {
+        self.progress.made();
+        self.trash.after_each(item);
+    }
+}
+
 /// Renames `from` to `to` only if nothing is at `to` ([`crate::platform::rename_excl`]): the check
 /// and the move are one step, so nothing put there meanwhile is replaced. A drive that can't do that
 /// (`renamex_np` fails with ENOTSUP on SMB, `renameat2` with EINVAL on some NFS, FUSE and older

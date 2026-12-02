@@ -540,12 +540,12 @@ impl Actor {
                 // Landed, written ahead: the old goes.
                 stages::Do::Finish if landed => {
                     mover.task = Some(Task::Finish);
-                    let trash = self.trash.clone();
-                    self.move_tasks.spawn_blocking(move || (id, Moved::Finished(moving::remove_old(&plan, &trash))));
+                    let (trash, progress) = (self.trash.clone(), self.progress.clone());
+                    self.move_tasks.spawn_blocking(move || (id, Moved::Finished(moving::remove_old(&plan, &trash, &progress))));
                 }
                 stages::Do::Finish => {
                     mover.task = Some(Task::Finish);
-                    let trash = self.trash.clone();
+                    let (trash, progress) = (self.trash.clone(), self.progress.clone());
                     #[cfg(test)]
                     let gate = self.move_hold.finish_gate.clone();
                     self.move_tasks.spawn_blocking(move || {
@@ -556,13 +556,13 @@ impl Actor {
                             }
                             true
                         };
-                        (id, Moved::Landed(moving::land(&plan, &trash, &between)))
+                        (id, Moved::Landed(moving::land(&plan, &trash, &progress, &between)))
                     });
                 }
                 stages::Do::Restore => {
                     mover.task = Some(Task::Restore);
-                    let trash = self.trash.clone();
-                    self.move_tasks.spawn_blocking(move || (id, Moved::Restored(moving::restore(&plan, &trash))));
+                    let (trash, progress) = (self.trash.clone(), self.progress.clone());
+                    self.move_tasks.spawn_blocking(move || (id, Moved::Restored(moving::restore(&plan, &trash, &progress))));
                 }
             }
         }
@@ -619,9 +619,9 @@ impl Actor {
                     return;
                 };
                 mover.task = Some(Task::Finish);
-                let trash = self.trash.clone();
+                let (trash, progress) = (self.trash.clone(), self.progress.clone());
                 self.move_tasks.spawn_blocking(move || {
-                    moving::unland(&plan, &trash, &landed);
+                    moving::unland(&plan, &trash, &progress, &landed);
                     (id, Moved::Unlanded(why))
                 });
                 return;
