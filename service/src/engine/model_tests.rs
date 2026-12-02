@@ -3119,10 +3119,17 @@ impl StateMachineTest for EngineModel {
                 let failed = sut.call(engine.commands(ids.clone(), command)).expect("answered");
                 Answer::Each(ids.iter().map(|id| (*id, failed.iter().all(|(f, _)| f != id))).collect())
             }
-            // Waits at the gate, while the next steps run.
+            // Waits at the gate, while the next steps run. Only once its first item is taken, as the
+            // model has it: an Undo sooner stops it before it takes any, and it's back at once (#752).
             Step::Delete(id) if model.answer == Answer::Pending => {
+                let waiting = super::trash::waiters(&sut.gate);
                 let later = sut.rt.block_on(engine.sent(*id, TorrentCommand::Delete));
                 sut.pending.push(sut.rt.spawn(later));
+                let deadline = Instant::now() + SETTLE;
+                while super::trash::waiters(&sut.gate) <= waiting {
+                    assert!(Instant::now() < deadline, "the Delete of torrent {id} didn't reach the trash's gate in {SETTLE:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 Answer::Pending
             }
             Step::Delete(id) => ok(sut.call(engine.command(*id, TorrentCommand::Delete))),
@@ -3421,6 +3428,31 @@ fn an_undone_delete_of_a_torrent_missing_a_file_is_checked_in_full_however_the_r
         CancelCheck(1),
         Undo,
         Restart,
+    ]);
+}
+
+/// #752, found by master's long run: a Delete with the trash held, undone, and its torrent paused at
+/// once. Its Undo came before the trashing took its first item, which then took none, so the torrent
+/// was back with its files at once while the model, its first item taken, waited for the gate. A
+/// Delete step now goes on only once the trashing waits at the gate, as the model has it.
+#[test]
+fn a_delete_undone_and_paused_at_once_keeps_its_torrents_files() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Add { pack: Some(0), paused: false },
+        Add { pack: None, paused: true },
+        Check(2),
+        Refuse(Some((0, Some(0)))),
+        HoldTrash,
+        SetPriority { id: 2, file: 1, priority: Priority::Off },
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        WriteMine { pack: 1 },
+        WriteMine { pack: 0 },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        CancelCheck(2),
+        Delete(0),
+        Burst(vec![Undo, Pause(0)]),
     ]);
 }
 
