@@ -612,6 +612,13 @@ fn goes(kind: &EventKind) -> bool {
     matches!(kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Metadata(_) | ModifyKind::Any))
 }
 
+/// Whether nothing is at `path` now. A path removed moments after it was made or written comes
+/// from FSEvents with the flags of all that, and the debouncer reports it as a creation or a write
+/// ([`goes`] says no): a path that's gone is gone whatever the event's kind says.
+fn gone(path: &Path) -> bool {
+    matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Whether a change at `changed` can make a file at or under `location` go missing: it's the
 /// location, inside it, or a folder it's in.
 pub fn touches(changed: &Path, location: &Path) -> bool {
@@ -743,7 +750,6 @@ impl Watcher {
         let hearing = heard.clone();
         let handler = move |result: DebounceEventResult| match result {
             Ok(events) => {
-                eprintln!("DBG {:?}", events.iter().map(|e| (e.event.kind, e.event.paths.clone())).collect::<Vec<_>>());
                 let roots = roots.lock().unwrap();
                 // Back to the paths as the engine knows them, by the deepest watched folder.
                 let as_watched = |path: PathBuf| {
@@ -759,7 +765,10 @@ impl Watcher {
                         let goes = goes(&e.event.kind);
                         e.event.paths.into_iter().map(move |p| (goes, p))
                     })
-                    .map(|(goes, p)| (goes, as_watched(p)))
+                    .map(|(goes, p)| {
+                        let p = as_watched(p);
+                        (goes || gone(&p), p)
+                    })
                     .collect();
                 drop(roots);
                 let own = own_folders.lock().unwrap();
