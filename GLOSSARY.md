@@ -277,7 +277,8 @@ and Resume, and a priority, apply once it's moved. With files of the torrent in 
 undo it moves all the same: those Moves to Trash can't be undone any more (their undo would put
 the files back in the old folder), and the files stay in the Trash. Quitting puts back a move
 under way; a restart for new settings waits for it. It isn't undone. **Move to ▸** offers the
-default folder, then the last 5 folders torrents were moved to (newest first, kept in `gui.json`),
+default folder, then the last 5 folders torrents were moved to (newest first, kept in `gui.json`; a
+folder counts once a Move into it is sent, so one cancelled in its clash dialog doesn't),
 then **Other…**, macOS's folder picker; it opens on a click, Return, or the pointer resting on it
 a moment, and closes when the pointer goes to another item. The palette lists the same as "Move
 to Films", beside Move to….
@@ -291,7 +292,13 @@ what's asked of it (Pause, a priority) is done at once. Quitting puts back only 
 those not started don't happen; a restart for new settings waits only for the move under way, and
 the others still wait. A clash is asked about for each torrent that has one, before anything moves,
 one dialog after another in the list's order: Use existing, Replace, Rename… or Cancel, which skips
-only that torrent, with **Apply to the remaining N** giving the answer to the rest. Rename… moves the
+only that torrent, with **Apply to the remaining N** giving the answer to the rest. A Move started
+while another is asked about (its folder picker, its clash check or its dialogs) waits its turn:
+Moves are asked about one at a time, first in, first out. Another overlay (a menu, the palette, the
+notices popover) opening over the dialog only hides it: the Move waits with the answers given so
+far, and the dialog is back once that overlay closes; a dialog whose turn comes while one is up
+waits for it the same way, but for the one its Move was started from (the popover of a notice's
+Try again or Move to…), which it closes. Only Cancel (or Escape) cancels. Rename… moves the
 torrent in under a name typed in the dialog (a Rename's rules: anything at that name when its turn
 comes refuses it); the field opens with a free name (`name (2)`, `(3)`… up to 999, the name's stem cut to keep it within 255 bytes, before the extension for a
 file), asked of the service as it opens (`Request::FreeName`); a name is one torrent's, so the box

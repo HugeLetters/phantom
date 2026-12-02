@@ -197,6 +197,8 @@ pub struct MemoryService {
     /// How long a move takes on the app clock (`moving.rs`), the folders holding files of the
     /// torrents' already, those a move into fails, and the moves under way.
     move_secs: f64,
+    /// How long the answer to which torrents of a Move clash takes on the app clock (none by default).
+    clash_secs: f64,
     holding: BTreeSet<PathBuf>,
     /// Of those, the folders holding every file of each torrent, not only its first.
     holding_all: BTreeSet<PathBuf>,
@@ -540,6 +542,7 @@ impl Default for MemoryService {
             due: BTreeMap::new(),
             ready: Vec::new(),
             move_secs: 0.0,
+            clash_secs: 0.0,
             holding: BTreeSet::new(),
             holding_all: BTreeSet::new(),
             rewritten: BTreeMap::new(),
@@ -2011,7 +2014,11 @@ impl Service for MemoryService {
                 found.push(proto::Clashing { id, files, other: None });
             }
         }
-        self.incoming.push(answer(done, Ok(found)));
+        if self.clash_secs > 0.0 {
+            self.ready.push((answer(done, Ok(found)), self.clash_secs));
+        } else {
+            self.incoming.push(answer(done, Ok(found)));
+        }
     }
 
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>) {

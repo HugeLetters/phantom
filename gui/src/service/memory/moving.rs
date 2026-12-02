@@ -45,6 +45,14 @@ impl MemoryService {
         self
     }
 
+    /// The answer to which torrents of a Move clash takes `secs` on the app clock (none by default:
+    /// at the next poll).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn clashes_take(mut self, secs: f64) -> Self {
+        self.clash_secs = secs;
+        self
+    }
+
     /// `folder` holds a file of every torrent's already: a Move into it clashes.
     pub fn holding(mut self, folder: impl Into<PathBuf>) -> Self {
         self.holding.insert(folder.into());

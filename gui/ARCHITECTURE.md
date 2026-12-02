@@ -54,9 +54,9 @@ The main window's state, `Phantom` (the service connection, the list, the undo l
 
 `model/picker.rs`: the folder picker's queue as a machine (#321): adds refused for want of a destination, asked about one at a time, first in first out.
 
-`model/moving.rs`: Move to… (#24): the folder picker, the Move sent, a clash answered in its dialog (`views/clash.rs`, drawn with `ui.dialog`; its choices explain themselves in Phantom's tooltip once the pointer rests on them; against another torrent's files it offers Show in list, which skips that torrent and selects the other), a failure told.
+`model/moving.rs`: Move to… (#24), one machine (`moving/machine.rs`, #788: the folder picker, the clash check, the dialogs, and the Moves waiting their turn, first in, first out): the Move sent, a clash answered in its dialog (`views/clash.rs`, drawn with `ui.dialog`; its choices explain themselves in Phantom's tooltip once the pointer rests on them; against another torrent's files it offers Show in list, which skips that torrent and selects the other), a failure told.
 
-`model/recent.rs`: the last 5 folders torrents were moved to, newest first, kept in `gui.json`, which Move to ▸ and the palette offer.
+`model/recent.rs`: the last 5 folders Moves were sent into, newest first, kept in `gui.json`, which Move to ▸ and the palette offer.
 
 `model/renaming.rs`: Rename… (#331): the field in the details pane's header, the name parsed as one a file can have (`proto::FileName`), the Rename sent.
 

@@ -534,8 +534,8 @@ fn alt_released_by_losing_focus_a_click_or_altgr_opens_nothing() {
     assert!(!main_open(&rt), "the right Alt opens nothing");
 }
 
-/// F10 and a tap of Alt leave a clash dialog alone: opening the main menu would close it, and a
-/// closed dialog abandons its pending Move. The palette stays too.
+/// F10 and a tap of Alt leave a clash dialog alone: opening the main menu would hide it. The palette
+/// stays too.
 #[test]
 fn f10_and_alt_leave_the_clash_dialog_and_the_palette_up() {
     let service =
@@ -543,16 +543,16 @@ fn f10_and_alt_leave_the_clash_dialog_and_the_palette_up() {
     let mut rt = on_linux(service, LAYOUTS[0], true);
     rt.update(|s, _| crate::model::moving::start(s, vec![0, 1, 2], proto::AbsolutePath::new("/Films").unwrap()));
     settle(&mut rt);
-    assert!(rt.state.clash.is_some() && rt.state.asking.is_some(), "a Move waits on the clash dialog");
+    assert!(rt.state.moving.dialog().is_some() && !rt.state.moving.idle(), "a Move waits on the clash dialog");
 
     press(&mut rt, Key::Function(10), Mods::default());
     alt(&mut rt, true);
     alt(&mut rt, false);
-    assert!(rt.state.clash.is_some() && rt.state.asking.is_some(), "F10 and Alt: the dialog and the Move survive");
+    assert!(rt.state.moving.dialog().is_some() && !rt.state.moving.idle(), "F10 and Alt: the dialog and the Move survive");
     assert_eq!(rt.state.menu, Menu::Closed, "and no menu opens over it");
 
-    // Answered (all the Moves sent), the palette is the modal.
-    rt.update(|s, _| crate::model::moving::abandon(s));
+    // Answered (nothing left to ask), the palette is the modal.
+    rt.update(|s, _| s.moving = Default::default());
     // The primary key: ⌘ on the Mac, Ctrl as Rune reports it elsewhere.
     press(&mut rt, Key::Command('p'), Mods { cmd: true, ctrl: cfg!(not(target_os = "macos")), ..Mods::default() });
     assert!(rt.state.palette.is_open(), "the palette is up");

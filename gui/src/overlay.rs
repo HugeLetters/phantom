@@ -1,16 +1,19 @@
 //! The overlays that open over the page: the status bar's notices popover, the menus (the row
 //! menu, the file menu), the clash dialog of a Move (#24), the dialog that asks before many are
 //! opened at once, and the command palette (#33). One at a
-//! time, by one rule: opening one closes the others ([`opening`]). Each keeps its own machine; this
-//! only says which closes which.
+//! time, by one rule: opening one closes the others ([`opening`]), but for the clash dialog, which
+//! it only hides: its Move waits, and the dialog is back once nothing else is up. A dialog whose
+//! turn comes while another overlay is up waits for it the same way; it opens over none but the one
+//! its Move was started from, which it closes as it always did (#788).
+//! Each keeps its own machine; this only says which closes which.
 //!
 //! | opening ↓ / closes → | popover | menu | clash dialog | open dialog | palette |
 //! |---|---|---|---|---|---|
-//! | popover (a click) | | ✓ | ✓ | ✓ | ✓ |
-//! | menu | ✓ | | ✓ | ✓ | ✓ |
-//! | clash dialog (a Move's answer) | ✓ | ✓ | | ✓ | ✓ |
-//! | open dialog (Open of many) | ✓ | ✓ | ✓ | | ✓ |
-//! | palette (⌘P) | ✓ | ✓ | ✓ | ✓ | |
+//! | popover (a click) | | ✓ | hides | ✓ | ✓ |
+//! | menu | ✓ | | hides | ✓ | ✓ |
+//! | clash dialog (a Move's answer) | | | | | |
+//! | open dialog (Open of many) | ✓ | ✓ | hides | | ✓ |
+//! | palette (⌘P) | ✓ | ✓ | hides | ✓ | |
 
 use crate::menu;
 use crate::model::Phantom;
@@ -42,8 +45,8 @@ pub fn opening(s: &mut Phantom, which: Overlay) {
                 s.bar.close();
             }
             Overlay::Menu => s.menu = s.menu.then(menu::Event::Close),
-            // Its Move dropped, nothing sent.
-            Overlay::Clash => crate::model::moving::abandon(s),
+            // Hidden, not closed: its Move waits, and it's back once nothing else is up (#788).
+            Overlay::Clash => {}
             // Nothing opened.
             Overlay::OpenMany => s.open_many = None,
             Overlay::Palette => crate::model::palette::close(s),
@@ -51,12 +54,10 @@ pub fn opening(s: &mut Phantom, which: Overlay) {
     }
 }
 
-/// The overlay drawn now, if any: the menu, else the popover. At most one, whatever the machines
-/// say.
+/// The overlay drawn now, if any: the menu, else the popover; the clash dialog only when none of
+/// the others is up. At most one, whatever the machines say.
 pub fn up(s: &Phantom) -> Option<Overlay> {
-    if s.clash.is_some() {
-        Some(Overlay::Clash)
-    } else if s.open_many.is_some() {
+    if s.open_many.is_some() {
         Some(Overlay::OpenMany)
     } else if s.menu.is_open() {
         Some(Overlay::Menu)
@@ -64,6 +65,8 @@ pub fn up(s: &Phantom) -> Option<Overlay> {
         Some(Overlay::Palette)
     } else if s.bar.is_open() {
         Some(Overlay::Notices)
+    } else if s.moving.dialog().is_some() {
+        Some(Overlay::Clash)
     } else {
         None
     }
@@ -111,7 +114,8 @@ mod tests {
     use crate::service::MemoryService;
 
     /// Every overlay opening, over every set of the other open: it's the one drawn after, and the
-    /// other is closed.
+    /// others are closed, but for a clash dialog, which is hidden and drawn again once it's closed.
+    /// A clash dialog that comes opens over none: it's drawn once nothing else is up.
     #[test]
     fn opening_one_closes_the_others() {
         let clash = || crate::model::moving::Clash {
@@ -140,7 +144,7 @@ mod tests {
                         s.menu = s.menu.then(menu::Event::Open(menu::Open::Row { id: 1, at: (10.0, 10.0) }));
                     }
                     if open & 4 != 0 {
-                        s.clash = Some(clash());
+                        s.moving = crate::model::moving::Moving::showing(clash());
                     }
                     if open & 8 != 0 {
                         crate::model::palette::open(s);
@@ -155,10 +159,7 @@ mod tests {
                             press_notices(s);
                         }
                         Overlay::Menu => open_menu(s, menu::Open::Row { id: 1, at: (10.0, 10.0) }),
-                        Overlay::Clash => {
-                            opening(s, Overlay::Clash);
-                            s.clash = Some(clash());
-                        }
+                        Overlay::Clash => s.moving = crate::model::moving::Moving::showing(clash()),
                         Overlay::OpenMany => {
                             opening(s, Overlay::OpenMany);
                             s.open_many = Some(crate::platform::OpenMany { items: Vec::new(), what: crate::platform::What::Files });
@@ -167,10 +168,15 @@ mod tests {
                     }
                 });
                 let s = &rt.state;
+                if which == Overlay::Clash && open & !4 != 0 {
+                    assert_ne!(up(s), Some(Overlay::Clash), "a clash dialog waits over {open:05b}");
+                    continue;
+                }
                 assert_eq!(up(s), Some(which), "{which:?} over {open:05b}");
                 assert!(!s.bar.is_open() || which == Overlay::Notices, "the popover still open after {which:?} over {open:05b}");
                 assert!(!s.menu.is_open() || which == Overlay::Menu, "a menu still open after {which:?} over {open:05b}");
-                assert!(s.clash.is_none() || which == Overlay::Clash, "the clash dialog still open after {which:?} over {open:05b}");
+                let kept = open & 4 != 0 || which == Overlay::Clash;
+                assert_eq!(s.moving.dialog().is_some(), kept, "the clash dialog hidden, not closed, by {which:?} over {open:05b}");
                 assert!(s.open_many.is_none() || which == Overlay::OpenMany, "the open dialog still open after {which:?} over {open:05b}");
                 assert!(!s.palette.is_open() || which == Overlay::Palette, "the palette still open after {which:?} over {open:05b}");
             }

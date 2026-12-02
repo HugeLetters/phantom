@@ -205,7 +205,7 @@ fn what_is_behind_something_is_greyed() {
     none(&rt, MAIN, "the palette");
     assert!(!enabled(&rt.state, MAIN, "add-file"));
     press(&mut rt, plain(Key::Escape));
-    rt.state.clash = Some(clash());
+    rt.state.moving = crate::model::moving::Moving::showing(clash());
     none(&rt, MAIN, "the clash dialog");
     press(&mut rt, cmd('p'));
     assert!(!rt.state.palette.is_open(), "nor by its key");
@@ -444,7 +444,7 @@ fn dump_for_reading() {
     settle(&mut rt);
     add("The palette open", &rt.state, MAIN);
     press(&mut rt, plain(Key::Escape));
-    rt.state.clash = Some(clash());
+    rt.state.moving = crate::model::moving::Moving::showing(clash());
     add("The clash dialog open", &rt.state, MAIN);
     std::fs::write(file, out).unwrap();
 }

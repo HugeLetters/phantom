@@ -29,7 +29,7 @@ const REVEAL_KEYS: [&str; PATHS] = ["clash-reveal-0", "clash-reveal-1", "clash-r
 
 /// The open clash dialog, in `layer`. `window` is the window's size, when known.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
-    let Some(clash) = &s.clash else { return };
+    let Some(clash) = crate::model::moving::shown(s) else { return };
     let [use_existing, replace, cancel, _, rename_to, move_in] = display::moving::clash_choices();
     let [use_help, replace_help, rename_help] = display::moving::clash_choice_help();
     // A button with the focus takes Return itself and presses, rather than the dialog's first
@@ -158,7 +158,7 @@ fn name_field(clash: &Clash, ui: &Ui) -> El {
     let Some(naming) = &clash.renaming else { return col() };
     let field = ui
         .text_field("clash-name-field", &naming.field, "Name")
-        .on_edit(|s: &mut Phantom| &mut s.clash.as_mut().and_then(|c| c.renaming.as_mut()).expect("Rename… is open").field)
+        .on_edit(|s: &mut Phantom| &mut s.moving.dialog_mut().and_then(|c| c.renaming.as_mut()).expect("Rename… is open").field)
         .on_submit(|s: &mut Phantom, _| submit_name(s))
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut rune::Tx| match ev.key {
             rune::Key::Escape => {

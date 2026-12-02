@@ -67,7 +67,7 @@ fn close(s: &mut Phantom) {
 }
 
 /// Whether something modal is up that F10 and Alt must leave alone: opening the main menu closes
-/// the other overlays, and closing the clash dialog abandons its pending Move (`moving::abandon`).
+/// the palette and hides the clash dialog.
 fn blocked(s: &Phantom) -> bool {
     matches!(crate::overlay::up(s), Some(Overlay::Clash | Overlay::Palette))
 }

@@ -245,7 +245,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     d.main.update(|s, _| palette::open(s));
     step(&mut d, "the main palette open", &mut at);
     d.main.update(palette::dismiss);
-    d.main.state.clash = Some(crate::model::moving::Clash {
+    d.main.state.moving = crate::model::moving::Moving::showing(crate::model::moving::Clash {
         id: 1,
         name: "Album".into(),
         to: proto::AbsolutePath::new("/Films").unwrap(),
@@ -259,7 +259,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         explained: None,
     });
     step(&mut d, "a clash dialog", &mut at);
-    d.main.state.clash = None;
+    d.main.state.moving = Default::default();
     tap(&mut d.main, "magnet-field");
     step(&mut d, "the link field focused", &mut at);
     d.main.update(|_, tx| tx.blur());
