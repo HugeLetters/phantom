@@ -78,11 +78,11 @@ fn found(file: &Expected, note: Option<&Note>) -> Found {
     Found { file: file.clone(), at, links, taken: meta.is_some_and(|m| !m.is_file()), noted, shared: 0 }
 }
 
-/// What `look` finds of the files, if the destination is still reachable after it: one that goes
-/// while its files are looked at makes every one seem missing, so what was found isn't taken for
-/// the files then (#366). Gone and back within one look isn't told; the next look recovers.
-pub fn seen(destination: &AbsolutePath, look: impl FnOnce() -> Disk) -> Result<Disk, Unavailable> {
-    let disk = look();
+/// What `check` finds of the files, if the destination is still reachable after it: one that goes
+/// while its files are size-checked makes every one seem missing, so what was found isn't taken for
+/// the files then (#366). Gone and back within one size check isn't told; the next recovers.
+pub fn seen(destination: &AbsolutePath, check: impl FnOnce() -> Disk) -> Result<Disk, Unavailable> {
+    let disk = check();
     match unavailable(destination) {
         Some(reason) => Err(reason),
         None => Ok(disk),
@@ -913,7 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn files_looked_at_while_their_destination_goes_arent_taken_for_the_files() {
+    fn files_size_checked_while_their_destination_goes_arent_taken_for_the_files() {
         let dir = tempfile::tempdir().unwrap();
         let destination = dir.path().join("downloads");
         std::fs::create_dir(&destination).unwrap();
@@ -930,7 +930,7 @@ mod tests {
             std::fs::rename(&destination, &away).unwrap();
             disk
         });
-        assert_eq!(gone.err(), Some(Unavailable::FolderMissing { path: dest }), "went after the look began");
+        assert_eq!(gone.err(), Some(Unavailable::FolderMissing { path: dest }), "went after the size check began");
     }
 
     #[test]

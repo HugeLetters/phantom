@@ -100,7 +100,7 @@ Render with the steps in [agent-workflow.md](agent-workflow.md) (step 5), reachi
   ([agent-workflow.md](agent-workflow.md), step 4, #569). Does the PR name the break it tried and
   the failure seen? Does it say how many cases reached each outcome?
 - **Waits on events.** A fixed `sleep` "long enough" is a finding. A wait is a status, a gate or
-  a counter (`size_checks`, `polls`, `settled`, `judged`, `looks` in the engine tests); that
+  a counter (`size_checks`, `polls`, `settled`, `judged`, `probes` in the engine tests); that
   something *doesn't* happen waits for what proves its moment passed, then looks.
 - **The 20 s budget.** Is any new test near it? `cargo nextest run --workspace --profile budget`
   fails one past it. Independent cases run `side_by_side`; engine properties use

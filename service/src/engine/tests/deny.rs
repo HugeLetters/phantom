@@ -116,7 +116,7 @@ async fn engine_seeing_adds_checked(dir: &Path) -> Engine {
             Ok(added)
         })
     });
-    Engine::start_with(config, add_into, Default::default(), super::super::Looks::real()).await.unwrap()
+    Engine::start_with(config, add_into, Default::default(), super::super::Probes::real()).await.unwrap()
 }
 
 /// An add whose check librqbit ended before the actor first saw it (its info arrives with the check
@@ -151,7 +151,7 @@ async fn engine_never_polling(dir: &Path) -> Engine {
     let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
         Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
-    Engine::start_with(config, add_into, Default::default(), super::super::Looks::real()).await.unwrap()
+    Engine::start_with(config, add_into, Default::default(), super::super::Probes::real()).await.unwrap()
 }
 
 /// Whether torrent `id` was started in librqbit with each of its files noted Matched.
@@ -475,7 +475,7 @@ async fn engine_held(dir: &Path, trash: &super::super::trash::Gate, checks: &Arc
         Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
     let guard = super::super::files::Guard::default().with_gate(super::super::files::At::Read, checks.clone());
-    Engine::start_with(config, add_into, guard, super::super::Looks::real()).await.unwrap()
+    Engine::start_with(config, add_into, guard, super::super::Probes::real()).await.unwrap()
 }
 
 /// Waits until something waits at the Trash's `gate`.

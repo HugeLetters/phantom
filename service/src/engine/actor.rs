@@ -133,13 +133,13 @@ pub(super) enum Message {
     /// librqbit is done reading torrent `id` as it was added (the pieces it saved, or a check): what
     /// was held for it goes on at once, not at the next poll, and the files a check read are noted.
     Initialized(TorrentId),
-    /// What a look at a destination's disk found (`space.rs`).
+    /// What a probe of a destination's disk found (`space.rs`).
     Space(space::Report),
     /// The default destination is this folder now, or there's none (the settings); answered once
     /// what was found of the last one is no longer said.
     DefaultFolder(Option<AbsolutePath>, oneshot::Sender<()>),
-    /// What a look at the default folder found (`default_folder.rs`).
-    DefaultFolderLook(default_folder::Report),
+    /// What a probe of the default folder found (`default_folder.rs`).
+    DefaultFolderProbe(default_folder::Report),
     /// Record what's missing, pause what runs, stop the session, answer and end: with the pieces
     /// each torrent has, and (a restart for new settings) the Moves it didn't start.
     Stop(Ending, oneshot::Sender<(Vec<(String, u64)>, steps::Carried)>),
@@ -166,7 +166,7 @@ pub(super) struct Setup {
     pub download_dir: PathBuf,
     pub guard: Guard,
     pub size_check_every: Duration,
-    /// How often librqbit is polled, and the destinations' disks looked at.
+    /// How often librqbit is polled, and the destinations' disks probed.
     pub poll_every: Duration,
     pub trash: Trash,
     /// Counted up as a stop goes ([`super::Progress`]).
@@ -174,8 +174,8 @@ pub(super) struct Setup {
     /// For add tasks and the watcher to report back.
     pub inbox: mpsc::WeakSender<Message>,
     pub add_into: AddInto,
-    /// How a destination's disk and the default folder are looked at.
-    pub looks: super::Looks,
+    /// How a destination's disk and the default folder are probed.
+    pub probes: super::Probes,
     /// When a finished torrent stops seeding.
     pub seeding: seeding::Limits,
     /// The undo stack, as kept.
@@ -219,8 +219,8 @@ pub(super) struct Actor {
     /// Every path the watcher (or a refused add) reported, for tests to look at.
     #[cfg(test)]
     pub(super) changed: Vec<PathBuf>,
-    /// Reports of the looks at disks and at the default folder handled so far, for tests to wait on.
-    pub(super) looks_reported: u64,
+    /// Reports of the probes of disks and of the default folder handled so far, for tests to wait on.
+    pub(super) probes_reported: u64,
     /// Set as a stop begins, for tests to wait on: the actor answers nothing then.
     #[cfg(test)]
     pub(super) stopping: Arc<std::sync::atomic::AtomicBool>,
@@ -245,20 +245,20 @@ pub(super) struct Actor {
     /// Each item a Move to Trash moves, by step, as it goes: written ahead into the step.
     files_went: mpsc::UnboundedReceiver<(u64, TorrentId, Trashed)>,
     files_went_tx: mpsc::UnboundedSender<(u64, TorrentId, Trashed)>,
-    /// The disk of each destination, as the last look found it; not those that can't be reached.
+    /// The disk of each destination, as the last probe found it; not those that can't be reached.
     pub(super) disks: BTreeMap<AbsolutePath, space::Known>,
-    /// The bytes allocated to each file of a torrent that counts on its disk, as the last look
-    /// found them; a file not looked at yet isn't here.
+    /// The bytes allocated to each file of a torrent that counts on its disk, as the last probe
+    /// found them; a file not probed yet isn't here.
     allocated: BTreeMap<PathBuf, u64>,
     /// The torrents librqbit last said had run out of space.
     full: BTreeSet<TorrentId>,
-    /// The destinations and files to look at, for `space::watch`.
+    /// The destinations and files to probe, for `space::watch`.
     space: watch::Sender<space::Wanted>,
     /// The default destination, for `default_folder::watch`.
     default_folder: watch::Sender<default_folder::Folder>,
-    /// The torrents whose open files are looked at, for `letgo::watch`.
-    gone_looks: watch::Sender<letgo::Wanted>,
-    /// Why it can't be reached, as the last look found it. Unknown (so none) until the first look
+    /// The torrents whose open files are probed, for `letgo::watch`.
+    gone_probes: watch::Sender<letgo::Wanted>,
+    /// Why it can't be reached, as the last probe found it. Unknown (so none) until the first probe
     /// answers or stalls, a few seconds after start for a folder on a disk that doesn't answer.
     default_unavailable: Option<Unavailable>,
     /// When a finished torrent stops seeding.
@@ -425,7 +425,7 @@ impl Actor {
             progress,
             inbox,
             add_into,
-            looks,
+            probes,
             seeding,
             undo,
         } = setup;
@@ -522,20 +522,20 @@ impl Actor {
         let watcher = watcher.inspect_err(|e| warn!(error = %e, "failed to start the file watcher")).ok();
         let (space, wanted) = watch::channel(space::Wanted::new());
         let space_inbox = inbox.clone();
-        space::watch(looks.disks, wanted, poll_every, move |report| {
+        space::watch(probes.disks, wanted, poll_every, move |report| {
             let Some(inbox) = space_inbox.upgrade() else { return false };
-            // A full inbox drops the reading; the next look is soon.
+            // A full inbox drops the reading; the next probe is soon.
             let _ = inbox.try_send(Message::Space(report));
             true
         });
-        let (gone_looks, looked) = watch::channel(letgo::Wanted::new());
+        let (gone_probes, probed) = watch::channel(letgo::Wanted::new());
         let gone_inbox = inbox.clone();
-        letgo::watch(guard.trashed().clone(), looked, size_check_every, move || gone_inbox.upgrade().is_some());
+        letgo::watch(guard.trashed().clone(), probed, size_check_every, move || gone_inbox.upgrade().is_some());
         let (default_folder, folder) = watch::channel(default_folder::Folder::new());
         let folder_inbox = inbox.clone();
-        default_folder::watch(looks.default_folder, folder, poll_every, move |report| {
+        default_folder::watch(probes.default_folder, folder, poll_every, move |report| {
             let Some(inbox) = folder_inbox.upgrade() else { return false };
-            let _ = inbox.try_send(Message::DefaultFolderLook(report));
+            let _ = inbox.try_send(Message::DefaultFolderProbe(report));
             true
         });
         // Each start of the engine is a new epoch: a later one's is larger.
@@ -564,7 +564,7 @@ impl Actor {
             changes_seen: 0,
             #[cfg(test)]
             changed: Vec::new(),
-            looks_reported: 0,
+            probes_reported: 0,
             #[cfg(test)]
             stopping: Arc::default(),
             add_into,
@@ -583,7 +583,7 @@ impl Actor {
             space,
             full: BTreeSet::new(),
             default_folder,
-            gone_looks,
+            gone_probes,
             default_unavailable: None,
             seeding,
             steps: steps::Steps::new(undo),
@@ -779,7 +779,7 @@ impl Actor {
     }
 
     /// Publishes the snapshot the state makes now, if it isn't the last one, and tells
-    /// `space::watch` what to look at now.
+    /// `space::watch` what to probe now.
     fn publish(&self) {
         let wanted = self.wanted();
         self.space.send_if_modified(|last| {
@@ -788,8 +788,8 @@ impl Actor {
             changed
         });
         // With the files each misses (deleted by hand while it's stopped in librqbit), and those it
-        // lets go of, which the look closes if they're gone for good.
-        let looked: letgo::Wanted = self
+        // lets go of, which the probe closes if they're gone for good.
+        let probed: letgo::Wanted = self
             .torrents
             .values()
             .filter(|t| t.lib.torrent().is_some())
@@ -803,9 +803,9 @@ impl Actor {
                 (t.record.info_hash.clone(), missing(&t.lifecycle.phase).into_iter().chain(letting).collect())
             })
             .collect();
-        self.gone_looks.send_if_modified(|last| {
-            let changed = *last != looked;
-            *last = looked;
+        self.gone_probes.send_if_modified(|last| {
+            let changed = *last != probed;
+            *last = probed;
             changed
         });
         let next = self.snapshot();
@@ -880,14 +880,14 @@ impl Actor {
         self.answer(reply, ());
     }
 
-    /// What a look at the default folder found; one of a folder that's no longer it says nothing.
+    /// What a probe of the default folder found; one of a folder that's no longer it says nothing.
     fn default_folder_found(&mut self, report: default_folder::Report) {
         if self.default_folder.borrow().contains_key(&report.folder) {
             self.default_unavailable = report.unavailable;
         }
     }
 
-    /// What a look at a destination found: its disk, or that it stalled (what's free there is
+    /// What a probe of a destination found: its disk, or that it stalled (what's free there is
     /// unknown, where it's mounted still known), and what's allocated to its files.
     fn space(&mut self, report: space::Report) {
         match report.found {
@@ -915,7 +915,7 @@ impl Actor {
                 self.allocated.extend(reading.allocated);
             }
         }
-        // Only what's still looked at: a torrent that counts again is unknown until looked at.
+        // Only what's still probed: a torrent that counts again is unknown until probed.
         let wanted = self.space.borrow();
         self.allocated.retain(|path, _| wanted.values().any(|files| files.contains(path)));
         self.disks.retain(|destination, _| wanted.contains_key(destination));
@@ -953,12 +953,12 @@ impl Actor {
             }
             Message::Space(report) => {
                 self.space(report);
-                self.looks_reported += 1;
+                self.probes_reported += 1;
             }
             Message::DefaultFolder(folder, reply) => self.default_folder(folder, reply),
-            Message::DefaultFolderLook(report) => {
+            Message::DefaultFolderProbe(report) => {
                 self.default_folder_found(report);
-                self.looks_reported += 1;
+                self.probes_reported += 1;
             }
             // Applied at the next poll.
             Message::Seeding(limits) => self.seeding = limits,
@@ -1719,7 +1719,7 @@ impl Actor {
     pub(super) async fn size_check(&mut self, id: TorrentId) {
         self.note_made(id);
         let seen = self.size_checked(id);
-        self.look_at_files(id, seen.as_ref());
+        self.size_check_files(id, seen.as_ref());
         let Some(seen) = seen else { return };
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
@@ -1730,8 +1730,8 @@ impl Actor {
     /// Which of the torrent's files are at their paths now, every one, set Off or not: for what
     /// clients may do to each (`File::on_disk`) and for the files set Off gone by hand. Nothing of a
     /// torrent whose destination is out of reach. One stat per file: the files a size check `seen`
-    /// are told by it, the rest (those set Off) are looked at here.
-    fn look_at_files(&mut self, id: TorrentId, seen: Option<&Observation>) {
+    /// are told by it, the rest (those set Off) are checked here.
+    fn size_check_files(&mut self, id: TorrentId, seen: Option<&Observation>) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(info) = &torrent.record.info else { return };
         let there = match files::unavailable(&torrent.record.destination) {
@@ -1791,7 +1791,7 @@ impl Actor {
         if self.downloading_over(id) {
             return None;
         }
-        // Gone while its files were looked at, every one seemed missing: it's the destination that is.
+        // Gone while its files were size-checked, every one seemed missing: it's the destination that is.
         // Noted, one gone from its path went (#385); one let go of has no note, and is got from nothing.
         let shared = torrent.record.info.as_ref().map(Info::shared_bytes).unwrap_or_default();
         Some(match files::seen(&torrent.record.destination, || files::disk_of(&expected(torrent), &torrent.record.notes, &shared)) {
@@ -1813,7 +1813,7 @@ impl Actor {
         self.size_check(id).await;
         self.event(id, Event::Command(command.action())).await?;
         if matches!(command, TorrentCommand::Check) {
-            // The user asked: what's free is read afresh at the next look.
+            // The user asked: what's free is read afresh at the next probe.
             space::cache().refresh();
         }
         match command {
@@ -2332,7 +2332,7 @@ impl Actor {
             torrent.record.let_go(gone, &had);
             self.guard.trashed().let_go(&hash, &closing);
         }
-        self.look_at_files(id, None);
+        self.size_check_files(id, None);
     }
 
     /// Torrent `id` as it is, its files' priorities as `priorities` says where it has them, its

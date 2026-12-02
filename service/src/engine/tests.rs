@@ -225,22 +225,22 @@ async fn polls(engine: &Engine, n: u64) {
     panic!("the engine did no {n} polls of librqbit in 10 s");
 }
 
-/// Waits for the next `n` reports of the engine's looks at disks and the default folder, each
+/// Waits for the next `n` reports of the engine's probes of disks and of the default folder, each
 /// handled after this call.
-async fn looks(engine: &Engine, n: u64) {
-    looks_since(engine, engine.inspect(|a| a.looks_reported).await, n).await;
+async fn probes(engine: &Engine, n: u64) {
+    probes_since(engine, engine.inspect(|a| a.probes_reported).await, n).await;
 }
 
-/// Waits until the engine has handled `n` reports of its looks since it had handled `done`
-/// (`actor.looks_reported`).
-async fn looks_since(engine: &Engine, done: u64, n: u64) {
+/// Waits until the engine has handled `n` reports of its probes since it had handled `done`
+/// (`actor.probes_reported`).
+async fn probes_since(engine: &Engine, done: u64, n: u64) {
     for _ in 0..2000 {
-        if engine.inspect(move |a| a.looks_reported >= done + n).await {
+        if engine.inspect(move |a| a.probes_reported >= done + n).await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    panic!("the engine had no {n} reports of its looks in 10 s");
+    panic!("the engine had no {n} reports of its probes in 10 s");
 }
 
 /// Waits until what the engine does by itself has come round twice since this call: two polls of
@@ -698,7 +698,7 @@ async fn a_slow_delete_holds_up_nothing_else() {
 
 /// Move to Trash (#151), for every choice of files, with the trash held at its gate after the first
 /// file it moved: the files are Off already while the move is half done, so the torrent never says
-/// Missing files (a size check every few milliseconds looks meanwhile); the files not chosen are
+/// Missing files (a size check every few milliseconds runs meanwhile); the files not chosen are
 /// untouched and still Normal; the torrent's other commands wait for the move rather than meet half
 /// of it; and once it ends the answer comes, the chosen files are in the Trash, and the Undo puts
 /// them back and each file's priority. For some choices the Undo comes while the move is held: it
@@ -1374,7 +1374,7 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
 
 /// Each item a trashing moves during a stop raises the stop's progress count (what the service's
 /// watchdog reads, [`crate::run::watch_stop`]): it waits for each item's own effect, its save, and
-/// never for a number of looks.
+/// never for a number of probes.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_item_a_trashing_moves_during_a_stop_raises_its_progress() {
     let dir = temp();
@@ -1825,7 +1825,7 @@ async fn engine_guarded(dir: &Path, guard: super::files::Guard) -> Engine {
     let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
         Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
-    Engine::start_with(config, add_into, guard, super::Looks::real()).await.unwrap()
+    Engine::start_with(config, add_into, guard, super::Probes::real()).await.unwrap()
 }
 
 /// A torrent of two 64 KiB files, `pack/a.bin` and `pack/b.bin`, already in `downloads`, so adding it
@@ -1873,7 +1873,7 @@ async fn a_torrent_not_checked_shows_no_progress_of_files_it_had_before() {
 }
 
 /// A torrent not checked whose destination goes and comes back is checked then, as any is: librqbit
-/// calls it Initializing all along, which mustn't keep its files from being looked at.
+/// calls it Initializing all along, which mustn't keep its files from being size-checked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_not_checked_whose_destination_comes_back_is_checked() {
     let dir = temp();
@@ -2120,7 +2120,7 @@ async fn a_file_of_a_size_it_cannot_have_is_missing_too() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_look() {
+async fn the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check() {
     let dir = temp();
     let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
@@ -3022,23 +3022,23 @@ async fn a_torrent_whose_destination_is_unavailable_counts_on_no_disk_though_sta
     engine.stop().await;
 }
 
-/// Looks at disks as the engine does, but stalls, without answering, every look at
+/// Probes disks as the engine does, but stalls, without answering, every probe
 /// `stalls` while `stalled` is on, counting them.
 #[derive(Clone, Default)]
 struct Stalling {
     stalled: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
-    looks: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    probes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Stalling {
-    fn look(&self, stalls: PathBuf) -> super::space::Look {
-        let (this, real) = (self.clone(), super::space::look());
+    fn probe(&self, stalls: PathBuf) -> super::space::Probe {
+        let (this, real) = (self.clone(), super::space::probe());
         std::sync::Arc::new(move |destination, files| {
             if destination.canonicalize().is_ok_and(|d| d == stalls) {
                 let (on, changed) = &*this.stalled;
                 let mut on = on.lock().unwrap();
                 if *on {
-                    this.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    this.probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
                 while *on {
                     on = changed.wait(on).unwrap();
@@ -3055,7 +3055,7 @@ impl Stalling {
 }
 
 /// A disk that stops answering (a network volume, say), which can't be generated: its free space
-/// shows as unknown, nothing on it is short, and the engine goes on answering, with one look at
+/// shows as unknown, nothing on it is short, and the engine goes on answering, with one probe
 /// it at a time. Once it answers, its free space is back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engine() {
@@ -3078,10 +3078,11 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
     let add_into: super::actor::AddInto = std::sync::Arc::new(|session, id, add, destination, download_dir, guard| {
         Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
-    let look = stalling.look(folder.canonicalize().unwrap());
-    let engine = Engine::start_with(config, add_into, super::files::Guard::default(), super::Looks { disks: look, ..super::Looks::real() })
-        .await
-        .unwrap();
+    let probe = stalling.probe(folder.canonicalize().unwrap());
+    let engine =
+        Engine::start_with(config, add_into, super::files::Guard::default(), super::Probes { disks: probe, ..super::Probes::real() })
+            .await
+            .unwrap();
     let id = add_to(&engine, torrent_file("a.bin"), false, &folder).await.unwrap().id;
     assert!(eventually(10, || matches!(free_for(&engine, id), Some(Some(_)))).await, "its free space, read");
 
@@ -3100,9 +3101,9 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
     let paused = tokio::time::timeout(Duration::from_secs(1), engine.command(id, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "{paused:?}");
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    // Each tick while the look is stuck reports it stalled, and starts no other.
-    looks(&engine, 3).await;
-    assert_eq!(stalling.looks.load(std::sync::atomic::Ordering::SeqCst), 1, "one look at a time, after {answered} answers");
+    // Each tick while the probe is stuck reports it stalled, and starts no other.
+    probes(&engine, 3).await;
+    assert_eq!(stalling.probes.load(std::sync::atomic::Ordering::SeqCst), 1, "one probe at a time, after {answered} answers");
 
     stalling.set(false);
     assert!(eventually(10, || matches!(free_for(&engine, id), Some(Some(_)))).await, "its free space, back");
@@ -4487,7 +4488,7 @@ async fn engine_touches_gated(dir: &Path, gate: &Arc<super::files::Gate>) -> Eng
         Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
     let guard = super::files::Guard::default().with_gate(super::files::At::Change, gate.clone());
-    Engine::start_with(config, add_into, guard, super::Looks::real()).await.unwrap()
+    Engine::start_with(config, add_into, guard, super::Probes::real()).await.unwrap()
 }
 
 /// A Delete as librqbit sets a file's length at the end of its check, held there as on a stalled
@@ -5399,7 +5400,7 @@ async fn every_storage_librqbit_gets_is_phantoms_own() {
         Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
     let guard = super::files::Guard::default();
-    let engine = Engine::start_with(config(), add_into.clone(), guard.clone(), super::Looks::real()).await.unwrap();
+    let engine = Engine::start_with(config(), add_into.clone(), guard.clone(), super::Probes::real()).await.unwrap();
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
@@ -5408,7 +5409,7 @@ async fn every_storage_librqbit_gets_is_phantoms_own() {
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     engine.stop().await;
-    let engine = Engine::start_with(config(), add_into, guard.clone(), super::Looks::real()).await.unwrap();
+    let engine = Engine::start_with(config(), add_into, guard.clone(), super::Probes::real()).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     wait_for(&engine, other, Status::Paused).await;
     assert_eq!(guard.unguarded(), 0, "librqbit's own storage");
@@ -5441,7 +5442,7 @@ async fn a_cancel_check_that_finds_the_check_over_at_its_turn_is_done() {
         Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
     let guard = super::files::Guard::default().with_gate(super::files::At::Read, reads.clone());
-    let engine = Engine::start_with(config, add_into, guard, super::Looks::real()).await.unwrap();
+    let engine = Engine::start_with(config, add_into, guard, super::Probes::real()).await.unwrap();
     let _opens = OpensTrash(gate.clone());
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
@@ -5636,8 +5637,8 @@ async fn the_undo_of_a_move_to_trash_is_refused_over_a_file_phantom_didnt_make()
     engine.stop().await;
 }
 
-/// An engine whose default folder is looked at with `look`.
-async fn engine_looking_at_the_default_folder(dir: &Path, look: super::default_folder::Look) -> Engine {
+/// An engine whose default folder is probed with `probe`.
+async fn engine_probing_the_default_folder(dir: &Path, probe: super::default_folder::Probe) -> Engine {
     let config = Config {
         data_dir: dir.join("data"),
         download_dir: dir.join("downloads"),
@@ -5653,8 +5654,8 @@ async fn engine_looking_at_the_default_folder(dir: &Path, look: super::default_f
     let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
         Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
-    let looks = super::Looks { default_folder: look, ..super::Looks::real() };
-    Engine::start_with(config, add_into, super::files::Guard::default(), looks).await.unwrap()
+    let probes = super::Probes { default_folder: probe, ..super::Probes::real() };
+    Engine::start_with(config, add_into, super::files::Guard::default(), probes).await.unwrap()
 }
 
 fn default_unavailable(engine: &Engine) -> Option<proto::Unavailable> {
@@ -5671,11 +5672,11 @@ async fn the_default_folder_going_away_and_coming_back_shows_in_the_snapshots() 
     let folder = dir.path().join("films");
     std::fs::create_dir_all(&folder).unwrap();
     let path = AbsolutePath::new(&folder).unwrap();
-    let engine = engine_looking_at_the_default_folder(dir.path(), super::default_folder::look()).await;
+    let engine = engine_probing_the_default_folder(dir.path(), super::default_folder::probe()).await;
     assert_eq!(default_unavailable(&engine), None, "no default destination, nothing to reach");
 
     engine.set_default_destination(Some(path.clone())).await;
-    looks(&engine, 1).await;
+    probes(&engine, 1).await;
     assert_eq!(default_unavailable(&engine), None, "it's there");
 
     std::fs::remove_dir(&folder).unwrap();
@@ -5694,18 +5695,18 @@ async fn the_default_folder_going_away_and_coming_back_shows_in_the_snapshots() 
 }
 
 /// A default folder on a disk that doesn't answer (a network volume, which can't be generated):
-/// the snapshots say it can't be opened once the look has taken `STALLED_AFTER`, the engine goes
-/// on answering, with one look at a time, and once the disk answers they say what it found.
+/// the snapshots say it can't be opened once the probe has taken `STALLED_AFTER`, the engine goes
+/// on answering, with one probe at a time, and once the disk answers they say what it found.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_default_folder_that_doesnt_answer_is_unreachable_without_holding_up_the_engine() {
     let dir = temp();
     let folder = AbsolutePath::new(dir.path().join("nas")).unwrap();
     let held = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
-    let looks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let look: super::default_folder::Look = {
-        let (held, looks) = (held.clone(), looks.clone());
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let probe: super::default_folder::Probe = {
+        let (held, probes) = (held.clone(), probes.clone());
         Arc::new(move |_| {
-            looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let (on, changed) = &*held;
             let mut on = on.lock().unwrap();
             while *on {
@@ -5714,23 +5715,23 @@ async fn a_default_folder_that_doesnt_answer_is_unreachable_without_holding_up_t
             None
         })
     };
-    let engine = engine_looking_at_the_default_folder(dir.path(), look).await;
+    let engine = engine_probing_the_default_folder(dir.path(), probe).await;
     engine.set_default_destination(Some(folder.clone())).await;
     let started = std::time::Instant::now();
     let cant_open = Some(proto::Unavailable::CantOpen { path: folder });
     while default_unavailable(&engine) != cant_open {
-        assert_eq!(default_unavailable(&engine), None, "a look that's only taken {:?} isn't stalled", started.elapsed());
+        assert_eq!(default_unavailable(&engine), None, "a probe that's only taken {:?} isn't stalled", started.elapsed());
         assert!(started.elapsed() < super::space::STALLED_AFTER + Duration::from_secs(5), "never said it can't be opened");
         let answer = tokio::time::timeout(Duration::from_secs(1), engine.listing()).await;
         assert!(answer.is_ok(), "the engine answers while the disk is stalled");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // Not before the look has taken `STALLED_AFTER` (a slow disk isn't a stalled one), give or take a poll.
+    // Not before the probe has taken `STALLED_AFTER` (a slow disk isn't a stalled one), give or take a poll.
     let said = started.elapsed();
-    assert!(said >= super::space::STALLED_AFTER - Duration::from_millis(500), "a look that's only taken {said:?} isn't stalled");
-    // Each tick while it's stuck reports it, and starts no other look.
-    self::looks(&engine, 3).await;
-    assert_eq!(looks.load(std::sync::atomic::Ordering::SeqCst), 1, "one look at a time, however long it's stuck");
+    assert!(said >= super::space::STALLED_AFTER - Duration::from_millis(500), "a probe that's only taken {said:?} isn't stalled");
+    // Each tick while it's stuck reports it, and starts no other probe.
+    self::probes(&engine, 3).await;
+    assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 1, "one probe at a time, however long it's stuck");
 
     *held.0.lock().unwrap() = false;
     held.1.notify_all();
@@ -5738,18 +5739,18 @@ async fn a_default_folder_that_doesnt_answer_is_unreachable_without_holding_up_t
     engine.stop().await;
 }
 
-/// A look that finishes after the folder has changed says nothing: folder A's look is stuck, B is
-/// made the default and answers at once, and when A's look ends (finding it missing) the snapshots
+/// A probe that finishes after the folder has changed says nothing: folder A's probe is stuck, B is
+/// made the default and answers at once, and when A's probe ends (finding it missing) the snapshots
 /// still say B is fine. Deterministic, where the same race in a real run is a matter of timing.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_look_finds_of_a_folder_that_is_no_longer_the_default_is_not_said() {
     let dir = temp();
     let (a, b) = (AbsolutePath::new(dir.path().join("a")).unwrap(), AbsolutePath::new(dir.path().join("b")).unwrap());
-    // A's look is stuck until `held` is released, then finds the folder missing. B's answers at once,
-    // once; its later looks (a tick each) are stuck too, so none comes to correct a wrong answer.
+    // A's probe is stuck until `held` is released, then finds the folder missing. B's answers at once,
+    // once; its later probes (a tick each) are stuck too, so none comes to correct a wrong answer.
     let held = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
     let held_b = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
-    let (a_looks, b_looks) = (Arc::new(std::sync::atomic::AtomicUsize::new(0)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let (a_probes, b_probes) = (Arc::new(std::sync::atomic::AtomicUsize::new(0)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
     let wait = |gate: &Arc<(Mutex<bool>, std::sync::Condvar)>| {
         let (on, changed) = &**gate;
         let mut on = on.lock().unwrap();
@@ -5757,35 +5758,35 @@ async fn what_a_look_finds_of_a_folder_that_is_no_longer_the_default_is_not_said
             on = changed.wait(on).unwrap();
         }
     };
-    let look: super::default_folder::Look = {
-        let (held, held_b, a, a_looks, b_looks) = (held.clone(), held_b.clone(), a.clone(), a_looks.clone(), b_looks.clone());
+    let probe: super::default_folder::Probe = {
+        let (held, held_b, a, a_probes, b_probes) = (held.clone(), held_b.clone(), a.clone(), a_probes.clone(), b_probes.clone());
         Arc::new(move |folder| {
             if *folder == a {
-                a_looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                a_probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 wait(&held);
                 return Some(proto::Unavailable::FolderMissing { path: folder.clone() });
             }
-            if b_looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+            if b_probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
                 wait(&held_b);
             }
             None
         })
     };
-    let engine = engine_looking_at_the_default_folder(dir.path(), look).await;
-    let seen = |looks: &Arc<std::sync::atomic::AtomicUsize>| looks.load(std::sync::atomic::Ordering::SeqCst) > 0;
+    let engine = engine_probing_the_default_folder(dir.path(), probe).await;
+    let seen = |probes: &Arc<std::sync::atomic::AtomicUsize>| probes.load(std::sync::atomic::Ordering::SeqCst) > 0;
     engine.set_default_destination(Some(a)).await;
-    assert!(eventually(10, || seen(&a_looks)).await, "A is looked at");
-    let before = engine.inspect(|a| a.looks_reported).await;
+    assert!(eventually(10, || seen(&a_probes)).await, "A is probed");
+    let before = engine.inspect(|a| a.probes_reported).await;
     engine.set_default_destination(Some(b)).await;
-    // B's answer, the one report until A's look ends.
-    looks_since(&engine, before, 1).await;
-    assert!(seen(&b_looks));
-    let before = engine.inspect(|a| a.looks_reported).await;
+    // B's answer, the one report until A's probe ends.
+    probes_since(&engine, before, 1).await;
+    assert!(seen(&b_probes));
+    let before = engine.inspect(|a| a.probes_reported).await;
     *held.0.lock().unwrap() = false;
     held.1.notify_all();
-    // A's look's end, reported.
-    looks_since(&engine, before, 1).await;
-    assert_eq!(default_unavailable(&engine), None, "what A's look found isn't B's");
+    // A's probe's end, reported.
+    probes_since(&engine, before, 1).await;
+    assert_eq!(default_unavailable(&engine), None, "what A's probe found isn't B's");
     *held_b.0.lock().unwrap() = false;
     held_b.1.notify_all();
     engine.stop().await;
@@ -5817,7 +5818,7 @@ async fn parking_engine(dir: &Path) -> (Engine, Arc<Mutex<Vec<Parked>>>) {
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
-    let engine = Engine::start_with(config, add_into, Default::default(), super::Looks::real()).await.unwrap();
+    let engine = Engine::start_with(config, add_into, Default::default(), super::Probes::real()).await.unwrap();
     (engine, parked)
 }
 
@@ -5989,7 +5990,7 @@ async fn a_pause_during_the_start_sampling_shows_at_once_and_runs_after_it() {
 }
 
 /// Decided on #244: a file deleted by hand while Phantom runs has librqbit's handle on it closed at
-/// once, so its space is freed (no handle left on a file with no name), by the look the size checks
+/// once, so its space is freed (no handle left on a file with no name), by the probe the size checks
 /// make, off the actor: with that close held, the engine answers all the same. The torrent stays in
 /// librqbit, stopped, Missing files, and Resume brings it back as before: checked, getting it again.
 #[tokio::test(flavor = "multi_thread")]
@@ -6016,7 +6017,7 @@ async fn a_file_deleted_by_hand_is_closed_at_once_off_the_actor() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(gate.waiting(), "the look closes it");
+    assert!(gate.waiting(), "the probe closes it");
     let other = add(&engine, &dir.path().join("downloads"), magnet(HASH), true).await.unwrap().id;
     // Across several size checks, each of which would close it on the actor if it were the actor's.
     let until = std::time::Instant::now() + SIZE_CHECK_EVERY * 5;
@@ -6127,7 +6128,7 @@ async fn a_step_held_during_the_sampling_runs_once_its_destination_goes() {
 }
 
 /// #244's second re-check (M1): a file deleted by hand and set Off is to be let go of; put back by
-/// hand and checked before the next look, the check finds it whole, so nothing is let go of: it
+/// hand and checked before the next probe, the check finds it whole, so nothing is let go of: it
 /// keeps its pieces, and the torrent isn't taken out and added back again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_clears_the_let_go_of_a_missing_file_set_off_and_put_back() {
@@ -6141,7 +6142,7 @@ async fn a_check_clears_the_let_go_of_a_missing_file_set_off_and_put_back() {
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
-    // Right after a size check, so the next look comes only after the check below starts.
+    // Right after a size check, so the next probe comes only after the check below starts.
     size_checks(&engine, 1).await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
     let letting = engine.inspect(move |a| a.torrents[&id].record.letting_go.clone()).await;

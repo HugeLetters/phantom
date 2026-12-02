@@ -70,7 +70,7 @@ async fn engine_guarded(dir: &Path, guard: super::super::files::Guard, trash: su
     let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
         Box::pin(super::super::actor::add_into(session, id, add, destination, download_dir, guard))
     });
-    Engine::start_with(config, add_into, guard, super::super::Looks::real()).await.unwrap()
+    Engine::start_with(config, add_into, guard, super::super::Probes::real()).await.unwrap()
 }
 
 /// librqbit's torrent for torrent `id` now, as how many times the actor added it, if librqbit has it:
@@ -493,7 +493,7 @@ async fn a_file_deleted_by_hand_then_set_off_drops_no_peer() {
     let Ok(AddTorrentResponse::Added(_, leeching)) = leecher.add_torrent(AddTorrent::from_bytes(bytes.clone()), Some(opts)).await else {
         panic!("added")
     };
-    // Size checks, and the looks with them, as seldom as the service's own: a torrent that ran before
+    // Size checks, and the probes with them, as seldom as the service's own: a torrent that ran before
     // its let-go would meet the peer first.
     let engine = super::engine_size_checking_every(dir.path(), Duration::from_secs(3)).await;
     let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(bytes), true).await.unwrap().id;
@@ -822,12 +822,12 @@ async fn the_undo_of_a_move_to_trash_of_a_file_replaced_by_hand_puts_it_back_wit
 }
 
 /// #289 review: a Move to Trash of a file replaced by hand closes librqbit's handle to the file it
-/// had open (the one that lost its name) as it goes, not at the next look of the watch or the
-/// add-back: both are held back here (the let-go, and the look an hour away).
+/// had open (the one that lost its name) as it goes, not at the next probe of the watch or the
+/// add-back: both are held back here (the let-go, and the probe an hour away).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_to_trash_closes_the_handle_to_a_file_replaced_by_hand_before_the_let_go() {
     let dir = temp();
-    // No look of the watch (which closes a file with no name left too) comes meanwhile.
+    // No probe of the watch (which closes a file with no name left too) comes meanwhile.
     let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;

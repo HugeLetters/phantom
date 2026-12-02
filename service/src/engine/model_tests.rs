@@ -2787,7 +2787,7 @@ impl Sut {
         let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
             Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
         });
-        self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, guard, super::Looks::real())).unwrap());
+        self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, guard, super::Probes::real())).unwrap());
     }
 
     /// Runs a client call, which must be answered.
@@ -2878,13 +2878,13 @@ impl Sut {
         assert_eq!(published, current, "the published snapshot isn't the actor's state");
     }
 
-    /// Waits for a regular size check that starts after now, so the engine has looked at the
-    /// disk as it is: until then a file written at a missing file's path may look the same as
+    /// Waits for a regular size check that starts after now, so the engine has size-checked the
+    /// disk as it is: until then a file written at a missing file's path may seem the same as
     /// before, and the next step could change the disk under the check it leads to. The actor
     /// answers between size checks, so the next one after the count is read starts after.
     ///
     /// A size check skips a torrent librqbit is checking and forgets which of its files it found
-    /// replaced (`look_at_files`), so one that ran while a check was under way looked at nothing: the
+    /// replaced (`size_check_files`), so one that ran while a check was under way checked nothing: the
     /// count it's after is one that began while none was, unless `held` keeps checks from ever ending
     /// (#736).
     fn size_check_from_now(&self, held: bool) {
@@ -2898,7 +2898,7 @@ impl Sut {
             }))
         };
         let deadline = Instant::now() + SETTLE;
-        // The count at the last look at which no check was under way.
+        // The count at the last size check at which no check was under way.
         let mut start = None;
         loop {
             let (count, checking) = state();
@@ -2913,8 +2913,8 @@ impl Sut {
     }
 
     /// Waits, if a torrent has pieces to let go of, until it's let go of them, or two size checks
-    /// (the looks with them) have passed, as it may not be able to now: what a let-go changes is
-    /// then compared every time, not only when the look comes before the next step.
+    /// (the probes with them) have passed, as it may not be able to now: what a let-go changes is
+    /// then compared every time, not only when the probe comes before the next step.
     fn let_go_settled(&self) {
         let state = || {
             self.rt.block_on(self.engine().inspect(|actor| {

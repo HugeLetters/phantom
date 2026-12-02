@@ -127,7 +127,7 @@
      needed on an idle machine and too short on a loaded one.
    - That something *doesn't* happen: wait for what proves its moment passed, then look. In the
      engine tests: `size_checks(engine, n)`, `polls(engine, n)`, both (`settled`), a file put back
-     judged (`judged`), a look reported (`looks`), the watcher live (`watching`), a stop begun
+     judged (`judged`), a probe reported (`probes`), the watcher live (`watching`), a stop begun
      (`stop_begun`), an answer still pending (`unanswered`). A test-only counter or flag on the
      actor for a new moment is fine: small, and `cfg(test)` or harmless.
    - A fixture that stands for something slow (a trash, a disk, a lock another process holds)

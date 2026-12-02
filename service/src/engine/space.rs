@@ -9,7 +9,7 @@
 //! (`NSURLVolumeLocalizedNameKey`).
 //!
 //! The disks are read off the actor: `statfs`, Foundation and `stat` can hang on a network volume that stops
-//! answering, and the actor must go on answering. [`watch`] looks at each destination the actor
+//! answering, and the actor must go on answering. [`watch`] probes each destination the actor
 //! asks about ([`Wanted`]) in a thread of its own, at most one at a time per destination, and its
 //! readings come back to the actor as messages ([`Report`]). One that takes longer than
 //! [`STALLED_AFTER`] is reported stalled: its disk's free space is unknown until it answers.
@@ -35,12 +35,12 @@ use std::time::{Duration, Instant};
 use proto::{AbsolutePath, Needs, TorrentId, Volume};
 use tokio::sync::watch as channel;
 
-/// How long a look at a destination may take before its disk is taken to be stalled.
+/// How long a probe of a destination may take before its disk is taken to be stalled.
 pub const STALLED_AFTER: Duration = Duration::from_secs(2);
 
 /// How long Finder's figures for a disk are kept before it's asked again: its query walks every
-/// volume through IOKit (about 9 ms of CPU a call), and a look is made every [`super::POLL_EVERY`].
-/// `statfs`, which is cheap, is read at every look.
+/// volume through IOKit (about 9 ms of CPU a call), and a probe is made every [`super::POLL_EVERY`].
+/// `statfs`, which is cheap, is read at every probe.
 pub const FINDER_KEPT: Duration = Duration::from_secs(3);
 
 /// A folder's disk: where it's mounted, what Finder calls it and what's free there.
@@ -56,7 +56,7 @@ pub struct Disk {
 }
 
 /// What the actor knows of a destination's disk: where it's mounted, and what's free there unless
-/// the last look stalled.
+/// the last probe stalled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Known {
     pub mount: AbsolutePath,
@@ -64,10 +64,10 @@ pub struct Known {
     pub free_bytes: Option<u64>,
 }
 
-/// The destinations to look at, each with the files whose allocation counts there.
+/// The destinations to probe, each with the files whose allocation counts there.
 pub type Wanted = BTreeMap<AbsolutePath, BTreeSet<PathBuf>>;
 
-/// What a look found at a destination: its disk (`None` when statfs can't reach it), and the bytes
+/// What a probe found at a destination: its disk (`None` when statfs can't reach it), and the bytes
 /// allocated to each file asked about (0 for one that isn't there).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reading {
@@ -78,7 +78,7 @@ pub struct Reading {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found {
     Read(Reading),
-    /// The look has taken longer than [`STALLED_AFTER`], and is still going.
+    /// The probe has taken longer than [`STALLED_AFTER`], and is still going.
     Stalled,
 }
 
@@ -89,11 +89,11 @@ pub struct Report {
     pub found: Found,
 }
 
-/// How a destination is looked at: [`look`], or in tests one that stalls.
-pub type Look = Arc<dyn Fn(&Path, &BTreeSet<PathBuf>) -> Reading + Send + Sync>;
+/// How a destination is probed: [`probe`], or in tests one that stalls.
+pub type Probe = Arc<dyn Fn(&Path, &BTreeSet<PathBuf>) -> Reading + Send + Sync>;
 
 /// statfs of the destination, and stat of each file.
-pub fn look() -> Look {
+pub fn probe() -> Probe {
     Arc::new(|destination, files| Reading { disk: disk(destination), allocated: files.iter().map(|f| (f.clone(), allocated(f))).collect() })
 }
 
@@ -104,21 +104,21 @@ pub fn allocated(file: &Path) -> u64 {
 }
 
 /// What a torrent still needs on its disk: each of its `files` (its length, what's allocated to
-/// it) less what's taken, or `None` while one hasn't been looked at.
+/// it) less what's taken, or `None` while one hasn't been probed.
 pub fn needs(files: impl IntoIterator<Item = (u64, Option<u64>)>) -> Option<u64> {
     files.into_iter().map(|(len, allocated)| Some(len.saturating_sub(allocated?))).sum()
 }
 
-/// Looks at each destination `wanted` says every `every`, and at once when it changes
-/// ([`super::looks::watch`]), and tells `report` what it found: while a look has taken longer than
+/// Probes each destination `wanted` says every `every`, and at once when it changes
+/// ([`super::probes::watch`]), and tells `report` what it found: while a probe has taken longer than
 /// [`STALLED_AFTER`], that it's stalled.
-pub fn watch(look: Look, wanted: channel::Receiver<Wanted>, every: Duration, report: impl Fn(Report) -> bool + Send + Sync + 'static) {
-    let look: Arc<dyn Fn(&AbsolutePath, &BTreeSet<PathBuf>) -> Reading + Send + Sync> =
-        Arc::new(move |destination, files| look(destination, files));
-    super::looks::watch(look, wanted, every, move |destination, found| {
+pub fn watch(probe: Probe, wanted: channel::Receiver<Wanted>, every: Duration, report: impl Fn(Report) -> bool + Send + Sync + 'static) {
+    let probe: Arc<dyn Fn(&AbsolutePath, &BTreeSet<PathBuf>) -> Reading + Send + Sync> =
+        Arc::new(move |destination, files| probe(destination, files));
+    super::probes::watch(probe, wanted, every, move |destination, found| {
         let found = match found {
-            super::looks::Looked::Read(reading) => Found::Read(reading),
-            super::looks::Looked::Stalled => Found::Stalled,
+            super::probes::Probed::Read(reading) => Found::Read(reading),
+            super::probes::Probed::Stalled => Found::Stalled,
         };
         report(Report { destination, found })
     });
@@ -192,7 +192,7 @@ impl Cache {
         finder
     }
 
-    /// Forgets every disk's figures: the next look asks again. For a full disk, a disk that went or
+    /// Forgets every disk's figures: the next probe asks again. For a full disk, a disk that went or
     /// came back, and a check the user asked for.
     pub fn refresh(&self) {
         let mut state = self.state.lock().unwrap();
@@ -201,14 +201,14 @@ impl Cache {
     }
 }
 
-/// The service's cache, shared by every look.
+/// The service's cache, shared by every probe.
 pub fn cache() -> &'static Cache {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     CACHE.get_or_init(|| Cache::new(FINDER_KEPT))
 }
 
 /// Finder's figures for the volume `folder` is on (a call into Foundation: it may block like
-/// `statfs` does, so it's only made from a look's own thread).
+/// `statfs` does, so it's only made from a probe's own thread).
 pub fn finder(folder: &Path) -> Finder {
     let (free_bytes, name) = crate::platform::finder(folder);
     Finder { free_bytes, name }
@@ -313,14 +313,14 @@ mod tests {
     proptest! {
         /// A torrent needs what its files still have to take: each one's length less what's
         /// allocated to it, never below nothing (a preallocated file needs nothing more, one with
-        /// more blocks than bytes no less); unknown while one of them hasn't been looked at.
+        /// more blocks than bytes no less); unknown while one of them hasn't been probed.
         #[test]
         fn a_torrent_needs_its_files_less_what_they_take(files in proptest::collection::vec((0..1000u64, proptest::option::of(0..1200u64)), 0..6)) {
             let want = files.iter().all(|(_, a)| a.is_some()).then(|| files.iter().map(|(len, a)| len.saturating_sub(a.unwrap())).sum::<u64>());
             prop_assert_eq!(needs(files.iter().copied()), want);
         }
 
-        /// A destination whose look stalled leaves its disk's free space unknown, unless another
+        /// A destination whose probe stalled leaves its disk's free space unknown, unless another
         /// destination on the same disk says it: then nothing there is short.
         #[test]
         fn a_disk_nobody_could_read_has_its_free_space_unknown(stalled in proptest::array::uniform5(any::<bool>()), on in proptest::array::uniform5(0..3usize)) {
@@ -416,7 +416,7 @@ mod tests {
         assert_eq!(asked.get(), 3);
     }
 
-    /// A full disk, a disk that went or came back, and a user's check refresh: the next look asks
+    /// A full disk, a disk that went or came back, and a user's check refresh: the next probe asks
     /// again, and an answer that was being asked for across one isn't kept.
     #[test]
     fn a_refresh_makes_the_next_look_ask_again() {

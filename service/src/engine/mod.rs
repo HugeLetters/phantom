@@ -43,7 +43,6 @@ mod bitv;
 mod default_folder;
 mod files;
 mod held;
-mod looks;
 mod machine;
 #[cfg(test)]
 mod model_tests;
@@ -51,6 +50,7 @@ mod moving;
 mod notes;
 mod parts;
 mod places;
+mod probes;
 #[cfg(test)]
 mod race_tests;
 mod slots;
@@ -108,7 +108,7 @@ pub struct Config {
     /// How often every torrent's files get a size check, besides when the watcher sees
     /// a path go.
     pub size_check_every: Duration,
-    /// How often the actor polls librqbit and looks at the destinations' disks, between
+    /// How often the actor polls librqbit and probes the destinations' disks, between
     /// commands: [`POLL_EVERY`], or shorter in tests.
     pub poll_every: Duration,
     /// Where Delete moves a torrent's files: [`trash::system`], or a test's own.
@@ -182,18 +182,18 @@ struct Prepared {
     destination: AbsolutePath,
 }
 
-/// How the engine looks at the disk and the folders it watches: the real ones, or a test's.
+/// How the engine probes the disk and the folders it watches: the real ones, or a test's.
 #[derive(Clone)]
-struct Looks {
+struct Probes {
     /// Each destination's disk and its files ([`space`]).
-    disks: space::Look,
+    disks: space::Probe,
     /// The default destination ([`default_folder`]).
-    default_folder: default_folder::Look,
+    default_folder: default_folder::Probe,
 }
 
-impl Looks {
+impl Probes {
     fn real() -> Self {
-        Self { disks: space::look(), default_folder: default_folder::look() }
+        Self { disks: space::probe(), default_folder: default_folder::probe() }
     }
 }
 
@@ -207,14 +207,14 @@ impl Engine {
                 Box::pin(actor::add_into(session, id, add, destination, download_dir, guard))
             }),
             files::Guard::default(),
-            Looks::real(),
+            Probes::real(),
         )
         .await
     }
 
     /// [`Engine::start`], with adds reaching librqbit through `add_into`, librqbit's storage
-    /// through `guard`, and disks and folders looked at with `looks`.
-    async fn start_with(config: Config, add_into: actor::AddInto, guard: files::Guard, looks: Looks) -> Result<Self> {
+    /// through `guard`, and disks and folders probed with `probes`.
+    async fn start_with(config: Config, add_into: actor::AddInto, guard: files::Guard, probes: Probes) -> Result<Self> {
         let Config { data_dir, download_dir, listen_port, upnp, offline, size_check_every, poll_every, trash, speed_limits, seeding } =
             config;
         let session_folder = session_folder(&data_dir);
@@ -288,7 +288,7 @@ impl Engine {
                 progress: progress.clone(),
                 inbox: tx.downgrade(),
                 add_into,
-                looks,
+                probes,
                 seeding,
                 undo,
             },

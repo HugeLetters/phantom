@@ -76,6 +76,11 @@ writing only if its note names it, or nothing is at its path and it's made now, 
 no note. Anything else is the person's: the torrent's **Files don't match**.
 _Avoid_: lock, guard (for this rule)
 
+**Disk probe**:
+A timed read of a disk (its free space, a file's size or allocation) made off the actor, so it
+never blocks it; one that takes too long is stalled, and its answer is unknown.
+_Avoid_: look
+
 **Size check**:
 Phantom's cheap, automatic look at a torrent's files: does each file it's getting still exist,
 with a plausible size? Reads no data; the file watcher and a regular sweep run it, and it's how
