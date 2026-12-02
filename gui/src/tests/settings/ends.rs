@@ -492,3 +492,11 @@ fn a_cmd_z_with_no_sheet_open_then_edit_before_the_next_frame_takes_its_step_bac
     run(&[Chip, Undo, EditActive, Main, Settings, Main, Settings]);
     run(&[Chip, Undo, PaletteEdit, Main, Settings, Main, Settings]);
 }
+
+/// ⌘Z in the sheet, run by both windows, which focuses the Accent's field on the color it went
+/// back to; then the Accent set again and Done: Done keeps the color set last, not the field's
+/// older text (#653).
+#[test]
+fn done_after_an_undo_in_the_sheet_keeps_the_color_set_since() {
+    run(&[EditActive, Set(0), Undo, Main, Settings, Set(0), Done]);
+}

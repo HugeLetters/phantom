@@ -2159,9 +2159,15 @@ fn change_theme(s: &mut SettingsWindow, target: Target, side: Side, key: &'stati
         side.appearances().iter().find_map(|a| preset.get(*a).settings.iter().find(|(st, _)| st.key == key)).map(|(st, _)| st.label);
     preset = with_theme_value(preset, side, key, value);
     keep_edited(s, &target, preset);
-    let shown = s.sheet.as_mut().filter(|sheet| sheet.target() == Some(&target));
-    if let (Side::Only(_), Some(editor)) = (side, shown.and_then(|sheet| sheet.editor_mut())) {
+    let shown = s.sheet.as_ref().is_some_and(|sheet| sheet.target() == Some(&target));
+    if let (Side::Only(_), true, Some(editor)) = (side, shown, s.sheet.as_mut().and_then(|sheet| sheet.editor_mut())) {
         editor.split.insert(key);
+    }
+    // Its field shows what was set, keeping the focus: a focused field keeps its text through a
+    // change ([`Editor::show_colors`]), and older text left there (an undo focuses the
+    // field) would be applied over the set as the field is left, by Done too (#653).
+    if shown {
+        refresh_field(s, side, key);
     }
     if let Some(label) = label {
         edited(s, was, target, side, key, label);
@@ -2441,7 +2447,6 @@ fn refresh_field(s: &mut SettingsWindow, side: Side, key: &'static str) {
 /// back.
 pub fn follow_color(s: &mut SettingsWindow, side: Side, key: &'static str) {
     set_theme(s, side, key, Value::Color(None));
-    refresh_field(s, side, key);
 }
 
 /// What a color setting's button says: "Follow <Base>" for one that follows a base, "Reset" for
