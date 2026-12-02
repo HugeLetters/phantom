@@ -110,6 +110,11 @@ own colors, the default: the shipped picture), **Follow the look** (neutral: the
 shows, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom look is a light tile with a dark ghost in Light and the
 reverse in Dark; only when it's the icon's theme's) or set by hand in the color picker. The Dock shows them
 as kept: Customize's picks reach it on Done.
+Customize is laid out as the Look Preset editor is: a ☀ Light and a ☾ Dark column, a row for each setting, **joined**
+(one swatch for both halves) or **split** (one each), with the editor's Join or Split button, only while the same icon is in
+both halves; with another icon in each, every row is split and has none. A row starts joined where its two colors are the
+same as they show, split where they differ (the editor's rule: not stored, and a color set in one column keeps its row
+split, as does Split). Join copies Light's color into Dark where they differ. Join and Split are discarded unless Done keeps them, like any other change.
 _Avoid_: icon theme, tint preset
 
 ## Notices

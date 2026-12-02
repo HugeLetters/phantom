@@ -41,13 +41,20 @@ fn sheet(width: f32) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
 }
 
 /// Presses `key`; an open picker that `key` isn't in is closed first, as a press outside it does.
+/// The Tile row starts joined (both halves Original), so a press on a half's own swatch splits it
+/// first; `customize-tile-both-…` and `customize-tile-split` are pressed as they are.
 pub(super) fn press(d: &mut Desk, key: &str) {
     let open = d.settings.state.sheet.as_ref().and_then(|s| s.customize()).and_then(|c| c.picker.as_ref()).map(|p| p.half);
-    if let Some(half) = open
-        && !key.starts_with(&format!("customize-tile-{}", half.key()))
+    if let Some(side) = open
+        && !key.starts_with(&format!("customize-tile-{}", side.key()))
     {
         crate::model::settings::customize::close_picker(&mut d.settings.state);
         d.settle();
+    }
+    if ["customize-tile-light", "customize-tile-dark"].iter().any(|half| key.starts_with(half))
+        && d.settings.find("customize-tile-split").is_some()
+    {
+        super::press(d, "customize-tile-split");
     }
     super::press(d, key);
 }
@@ -74,6 +81,114 @@ fn enabled(d: &Desk, key: &str) -> bool {
 
 fn element(d: &Desk, key: &str) -> rune::ElementInfo {
     d.settings.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}"))
+}
+
+/// A row's Join or Split is offered only while the same icon is in both halves, and the row starts
+/// joined (one swatch for both) where its two colors agree.
+#[test]
+fn a_row_offers_join_or_split_only_with_the_same_icon_in_both_halves() {
+    let (mut d, _) = sheet(960.0);
+    assert!(d.settings.find("customize-tile-both-swatch").is_some(), "the colors agree: one swatch for both");
+    assert!(d.settings.find("customize-tile-light-swatch").is_none());
+    assert!(d.settings.find("customize-tile-split").is_some(), "Split while it's joined");
+    assert!(d.settings.find("customize-tile-join").is_none());
+    press(&mut d, "customize-tile-split");
+    assert!(d.settings.find("customize-tile-join").is_some(), "Join while it's split");
+    assert!(d.settings.find("customize-tile-split").is_none());
+    assert!(d.settings.find("customize-tile-light-swatch").is_some() && d.settings.find("customize-tile-dark-swatch").is_some());
+    press(&mut d, "customize-cancel");
+
+    // Another icon in each half: every row split, no button, however equal its colors.
+    d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+    d.settle();
+    press(&mut d, "app-icon-customize");
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "it opens on Phantom's");
+    assert!(d.settings.find("customize-tile-light-swatch").is_some() && d.settings.find("customize-tile-dark-swatch").is_some());
+    assert!(d.settings.find("customize-tile-both-swatch").is_none());
+    assert!(d.settings.find("customize-tile-split").is_none() && d.settings.find("customize-tile-join").is_none(), "no Join or Split");
+}
+
+/// A joined row's one swatch sets both halves' tints, one step of Undo.
+#[test]
+fn a_joined_row_sets_both_tints() {
+    let (mut d, _) = sheet(960.0);
+    press(&mut d, "customize-tile-both-swatch");
+    assert!(picker_open(&d));
+    let (x, y) = d.settings.find("customize-tile-both-square").expect("its square");
+    d.settings.pointer_down(x, y);
+    d.settings.pointer_up(x, y);
+    d.settle();
+    let Tint::Color(rgb) = tint(&d, Appearance::Light) else { panic!("set by hand: {:?}", tint(&d, Appearance::Light)) };
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(rgb), "Dark too");
+    assert!(d.settings.find("customize-tile-both-swatch").is_some(), "still one swatch");
+    press(&mut d, "customize-tile-both-original");
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Original, Tint::Original), "its buttons set both");
+}
+
+/// Split keeps what's set in each half: separate values stay split after Done, and the row opens
+/// split the next time.
+#[test]
+fn split_then_done_keeps_separate_values() {
+    let (mut d, kept) = sheet(960.0);
+    press(&mut d, "customize-tile-split");
+    press(&mut d, "customize-tile-light-swatch");
+    let (x, y) = d.settings.find("customize-tile-light-square").expect("its square");
+    d.settings.pointer_down(x, y);
+    d.settings.pointer_up(x, y);
+    d.settle();
+    let Tint::Color(rgb) = tint(&d, Appearance::Light) else { panic!("set by hand") };
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Original, "Dark alone stays");
+    press(&mut d, "customize-done");
+    d.settle();
+    assert_eq!((tint(&d, Appearance::Light), tint(&d, Appearance::Dark)), (Tint::Color(rgb), Tint::Original));
+    assert_eq!(kept.borrow().len(), 1, "kept by Done");
+    press(&mut d, "app-icon-customize");
+    assert!(d.settings.find("customize-tile-join").is_some(), "the colors differ: it opens split");
+}
+
+/// A split row that's set to the other half's color stays split (the editor's rule), and a Join on
+/// colors that differ copies Light's into Dark: a change ⌘Z takes back.
+#[test]
+fn join_copies_lights_color_into_dark() {
+    let (mut d, _) = tab(960.0);
+    d.settings.state.app_icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
+    d.settings.state.app_icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([0x69, 0x33, 0xc2])));
+    d.settle();
+    press(&mut d, "app-icon-customize");
+    assert!(d.settings.find("customize-tile-join").is_some(), "the colors differ: split");
+    press(&mut d, "customize-tile-join");
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb([0x3f, 0x7e, 0xd0])), "Light's color wins");
+    assert!(d.settings.find("customize-tile-both-swatch").is_some(), "one swatch");
+    d.settings.key(super::cmd('z'));
+    d.settle();
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb([0x69, 0x33, 0xc2])), "one ⌘Z takes the Join back");
+    // Equal again by hand, in the split row: it stays split.
+    press(&mut d, "customize-tile-dark-swatch");
+    d.settings.key(super::select_all());
+    d.settings.paste("#3f7ed0");
+    key(&mut d, Key::Enter);
+    assert_eq!(tint(&d, Appearance::Dark), tint(&d, Appearance::Light));
+    assert!(d.settings.find("customize-tile-dark-swatch").is_some(), "split by what was set in one column");
+}
+
+/// A Join is discarded like any other change unless Done keeps it: Escape puts back what the
+/// sheet opened on, leaving no step.
+#[test]
+fn escape_discards_a_join() {
+    let (mut d, kept) = tab(960.0);
+    d.settings.state.app_icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
+    d.settle();
+    let opened = d.settings.state.app_icon.tints.clone();
+    kept.borrow_mut().clear();
+    press(&mut d, "app-icon-customize");
+    press(&mut d, "customize-tile-join");
+    assert_eq!(tint(&d, Appearance::Dark), tint(&d, Appearance::Light), "joined");
+    key(&mut d, Key::Escape);
+    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Escape closed it");
+    assert_eq!(d.settings.state.app_icon.tints, opened, "put back");
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Original);
+    assert!(kept.borrow().is_empty(), "nothing kept");
+    assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "no step");
 }
 
 /// Customize… is on the App icon's row only while the icon shown has settings of its own:
@@ -292,10 +407,23 @@ fn the_keyboard_reaches_and_presses_everything() {
             })
             .collect()
     };
+    // Joined, the one swatch and its Split; Space on Split splits the row.
     let mut stops = round(&mut d, 4);
+    let first = stops.iter().position(|k| k == "customize-tile-both-swatch").unwrap_or_else(|| panic!("{stops:?}"));
+    stops.rotate_left(first);
+    assert_eq!(stops, ["customize-tile-both-swatch", "customize-tile-split", "customize-cancel", "customize-done"]);
+    while keyed(focus_path(&d.settings).unwrap_or_default()) != "customize-tile-split" {
+        key(&mut d, Key::Tab);
+    }
+    key(&mut d, Key::Text(" ".into()));
+    assert!(d.settings.find("customize-tile-join").is_some(), "Space presses Split");
+    let mut stops = round(&mut d, 5);
     let first = stops.iter().position(|k| k == "customize-tile-light-swatch").unwrap_or_else(|| panic!("{stops:?}"));
     stops.rotate_left(first);
-    assert_eq!(stops, ["customize-tile-light-swatch", "customize-tile-dark-swatch", "customize-cancel", "customize-done"]);
+    assert_eq!(
+        stops,
+        ["customize-tile-light-swatch", "customize-tile-dark-swatch", "customize-tile-join", "customize-cancel", "customize-done"]
+    );
     // To Dark's swatch, and Space.
     while keyed(focus_path(&d.settings).unwrap_or_default()) != "customize-tile-dark-swatch" {
         key(&mut d, Key::Tab);
@@ -419,6 +547,7 @@ fn the_tile_picker_fits_the_minimum_window() {
             let (mut d, _) = sheet(640.0);
             d.settings.set_viewport((640.0, 320.0), 2.0);
             d.settle();
+            press(&mut d, "customize-tile-split");
             super::press_at(&mut d, &format!("customize-tile-{half}-swatch"), y);
             (d, format!("customize-tile-{half}-popup"))
         });

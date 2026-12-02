@@ -190,7 +190,7 @@ fn customize_sheet(path: &Path) -> Desk {
 
 /// A tile color set in Light.
 fn pick(d: &mut Desk) {
-    press(d, "customize-tile-light-swatch");
+    customize::press(d, "customize-tile-light-swatch");
     d.settings.update(|_, _| {});
     let (x, y) = d.settings.find("customize-tile-light-square").expect("its square");
     d.settings.pointer_down(x, y);
@@ -470,7 +470,7 @@ fn done_in_the_customize_sheet_reopened_before_the_next_frame_keeps_its_color() 
     let red = Tint::Color(Rgb([0xff, 0, 0]));
     let set = |d: &mut Desk, hex: &'static str| {
         d.settings.update(move |s, _| {
-            cz::open_picker(s, Appearance::Light, "tile");
+            cz::open_picker(s, crate::model::settings::Side::Only(Appearance::Light), "tile");
             cz::field(s).text = hex.to_owned();
             cz::submit_hex(s);
         });

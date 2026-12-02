@@ -1471,14 +1471,32 @@ fn settings_spec() -> AppSpec<SettingsWindow> {
             ("settings-customize-picker", |s| {
                 settings_scene(s, Tab::Appearance, demo_settings(false));
                 model::settings::customize::open(s);
-                model::settings::customize::open_picker(s, preset::Appearance::Light, "tile");
+                split_open(s, preset::Appearance::Light);
+            }),
+            // The joined row's picker, open on the one swatch for both halves.
+            ("settings-customize-joined-picker", |s| {
+                settings_scene(s, Tab::Appearance, demo_settings(false));
+                model::settings::customize::open(s);
+                model::settings::customize::open_picker(s, model::settings::Side::Both, theme::phantom::app_icon::TILE);
+            }),
+            // The halves differing: the row is split, with its Join.
+            ("settings-customize-split", |s| {
+                settings_scene(s, Tab::Appearance, demo_settings(false));
+                tint(s, &[(preset::Appearance::Light, Tint::Follow), (preset::Appearance::Dark, Tint::Color(BLUE))]);
+                model::settings::customize::open(s);
+            }),
+            // A different icon in each half: every row split, with no Join or Split.
+            ("settings-customize-different-icons", |s| {
+                settings_scene(s, Tab::Appearance, demo_settings(false));
+                s.app_icon.choice = Some(platform::app_icon::Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+                model::settings::customize::open(s);
             }),
             // Light following the look, Dark a blue set by hand, its picker open.
             ("settings-customize-follow", |s| {
                 settings_scene(s, Tab::Appearance, demo_settings(false));
                 tint(s, &[(preset::Appearance::Light, Tint::Follow), (preset::Appearance::Dark, Tint::Color(BLUE))]);
                 model::settings::customize::open(s);
-                model::settings::customize::open_picker(s, preset::Appearance::Dark, "tile");
+                split_open(s, preset::Appearance::Dark);
             }),
             // The Dark look another theme's: Dark's Follow the look is off (why on hover).
             ("settings-customize-other", |s| {
@@ -1486,7 +1504,7 @@ fn settings_spec() -> AppSpec<SettingsWindow> {
                 stand_in_dark(s);
                 tint(s, &[(preset::Appearance::Light, Tint::Follow)]);
                 model::settings::customize::open(s);
-                model::settings::customize::open_picker(s, preset::Appearance::Dark, "tile");
+                split_open(s, preset::Appearance::Dark);
             }),
             // The tile in a few colors set by hand, the same in both halves.
             ("settings-customize-orange", |s| {
@@ -1530,6 +1548,12 @@ fn tint(s: &mut SettingsWindow, tints: &[(preset::Appearance, Tint)]) {
         s.app_icon.set_tint("phantom", *half, theme::phantom::app_icon::TILE, *tint);
     }
     s.app_icon.redraw(&s.looks.borrow());
+}
+
+/// Customize's Tile row split, its picker open on `half`'s swatch.
+fn split_open(s: &mut SettingsWindow, half: preset::Appearance) {
+    model::settings::customize::split(s, theme::phantom::app_icon::TILE);
+    model::settings::customize::open_picker(s, model::settings::Side::Only(half), theme::phantom::app_icon::TILE);
 }
 
 /// A blue for the scenes' Tile set by hand.

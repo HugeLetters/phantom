@@ -2,15 +2,17 @@
 //! column, each drawn in its half's look. Its rows: the icon as each half draws it, then a swatch
 //! per half for each of its color settings (Tile), which opens the color picker beside it. The
 //! picker's buttons are Original (the icon's own colors) and Follow the look, off with why on
-//! hover where that half's look isn't the icon's theme's.
+//! hover where that half's look isn't the icon's theme's. With the same icon in both halves a row is
+//! joined (one swatch for both) while its two colors agree, as a Look Preset's editor's, with the
+//! same Join or Split; with another icon in each half, every row is split and has none.
 
 use rune::{El, col, el, row};
 
 use super::HEX_WIDTH;
-use crate::model::settings::SettingsWindow;
 use crate::model::settings::customize::{
-    self, Customize, can_follow, close_picker, escape_picker, follow, open_picker, original, pick, shown, submit_hex,
+    self, Customize, can_follow, close_picker, escape_picker, follow, open_picker, original, pick, shown, shown_on, submit_hex,
 };
+use crate::model::settings::{SettingsWindow, Side};
 use crate::theme::icon::{IconSetting, ThemeIcon, Tint, find};
 use crate::theme::preset::Appearance;
 use crate::ui::{FIELD_HEIGHT, Fit, Halves, PopupParts, Ui};
@@ -34,10 +36,28 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui) -> Vec<El> {
     let [l, d] = pictures;
     let mut lines =
         vec![(header, false), (ui.halves_row("customize-icon", "Icon", Halves::Split(l, d), uis, None, Vec::new(), Fit::Aligned), false)];
+    let joinable = customize::joinable(s);
     for setting in icon.settings {
-        let [l, d] = Appearance::BOTH.map(|half| Some(swatch(s, open, icon, setting, half, uis[index(half)], &mut layer)));
-        let key = format!("customize-{}", setting.key);
-        lines.push((ui.halves_row(&key, setting.label, Halves::Split(l, d), uis, None, Vec::new(), Fit::Aligned), false));
+        let key = setting.key;
+        let joined = customize::joined(s, open, key);
+        let cells = match joined {
+            true => Halves::Joined(swatch(s, open, icon, setting, Side::Both, uis[0], &mut layer)),
+            false => {
+                let [l, d] =
+                    Appearance::BOTH.map(|half| Some(swatch(s, open, icon, setting, Side::Only(half), uis[index(half)], &mut layer)));
+                Halves::Split(l, d)
+            }
+        };
+        let toggle = joinable.then(|| {
+            uis[1].join_control(
+                &format!("customize-{key}"),
+                setting.label,
+                joined,
+                move |s: &mut SettingsWindow| customize::split(s, key),
+                move |s: &mut SettingsWindow| customize::join(s, key),
+            )
+        });
+        lines.push((ui.halves_row(&format!("customize-{key}"), setting.label, cells, uis, toggle, Vec::new(), Fit::Aligned), false));
     }
     let body = col().w_full().child(ui.halves_card(lines, uis));
     let mut layers = ui.over_sheet(
@@ -84,31 +104,37 @@ fn not_followed(half: Appearance) -> String {
     format!("Your {} look isn\u{2019}t Phantom", half.label())
 }
 
-/// The swatch of `setting` in `half`, and its picker into `layer` while it's open.
+/// The swatch of `setting` on `side` (both halves', while its row is joined, drawn in Light's look
+/// `ui`), and its picker into `layer` while it's open.
 fn swatch(
     s: &SettingsWindow,
     open: &Customize,
     icon: &ThemeIcon,
     setting: &'static IconSetting,
-    half: Appearance,
+    side: Side,
     ui: &Ui,
     layer: &mut Vec<El>,
 ) -> El {
     let key = setting.key;
-    let control = format!("customize-{key}-{}", half.key());
+    let halves = side.appearances();
+    let first = halves[0];
+    let control = format!("customize-{key}-{}", side.key());
     let swatch_key = format!("{control}-swatch");
-    let color = shown(s, icon.id, half, key).unwrap_or(crate::theme::setting::Rgb([0; 3]));
-    let tint = s.app_icon.tint(icon.id, half, key);
-    let label = format!("{} {}", half.label(), setting.label);
+    let color = shown_on(s, icon.id, side, key).unwrap_or(crate::theme::setting::Rgb([0; 3]));
+    let tints: Vec<Tint> = halves.iter().map(|&half| s.app_icon.tint(icon.id, half, key)).collect();
+    let label = match side {
+        Side::Both => setting.label.to_owned(),
+        Side::Only(half) => format!("{} {}", half.label(), setting.label),
+    };
     let swatch = ui.color_swatch(
         swatch_key.clone(),
         color.color(),
-        matches!(tint, Tint::Color(_)),
+        tints.iter().all(|t| matches!(t, Tint::Color(_))),
         &label,
-        help(s, icon.id, half, key),
-        move |s: &mut SettingsWindow| open_picker(s, half, key),
+        help(s, icon.id, first, key),
+        move |s: &mut SettingsWindow| open_picker(s, side, key),
     );
-    let Some(picker) = open.picker.as_ref().filter(|p| p.half == half && p.key == key) else { return swatch };
+    let Some(picker) = open.picker.as_ref().filter(|p| p.half == side && p.key == key) else { return swatch };
     let field = ui
         .text_field(control.clone(), &picker.field, &format!("{label} hex"))
         .on_edit(customize::field)
@@ -116,19 +142,25 @@ fn swatch(
         .width(HEX_WIDTH)
         .height(FIELD_HEIGHT)
         .build();
-    let followable = can_follow(s, icon.id, half);
-    let original_button =
-        ui.button(format!("{control}-original"), "Original").disabled(tint == Tint::Original).tab_stop().on_press(original).build();
+    // One that can't follow holds the button off for the row.
+    let unfollowing = halves.iter().copied().find(|&half| !can_follow(s, icon.id, half));
+    let followable = unfollowing.is_none();
+    let original_button = ui
+        .button(format!("{control}-original"), "Original")
+        .disabled(tints.iter().all(|&t| t == Tint::Original))
+        .tab_stop()
+        .on_press(original)
+        .build();
     let follow_button = ui
         .button(format!("{control}-follow"), "Follow the look")
-        .disabled(tint == Tint::Follow || !followable)
+        .disabled(tints.iter().all(|&t| t == Tint::Follow) || !followable)
         .tab_stop()
         .on_press(follow)
         .build();
     // A button that's off takes no hover: the reason is on what holds it.
-    let follow_button = match followable {
-        true => follow_button,
-        false => row().key(format!("{control}-follow-why")).help(not_followed(half)).child(follow_button),
+    let follow_button = match unfollowing {
+        None => follow_button,
+        Some(half) => row().key(format!("{control}-follow-why")).help(not_followed(half)).child(follow_button),
     };
     let buttons = row().gap(ui.spacing().s3).child(original_button).child(follow_button);
     let parts = PopupParts { field, button: buttons, lines: Vec::new(), most: Vec::new() };
