@@ -1316,17 +1316,18 @@ impl Model {
         let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
         // What's still in the trash goes back; refused only when none is.
         let items: Vec<Trashed> = undo.items.iter().filter_map(|n| self.in_trash.iter().find(|t| t.n == *n).cloned()).collect();
-        // The torrent's own new copies of them (#276): files it gets again since, at their paths, its
-        // note naming each (ADR 0014: Phantom made it). Anything else there, the person's put back by
-        // hand say, refuses the undo. (The model's note doesn't tell made from matched.)
-        let (gets, noted) = match self.torrents.get(&undo.id) {
-            Some(Torrent::Pack(p)) => (p.off.map(|off| !off), p.noted),
-            _ => ([false; FILES], [Note::None; FILES]),
+        // The torrent's own new copies of them (#276): files made at their paths since, its note naming
+        // each (ADR 0014: Phantom made it), whatever their priority now: one set Off again is still
+        // Phantom's (#755). Anything else there, the person's put back by hand say, refuses the undo.
+        // (The model's note doesn't tell made from matched.)
+        let noted = match self.torrents.get(&undo.id) {
+            Some(Torrent::Pack(p)) => p.noted,
+            _ => [Note::None; FILES],
         };
         let copies: Vec<(usize, usize)> = items
             .iter()
             .flat_map(|t| t.files.iter().map(move |(f, _)| (t.pack, *f)))
-            .filter(|&(k, f)| gets[f] && self.disk[k][f] != OnDisk::Absent && noted[f] == Note::Of(self.inodes[k][f]))
+            .filter(|&(k, f)| self.disk[k][f] != OnDisk::Absent && noted[f] == Note::Of(self.inodes[k][f]))
             .collect();
         // Free but for those: a folder of only them and litter goes once they're in the Trash.
         let free = |t: &Trashed| match t.item {
@@ -5275,5 +5276,20 @@ fn a_persons_overwritten_file_deleted_by_hand_after_a_move_to_trash_is_made_agai
         Overwrite { pack: 0, file: 0 },
         TrashFiles { id: 0, files: vec![1, 2] },
         DeleteFile { pack: 0, file: 0 },
+    ]);
+}
+
+/// #755, found by a 256-case run: a file moved to the Trash, set Normal again (a new copy made at its
+/// path) then Off, then ⌘Z. The new copy is still Phantom's, its note says so (ADR 0014), Off or not:
+/// it goes to the Trash and the old one comes back.
+#[test]
+fn the_undo_of_a_move_to_trash_over_a_new_download_set_off_again() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        TrashFiles { id: 0, files: vec![2] },
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        Undo,
     ]);
 }
