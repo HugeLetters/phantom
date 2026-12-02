@@ -366,6 +366,7 @@ struct Pack {
     /// Out of librqbit since a restart or a Move, until it's checked or added again: a file at its path
     /// that isn't the one noted (replaced by hand since) shows none of what was had of it until a check
     /// reads it (the engine's `Torrent::replaced`, ADR 0014: nothing records which files were missing).
+    /// So is one whose destination is away (`unavailable`), which librqbit no longer holds (#694).
     out: bool,
     /// It let go of pieces it had: it's added again without them once it's Ready.
     letting_go: bool,
@@ -1622,8 +1623,11 @@ impl Model {
                 },
                 Torrent::Pack(p) => {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
-                    // Out of librqbit, one replaced by hand at its path isn't counted till a check reads it.
-                    let replaced = |f: usize| p.out && disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i) if i != inodes[f]);
+                    // Out of librqbit (as its destination is away too, #694), one replaced by hand at its
+                    // path isn't counted till a check reads it.
+                    let replaced = |f: usize| {
+                        (p.out || p.unavailable) && disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
+                    };
                     let counted =
                         |f: usize| !p.off[f] && p.have[f] && !p.missing.contains_key(&f) && !p.uncounted.contains(&f) && !replaced(f);
                     // How far a check has got isn't the model's to say; nothing is known of one not checked.
@@ -4795,4 +4799,14 @@ fn a_file_put_back_by_hand_is_checked_once_at_a_restart_and_its_torrent_download
         PutBack { pack: 0, file: 0 },
         Restart,
     ]);
+}
+
+/// #694, found by PR #651's long runs: a file put back by hand as its torrent runs isn't the one
+/// noted, and once its destination goes the torrent is out of librqbit, which had the old file
+/// open: what was had of the file isn't counted till a check reads it (ADR 0014, the engine's
+/// `Torrent::replaced`), as for one replaced while it was out (#663, #690).
+#[test]
+fn a_file_put_back_by_hand_isnt_counted_once_its_destination_is_gone() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, PutBack { pack: 0, file: 0 }, DestinationGone { pack: 0 }]);
 }
