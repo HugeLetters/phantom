@@ -237,7 +237,7 @@ fn fake() -> impl Strategy<Value = Fake> {
         Just(None),
         (
             prop_oneof![Just(Is::Ours), Just(Is::Older), Just(Is::Newer)],
-            secs(15),
+            secs(UP_IN.as_secs()),
             prop::option::of(secs(40)),
             prop::option::weighted(0.8, secs(40)),
             prop::option::of(secs(15)),
@@ -277,10 +277,15 @@ fn fake() -> impl Strategy<Value = Fake> {
 /// The longest a fake service's stop goes on, saying so.
 const GOES_ON: Duration = Duration::from_secs(45);
 
-/// Enough turns to replace a service (whose stop goes on for as long as a fake's can) and start
-/// one, each to its deadline, looking every tick.
+/// The longest a fake service there at first takes to answer.
+const UP_IN: Duration = Duration::from_secs(15);
+
+/// Enough turns to replace a service (which answers as late, and whose stop goes on for as long,
+/// as a fake's can: the deadline counts from the stop's last progress, not from the first look)
+/// and start one, each to its deadline, looking every tick.
 const TURNS: usize = (2
-    * (GOES_ON.as_millis()
+    * (UP_IN.as_millis()
+        + GOES_ON.as_millis()
         + REPLACE_WITHIN.as_millis()
         + TERMINATE_WITHIN.as_millis()
         + START_WITHIN.as_millis()
