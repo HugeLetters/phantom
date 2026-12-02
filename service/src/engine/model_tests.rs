@@ -788,9 +788,10 @@ impl Model {
                     // Asked for again after a Move to Trash took it: made afresh.
                     self.moved.remove(&(pack, *file));
                     // Not at its path, it's downloaded from nothing (#276), made as it's let run: not
-                    // Missing files, which is for a file it gets that vanished.
+                    // Missing files, which is for a file it gets that vanished. What librqbit had of it,
+                    // or has open with none had, is let go of (#402, #699).
                     if disk[pack][*file] == OnDisk::Absent && !p.unavailable && !p.missing.contains_key(file) {
-                        if p.have[*file] || p.granted[*file] {
+                        if p.have[*file] || p.granted[*file] || p.open[*file].is_some() {
                             p.lets_go(*file);
                         }
                         p.noted[*file] = Note::None;
@@ -4809,4 +4810,23 @@ fn a_file_put_back_by_hand_is_checked_once_at_a_restart_and_its_torrent_download
 fn a_file_put_back_by_hand_isnt_counted_once_its_destination_is_gone() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, PutBack { pack: 0, file: 0 }, DestinationGone { pack: 0 }]);
+}
+
+/// #699: a file set Off that librqbit has open with none of it had (a check added the torrent again),
+/// deleted by hand, then set Normal while checks are held. It isn't at its path, so it's downloaded
+/// from nothing: librqbit's handle of it is let go of (#402), and it's made as it's let run, with no
+/// check. The model kept the old handle open, so its grant took the file for one gone and checked.
+#[test]
+fn an_off_file_open_with_none_had_deleted_by_hand_and_set_normal_is_downloaded_without_a_check() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Delete(0),
+        Add { pack: Some(0), paused: false },
+        SetPriority { id: 1, file: 0, priority: Priority::Off },
+        Check(1),
+        DeleteFile { pack: 0, file: 0 },
+        HoldChecks,
+        SetPriority { id: 1, file: 0, priority: Priority::Normal },
+    ]);
 }
