@@ -92,7 +92,7 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &Tx) -> bool {
         Key::Modifier { modifier, pressed: true } if alt(modifier) => {
             // Alone: no other modifier held with it.
             let rune::Mods { shift, cmd, ctrl, logo, .. } = ev.mods;
-            s.main_menu.alt = if shift || cmd || ctrl || logo { false } else { true };
+            s.main_menu.alt = !(shift || cmd || ctrl || logo);
             return false;
         }
         Key::Modifier { modifier, pressed: false } if alt(modifier) && s.main_menu.alt => {
