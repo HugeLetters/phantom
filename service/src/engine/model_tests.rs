@@ -992,8 +992,13 @@ impl Model {
     /// aborted is answered as undone instead, and what it moved goes back at once: the Undo's
     /// answer, second.
     fn finish(&mut self, pending: Pending) -> (Answer, Option<Answer>) {
-        let Pending { id, items, kept, moved, aborted, .. } = pending;
+        let Pending { id, pack, items, kept, moved, aborted, .. } = pending;
         let held = self.checks_held;
+        // What it took, file by file (its last check found files not its own), left its folder with
+        // nothing of the person's: the folder goes too, as the trash tidies what it leaves empty (#652).
+        if moved && self.folder[pack] && !self.mine[pack] && self.disk[pack].iter().all(|d| *d == OnDisk::Absent) {
+            (self.folder[pack], self.litter[pack]) = (false, false);
+        }
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
         p.deleting = false;
         if kept.len() < items.len() {
@@ -5046,5 +5051,24 @@ fn an_unchecked_torrent_missing_a_file_stays_unchecked_across_a_restart() {
         ReleaseTrash,
         Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
         Restart,
+    ]);
+}
+
+/// #652 (#600's Long runs; on master before and after #623): a torrent whose last check found a file
+/// not its own, that file moved to the Trash by hand (Move to Trash), then a selection's Delete. It
+/// takes the files noted its own, file by file, which leaves the folder with nothing of the person's:
+/// the trash tidies it away. The model kept the folder.
+#[test]
+fn a_delete_file_by_file_that_leaves_the_folder_empty_takes_it_too() {
+    use Step::*;
+    replay(&[
+        Overwrite { pack: 1, file: 1 },
+        Add { pack: Some(0), paused: false },
+        Add { pack: None, paused: false },
+        Pause(0),
+        DeleteFile { pack: 1, file: 0 },
+        Add { pack: Some(1), paused: false },
+        TrashFiles { id: 2, files: vec![1] },
+        Selection { delete: true, ids: vec![1, 2] },
     ]);
 }
