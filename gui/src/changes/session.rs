@@ -12,17 +12,16 @@
 //!   going elsewhere) gives none: it puts everything back as it was when the sheet opened.
 //!
 //! What a sheet makes of a step, and what it folds into, is its own: it says which settings are
-//! its ([`Sheet::owns`]) and what the folded step undoes to ([`super::sheet_closed`], or, the
-//! App icon's, [`super::sheet_closing`]).
+//! its ([`Sheet::owns`]) and what the folded step undoes to ([`super::sheet_closed`]).
 //!
-//! # What the end of an editor or a Customize sheet changes, and when
+//! # What the end of a sheet changes, and when
 //!
 //! Settings holds what the sheets edit; the list of steps is the main window's, which hears of
 //! each thing done in Settings later, in the order it was done, and sends back each step ⌘Z takes.
 //! So a ⌘Z pressed just before a sheet ended comes back after it ended. The rule that keeps the
 //! two apart:
 //!
-//! **An editor or a Customize sheet ends in Settings at once, in full, and nothing of it happens
+//! **A sheet (the editor, Customize or the App icon's) ends in Settings at once, in full, and nothing of it happens
 //! later.** A discard (every end but Done) puts back what the sheet opened on; Done keeps what it
 //! shows. Either releases what the sheet held from `gui.json` and says the one step the visit
 //! folds into, or none, in the same call. A step of a sheet that has ended is never undone: the

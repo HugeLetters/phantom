@@ -1925,24 +1925,29 @@ pub(crate) fn app_changed(s: &SettingsWindow, was: crate::changes::Was) {
 /// Settings was closed, and the status bar tells what it went back to. A theme setting shows in
 /// the sheet of the Look Preset it's of, opened if it was closed.
 ///
-/// `sheet` is the number of the sheet it was a step of, if it was one's. A step of a Look Preset's
-/// editor or of Customize whose sheet has ended since the ⌘Z was pressed is dropped: the sheet
+/// `sheet` is the number of the sheet it was a step of, if it was one's. A step of a sheet
+/// (a Look Preset's editor, Customize, the App icon's) whose sheet has ended since the ⌘Z was pressed is dropped: the sheet
 /// settled everything as it ended ([`crate::changes::session`]), and what was done here since is
-/// not this step's to change. The App icon's sheet keeps its picks as they're made, so its steps
-/// are undone either way.
+/// not this step's to change.
 pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<u64>, tx: &mut Tx) {
     use crate::changes::Was;
     let ended = sheet.is_some_and(|id| open_sheet(s) != Some(id));
-    if ended && matches!(was, Was::Theme { .. } | Was::Tints(_)) {
+    if ended && matches!(was, Was::Theme { .. } | Was::Tints(_) | Was::Icon(..)) {
         return;
     }
     let told = match was {
         Was::Icon(choice, _) => {
+            // The App icon's sheet, open, shows the pick it went back to and stays open: ⌘Z in it
+            // is its own, as in a Look Preset's editor. Any other sheet ends first, as going
+            // elsewhere ends it, so what it puts back isn't put over the undo, and a ⌘Z pressed
+            // just before it opened isn't lost.
+            let icons_open = s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_some());
+            if !icons_open {
+                close_over(s);
+            }
             let undone = icon_name(&s.app_icon, s.app_icon.choice.as_ref());
             show_icon(s, choice.clone());
-            // The App icon's sheet, open, shows the pick it went back to and stays open: ⌘Z in it
-            // is its own, as in a Look Preset's editor. Any other sheet closes to show it.
-            if s.sheet.as_ref().is_some_and(|sheet| sheet.icons().is_some()) {
+            if icons_open {
                 s.window.raise();
             } else {
                 show_setting(s, "app_icon", Some(tx));
@@ -2672,33 +2677,28 @@ fn open_sheet(s: &SettingsWindow) -> Option<u64> {
     s.sheet.as_ref().is_some_and(SettingsSheet::over).then_some(s.sheets)
 }
 
-/// A Look Preset's editor or the Customize sheet ended, settled here already: the main window
+/// A sheet over Settings ended, settled here already: the main window
 /// drops its steps, and lists `into`, the one step a Done that changed something leaves.
 pub(crate) fn sheet_closed(s: &SettingsWindow, into: Option<crate::changes::Was>) {
     s.main.post(move |s, _| crate::changes::sheet_closed(s, into));
 }
 
-/// Done in the App icon's sheet, Escape or ⌘W: it closes.
+/// Done in the App icon's sheet, Escape or ⌘W: it closes, keeping its picks as one step. At once,
+/// and nothing later ([`crate::changes::session`]).
 pub fn close_icons(s: &mut SettingsWindow) {
     let Some(sheet) = &mut s.sheet else { return };
     sheet.refused.retain(|r| r.row != Row::Image);
     let Some(Over::Icons(IconSheet { opened })) = sheet.take_over(|over| matches!(over, Over::Icons(_))) else { return };
-    // What the visit changed is one step of Undo, as the editor's Done is: what's left of it once
-    // a ⌘Z pressed just before has taken its step. The icon the sheet opened on is what it is now
+    // What the visit changed is one step of Undo, as the editor's Done is, said at once: what the
+    // sheet showed as it ended, so a ⌘Z that hasn't taken its step by now takes none
+    // ([`crate::changes::session`]). The icon the sheet opened on is what it is now
     // ([`poll_icons`] takes an image that's gone out of it).
-    end_sheet(s, move |s| {
-        let opened = s.app_icon.opened_now(opened);
-        (s.app_icon.choice != opened).then(|| {
-            let words = icon_change_words(&s.app_icon, opened.as_ref(), s.app_icon.choice.as_ref());
-            crate::changes::Was::Icon(opened, words)
-        })
+    let opened = s.app_icon.opened_now(opened);
+    let into = (s.app_icon.choice != opened).then(|| {
+        let words = icon_change_words(&s.app_icon, opened.as_ref(), s.app_icon.choice.as_ref());
+        crate::changes::Was::Icon(opened, words)
     });
-}
-
-/// The App icon's sheet closed: `finish` runs once what was pressed before has
-/// ([`crate::changes::sheet_closing`]) and says the one step its visit folds into, if any.
-fn end_sheet(s: &SettingsWindow, finish: impl FnOnce(&mut SettingsWindow) -> Option<crate::changes::Was> + 'static) {
-    s.main.post(move |s, _| crate::changes::sheet_closing(s, Box::new(finish)));
+    sheet_closed(s, into);
 }
 
 /// Each half of the App icon `choice`, `[dark, light]`: an icon's id, or `None` following the
