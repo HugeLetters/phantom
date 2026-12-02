@@ -549,6 +549,23 @@ impl Pack {
         made
     }
 
+    /// Its grant, which finds a file replaced by hand isn't the one its check read: it's checked
+    /// again (#374, #438). The grant goes file by file (`Slots::grant`), so each file it gets that
+    /// nothing was at as it was added (none open) is made first, empty, at its path (#720).
+    fn regrant(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], last_inode: &mut u32, held: bool) {
+        for f in 0..FILES {
+            if self.off[f] || disk[f] != OnDisk::Absent || self.open[f].is_some() {
+                continue;
+            }
+            disk[f] = OnDisk::Sparse;
+            *folder = true;
+            *last_inode += 1;
+            inodes[f] = *last_inode;
+            self.noted[f] = Note::Of(*last_inode);
+        }
+        self.check(disk, folder, inodes, held);
+    }
+
     /// Added to librqbit: the files it gets that aren't there lose their notes (#374).
     fn forget_absent(&mut self, disk: &[OnDisk; FILES]) {
         (0..FILES).filter(|&f| !self.off[f] && disk[f] == OnDisk::Absent).for_each(|f| self.noted[f] = Note::None);
@@ -688,7 +705,8 @@ impl Model {
             }
             _ => [false; FILES],
         };
-        let (disk, folder, inodes, held) = (&mut self.disk, &mut self.folder, &self.inodes, self.checks_held);
+        let (disk, folder, inodes, held, last_inode) =
+            (&mut self.disk, &mut self.folder, &mut self.inodes, self.checks_held, &mut self.last_inode);
         let Some(torrent) = self.torrents.get_mut(&id) else { return Answer::Err };
         let p = match torrent {
             Torrent::Magnet if matches!(step, Step::Remove(_) | Step::Delete(_)) => {
@@ -727,8 +745,10 @@ impl Model {
                 // Missing files, files that don't match, or Unchecked, are checked first; as is one a file
                 // replaced by hand while it was stopped, which its start's grant finds isn't the file it read
                 // (#374, #438).
-                if missing || !p.theirs.is_empty() || p.unchecked || (started && (0..FILES).any(|f| !p.off[f] && replaced[f])) {
+                if missing || !p.theirs.is_empty() || p.unchecked {
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
+                } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
+                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], last_inode, held);
                 }
             }
             // One being checked already goes on.
@@ -738,11 +758,6 @@ impl Model {
                 let live = matches!(p.status(), Status::Seeding | Status::Downloading) && !p.letting_go;
                 let changed = p.off[*file] != (*priority == Priority::Off);
                 p.off[*file] = *priority == Priority::Off;
-                // Running, its new choice is handed to librqbit once its files are granted: one a file
-                // replaced by hand isn't the one its check read, so it's checked again (#374, #438).
-                if live && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
-                    p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
-                }
                 if *priority == Priority::Off {
                     // Missing, set Off: it's let go of (#244's re-check), librqbit offering none of its
                     // pieces once the torrent runs again.
@@ -764,6 +779,11 @@ impl Model {
                         }
                         p.noted[*file] = Note::None;
                     }
+                }
+                // Running, its new choice is handed to librqbit once its files are granted: one a file
+                // replaced by hand isn't the one its check read, so it's checked again (#374, #438).
+                if live && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
+                    p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], last_inode, held);
                 }
             }
             Step::Remove(_) => {
@@ -4893,4 +4913,46 @@ fn an_off_file_deleted_with_checks_held_while_files_dont_match_isnt_let_go_of() 
 fn a_file_put_back_before_a_crash_isnt_counted_till_its_checked() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 1 }, PutBack { pack: 0, file: 0 }, Kill]);
+}
+
+/// #720: a file set Normal again that isn't at its path, nothing open of it, as another file was
+/// replaced by hand while the torrent seeds. Its grant goes file by file (`Slots::grant`): it makes
+/// the one set Normal, empty, at its path, then finds the replaced file isn't the one its check read,
+/// and the torrent is checked again (held here). The model checked without making it.
+#[test]
+fn a_file_set_normal_again_is_made_by_the_grant_that_finds_another_replaced() {
+    use Step::*;
+    // Moved to the Trash, then set Normal again.
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        TrashFiles { id: 0, files: vec![0] },
+        PutBack { pack: 1, file: 1 },
+        HoldChecks,
+        SetPriority { id: 0, file: 0, priority: Priority::Normal },
+    ]);
+    // Set Off and deleted by hand, then Normal again: made though the replaced file comes first.
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        HoldChecks,
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        DeleteFile { pack: 0, file: 2 },
+        PutBack { pack: 0, file: 0 },
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+    ]);
+}
+
+/// #720, as a stopped torrent is resumed: the grant of its start makes the file set Normal again
+/// while it was paused before it finds the replaced one.
+#[test]
+fn a_file_set_normal_again_while_paused_is_made_by_the_grant_that_finds_another_replaced() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        TrashFiles { id: 0, files: vec![0] },
+        Pause(0),
+        SetPriority { id: 0, file: 0, priority: Priority::Normal },
+        PutBack { pack: 1, file: 1 },
+        HoldChecks,
+        Resume(0),
+    ]);
 }
