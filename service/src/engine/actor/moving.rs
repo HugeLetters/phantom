@@ -462,6 +462,10 @@ impl Actor {
         // librqbit trusts the pieces it saved of a file it can read, whatever its bytes: those of a
         // file replaced by hand were of the one it had open, which doesn't move.
         let replaced = self.guard.trashed().replaced(&record.info_hash);
+        #[cfg(test)]
+        let takes = lifecycle::gate::takes(&self.torrents[&id].lifecycle.phase, &record.theirs, &super::noted_now(record));
+        #[cfg(test)]
+        self.planned_takes.insert(id, takes);
         let torrent = self.torrents.get_mut(&id).expect("just found");
         torrent.record.moving =
             Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, replaced: !replaced.is_empty(), names });

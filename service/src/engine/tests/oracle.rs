@@ -613,17 +613,15 @@ impl World {
 
     /// The files of torrent `id`, by index, a Move of it now leaves where they are, by the engine's
     /// own rule (`lifecycle::gate::takes`): none while nothing is known not to be its own.
+    /// The files torrent `id`'s last Move or Rename leaves where they were: those the gate didn't take
+    /// as it was planned, by its phase and notes then, not as it was pressed, as a check under way may
+    /// note more first (#664). Every file, if none was planned.
     async fn left_by_move(&self, id: u64) -> BTreeSet<usize> {
-        self.engine()
-            .inspect(move |a| {
-                let Some(t) = a.torrents.get(&id) else { return BTreeSet::new() };
-                let own = super::super::actor::noted_now(&t.record);
-                match lifecycle::gate::takes(&t.lifecycle.phase, &t.record.theirs, &own) {
-                    lifecycle::gate::Takes::All => BTreeSet::new(),
-                    lifecycle::gate::Takes::Only(own) => (0..NAMES.len()).filter(|i| !own.contains(i)).collect(),
-                }
-            })
-            .await
+        match self.engine().inspect(move |a| a.planned_takes.get(&id).cloned()).await {
+            Some(lifecycle::gate::Takes::All) => BTreeSet::new(),
+            Some(lifecycle::gate::Takes::Only(own)) => (0..NAMES.len()).filter(|i| !own.contains(i)).collect(),
+            None => (0..NAMES.len()).collect(),
+        }
     }
 
     fn engine(&self) -> &Engine {
@@ -1089,14 +1087,15 @@ impl World {
             // Unless it's the choice of them, below.
             self.route(route);
         }
-        if moves {
-            // A Move of a torrent known to have files not its own takes only those its notes name
-            // (#374, decided): every other file at its paths stays where it is.
-            let left = match (what, self.id) {
-                (Do::Move { .. } | Do::Rename, Some(id)) => self.left_by_move(id).await,
-                _ => BTreeSet::new(),
-            };
-            self.theirs.iter_mut().for_each(|t| t.relocated = !left.contains(&t.file));
+        let moved = match (what, self.id) {
+            (Do::Move { .. } | Do::Rename, Some(id)) => {
+                self.engine().inspect(move |a| a.planned_takes.remove(&id)).await;
+                Some(id)
+            }
+            _ => None,
+        };
+        if moves && moved.is_none() {
+            self.theirs.iter_mut().for_each(|t| t.relocated = true);
         }
         if moves && meanwhile.is_some() {
             self.disturb("a file changed as it's moved");
@@ -1224,6 +1223,12 @@ impl World {
                 }
             }
             _ => {}
+        }
+        if let Some(id) = moved {
+            // A Move of a torrent known to have files not its own takes only those its notes name
+            // (#374, decided): every other file at its paths stays where it is.
+            let left = self.left_by_move(id).await;
+            self.theirs.iter_mut().for_each(|t| t.relocated = !left.contains(&t.file));
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
@@ -1989,4 +1994,33 @@ async fn a_persons_file_put_over_a_hard_link_while_running_is_never_written() {
         })
     });
     strictly(cases).await;
+}
+
+/// #664: a copy of the torrent's own file put at its path during a check, then a Rename or a Move of a
+/// torrent with a person's file. The check found every piece of the copy, so its note names it and
+/// the Move takes it (#374, option A); the oracle had read what the Move leaves as it was pressed,
+/// before that check ended. Half the runs end the check first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_of_its_own_file_put_during_a_check_goes_with_a_move_that_comes_after() {
+    let rename = vec![
+        Step::Do(Do::Off { file: 1 }),
+        Step::By(By::Put { file: 1, kind: OnePiece }),
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::During(Do::Check, By::Put { file: 2, kind: Equal }),
+        Step::Do(Do::Rename),
+    ];
+    let mv = vec![
+        Step::By(By::Put { file: 1, kind: Same }),
+        Step::Settle,
+        Step::Do(Do::Off { file: 1 }),
+        Step::Do(Do::Resume),
+        Step::PeerOpens,
+        Step::Settle,
+        Step::During(Do::Check, By::Put { file: 2, kind: Equal }),
+        Step::Do(Do::Move { replace: false }),
+    ];
+    let case = |steps: &Vec<Step>| Case { start: Start::Nothing, peer: false, paused: false, before: None, steps: steps.clone() };
+    strictly([&rename, &mv].into_iter().flat_map(|steps| std::iter::repeat_n(case(steps), WIDTH / 2))).await;
 }
