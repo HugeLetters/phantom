@@ -83,7 +83,7 @@ impl SocketService {
         Self::spawn(wake, |shared| {
             let mut owner = ConnectionThread::new(State::Connecting, socket());
             owner.state = connection::settle(State::Connecting, &mut owner.socket);
-            owner.show(shared);
+            show(&mut owner.shown, shared, &owner.state);
             if let Ok(snapshot) = Client::open().and_then(|c| Ok(c.snapshot(Vec::new())?)) {
                 shared.live(Live::Snapshot(snapshot));
             }
@@ -259,45 +259,47 @@ impl ConnectionThread {
     /// subscription and commands as they come.
     fn run(&mut self, shared: &Arc<Shared>, heard: &Receiver<ToThread>, ended: &Sender<ToThread>) {
         loop {
-            self.show(shared);
-            if matches!(self.state, State::Connected { .. }) {
-                self.subscribe(shared, ended);
+            show(&mut self.shown, shared, &self.state);
+            if matches!(self.state, State::Connected { .. })
+                && let Some(what) = self.subscribe(shared, ended)
+            {
+                self.turn(shared, &Event::Observed { what, at: Instant::now() });
+                continue;
             }
             let held = self.requests.settle(&self.state);
             self.carry_out(held);
             let now = Instant::now();
-            let until = match connection::next(&self.state, now) {
-                Some(Do::Wait(until)) => Some(until),
-                Some(act) => {
-                    let what = self.socket.run(&act);
-                    self.observe(shared, what);
-                    continue;
-                }
-                // Connected, or outdated for good: waiting for what comes.
-                None => None,
-            };
-            let received = match until {
-                Some(until) => heard.recv_timeout(until.saturating_duration_since(now)),
+            let received = match connection::next(&self.state, now) {
+                Some(Do::Wait(until)) => heard.recv_timeout(until.saturating_duration_since(now)),
+                // Connected, or stuck or outdated for good: waiting for what comes.
                 None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                // Due now (at the start, or a look whose time came): only the time has come.
+                Some(_) => Err(RecvTimeoutError::Timeout),
             };
-            match received {
+            let event = match received {
                 Ok(ToThread::Job(job)) => {
                     let verdicts = self.requests.ask(&self.state, job);
                     self.carry_out(verdicts);
+                    continue;
                 }
-                Ok(ToThread::Retry) => {
-                    self.state = connection::decide(&self.state, &Event::Command(Command::Retry)).expect("trying again is never refused");
-                }
+                Ok(ToThread::Retry) => Event::Command(Command::Retry),
                 // An older one's end, closed when the thread was no longer connected, is no news.
                 Ok(ToThread::Ended { n, what }) if self.subscribed == Some(n) => {
                     self.subscribed = None;
-                    self.observe(shared, what);
+                    Event::Observed { what, at: Instant::now() }
                 }
-                Ok(ToThread::Ended { .. }) => {}
-                Err(RecvTimeoutError::Timeout) => self.observe(shared, Observed::Tick),
+                Ok(ToThread::Ended { .. }) => continue,
+                Err(RecvTimeoutError::Timeout) => Event::Observed { what: Observed::Tick, at: Instant::now() },
                 Err(RecvTimeoutError::Disconnected) => return,
-            }
+            };
+            self.turn(shared, &event);
         }
+    }
+
+    /// One turn of the machine on `event`, through the socket.
+    fn turn(&mut self, shared: &Shared, event: &Event) {
+        let mut world = Seen { socket: &mut self.socket, shared, shown: &mut self.shown, subscribed: &mut self.subscribed };
+        self.state = connection::turn(&self.state, &mut world, event);
     }
 
     /// Does what the machine said of each request.
@@ -311,22 +313,17 @@ impl ConnectionThread {
     }
 
     /// Subscribes on the thread's connection, unless it has; a reader thread forwards the snapshots
-    /// and tells the thread when the stream ends: the service going, or gone.
-    fn subscribe(&mut self, shared: &Arc<Shared>, ended: &Sender<ToThread>) {
+    /// and tells the thread when the stream ends: the service going, or gone. `Closed` when the
+    /// subscription can't be made.
+    fn subscribe(&mut self, shared: &Arc<Shared>, ended: &Sender<ToThread>) -> Option<Observed> {
         if self.subscribed.is_some() {
-            return;
+            return None;
         }
-        let Some(connection) = self.socket.take() else { return };
+        let connection = self.socket.take()?;
         // With what the app watches now (after a reconnect too), held until the watcher is in
         // place, so a change meanwhile isn't lost between the two.
         let watching = shared.watching.lock().unwrap();
-        let mut snapshots = match connection.subscribe(watching.clone()) {
-            Ok(snapshots) => snapshots,
-            Err(_) => {
-                drop(watching);
-                return self.observe(shared, Observed::Closed);
-            }
-        };
+        let Ok(mut snapshots) = connection.subscribe(watching.clone()) else { return Some(Observed::Closed) };
         *shared.watcher.lock().unwrap() = snapshots.watcher().ok();
         drop(watching);
         self.subscriptions += 1;
@@ -343,32 +340,46 @@ impl ConnectionThread {
             };
             let _ = ended.send(ToThread::Ended { n, what });
         });
+        None
+    }
+}
+
+/// The socket as the thread's turns go through it: each state decided is shown to the app at once
+/// (a slow step, a hello or a Shutdown, shows what it's for meanwhile), and once no longer
+/// connected, a subscription left ends and its end is no news.
+struct Seen<'a> {
+    socket: &'a mut Socket,
+    shared: &'a Shared,
+    shown: &'a mut Option<State>,
+    subscribed: &'a mut Option<u64>,
+}
+
+impl World for Seen<'_> {
+    fn now(&self) -> Instant {
+        self.socket.now()
     }
 
-    fn observe(&mut self, shared: &Shared, what: Observed) {
-        self.state =
-            connection::decide(&self.state, &Event::Observed { what, at: Instant::now() }).expect("observations are never refused");
-        if matches!(self.state, State::Connected { .. }) {
-            return;
-        }
-        // The connection of a hello that led nowhere is dropped, not kept open. One from another
-        // build leads to its Shutdown, which is sent on it.
-        if connection::next(&self.state, Instant::now()) != Some(Do::Shutdown) {
-            drop(self.socket.take());
-        }
-        // No longer connected: a subscription left ends, and its end is no news.
-        self.subscribed = None;
-        if let Some(watcher) = shared.watcher.lock().unwrap().take() {
-            watcher.close();
-        }
+    fn run(&mut self, act: &Do) -> Observed {
+        self.socket.run(act)
     }
 
-    /// Tells the app the state, when it changed.
-    fn show(&mut self, shared: &Shared) {
-        if self.shown.as_ref() != Some(&self.state) {
-            self.shown = Some(self.state.clone());
-            shared.live(Live::Connection(self.state.clone()));
+    fn observed(&mut self, state: &State) {
+        self.socket.observed(state);
+        if !matches!(state, State::Connected { .. }) {
+            *self.subscribed = None;
+            if let Some(watcher) = self.shared.watcher.lock().unwrap().take() {
+                watcher.close();
+            }
         }
+        show(self.shown, self.shared, state);
+    }
+}
+
+/// Tells the app `state`, when it isn't the one it was last told.
+fn show(shown: &mut Option<State>, shared: &Shared, state: &State) {
+    if shown.as_ref() != Some(state) {
+        *shown = Some(state.clone());
+        shared.live(Live::Connection(state.clone()));
     }
 }
 

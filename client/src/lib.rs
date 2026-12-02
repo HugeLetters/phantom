@@ -551,6 +551,15 @@ impl World for Socket {
             }
         }
     }
+
+    /// Keeps the connection a hello came through only while the next step uses it: connected, the
+    /// client takes it ([`Socket::take`]); a service of another build is asked to stop on it
+    /// ([`Do::Shutdown`]). Any other is dropped, not kept open.
+    fn observed(&mut self, state: &State) {
+        if !matches!(state, State::Connected { .. }) && connection::next(state, Instant::now()) != Some(Do::Shutdown) {
+            self.client = None;
+        }
+    }
 }
 
 /// Off Unix there's no process on a socket to tell: a Terminate fails, saying so.
