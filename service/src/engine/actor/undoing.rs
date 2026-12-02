@@ -845,14 +845,17 @@ impl Actor {
             return self.start_rename(id, name, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
         if let Some((id, partly_deleted)) = self.by_hash(&entry.info_hash).map(|t| (t.id, !t.record.delete_failed.is_empty())) {
-            // A partial Delete's torrent the crash left in the list: taken out now, then on. Any
-            // other in the list made it back.
-            let half_taken = id == entry.id && entry.action == UndoAction::Delete && partly_deleted;
-            if !half_taken {
+            // Under another id, it was added again before the undo's check (an add waits for an undo
+            // under way): refused as that check would have (#400), with nothing of it back.
+            if id != entry.id {
+                return self.undo_ended(seq, entry.id, Err(refused(entry.undoable(of), CantUndo::InList, Vec::new())));
+            }
+            // A partial Delete's torrent the crash left in the list: taken out now, then on. Under
+            // its own id otherwise, it made it back.
+            if !(entry.action == UndoAction::Delete && partly_deleted) {
                 return self.undo_ended(seq, entry.id, Ok(entry.undoable(of)));
             }
-        }
-        // Cut short before its check, it may be refused still (#371): while nothing of it is back, as
+        } // Cut short before its check, it may be refused still (#371): while nothing of it is back, as
         // it would have been, with nothing put at the other's place meanwhile.
         if !trash::any_back(&entry.put_back)
             && let Some(why) = self.another_has(&entry)

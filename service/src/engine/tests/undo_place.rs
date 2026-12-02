@@ -663,3 +663,32 @@ async fn undos_over(engine: &Engine) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
+
+/// A crash between an undo's start being saved and its check, its torrent added again by hand
+/// before (#400): the start after refuses it as the check would have, as in the list already. The
+/// torrent added again stays as it is, and the files stay in the Trash.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_a_crash_cut_short_before_its_check_whose_torrent_was_added_again_is_refused() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let source = complete_torrent(dir.path()).await;
+    let a = add(&engine, &downloads, source.clone(), false).await.unwrap().id;
+    wait_for(&engine, a, Status::Seeding).await;
+    engine.command(a, TorrentCommand::Delete).await.unwrap();
+    let trash = bytes_in(&dir.path().join("trash"));
+    let again = add(&engine, &downloads, source, false).await.unwrap().id;
+    assert_ne!(again, a);
+    until(&engine, again, |s| matches!(s, Status::Downloading { .. })).await;
+    engine.inspect(|actor| actor.save_undoing_unchecked()).await;
+    engine.kill().await;
+
+    let engine = super::engine(dir.path()).await;
+    undos_over(&engine).await;
+    let left = engine.subscribe().borrow().snapshot.left.last().unwrap().why.clone();
+    assert_eq!(left, proto::Leave::Refused { why: proto::CantUndo::InList, stranded: vec![] });
+    assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [again], "the one added again, alone");
+    assert_eq!(bytes_in(&dir.path().join("trash")), trash, "its files stay in the Trash");
+    assert_eq!(top(&engine).await, None, "dropped");
+    engine.stop().await;
+}
