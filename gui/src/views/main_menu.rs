@@ -54,10 +54,15 @@ pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
         .label(client::display::main_menu())
         .on_press(|s: &mut Phantom| toggle(s));
     let trigger = crate::ui::keyed_el(BUTTON, ui.glyph_el(trigger));
-    let entries = entries(&menu_bar::build(s, AROUND), &s.main_menu);
+    let entries = drawn(s);
     let on_sub = |s: &mut Phantom, id: &str, open: bool| s.main_menu.set(id, open);
     let close = |s: &mut Phantom| close(s);
     ui.pull_down("main-menu", trigger, open, entries, pick, on_sub, close, overlays)
+}
+
+/// The main menu's entries, as it's drawn now.
+pub fn drawn(s: &Phantom) -> Vec<Entry> {
+    entries(&menu_bar::build(s, AROUND), &s.main_menu)
 }
 
 /// Opens the main menu, over whatever else was open, or closes it.
@@ -254,9 +259,9 @@ fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
     out
 }
 
-/// What a pick in the main menu does: a submenu's row opens it; any other item runs as the menu
-/// bar's would, if the menu bar still offers it.
-fn pick(s: &mut Phantom, id: &str, tx: &mut Tx) {
+/// What a pick in the main menu does: a submenu's row opens it; any other item closes the menu and
+/// runs as the menu bar's would, if the menu bar still offers it.
+pub fn pick(s: &mut Phantom, id: &str, tx: &mut Tx) {
     if id.starts_with(MENU) || id.starts_with(SUB) {
         // A click on a submenu's row closed every open submenu, its own menu among them, as it
         // does for any pick; the row is in that menu, so it opens again with the row's submenu.

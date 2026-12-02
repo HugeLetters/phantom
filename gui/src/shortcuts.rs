@@ -26,12 +26,20 @@
 //!
 //! Keys a focused control takes (Return and ⌫ in the link field) are its own: Rune hands the app
 //! only those the focused control leaves.
+//!
+//! While a menu is open (the row menu, the file menu, the columns menu, the main menu ☰), a key it
+//! shows beside an item runs that item, on the menu's selection, and closes the menu, as AppKit's
+//! menus do ([`in_menu`], #612); every other shortcut waits until it's closed. The palette and
+//! the clash dialog take none.
 
 use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use crate::commands::{Command, OnFiles, OnTorrents, TOGGLE_KEY, on_files, toggle};
+use crate::menu::{Menu, Open};
 use crate::model::{Phantom, details_torrent, look_at_file, remove_selected, selected_torrents};
 use crate::platform::{Show, open_torrent, press_torrent};
+use crate::ui::Entry;
+use crate::views::{file_menu, main_menu, row_menu};
 
 /// A key with the modifiers that must be held, and no others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +156,20 @@ impl Chord {
         key && cmd_held == self.cmd && shift == self.shift && !alt && !ctrl
     }
 
+    /// The chord `ev` is on this platform, if it's one of the keys a command can have.
+    pub fn of(ev: &KeyEvent) -> Option<Chord> {
+        let key = match &ev.key {
+            Key::Command(c) => Named::Letter(c.to_ascii_lowercase()),
+            Key::Enter => Named::Return,
+            Key::Backspace => Named::Backspace,
+            Key::Delete => Named::Delete,
+            Key::Text(t) if t == " " => Named::Space,
+            _ => return None,
+        };
+        let cmd = ev.mods.cmd || (ev.mods.ctrl && PLATFORM != KeyPlatform::Mac) || matches!(ev.key, Key::Command(_));
+        Some(chord(key, cmd, ev.mods.shift)).filter(|c| c.matches(ev))
+    }
+
     /// The key event that is this chord, as this platform's Rune reports it: off macOS the
     /// primary modifier is the Control key, `cmd` and `ctrl` both. The main menu sends it for an
     /// item of macOS's that hands the window its key.
@@ -213,7 +235,7 @@ pub fn by_hint(shown: &str) -> Option<Command> {
 }
 
 /// Runs the shortcut `ev` is, while nothing modal is open (a menu, the palette, a dialog); whether
-/// it was one.
+/// it was one. An open menu's own keys are [`in_menu`]'s.
 pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.menu.is_open() || s.palette.is_open() || s.clash.is_some() {
         return false;
@@ -229,6 +251,39 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
         (Command::Files(_) | Command::Sheet(_), _) => unreachable!("the torrent list's keys are no file or sheet command's"),
     }
     true
+}
+
+/// A key while a menu is open: the item that shows it beside its label, in the menu or any of its
+/// submenus, runs as its pick does, which closes the menu; one greyed does nothing. Whether the
+/// menu showed it. What's matched is the hint drawn, so a key does only what the menu says. The
+/// columns menu shows no keys.
+pub fn in_menu(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Menu::Open(open) = s.menu else { return false };
+    let Some(hint) = Chord::of(ev).map(Chord::hint) else { return false };
+    let (entries, pick): (_, fn(&mut Phantom, &str, &mut Tx)) = match open {
+        Open::Row { .. } => (row_menu::drawn(s, open), row_menu::pick),
+        Open::File { .. } => (file_menu::drawn(s), file_menu::pick),
+        Open::Main => (main_menu::drawn(s), main_menu::pick),
+        Open::Columns { .. } => return false,
+    };
+    match showing(&entries, &hint) {
+        Some((id, true)) => pick(s, &id, tx),
+        Some((_, false)) => {}
+        None => return false,
+    }
+    true
+}
+
+/// The entry of `entries`, or of their submenus, that shows `hint`: its id, and whether it can be
+/// picked.
+fn showing(entries: &[Entry], hint: &str) -> Option<(String, bool)> {
+    let shows = |h: &Option<String>| h.as_deref().is_some_and(|h| h.trim_end_matches(main_menu::HINT_END) == hint);
+    entries.iter().find_map(|entry| match entry {
+        Entry::Choice { id, hint: h, .. } if shows(h) => Some((id.to_string(), true)),
+        Entry::Disabled { id, hint: h, .. } if shows(h) => Some((id.to_string(), false)),
+        Entry::Sub { entries, .. } => showing(entries, hint),
+        Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Title(_) | Entry::Separator => None,
+    })
 }
 
 /// Space while the torrent list has the focus, before the list itself sees it: the selection pauses

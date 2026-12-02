@@ -60,6 +60,10 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   declaration (`menu_bar.rs`; `the_main_menu_shows_the_menu_bars_items_greyed_as_it_greys_them`),
   and the same windows in Window ▸ (Phantom, and Settings while it's open; `the_main_menus_window_list_is_the_macs`).
   What's the Mac's alone (About, Hide, Help's search) is left out.
+- **A key an open menu shows runs its item**, as AppKit's menus do: on the menu's selection, closing
+  the menu (the row, file and main menus; the main menu's submenus too, as the menu bar's keys work
+  while one of its menus is open). Other shortcuts wait until the menu is closed; the palette and
+  the clash dialog take none (`shortcuts::in_menu`, `gui/src/tests/menu_keys.rs`, #612).
 
 ## Sheets and windows
 

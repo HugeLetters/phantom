@@ -275,6 +275,25 @@ fn a_pick_in_the_main_menu_runs_its_item() {
     assert!(rt.state.torrents.iter().any(|t| t.id == 0), "back in the list by Edit ▸ {undo}");
 }
 
+/// A key the main menu shows, in any of its menus, runs its item and closes it, as the menu bar's
+/// keys do while one of its menus is open (#612): Edit ▸ Copy's copies the selection's link, View ▸
+/// Command Palette…'s opens the palette.
+#[test]
+fn a_key_the_main_menu_shows_runs_its_item_and_closes_it() {
+    let mut rt = on_linux(MemoryService::new().with_torrents(vec![torrent(0, "A")]), LAYOUTS[0], true);
+    tap(&mut rt, "rows/0");
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    assert!(main_open(&rt));
+    shortcut(&mut rt, crate::commands::OnTorrents::CopyMagnet);
+    assert_eq!(rt.copy_request.take().as_deref(), Some(format!("magnet:?xt=urn:btih:{:040x}&dn=A", 0).as_str()));
+    assert!(!main_open(&rt), "the key closes it");
+
+    tap(&mut rt, crate::views::main_menu::BUTTON);
+    shortcut(&mut rt, crate::commands::InApp::Palette);
+    assert!(!main_open(&rt), "the key closes it");
+    assert!(rt.state.palette.is_open(), "the palette opens");
+}
+
 /// The Window submenu lists the windows the Mac's Window menu does: "Phantom" (the main window,
 /// declared, also while it's closed) and, from AppKit's list of the app's windows, Settings while
 /// it's open (`Desk::shown` is that list here). Picking Settings brings it to the front.
