@@ -4885,3 +4885,12 @@ fn an_off_file_deleted_with_checks_held_while_files_dont_match_isnt_let_go_of() 
         DeleteFile { pack: 1, file: 2 },
     ]);
 }
+
+/// #649's generated run, from #623's fix: a file put back by hand (the torrent's own bytes, another
+/// file) while another is missing, then a crash. The start doesn't check it (Missing files), and
+/// nothing has read the file put back: it isn't counted till a check does, whatever it holds.
+#[test]
+fn a_file_put_back_before_a_crash_isnt_counted_till_its_checked() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 1 }, PutBack { pack: 0, file: 0 }, Kill]);
+}
