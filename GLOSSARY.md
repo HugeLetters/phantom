@@ -122,7 +122,7 @@ Set the chosen files of a torrent that are on disk to Off, then move them to the
 the file list focused, or in the file menu, which offers it while a chosen file is on disk). Off
 comes first, so the torrent never misses a file it gets; a chosen file that isn't on disk is left as
 it is, nothing else moves, and nothing is ever erased. Files that couldn't move are still where they were,
-Off all the same, and said so. A file that went is forgotten at once: nothing of it is read from
+Off all the same, and said so (on a drive with no Trash, as Delete has it, none move). A file that went is forgotten at once: nothing of it is read from
 the Trash or offered to peers. It can be undone, as a Remove or a Delete is: one step of Undo per
 Move to Trash, which puts back what's still in the Trash and each file's priority as it was, then
 checks the torrent.
@@ -192,7 +192,9 @@ _Avoid_: stop, abort, pause (Pause only changes what's wanted)
 Remove a torrent and move the files it downloaded to the Trash, so they can still be put back.
 Nothing else in its destination moves, and nothing is ever erased. The torrent leaves the list at
 once, and its files go to the Trash meanwhile. On a drive with no Trash nothing moves, the Delete
-is refused, and the torrent comes back; if only some could go, it comes back stopped, with an error
+is refused, and the torrent comes back. On Linux a drive has no Trash too when the only trash
+Phantom may use for it is the home trash on another drive: going there would copy the files and
+then delete them, and nothing is moved across drives; if only some could go, it comes back stopped, with an error
 naming what's left, and Delete can be tried again, or the torrent removed; nothing else, as
 resuming or checking it would make the trashed files again. It
 stays so after a restart, and while its drive is away. A Delete under way when Phantom stops is

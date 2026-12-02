@@ -165,9 +165,13 @@ async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     std::fs::write(&target, vec![7u8; 261144]).unwrap();
     let was = as_it_is(&target);
 
-    let engine =
-        super::engine_polling(dir.path(), Duration::from_millis(20), Duration::from_millis(20), Default::default(), Default::default())
-            .await;
+    let engine = super::engine_polling(
+        dir.path(),
+        Duration::from_millis(20),
+        Duration::from_millis(20),
+        crate::engine::trash::into(dir.path().join("trash"), Default::default(), Default::default()),
+    )
+    .await;
     let id = add_made(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), true).await.unwrap().id;
     let b = index_of(&engine, id, "b.bin").await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();

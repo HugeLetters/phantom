@@ -1063,7 +1063,8 @@ pub struct Kept {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum KeptWhy {
     /// Its volume has no Trash, such as some external drives and network shares: Phantom won't
-    /// erase it instead.
+    /// erase it instead. On Linux, also a drive with no trash Phantom may write, whose items would
+    /// go to the home trash on another drive: copied there and deleted, which Phantom never does.
     NoTrash,
     /// Moving it failed otherwise, e.g. it's locked; `detail` is the system's text.
     Failed { detail: String },

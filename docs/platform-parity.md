@@ -26,6 +26,7 @@ works there.
 |---|---|
 | Moving to the FreeDesktop trash, an undo putting back its own item | `service/src/engine/trash.rs`, `mod freedesktop` |
 | Trash items returned or put back, `.trashinfo` kept in step | `platform::untrashed`, `platform::retrashed`; the same tests |
+| Nothing goes to a trash on another drive: where the `trash` crate would copy an item into the home trash and delete it (its drive has no `.Trash/<uid>` or `.Trash-<uid>` it may write, and the top can't take a new one), Delete and Move to Trash keep it, as the Mac does on a drive with no Trash ("The drive has no Trash") | `service/src/platform/freedesktop.rs` (`goes`, `verdict`, `guarded`), its tests; `a_delete_the_trash_would_copy_across_drives_keeps_the_files_as_with_no_trash` |
 | Keeping awake while downloading (the logic) | `service/src/awake.rs`, `held_exactly_while_on_and_downloading` |
 | A folder's disk and free space | `platform::disk` (`statvfs`); `service/src/engine/space.rs` tests |
 | A rename that never replaces | `platform::rename_excl` (`renameat2`); `service/src/engine/tests/moving.rs` |
