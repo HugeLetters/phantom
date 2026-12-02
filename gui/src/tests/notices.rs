@@ -597,6 +597,10 @@ fn an_error_arriving_while_typing_stays_in_the_bar_and_leaves_the_focus() {
     assert_eq!(focused(&rt), before, "the error moved no focus");
     assert!(!rt.state.bar.is_open() && rt.find("notices-panel").is_none(), "and opened nothing");
     assert_eq!(drawn_text(&rt, "notice-text").as_deref(), Some("Failed"), "it shows in the bar");
+    let tree = rt.accessibility_tree();
+    let live = tree.nodes.iter().filter(|(_, n)| n.live() == Some(rune::accesskit::Live::Polite));
+    let read: Vec<_> = live.filter_map(|(_, n)| n.label().or(n.value()).map(str::to_owned)).collect();
+    assert!(read.iter().any(|t| t == "Failed"), "VoiceOver reads it out, politely: {read:?}");
     rt.paste("def");
     settle(&mut rt);
     assert_eq!(rt.state.magnet.text, "abcdef", "and every key after it goes to the field");

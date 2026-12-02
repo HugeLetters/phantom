@@ -1074,7 +1074,9 @@ pub struct AppIcon {
 /// the old image until its render is done, then swaps (no white tile in between). Renders don't
 /// pile up while a color is dragged: at most one runs (resvg, in Rune's worker, which can't be
 /// called off once begun), and `svg` waits for it, each newer one replacing the one waiting, so
-/// the ones between are never rendered at all ([`Drawn::drive`], [`Drawn::promote`]).
+/// the ones between are never rendered at all ([`Drawn::drive`], [`Drawn::promote`]). Rune
+/// skips a render whose `Image` is dropped only while it waits in its queue (rune#2785): its
+/// workers take several at once and run each to the end, so dropping stale renders isn't enough.
 struct Drawn {
     id: &'static str,
     half: Appearance,
