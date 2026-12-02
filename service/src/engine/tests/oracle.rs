@@ -875,11 +875,12 @@ impl World {
     async fn know_missing(&mut self) {
         let Some(id) = self.id else { return };
         let known = |phase: &super::super::machine::Phase| (0..3).filter_map(|f| Some((f, missing_in(phase, f)?))).collect();
-        let looked = self.engine().inspect(move |a| {
+        // Stopping, as a case that failed has left it: nothing is known, and its first failure is the one told.
+        let looked = self.engine().try_inspect(move |a| {
             let t = a.torrents.get(&id)?;
             Some((known(&t.lifecycle.phase), super::super::actor::progress(t).iter().map(|b| *b as usize).eq(SIZES)))
         });
-        (self.missing, self.had_all) = looked.await.unwrap_or_default();
+        (self.missing, self.had_all) = looked.await.ok().flatten().unwrap_or_default();
     }
 
     async fn put(&mut self, file: usize, kind: Kind, path: PathBuf) {
@@ -1198,7 +1199,11 @@ impl World {
         if let Some(meanwhile) = meanwhile {
             // Under way, or over without meeting what holds it: some do nothing here.
             let held = std::time::Instant::now();
-            while !gate.waiting() && !super::super::trash::waiting(&trash) && held.elapsed() < SIZE_CHECK_EVERY * 5 {
+            // A Delete or a TrashFile is caught after its first item, however long that takes on a
+            // slow machine: the Put that follows must not meet its folder being taken apart (#736). It
+            // either waits at the trash's gate or is answered.
+            let patience = if matches!(what, Do::Delete | Do::TrashFile { .. }) { PATIENCE } else { SIZE_CHECK_EVERY * 5 };
+            while !gate.waiting() && !super::super::trash::waiting(&trash) && held.elapsed() < patience {
                 if task.is_finished() && !matches!(what, Do::Check | Do::Resume | Do::Add | Do::Normal { .. } | Do::Undo) {
                     break;
                 }

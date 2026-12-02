@@ -2856,11 +2856,31 @@ impl Sut {
     /// disk as it is: until then a file written at a missing file's path may look the same as
     /// before, and the next step could change the disk under the check it leads to. The actor
     /// answers between size checks, so the next one after the count is read starts after.
-    fn size_check_from_now(&self) {
-        let count = || self.rt.block_on(self.engine().inspect(|actor| actor.size_checks));
-        let start = count();
+    ///
+    /// A size check skips a torrent librqbit is checking and forgets which of its files it found
+    /// replaced (`look_at_files`), so one that ran while a check was under way looked at nothing: the
+    /// count it's after is one that began while none was, unless `held` keeps checks from ever ending
+    /// (#736).
+    fn size_check_from_now(&self, held: bool) {
+        let state = || {
+            self.rt.block_on(self.engine().inspect(move |actor| {
+                let checking = actor
+                    .torrents
+                    .values()
+                    .any(|t| t.lib.torrent().is_some_and(|h| matches!(h.stats().state, librqbit::TorrentStatsState::Initializing { .. })));
+                (actor.size_checks, checking && !held)
+            }))
+        };
         let deadline = Instant::now() + SETTLE;
-        while count() == start {
+        // The count at the last look at which no check was under way.
+        let mut start = None;
+        loop {
+            let (count, checking) = state();
+            match (start, checking) {
+                (Some(start), false) if count > start => return,
+                (_, false) => start = start.or(Some(count)),
+                (_, true) => start = None,
+            }
             assert!(Instant::now() < deadline, "no size check in {SETTLE:?}");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -3214,7 +3234,7 @@ impl StateMachineTest for EngineModel {
                 | Step::DestinationGone { .. }
                 | Step::DestinationBack { .. }
         ) {
-            sut.size_check_from_now();
+            sut.size_check_from_now(model.checks_held);
         }
         sut.let_go_settled();
         sut.settle(model);

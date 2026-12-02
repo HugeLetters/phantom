@@ -741,7 +741,11 @@ async fn a_delete_after_a_move_that_left_the_persons_file_takes_the_folder_whole
     // torrent's file can be, so it's no file put back (`Gone::fits`). One that fits would be checked as it
     // came, and found the person's (ADR 0014 step 4), racing the Delete.
     let extra = bytes(8 * PIECE, 0x33);
-    std::fs::write(elsewhere.join("pack/a.bin"), &extra).unwrap();
+    // Whole at once: a file created empty and then written is one a check may meet while it still fits
+    // (#736), as the person's in `missing_with_the_persons_file_checked` is looked at.
+    let staged = dir.join("extra-staged");
+    std::fs::write(&staged, &extra).unwrap();
+    std::fs::rename(&staged, elsewhere.join("pack/a.bin")).unwrap();
     engine.command(id, TorrentCommand::Delete).await.unwrap();
     assert!(engine.listing().await.iter().all(|t| t.id != id), "deleted");
     assert!(!elsewhere.join("pack").exists(), "its folder went whole");
