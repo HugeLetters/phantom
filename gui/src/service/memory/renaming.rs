@@ -1,12 +1,14 @@
 //! The fake's Rename (#331), as the engine's: an action on the undo stack, carried out as it starts
 //! (the fake's disk renames at once), whose undo renames it back. Refused as the engine refuses
-//! it: by its lifecycle (as a Move), where something is at the new name on the pretend disk
+//! it, by the same ladder (`lifecycle::moving::ladder`): by its lifecycle (as a Move), while a file
+//! it gets is gone from the pretend disk (ADR 0014), where something is at the new name on the pretend disk
 //! ([`taken_on_disk`](MemoryService::taken_on_disk)), or where another torrent in the list keeps its
 //! files; its own name does nothing. The row shows the new name, and its info's as the original.
 //! ⌘Z on a Rename whose torrent is moving is refused rather than wait.
 
 use std::path::{Path, PathBuf};
 
+use lifecycle::moving::{self as stages, AtName, Go};
 use lifecycle::undo::{Part, What};
 use lifecycle::{Event, Phase};
 use proto::{AbsolutePath, Action, CantUndo, TorrentCommand, TorrentId, TorrentRefusal};
@@ -35,32 +37,57 @@ impl MemoryService {
         let m = self.machines.get(&id).ok_or(TorrentRefusal::NotInList)?;
         lifecycle::decide(&m.state, &Event::Command(Action::Rename))?;
         let was = self.disk_name(id).ok_or(TorrentRefusal::NoInfoYet)?;
-        if was == name {
-            return Ok(None);
-        }
         let destination = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
-        self.name_free(id, &destination, name)?;
+        let shown = self.torrents.iter().find(|t| t.id == id).map(|t| t.display_name().to_owned()).unwrap_or_default();
+        let anothers = AbsolutePath::new(destination.clone())
+            .ok()
+            .and_then(|folder| self.anothers(id, &folder, Some(name)).map(|_| AbsolutePath::new(folder.join(name)).expect("absolute")));
+        let asked = stages::Asked {
+            shown: &shown,
+            checking: m.state.phase.being_checked(),
+            missing: self.gone_from_disk(id),
+            to: stages::To::Own,
+            name: Some(if was == name { AtName::Own } else { self.at_name(id, &destination, name) }),
+            anothers,
+            found: Ok(Vec::new()),
+            answer: None,
+        };
+        match stages::ladder(&asked) {
+            Ok(Go::Moves) => {}
+            Ok(Go::Nothing) => return Ok(None),
+            Err(stages::Refused::Torrent(why)) => return Err(why),
+            Err(stages::Refused::Destination(reason)) => {
+                return Err(TorrentRefusal::DestinationUnavailable { action: Action::Rename, reason });
+            }
+        }
         self.take_name(id, name);
         Ok(Some(was))
     }
 
-    /// Whether torrent `id` can take the name `name` in `folder`, as the engine judges it for a
-    /// Rename and a Move under a new name (#270): nothing on the pretend disk at it, and it isn't
-    /// another listed torrent's place.
-    pub(super) fn name_free(&self, id: TorrentId, folder: &Path, name: &str) -> Result<(), TorrentRefusal> {
+    /// Whether a file torrent `id` gets is gone from the pretend disk, whatever its phase says
+    /// (ADR 0014): a Move or a Rename is refused then, as the engine's.
+    pub(super) fn gone_from_disk(&self, id: TorrentId) -> bool {
+        let Some(m) = self.machines.get(&id) else { return false };
+        let gets = self.files.get(&id).into_iter().flatten().filter(|f| f.priority == proto::Priority::Normal);
+        gets.into_iter().any(|f| m.on_disk.get(&f.index) == Some(&None))
+    }
+
+    /// What's at the name `name` in `folder` for torrent `id`, as the engine finds it for a Rename
+    /// and a Move under a new name (#270): something on the pretend disk, or another listed
+    /// torrent's place. The fake has no inodes: it never finds the torrent itself in another spelling.
+    pub(super) fn at_name(&self, id: TorrentId, folder: &Path, name: &str) -> AtName {
         let at = folder.join(name);
         let path = || AbsolutePath::new(at.clone()).expect("absolute");
         let folded = |p: &Path| p.to_string_lossy().to_lowercase();
         if self.taken_on_disk.iter().any(|p| folded(p) == folded(&at)) {
-            return Err(TorrentRefusal::NameTaken { path: path() });
+            return AtName::Taken(path());
         }
         let theirs = self.torrents.iter().filter(|t| t.id != id).find(|t| t.location.as_deref().is_some_and(|l| folded(l) == folded(&at)));
         match theirs {
-            Some(other) => Err(TorrentRefusal::NameOfAnother { path: path(), other: other.display_name().to_owned() }),
-            None => Ok(()),
+            Some(other) => AtName::Anothers { path: path(), other: other.display_name().to_owned() },
+            None => AtName::Free,
         }
     }
-
     /// Torrent `id` is called `name` on disk from now: its row shows it, its info's as the original.
     pub(super) fn take_name(&mut self, id: TorrentId, name: &str) {
         if let Some([only]) = self.files.get_mut(&id).map(Vec::as_mut_slice) {
@@ -107,5 +134,50 @@ impl MemoryService {
             matches!(&s.what, What::Action(parts)
                 if matches!(parts.get(&id), Some(Part::Doing(r)) if matches!(r.action, proto::UndoAction::Remove | proto::UndoAction::Delete)))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proto::{Content, File, Priority, Status, TorrentInfo};
+
+    use super::*;
+
+    /// As the engine's (ADR 0014): a Rename while a file it gets is gone from disk is refused,
+    /// whatever its phase, so during a check too ("wait for the check to finish"), and it keeps its
+    /// name. A Rename's undo renames it back through the same `rename`, so it's refused so too.
+    #[test]
+    fn a_rename_while_a_file_is_missing_is_refused() {
+        let checking = TorrentInfo {
+            id: 0,
+            info_hash: format!("{:040x}", 0),
+            name: Some("Album".into()),
+            status: Status::Checking,
+            content: Some(Content { size_bytes: 1 << 20, full_size_bytes: 1 << 20, progress_bytes: 1 << 20 }),
+            uploaded_bytes: 0,
+            download_bytes_per_sec: 0,
+            upload_bytes_per_sec: 0,
+            live_peers: 0,
+            original_name: None,
+            trackers: Vec::new(),
+            location: None,
+            actions: proto::Actions::default(),
+        };
+        let file = |index, path: &str| File {
+            index,
+            path: path.into(),
+            size_bytes: 1 << 19,
+            progress_bytes: 1 << 19,
+            priority: Priority::Normal,
+            missing: false,
+            mismatched: false,
+            on_disk: true,
+        };
+        let mut fake = MemoryService::new()
+            .with_torrents(vec![checking])
+            .with_files(0, vec![file(0, "a.flac"), file(1, "b.flac")])
+            .with_missing(0, &[1]);
+        assert_eq!(fake.rename(0, "Disc"), Err(TorrentRefusal::BeingChecked));
+        assert_eq!(fake.disk_name(0).as_deref(), Some("Album"), "it keeps its name");
     }
 }

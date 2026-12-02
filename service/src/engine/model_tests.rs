@@ -584,10 +584,27 @@ impl Pack {
         matches!(self.status(), Status::Seeding | Status::Downloading) && !self.letting_go && !self.deleting && !self.delete_failed
     }
 
-    /// Whether a Move or a Rename of it is refused for a file it's missing: one it knows of, or one
-    /// gone since the last size check, which the engine makes first, whatever it's doing (a check
-    /// due, under way or cancelled too: ADR 0014). Nothing moves.
+    /// Whether a Move of it is refused, by the engine's ladder (`lifecycle::moving::ladder`) over
+    /// what the model knows: into the pack's other destination, with nothing at its paths there
+    /// (`movable`), so only for a file it gets that's missing. Nothing moves.
     fn refuses_a_move(&self, disk: &[OnDisk; FILES]) -> bool {
+        let asked = lifecycle::moving::Asked {
+            shown: "",
+            checking: self.checking,
+            missing: self.missing_a_file(disk),
+            to: lifecycle::moving::To::Folder { unreachable: None, there_already: false, into_itself: false },
+            name: None,
+            anothers: None,
+            found: Ok(Vec::new()),
+            answer: None,
+        };
+        lifecycle::moving::ladder(&asked).is_err()
+    }
+
+    /// Whether a file it gets is missing: one it knows of, or one gone since the last size check,
+    /// which the engine makes first, whatever it's doing (a check due, under way or cancelled too:
+    /// ADR 0014).
+    fn missing_a_file(&self, disk: &[OnDisk; FILES]) -> bool {
         let unknown = self.checking || self.unchecked;
         !self.missing.is_empty()
             || (0..FILES).any(|f| self.gone(disk, f) || (unknown && !self.off[f] && disk[f] == OnDisk::Absent && self.bar[f]))

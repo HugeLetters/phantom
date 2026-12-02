@@ -3,7 +3,8 @@
 //! [`moves_take`](MemoryService::moves_take) seconds of the app clock to do, its progress shown
 //! meanwhile. What's asked of the torrent waits its turn behind it; a Remove or a Delete cancels it
 //! first, and so does one waiting behind it on its lane; its destination going restores it. Refused
-//! as the engine refuses it: into the folder it's in already, or into one inside its own. As it
+//! as the engine refuses it, by the same ladder (`lifecycle::moving::ladder`) over what the fake
+//! knows: into the folder it's in already, or into one inside its own, say. As it
 //! starts, the Moves to Trash of it leave the stack, moved (the shared rule, `lifecycle::undo`). A folder
 //! [`holding`](MemoryService::holding) a file of the torrent's already clashes, refused until the
 //! person chooses; one a move [`fails into`](MemoryService::move_failing) fails it halfway, and it's
@@ -12,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use lifecycle::moving::{self as stages, Stage};
+use lifecycle::moving::{self as stages, AtName, Go, Stage};
 use lifecycle::undo::{Part, What};
 use lifecycle::{Event, Observation, Phase};
 use proto::{AbsolutePath, Action, Clash, NotMoved, Refusal, TorrentId, TorrentRefusal, UndoAction};
@@ -98,43 +99,32 @@ impl MemoryService {
         if let Err(why) = lifecycle::decide(&m.state, &Event::Command(Action::Move)) {
             return refused(why);
         }
-        // Not while a file it gets is gone from the pretend disk, whatever its phase (ADR 0014), as the
-        // engine's.
-        let gets = self.files.get(&id).into_iter().flatten().filter(|f| f.priority == proto::Priority::Normal);
-        let missing = gets.into_iter().any(|f| m.on_disk.get(&f.index) == Some(&None));
-        if let Err(why) = lifecycle::may_move(&m.state.phase, missing) {
-            return refused(why);
-        }
         let from = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
-        if from == **to {
-            return refused(TorrentRefusal::AlreadyThere);
-        }
-        if let Some(location) = self.location(t)
-            && to.starts_with(&location)
-        {
-            return refused(TorrentRefusal::IntoItself);
-        }
-        if let Some(new_name) = new_name
-            && let Err(why) = self.name_free(id, to, new_name)
-        {
-            return refused(why);
-        }
-        if self.anothers(id, to, new_name).is_some() {
-            let path = AbsolutePath::new(to.join(new_name.unwrap_or(&name))).expect("absolute");
-            return refused(TorrentRefusal::AnothersFiles { path });
-        }
+        let into = stages::To::Folder {
+            unreachable: None,
+            there_already: from == **to,
+            into_itself: self.location(t).is_some_and(|location| to.starts_with(&location)),
+        };
         // What the folder holds is at the torrent's own name, not a new one.
         let taken = new_name.is_none() && self.holding.contains(&**to);
-        let files = self.clash_files(id, to).unwrap_or_default();
-        match clash {
-            None if taken => return refused(TorrentRefusal::Clash { files }),
-            // Answered for what's there no more, as the engine judges it (#270).
-            Some(answer) if taken && let Some(changed) = files.iter().find(|f| !answer.found.contains(f)) => {
-                return refused(TorrentRefusal::ClashChanged { path: changed.path.clone() });
-            }
-            None | Some(_) => {}
-        }
-        // A folder that holds it holds every file of it.
+        let found = if taken { self.clash_files(id, to).unwrap_or_default() } else { Vec::new() };
+        let anothers = self.anothers(id, to, new_name).map(|_| AbsolutePath::new(to.join(new_name.unwrap_or(&name))).expect("absolute"));
+        let asked = stages::Asked {
+            shown: &name,
+            checking: m.state.phase.being_checked(),
+            missing: self.gone_from_disk(id),
+            to: into,
+            name: new_name.map(|new_name| self.at_name(id, to, new_name)),
+            anothers,
+            found: Ok(found),
+            answer: clash,
+        };
+        match stages::ladder(&asked) {
+            Ok(Go::Moves) => {}
+            Ok(Go::Nothing) => return Some(None),
+            Err(stages::Refused::Torrent(why)) => return refused(why),
+            Err(stages::Refused::Destination(reason)) => return Some(Some((id, Failure::Refused(Refusal::Destination { reason })))),
+        } // A folder that holds it holds every file of it.
         let adopts = taken && clash.is_some_and(|a| a.choice == Clash::UseExisting);
         let adopted = self.files.get(&id).into_iter().flatten().filter(|_| adopts).map(|f| f.index).collect();
         self.moving
@@ -150,7 +140,7 @@ impl MemoryService {
     }
 
     /// A name torrent `id` could take in `to`, as the engine finds one: its own with ` (2)`, ` (3)`…
-    /// (before the extension, for a torrent of one file), the first that `name_free` accepts and no
+    /// (before the extension, for a torrent of one file), the first `at_name` finds free and no
     /// other torrent has a path at.
     pub(super) fn free_name_for(&self, id: TorrentId, to: &AbsolutePath) -> Result<proto::FileName, Failure> {
         let gone = || Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotInList });
@@ -163,10 +153,9 @@ impl MemoryService {
         };
         for n in 2..=proto::FileName::MAX_NUMBER {
             let free = proto::FileName::numbered(stem, n, extension).ok_or_else(gone)?;
-            match self.name_free(id, to, &free) {
-                Ok(()) => {}
-                Err(TorrentRefusal::NameTaken { .. } | TorrentRefusal::NameOfAnother { .. }) => continue,
-                Err(why) => return Err(Failure::Refused(Refusal::Torrent { id, why })),
+            match self.at_name(id, to, &free) {
+                AtName::Free => {}
+                AtName::Own | AtName::Itself { .. } | AtName::Taken(_) | AtName::Anothers { .. } => continue,
             }
             if self.anothers(id, to, Some(&free)).is_none() {
                 return Ok(free);
