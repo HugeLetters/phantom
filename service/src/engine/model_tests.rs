@@ -1635,9 +1635,11 @@ impl Model {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
                     // Out of librqbit (as its destination is away too, #694), one replaced by hand at its
                     // path isn't counted till a check reads it. Away, nothing looks at its path: one
-                    // deleted since is as it was when it went (#707).
+                    // deleted since is as it was when it went (#707). Nor while its Delete waits, which
+                    // lists it as it was (#706).
                     let replaced = |f: usize| {
-                        (p.unavailable || (p.out && disk[f] != OnDisk::Absent)) && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
+                        (p.unavailable || (p.out && (disk[f] != OnDisk::Absent || p.deleting)))
+                            && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
                     };
                     let counted =
                         |f: usize| !p.off[f] && p.have[f] && !p.missing.contains_key(&f) && !p.uncounted.contains(&f) && !replaced(f);
@@ -4910,5 +4912,23 @@ fn a_file_put_back_by_hand_set_off_and_moved_is_the_torrents_once_set_normal_aga
         SetPriority { id: 0, file: 2, priority: Priority::Off },
         Move(0),
         SetPriority { id: 0, file: 2, priority: Priority::Normal },
+    ]);
+}
+
+/// #706, found by PR #700's long runs: a file deleted by hand, a crash, another put back by hand while
+/// the torrent is out of librqbit, then its Delete held at the Trash and undone. While the undo waits,
+/// the torrent is listed again as it was: the file put back still isn't counted, as no check has read
+/// it (the engine's `Torrent::replaced`). The model took the file as gone from its path (it's in the
+/// Trash meanwhile), so it no longer called it replaced and counted it.
+#[test]
+fn a_file_replaced_by_hand_stays_uncounted_while_its_torrents_undone_delete_waits() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        DeleteFile { pack: 1, file: 1 },
+        Kill,
+        PutBack { pack: 1, file: 0 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
     ]);
 }
