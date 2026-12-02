@@ -137,7 +137,8 @@ pub struct Saved {
     /// The pieces librqbit had of each file, by index, as a check began (#374): a check must find
     /// every one of them in a file, plus any more (a piece, of one it had none of), for it to be the
     /// torrent's. Kept for a file till a check finds it the torrent's, across a crash or a cancel too;
-    /// never lowered by what a check read of a file that wasn't (`notes::bar`).
+    /// never lowered by what a check read of a file that wasn't (`notes::bar`), nor by a let-go of a
+    /// file it shares a piece with ([`Record::let_go`], #723).
     #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "bar", with = "ranges")]
     pub before_check: Vec<Pieces>,
     /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again
@@ -521,12 +522,27 @@ impl Record {
     }
 
     /// Lets go of its files `pieces` (`letgo`), written ahead: their notes go, so each is got from
-    /// nothing, not missing, once it's Normal again (#374).
-    pub fn let_go(&mut self, pieces: letgo::Pieces) {
+    /// nothing, not missing, once it's Normal again (#374). The pieces they share with its other
+    /// files, of those `had` (as librqbit saves them, `bitv`), stay in those files' bar
+    /// (`before_check`): what was had of a file isn't lowered by a neighbour let go of, so a file put
+    /// at its path by hand must still hold them to be the torrent's (#723).
+    pub fn let_go(&mut self, pieces: letgo::Pieces, had: &[u8]) {
+        if let Some(info) = &self.info {
+            let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+            let gone = |p: &u32| pieces.values().any(|(start, end)| (*start..*end).contains(p));
+            let kept: Vec<Pieces> = (super::bitv::file_pieces(had, &lens, info.piece_length).into_iter().enumerate())
+                .map(|(i, of)| match pieces.contains_key(&i) || info.files[i].padding {
+                    true => Pieces::new(),
+                    false => of.into_iter().filter(gone).collect(),
+                })
+                .collect();
+            if kept.iter().any(|k| !k.is_empty()) {
+                self.before_check = super::notes::bar(&self.before_check, &kept);
+            }
+        }
         self.notes.retain(|i, _| !pieces.contains_key(i));
         self.letting_go = letgo::decide(&self.letting_go, &letgo::Event::Found(pieces));
     }
-
     /// The files it gets (those Normal), by index; none known before its info.
     pub fn normal(&self) -> BTreeSet<usize> {
         match &self.gets {
@@ -1069,6 +1085,30 @@ mod tests {
     /// The files in `dir`, by name.
     fn names(dir: &Path) -> BTreeSet<String> {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
+    }
+
+    /// #723: a let-go keeps in each other file's bar the pieces it shares with those let go of, of
+    /// those had: what was had of a file isn't lowered by a neighbour's let-go.
+    #[test]
+    fn a_let_go_keeps_the_shared_pieces_had_in_its_neighbours_bar() {
+        let dir = tempfile::tempdir().unwrap();
+        let Loaded { mut store, .. } = load(dir.path());
+        let mut record = record(&mut store, &torrent(), Wants::Run);
+        // Pieces of 4 bytes: a.bin in 0 and 1, b.bin in 1 and 2, c.bin in 2 to 4.
+        let file = |len, pieces| FileOf { path: PathBuf::from("f"), len, padding: false, pieces };
+        record.info = Some(Info {
+            bytes: Arc::from(Vec::new()),
+            files: vec![file(6, 0..2), file(5, 1..3), file(7, 2..5)],
+            piece_length: 4,
+            name: None,
+        });
+        let c = letgo::Pieces::from([(2, (2, 5))]);
+        let mut had_all = record.clone();
+        had_all.let_go(c.clone(), &[0b1111_1000]);
+        assert_eq!(had_all.before_check, vec![Pieces::new(), [2].into(), Pieces::new()], "b.bin keeps piece 2");
+        let mut not_had = record.clone();
+        not_had.let_go(c, &[0b1101_1000]);
+        assert_eq!(not_had.before_check, Vec::<Pieces>::new(), "piece 2 wasn't had: no bar");
     }
 
     #[test]
