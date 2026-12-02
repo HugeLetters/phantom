@@ -1958,13 +1958,19 @@ fn right_click(rt: &mut Runtime<Phantom>, key: &str) {
 }
 
 /// What opening or revealing (`how`, if anything) shows: the location of each selected torrent, in
-/// the list's order, the service lists the action for.
+/// the list's order, the service lists the action for; a location two torrents share, once.
 fn shown_by(rt: &Runtime<Phantom>, how: Option<Show>) -> Vec<(std::path::PathBuf, Show)> {
     let s = &rt.state;
     let Some(how) = how else { return Vec::new() };
     let selected = selected_torrents(&s.table);
     let offered = s.torrents.iter().filter(|t| selected.contains(&t.id) && t.actions.does(how.action()));
-    offered.filter_map(|t| t.location.clone()).map(|location| (location.into_path_buf(), how)).collect()
+    let mut shown: Vec<(std::path::PathBuf, Show)> = Vec::new();
+    for item in offered.filter_map(|t| t.location.clone()).map(|location| (location.into_path_buf(), how)) {
+        if !shown.contains(&item) {
+            shown.push(item);
+        }
+    }
+    shown
 }
 
 /// Double-clicks the element at `key`, if it's there.
@@ -2331,6 +2337,24 @@ fn a_refused_undo_of_a_remove_tells_its_error_after_removed() {
         tight: false,
     };
     let steps = [Action::AddAll(vec![Link::File(2), Link::File(2)]), Action::Select(2), Action::Remove, Action::Undo(Which::Main)];
+    replay(setup, steps);
+}
+
+/// #600's review, found by the generated test: two torrents of one file share a location; both
+/// selected, Return opens that location once (`platform::show_items` shows an item twice once).
+/// The model expected one Open per torrent.
+#[test]
+fn return_on_two_torrents_at_one_location_opens_it_once() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: true,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let steps = [Action::AddAll(vec![Link::File(2), Link::File(2), Link::BadFile(0)]), Action::ListReturn { id: 2, more: true }];
     replay(setup, steps);
 }
 
