@@ -13,7 +13,7 @@ mod fake;
 #[test]
 fn a_service_of_our_build_is_not_told_to_quit() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     let exe = Path::new(env!("CARGO_BIN_EXE_phantom-service"));
     let mut client = client::Client::connect_or_spawn(exe).unwrap();
 

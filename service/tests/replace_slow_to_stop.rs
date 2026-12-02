@@ -12,7 +12,7 @@ use client::Client;
 #[test]
 fn replacing_a_build_that_is_slow_to_stop_waits_for_it() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     fake::service(fake::Answer::OtherBuild { stopping: Duration::from_secs(7) }, Duration::from_secs(60));
 
     let mut client = Client::connect_or_spawn(env!("CARGO_BIN_EXE_phantom-service").as_ref()).unwrap();

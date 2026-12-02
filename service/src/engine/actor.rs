@@ -60,7 +60,7 @@ use proto::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::bitv;
 use super::files::{self, Expected, Guard, Watcher};
@@ -917,6 +917,11 @@ impl Actor {
     }
 
     async fn handle(&mut self, message: Message) {
+        match &message {
+            Message::Command { ids, command, .. } => debug!(?ids, command = %kind(command), "engine: command"),
+            Message::Moves { moves, .. } => debug!(count = moves.len(), "engine: moves"),
+            _ => {}
+        }
         match message {
             Message::Add { prepared, paused, reply } => self.add(prepared, paused, reply),
             Message::Command { ids, command, reply } => self.arrive(ids, command, reply).await,
@@ -1120,6 +1125,9 @@ impl Actor {
             let wants_changed = next.wants != torrent.lifecycle.wants;
             torrent.meter.wants_changed(torrent.lifecycle.wants, next.wants);
             torrent.lifecycle = next;
+            if kind(&before) != kind(&torrent.lifecycle.phase) {
+                debug!(id, from = %kind(&before), to = %kind(&torrent.lifecycle.phase), "phase changed");
+            }
             // A file that was missing, or returning to a check, has its bytes unreadable: what
             // librqbit said of it last (kept through a check, or saved as the service stopped) isn't
             // counted while it's shown, until its check ends (#290, #366). Only shown: what librqbit
@@ -2546,6 +2554,12 @@ fn broke(detail: &str) -> Broke {
     let lower = detail.to_lowercase();
     let enospc = lower.contains("no space left on device") || lower.contains("os error 28)");
     if enospc { Broke::DiskFull } else { Broke::Librqbit { detail: detail.to_owned() } }
+}
+
+/// A value's variant name, for a debug line: nothing of what it carries (paths, file lists).
+fn kind(value: &impl std::fmt::Debug) -> String {
+    let shown = format!("{value:?}");
+    shown.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default().to_string()
 }
 
 /// What librqbit is doing with a torrent it has.

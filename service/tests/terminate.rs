@@ -46,7 +46,7 @@ fn told_and_gone(socket: &mut Socket, mut service: Child, log: &Path) {
 #[test]
 fn only_a_phantom_service_of_another_build_is_told_to_quit() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     let exe = Path::new(env!("CARGO_BIN_EXE_phantom-service"));
     // The link's own build is another: any file, as only its hash counts.
     let ours = dir.path().join("ours");

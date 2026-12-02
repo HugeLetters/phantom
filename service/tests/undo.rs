@@ -17,7 +17,7 @@ use proto::{AddSource, Refusal, UndoAction, Undoable};
 #[test]
 fn a_remove_is_undone_across_a_restart_of_the_service() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     let service = env!("CARGO_BIN_EXE_phantom-service");
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
 

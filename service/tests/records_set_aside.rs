@@ -10,7 +10,7 @@ use client::Client;
 #[test]
 fn a_database_set_aside_is_reported_with_its_path_to_every_client_and_to_none_at_the_next_start() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     std::fs::write(dir.path().join("data").join("records.db"), b"not a database").unwrap();
     let service = env!("CARGO_BIN_EXE_phantom-service");
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();

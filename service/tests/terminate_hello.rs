@@ -77,7 +77,7 @@ fn wait_for(mut child: Child) -> std::process::ExitStatus {
 #[test]
 fn a_hello_refused_or_unanswered_is_told_to_quit_and_an_updated_build_is_not() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     let copy = dir.path().join("phantom-service");
     std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
     // The link's own build, then the build installed since: only the hash counts.

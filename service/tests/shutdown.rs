@@ -65,7 +65,7 @@ proptest! {
         busy in any::<bool>(),
     ) {
         let dir = tempfile::tempdir().unwrap();
-        fake::isolate(dir.path());
+        let _log = fake::isolate(dir.path());
         let mut client = Client::connect_or_spawn(env!("CARGO_BIN_EXE_phantom-service").as_ref()).unwrap();
         let _others: Vec<Client> = (0..others).map(|_| Client::open().unwrap()).collect();
         if busy {

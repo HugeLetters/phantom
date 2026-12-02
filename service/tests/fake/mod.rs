@@ -13,14 +13,35 @@ use std::time::Duration;
 
 use proto::{Request, Response, socket_path};
 
-/// The data and download dirs in `dir`, for the only test in a binary.
-pub fn isolate(dir: &Path) {
+/// The data and download dirs in `dir`, for the only test in a binary. A service it starts logs
+/// its commands and state changes (`service=debug`) unless `RUST_LOG` says otherwise.
+///
+/// Keep what it returns until the test ends, declared after the temp dir: on drop it prints
+/// `service.log` to stderr, which nextest shows for a failing test and hides for a passing one,
+/// before the dir and the log go.
+#[must_use = "dropped at once, it prints the log before the test ran"]
+pub fn isolate(dir: &Path) -> ServiceLog {
     // SAFETY: each binary holds one test, so nothing else reads the environment meanwhile.
     unsafe {
         std::env::set_var("PHANTOM_DATA_DIR", dir.join("data"));
         std::env::set_var("PHANTOM_DOWNLOAD_DIR", dir.join("downloads"));
+        if std::env::var_os("RUST_LOG").is_none() {
+            std::env::set_var("RUST_LOG", "info,librqbit=warn,librqbit_dht=warn,service=debug");
+        }
     }
     std::fs::create_dir_all(dir.join("data")).unwrap();
+    ServiceLog(dir.join("data").join("service.log"))
+}
+
+/// Prints the service's log when the test is over (see [`isolate`]).
+pub struct ServiceLog(std::path::PathBuf);
+
+impl Drop for ServiceLog {
+    fn drop(&mut self) {
+        if let Ok(log) = std::fs::read_to_string(&self.0) {
+            eprintln!("--- service.log ---\n{log}--- end of service.log ---");
+        }
+    }
 }
 
 /// What the fake does with a request.
