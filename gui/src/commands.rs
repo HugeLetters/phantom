@@ -21,9 +21,12 @@
 //! | `scope` holds | `when` holds                         | Offer      | Palette | Menu bar | Row and file menus |
 //! |---------------|--------------------------------------|------------|---------|----------|--------------------|
 //! | no            |                                      | `Hidden`   | –       | –        | –                  |
-//! | yes           | no                                   | `Disabled` | –       | greyed   | –                  |
+//! | yes           | no                                   | `Disabled` | –       | greyed*  | –                  |
 //! | yes           | only with its torrents back (#468)   | `PutBack`  | –       | greyed   | greyed             |
 //! | yes           | yes, or none                         | `Enabled`  | listed  | enabled  | listed             |
+//!
+//! \* Left out instead for a command that [`Decl::hide_when_off`] (Cancel Check, Cancel Move, Download
+//! Over Them), in the menu bar and the main menu ([`Command::listed_in_bar`]).
 //!
 //! `PutBack` is for the selected torrents an undo is putting back ([`Context::put_back`]): the
 //! service refuses their commands until they're back (nothing waits behind a put-back), so what
@@ -54,6 +57,12 @@ use crate::windows::Which;
 pub struct Decl<C: 'static, H: 'static> {
     /// What a test, a script or a menu picks it by.
     pub id: &'static str,
+    /// Whether the menu bar and the main menu (☰) leave it out while it can't be done, instead of
+    /// greying it (the row menu and the palette leave out every command that can't be done). For
+    /// the few that only matter in a state (a check or a move under way, files that don't match):
+    /// greyed, they'd be noise in every torrent's menu. Judged as if the window had the keyboard:
+    /// what's behind a dialog is greyed, not left out, so the menu keeps its shape.
+    pub hide_when_off: bool,
     /// Its name: what the palette filters by, and the menus show unless they word it for the
     /// selection ([`OnTorrents::wording`]).
     pub name: &'static str,
@@ -402,6 +411,7 @@ impl OnTorrents {
         match self {
             OnTorrents::Resume => Decl {
                 id: "resume",
+                hide_when_off: false,
                 name: "Resume",
                 icon: Some(Icon::Resume),
                 keys: Keys::NONE,
@@ -412,6 +422,7 @@ impl OnTorrents {
             },
             OnTorrents::Pause => Decl {
                 id: "pause",
+                hide_when_off: false,
                 name: "Pause",
                 icon: Some(Icon::Pause),
                 keys: Keys::NONE,
@@ -422,6 +433,7 @@ impl OnTorrents {
             },
             OnTorrents::Check => Decl {
                 id: "check",
+                hide_when_off: false,
                 name: "Check",
                 icon: Some(Icon::Verify),
                 keys: Keys::NONE,
@@ -432,6 +444,7 @@ impl OnTorrents {
             },
             OnTorrents::CancelCheck => Decl {
                 id: "cancel-check",
+                hide_when_off: true,
                 name: display::cancel_check(),
                 icon: Some(Icon::CancelCheck),
                 keys: Keys::NONE,
@@ -442,6 +455,7 @@ impl OnTorrents {
             },
             OnTorrents::CancelMove => Decl {
                 id: "cancel-move",
+                hide_when_off: true,
                 name: display::cancel_move(),
                 icon: Some(Icon::CancelMove),
                 keys: Keys::NONE,
@@ -452,6 +466,7 @@ impl OnTorrents {
             },
             OnTorrents::DownloadOver => Decl {
                 id: "download-over",
+                hide_when_off: true,
                 name: display::download_over(),
                 icon: Some(Icon::DownloadOver),
                 keys: Keys::NONE,
@@ -462,6 +477,7 @@ impl OnTorrents {
             },
             OnTorrents::Open => Decl {
                 id: "open",
+                hide_when_off: false,
                 name: "Open",
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
@@ -472,6 +488,7 @@ impl OnTorrents {
             },
             OnTorrents::Reveal => Decl {
                 id: "reveal",
+                hide_when_off: false,
                 name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
@@ -482,6 +499,7 @@ impl OnTorrents {
             },
             OnTorrents::MoveTo => Decl {
                 id: "move",
+                hide_when_off: false,
                 name: display::move_to(),
                 icon: Some(Icon::MoveTo),
                 keys: Keys::NONE,
@@ -492,6 +510,7 @@ impl OnTorrents {
             },
             OnTorrents::Rename => Decl {
                 id: "rename",
+                hide_when_off: false,
                 name: display::rename(),
                 icon: Some(Icon::Rename),
                 keys: Keys::NONE,
@@ -502,6 +521,7 @@ impl OnTorrents {
             },
             OnTorrents::CopyMagnet => Decl {
                 id: "copy-magnet",
+                hide_when_off: false,
                 name: "Copy magnet link",
                 icon: Some(Icon::Copy),
                 keys: COPY_KEYS,
@@ -512,6 +532,7 @@ impl OnTorrents {
             },
             OnTorrents::Remove => Decl {
                 id: "remove",
+                hide_when_off: false,
                 name: "Remove",
                 icon: Some(Icon::Remove),
                 keys: REMOVE_KEYS,
@@ -522,6 +543,7 @@ impl OnTorrents {
             },
             OnTorrents::Delete => Decl {
                 id: "delete",
+                hide_when_off: false,
                 name: "Delete",
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
@@ -685,6 +707,7 @@ impl OnFiles {
         match self {
             OnFiles::Open => Decl {
                 id: "open",
+                hide_when_off: false,
                 name: "Open",
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
@@ -695,6 +718,7 @@ impl OnFiles {
             },
             OnFiles::Reveal => Decl {
                 id: "reveal",
+                hide_when_off: false,
                 name: display::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
@@ -705,6 +729,7 @@ impl OnFiles {
             },
             OnFiles::Priority(Priority::Normal) => Decl {
                 id: "priority-normal",
+                hide_when_off: false,
                 name: display::priority(Priority::Normal),
                 icon: None,
                 keys: Keys::NONE,
@@ -715,6 +740,7 @@ impl OnFiles {
             },
             OnFiles::Priority(Priority::Off) => Decl {
                 id: "priority-off",
+                hide_when_off: false,
                 name: display::priority(Priority::Off),
                 icon: None,
                 keys: Keys::NONE,
@@ -725,6 +751,7 @@ impl OnFiles {
             },
             OnFiles::MoveToTrash => Decl {
                 id: "trash",
+                hide_when_off: false,
                 name: display::move_to_trash(),
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
@@ -791,6 +818,7 @@ impl InApp {
         match self {
             InApp::AddFile => Decl {
                 id: "add-file",
+                hide_when_off: false,
                 name: "Add file…",
                 icon: Some(Icon::AddFile),
                 keys: ADD_FILE_KEYS,
@@ -802,6 +830,7 @@ impl InApp {
             },
             InApp::Undo => Decl {
                 id: "undo",
+                hide_when_off: false,
                 name: client::display::undo(),
                 icon: Some(Icon::Undo),
                 keys: UNDO_KEYS,
@@ -813,6 +842,7 @@ impl InApp {
             // It opens wherever its window's palette has something to offer: never listed itself.
             InApp::Palette => Decl {
                 id: "palette",
+                hide_when_off: false,
                 name: "Command palette…",
                 icon: Some(Icon::Search),
                 keys: PALETTE_KEYS,
@@ -868,6 +898,7 @@ impl OnSheet {
         match self {
             OnSheet::Done => Decl {
                 id: "done",
+                hide_when_off: false,
                 name: "Done",
                 icon,
                 keys,
@@ -878,6 +909,7 @@ impl OnSheet {
             },
             OnSheet::Cancel => Decl {
                 id: "cancel",
+                hide_when_off: false,
                 name: "Cancel",
                 icon,
                 keys,
@@ -888,6 +920,7 @@ impl OnSheet {
             },
             OnSheet::Restore(Side::Both) => Decl {
                 id: "restore-both",
+                hide_when_off: false,
                 name: "Restore Defaults",
                 icon,
                 keys,
@@ -898,6 +931,7 @@ impl OnSheet {
             },
             OnSheet::Restore(Side::Only(Appearance::Light)) => Decl {
                 id: "restore-light",
+                hide_when_off: false,
                 name: "Restore Defaults ☀",
                 icon,
                 keys,
@@ -908,6 +942,7 @@ impl OnSheet {
             },
             OnSheet::Restore(Side::Only(Appearance::Dark)) => Decl {
                 id: "restore-dark",
+                hide_when_off: false,
                 name: "Restore Defaults ☾",
                 icon,
                 keys,
@@ -918,6 +953,7 @@ impl OnSheet {
             },
             OnSheet::Split(_) => Decl {
                 id: "split",
+                hide_when_off: false,
                 name: "Split",
                 icon,
                 keys,
@@ -932,6 +968,7 @@ impl OnSheet {
             },
             OnSheet::Join(_) => Decl {
                 id: "join",
+                hide_when_off: false,
                 name: "Join",
                 icon,
                 keys,
@@ -1024,6 +1061,19 @@ impl Command {
             (true, false) if !ctx.put_back.is_empty() && once_back() => Offer::PutBack,
             (true, false) => Offer::Disabled,
         }
+    }
+
+    /// Whether the menu bar and the main menu list it in `ctx`: not for a command that hides when
+    /// off ([`Decl::hide_when_off`]) while it can't be done, even with the keyboard on the window;
+    /// everything else is listed, greyed as [`Command::offer`] says.
+    pub fn listed_in_bar(self, ctx: &Context) -> bool {
+        let hides = match self {
+            Command::Torrents(c) => c.decl().hide_when_off,
+            Command::Files(c) => c.decl().hide_when_off,
+            Command::App(c) => c.decl().hide_when_off,
+            Command::Sheet(c) => c.decl().hide_when_off,
+        };
+        !hides || self.offer(&Context { focus: Focus::List, ..ctx.clone() }) != Offer::Disabled
     }
 
     /// Every command, each kind in its list's order.

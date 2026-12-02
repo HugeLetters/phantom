@@ -328,8 +328,10 @@ fn a_pick_in_the_main_menu_runs_its_item() {
 
     tap(&mut rt, crate::views::main_menu::BUTTON);
     let torrent_menu = click_row(&mut rt, "main-menu", "Torrent");
-    click_row(&mut rt, &format!("{torrent_menu}-sub"), "Cancel Check");
-    assert!(main_open(&rt), "a greyed item is no pick");
+    // Cancel Check applies to no running torrent: left out, not greyed (#711).
+    let labels: Vec<String> = rows(&rt, &format!("{torrent_menu}-sub")).into_iter().map(|r| r.label).collect();
+    assert!(!labels.iter().any(|l| l == "Cancel Check"), "{labels:?}");
+    assert!(main_open(&rt));
 
     press(&mut rt, Key::Escape, Mods::default());
     assert!(!main_open(&rt), "Escape closes it");

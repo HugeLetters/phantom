@@ -3,7 +3,8 @@
 //! back as its [`Pick`] ([`run`]), done only if the menu built then still offers the very same one,
 //! for the same torrents: a menu left open acts on what it was opened for, or not at all.
 //!
-//! Unlike the row menu and the palette, what doesn't apply is greyed, and titles are in title case.
+//! Unlike the row menu and the palette, what doesn't apply is greyed, and titles are in title case;
+//! but the commands that hide when off ([`commands::Decl::hide_when_off`]) are left out then.
 //! What's behind an open dialog, menu or palette, or behind Settings or a file picker, is greyed.
 //! A key runs once: the Torrent menu's are only shown ([`Keys::Shown`]) and run in the window
 //! (`shortcuts`), so a field keeps its ⌫ and Space; the others are AppKit's to match
@@ -245,29 +246,35 @@ fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
         // key then (and AppKit matches none), but still work picked.
         let keys = if files && matches!(c, Remove | Delete) { None } else { keys };
         let enabled = Command::from(c).offer(ctx) == Offer::Enabled;
+<<<<<<< HEAD
         let Spec { id, name, icon, .. } = c.spec();
         own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()), icon)
+=======
+        let Spec { id, name, .. } = c.spec();
+        let item = own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()));
+        // Cancel Check and the like are left out while they don't apply ([`Command::listed_in_bar`]).
+        Command::from(c).listed_in_bar(ctx).then_some(item)
+>>>>>>> 074e2707 (Cancel Check, Cancel Move and Download Over Them are left out of the menus while they don't apply (#711))
     };
     let of = |c: OnTorrents| item(c, c.spec().keys.first().copied());
-    Menu {
-        name: "Torrent",
-        items: vec![
-            of(Open),
-            of(Reveal),
-            Item::Separator,
-            item(commands::toggle(s).unwrap_or(Pause), Some(TOGGLE_KEY)),
-            of(Check),
-            of(CancelCheck),
-            of(CancelMove),
-            of(DownloadOver),
-            Item::Separator,
-            of(MoveTo),
-            of(Rename),
-            Item::Separator,
-            of(Remove),
-            of(Delete),
-        ],
-    }
+    let sep = Some(Item::Separator);
+    let items = vec![
+        of(Open),
+        of(Reveal),
+        sep.clone(),
+        item(commands::toggle(s).unwrap_or(Pause), Some(TOGGLE_KEY)),
+        of(Check),
+        of(CancelCheck),
+        of(CancelMove),
+        of(DownloadOver),
+        sep.clone(),
+        of(MoveTo),
+        of(Rename),
+        sep.clone(),
+        of(Remove),
+        of(Delete),
+    ];
+    Menu { name: "Torrent", items: tidy(items.into_iter().flatten().collect()) }
 }
 
 /// The palette's item is the front window's: Settings' opens there ([`run`]), as its palette offers
@@ -397,4 +404,19 @@ fn title_case(name: &str) -> String {
         }
     });
     cased.collect::<Vec<String>>().join(" ")
+}
+
+/// No separator first, last, or next to another: what was between them was left out.
+fn tidy(items: Vec<Item>) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::with_capacity(items.len());
+    for item in items {
+        let after_one = out.last().is_none_or(|i| matches!(i, Item::Separator));
+        if !(matches!(item, Item::Separator) && after_one) {
+            out.push(item);
+        }
+    }
+    if matches!(out.last(), Some(Item::Separator)) {
+        out.pop();
+    }
+    out
 }
