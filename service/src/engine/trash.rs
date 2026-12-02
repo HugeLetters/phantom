@@ -485,6 +485,12 @@ fn put_back_items(
             }
             continue;
         }
+        // Newest first: an older item whose path one put back here holds (a file a partial Delete
+        // moved, then the person's written there and moved by the Delete again) stays in the
+        // Trash: nothing goes back over the person's file (#677).
+        if back.iter().any(|b| item.from.starts_with(&b.from)) && std::fs::symlink_metadata(&item.from).is_ok() {
+            continue;
+        }
         if let Err(blocked) = can_go_back(item, destination, &Copies::default()) {
             failed = Some(PutBackError::Blocked(blocked));
             break;

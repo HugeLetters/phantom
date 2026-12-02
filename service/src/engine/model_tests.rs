@@ -1203,7 +1203,15 @@ impl Model {
         let Some(items) = items.filter(|items| fits && items.iter().all(free) && pack.is_none_or(|k| !self.unavailable[k])) else {
             return Answer::Err;
         };
+        // Newest first: an older item at a path a newer one put back holds stays in the Trash, as
+        // nothing goes back over a file (#677: the person's, written where a partial Delete moved
+        // one, then moved by the Delete again).
+        let mut stays = Vec::new();
         for t in items.iter().rev() {
+            if t.files.iter().any(|&(f, _)| self.disk[t.pack][f] != OnDisk::Absent) {
+                stays.push(t.n);
+                continue;
+            }
             for &(f, on_disk) in &t.files {
                 self.disk[t.pack][f] = on_disk;
                 self.put_back.insert((t.pack, f));
@@ -1214,7 +1222,7 @@ impl Model {
                 self.litter[t.pack] = true;
             }
         }
-        self.in_trash.retain(|t| !undo.items.contains(&t.n));
+        self.in_trash.retain(|t| !undo.items.contains(&t.n) || stays.contains(&t.n));
         let held = self.checks_held;
         let back = match now.unwrap_or(undo.back) {
             Torrent::Magnet => Torrent::Magnet,
@@ -3663,6 +3671,30 @@ fn a_delete_aborted_while_it_waits_is_undone_across_a_stop_or_a_crash() {
             end,
         ]);
     }
+}
+
+/// #677: a Delete going file by file (a file of the person's beside them) cut short by a crash after
+/// its first, a.bin; the person writes their own a.bin there, Deletes again, and takes that Delete
+/// back while it runs. Its rollback puts back what both Deletes moved, newest first: the person's
+/// a.bin, then the first Delete's would go back over it, so it stays in the Trash. The torrent is
+/// checked and its a.bin doesn't match. The engine recorded one item per path, so it put the old
+/// copy back and left the person's in the Trash.
+#[test]
+fn an_undo_of_a_delete_again_puts_back_the_file_written_by_hand_and_leaves_the_partial_ones_in_the_trash() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Add { pack: Some(0), paused: true },
+        HoldTrash,
+        WriteMine { pack: 0 },
+        Delete(1),
+        Kill,
+        HoldTrash,
+        Overwrite { pack: 0, file: 0 },
+        Delete(1),
+        Undo,
+        ReleaseTrash,
+    ]);
 }
 
 /// B1 of #217's review: a Delete going file by file, aborted after its first file, then a crash:

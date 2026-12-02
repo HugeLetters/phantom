@@ -219,7 +219,9 @@ since (one set Normal and downloaded again) goes to the Trash first; anything el
 the undo, and the old copy stays in the Trash. Of a Remove or Delete: the torrent comes back as
 it was, with its id, its destination, its priorities and what it had downloaded, and a Delete's
 files come back from the Trash to where they were; of a selection's, every torrent in it, each on
-its own. A partial Delete undoes what it moved. Of a Rename: it's renamed back, as a Rename is (never
+its own. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
+first, and an older file whose path is taken by then (the person's, written there and moved by the
+second) stays in the Trash. Of a Rename: it's renamed back, as a Rename is (never
 over something at its old name, nor while it moves to another folder). The last
 20 Removes, Deletes, Moves to Trash and Renames can be undone, last first; Pause, Resume, a priority, Add
 and Check aren't undone, and there's no redo. Refused, with why, when
