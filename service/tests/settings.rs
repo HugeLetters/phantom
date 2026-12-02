@@ -156,6 +156,8 @@ struct Case {
     /// In the order they were added.
     order: Vec<usize>,
     torrents: Vec<Vec<u8>>,
+    /// Prints the service's log when the case is dropped.
+    _log: fake::ServiceLog,
 }
 
 fn connect() -> Client {
@@ -237,14 +239,14 @@ fn keeps_awake(pid: &str) -> bool {
 
 impl Case {
     fn new(root: &Path) -> Self {
-        fake::isolate(root);
+        let log = fake::isolate(root);
         for i in 0..2 {
             std::fs::create_dir_all(folder(root, i)).unwrap();
         }
         let torrents = packs(root);
         let mut client = connect();
         let stored = Stored::of(&client.settings().unwrap());
-        Self { root: root.to_owned(), client, stored, added: BTreeMap::new(), order: Vec::new(), torrents }
+        Self { root: root.to_owned(), client, stored, added: BTreeMap::new(), order: Vec::new(), torrents, _log: log }
     }
 
     /// The list once no torrent is checking: what a restart's done with them.

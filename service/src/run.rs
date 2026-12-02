@@ -22,7 +22,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::{awake, engine, machine, settings};
 use engine::{Destination, Engine, Failure};
@@ -265,6 +265,8 @@ pub async fn main() -> Result<()> {
                     Event::Command(command) => info!("{decided:?}: {command:?}"),
                     Event::Observed { what, .. } => info!("{decided:?}: {what:?}"),
                 }
+            } else if decided != state {
+                debug!("{decided:?} after {event:?}");
             }
             state = decided;
             lifetime.send_replace(state.clone());
@@ -475,11 +477,30 @@ async fn serve(stream: UnixStream, service: Arc<Service>) {
     service.observe(Observed::Closed);
 }
 
+/// A request as a debug line says it: its kind, and for a command which, never what it carries (a
+/// source, a path, a setting's value).
+fn request_name(request: &Request) -> String {
+    match request {
+        Request::Torrents { ids, command } => {
+            let shown = format!("{command:?}");
+            let name = shown.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
+            format!("Torrents {name} ids={ids:?}")
+        }
+        other => {
+            let shown = format!("{other:?}");
+            shown.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default().to_string()
+        }
+    }
+}
+
 async fn serve_requests(stream: UnixStream, service: &Service) -> Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut lines = BufReader::new(reader).lines();
     while let Some(line) = lines.next_line().await? {
         let request = serde_json::from_str::<Request>(&line);
+        if let Ok(request) = &request {
+            debug!(request = %request_name(request), "request");
+        }
         // A change answers for its own restart, even one that failed and stops the service.
         let changes = matches!(request, Ok(Request::SetSetting { .. } | Request::UndoSetting));
         let response = match (request, service.admit()) {

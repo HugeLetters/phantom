@@ -15,7 +15,7 @@ mod fake;
 #[test]
 fn a_sigterm_as_the_socket_appears_is_handled() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     let log = dir.path().join("service.log");
     let out = std::fs::File::create(&log).unwrap();
     let mut service = Command::new(env!("CARGO_BIN_EXE_phantom-service"))

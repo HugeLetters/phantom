@@ -18,7 +18,7 @@ use proto::{AbsolutePath, Direction, Refusal, Setting, SettingName, SpeedLimit, 
 #[test]
 fn settings_changes_are_undone_newest_first() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     let service = env!("CARGO_BIN_EXE_phantom-service");
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
     assert!(matches!(client.undo_setting(), Err(Failure::Refused(Refusal::NothingToUndo))), "nothing yet");

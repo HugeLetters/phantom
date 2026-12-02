@@ -14,7 +14,7 @@ use proto::{AddSource, Refusal, Setting};
 #[test]
 fn a_subscriber_gets_a_snapshot_at_once_then_one_per_change_with_what_it_watches() {
     let dir = tempfile::tempdir().unwrap();
-    fake::isolate(dir.path());
+    let _log = fake::isolate(dir.path());
     let service = env!("CARGO_BIN_EXE_phantom-service");
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
 
