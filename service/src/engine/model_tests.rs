@@ -378,6 +378,10 @@ struct Pack {
     /// Its destination went while it was checked, or not checked: nothing is known of what it had
     /// while it's away, so only a note tells a file it had once it's back.
     had_unknown: bool,
+    /// The bar a check must clear for each file (the record's `before_check`): it had the file as a
+    /// check began, and no check since found it its own. While a check is under way or was cancelled,
+    /// a file with a bar that isn't there is missing: a Move or a Rename is refused (ADR 0014).
+    bar: [bool; FILES],
     /// The files at their paths that aren't its own (#374): its last check found none of each, and no
     /// note names it. Its files don't match while there are any; nothing writes into them.
     theirs: BTreeSet<usize>,
@@ -472,6 +476,8 @@ impl Pack {
         self.letting_go = false;
         self.unchecked = false;
         self.uncounted.extend(std::mem::take(&mut self.missing));
+        // What it had as it began is the bar, kept till a check finds the file its own.
+        (0..FILES).filter(|&f| self.have[f]).for_each(|f| self.bar[f] = true);
         if held {
             self.checking = true;
             return;
@@ -502,6 +508,8 @@ impl Pack {
         for f in (0..FILES).filter(|&f| self.off[f] && disk[f] != OnDisk::Absent && self.have[f]) {
             self.noted[f] = Note::Read;
         }
+        // Those it took for its own have met the bar; the others keep it for the next check.
+        (0..FILES).filter(|&f| self.noted[f] == Note::Read).for_each(|f| self.bar[f] = false);
         let have = self.have;
         self.left_by(disk, inodes, &have, &noted);
     }
@@ -580,7 +588,9 @@ impl Pack {
     /// gone since the last size check, which the engine makes first, whatever it's doing (a check
     /// due, under way or cancelled too: ADR 0014). Nothing moves.
     fn refuses_a_move(&self, disk: &[OnDisk; FILES]) -> bool {
-        !self.missing.is_empty() || (0..FILES).any(|f| self.gone(disk, f))
+        let unknown = self.checking || self.unchecked;
+        !self.missing.is_empty()
+            || (0..FILES).any(|f| self.gone(disk, f) || (unknown && !self.off[f] && disk[f] == OnDisk::Absent && self.bar[f]))
     }
 
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.
@@ -672,6 +682,7 @@ impl Model {
                     granted: [false; FILES],
                     noted: [Note::None; FILES],
                     had_unknown: false,
+                    bar: [false; FILES],
                     theirs: BTreeSet::new(),
                     left: BTreeSet::new(),
                 };
@@ -5070,5 +5081,18 @@ fn a_delete_file_by_file_that_leaves_the_folder_empty_takes_it_too() {
         Add { pack: Some(1), paused: false },
         TrashFiles { id: 2, files: vec![1] },
         Selection { delete: true, ids: vec![1, 2] },
+    ]);
+}
+
+/// A Check finds a file deleted by hand and gets it from nothing; it's moved, deleted again, and a
+/// check of it is cancelled: the bar the first check left (what was had of it as it began, met by no
+/// check since) says it's missing, and the Move is refused (ADR 0014). The model had no bar.
+#[test]
+fn a_move_after_a_cancelled_check_is_refused_for_a_file_below_an_earlier_checks_bar() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![DeleteFile { pack: 0, file: 2 }, Check(0), Move(0)]),
+        Burst(vec![DeleteFile { pack: 0, file: 2 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
     ]);
 }
