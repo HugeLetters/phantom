@@ -1649,6 +1649,12 @@ impl Actor {
         self.watcher.as_ref().expect("the watcher started").watched()
     }
 
+    /// Whether the file watcher has had an event for `path`, of any kind.
+    #[cfg(test)]
+    pub(super) fn watcher_heard(&self, path: &Path) -> bool {
+        self.watcher.as_ref().expect("the watcher started").heard(path)
+    }
+
     #[cfg(test)]
     pub(super) fn seeding(&self) -> seeding::Limits {
         self.seeding

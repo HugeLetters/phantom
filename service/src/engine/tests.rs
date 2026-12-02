@@ -251,24 +251,36 @@ async fn settled(engine: &Engine) {
     tokio::join!(polls(engine, 2), size_checks(engine, 2));
 }
 
-/// Waits until the engine's file watcher reports a change under `folder`: FSEvents starts
-/// watching a moment after it's asked to. A file is made and removed there until a report comes.
-#[cfg(target_os = "macos")]
-async fn watching(engine: &Engine, folder: &Path) {
-    let probe = folder.join(".watched");
-    for _ in 0..100 {
-        let seen = engine.inspect(|a| a.changes_seen).await;
+/// Waits until the engine's file watcher is live in `folder`, and what it reported before has
+/// reached the engine: a file is made there, a new one each time, until an event for it comes.
+/// FSEvents starts watching a moment after it's asked to, and a loaded machine stretches that.
+///
+/// The probe is a file made and kept: a file made and removed may come as no event (the debouncer
+/// drops a path created and removed in one batch), and macOS reports a change to a file made
+/// moments ago as another creation, so a removal or a mode change of the probe was heard on some
+/// runs and on a loaded macOS runner on none for 30 s (#678).
+async fn reported_in(engine: &Engine, folder: &Path) {
+    static PROBES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    for _ in 0..40 {
+        let probe = folder.join(format!(".watched-{}", PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         std::fs::write(&probe, b"").unwrap();
-        std::fs::remove_file(&probe).unwrap();
         // The watcher gathers events for `files::DEBOUNCE` before it reports them.
         for _ in 0..100 {
-            if engine.inspect(move |a| a.changes_seen > seen).await {
+            let heard = probe.clone();
+            if engine.inspect(move |a| a.watcher_heard(&heard)).await {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
-    panic!("the watcher never reported a change under {}", folder.display());
+    panic!("the watcher never reported a change in {}", folder.display());
+}
+
+/// Waits until the engine's file watcher is watching `folder`: on macOS (FSEvents) it reports a
+/// change there, as [`reported_in`].
+#[cfg(target_os = "macos")]
+async fn watching(engine: &Engine, folder: &Path) {
+    reported_in(engine, folder).await;
 }
 
 /// Waits until the engine's file watcher is watching `folder`. Elsewhere than macOS (inotify) the
