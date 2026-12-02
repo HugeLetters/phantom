@@ -30,13 +30,16 @@
 //! While a menu is open (the row menu, the file menu, the columns menu, the main menu ☰), a key it
 //! shows beside an item runs that item, on the menu's selection, and closes the menu, as AppKit's
 //! menus do ([`in_menu`], #612); every other shortcut waits until it's closed. The palette and
-//! the clash dialog take none.
+//! the clash dialog take none. The notices popover is modal for the list's keys (#789): while it's
+//! open a torrent's or a file's shortcut and Space do nothing, and Escape closes it first; the
+//! app's (⌘Z, ⌘P) still run. One rule decides it all, [`overlay::blocks_keys`].
 
 use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, toggle};
 use crate::menu::{Menu, Open};
 use crate::model::{Phantom, look_at_file, remove_selected, selected_torrents};
+use crate::overlay::{self, Shortcuts};
 use crate::platform::{Show, open_torrents, press_torrents};
 use crate::ui::Entry;
 use crate::views::{file_menu, main_menu, row_menu};
@@ -234,13 +237,18 @@ pub fn by_hint(shown: &str) -> Option<Command> {
     Command::all().filter(|c| !matches!(c, Command::Files(_) | Command::Sheet(_))).find(|c| c.spec().hint().as_deref() == Some(shown))
 }
 
-/// Runs the shortcut `ev` is, while nothing modal is open (a menu, the palette, a dialog); whether
-/// it was one. An open menu's own keys are [`in_menu`]'s.
+/// Runs the shortcut `ev` is, while no overlay holds it ([`overlay::blocks_keys`]: a menu, the
+/// palette, a dialog, and for the list's keys the notices popover); whether it was one. An open
+/// menu's own keys are [`in_menu`]'s.
 pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.menu.is_open() || s.palette.is_open() || s.clash.is_some() || s.open_many.is_some() {
+    let Some(command) = command_of(ev).filter(|c| s.mounted.offers(*c)) else { return false };
+    let keys = match command {
+        Command::App(_) => Shortcuts::App,
+        Command::Torrents(_) | Command::Files(_) | Command::Sheet(_) => Shortcuts::List,
+    };
+    if overlay::blocks_keys(s, keys) {
         return false;
     }
-    let Some(command) = command_of(ev).filter(|c| s.mounted.offers(*c)) else { return false };
     // Return is a direct request: an Open of a gone location says so; the ⌘ keys stay silent (#312).
     match (command, ev.key == Key::Enter) {
         (Command::Torrents(OnTorrents::Open), true) => open_by_return(s),
@@ -297,7 +305,7 @@ pub fn open_by_return(s: &mut Phantom) {
 /// Space while the torrent list has the focus, before the list itself sees it: the selection pauses
 /// or resumes, once per press. Whether it was that.
 pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !TOGGLE_KEY.matches(ev) || s.menu.is_open() || s.palette.is_open() || s.clash.is_some() || s.open_many.is_some() {
+    if !TOGGLE_KEY.matches(ev) || overlay::blocks_keys(s, Shortcuts::List) {
         return false;
     }
     if let Some(command) = toggle(s).filter(|c| s.mounted.offers(*c) && !tx.key_repeat()) {
@@ -310,7 +318,7 @@ pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// the file menu offers them, and are the list's even where it doesn't (nothing is selected, or the
 /// file is off disk), so a key meant for a file never reaches the torrent. Whether it was one.
 pub fn on_file_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.menu.is_open() || s.palette.is_open() || s.clash.is_some() || s.open_many.is_some() {
+    if overlay::blocks_keys(s, Shortcuts::List) {
         return false;
     }
     let pressed = OnFiles::ALL.into_iter().find(|c| c.spec().keys.iter().any(|k| k.matches(ev)));

@@ -69,6 +69,25 @@ pub fn up(s: &Phantom) -> Option<Overlay> {
     }
 }
 
+/// The window's keys an overlay may hold: the list's (a torrent's or a file's shortcut, Space), or
+/// the app's (⌘Z, ⌘P, Add file…).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcuts {
+    List,
+    App,
+}
+
+/// Whether the overlay up holds `keys`: every one holds the list's, the notices popover too, which
+/// is modal for them (#789); the app's wait for all but the popover, so ⌘Z still undoes under it.
+/// Escape is the popover's first ([`crate::bar::Bar::close`]).
+pub fn blocks_keys(s: &Phantom, keys: Shortcuts) -> bool {
+    match (up(s), keys) {
+        (None, Shortcuts::List | Shortcuts::App) | (Some(Overlay::Notices), Shortcuts::App) => false,
+        (Some(Overlay::Notices), Shortcuts::List) => true,
+        (Some(Overlay::Menu | Overlay::Clash | Overlay::OpenMany | Overlay::Palette), Shortcuts::List | Shortcuts::App) => true,
+    }
+}
+
 /// A click on the status bar's notice: the popover opens over whatever else was open.
 pub fn press_notices(s: &mut Phantom) {
     s.bar.press();
