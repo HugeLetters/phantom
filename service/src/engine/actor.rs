@@ -362,6 +362,11 @@ pub(super) struct Torrent {
     polled: Polled,
     /// Its files at their paths (by index), as the last size check found them.
     pub(super) there: BTreeSet<usize>,
+    /// Those it gets at their paths that aren't the file its note names (replaced by hand), as the last
+    /// size check found them: out of librqbit (at a start that didn't check it, after a crash or a
+    /// stop), what was had of each isn't shown until a check reads it (ADR 0014: nothing records which
+    /// files were missing).
+    pub(super) replaced: BTreeSet<usize>,
     /// Its seeding round, counted at each poll.
     pub(super) meter: seeding::Meter,
     /// What librqbit reads of it since its last add, until that's over and the files a check read are
@@ -459,6 +464,7 @@ impl Actor {
                 polled,
                 lib: lib::Lib::Out,
                 there: BTreeSet::new(),
+                replaced: BTreeSet::new(),
                 unnoted: None,
                 record,
                 #[cfg(test)]
@@ -1645,6 +1651,12 @@ impl Actor {
             }
         };
         torrent.there = there;
+        torrent.replaced = match seen {
+            Some(Observation::Files(disk)) => {
+                disk.files.iter().filter(|(_, f)| f.at.is_some() && f.noted == lifecycle::disk::Noted::Differs).map(|(&i, _)| i).collect()
+            }
+            Some(_) | None => BTreeSet::new(),
+        };
     }
 
     /// Notes Made the files Phantom made of torrent `id` since it last asked ([`notes`]), and saves
@@ -1846,6 +1858,7 @@ impl Actor {
             lib: lib::Lib::Adding(task),
             polled: Polled::default(),
             there: BTreeSet::new(),
+            replaced: BTreeSet::new(),
             meter: seeding::Meter::new(record.round),
             // Its first check, librqbit's as it adds it.
             unnoted: Some(Unnoted::new()),
@@ -2539,9 +2552,12 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
     }
 }
 
-/// `files` as shown: none counted of those whose bytes can't be read now.
+/// `files` as shown: none counted of those whose bytes can't be read now, nor, out of librqbit, of
+/// those replaced by hand at their paths ([`Torrent::replaced`]).
 fn uncount(files: &mut [File], torrent: &Torrent) {
-    for f in files.iter_mut().filter(|f| torrent.polled.uncounted.contains(&f.index)) {
+    let out = matches!(torrent.lib, lib::Lib::Out) && !matches!(torrent.lifecycle.phase, Phase::Moving { .. });
+    let unknown = |i: &usize| torrent.polled.uncounted.contains(i) || (out && torrent.replaced.contains(i));
+    for f in files.iter_mut().filter(|f| unknown(&f.index)) {
         f.progress_bytes = 0;
     }
 }

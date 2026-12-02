@@ -706,6 +706,7 @@ impl Actor {
             lib: lib::Lib::Out,
             polled,
             there: Default::default(),
+            replaced: Default::default(),
             meter: seeding::Meter::new(record.round),
             unnoted: None,
             record,
