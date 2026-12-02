@@ -1667,6 +1667,8 @@ impl Model {
                             })
                             .collect(),
                     };
+                    // A Delete takes a file its note names at its path, whatever the last check found there.
+                    let noted_now = |f: usize| (disk[f] != OnDisk::Absent && p.noted[f] == Note::Read) || p.noted[f] == Note::Of(inodes[f]);
                     let off_had = match offers(&p.status()) && !files.is_empty() {
                         true => (0..FILES).filter(|&f| p.off[f]).map(|f| p.have[f]).collect(),
                         false => Vec::new(),
@@ -1678,7 +1680,7 @@ impl Model {
                         files,
                         unchecked_progress: if p.unchecked && !p.deleting { vec![0; FILES] } else { Vec::new() },
                         off_had,
-                        leaves: p.left.clone(),
+                        leaves: p.left.iter().copied().filter(|&f| !noted_now(f)).collect(),
                     }
                 }
             })
@@ -1785,7 +1787,10 @@ struct Listed {
     off_had: Vec<bool>,
     /// The files a Delete leaves where they are, as its last check (or a grant since) found them not
     /// its own (the record's `theirs`): compared so a step waits for a check no status shows, such as
-    /// one a grant starts once the torrent runs again (#691).
+    /// one a grant starts once the torrent runs again (#691). Not one whose note names the file at its
+    /// path now, which a Delete takes all the same: Phantom's own, made where the person's was deleted
+    /// by hand, is left in `theirs` or not as a check does or doesn't run since, which a race decides
+    /// (#725).
     leaves: BTreeSet<usize>,
 }
 
@@ -2801,8 +2806,13 @@ impl Sut {
         let unchecked: BTreeSet<TorrentId> = self.rt.block_on(
             engine.inspect(|actor| actor.torrents.iter().filter(|(_, t)| t.lifecycle.phase.unchecked()).map(|(id, _)| *id).collect()),
         );
-        let theirs: BTreeMap<TorrentId, BTreeSet<usize>> =
-            self.rt.block_on(engine.inspect(|actor| actor.torrents.iter().map(|(id, t)| (*id, t.record.theirs.clone())).collect()));
+        let theirs: BTreeMap<TorrentId, BTreeSet<usize>> = self.rt.block_on(engine.inspect(|actor| {
+            actor
+                .torrents
+                .iter()
+                .map(|(id, t)| (*id, t.record.theirs.difference(&crate::engine::actor::noted_now(&t.record)).copied().collect()))
+                .collect()
+        }));
         let torrents = listing
             .into_iter()
             .map(|t| {
@@ -5247,5 +5257,23 @@ fn a_file_put_back_by_hand_and_deleted_before_its_destination_goes_isnt_replaced
         PutBack { pack: 1, file: 0 },
         DeleteFile { pack: 1, file: 0 },
         DestinationGone { pack: 1 },
+    ]);
+}
+
+/// #725, found by the deep hunt: the person overwrites a.bin (its files don't match), Move to Trash
+/// takes b.bin and c.bin, then the person deletes a.bin by hand and Phantom makes it again. Setting
+/// them Off checks the torrent again (a.bin isn't the file it read), and the Trash closes them while
+/// that check reads: whether it read them first decides whether the let-go adds it back. Added back,
+/// it has no a.bin open, makes it, and runs no check: `theirs` still names a.bin. Not added back, it
+/// has the person's a.bin open, the grant finds it gone, and the check that follows ends with none
+/// not its own. Either way a Delete takes Phantom's a.bin, noted: the model said it left it.
+#[test]
+fn a_persons_overwritten_file_deleted_by_hand_after_a_move_to_trash_is_made_again_and_a_delete_takes_it() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Overwrite { pack: 0, file: 0 },
+        TrashFiles { id: 0, files: vec![1, 2] },
+        DeleteFile { pack: 0, file: 0 },
     ]);
 }
