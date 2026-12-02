@@ -360,11 +360,12 @@ struct Pack {
     open: [Option<u32>; FILES],
     /// Added to librqbit in this step, which opens its files afresh.
     reopens: bool,
-    /// Out of librqbit since a restart or a Move, until it's checked or added again: a file at its path
-    /// that isn't the one noted (replaced by hand since) shows none of what was had of it until a check
-    /// reads it (the engine's `Torrent::replaced`, ADR 0014: nothing records which files were missing).
-    /// So is one whose destination is away (`unavailable`), which librqbit no longer holds (#694),
-    /// even if the file is deleted while it's away, as nothing looks at its path then (#707).
+    /// Out of librqbit since a restart, a Move or its destination going (one partly deleted stays in
+    /// it), until it's checked or added again: a file at its path that isn't the one noted (replaced by
+    /// hand since) shows none of what was had of it until a check reads it (the engine's
+    /// `Torrent::replaced`, ADR 0014: nothing records which files were missing). Back with files
+    /// missing, it stays out (#716). So does one whose destination is away (`unavailable`), partly
+    /// deleted too, even if the file is deleted while it's away, as nothing looks at its path then (#694, #707, #724).
     out: bool,
     /// It let go of pieces it had: it's added again without them once it's Ready.
     letting_go: bool,
@@ -378,6 +379,10 @@ struct Pack {
     /// Its destination went while it was checked, or not checked: nothing is known of what it had
     /// while it's away, so only a note tells a file it had once it's back.
     had_unknown: bool,
+    /// The files replaced by hand at their paths as its destination went (there, not the one noted): the
+    /// last look that reached them, which the engine's `Torrent::replaced` keeps while it's away. One
+    /// deleted before it went isn't among them (#734), one deleted since still is (#707).
+    went_replaced: [bool; FILES],
     /// The bar a check must clear for each file (the record's `before_check`): it had the file as a
     /// check began, and no check since found it its own. While a check is under way or was cancelled,
     /// a file with a bar that isn't there is missing: a Move or a Rename is refused (ADR 0014).
@@ -682,6 +687,7 @@ impl Model {
                     granted: [false; FILES],
                     noted: [Note::None; FILES],
                     had_unknown: false,
+                    went_replaced: [false; FILES],
                     bar: [false; FILES],
                     theirs: BTreeSet::new(),
                     left: BTreeSet::new(),
@@ -1463,8 +1469,12 @@ impl Model {
     /// missing files is shown counted, as before it went (#366). It remembers them, to judge once it's back (#464).
     fn destination_gone(&mut self, pack: usize) {
         self.unavailable[pack] = true;
+        let (disk, inodes) = (self.disk[pack], self.inodes[pack]);
         if let Some(p) = self.pack_torrent(pack) {
             p.unavailable = true;
+            p.went_replaced = std::array::from_fn(|f| disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i) if i != inodes[f]));
+            // Taken out of librqbit, which a partly deleted one isn't: it's stopped there.
+            p.out |= !p.delete_failed;
             for &f in &p.missing {
                 p.have[f] = false;
             }
@@ -1612,15 +1622,20 @@ impl Model {
                 },
                 Torrent::Pack(p) => {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
-                    // Out of librqbit (as its destination is away too, #694), one replaced by hand at its
-                    // path isn't counted till a check reads it. Away, nothing looks at its path: one
-                    // deleted since is as it was when it went (#707). Nor while its Delete waits, which
-                    // lists it as it was (#706).
-                    let replaced = |f: usize| {
-                        (p.unavailable || (p.out && (disk[f] != OnDisk::Absent || p.deleting)))
-                            && matches!(p.noted[f], Note::Of(i) if i != inodes[f])
+                    // Out of librqbit, one replaced by hand at its path isn't counted till a check reads it,
+                    // nor while its Delete waits, which lists it as it was (#706). Away (partly deleted
+                    // too, #694, #724), nothing looks at its paths: those replaced as it went stay so,
+                    // deleted since or not (#707, #734).
+                    let replaced = |f: usize| match p.unavailable {
+                        true => p.went_replaced[f],
+                        false => p.out && (disk[f] != OnDisk::Absent || p.deleting) && matches!(p.noted[f], Note::Of(i) if i != inodes[f]),
                     };
-                    let counted = |f: usize| !p.off[f] && p.have[f] && !p.missing.contains(&f) && !p.uncounted.contains(&f) && !replaced(f);
+                    // One whose files don't match shows none had of a file not its own (the engine's
+                    // `mark_mismatched`), whatever was had of it before.
+                    let mismatched = |f: usize| matches!(p.status(), Status::FilesDontMatch) && p.theirs.contains(&f);
+                    let counted = |f: usize| {
+                        !p.off[f] && p.have[f] && !p.missing.contains(&f) && !p.uncounted.contains(&f) && !replaced(f) && !mismatched(f)
+                    };
                     // How far a check has got isn't the model's to say; nothing is known of one not checked.
                     let progress_bytes = match p.status() {
                         _ if p.unchecked => 0,
@@ -5139,5 +5154,63 @@ fn an_undone_delete_rolled_back_at_a_restart_leaves_only_the_persons_file() {
         Delete(3),
         Undo,
         Restart,
+    ]);
+}
+
+/// #716: a file replaced by hand (overwritten, or put back once its destination is back), its torrent
+/// taken out of librqbit as its destination went. Back with a file missing, it's Missing files and
+/// stays out till it's checked: what was had of the file replaced isn't shown till a check reads it
+/// (ADR 0014, the engine's `Torrent::replaced`). The model counted it once the destination was back.
+#[test]
+fn a_file_replaced_by_hand_isnt_counted_while_its_torrent_is_out_of_librqbit_once_its_destination_is_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Overwrite { pack: 1, file: 1 },
+        DeleteFile { pack: 1, file: 0 },
+        DestinationGone { pack: 1 },
+        DestinationBack { pack: 1 },
+    ]);
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        DestinationGone { pack: 1 },
+        DeleteFile { pack: 1, file: 1 },
+        DestinationBack { pack: 1 },
+        PutBack { pack: 1, file: 0 },
+    ]);
+}
+
+/// #716's deep-hunt case: a file put back by hand, set Off, a restart, then set Normal again. No
+/// check read it since (the start resumes with the pieces saved), so the grant finds it isn't the
+/// file noted: Files don't match, and a file not its own shows none had (the engine's
+/// `mark_mismatched`). The model counted what librqbit had of it.
+#[test]
+fn a_file_put_back_by_hand_shows_none_had_once_it_doesnt_match() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 0, file: 0 },
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Restart,
+        SetPriority { id: 0, file: 0, priority: Priority::Normal },
+    ]);
+}
+
+/// #734, found by #729's Long runs: an Unchecked torrent (its check cancelled), a file put back by
+/// hand and then deleted, then the destination goes. The last look that reached the file found it
+/// gone, not replaced (the engine's `Torrent::replaced`, kept while away, #690), so it's counted as
+/// a deleted file of an Unchecked torrent is. The model took any file whose note differs as
+/// replaced while away, though it was gone before it went.
+#[test]
+fn a_file_put_back_by_hand_and_deleted_before_its_destination_goes_isnt_replaced_while_away() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        HoldChecks,
+        Check(0),
+        CancelCheck(0),
+        PutBack { pack: 1, file: 0 },
+        DeleteFile { pack: 1, file: 0 },
+        DestinationGone { pack: 1 },
     ]);
 }
