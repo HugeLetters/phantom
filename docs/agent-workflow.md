@@ -52,11 +52,9 @@
       suite in about a minute, CI in 5–12. It never replaces CI.
    2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
       `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`), Windows (a real
-      MSVC `cargo check`). All but macOS are required; macOS isn't, because its runners are often
-      short (a quarter of runs get none). *Long runs* is also not required for now, until master
-      passes it three times in a row (open engine-model cases): read every failure anyway, and a
-      case that isn't in an open issue blocks the merge until it's replayed on master. An
-      engine-model case goes by its cause, not as a case: one that matches a cause in
+      MSVC `cargo check`). All but macOS are required, as is *Long runs* below; macOS isn't,
+      because its runners are often short (a quarter of runs get none). An engine-model case goes
+      by its cause, not as a case: one that matches a cause in
       [#773](https://github.com/HugeLetters/phantom/issues/773) gets one line there (commit, seed,
       steps) and no issue of its own; a new cause on the engine's side (what a person sees, or
       files) gets its own issue; a new model-only cause gets an entry in #773. An oracle failure (a
