@@ -68,13 +68,8 @@ pub struct SettingsWindow {
     pub palette: super::palette::Palette,
     /// This window, to bring to the front or close.
     pub window: Window,
-    /// Whether a field was being edited, as last told to the main window, for Edit ▸ Undo.
-    told_editing: bool,
-    /// Whether a field had the focus, as last told to the main window, for the Edit menu.
-    told_field: bool,
-    /// Whether the palette has something to offer, as last told to the main window, for View ▸
-    /// Command Palette….
-    told_palette: bool,
+    /// What the main window was last told of this one ([`tell`]).
+    told: Told,
     /// The size the window was left at, kept off macOS ([`size`]).
     pub size: size::WindowSize,
     /// How many sheets have opened over the window ([`open_over`]): the number of the one open,
@@ -101,9 +96,7 @@ impl SettingsWindow {
             inbox,
             palette: Default::default(),
             window,
-            told_editing: false,
-            told_field: false,
-            told_palette: false,
+            told: Told::default(),
             size: Default::default(),
             sheets: 0,
         }
@@ -1586,11 +1579,11 @@ pub fn open_reset(s: &mut SettingsWindow, reset: &[String]) {
 /// Brings Settings to the front; closed, it opens, asking the service for its settings.
 pub fn open(s: &mut SettingsWindow) {
     s.window.raise();
-    s.main.post(|s, _| s.settings_shown = true);
     if s.sheet.is_some() {
         return;
     }
     s.sheet = Some(SettingsSheet::new());
+    tell(s);
     s.main.post(|s, _| s.service.settings(answer(Row::All)));
 }
 
@@ -1648,7 +1641,7 @@ pub fn closed(s: &mut SettingsWindow) {
     close_over(s);
     leave_all(s);
     s.sheet = None;
-    s.main.post(|s, _| s.settings_shown = false);
+    tell(s);
     // A saved preset's sheet goes with it, and so does its preview.
     presets::preview(s);
 }
@@ -1659,28 +1652,46 @@ pub fn left_window(s: &mut SettingsWindow) {
     leave_all(s);
 }
 
-/// Called before every frame: tells the main window when a field takes or loses the focus, for the
-/// Edit menu, when the palette comes to have something to offer or stops, for the View menu, and when it starts or stops being edited, so Edit ▸ Undo is the field's own then
-/// ([`crate::changes::menu_title`]).
-pub fn tell_editing(s: &mut SettingsWindow) {
-    let field = s.palette.is_open()
-        || s.sheet.as_ref().is_some_and(|sheet| {
-            let row = sheet.text_rows().into_iter().any(|row| sheet.field(row).is_some_and(|f| f.focused));
-            row || sheet.save_as.as_ref().is_some_and(|save| save.name.focused)
-        });
-    if field != s.told_field {
-        s.told_field = field;
-        s.main.post(move |s, _| s.settings_field = field);
+/// What Settings tells the main window of itself, for its menus (#789): one value, posted whole
+/// when it changes ([`tell`]), so no fact is told on one side and forgotten on the other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Told {
+    /// Settings shows: the Window menu lists it.
+    pub shown: bool,
+    /// A field of Settings has the focus: Edit is the field's own there.
+    pub field: bool,
+    /// Settings' palette has something to offer: View ▸ Command Palette… is enabled by it while
+    /// Settings is in front.
+    pub palette: bool,
+    /// A field of Settings is being edited: ⌘Z there is the field's own
+    /// ([`crate::changes::menu_title`]).
+    pub editing: bool,
+}
+
+impl Told {
+    /// What there is to tell of `s` now.
+    fn of(s: &SettingsWindow) -> Told {
+        let field = s.palette.is_open()
+            || s.sheet.as_ref().is_some_and(|sheet| {
+                let row = sheet.text_rows().into_iter().any(|row| sheet.field(row).is_some_and(|f| f.focused));
+                row || sheet.save_as.as_ref().is_some_and(|save| save.name.focused)
+            });
+        Told {
+            shown: s.sheet.is_some(),
+            field,
+            palette: super::palette::opens(s),
+            editing: s.sheet.as_ref().is_some_and(|sheet| sheet.editing(&s.looks.borrow(), &s.saved)),
+        }
     }
-    let palette = super::palette::opens(s);
-    if palette != s.told_palette {
-        s.told_palette = palette;
-        s.main.post(move |s, _| s.settings_palette = palette);
-    }
-    let editing = s.sheet.as_ref().is_some_and(|sheet| sheet.editing(&s.looks.borrow(), &s.saved));
-    if editing != s.told_editing {
-        s.told_editing = editing;
-        s.main.post(move |s, _| s.settings_editing = editing);
+}
+
+/// Called before every frame, and as Settings opens and closes: tells the main window what it
+/// should know of Settings ([`Told`]), when that changed.
+pub fn tell(s: &mut SettingsWindow) {
+    let told = Told::of(s);
+    if told != s.told {
+        s.told = told;
+        s.main.post(move |s, _| s.settings_told = told);
     }
 }
 

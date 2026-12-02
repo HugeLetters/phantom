@@ -148,7 +148,7 @@ fn the_edit_menu_by_context() {
     assert_eq!(edit(&rt, SETTINGS), off, "Settings in front, no field");
     assert_eq!(edit(&rt, NO_WINDOW), off, "no window");
     let field = ["Undo  ⌘Z", "Redo  ⇧⌘Z", "—", "Cut  ⌘X", "Copy  ⌘C", "Paste  ⌘V", "Select All  ⌘A"];
-    rt.state.settings_field = true;
+    rt.state.settings_told.field = true;
     assert_eq!(edit(&rt, SETTINGS), field, "a field of Settings");
     assert_eq!(edit(&rt, PANEL), field, "a file picker's field");
     assert_eq!(edit(&rt, MAIN), nothing, "Settings' field isn't the main window's");
@@ -187,9 +187,9 @@ fn what_is_behind_something_is_greyed() {
         // palette has something to offer, as Settings tells (#486), and a pick opens Settings' own.
         if around == SETTINGS {
             assert!(!enabled(&rt.state, around, "palette"), "Settings' palette offers nothing yet");
-            rt.state.settings_palette = true;
+            rt.state.settings_told.palette = true;
             assert!(enabled(&rt.state, around, "palette"), "the palette's item is on in Settings");
-            rt.state.settings_palette = false;
+            rt.state.settings_told.palette = false;
             assert!(torrent.iter().chain(&["sort-name", "column-size"]).all(|id| !enabled(&rt.state, around, id)), "{why}");
         } else {
             none(&rt, around, why);
@@ -433,7 +433,7 @@ fn dump_for_reading() {
     press(&mut rt, cmd('a'));
     add("Every torrent selected", &rt.state, MAIN);
     add("Settings in front, no field focused", &rt.state, SETTINGS);
-    rt.state.settings_field = true;
+    rt.state.settings_told.field = true;
     add("Settings in front, a field focused", &rt.state, SETTINGS);
     add("No window open", &rt.state, NO_WINDOW);
     add("A file picker open", &rt.state, PANEL);

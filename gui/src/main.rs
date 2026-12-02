@@ -390,11 +390,11 @@ fn on_reopen(s: &mut Phantom, _: bool, _: &mut Tx) -> bool {
 }
 
 /// Rune calls this before every frame of Settings: what the main window posted, then a field that
-/// lost the focus applies its text, and the main window hears whether one is being edited.
+/// lost the focus applies its text, and the main window hears what it should know of Settings.
 fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     let posted = Inbox::run(s, |s| &s.inbox, tx);
     model::settings::follow_focus(s);
-    model::settings::tell_editing(s);
+    model::settings::tell(s);
     // An image file added as an icon that's been read.
     let loaded = model::settings::poll_icons(s);
     // A tile color rendered: it replaces the one shown.
@@ -652,7 +652,7 @@ fn spec() -> AppSpec<Phantom> {
             // Its Window menu while Settings is open: Phantom and Settings.
             ("main-menu-window", |s| {
                 band_scene(s, "appmenu:close");
-                s.settings_shown = true;
+                s.settings_told.shown = true;
                 s.menu = menu::Menu::Open(menu::Open::Main);
                 s.main_menu = views::main_menu::Subs::at("Window");
             }),

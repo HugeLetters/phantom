@@ -86,15 +86,8 @@ pub struct Phantom {
     pub inbox: Inbox<Phantom>,
     /// The window in front, which keys go to.
     pub front: Which,
-    /// Settings shows, as it last said (it opened or closed): the Window menu lists it while it does.
-    pub settings_shown: bool,
-    /// A field of Settings is being edited, as Settings last said: ⌘Z there is the field's own.
-    pub settings_editing: bool,
-    /// A field of Settings has the focus, as Settings last said: Edit is the field's own there.
-    pub settings_field: bool,
-    /// Whether Settings' palette has something to offer, as Settings last told: View ▸ Command
-    /// Palette… is enabled by it while Settings is in front.
-    pub settings_palette: bool,
+    /// What Settings last told of itself: whether it shows, and its field, palette and editing.
+    pub settings_told: settings::Told,
     /// The file list of the details pane has the focus, as it last said: ⌫ and ⌘⌫ are the files' then.
     pub files_focused: bool,
     /// The columns the list last drew, for View ▸ Columns.
@@ -389,10 +382,7 @@ impl Phantom {
             settings: crate::windows::detached(),
             inbox: crate::windows::link(|| {}).1,
             front: Which::Main,
-            settings_editing: false,
-            settings_shown: false,
-            settings_field: false,
-            settings_palette: false,
+            settings_told: Default::default(),
             files_focused: false,
             drawn_columns: Default::default(),
             looks: Shared::default(),
