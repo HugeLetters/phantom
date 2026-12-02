@@ -1186,7 +1186,7 @@ impl Actor {
             // what a check read of a file that wasn't (#374).
             let checks = |p: &Phase| matches!(p, Phase::CheckDue | Phase::Checking);
             if checks(&torrent.lifecycle.phase) && !checks(&before) && !before.unchecked() {
-                let had = torrent.pieces(&session).unwrap_or_else(|| torrent.record.had_pieces.clone());
+                let had = torrent.had_now(&session);
                 torrent.record.before_check = notes::bar(&torrent.record.before_check, &by_file(&torrent.record, &had));
             }
             // librqbit's check since the torrent was added is over: the files it read are noted, those
@@ -2263,6 +2263,7 @@ impl Actor {
             .filter(|(_, p)| *p == Priority::Normal)
             .map(|(i, _)| i)
             .collect();
+        let session = self.session_folder();
         let torrent = self.torrents.get_mut(&id).expect("just found");
         // A file missing, set Off: librqbit would offer its pieces once the torrent runs, and can't
         // read them once the file is closed. It's let go of, written ahead, before it starts again.
@@ -2278,7 +2279,8 @@ impl Actor {
         };
         torrent.record.gets = Gets::Only(normal);
         if !gone.is_empty() {
-            torrent.record.let_go(gone);
+            let had = torrent.had_now(&session);
+            torrent.record.let_go(gone, &had);
         }
         if priority == Priority::Normal {
             self.normal_again(id, indices, back);
@@ -2324,8 +2326,10 @@ impl Actor {
             .collect();
         if !gone.is_empty() {
             let closing = gone.keys().copied().collect();
+            let session = self.session_folder();
             let torrent = self.torrents.get_mut(&id).expect("just found");
-            torrent.record.let_go(gone);
+            let had = torrent.had_now(&session);
+            torrent.record.let_go(gone, &had);
             self.guard.trashed().let_go(&hash, &closing);
         }
         self.look_at_files(id, None);
@@ -2397,6 +2401,12 @@ impl Torrent {
             return None;
         }
         handle.pieces().or_else(|| Some(std::fs::read(bitv::path(session, &self.record.info_hash)).unwrap_or_default()))
+    }
+
+    /// The pieces librqbit has now, as it saves them (`bitv`): those last kept in its record
+    /// (`had_pieces`) while it checks, or out of librqbit.
+    pub(super) fn had_now(&self, session: &Path) -> Vec<u8> {
+        self.pieces(session).unwrap_or_else(|| self.record.had_pieces.clone())
     }
 
     /// Puts what librqbit has of each file in its record, in bytes and the `pieces` it has now, if it

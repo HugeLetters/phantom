@@ -23,7 +23,8 @@ pub struct Read {
     /// What's at its path, as the check read it.
     pub at: At,
     /// The bar the check must clear for it: the pieces of it that were had as the check began, never
-    /// lowered by a check that found the file not its own ([`enough`]).
+    /// lowered by a check that found the file not its own, nor by a let-go of a file it shares a piece
+    /// with (#723) ([`enough`]).
     pub bar: Pieces,
     /// What the check found of it: its pieces that hash, but those made of zero bytes alone, which
     /// any file of zeros holds.
