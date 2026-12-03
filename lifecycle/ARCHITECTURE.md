@@ -13,6 +13,7 @@ flowchart TD
   gate["gate: whose file is it"]
   seeding["seeding: limits and rounds"]
   disk["disk: what a size check found (data)"]
+  counting["counting: what progress counts"]
   lib --> disk
   lib --> moving
   lib --> seeding
@@ -26,6 +27,10 @@ A torrent's lifecycle, the engine's and the GUI's fake's: what's wanted, its pha
 ## A Move's stages (`moving`)
 
 `moving`: a Move's stages (#24: taken out of librqbit, copying, removing the old, or restoring; a Rename, #331, is a Move within its destination under a new name), the engine's and the fake's (with `moving::ladder`, #526: whether a Move or a Rename starts at all, its refusals in their order, a file missing, the folder, the name, another torrent's files, something not a folder on the way, a clash, one copy over facts gathered up front (`moving::Asked`: its files, the folder, what's at its new name and at its new paths, each required), which the engine reads on disk, the fake on its pretend one and the engine model from its own; the caller names the torrent in the refusals that carry its name; the oracle keeps its own safety rule).
+
+## What progress counts (`counting`)
+
+`counting::counted` (#783): how much of each file is shown had, and the bar, over facts each caller works out as it knows them (`counting::Torrent`: where its check is, whether librqbit holds it, and per file what librqbit has of it, its priority, where it is and whether its note differs; each required). A cancelled check counts nothing; a file missing, unreadable, not its own or let go of counts none; one whose note differs counts none while librqbit doesn't hold the torrent (ADR 0014: no check read it); any other counts what librqbit says. The engine fills it from its actor, the fake from its pretend disk (no notes: none differs), the engine model from its own facts: the model checks facts, not counts.
 
 ## Seeding (`seeding`)
 
