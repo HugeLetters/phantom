@@ -323,11 +323,16 @@ fn without(stash: &Stash, pieces: &Pieces, saved: &Path) -> anyhow::Result<()> {
 ///
 /// A file set Off that librqbit saved pieces of and that's no longer at its path (deleted, moved
 /// away, or moved to the Trash by a Move to Trash a crash cut short) is let go of here too (#276),
-/// as `off_gone` does at a size check: librqbit would offer them until then.
-pub(in super::super) fn clear_at_start(records: &mut [Record], session: &Path) {
+/// as `off_gone` does at a size check: librqbit would offer them until then. Not while an undo in
+/// `undo` puts its torrent back (an undo, or the rollback of an action ⌘Z aborted, that the crash
+/// cut short and that resumes now): it's in the Trash for that undo, which brings it back as it
+/// was, its note and pieces with it (#826), as `off_gone` waits for its torrent's lane.
+pub(in super::super) fn clear_at_start(records: &mut [Record], session: &Path, undo: &super::super::undo::machine::State) {
     for record in records {
         let saved = bitv::path(session, &record.info_hash);
-        off_gone_at_start(record, &saved);
+        if !::undo::view::putting_back(undo, record.id) {
+            off_gone_at_start(record, &saved);
+        }
         let cleared = match letgo::next(&record.letting_go, letgo::World::Starting { saved: saved.exists() }) {
             None => continue,
             Some(letgo::Do::ClearSaved { pieces }) => bitv::clear(&saved, pieces.values().copied()).map_err(anyhow::Error::from),
