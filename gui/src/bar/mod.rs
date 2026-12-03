@@ -120,8 +120,9 @@ impl Bar {
 
     /// The Undo of the newest notice, when it is an action's: beside any other line it would read as
     /// undoing that.
-    pub fn newest_undo(&self) -> Option<&crate::notice::NoticeAction> {
-        self.state.newest()?.notice.undo()
+    pub fn newest_undo(&self) -> Option<(machine::NoticeId, &crate::notice::NoticeAction)> {
+        let newest = self.state.newest()?;
+        Some((newest.id, newest.notice.undo()?))
     }
 
     /// The bar's pill: how many notices, and the worst severity among them; none for a lone notice.

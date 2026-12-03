@@ -103,7 +103,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         if s.rename.editing(t.id) {
             return rename_field(s, ui, room);
         }
-        let shown = shorten_middle(name, |text| ui.heading_width(text) <= room);
+        let shown = crate::ui::shorten_middle(name, |text| ui.heading_width(text) <= room);
         let heading = ui.heading(shown.clone()).key("details-name").min_w(0.0).shrink();
         match name_hover(&shown) {
             Some(hover) => heading.help(hover),
@@ -111,7 +111,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         }
     };
     let where_ = |room: f32| {
-        let shown = shorten_middle(&location, |text| ui.caption_fits(text, room));
+        let shown = crate::ui::shorten_middle(&location, |text| ui.caption_fits(text, room));
         ui.caption(shown).key("details-location").truncate().min_w(0.0).shrink().help(location.clone())
     };
     // Another torrent's name is a new title, not this one resizing: the sides land at once
@@ -264,28 +264,6 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
 /// The width of the Info tab's labels, so the texts line up.
 const INFO_LABEL: f32 = 96.0;
 
-/// `text` shortened in the middle until `fits` says it does, as Finder shortens a path: its end
-/// (the folder's or file's own name) is kept whole while the start can give way, then the end gives
-/// way too, from its middle.
-pub fn shorten_middle(text: &str, fits: impl Fn(&str) -> bool) -> String {
-    if fits(text) {
-        return text.to_owned();
-    }
-    let chars: Vec<char> = text.chars().collect();
-    // The last part, from its separator, kept whole while there's room for it.
-    let tail_from = text.rfind('/').map_or(0, |i| text[..i].chars().count());
-    let joined = |head: usize, tail: usize| -> String {
-        chars[..head].iter().chain(['…'].iter()).chain(chars[chars.len() - tail..].iter()).collect()
-    };
-    let tail = chars.len() - tail_from;
-    // As much of the start as fits before the whole end.
-    if let Some(head) = (0..tail_from).rev().find(|&head| fits(&joined(head, tail))) {
-        return joined(head, tail);
-    }
-    // Then the end too: its middle goes, as much of each side as fits.
-    (0..chars.len()).rev().map(|n| joined(n / 2, n - n / 2)).find(|t| fits(t)).unwrap_or_else(|| "…".into())
-}
-
 /// The files; with `settable`, a click on a file's priority cycles it (Normal → Off → Normal):
 /// for the selected files if it's one of them, else for it alone.
 fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
@@ -338,7 +316,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         .grow(1.0)
         .min_h(0.0)
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, tx: &mut Tx| shortcuts::on_file_key(s, ev, tx))
-        .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.files_focused = within)
+        .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within)
         .child(ui.table(s, table).grow(1.0).min_h(0.0))
 }
 
@@ -352,33 +330,5 @@ fn home_relative(path: &Path) -> String {
     match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) => Path::new("~").join(rest).display().to_string(),
         None => path.display().to_string(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use proptest::prelude::*;
-
-    use super::shorten_middle;
-
-    proptest! {
-        /// The text as it is when it fits; otherwise it fits, has one "…", and keeps its last part
-        /// whole whenever "…" and that part alone fit.
-        #[test]
-        fn a_path_is_shortened_in_the_middle(parts in proptest::collection::vec("[a-zA-Z ()0-9]{1,16}", 1..6), room in 1usize..80) {
-            let path = format!("~/{}", parts.join("/"));
-            let fits = |t: &str| t.chars().count() <= room;
-            let shown = shorten_middle(&path, fits);
-            if path.chars().count() <= room {
-                prop_assert_eq!(shown, path);
-            } else {
-                prop_assert!(fits(&shown) || shown == "…");
-                prop_assert_eq!(shown.matches('…').count(), 1);
-                let last = &path[path.rfind('/').unwrap()..];
-                if last.chars().count() < room {
-                    prop_assert!(shown.ends_with(last), "{} keeps {}", shown, last);
-                }
-            }
-        }
     }
 }

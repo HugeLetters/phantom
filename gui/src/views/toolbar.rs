@@ -103,7 +103,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .button("add", "Add")
         .primary()
         .disabled(link_problem(&s.magnet.text).is_some())
-        .on_press(|s: &mut Phantom| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.refocus_link, true))
+        .on_press(|s: &mut Phantom| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, true))
         .on_press_disabled(|s: &mut Phantom| {
             s.add_note = link_problem(&s.magnet.text).map(|p| AddNote::about(&s.magnet, client::display::link_problem(p)));
         })
@@ -125,7 +125,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .text_field("magnet-field", &s.magnet, "Magnet link")
         .placeholder(placeholder)
         .on_edit(|s: &mut Phantom| &mut s.magnet)
-        .on_submit(|s: &mut Phantom, _| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.refocus_link, false))
+        .on_submit(|s: &mut Phantom, _| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, false))
         .build();
     let field = row()
         .key("band-field")

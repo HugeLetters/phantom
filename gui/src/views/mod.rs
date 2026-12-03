@@ -29,6 +29,30 @@ use crate::service::AddRequest;
 use crate::theme::preset::Appearance;
 use crate::ui::Ui;
 
+/// What only the views keep of the main window, between frames: none of it is the model's to
+/// decide (#789). [`Phantom::screen`] holds it.
+#[derive(Default)]
+pub struct Screen {
+    /// The torrent whose row the pointer is on, for its toggle's strength (#33).
+    pub hot: Option<proto::TorrentId>,
+    /// The list's height as last laid out: when it changes (the pane opens, the window shrinks),
+    /// the selected row is scrolled back into view.
+    pub list_height: f32,
+    /// The columns the list last drew, for View ▸ Columns.
+    pub drawn_columns: std::cell::RefCell<Vec<Column>>,
+    /// The main menu's open submenus, while it's open.
+    pub main_menu: main_menu::Subs,
+    /// The row menu whose Move to ▸ is open: its submenu shows while that menu is the one open.
+    pub move_sub: Option<crate::menu::Open>,
+    /// The file list of the details pane has the focus, as it last said: ⌫ and ⌘⌫ are the files' then.
+    pub files_focused: bool,
+    /// An add sent by a click on Add is on its way. Once it's added the link field takes the focus
+    /// if it's still on Add; wherever the person put it meanwhile, it stays. The answer may come
+    /// in the click's own frame (Rune polls again right after a handler), so this is decided as
+    /// it lands, not by a marker that would have to be drawn first.
+    pub refocus_link: bool,
+}
+
 /// The window, in the look of the system's Appearance: the toolbar in the band, then the
 /// list, the divider and the details pane, which share the room (#33), then the status bar.
 pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
@@ -48,7 +72,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let [width, room] = cx.layout_size("body").map_or([936.0, 420.0], |[w, h]| [w - 2.0 * sp.margin, h]);
     let fitted = table::fitted(s, ui, width);
     let shown: Vec<Column> = fitted.iter().map(|(c, _)| *c).collect();
-    s.drawn_columns.borrow_mut().clone_from(&shown);
+    s.screen.drawn_columns.borrow_mut().clone_from(&shown);
     let list = ui.panel().key("list").w_full().grow(1.0).min_h(0.0).on_layout_tx(keep_selection_in_view).child(if s.torrents.is_empty() {
         empty::empty(ui)
     } else {
@@ -144,11 +168,11 @@ fn divider(ui: &Ui, room: f32, height: f32) -> El {
 /// first layout): the selected row is scrolled into view, if it isn't.
 fn keep_selection_in_view(s: &mut Phantom, at: [f32; 4], tx: &mut Tx) {
     let height = at[3];
-    if (height - s.list_height).abs() < 0.5 {
+    if (height - s.screen.list_height).abs() < 0.5 {
         tx.live_only();
         return;
     }
-    s.list_height = height;
+    s.screen.list_height = height;
     if let Some(id) = s.table.cursor().filter(|id| s.table.is_selected(id)) {
         tx.scroll_into_view_in("table", id.to_owned());
     }

@@ -64,13 +64,13 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
             true => zone
                 .on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
                     if inside && s.menu == Menu::Open(open) {
-                        s.move_sub = Some(open);
+                        s.screen.move_sub = Some(open);
                     }
                 })
                 .hover_delays(OPEN_AFTER, std::time::Duration::ZERO),
             false => zone.on_hover_change(move |s: &mut Phantom, inside, _: &mut Tx| {
-                if inside && s.move_sub == Some(open) {
-                    s.move_sub = None;
+                if inside && s.screen.move_sub == Some(open) {
+                    s.screen.move_sub = None;
                 }
             }),
         });
@@ -79,7 +79,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
 
 /// The entries of the row menu `open`, as it's drawn now.
 pub fn drawn(s: &Phantom, open: Open) -> Vec<Entry> {
-    let sub = s.move_sub == Some(open);
+    let sub = s.screen.move_sub == Some(open);
     entries(&on_torrents_offered(s), selected_torrents(&s.table).len(), &recent::offered(s), sub)
 }
 
@@ -88,7 +88,7 @@ pub fn drawn(s: &Phantom, open: Open) -> Vec<Entry> {
 pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
     if picked == OnTorrents::MoveTo.spec().id {
         let Menu::Open(open) = s.menu else { return };
-        s.move_sub = (s.move_sub != Some(open)).then_some(open);
+        s.screen.move_sub = (s.screen.move_sub != Some(open)).then_some(open);
         return;
     }
     s.menu = s.menu.then(Event::Close);

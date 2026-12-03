@@ -45,6 +45,7 @@ pub use sheet::{Fit, Halves, IMAGES, LookChip, TRAFFIC_LIGHTS};
 pub use status::Tone;
 pub use table::{Table, TableColumn};
 pub use tabs::BandSide;
+pub use text::shorten_middle;
 pub use text_field::TEXT_INSET;
 
 #[derive(Clone)]

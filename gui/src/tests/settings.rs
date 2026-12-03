@@ -3073,10 +3073,11 @@ fn a_setting_that_could_not_be_changed_offers_open_settings_at_it() {
     let mut d = typing_port_in(MemoryService::new().failing_restarts(), "40001");
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();
-    let notice = d.main.state.bar.entries().last().expect("its notice").notice.clone();
+    let entry = d.main.state.bar.entries().last().expect("its notice");
+    let (id, notice) = (entry.id, entry.notice.clone());
     let titles: Vec<_> = notice.actions.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Open settings"]);
-    d.main.update(|s, tx| (notice.actions[0].run)(s, tx));
+    d.main.update(move |s, tx| (notice.actions[0].run)(s, tx, id));
     d.settle();
     assert_eq!(d.settings.state.sheet.as_ref().and_then(|s| s.focus), Some("listen_port"));
 }

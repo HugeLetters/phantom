@@ -43,14 +43,14 @@ pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
         .on_press(|s: &mut Phantom| toggle(s));
     let trigger = crate::ui::keyed_el(BUTTON, ui.glyph_el(trigger));
     let entries = drawn(s);
-    let on_sub = |s: &mut Phantom, id: &str, open: bool| s.main_menu.set(id, open);
+    let on_sub = |s: &mut Phantom, id: &str, open: bool| s.screen.main_menu.set(id, open);
     let close = |s: &mut Phantom| close(s);
     ui.pull_down("main-menu", trigger, open, entries, pick, on_sub, close, overlays)
 }
 
 /// The main menu's entries, as it's drawn now.
 pub fn drawn(s: &Phantom) -> Vec<Entry> {
-    entries(&menu_bar::build(s, AROUND), &s.main_menu)
+    entries(&menu_bar::build(s, AROUND), &s.screen.main_menu)
 }
 
 /// Opens the main menu, over whatever else was open, or closes it.
@@ -63,7 +63,7 @@ pub fn toggle(s: &mut Phantom) {
 
 fn close(s: &mut Phantom) {
     s.menu = s.menu.then(Event::Close);
-    s.main_menu = Subs::default();
+    s.screen.main_menu = Subs::default();
 }
 
 /// Whether something modal is up that F10 and Alt must leave alone: opening the main menu closes
@@ -83,7 +83,7 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &Tx) -> bool {
         return false;
     }
     if blocked(s) {
-        s.main_menu.alt = false;
+        s.screen.main_menu.alt = false;
         return false;
     }
     let alt = |m: &Modifier| matches!(m, Modifier::AltLeft);
@@ -92,18 +92,18 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &Tx) -> bool {
         Key::Modifier { modifier, pressed: true } if alt(modifier) => {
             // Alone: no other modifier held with it.
             let rune::Mods { shift, cmd, ctrl, logo, .. } = ev.mods;
-            s.main_menu.alt = !(shift || cmd || ctrl || logo);
+            s.screen.main_menu.alt = !(shift || cmd || ctrl || logo);
             return false;
         }
-        Key::Modifier { modifier, pressed: false } if alt(modifier) && s.main_menu.alt => {
-            s.main_menu.alt = false;
+        Key::Modifier { modifier, pressed: false } if alt(modifier) && s.screen.main_menu.alt => {
+            s.screen.main_menu.alt = false;
             if tx.key_inferred() {
                 return false;
             }
             toggle(s);
         }
         _ => {
-            s.main_menu.alt = false;
+            s.screen.main_menu.alt = false;
             return false;
         }
     }
@@ -113,14 +113,14 @@ pub fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &Tx) -> bool {
 /// Ends a tap of Alt: a press of the pointer between Alt's press and its release, or the window
 /// losing focus (Rune then releases every held modifier, as Alt+Tab does), is no tap.
 pub fn cancel_tap(s: &mut Phantom) {
-    s.main_menu.alt = false;
+    s.screen.main_menu.alt = false;
 }
 
 /// A key the window sees before anything takes it: one that isn't Alt's own ends its tap, so Alt+F
 /// typed into a field opens nothing.
 pub fn interrupt(s: &mut Phantom, ev: &KeyEvent) {
     if !matches!(ev.key, Key::Modifier { .. }) {
-        s.main_menu.alt = false;
+        s.screen.main_menu.alt = false;
     }
 }
 
@@ -249,9 +249,9 @@ pub fn pick(s: &mut Phantom, id: &str, tx: &mut Tx) {
         // A click on a submenu's row closed every open submenu, its own menu among them, as it
         // does for any pick; the row is in that menu, so it opens again with the row's submenu.
         if let Some((menu, _)) = id.strip_prefix(SUB).and_then(|rest| rest.split_once(':')) {
-            s.main_menu.set(&format!("{MENU}{menu}"), true);
+            s.screen.main_menu.set(&format!("{MENU}{menu}"), true);
         }
-        return s.main_menu.set(id, true);
+        return s.screen.main_menu.set(id, true);
     }
     close(s);
     let menus = menu_bar::build(s, AROUND);

@@ -317,7 +317,7 @@ pub fn on_file_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(command) = pressed.filter(|c| s.mounted.offers(*c)) else { return false };
     look_at_file(s);
     if on_files(s).contains(&command) {
-        crate::views::file_menu::run(s, command, tx);
+        command.run(s, tx);
     }
     true
 }

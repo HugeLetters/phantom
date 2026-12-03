@@ -679,6 +679,11 @@ listed_enum! {
 }
 
 impl OnFiles {
+    /// Does what it says to the selected files.
+    pub fn run(self, s: &mut Phantom, tx: &mut Tx) {
+        (self.decl().run)(s, self, tx)
+    }
+
     /// The same keys as the torrent commands that do the same to a torrent: the file list keeps them
     /// for files while it has the focus. Offered only for what the service lists for the torrent
     /// (Set priority, and Move to Trash, which does what Set priority does, while a selected file is

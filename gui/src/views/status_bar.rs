@@ -66,7 +66,7 @@ const CONNECTION_ROOM: f32 = 150.0;
 
 /// How wide the bar's notice is: its line, and its Undo.
 fn notice_need(s: &Phantom, ui: &Ui, newest: &crate::notice::Notice) -> f32 {
-    let undo = s.bar.newest_undo().map_or(0.0, |u| ui.caption_width(&u.title) + 24.0);
+    let undo = s.bar.newest_undo().map_or(0.0, |(_, u)| ui.caption_width(&u.title) + 24.0);
     ui.caption_width(&newest.short) + undo
 }
 
@@ -89,14 +89,15 @@ fn connection_button(s: &Phantom, ui: &Ui) -> Option<El> {
 /// small button the connection's are, for as long as that notice lasts and its Undo can be pressed;
 /// its hover tip ⌘Z.
 fn bar_undo(s: &Phantom, ui: &Ui) -> Option<El> {
-    let undo = s.bar.newest_undo()?;
+    let (notice, undo) = s.bar.newest_undo()?;
     if undo.off.as_ref().and_then(|off| off(s)).is_some() {
         return None;
     }
     let run = undo.run.clone();
     let hint = undo.hint.as_ref().and_then(|hint| hint(s));
     let tip = hint.map(|hint| format!("{}  {hint}", undo.title));
-    let button = ui.button("bar-undo", &undo.title).small().on_press_tx(move |s: &mut Phantom, tx: &mut rune::Tx| run(s, tx)).build();
+    let button =
+        ui.button("bar-undo", &undo.title).small().on_press_tx(move |s: &mut Phantom, tx: &mut rune::Tx| run(s, tx, notice)).build();
     Some(match tip {
         Some(tip) => button.help(tip),
         None => button,
@@ -216,7 +217,7 @@ fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machi
         .iter()
         .enumerate()
         .map(|(i, action)| {
-            let (run, once, leaves, copy) = (action.run.clone(), action.once, action.leaves_when_sent, action.copy.clone());
+            let (run, once, copy) = (action.run.clone(), action.once, action.copy.clone());
             let off = action.off.as_ref().and_then(|off| off(s));
             if off.is_some() && s.why_off_note == off {
                 why_shown = off.clone();
@@ -232,14 +233,10 @@ fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machi
                     if once && !s.bar.take(id) {
                         return;
                     }
-                    if leaves {
-                        s.leaving = Some(id);
-                    }
-                    run(s, tx);
+                    run(s, tx, id);
                     if let Some(text) = &copy {
                         tx.copy(text.clone());
                     }
-                    s.leaving = None;
                     // It left, and the focus with it: to the list itself, not to the next notice's
                     // button, where the same key would press that.
                     if s.bar.is_open() && s.bar.entries().iter().all(|e| e.id != id) {

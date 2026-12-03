@@ -2097,7 +2097,7 @@ fn named(icon: &AppIcon, choice: Option<&Icons>, chars: usize) -> String {
         Some(Icons::One { icon }) => name(icon),
         Some(Icons::Pair { dark, light }) if dark == light => name(light),
         Some(Icons::Pair { dark, light }) => {
-            let short = |id: &str| crate::views::details::shorten_middle(&name(id), |t| t.chars().count() <= chars);
+            let short = |id: &str| crate::ui::shorten_middle(&name(id), |t| t.chars().count() <= chars);
             format!("{} · {}", short(light), short(dark))
         }
     }

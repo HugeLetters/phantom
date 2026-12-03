@@ -47,11 +47,6 @@ pub struct Phantom {
     /// Rows are keyed by torrent id.
     pub table: TableState,
     pub magnet: TextEdit,
-    /// An add sent by a click on Add is on its way. Once it's added the link field takes the focus
-    /// if it's still on Add; wherever the person put it meanwhile, it stays. The answer may come
-    /// in the click's own frame (Rune polls again right after a handler), so this is decided as
-    /// it lands, not by a marker that would have to be drawn first.
-    pub refocus_link: bool,
     /// What Add's popover says, until the field's text changes: why the text can't be added, or
     /// why the add failed.
     pub add_note: Option<AddNote>,
@@ -78,10 +73,6 @@ pub struct Phantom {
     pub front: Which,
     /// What Settings last told of itself: whether it shows, and its field, palette and editing.
     pub settings_told: settings::Told,
-    /// The file list of the details pane has the focus, as it last said: ⌫ and ⌘⌫ are the files' then.
-    pub files_focused: bool,
-    /// The columns the list last drew, for View ▸ Columns.
-    pub drawn_columns: std::cell::RefCell<Vec<layout::Column>>,
     /// The Active Look Preset, and the look each Appearance shows: Settings' too.
     pub looks: Shared<Looks>,
     /// The `(epoch, version)` of the snapshot the list and the pane are from: an older one, from
@@ -118,17 +109,10 @@ pub struct Phantom {
     pub mounted: crate::commands::Mounted,
     /// A Move of a selection, while its clash dialogs ask: nothing is sent till they're answered.
     pub asking: Option<moving::Asking>,
-    /// The notice whose button is being run, if its notice goes once what it asks for is sent.
-    pub leaving: Option<crate::bar::machine::NoticeId>,
     /// A folder picker of a Move is open: another press opens no second.
     pub picking: bool,
-    /// The torrent whose row the pointer is on, for its toggle's strength (#33).
-    pub hot: Option<TorrentId>,
     /// The columns hidden and the pane's dragged height, kept in `gui.json` (#33).
     pub prefs: layout::WindowPrefs,
-    /// The list's height as last laid out: when it changes (the pane opens, the window shrinks),
-    /// the selected row is scrolled back into view.
-    pub list_height: f32,
     /// The folders torrents were last moved to, for Move to ▸ (#87).
     pub recent: recent::RecentFolders,
     /// The service's default folder, as its settings last said: Move to ▸'s first.
@@ -136,13 +120,12 @@ pub struct Phantom {
     /// The service's settings as last told, in a snapshot or an answer: the palette's values
     /// (#434). `None` until the first.
     pub service_settings: Option<proto::Settings>,
-    /// The row menu whose Move to ▸ is open: its submenu shows while that menu is the one open.
-    pub move_sub: Option<crate::menu::Open>,
     /// How the OS frames the window, its band with it: where the window buttons are, and whether
     /// the band has the main menu (`platform::band`).
     pub frame: Box<dyn crate::platform::band::WindowFrame>,
-    /// The main menu's open submenus, while it's open (`views::main_menu`).
-    pub main_menu: crate::views::main_menu::Subs,
+    /// What only the views keep of the main window: the row under the pointer, the list's height and
+    /// columns as drawn, the main menu's submenus and Move to ▸'s, where the focus is (#789).
+    pub screen: crate::views::Screen,
 }
 
 /// One batch of adds made with no control in the window (files dropped on it or opened from
@@ -310,7 +293,7 @@ impl Batch {
                         s.magnet.clear();
                         // Add, off now that the field is empty, can't keep the focus a click on
                         // it left there: the field takes it, unless the person moved it meanwhile.
-                        if std::mem::take(&mut s.refocus_link) && tx.focus_within("add-focus") {
+                        if std::mem::take(&mut s.screen.refocus_link) && tx.focus_within("add-focus") {
                             tx.focus("magnet-field", tx.focus_visible());
                         }
                     }
@@ -352,7 +335,6 @@ impl Phantom {
             torrents: Vec::new(),
             table: TableState::new().multi_select(true),
             magnet: TextEdit::new(""),
-            refocus_link: false,
             add_note: None,
             // Opens nothing, so a test or a headless run never launches an app: the real app
             // brings the system's.
@@ -365,13 +347,10 @@ impl Phantom {
             bar: Bar::default(),
             pane: DetailsPane::new(),
             adds: Adds::default(),
-            hot: None,
             settings: crate::windows::detached(),
             inbox: crate::windows::link(|| {}).1,
             front: Which::Main,
             settings_told: Default::default(),
-            files_focused: false,
-            drawn_columns: Default::default(),
             looks: Shared::default(),
             latest: (0, 0),
             service_reset: Vec::new(),
@@ -389,16 +368,13 @@ impl Phantom {
             palette: Default::default(),
             mounted: Default::default(),
             asking: None,
-            leaving: None,
             picking: false,
             prefs: layout::WindowPrefs::default(),
-            list_height: 0.0,
             recent: Default::default(),
             default_folder: None,
             service_settings: None,
-            move_sub: None,
             frame: crate::platform::band::os(),
-            main_menu: Default::default(),
+            screen: Default::default(),
         }
     }
 
