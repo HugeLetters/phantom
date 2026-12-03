@@ -37,7 +37,7 @@
    a small diagram if it helps. The coordinator takes it to the user, and you build only once they
    agree. Bug fixes, tests and changes inside one module don't need one. A new or changed ADR goes
    the same way before it's committed. A PR that changes a seam updates
-   [ARCHITECTURE.md](../ARCHITECTURE.md) in the same PR.
+   [ARCHITECTURE.md](../ARCHITECTURE.md) (the crate map) or the crate's own doc in the same PR.
 
    **UI wording and layout rules** are in [gui/GUIDELINES.md](../gui/GUIDELINES.md). When the user
    corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.

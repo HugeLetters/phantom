@@ -10,6 +10,8 @@
 //! `sequences` of generated events from given states, checking the same rows on every state
 //! they reach. "Every" comes from [`Every`], made with [`every!`](crate::every): a new variant
 //! doesn't compile until it has samples, so a new state or event can't skip the table.
+//!
+//! No dependency but `proptest`, for the harness.
 
 #![deny(clippy::wildcard_enum_match_arm)]
 

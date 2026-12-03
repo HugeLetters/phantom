@@ -1,0 +1,45 @@
+# lifecycle
+
+The rules a torrent follows, which both shells run: the service's engine and the GUI's fake. Pure,
+no I/O: each module decides over plain data, and the shell carries out what it says. Undo and the
+service's settings are their own crates (`undo`, `settings_changes`). A [machine](../machine/src/lib.rs)
+reference: every other machine uses the names of `lib.rs`. Each module's interface is documented at
+the top of its own file.
+
+```mermaid
+flowchart TD
+  lib["lib: a torrent's lifecycle<br/>Wants × Phase, decide / next / answer"]
+  moving["moving: a Move's stages"]
+  gate["gate: whose file is it"]
+  seeding["seeding: limits and rounds"]
+  disk["disk: what a size check found (data)"]
+  lib --> disk
+  lib --> moving
+  lib --> seeding
+  gate --> disk
+```
+
+## The torrent's lifecycle (`lib`)
+
+A torrent's lifecycle, the engine's and the GUI's fake's: what's wanted, its phase, `decide`, `next` and `answer` (what each action would do now, #89) ([ADR 0006](../docs/adr/0006-torrent-lifecycle-as-an-actor.md)).
+
+## A Move's stages (`moving`)
+
+`moving`: a Move's stages (#24: taken out of librqbit, copying, removing the old, or restoring; a Rename, #331, is a Move within its destination under a new name), the engine's and the fake's (with `moving::ladder`, #526: whether a Move or a Rename starts at all, its refusals in their order, a file missing, the folder, the name, another torrent's files, something not a folder on the way, a clash, one copy over facts gathered up front (`moving::Asked`: its files, the folder, what's at its new name and at its new paths, each required), which the engine reads on disk, the fake on its pretend one and the engine model from its own; the caller names the torrent in the refusals that carry its name; the oracle keeps its own safety rule).
+
+## Seeding (`seeding`)
+
+`seeding`: seeding limits, a round's count of what it uploaded and how long it seeded, and when it reached a limit.
+
+## What a size check finds (`disk`)
+
+What a size check finds as plain data (`disk`).
+
+## The gate (`gate`)
+
+`gate`: the gate's decisions over plain facts (#374), the engine's and the fake's: what a check's end finds of each file (its own, not, not its own but set Off), what a piece counts for, and what a Delete, a Move and Download over them take.
+
+## Tests
+
+Each machine's table runs over every state × event pair from the `every!` samples (`samples.rs`,
+feature `harness`); see [`machine`](../machine/src/lib.rs) for the harness.
