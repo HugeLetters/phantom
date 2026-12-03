@@ -78,7 +78,11 @@
       `PROPTEST_CASES=256`, GUI generated tests at 500) also runs on a PR that touches
       `service/src/engine/`, `lifecycle/`, `undo/`, `settings_changes/`, `gui/src/model`, `gui/src/tests/generated.rs`,
       `cases/` or `proptest-regressions/`; on any other PR it skips its steps and passes at once.
-      `master` is protected: merge only on green. A known flake gets one rerun
+      `master` is protected: merge only on green, and only through `scripts/land.sh <pr>`,
+      never `gh pr merge` or the merge API directly. It merges the PR onto the newest master in a
+      scratch worktree, checks and clippies that merge (a PR green on its own base can still break
+      master next to another one, as #825 and #827 did), and squash-merges with the head pinned.
+      A conflict means rebase. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
       Don't merge on a red macOS job: a failure there is a failure. If it gets no runner (cancelled
       with no steps run), rerun it once; if that gets none either, run the macOS part locally
