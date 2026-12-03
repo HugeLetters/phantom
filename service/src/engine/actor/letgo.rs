@@ -330,7 +330,7 @@ fn without(stash: &Stash, pieces: &Pieces, saved: &Path) -> anyhow::Result<()> {
 pub(in super::super) fn clear_at_start(records: &mut [Record], session: &Path, undo: &super::super::undo::machine::State) {
     for record in records {
         let saved = bitv::path(session, &record.info_hash);
-        if !::undo::view::putting_back(undo, record.id) {
+        if ::undo::view::put_back_why(undo, record.id).is_none() {
             off_gone_at_start(record, &saved);
         }
         let cleared = match letgo::next(&record.letting_go, letgo::World::Starting { saved: saved.exists() }) {
