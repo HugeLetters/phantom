@@ -48,6 +48,13 @@ cat > "$contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Local Network privacy (macOS 15+, Apple's TN3179): the alert macOS shows the first time
+       Phantom reaches the local network gives this reason. The service the app starts asks the
+       router to forward the peer port (UPnP's multicast search) and connects to peers on the
+       network; macOS counts both as the app's, its responsible code. No NSBonjourServices: Phantom
+       uses no Bonjour. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Phantom asks your router to open its port to other peers, and connects to peers on your network.</string>
   <!-- Magnet links clicked in a browser or anywhere else open in Phantom. -->
   <key>CFBundleURLTypes</key>
   <array>
