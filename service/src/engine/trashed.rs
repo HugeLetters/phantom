@@ -106,6 +106,9 @@ pub struct Marks {
     piece_length: u64,
     /// The torrent's length: its last piece is short.
     total: u64,
+    /// One bit per block of every piece (`piece * blocks per piece + block`), most significant first: a byte
+    /// other than zero was read in the block, from any file. A block two files share is marked by either.
+    seen: Vec<u8>,
     files: Vec<Own>,
 }
 
@@ -136,13 +139,14 @@ impl Marks {
             })
             .collect();
         let total = files.iter().map(|own| own.start + own.len).max().unwrap_or(0);
-        Self { piece_length, total, files }
+        let blocks = if piece_length == 0 { 0 } else { total.div_ceil(piece_length) * per };
+        Self { piece_length, total, seen: vec![0; blocks.div_ceil(8) as usize], files }
     }
 
     /// Notes that file `file`'s own bytes `buf`, at `offset` in it, as read.
     fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
         let (length, per) = (self.piece_length, self.piece_length.div_ceil(BLOCK).max(1));
-        let Some(own) = self.files.get_mut(file) else { return };
+        let (Some(own), seen) = (self.files.get_mut(file), &mut self.seen) else { return };
         if length == 0 || own.bits.is_empty() {
             return;
         }
@@ -154,11 +158,16 @@ impl Marks {
             // To the end of its block, or of its piece if that comes first.
             let upto = (((within / BLOCK + 1) * BLOCK).min(length) - within) as usize;
             let end = (done + upto).min(buf.len());
-            if buf[done..end].iter().any(|b| *b != 0)
-                && let Some(bit) = piece.checked_sub(own.first).map(|p| p * per + within / BLOCK)
-                && let Some(byte) = own.bits.get_mut((bit / 8) as usize)
-            {
-                *byte |= 0x80 >> (bit % 8);
+            if buf[done..end].iter().any(|b| *b != 0) {
+                if let Some(bit) = piece.checked_sub(own.first).map(|p| p * per + within / BLOCK)
+                    && let Some(byte) = own.bits.get_mut((bit / 8) as usize)
+                {
+                    *byte |= 0x80 >> (bit % 8);
+                }
+                let bit = piece * per + within / BLOCK;
+                if let Some(byte) = seen.get_mut((bit / 8) as usize) {
+                    *byte |= 0x80 >> (bit % 8);
+                }
             }
             done = end;
         }
@@ -193,16 +202,21 @@ impl Marks {
         self.of(file, piece).is_some_and(|mut blocks| blocks.any(|b| b))
     }
 
-    /// Whether every block of `piece` is the file's own and holds a byte other than zero: none of it not
-    /// downloaded yet, nor past the file's end. A piece the file shares with another is never filled: a
-    /// block of the neighbour's is a block this file has no byte in (ADR 0015, Q1).
+    /// Whether every block of `piece` holds a byte other than zero (ADR 0015, Q1: a block of zeros, or past
+    /// a file's end, is not downloaded yet), the file's own bytes in it included: a piece shared with a
+    /// file that's absent or zero is never filled, whatever this file holds.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn filled(&self, file: usize, piece: u64) -> bool {
-        let covers = self.files.get(file).is_some_and(|own| {
-            let (from, to) = (piece * self.piece_length, ((piece + 1) * self.piece_length).min(self.total));
-            own.start <= from && to <= own.start + own.len
+        let (per, from, to) = (self.piece_length.div_ceil(BLOCK).max(1), piece * self.piece_length, (piece + 1) * self.piece_length);
+        let to = to.min(self.total);
+        if self.piece_length == 0 || from >= to {
+            return false;
+        }
+        let every = (0..(to - from).div_ceil(BLOCK)).all(|block| {
+            let bit = piece * per + block;
+            self.seen.get((bit / 8) as usize).is_some_and(|byte| byte & (0x80 >> (bit % 8)) != 0)
         });
-        covers && self.of(file, piece).is_some_and(|mut blocks| blocks.all(|b| b))
+        every && self.of(file, piece).is_some_and(|mut blocks| blocks.all(|b| b))
     }
 
     /// Whether a read of file `file` failed other than at its end.
@@ -1224,9 +1238,10 @@ mod tests {
         assert_eq!((marks.is_unreadable(0), marks.is_unreadable(1)), (false, true));
     }
 
-    /// A piece two files share is marked by each file's own bytes in it, and filled for neither (Q1).
+    /// A piece two files share is marked by each file's own bytes in it, and filled only if every block of it
+    /// holds a byte, the other file's too (Q1).
     #[test]
-    fn a_shared_piece_is_marked_by_each_files_own_bytes_and_filled_for_neither() {
+    fn a_shared_piece_is_marked_by_each_files_own_bytes_and_filled_only_if_the_neighbours_are_too() {
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = (dir.path().join("a.bin"), dir.path().join("b.bin"));
         std::fs::write(&a, vec![1; BLOCK as usize]).unwrap();
@@ -1236,8 +1251,16 @@ mod tests {
         files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
         files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).unwrap();
         let marks = trashed.marks("t");
-        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "the first file's block: the other half isn't its own");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "the first file's block: the other is zeros");
         assert_eq!((marks.holds(1, 0), marks.filled(1, 0)), (false, false), "the second's is zeros");
+        // The second holds bytes too, as a neighbour that's there does.
+        std::fs::write(&b, vec![1; BLOCK as usize]).unwrap();
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&a, BLOCK), (&b, BLOCK)], false);
+        files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
+        files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).unwrap();
+        let marks = trashed.marks("t");
+        assert_eq!((marks.filled(0, 0), marks.filled(1, 0)), (true, true), "every block of the piece holds a byte");
     }
 
     /// #376: librqbit writes 0 bytes into the file before a chunk. Not a byte, not a file, nor its
