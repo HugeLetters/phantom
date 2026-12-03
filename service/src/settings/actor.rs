@@ -123,12 +123,12 @@ impl Core {
             let Some(service) = service.upgrade() else { return };
             match message {
                 Message::Set { setting, by, reply } => {
-                    let answer = self.set(&service, setting, by).await;
+                    let answer = self.set(&*service, setting, by).await;
                     drop(service);
                     let _ = reply.send(answer);
                 }
                 Message::Undo { reply } => {
-                    let answer = self.undo(&service).await;
+                    let answer = self.undo(&*service).await;
                     drop(service);
                     let _ = reply.send(answer);
                 }
