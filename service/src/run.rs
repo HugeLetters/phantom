@@ -788,6 +788,58 @@ mod set_tests {
         (service(dir, State::Idle { since: Instant::now() }, Some(running.clone())), running)
     }
 
+    /// A restart whose engine doesn't start keeps nothing of that start: `settings.json`'s port
+    /// is the one it had, though the start picked another, as the one it had was taken (#771).
+    #[tokio::test]
+    async fn a_failed_restart_leaves_the_saved_port_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = tempfile::tempdir().unwrap();
+        // The port saved, taken meanwhile: a start picks another.
+        let taken = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).unwrap();
+        let port = NonZeroU16::new(taken.local_addr().unwrap().port()).unwrap();
+        let saved = Settings { listen_port: settings_changes::port::State::Picked(port), ..Settings::default() };
+        saved.save(dir.path()).unwrap();
+        // The next engine can't start: its session folder is a file.
+        std::fs::write(dir.path().join("session"), b"").unwrap();
+
+        let (_, running) = with_engine(first.path()).await;
+        let (events, mut inbox) = mpsc::unbounded_channel();
+        let (lifetime, published) = watch::channel(State::Idle { since: Instant::now() });
+        let (settings, actor) = SettingsActor::new(rules::State::new(saved.clone(), 1));
+        let service = Arc::new(Service {
+            running: watch::channel(Some(running)).0,
+            stopping: watch::channel(None).0,
+            dir: dir.path().to_owned(),
+            settings,
+            configured: watch::channel(1).0,
+            reset: Vec::new(),
+            records_set_aside: None,
+            events,
+            lifetime: published,
+            build_id: String::new(),
+            awake: awake::KeepAwake::start(false),
+            stop_progress: std::sync::OnceLock::new(),
+        });
+        tokio::spawn(actor.run(Arc::downgrade(&service)));
+        // `main`'s loop, for a restart alone.
+        let looping = service.clone();
+        tokio::spawn(async move {
+            while let Some(event) = inbox.recv().await {
+                if event == Event::Command(Command::Restart) {
+                    lifetime.send_replace(State::Restarting { clients: 0, stop: false });
+                    let ok = looping.restart().await;
+                    lifetime.send_replace(if ok { State::Idle { since: Instant::now() } } else { State::Stopping });
+                }
+            }
+        });
+
+        let answer = service.settings.set(Setting::Upnp(Some(false)), None).await;
+        assert!(matches!(answer, Err(Failure::Error(ServiceError::NotRestarted { .. }))), "{answer:?}");
+        let kept = Settings::load(dir.path()).unwrap().value;
+        assert_eq!(kept, Settings { upnp: false, ..saved }, "the change is saved, the port as it was");
+        drop(taken);
+    }
+
     #[derive(Debug)]
     enum Answer {
         Set(proto::SettingSet),

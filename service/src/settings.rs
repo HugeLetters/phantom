@@ -143,6 +143,37 @@ mod tests {
         (RandomState::new().hash_one(std::time::Instant::now()) % 10_000) as u16
     }
 
+    /// `settings.json` byte for byte as builds before #771 wrote it, the format then in the shared
+    /// settings rules: it loads as these settings, and they're saved as these bytes.
+    #[test]
+    fn the_file_is_as_builds_before_wrote_it() {
+        let written = r#"{
+  "listen_port": 51413,
+  "listen_port_pinned": true,
+  "upnp": false,
+  "default_destination": "/Volumes/Media",
+  "keep_awake": true,
+  "download_limit": 1048576,
+  "upload_limit": null,
+  "seed_ratio": 150,
+  "seed_time": 90
+}"#;
+        let settings = Settings {
+            listen_port: ListenPort::Pinned(NonZeroU16::new(51413).unwrap()),
+            upnp: false,
+            default_destination: Some(AbsolutePath::new("/Volumes/Media".into()).unwrap()),
+            keep_awake: true,
+            speed_limits: SpeedLimits { download: Some(SpeedLimit::new(1048576).unwrap()), upload: None },
+            seeding: SeedingLimits { ratio: Some(Ratio::new(150).unwrap()), time: Some(SeedTime::new(90).unwrap()) },
+        };
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(path(dir.path()), written).unwrap();
+        assert_eq!(Settings::load(dir.path()).unwrap(), Decoded { value: settings.clone(), reset: vec![] });
+        let other = tempfile::tempdir().unwrap();
+        settings.save(other.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(path(other.path())).unwrap(), written);
+    }
+
     proptest! {
         #[test]
         fn saved_settings_load_back_as_they_were(settings in settings()) {
