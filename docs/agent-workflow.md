@@ -41,6 +41,22 @@
 
    **UI wording and layout rules** are in [gui/GUIDELINES.md](../gui/GUIDELINES.md). When the user
    corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.
+3c. **Fixing a bug: restore a rule, don't add a case** (the user, 2026-12-03). A failing seed is a
+   symptom, and the fix answers to the rules, not to the seed:
+   - **Name the rule the fix restores**, from [ADR 0014](adr/0014-surprises-stop-check-decides.md) and the
+     ADR it touches. If the fix needs a rule that isn't written anywhere, stop: it's a design question
+     for the user, and the fix doesn't merge.
+   - **Count what it adds and removes:** stored fields, flags, branches, model rules. The PR says so. A
+     fix that **adds** any of them goes to the user for the merge, as a seam change does. A fix that
+     adds none may merge by the usual rules.
+   - **Classes before cases.** Before fixing, search #773 and the closed issues for siblings: the same
+     features meeting in the same way. With two or more, fix nothing. Write up the class and the
+     simplest model that removes it, for the user.
+   - **The engine model follows the rules, not the engine.** When the two disagree, decide which one
+     breaks a written rule. If neither does, the rules are incomplete, and that's the user's call. Don't
+     bend either side until the two agree.
+   - **Before proposing any behaviour**, search the ADRs and issues' "Decided:" lines for the topic, and
+     quote any earlier decision in the proposal.
 4. **Checks:** three tiers; CI does the wide ones, so you don't.
    1. *Local, while working:* `cargo fmt`; the tests your change adds or touches (a new one seen
       failing before it passes); `cargo check` of the touched crates. Apart from 1b, don't run the
