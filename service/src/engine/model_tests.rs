@@ -5540,8 +5540,8 @@ fn an_off_file_set_normal_after_an_undone_held_delete_and_a_crash() {
 /// #724, found by the deep hunt: the person's file beside a torrent makes its Delete go file by file,
 /// the trash refuses one, and the Delete stops partway; a file is put back by hand (before the Delete
 /// or after it, or overwritten and the one refused: #735's Long runs), then the destination goes. No check has read the file put back, and nothing reads it
-/// while it's away: what was had of it isn't shown (ADR 0014, `Torrent::replaced`), though librqbit
-/// still holds the partly deleted torrent, stopped (#297). The engine counted it.
+/// while it's away: what was had of it isn't shown (ADR 0014, `Torrent::replaced`, `counting::Held::Away`),
+/// though librqbit still holds the partly deleted torrent, stopped (#297). The engine counted it.
 #[test]
 fn a_file_put_back_by_hand_isnt_counted_once_its_partly_deleted_torrents_destination_is_gone() {
     use Step::*;
@@ -5572,5 +5572,24 @@ fn a_file_put_back_by_hand_isnt_counted_once_its_partly_deleted_torrents_destina
         Refuse(Some((0, Some(0)))),
         Selection { delete: true, ids: vec![0, 1] },
         DestinationGone { pack: 0 },
+    ]);
+}
+
+/// #756, found by master's Long runs: a file set Off, the person's copy put back at its path by
+/// hand, a Delete held at the trash's gate and undone, then the file set Normal again. The person's
+/// file isn't the torrent's: its files don't match, and none of it is shown had (the engine's
+/// `counting::At::NotItsOwn`, #732).
+#[test]
+fn an_off_file_put_back_by_hand_then_a_held_delete_undone_and_the_file_set_normal() {
+    use Step::*;
+    replay(&[
+        HoldTrash,
+        Add { pack: Some(0), paused: false },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        PutBack { pack: 0, file: 1 },
+        Delete(0),
+        Undo,
+        ReleaseTrash,
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
     ]);
 }
