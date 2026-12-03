@@ -403,7 +403,7 @@ impl OnTorrents {
             OnTorrents::Resume => Decl {
                 id: "resume",
                 hide_when_off: false,
-                name: "Resume",
+                name: display::resume(),
                 icon: Some(Icon::Resume),
                 keys: Keys::NONE,
                 keywords: &["start", "continue", "play", "unpause"],
@@ -414,7 +414,7 @@ impl OnTorrents {
             OnTorrents::Pause => Decl {
                 id: "pause",
                 hide_when_off: false,
-                name: "Pause",
+                name: display::pause(),
                 icon: Some(Icon::Pause),
                 keys: Keys::NONE,
                 keywords: &["stop", "halt", "suspend", "hold"],
@@ -425,7 +425,7 @@ impl OnTorrents {
             OnTorrents::Check => Decl {
                 id: "check",
                 hide_when_off: false,
-                name: "Check",
+                name: display::check_files(),
                 icon: Some(Icon::Verify),
                 keys: Keys::NONE,
                 keywords: &["verify", "integrity", "hash", "validate"],
@@ -469,7 +469,7 @@ impl OnTorrents {
             OnTorrents::Open => Decl {
                 id: "open",
                 hide_when_off: false,
-                name: "Open",
+                name: display::open(),
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
                 keywords: &["launch", "view", "run"],
@@ -513,7 +513,7 @@ impl OnTorrents {
             OnTorrents::CopyMagnet => Decl {
                 id: "copy-magnet",
                 hide_when_off: false,
-                name: "Copy magnet link",
+                name: display::copy_magnet_link(),
                 icon: Some(Icon::Copy),
                 keys: COPY_KEYS,
                 keywords: &["share", "uri", "url", "clipboard"],
@@ -524,7 +524,7 @@ impl OnTorrents {
             OnTorrents::Remove => Decl {
                 id: "remove",
                 hide_when_off: false,
-                name: "Remove",
+                name: display::remove(),
                 icon: Some(Icon::Remove),
                 keys: REMOVE_KEYS,
                 keywords: &["forget", "delete", "untrack", "clear"],
@@ -535,7 +535,7 @@ impl OnTorrents {
             OnTorrents::Delete => Decl {
                 id: "delete",
                 hide_when_off: false,
-                name: "Delete",
+                name: display::delete(),
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
                 keywords: &["erase", "remove", "trash", "bin"],
@@ -699,7 +699,7 @@ impl OnFiles {
             OnFiles::Open => Decl {
                 id: "open",
                 hide_when_off: false,
-                name: "Open",
+                name: display::open(),
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
                 keywords: &["launch", "view", "run"],
@@ -810,7 +810,7 @@ impl InApp {
             InApp::AddFile => Decl {
                 id: "add-file",
                 hide_when_off: false,
-                name: "Add file…",
+                name: client::display::add_file(),
                 icon: Some(Icon::AddFile),
                 keys: ADD_FILE_KEYS,
                 keywords: &["open", "torrent", "import", "new", "download"],
@@ -834,7 +834,7 @@ impl InApp {
             InApp::Palette => Decl {
                 id: "palette",
                 hide_when_off: false,
-                name: "Command palette…",
+                name: client::display::command_palette(),
                 icon: Some(Icon::Search),
                 keys: PALETTE_KEYS,
                 keywords: &[],
@@ -890,7 +890,7 @@ impl OnSheet {
             OnSheet::Done => Decl {
                 id: "done",
                 hide_when_off: false,
-                name: "Done",
+                name: client::display::done(),
                 icon,
                 keys,
                 keywords: &["save", "apply", "ok", "close", "finish"],
@@ -901,7 +901,7 @@ impl OnSheet {
             OnSheet::Cancel => Decl {
                 id: "cancel",
                 hide_when_off: false,
-                name: "Cancel",
+                name: client::display::cancel(),
                 icon,
                 keys,
                 keywords: &["discard", "dismiss", "revert"],
@@ -912,7 +912,7 @@ impl OnSheet {
             OnSheet::Restore(Side::Both) => Decl {
                 id: "restore-both",
                 hide_when_off: false,
-                name: "Restore Defaults",
+                name: client::display::restore_defaults(),
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original"],
@@ -923,7 +923,7 @@ impl OnSheet {
             OnSheet::Restore(Side::Only(Appearance::Light)) => Decl {
                 id: "restore-light",
                 hide_when_off: false,
-                name: "Restore Defaults ☀",
+                name: client::display::restore_light_defaults(),
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "light", "sun"],
@@ -934,7 +934,7 @@ impl OnSheet {
             OnSheet::Restore(Side::Only(Appearance::Dark)) => Decl {
                 id: "restore-dark",
                 hide_when_off: false,
-                name: "Restore Defaults ☾",
+                name: client::display::restore_dark_defaults(),
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "dark", "moon"],
@@ -945,7 +945,7 @@ impl OnSheet {
             OnSheet::Split(_) => Decl {
                 id: "split",
                 hide_when_off: false,
-                name: "Split",
+                name: client::display::split(),
                 icon,
                 keys,
                 keywords: &["separate", "unlink", "divide", "detach"],
@@ -960,7 +960,7 @@ impl OnSheet {
             OnSheet::Join(_) => Decl {
                 id: "join",
                 hide_when_off: false,
-                name: "Join",
+                name: client::display::join(),
                 icon,
                 keys,
                 keywords: &["merge", "combine", "unify", "link"],
