@@ -11,7 +11,7 @@ use proto::{
     Undoable, Volume, Why as AnswerWhy,
 };
 
-use crate::connection::{Lost, State};
+use crate::connection::{Cant, Lost, OsError, State, TellRefusal};
 use crate::setting::ValueProblem;
 use crate::{Failure, LinkProblem, OpenRefusal};
 
@@ -1570,7 +1570,7 @@ pub fn connection(state: &State) -> &'static str {
 pub fn connection_why(state: &State) -> Option<String> {
     match state {
         State::Lost { why, .. } => Some(sentence(&lost(why))),
-        State::Stuck { refused } => Some(stuck(refused.as_deref())),
+        State::Stuck { refused } => Some(stuck(refused.as_ref())),
         State::Outdated => Some(sentence(&lost(&Lost::Outdated))),
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
     }
@@ -1578,10 +1578,11 @@ pub fn connection_why(state: &State) -> Option<String> {
 
 /// Why a connection is stuck, as one sentence: the service didn't stop when asked, nor when told to quit,
 /// or (`refused`, why) couldn't be told.
-pub fn stuck(refused: Option<&str>) -> String {
+pub fn stuck(refused: Option<&Cant>) -> String {
     match refused {
         Some(refused) => format!(
-            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit ({refused}). End phantom-service, then try again"
+            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit ({}). End phantom-service, then try again",
+            cant(refused)
         ),
         None => sentence(&lost(&Lost::StillRunning)),
     }
@@ -1613,8 +1614,51 @@ pub fn lost(why: &Lost) -> String {
         Lost::StoppedEarly => "the service stopped right after it started; see service.log in the data dir".into(),
         Lost::Taken => "a service of another build started instead".into(),
         Lost::Outdated => "Phantom was updated: restart the app".into(),
-        Lost::Failed(e) => e.clone(),
+        Lost::Failed(cant) => self::cant(cant),
     }
+}
+
+/// What the connection couldn't do, as a sentence's tail: "can't read /…/phantom-service: No such
+/// file or directory (os error 2)".
+pub fn cant(cant: &Cant) -> String {
+    match cant {
+        Cant::Read { path, error } => format!("can't read {}: {}", path.display(), os_error(error)),
+        Cant::Changing(path) => format!("{} is changing", path.display()),
+        Cant::Spawn { exe, error } => format!("failed to start {}: {}", exe.display(), os_error(error)),
+        Cant::DataDir(error) => os_error(error),
+        Cant::Tell(refusal) => tell_refusal(refusal),
+    }
+}
+
+/// Why the process on the service's socket wasn't told to quit.
+fn tell_refusal(refusal: &TellRefusal) -> String {
+    match refusal {
+        TellRefusal::CantName(error) => format!("can't tell which process the service is: {}", os_error(error)),
+        TellRefusal::NoPid { pid } => format!("can't tell which process the service is (pid {pid})"),
+        TellRefusal::AnotherUser { pid } => format!("the service's socket belongs to another user's process ({pid})"),
+        TellRefusal::CantHold { pid, error } => format!("can't hold process {pid}: {}", os_error(error)),
+        TellRefusal::CantSee { pid, error } => format!("can't tell what process {pid} runs: {}", os_error(error)),
+        TellRefusal::NotPhantomService { pid, exe } => {
+            format!("the process on the service's socket ({pid}) is {}, not phantom-service", exe.display())
+        }
+        TellRefusal::CantSignal { pid, error } => format!("can't tell phantom-service ({pid}) to quit: {}", os_error(error)),
+        TellRefusal::UnsupportedHere => "unsupported here: telling which process the service is".into(),
+        TellRefusal::Unsupported => "unsupported on Windows: telling the service to quit".into(),
+    }
+}
+
+/// An OS error as the OS words it: "No such file or directory (os error 2)".
+fn os_error(error: &OsError) -> String {
+    match error.code {
+        Some(code) => std::io::Error::from_raw_os_error(code).to_string(),
+        None => std::io::Error::from(error.kind).to_string(),
+    }
+}
+
+/// The service that answered isn't the build this client starts (`phantom stop` says only that
+/// none is running).
+pub fn other_build(build_id: &str, ours: &str) -> String {
+    format!("service is build {build_id}, we start {ours}")
 }
 
 pub fn refusal(refusal: &Refusal) -> String {
@@ -1837,9 +1881,47 @@ mod tests {
     #[test]
     fn stuck_after_a_signal_that_could_not_be_sent() {
         assert_eq!(
-            stuck(Some("it isn't phantom-service")),
-            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit (it isn't phantom-service). End phantom-service, then try again"
+            stuck(Some(&Cant::Tell(TellRefusal::NotPhantomService { pid: 42, exe: "/usr/bin/sleep".into() }))),
+            "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit (the process on the service's socket (42) is /usr/bin/sleep, not phantom-service). End phantom-service, then try again"
         );
+    }
+
+    /// What the connection couldn't do, each as it read when it was text (#780): the OS's own words
+    /// for its error, the path or pid with them. Unix: the OS's words are its own.
+    #[cfg(unix)]
+    #[test]
+    fn each_thing_a_connection_cant_do_says_so() {
+        let os = |code| OsError { kind: std::io::Error::from_raw_os_error(code).kind(), code: Some(code) };
+        let (enoent, eacces) = (os(libc::ENOENT), os(libc::EACCES));
+        let tell = |refusal| cant(&Cant::Tell(refusal));
+        let exe = std::path::PathBuf::from("/A/phantom-service");
+        for (said, words) in [
+            (
+                cant(&Cant::Read { path: exe.clone(), error: enoent }),
+                "can't read /A/phantom-service: No such file or directory (os error 2)",
+            ),
+            (cant(&Cant::Changing(exe.clone())), "/A/phantom-service is changing"),
+            (cant(&Cant::Spawn { exe: exe.clone(), error: eacces }), "failed to start /A/phantom-service: Permission denied (os error 13)"),
+            (cant(&Cant::DataDir(eacces)), "Permission denied (os error 13)"),
+            (tell(TellRefusal::CantName(eacces)), "can't tell which process the service is: Permission denied (os error 13)"),
+            (tell(TellRefusal::NoPid { pid: 0 }), "can't tell which process the service is (pid 0)"),
+            (tell(TellRefusal::AnotherUser { pid: 7 }), "the service's socket belongs to another user's process (7)"),
+            (tell(TellRefusal::CantHold { pid: 7, error: eacces }), "can't hold process 7: Permission denied (os error 13)"),
+            (tell(TellRefusal::CantSee { pid: 7, error: eacces }), "can't tell what process 7 runs: Permission denied (os error 13)"),
+            (
+                tell(TellRefusal::NotPhantomService { pid: 7, exe: "/bin/sh".into() }),
+                "the process on the service's socket (7) is /bin/sh, not phantom-service",
+            ),
+            (
+                tell(TellRefusal::CantSignal { pid: 7, error: eacces }),
+                "can't tell phantom-service (7) to quit: Permission denied (os error 13)",
+            ),
+            (tell(TellRefusal::UnsupportedHere), "unsupported here: telling which process the service is"),
+            (tell(TellRefusal::Unsupported), "unsupported on Windows: telling the service to quit"),
+            (other_build("abc", "def"), "service is build abc, we start def"),
+        ] {
+            assert_eq!(said, words);
+        }
     }
 
     fn at(path: &str) -> AbsolutePath {

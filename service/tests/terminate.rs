@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use client::Socket;
-use client::connection::{Build, Do, Observed, World};
+use client::connection::{Build, Cant, Do, Observed, TellRefusal, World};
 use proto::files::socket_path;
 use proto::{Request, Response};
 
@@ -67,7 +67,7 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
         }
     });
     let told = socket.run(&Do::Terminate);
-    assert!(matches!(&told, Observed::Failed(why) if why.contains("not phantom-service")), "{told:?}");
+    assert!(matches!(&told, Observed::Failed(Cant::Tell(TellRefusal::NotPhantomService { .. }))), "{told:?}");
     answering.join().unwrap();
     std::fs::remove_file(socket_path()).unwrap();
 

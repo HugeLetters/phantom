@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
 use client::connection::{self, Command, Do, Event, Lost, Observed, Requests, State, Verdict, World};
-use client::{Client, Failure, Socket, Watcher, display};
+use client::{Client, Failure, Socket, Watcher};
 use proto::{AbsolutePath, AddSource, Added, Refusal, Setting, Settings, TorrentCommand, TorrentId};
 
 use super::{AddError, AddRequest, Done, Incoming, Live, Service, answer};
@@ -392,7 +392,7 @@ fn start(job: Job) {
 }
 
 fn lost(why: &Lost) -> Failure {
-    anyhow!("{}", display::lost(why)).into()
+    Failure::Lost(why.clone())
 }
 
 #[cfg(all(test, unix))]

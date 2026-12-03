@@ -105,3 +105,23 @@ fn try_again_takes_the_link_out_of_stuck() {
         thread::sleep(Duration::from_millis(10));
     }
 }
+
+/// A request refused while the connection is lost says why, as the app's notices show it
+/// (pinned: #780).
+#[test]
+fn a_request_refused_while_lost_says_why() {
+    for (why, said) in [
+        (Lost::DidNotStart, "the service didn't start; see service.log in the data dir"),
+        (Lost::StoppedEarly, "the service stopped right after it started; see service.log in the data dir"),
+        (Lost::Outdated, "Phantom was updated: restart the app"),
+        (
+            Lost::StillRunning,
+            "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again",
+        ),
+    ] {
+        let failure = lost(&why);
+        assert_eq!(failure.to_string(), said);
+        assert_eq!(format!("{failure:#}"), said);
+        assert_eq!(client::display::add_failure(&failure), client::display::sentence(said));
+    }
+}

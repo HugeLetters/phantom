@@ -196,7 +196,7 @@ impl World for Fake {
                 Some(_) => Observed::Going { progress: None },
             },
             Do::Spawn => match self.start {
-                Start::Fails => Observed::Failed("can't start".into()),
+                Start::Fails => Observed::Failed(cant()),
                 Start::Exits => Observed::Spawned,
                 Start::Starts { build, locks_in, up_in } => {
                     // One already holding the data dir makes it exit.
@@ -549,15 +549,7 @@ fn base() -> Instant {
 }
 
 fn losses() -> Vec<Lost> {
-    vec![
-        Lost::OldDidNotStop,
-        Lost::StillRunning,
-        Lost::DidNotStart,
-        Lost::StoppedEarly,
-        Lost::Taken,
-        Lost::Outdated,
-        Lost::Failed("x".into()),
-    ]
+    vec![Lost::OldDidNotStop, Lost::StillRunning, Lost::DidNotStart, Lost::StoppedEarly, Lost::Taken, Lost::Outdated, Lost::Failed(cant())]
 }
 
 every!(State {
@@ -566,7 +558,7 @@ every!(State {
         .into_iter()
         .flat_map(|(step, asked)| [None, Some(1)].map(|progress| State::Replacing { deadline: base(), step, asked, progress })),
     State::Terminating { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Terminating { deadline: base(), step }),
-    State::Stuck { .. } => [None, Some("x".to_owned())].map(|refused| State::Stuck { refused }),
+    State::Stuck { .. } => [None, Some(cant())].map(|refused| State::Stuck { refused }),
     State::Spawning { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Spawning { deadline: base(), step }),
     State::Connected { .. } => [State::Connected { since: base() }],
     State::Lost { .. } => losses().into_iter().map(|why| State::Lost { why, retry_at: base() }),
@@ -582,7 +574,7 @@ every!(Observed {
     Observed::Closed => [Observed::Closed],
     Observed::Spawned => [Observed::Spawned],
     Observed::Signalled => [Observed::Signalled],
-    Observed::Failed(_) => [Observed::Failed("x".into())],
+    Observed::Failed(_) => [Observed::Failed(cant())],
     Observed::Tick => [Observed::Tick],
 });
 
@@ -734,6 +726,11 @@ fn a_request_routes_by_the_state() {
                 }
         })],
     );
+}
+
+/// Something the connection couldn't do, any: the machine only carries it.
+fn cant() -> Cant {
+    Cant::Spawn { exe: "phantom-service".into(), error: OsError { kind: std::io::ErrorKind::NotFound, code: None } }
 }
 
 /// A world that keeps every state the connection told it of.

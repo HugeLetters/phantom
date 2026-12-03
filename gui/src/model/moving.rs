@@ -439,7 +439,7 @@ fn unmoved_by(s: &Phantom, id: TorrentId, failure: &Failure) -> Unmoved {
     match failure {
         _ if cancelled(failure) => Unmoved { id, name: name(s, id), why: display::not_moved(&NotMoved::Cancelled).into() },
         Failure::Refused(Refusal::Torrent { why, .. }) => Unmoved { id, name: name(s, id), why: display::refused_why(why) },
-        Failure::Refused(_) | Failure::Failed(_) | Failure::Error(_) => {
+        Failure::Refused(_) | Failure::Failed(_) | Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_) => {
             let (what, why) = display::command_failure(&name(s, id), failure);
             Unmoved { id, name: what, why }
         }
