@@ -19,15 +19,24 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// together, so a client replaces a service whose id isn't that of the `phantom-service` it would
 /// start. A Mach-O executable (macOS) has the UUID its linker gave the code (`LC_UUID`), which a
 /// signature leaves alone: the app's copy, signed again as it's packaged, is the same build as
-/// the one `cargo build` made. Anything else is known by a hash of its bytes, a fat (universal)
-/// binary too, whose header lists one Mach-O per architecture rather than load commands.
+/// the one `cargo build` made. An ELF executable (Linux) has the build id its linker wrote
+/// (`.note.gnu.build-id`, which `service/build.rs` asks for): both are read from the headers, a
+/// few KB, not the file (#746: hashing a service of hundreds of MB took seconds on a busy
+/// machine, longer than a client waits for it to start). Anything else is known by a hash of its
+/// bytes, a fat (universal) binary too, whose header lists one Mach-O per architecture rather
+/// than load commands.
 pub fn exe_id(exe: &Path) -> std::io::Result<String> {
     use std::hash::Hasher;
-    use std::io::Read;
+    use std::io::{Read, Seek};
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let mut file = std::fs::File::open(exe)?;
     let len = file.metadata()?.len();
     if let Some(uuid) = macho_uuid(&mut file, len) {
-        return Ok(uuid.iter().map(|b| format!("{b:02x}")).collect());
+        return Ok(hex(&uuid));
+    }
+    file.rewind()?;
+    if let Some(id) = elf_build_id(&mut file, len) {
+        return Ok(hex(&id));
     }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let mut file = std::fs::File::open(exe)?;
@@ -72,6 +81,61 @@ fn macho_uuid(file: &mut impl std::io::Read, len: u64) -> Option<[u8; 16]> {
     }
     None
 }
+
+/// The GNU build id (`NT_GNU_BUILD_ID`) of a 64-bit little-endian ELF file (x86-64 and ARM64
+/// Linux), found in its `PT_NOTE` segments; `None` for any other file, or one without it. Reads
+/// the program headers and the notes only, each no larger than 64 KB. `len` is the file's length.
+fn elf_build_id(file: &mut (impl std::io::Read + std::io::Seek), len: u64) -> Option<Vec<u8>> {
+    use std::io::SeekFrom;
+    const PT_NOTE: u32 = 4;
+    const NT_GNU_BUILD_ID: u32 = 3;
+    const CAP: u64 = 1 << 16;
+    let u16_at = |b: &[u8], at: usize| b.get(at..at + 2).map(|w| u16::from_le_bytes(w.try_into().expect("2 bytes")));
+    let u32_at = |b: &[u8], at: usize| b.get(at..at + 4).map(|w| u32::from_le_bytes(w.try_into().expect("4 bytes")));
+    let u64_at = |b: &[u8], at: usize| b.get(at..at + 8).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes")));
+    // Reads `size` bytes at `at`, if the file has them and they're few.
+    let read = |file: &mut dyn ReadSeek, at: u64, size: u64| -> Option<Vec<u8>> {
+        if size > CAP || at.checked_add(size)? > len {
+            return None;
+        }
+        let mut bytes = vec![0; size as usize];
+        file.seek(SeekFrom::Start(at)).ok()?;
+        file.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    };
+    let header = read(file, 0, 64)?;
+    // ELF magic, 64-bit (class 2), little-endian (data 1).
+    if header[..4] != *b"\x7fELF" || header[4] != 2 || header[5] != 1 {
+        return None;
+    }
+    let (table, entry, count) = (u64_at(&header, 32)?, u64::from(u16_at(&header, 54)?), u64::from(u16_at(&header, 56)?));
+    if entry < 56 {
+        return None;
+    }
+    let headers = read(file, table, entry * count)?;
+    for n in 0..count as usize {
+        let at = n * entry as usize;
+        if u32_at(&headers, at)? != PT_NOTE {
+            continue;
+        }
+        let notes = read(file, u64_at(&headers, at + 8)?, u64_at(&headers, at + 32)?)?;
+        let mut at = 0;
+        while at + 12 <= notes.len() {
+            let (name_len, desc_len, kind) = (u32_at(&notes, at)? as usize, u32_at(&notes, at + 4)? as usize, u32_at(&notes, at + 8)?);
+            let name = notes.get(at + 12..at + 12 + name_len)?;
+            let desc_at = at + 12 + name_len.div_ceil(4) * 4;
+            let desc = notes.get(desc_at..desc_at + desc_len)?;
+            if kind == NT_GNU_BUILD_ID && name == b"GNU\0" && !desc.is_empty() {
+                return Some(desc.to_vec());
+            }
+            at = desc_at + desc_len.div_ceil(4) * 4;
+        }
+    }
+    None
+}
+
+trait ReadSeek: std::io::Read + std::io::Seek {}
+impl<T: std::io::Read + std::io::Seek> ReadSeek for T {}
 
 /// Given by the service when a torrent is added, before its info arrives, and kept for as long
 /// as the torrent is in the list, across restarts of the service.
@@ -1815,6 +1879,102 @@ mod tests {
             write("no uuid, other bytes", [without, b"y".to_vec()].concat()),
             "known by its bytes"
         );
+    }
+
+    /// A 64-bit little-endian ELF file of `code` bytes after its headers, with a program header
+    /// for a load segment and one for notes: a `GNU` build id `id` if given, after another note.
+    fn elf(id: Option<&[u8]>, code: usize) -> Vec<u8> {
+        let note = |name: &[u8], kind: u32, desc: &[u8]| {
+            let mut note = Vec::new();
+            for word in [name.len() as u32, desc.len() as u32, kind] {
+                note.extend(word.to_le_bytes());
+            }
+            for part in [name, desc] {
+                note.extend(part);
+                note.resize(note.len().next_multiple_of(4), 0);
+            }
+            note
+        };
+        let mut notes = note(b"GNU\0", 1, &[3, 0, 0, 0]);
+        if let Some(id) = id {
+            notes.extend(note(b"GNU\0", 3, id));
+        }
+        let note_at = 64 + 2 * 56;
+        let mut file = vec![0; 64];
+        file[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        file[32..40].copy_from_slice(&64u64.to_le_bytes());
+        file[54..56].copy_from_slice(&56u16.to_le_bytes());
+        file[56..58].copy_from_slice(&2u16.to_le_bytes());
+        for (kind, at, size) in [(1u32, 0, 64), (4, note_at, notes.len())] {
+            let mut header = vec![0; 56];
+            header[..4].copy_from_slice(&kind.to_le_bytes());
+            header[8..16].copy_from_slice(&(at as u64).to_le_bytes());
+            header[32..40].copy_from_slice(&(size as u64).to_le_bytes());
+            file.extend(header);
+        }
+        file.extend(notes);
+        file.extend(std::iter::repeat_n(0xab, code));
+        file
+    }
+
+    /// The linker's build id names the build: the same one in files that differ after the
+    /// headers (a strip, a patch), another in files that don't.
+    #[test]
+    fn an_elf_is_known_by_its_build_id_not_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: Vec<u8>| {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+            exe_id(&dir.path().join(name)).unwrap()
+        };
+        let built = write("built", elf(Some(&[0x5a; 20]), 100));
+        assert_eq!(built, "5a".repeat(20));
+        assert_eq!(built, write("stripped", elf(Some(&[0x5a; 20]), 10)));
+        let other = write("other", elf(Some(&[0x5b; 20]), 100));
+        assert_ne!(built, other, "another build id is another build");
+        let without = elf(None, 100);
+        assert_ne!(write("none", without.clone()), write("none, other bytes", [without, vec![1]].concat()), "without one, by its bytes");
+    }
+
+    /// A reader that counts the bytes it hands out.
+    struct Counting<R>(R, usize);
+
+    impl<R: std::io::Read> std::io::Read for Counting<R> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(buf)?;
+            self.1 += n;
+            Ok(n)
+        }
+    }
+
+    impl<R: std::io::Seek> std::io::Seek for Counting<R> {
+        fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+
+    /// The point of it (#746): a service of hundreds of MB is known from its headers.
+    #[test]
+    fn an_elf_build_id_is_read_from_the_headers_not_the_whole_file() {
+        let file = elf(Some(&[9; 20]), 8 << 20);
+        let len = file.len() as u64;
+        let mut reader = Counting(std::io::Cursor::new(file), 0);
+        assert_eq!(elf_build_id(&mut reader, len), Some(vec![9; 20]));
+        assert!(reader.1 < 1024, "read {} bytes of {len}", reader.1);
+    }
+
+    #[test]
+    fn a_damaged_elf_has_no_build_id_and_no_panic() {
+        let whole = elf(Some(&[9; 20]), 0);
+        for cut in 0..whole.len() {
+            let part = &whole[..cut];
+            let _ = elf_build_id(&mut std::io::Cursor::new(part), cut as u64);
+        }
+        for at in 0..whole.len() {
+            let mut bent = whole.clone();
+            bent[at] = 0xff;
+            let _ = elf_build_id(&mut std::io::Cursor::new(&bent), bent.len() as u64);
+        }
+        assert_eq!(elf_build_id(&mut std::io::Cursor::new(b"not an elf at all".repeat(10)), 170), None);
     }
 
     /// What `scripts/package-mac.sh` does to the service: an ad hoc signature over the one the
