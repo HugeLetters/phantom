@@ -89,7 +89,7 @@ fn each_cause_on_the_socket_says_why() {
 
     std::fs::write(&exe, "ours").unwrap();
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let ours = proto::exe_id(&exe).unwrap();
+    let ours = proto::files::exe_id(&exe).unwrap();
 
     // The data dir's lock can't be read (root reads it anyway).
     // SAFETY: geteuid has no preconditions.

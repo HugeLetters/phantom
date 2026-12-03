@@ -93,7 +93,7 @@ fn a_hello_refused_or_unanswered_is_told_to_quit_and_an_updated_build_is_not() {
     }
 
     std::fs::write(&exe, "installed since").unwrap();
-    let updated = proto::exe_id(&exe).unwrap();
+    let updated = proto::files::exe_id(&exe).unwrap();
     let mut child = start(&copy, "build", &updated);
     assert_eq!(socket.run(&Do::Terminate), Observed::Hello { build: Build::Updated });
     assert!(socket.take().is_some(), "its connection is kept");

@@ -53,7 +53,7 @@ pub(crate) struct Service {
     pub(crate) events: mpsc::UnboundedSender<Event>,
     /// The lifetime, as `main`'s loop last decided it.
     pub(crate) lifetime: watch::Receiver<State>,
-    /// [`proto::exe_id`] of this executable, read once at startup.
+    /// [`proto::files::exe_id`] of this executable, read once at startup.
     build_id: String,
     /// Keeps the Mac awake while a torrent downloads.
     pub(crate) awake: awake::KeepAwake,
@@ -207,7 +207,7 @@ pub async fn main() -> Result<()> {
     // executable (a build without a build id) behind the bind left its first hello unanswered
     // for seconds on a busy machine (#746).
     let exe = std::env::current_exe()?;
-    let build_id = tokio::task::spawn_blocking(move || proto::exe_id(&exe)).await??;
+    let build_id = tokio::task::spawn_blocking(move || proto::files::exe_id(&exe)).await??;
 
     let Decoded { value: mut settings, reset } = Settings::load(&dir)?;
     let running = Running::start(&dir, &mut settings, Default::default()).await?;
