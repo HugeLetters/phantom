@@ -372,8 +372,7 @@ async fn undo_while_a_rename_runs_puts_it_back() {
 /// Waits until a step is aborting: a ⌘Z took it while it ran.
 async fn aborting(engine: &Engine) {
     for _ in 0..500 {
-        let aborting =
-            engine.inspect(|a| a.steps.machine().steps.values().any(|s| s.phase == super::super::undo::machine::StepPhase::Aborting)).await;
+        let aborting = engine.inspect(|a| a.steps.machine().steps.values().any(|s| s.phase == ::undo::StepPhase::Aborting)).await;
         if aborting {
             return;
         }

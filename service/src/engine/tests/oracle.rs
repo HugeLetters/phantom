@@ -551,8 +551,8 @@ fn places(dir: &Path, ino: u64) -> Vec<PathBuf> {
 }
 
 /// What the torrent in `phase` knows of `file` missing.
-fn missing_in(phase: &super::super::machine::Phase, file: usize) -> Option<Missing> {
-    use super::super::machine::Phase;
+fn missing_in(phase: &lifecycle::Phase, file: usize) -> Option<Missing> {
+    use lifecycle::Phase;
     let gone = match phase {
         Phase::FilesDontMatch { gone, .. } | Phase::DestinationUnavailable { gone, .. } => gone,
         Phase::Deleting { was } | Phase::Moving { was, .. } => return missing_in(was, file),
@@ -874,7 +874,7 @@ impl World {
     /// as it runs (a start finds those still gone again).
     async fn know_missing(&mut self) {
         let Some(id) = self.id else { return };
-        let known = |phase: &super::super::machine::Phase| (0..3).filter_map(|f| Some((f, missing_in(phase, f)?))).collect();
+        let known = |phase: &lifecycle::Phase| (0..3).filter_map(|f| Some((f, missing_in(phase, f)?))).collect();
         // Stopping, as a case that failed has left it: nothing is known, and its first failure is the one told.
         let looked = self.engine().try_inspect(move |a| {
             let t = a.torrents.get(&id)?;

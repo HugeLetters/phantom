@@ -69,7 +69,7 @@ async fn a_file_overwritten_while_stopped_is_checked_at_the_start() {
             sampled(&engine, id).await;
             wait_for(&engine, id, Status::Seeding).await;
             assert_eq!(notes(&engine, id).await, noted, "kept across the restart");
-            assert_eq!(engine.inspect(move |a| a.torrents[&id].lifecycle.phase.clone()).await, super::super::machine::Phase::Ready);
+            assert_eq!(engine.inspect(move |a| a.torrents[&id].lifecycle.phase.clone()).await, lifecycle::Phase::Ready);
         }
         engine.stop().await;
     })

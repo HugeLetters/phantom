@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use librqbit::TorrentStatsState;
-use proto::TorrentId;
+use proto::{TorrentCommand, TorrentId};
 use tracing::warn;
 
 use super::super::bitv;
@@ -31,7 +31,7 @@ use super::super::machine::letgo::{self, Pieces};
 use super::super::probes;
 use super::super::store::Record;
 use super::super::trashed::Trashed;
-use super::super::undo::Stash;
+use super::super::undo::{Entry, Running, Stash};
 use super::{Actor, Phase, lib};
 
 /// Where a test kills the engine while it lets go of a file: once it's closed, as the torrent is
@@ -327,7 +327,7 @@ fn without(stash: &Stash, pieces: &Pieces, saved: &Path) -> anyhow::Result<()> {
 /// `undo` puts its torrent back (an undo, or the rollback of an action ⌘Z aborted, that the crash
 /// cut short and that resumes now): it's in the Trash for that undo, which brings it back as it
 /// was, its note and pieces with it (#826), as `off_gone` waits for its torrent's lane.
-pub(in super::super) fn clear_at_start(records: &mut [Record], session: &Path, undo: &super::super::undo::machine::State) {
+pub(in super::super) fn clear_at_start(records: &mut [Record], session: &Path, undo: &::undo::State<Running, Entry, TorrentCommand>) {
     for record in records {
         let saved = bitv::path(session, &record.info_hash);
         if ::undo::view::put_back_why(undo, record.id).is_none() {

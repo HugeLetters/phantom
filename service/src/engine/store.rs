@@ -32,7 +32,9 @@ use proto::{AbsolutePath, TorrentId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use super::machine::{Wants, letgo};
+use lifecycle::Wants;
+
+use super::machine::letgo;
 use super::notes::Note;
 use super::trash::Trashed;
 use super::undo::Stash;
@@ -116,7 +118,7 @@ pub struct Saved {
     pub normal: Option<BTreeSet<usize>>,
     /// Run or stop, as the user last said (or stopped at a seeding limit): kept whenever it changes.
     pub wants: Wants,
-    /// Its check was cancelled and nothing has checked it since ([`Phase::Unchecked`](super::machine::Phase::Unchecked)):
+    /// Its check was cancelled and nothing has checked it since ([`Phase::Unchecked`](lifecycle::Phase::Unchecked)):
     /// it comes back so at start, not Ready with progress nobody checked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unchecked: bool,
@@ -143,7 +145,7 @@ pub struct Saved {
     #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "bar", with = "ranges")]
     pub before_check: Vec<Pieces>,
     /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again
-    /// ([`Phase::DeleteFailed`](super::machine::Phase::DeleteFailed)): it comes back so at start.
+    /// ([`Phase::DeleteFailed`](lifecycle::Phase::DeleteFailed)): it comes back so at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delete_failed: Vec<proto::Kept>,
     /// The files a Delete under way is moving to the Trash, saved before it starts: a crash
@@ -154,7 +156,7 @@ pub struct Saved {
     /// while it's Deleting, and kept while it waits with the rest ([`Phase::DeleteFailed`]), for
     /// Undo to put back.
     ///
-    /// [`Phase::DeleteFailed`]: super::machine::Phase::DeleteFailed
+    /// [`Phase::DeleteFailed`]: lifecycle::Phase::DeleteFailed
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trashed: Vec<Trashed>,
     /// The torrent kept aside for Undo, from before its first Delete: what librqbit had of it while

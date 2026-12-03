@@ -14,10 +14,11 @@ use librqbit::TorrentStatsState;
 use proto::{AbsolutePath, CantUndo, Priority, TorrentId, UndoAction, Undoable};
 use tracing::warn;
 
+use ::undo::{StepPhase, What};
+
 use super::super::machine::letgo;
 use super::super::notes::{Identity, Note, Why};
 use super::super::store::{Info, Record, Saved};
-use super::super::undo::machine::{StepPhase, What};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
 use super::steps::{Ended, Over};

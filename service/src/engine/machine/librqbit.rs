@@ -22,7 +22,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Phase, State};
+use lifecycle::{Phase, State};
 
 /// Where the torrent is in librqbit.
 #[derive(Debug, Clone)]
@@ -128,11 +128,11 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
                     | P::Deleting { .. }
                     | P::Deleted,
                     _,
-                ) => match super::next(s, doing) {
-                    Some(super::Do::Start) => Some(Do::Start),
-                    Some(super::Do::Stop) => Some(Do::Stop),
+                ) => match lifecycle::next(s, doing) {
+                    Some(lifecycle::Do::Start) => Some(Do::Start),
+                    Some(lifecycle::Do::Stop) => Some(Do::Stop),
                     // librqbit can't check a torrent it has: out, then in again for a check.
-                    Some(super::Do::AddAgain) => Some(Do::TakeOut),
+                    Some(lifecycle::Do::AddAgain) => Some(Do::TakeOut),
                     // librqbit takes a change of files only between checks; one not checked gets its
                     // priorities as it's checked, added again with them.
                     None => {
@@ -242,14 +242,14 @@ mod tests {
                     matches!(lib, Lib::In(_))
                         && !out(&s.phase)
                         && !(matches!(s.phase, Phase::Deleting { .. }) && doing(lib) == Some(Doing::Checking))
-                        && super::super::next(s, doing(lib).unwrap()).is_some()
+                        && lifecycle::next(s, doing(lib).unwrap()).is_some()
                 },
                 then: |s, lib, todo| {
                     *todo
-                        == Some(match super::super::next(s, doing(lib).unwrap()).unwrap() {
-                            super::super::Do::Start => Do::Start,
-                            super::super::Do::Stop => Do::Stop,
-                            super::super::Do::AddAgain => Do::TakeOut,
+                        == Some(match lifecycle::next(s, doing(lib).unwrap()).unwrap() {
+                            lifecycle::Do::Start => Do::Start,
+                            lifecycle::Do::Stop => Do::Stop,
+                            lifecycle::Do::AddAgain => Do::TakeOut,
                         })
                 },
             },
@@ -259,7 +259,7 @@ mod tests {
                     matches!(lib, Lib::In(_))
                         && !out(&s.phase)
                         && !(matches!(s.phase, Phase::Deleting { .. }) && doing(lib) == Some(Doing::Checking))
-                        && super::super::next(s, doing(lib).unwrap()).is_none()
+                        && lifecycle::next(s, doing(lib).unwrap()).is_none()
                 },
                 then: |s, lib, todo| {
                     let Lib::In(h) = lib else { unreachable!() };

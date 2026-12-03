@@ -62,7 +62,7 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   upstream's `validate_fastresume` tests only `check_piece(..).is_err()`, and `check_piece` answers a
   hash that doesn't match with `Ok(false)`, so upstream keeps a sampled piece that doesn't match with
   the rest and only logs it (#765). A torrent that errored before skips the sample (`:198`). *Phantom:* a torrent added back with its pieces is
-  `Lib::Resuming` while librqbit samples (`engine/machine/lib.rs`), and a resume notes nothing
+  `Lib::Resuming` while librqbit samples (`engine/machine/librqbit.rs`), and a resume notes nothing
   (ADR 0014); one whose files may have changed is added with its `.bitv` deleted (`bitv::forget`), so
   librqbit checks it in full.
 - **A check of every piece saves a new `.bitv`; a resume writes into the one it loaded.**

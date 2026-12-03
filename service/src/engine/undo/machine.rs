@@ -1,17 +1,9 @@
 //! The undo stack's machine is the shared one ([`::undo`], #150, #190), which the GUI's fake
 //! service runs too, over the engine's own [`Running`] steps and [`Entry`]s.
 
-pub use ::undo::{Arrival, Command, DEPTH, Do, StepPhase, World, decide, next};
 use proto::TorrentCommand;
 
 use super::{Entry, Running};
-
-pub type State = ::undo::State<Running, Entry, TorrentCommand>;
-pub type Event = ::undo::Event<Running, Entry, TorrentCommand>;
-pub type Observed = ::undo::Observed<Running, Entry, TorrentCommand>;
-pub type Step = ::undo::Step<Running, Entry, TorrentCommand>;
-pub type What = ::undo::What<Running, Entry, TorrentCommand>;
-pub type Pressed = ::undo::Pressed<Entry>;
 
 impl ::undo::Undoes for Entry {
     fn absorbs(&self, older: &Entry) -> bool {
@@ -29,11 +21,11 @@ impl ::undo::Undoes for Entry {
 
 /// The torrents `stack` names, by info hash: each entry's, each part of a step under way's (an
 /// action's, an undo's), so what's kept aside of them stays while an undo may bring them back.
-pub fn info_hashes(stack: &State) -> std::collections::BTreeSet<String> {
+pub fn info_hashes(stack: &::undo::State<Running, Entry, TorrentCommand>) -> std::collections::BTreeSet<String> {
     use ::undo::Part;
     let entries = stack.stack.iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values()).map(|e| e.info_hash.clone());
     let steps = stack.steps.values().flat_map(|step| match &step.what {
-        What::Action(parts) => parts
+        ::undo::What::Action(parts) => parts
             .values()
             .filter_map(|p| match p {
                 Part::Over(Some(e)) => Some(e.info_hash.clone()),
@@ -41,8 +33,8 @@ pub fn info_hashes(stack: &State) -> std::collections::BTreeSet<String> {
                 Part::Over(None) => None,
             })
             .collect(),
-        What::Undo { parts, .. } => parts.values().filter_map(Part::doing).map(|e| e.info_hash.clone()).collect(),
-        What::Command(_) => Vec::new(),
+        ::undo::What::Undo { parts, .. } => parts.values().filter_map(Part::doing).map(|e| e.info_hash.clone()).collect(),
+        ::undo::What::Command(_) => Vec::new(),
     });
     entries.chain(steps).collect()
 }
@@ -76,12 +68,12 @@ pub fn samples(n: usize) -> Vec<Entry> {
 
 /// A state with some of each: [`samples`] done on the stack, one running, an undo under way.
 #[cfg(test)]
-pub fn sample_state() -> State {
-    let mut state = State::default();
+pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
+    let mut state = ::undo::State::default();
     let one = |id: u64| std::iter::once(id).collect();
     for (i, e) in samples(3).into_iter().enumerate() {
         let seq = i as u64 + 1;
-        state.stack.push(Pressed { seq, torrents: one(e.id), done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
+        state.stack.push(::undo::Pressed { seq, torrents: one(e.id), done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
     }
     let running = Running {
         action: proto::UndoAction::Delete,
@@ -94,13 +86,21 @@ pub fn sample_state() -> State {
         asked: Vec::new(),
         renaming: None,
     };
-    state.stack.push(Pressed { seq: 4, torrents: one(9), done: None });
-    state
-        .steps
-        .insert(4, Step { torrents: one(9), what: What::Action([(9, ::undo::Part::Doing(running))].into()), phase: StepPhase::Running });
+    state.stack.push(::undo::Pressed { seq: 4, torrents: one(9), done: None });
+    state.steps.insert(
+        4,
+        ::undo::Step {
+            torrents: one(9),
+            what: ::undo::What::Action([(9, ::undo::Part::Doing(running))].into()),
+            phase: ::undo::StepPhase::Running,
+        },
+    );
     let undoing = samples(6).pop().unwrap();
     let parts = [(undoing.id, ::undo::Part::Doing(undoing.clone()))].into();
-    state.steps.insert(5, Step { torrents: one(undoing.id), what: What::Undo { of: 0, parts }, phase: StepPhase::Running });
+    state.steps.insert(
+        5,
+        ::undo::Step { torrents: one(undoing.id), what: ::undo::What::Undo { of: 0, parts }, phase: ::undo::StepPhase::Running },
+    );
     state.lanes.insert(9, [4].into());
     state.lanes.insert(undoing.id, [5].into());
     state.last = 5;
