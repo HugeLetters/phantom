@@ -29,7 +29,7 @@ use engine::{Destination, Engine, Failure};
 use lifetime::{Admit, Command, Do, Event, Needs, Observed, State};
 use proto::tolerant::Decoded;
 use settings::Settings;
-use settings::actor::SettingsActor;
+use settings::actor::{Effects, SettingsActor};
 
 pub(crate) struct Service {
     /// The engine; empty while it restarts, when `main`'s loop holds it. A request takes a handle
@@ -38,25 +38,25 @@ pub(crate) struct Service {
     /// The engine a restart for new settings is stopping, while it waits for what's under way:
     /// Cancel move is its to answer meanwhile, as a Move waiting its turn is (ADR 0008).
     stopping: watch::Sender<Option<Arc<Running>>>,
-    pub(crate) dir: PathBuf,
+    dir: PathBuf,
     /// The settings and each change of one that took effect, for `UndoSetting` (#221): owned by
     /// their actor, which takes the changes one at a time.
-    pub(crate) settings: SettingsActor,
+    settings: SettingsActor,
     /// [`proto::Configured::at`]: counts up with every change of the settings, and when a restart
     /// ends (the port it listens on is the new engine's), so every subscriber sends them again.
-    pub(crate) configured: watch::Sender<u64>,
+    configured: watch::Sender<u64>,
     /// The settings reset when `settings.json` was read, reported with the settings.
     reset: Vec<String>,
     /// Where the torrents' database was kept aside at the first start, reported to every client of this run.
     records_set_aside: Option<std::path::PathBuf>,
     /// To `main`'s loop, which owns the lifetime.
-    pub(crate) events: mpsc::UnboundedSender<Event>,
+    events: mpsc::UnboundedSender<Event>,
     /// The lifetime, as `main`'s loop last decided it.
-    pub(crate) lifetime: watch::Receiver<State>,
+    lifetime: watch::Receiver<State>,
     /// [`proto::files::exe_id`] of this executable, read once at startup.
     build_id: String,
     /// Keeps the Mac awake while a torrent downloads.
-    pub(crate) awake: awake::KeepAwake,
+    awake: awake::KeepAwake,
     /// The progress of a Shutdown's stop of the engine, once it has begun: a hello is answered with
     /// it ([`proto::Response::Stopping`]).
     stop_progress: std::sync::OnceLock<engine::Progress>,
@@ -98,6 +98,39 @@ impl Running {
     }
 }
 
+/// What the settings' actor asks of the service: all it reaches of it.
+impl Effects for Service {
+    fn engine(&self) -> impl Future<Output = Result<Arc<Running>, Refusal>> + Send {
+        self.running()
+    }
+
+    fn client_settings(&self, running: &Running) -> proto::Settings {
+        self.settings(running)
+    }
+
+    fn configured(&self) -> u64 {
+        self.configured.send_modify(|at| *at += 1);
+        *self.configured.borrow()
+    }
+
+    fn keep_awake(&self, on: bool) {
+        self.awake.set(on);
+    }
+
+    /// Asks at once; what it returns waits.
+    fn ask_restart(&self) -> impl Future<Output = ()> + Send {
+        let _ = self.events.send(Event::Command(Command::Restart));
+        let mut lifetime = self.lifetime.clone();
+        async move {
+            let _ = lifetime.wait_for(lifetime::restart_gone).await;
+        }
+    }
+
+    fn start(&self, settings: &mut Settings, carried: engine::Carried) -> impl Future<Output = Result<Running>> + Send {
+        Running::start(&self.dir, settings, carried)
+    }
+}
+
 impl Service {
     fn observe(&self, what: Observed) {
         let _ = self.events.send(Event::Observed { what, at: Instant::now() });
@@ -106,7 +139,10 @@ impl Service {
     /// Whether a request that needs nothing that restarts is answered: refused once the service
     /// is stopping.
     fn admit(&self) -> Result<(), Refusal> {
-        lifetime::decide(&self.lifetime.borrow(), &Event::Command(Command::Request(Needs::Nothing))).map(drop)
+        match lifetime::admit(&self.lifetime.borrow(), Needs::Nothing) {
+            Admit::Now | Admit::Wait => Ok(()),
+            Admit::Refused(refusal) => Err(refusal),
+        }
     }
 
     /// The engine, for a request that needs it: at once, or once a restart is over; refused once
@@ -238,7 +274,7 @@ pub async fn main() -> Result<()> {
     let (events, mut inbox) = mpsc::unbounded_channel();
     state = lifetime::decide(&state, &observed(Observed::Ready)).expect("observed");
     let (lifetime, published) = watch::channel(state.clone());
-    let (settings, actor) = SettingsActor::new(rules::State::new(settings, started_at()));
+    let (settings, actor) = SettingsActor::new(rules::State::new(settings, started_at()), dir.clone());
     let service = Arc::new(Service {
         running: watch::channel(Some(Arc::new(running))).0,
         stopping: watch::channel(None).0,
@@ -704,7 +740,7 @@ impl Service {
         Some(proto::Configured { at, settings: self.view(&running, &now.settings), changes: now.changes.listed() })
     }
 
-    pub(crate) fn settings(&self, running: &Running) -> proto::Settings {
+    fn settings(&self, running: &Running) -> proto::Settings {
         self.view(running, &self.settings.now().settings)
     }
 
@@ -755,7 +791,7 @@ mod set_tests {
     pub(super) fn service(dir: &std::path::Path, state: State, running: Option<Arc<Running>>) -> Arc<Service> {
         let (events, _) = mpsc::unbounded_channel();
         let (_, lifetime) = watch::channel(state);
-        let (settings, actor) = SettingsActor::new(rules::State::new(Settings::default(), 1));
+        let (settings, actor) = SettingsActor::new(rules::State::new(Settings::default(), 1), dir.to_owned());
         let service = Arc::new(Service {
             running: watch::channel(running).0,
             stopping: watch::channel(None).0,
@@ -812,7 +848,7 @@ mod set_tests {
         let (_, running) = with_engine(first.path()).await;
         let (events, mut inbox) = mpsc::unbounded_channel();
         let (lifetime, published) = watch::channel(State::Idle { since: Instant::now() });
-        let (settings, actor) = SettingsActor::new(rules::State::new(saved.clone(), 1));
+        let (settings, actor) = SettingsActor::new(rules::State::new(saved.clone(), 1), dir.path().to_owned());
         let service = Arc::new(Service {
             running: watch::channel(Some(running)).0,
             stopping: watch::channel(None).0,
