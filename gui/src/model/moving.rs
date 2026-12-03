@@ -23,7 +23,11 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 use super::{AddFailure, Phantom, retry};
 use crate::bar::machine::NoticeId;
 use crate::notice::{Listing, Notice, NoticeAction};
+use crate::overlay::Overlay;
 use crate::platform::Show;
+use machine::{Command, Do, Observed, State};
+
+mod machine;
 
 /// The clash dialog, while it asks about torrent `id`, called `name`: its files, in `to`, are there
 /// already, and `remaining` more of the selection clash.
@@ -69,6 +73,18 @@ impl std::fmt::Debug for Naming {
     }
 }
 
+impl From<Command> for machine::Event {
+    fn from(c: Command) -> Self {
+        machine::Event::Command(c)
+    }
+}
+
+impl From<Observed> for machine::Event {
+    fn from(o: Observed) -> Self {
+        machine::Event::Observed(o)
+    }
+}
+
 /// What the person chose for a torrent that clashes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Choice {
@@ -79,10 +95,72 @@ enum Choice {
     Skip,
 }
 
-/// A Move of a selection, while the dialogs ask what to do with each clash: nothing is sent till
-/// they're answered.
+/// Move to…, as one machine ([`machine`]): which Move has the floor, and which wait their turn.
+#[derive(Debug, Default)]
+pub struct Moving {
+    state: machine::State,
+    /// What's under way for the Move on the floor: its picker open, or its check sent.
+    begun: machine::Begun,
+}
+
+impl Moving {
+    /// The clash dialog, while one asks, drawn or hidden under another overlay ([`shown`]).
+    pub fn dialog(&self) -> Option<&Clash> {
+        self.asking().map(|a| &a.dialog)
+    }
+
+    pub fn dialog_mut(&mut self) -> Option<&mut Clash> {
+        self.asking_mut().map(|a| &mut a.dialog)
+    }
+
+    fn asking(&self) -> Option<&Asking> {
+        match &self.state {
+            State::Asking { now, .. } => Some(now),
+            State::Idle | State::Picking { .. } | State::Checking { .. } => None,
+        }
+    }
+
+    fn asking_mut(&mut self) -> Option<&mut Asking> {
+        match &mut self.state {
+            State::Asking { now, .. } => Some(now),
+            State::Idle | State::Picking { .. } | State::Checking { .. } => None,
+        }
+    }
+
+    /// No Move is asked about, and none waits.
+    #[cfg(test)]
+    pub fn idle(&self) -> bool {
+        self.state == State::Idle
+    }
+
+    /// A Move of torrent `clash.id` whose clash dialog is `clash`: a scene or a test that draws the
+    /// dialog as it is.
+    #[cfg(test)]
+    pub fn showing(clash: Clash) -> Self {
+        let move_ = Move { to: clash.to.clone(), order: vec![clash.id], skipped: Vec::new(), selected: 1, leaves: None };
+        let clashing = VecDeque::from([(clash.id, Vec::new(), clash.other)]);
+        let now = Asking { move_, clashing, chosen: BTreeMap::new(), of: 1, dialog: clash };
+        Moving { state: State::Asking { now, waiting: VecDeque::new() }, begun: machine::Begun::Nothing }
+    }
+}
+
+/// The clash dialog, while it's drawn: one asks, and no other overlay is up over it. Another
+/// overlay only hides it; it's back once that closes (#788).
+pub fn shown(s: &Phantom) -> Option<&Clash> {
+    s.moving.dialog().filter(|_| crate::overlay::up(s) == Some(crate::overlay::Overlay::Clash))
+}
+
+/// Move to… (Other…), while it waits for the folder picker: the torrents it's for, and the notice
+/// whose button asked, which goes once the Move is sent.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Asking {
+pub struct Pick {
+    ids: Vec<TorrentId>,
+    leaves: Option<NoticeId>,
+}
+
+/// A Move of a selection into a folder, before anything is sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Move {
     to: AbsolutePath,
     /// The selection's torrents that can move, in the list's order.
     order: Vec<TorrentId>,
@@ -90,16 +168,24 @@ pub struct Asking {
     skipped: Vec<Unmoved>,
     /// How many torrents were selected.
     selected: usize,
-    /// Those not asked about yet, in order, with their files and whose they are, if another
-    /// listed torrent's.
+    /// The notice whose Move to… asked: it goes once a Move is sent.
+    leaves: Option<NoticeId>,
+}
+
+/// A Move, while the dialogs ask what to do with each clash: nothing is sent till they're answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asking {
+    move_: Move,
+    /// Those not asked about yet, the one the dialog asks about first, in order, with their files
+    /// and whose they are, if another listed torrent's.
     clashing: VecDeque<(TorrentId, Vec<Found>, Option<TorrentId>)>,
     /// The choice for each that was asked about, with its files as they were found: the answer
     /// holds for those only (#270).
     chosen: BTreeMap<TorrentId, (Choice, Vec<Found>)>,
     /// How many clashed when the service answered: the dialogs' counter.
     of: usize,
-    /// The notice whose Move to… asked: it goes once a Move is sent.
-    leaves: Option<NoticeId>,
+    /// The dialog, asking about the first of `clashing`.
+    dialog: Clash,
 }
 
 /// A torrent of the selection that didn't move, and why: what the notice's list says.
@@ -132,30 +218,98 @@ pub fn move_to(s: &mut Phantom, tx: &mut Tx) {
 }
 
 /// [`move_to`] for `ids`; the notice `leaves` goes once the Move is sent. While a picker is open
-/// no second opens.
+/// no second opens; while another Move is asked about, this one waits its turn.
 pub fn pick_folder(s: &mut Phantom, ids: Vec<TorrentId>, leaves: Option<NoticeId>, tx: &mut Tx) {
-    if s.picking {
-        return;
+    if step(s, Command::Pick(Pick { ids, leaves }).into()) {
+        drive(s, Some(tx));
     }
-    let Some(first) = s.torrents.iter().find(|t| ids.contains(&t.id) && t.actions.does(Action::Move)) else { return };
+}
+
+/// Moves the torrents of `ids` (the selection, in the list's order) that can move into `to`: asks
+/// the service which clash, then each dialog in turn, then sends the Moves; `to` is the newest of
+/// the recent folders (Move to ▸) once they're sent. While another Move is asked about, this one
+/// waits its turn.
+pub fn start(s: &mut Phantom, ids: Vec<TorrentId>, to: AbsolutePath) {
+    let Some(move_) = prepare(s, ids, to, None) else { return };
+    if step(s, Command::Start(move_).into()) {
+        drive(s, None);
+    }
+}
+
+/// Every frame: what the Move on the floor needs that wanted a `tx` (a picker whose turn came).
+pub fn follow(s: &mut Phantom, tx: &mut Tx) {
+    drive(s, Some(tx));
+}
+
+/// `event` to the machine; whether it took it.
+fn step(s: &mut Phantom, event: machine::Event) -> bool {
+    match machine::decide(&s.moving.state, &event) {
+        Ok(state) => {
+            s.moving.state = state;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Carries out what the Move on the floor needs: sends its check, or opens its picker. A picker
+/// needs a `tx`: without one it opens at the next frame ([`follow`]).
+fn drive(s: &mut Phantom, mut tx: Option<&mut Tx>) {
+    loop {
+        match machine::next(&s.moving.state, &s.moving.begun) {
+            None => return,
+            Some(Do::Check(move_)) => {
+                s.moving.begun = machine::Begun::Check;
+                return check(s, move_);
+            }
+            Some(Do::Pick(pick)) => {
+                let Some(tx) = tx.as_deref_mut() else { return };
+                if open_picker(s, pick, tx) {
+                    return;
+                }
+                // None of them can move any more: nothing to ask.
+                step(s, Observed::Over.into());
+            }
+        }
+    }
+}
+
+/// Opens the folder picker for `pick`, starting where the first torrent that can move is;
+/// `false` when none can.
+fn open_picker(s: &mut Phantom, pick: Pick, tx: &mut Tx) -> bool {
+    let Pick { ids, leaves } = pick;
+    let Some(first) = s.torrents.iter().find(|t| ids.contains(&t.id) && t.actions.does(Action::Move)) else { return false };
     let directory = first.location.as_ref().and_then(|l| l.parent()).map(|p| p.to_path_buf());
     let title = match ids.as_slice() {
         [_] => display::moving::move_picker(first.display_name()),
         _ => display::moving::move_picker_several(ids.len()),
     };
     let options = FileDialogOptions { title, directory, ..Default::default() };
-    s.picking = true;
-    tx.open_folder(options, move |s: &mut Phantom, chosen, _| {
-        s.picking = false;
+    s.moving.begun = machine::Begun::Picker;
+    tx.open_folder(options, move |s: &mut Phantom, chosen, tx| {
+        s.moving.begun = machine::Begun::Nothing;
         match chosen {
             Ok(Some(folder)) => match client::absolute(&folder) {
-                Ok(to) => start_leaving(s, ids, to, leaves),
-                Err(e) => unasked(s, &ids, &format!("{e:#}")),
+                Ok(to) => {
+                    let answer = prepare(s, ids, to, leaves).map_or(Observed::Over, Observed::Chosen);
+                    step(s, answer.into());
+                }
+                Err(e) => {
+                    step(s, Observed::Over.into());
+                    unasked(s, &ids, &format!("{e:#}"));
+                }
             },
-            Ok(None) => {}
-            Err(e) => unasked(s, &ids, &display::app::cant_ask_for_folder(e)),
+            Ok(None) => {
+                step(s, Observed::Over.into());
+            }
+            Err(e) => {
+                step(s, Observed::Over.into());
+                unasked(s, &ids, &display::app::cant_ask_for_folder(e));
+            }
         }
+        drive(s, Some(tx));
     });
+    true
 }
 
 /// A Move of `ids` with no folder to go to: `why`, and Move to… to ask for one again.
@@ -164,81 +318,90 @@ fn unasked(s: &mut Phantom, ids: &[TorrentId], why: &str) {
     tell(s, ids.first().copied().unwrap_or_default(), why, actions);
 }
 
-/// Moves the torrents of `ids` (the selection, in the list's order) that can move into `to`: asks
-/// the service which clash, then each dialog in turn, then sends the Moves. `to` is the newest of
-/// the recent folders (Move to ▸) from now.
-pub fn start(s: &mut Phantom, ids: Vec<TorrentId>, to: AbsolutePath) {
-    start_leaving(s, ids, to, None);
+/// The Move of those of `ids` that can move into `to`, the others skipped; none when none can.
+fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<NoticeId>) -> Option<Move> {
+    let mut order = Vec::new();
+    let mut skipped = Vec::new();
+    for id in &ids {
+        match s.torrents.iter().find(|t| t.id == *id) {
+            Some(t) if t.actions.does(Action::Move) => order.push(*id),
+            Some(t) => skipped.push(Unmoved {
+                id: *id,
+                name: t.display_name().to_owned(),
+                why: display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default().into(),
+            }),
+            // Not listed yet (a scene before its first snapshot): the service says whether it moves.
+            None => order.push(*id),
+        }
+    }
+    if order.is_empty() {
+        return None;
+    }
+    Some(Move { to, order, skipped, selected: ids.len(), leaves })
 }
 
-/// [`start`], for the button of notice `leaves`: it goes once a Move is sent.
-fn start_leaving(s: &mut Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<NoticeId>) {
-    let (order, skipped): (Vec<TorrentId>, Vec<Unmoved>) = {
-        let mut order = Vec::new();
-        let mut skipped = Vec::new();
-        for id in &ids {
-            match s.torrents.iter().find(|t| t.id == *id) {
-                Some(t) if t.actions.does(Action::Move) => order.push(*id),
-                Some(t) => skipped.push(Unmoved {
-                    id: *id,
-                    name: t.display_name().to_owned(),
-                    why: display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default().into(),
-                }),
-                // Not listed yet (a scene before its first snapshot): the service says whether it moves.
-                None => order.push(*id),
-            }
-        }
-        (order, skipped)
-    };
-    if order.is_empty() {
-        return;
-    }
-    s.recent.record(to.clone());
-    let asking = Asking {
-        to: to.clone(),
-        selected: ids.len(),
-        order: order.clone(),
-        skipped,
-        clashing: VecDeque::new(),
-        chosen: BTreeMap::new(),
-        of: 0,
-        leaves,
-    };
+/// Asks the service which torrents of `move_` clash, then the first dialog, or with none, sends
+/// the Moves.
+fn check(s: &mut Phantom, move_: Move) {
+    let (order, to) = (move_.order.clone(), move_.to.clone());
     s.service.clashes(
         order,
         to,
-        Box::new(move |s: &mut Phantom, found: Result<Vec<proto::Clashing>, Failure>, _: &mut Tx| match found {
-            Ok(found) => {
-                let clashing: VecDeque<_> = found.into_iter().map(|c| (c.id, c.files, c.other)).collect();
-                s.asking = Some(Asking { of: clashing.len(), clashing, ..asking });
-                go_on(s);
+        Box::new(move |s: &mut Phantom, found: Result<Vec<proto::Clashing>, Failure>, tx: &mut Tx| {
+            s.moving.begun = machine::Begun::Nothing;
+            match found {
+                Ok(found) => {
+                    let clashing: VecDeque<_> = found.into_iter().map(|c| (c.id, c.files, c.other)).collect();
+                    match dialog(s, &move_.to, &clashing, clashing.len()) {
+                        Some(dialog) => {
+                            let of = clashing.len();
+                            step(s, Observed::Clashing(Asking { move_, clashing, chosen: BTreeMap::new(), of, dialog }).into());
+                            // The question beats what's open to look at, which closes; behind the
+                            // open dialog, another question, it waits.
+                            crate::overlay::opening(s, Overlay::Clash);
+                        }
+                        None => {
+                            step(s, Observed::Over.into());
+                            send(s, move_, BTreeMap::new());
+                        }
+                    }
+                }
+                Err(e) => {
+                    step(s, Observed::Over.into());
+                    let id = move_.order.first().copied().unwrap_or_default();
+                    let actions = retry::moving(s, &move_.order, move_.to.clone());
+                    tell(s, id, &format!("{e:#}"), actions);
+                }
             }
-            Err(e) => {
-                let id = asking.order.first().copied().unwrap_or_default();
-                let actions = retry::moving(s, &asking.order, asking.to.clone());
-                tell(s, id, &format!("{e:#}"), actions);
-            }
+            drive(s, Some(tx));
         }),
     );
 }
 
+/// The dialog for the first of `clashing`, `of` having clashed in all; none when none's left.
+fn dialog(s: &Phantom, to: &AbsolutePath, clashing: &VecDeque<(TorrentId, Vec<Found>, Option<TorrentId>)>, of: usize) -> Option<Clash> {
+    let (id, files, other) = clashing.front()?;
+    let (id, files, to, remaining) = (*id, Found::paths(files), to.clone(), clashing.len() - 1);
+    // Those answered by "Apply to the remaining" count as asked: it's the next one's place.
+    let at = of - clashing.len() + 1;
+    let name = name(s, id);
+    Some(Clash { id, name, to, files, remaining, at, of, apply_to_rest: false, other: *other, renaming: None, explained: None })
+}
+
 /// The next clash's dialog, or, with none left to ask, the Moves.
 fn go_on(s: &mut Phantom) {
-    let Some(asking) = &s.asking else { return };
-    match asking.clashing.front() {
-        Some((id, files, other)) => {
-            let (id, files, to, remaining) = (*id, Found::paths(files), asking.to.clone(), asking.clashing.len() - 1);
-            // Those answered by "Apply to the remaining" count as asked: it's the next one's place.
-            let (of, at) = (asking.of, asking.of - asking.clashing.len() + 1);
-            let (name, other) = (name(s, id), *other);
-            crate::overlay::opening(s, crate::overlay::Overlay::Clash);
-            s.clash = Some(Clash { id, name, to, files, remaining, at, of, apply_to_rest: false, other, renaming: None, explained: None });
+    let Some(asking) = s.moving.asking() else { return };
+    match dialog(s, &asking.move_.to, &asking.clashing, asking.of) {
+        Some(next) => {
+            if let Some(asking) = s.moving.asking_mut() {
+                asking.dialog = next;
+            }
         }
         None => {
-            s.clash = None;
-            if let Some(asking) = s.asking.take() {
-                send(s, asking);
-            }
+            let Asking { move_, chosen, .. } = asking.clone();
+            step(s, Observed::Over.into());
+            send(s, move_, chosen);
+            drive(s, None);
         }
     }
 }
@@ -248,16 +411,13 @@ fn go_on(s: &mut Phantom) {
 /// While Rename… is open the box is hidden: Cancel skips only this one. Replace and Use existing
 /// go to the rest whose files aren't another torrent's; those are still asked about.
 pub fn choose(s: &mut Phantom, choice: Option<proto::Clash>) {
-    let rest = s.clash.as_ref().is_some_and(|c| c.apply_to_rest && c.renaming.is_none());
+    let rest = s.moving.dialog().is_some_and(|c| c.apply_to_rest && c.renaming.is_none());
     answer(s, choice.map_or(Choice::Skip, Choice::Use), rest);
 }
 
 /// `choice` for the torrent asked about, and with `rest`, for those still to be asked it's offered to.
 fn answer(s: &mut Phantom, choice: Choice, rest: bool) {
-    if s.clash.take().is_none() {
-        return;
-    }
-    let Some(asking) = &mut s.asking else { return };
+    let Some(asking) = s.moving.asking_mut() else { return };
     let mut answered: Vec<_> = asking.clashing.pop_front().into_iter().collect();
     if rest {
         let offered = |other: &Option<TorrentId>| other.is_none() || choice == Choice::Skip;
@@ -273,7 +433,7 @@ fn answer(s: &mut Phantom, choice: Choice, rest: bool) {
 /// opens (never with the name that clashes): see [`rename_opens`]. With none to suggest it opens with
 /// the torrent's own.
 pub fn rename(s: &mut Phantom) {
-    let Some(clash) = &s.clash else { return };
+    let Some(clash) = s.moving.dialog() else { return };
     let (id, to) = (clash.id, clash.to.clone());
     s.service.free_name(
         id,
@@ -282,7 +442,7 @@ pub fn rename(s: &mut Phantom) {
             Ok(name) => rename_opens(s, id, name.as_str()),
             // No free name to suggest: the field opens with the torrent's own, to change by hand.
             Err(_) => {
-                let own = s.clash.as_ref().filter(|c| c.id == id).map(|c| c.name.clone());
+                let own = s.moving.dialog().filter(|c| c.id == id).map(|c| c.name.clone());
                 if let Some(own) = own {
                     rename_opens(s, id, &own);
                 }
@@ -298,7 +458,7 @@ pub fn rename(s: &mut Phantom) {
 /// numbers a name before its extension only for a torrent of one file. So it's one file when the
 /// name is the torrent's own extension after a ` (n)`.
 fn rename_opens(s: &mut Phantom, id: TorrentId, name: &str) {
-    let Some(clash) = s.clash.as_mut().filter(|c| c.id == id) else { return };
+    let Some(clash) = s.moving.dialog_mut().filter(|c| c.id == id) else { return };
     let extension = &clash.name[super::renaming::stem(&clash.name)..];
     let one_file = !extension.is_empty() && name.strip_suffix(extension).is_some_and(|numbered| numbered.ends_with(')'));
     let mut field = TextEdit::new(name.to_owned());
@@ -311,7 +471,7 @@ fn rename_opens(s: &mut Phantom, id: TorrentId, name: &str) {
 /// Return in the name field, or Move: the torrent moves in under the name typed, if it's one a
 /// file can have; else the field stays, saying why. It answers only this torrent.
 pub fn submit_name(s: &mut Phantom) {
-    let Some(naming) = s.clash.as_mut().and_then(|c| c.renaming.as_mut()) else { return };
+    let Some(naming) = s.moving.dialog_mut().and_then(|c| c.renaming.as_mut()) else { return };
     let text = naming.field.text.clone();
     match FileName::new(text.clone()) {
         Ok(name) => answer(s, Choice::Rename(name), false),
@@ -324,21 +484,21 @@ pub fn submit_name(s: &mut Phantom) {
 
 /// Escape in the name field: back to the dialog's choices, the box as it was.
 pub fn close_name(s: &mut Phantom) {
-    if let Some(clash) = &mut s.clash {
+    if let Some(clash) = s.moving.dialog_mut() {
         clash.renaming = None;
     }
 }
 
 /// Ticks or unticks "Apply to the remaining N".
 pub fn apply_to_rest(s: &mut Phantom) {
-    if let Some(clash) = &mut s.clash {
+    if let Some(clash) = s.moving.dialog_mut() {
         clash.apply_to_rest = !clash.apply_to_rest;
     }
 }
 
 /// The pointer came to rest on choice `key` (`Some`), or left it: its tooltip shows while it rests.
 pub fn explain(s: &mut Phantom, key: &'static str, resting: bool) {
-    if let Some(clash) = &mut s.clash {
+    if let Some(clash) = s.moving.dialog_mut() {
         match resting {
             true => clash.explained = Some(key),
             false if clash.explained == Some(key) => clash.explained = None,
@@ -352,29 +512,24 @@ pub fn explain(s: &mut Phantom, key: &'static str, resting: bool) {
 /// other torrent alone and scrolls it into view, its details in the pane. With more to ask, the
 /// next dialog follows.
 pub fn show_in_list(s: &mut Phantom, tx: &mut Tx) {
-    let Some(other) = s.clash.as_ref().and_then(|c| c.other) else { return };
+    let Some(other) = s.moving.dialog().and_then(|c| c.other) else { return };
     answer(s, Choice::Skip, false);
     s.table.reveal(other.to_string(), tx);
     super::follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane);
 }
 
-/// Drops the Move that's being asked about, with nothing sent: the dialog was closed some other way.
-pub fn abandon(s: &mut Phantom) {
-    s.clash = None;
-    s.asking = None;
-}
-
 /// Shows the `i`th clashing file in Finder (another torrent's place, where none was found); the
 /// dialog stays open, for the choice.
 pub fn reveal(s: &mut Phantom, i: usize) {
-    let Some(clash) = &s.clash else { return };
+    let Some(clash) = s.moving.dialog() else { return };
     let path = clash.files.get(i).map_or_else(|| clash.to.join(&clash.name), |f| f.to_path_buf());
     crate::platform::show(s, &path, Show::Reveal);
 }
 
-/// Sends the Moves of those that weren't skipped, in the list's order, and tells how they went.
-fn send(s: &mut Phantom, asking: Asking) {
-    let Asking { to, order, mut skipped, selected, chosen, leaves, .. } = asking;
+/// Sends the Moves of those that weren't skipped (`chosen` says what to do with each that clashed),
+/// in the list's order, and tells how they went.
+fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<Found>)>) {
+    let Move { to, order, mut skipped, selected, leaves, .. } = move_;
     let mut moves = Vec::new();
     for id in order {
         match chosen.get(&id) {
@@ -400,6 +555,7 @@ fn send(s: &mut Phantom, asking: Asking) {
     if let Some(notice) = leaves {
         s.bar.take(notice);
     }
+    s.recent.record(to.clone());
     let sent: Vec<TorrentId> = moves.iter().map(|m| m.id).collect();
     s.service.moves(
         to.clone(),

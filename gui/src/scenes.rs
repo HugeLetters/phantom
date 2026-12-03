@@ -370,6 +370,22 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.table.select("1");
         model::moving::start(s, vec![0, 1, 2], archive("/Clash"));
     }),
+    // Two Moves started one after the other, each with a clash (#788): the first's dialog, then
+    // the second's once it's answered.
+    ("clashes-queued", |s| {
+        s.service = Box::new(moves());
+        s.table.select("1");
+        model::moving::start(s, vec![1], archive("/Clash"));
+        model::moving::start(s, vec![2], archive("/Clash"));
+    }),
+    // The palette opened while the service checks a Move's clashes, which takes a second
+    // (#788): the answer closes the palette and its dialog asks.
+    ("clash-waits", |s| {
+        s.service = Box::new(moves().clashes_take(1.0));
+        s.table.select("1");
+        model::moving::start(s, vec![1], archive("/Clash"));
+        model::palette::open(s);
+    }),
     // A Move into a folder where another torrent of the same name keeps its files (#270): the
     // dialog offers only Show in list, Cancel and Rename…, and says where it keeps them.
     ("clash-another", |s| {

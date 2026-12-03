@@ -1569,7 +1569,7 @@ impl StateMachineTest for Screen {
                 let revealed = sut.shown.all()[before..].to_vec();
                 match pick {
                     ClashPick::Reveal => {
-                        let file = rt.state.clash.as_ref().and_then(|c| c.files.first()).expect("the dialog stays open");
+                        let file = rt.state.moving.dialog().and_then(|c| c.files.first()).expect("the dialog stays open");
                         assert_eq!(revealed, vec![(file.to_path_buf(), Show::Reveal)], "Reveal in Finder shows the file in the way");
                     }
                     _ => assert!(revealed.is_empty(), "{pick:?} shows nothing in Finder"),
@@ -1662,7 +1662,7 @@ impl StateMachineTest for Screen {
         assert_eq!(rt.file_dialog().is_some(), !rows.picker.is_empty(), "the picker asks while an add waits for a folder");
         // The clash dialog is open exactly while the model says, over its torrent and folder.
         assert_eq!(
-            s.clash.as_ref().map(|c| (c.id, c.to.to_path_buf())),
+            s.moving.dialog().map(|c| (c.id, c.to.to_path_buf())),
             rows.clash.map(|(id, f)| (id, f.path().into())),
             "the clash dialog"
         );
@@ -1983,7 +1983,7 @@ pub(crate) fn press(rt: &mut Runtime<Phantom>, key: &str) {
 /// so with several open it takes one click for each.
 fn close_notes(rt: &mut Runtime<Phantom>) {
     // The clash dialog is modal and covers the corner: a note that lands while it's open stays under it.
-    if rt.state.clash.is_some() {
+    if rt.state.moving.dialog().is_some() {
         return;
     }
     const SCRIMS: [&str; 1] = ["add-note-scrim"];

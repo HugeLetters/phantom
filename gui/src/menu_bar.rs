@@ -210,7 +210,7 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
 
 /// A text field of the main window has the focus.
 fn main_field(s: &Phantom) -> bool {
-    let clash = s.clash.as_ref().and_then(|c| c.renaming.as_ref());
+    let clash = crate::model::moving::shown(s).and_then(|c| c.renaming.as_ref());
     s.palette.is_open() || (s.rename.id.is_some() && s.rename.field.focused) || s.magnet.focused || clash.is_some_and(|n| n.field.focused)
 }
 

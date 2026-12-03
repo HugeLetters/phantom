@@ -98,8 +98,9 @@ pub struct Phantom {
     pub restoring: restoring::Restoring,
     /// The changes ⌘Z takes back, torrent actions and settings changes in one list (#221, #255).
     pub changes: crate::changes::Changes,
-    /// The clash dialog of a Move, while it asks what to do with a torrent's files in the new folder (#24, #270).
-    pub clash: Option<moving::Clash>,
+    /// Move to…: the folder picker, the clash check and the clash dialog of the Move asked about,
+    /// and the Moves waiting their turn (#24, #270, #788).
+    pub moving: moving::Moving,
     /// The dialog that asks before many items are opened at once, while it's up.
     pub open_many: Option<crate::platform::OpenMany>,
     /// A torrent's name being edited in its row (#331).
@@ -108,10 +109,6 @@ pub struct Phantom {
     pub palette: palette::Palette,
     /// The commands the screen shown offers, as its views registered them (#33).
     pub mounted: crate::commands::Mounted,
-    /// A Move of a selection, while its clash dialogs ask: nothing is sent till they're answered.
-    pub asking: Option<moving::Asking>,
-    /// A folder picker of a Move is open: another press opens no second.
-    pub picking: bool,
     /// The columns hidden and the pane's dragged height, kept in `gui.json` (#33).
     pub prefs: layout::WindowPrefs,
     /// The folders torrents were last moved to, for Move to ▸ (#87).
@@ -363,13 +360,11 @@ impl Phantom {
             why_off_note: None,
             restoring: Default::default(),
             changes: crate::changes::Changes::default(),
-            clash: None,
+            moving: Default::default(),
             open_many: None,
             rename: Default::default(),
             palette: Default::default(),
             mounted: Default::default(),
-            asking: None,
-            picking: false,
             prefs: layout::WindowPrefs::default(),
             recent: Default::default(),
             default_folder: None,

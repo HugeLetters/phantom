@@ -108,7 +108,7 @@ fn what_cannot_be_done_otherwise_stays_greyed_in_the_menu_bar() {
 fn a_modal_greys_what_applies_and_does_not_make_it_vanish() {
     let mut rt = selected_doing(&[Action::Pause, Action::CancelCheck]);
     assert_eq!(state(&bar(&rt.state), "cancel-check"), Some(true));
-    rt.state.clash = Some(crate::model::moving::Clash {
+    rt.state.moving = crate::model::moving::Moving::showing(crate::model::moving::Clash {
         id: 1,
         name: "Album".into(),
         to: proto::AbsolutePath::new("/Films").unwrap(),

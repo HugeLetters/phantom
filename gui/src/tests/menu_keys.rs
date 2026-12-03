@@ -75,8 +75,8 @@ fn with_the_clash_dialog_open_no_shortcut_runs() {
     wait(&mut rt, 0.5);
     rt.update(|s, _| crate::model::moving::start(s, vec![0], AbsolutePath::new("/Films").unwrap()));
     settle(&mut rt);
-    assert!(rt.state.clash.is_some(), "the clash dialog is up");
+    assert!(rt.state.moving.dialog().is_some(), "the clash dialog is up");
     shortcut(&mut rt, OnTorrents::CopyMagnet);
     assert!(rt.copy_request.take().is_none(), "nothing copied");
-    assert!(rt.state.clash.is_some(), "the dialog stays");
+    assert!(rt.state.moving.dialog().is_some(), "the dialog stays");
 }
