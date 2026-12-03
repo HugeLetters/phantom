@@ -27,6 +27,7 @@ scratch="$main/../land-$pr"
 cleanup() {
 	git -C "$main" worktree remove --force "$scratch" 2>/dev/null || true
 	git -C "$main" branch -D "land/$pr" 2>/dev/null || true
+	git -C "$main" update-ref -d "refs/land/$pr" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -40,9 +41,9 @@ if ! gh pr checks "$pr" --repo "$repo" --required >/dev/null 2>&1; then
 fi
 
 for attempt in 1 2 3 4 5; do
-	git -C "$main" fetch -q origin master "pull/$pr/head"
+	git -C "$main" fetch -q origin master "+pull/$pr/head:refs/land/$pr"
 	base=$(git -C "$main" rev-parse origin/master)
-	[ "$(git -C "$main" rev-parse FETCH_HEAD)" = "$head" ] || { echo "PR $pr's head moved; run again"; exit 1; }
+	[ "$(git -C "$main" rev-parse "refs/land/$pr")" = "$head" ] || { echo "PR $pr's head moved; run again"; exit 1; }
 	cleanup
 	git -C "$main" worktree add -q -b "land/$pr" "$scratch" "$base"
 	if ! git -C "$scratch" merge -q --no-edit --no-ff "$head" >/dev/null 2>&1; then
