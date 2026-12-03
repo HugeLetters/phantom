@@ -7,17 +7,22 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use proto::KeptWhy;
 
-use super::Fs;
+use super::{Fs, Hold};
 
-/// A held power assertion: its id. macOS releases it when the process ends.
+/// A held power assertion: its id. Only [`release`] lets it go: one dropped is held until the
+/// process ends, when macOS releases it.
 pub struct Assertion(u32);
+
+/// One assertion holds off idle sleep.
+pub const HOLDS: &[Hold] = &[Hold::Sleep];
 
 /// `kIOReturnSuccess`.
 const SUCCESS: i32 = 0;
 
 /// Holds `kIOPMAssertionTypePreventUserIdleSystemSleep` under `name`, through IOKit's
-/// `IOPMAssertionCreateWithName` (`IOKit/pwr_mgt/IOPMLib.h`, from `objc2-io-kit`).
-pub fn prevent_idle_sleep(name: &str) -> Result<Assertion> {
+/// `IOPMAssertionCreateWithName` (`IOKit/pwr_mgt/IOPMLib.h`, from `objc2-io-kit`). It's every
+/// [`Hold`]: [`HOLDS`] lists only [`Hold::Sleep`].
+pub fn prevent_idle_sleep(name: &str, _hold: Hold) -> Result<Assertion> {
     use objc2_core_foundation::CFString;
     use objc2_io_kit::{IOPMAssertionCreateWithName, IOPMAssertionID, kIOPMAssertionLevelOn};
     let kind = CFString::from_static_str("PreventUserIdleSystemSleep");
@@ -56,10 +61,10 @@ pub fn disk(folder: &Path) -> Option<Fs> {
     Some(Fs { mount, fsid, free_bytes: fs.f_bavail * u64::from(fs.f_bsize) })
 }
 
-/// What Finder says of the volume `folder` is on: its free space with purgeable space counted
+/// What the volume `folder` is on says of itself, as Finder shows it: its free space with purgeable space counted
 /// (`NSURLVolumeAvailableCapacityForImportantUsageKey`) and its name (`NSURLVolumeLocalizedNameKey`),
 /// each `None` when the volume gives none. A call into Foundation, which may block like `statfs`.
-pub fn finder(folder: &Path) -> (Option<u64>, Option<String>) {
+pub fn volume(folder: &Path) -> (Option<u64>, Option<String>) {
     use objc2::rc::autoreleasepool;
     use objc2_foundation::{
         NSArray, NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeLocalizedNameKey,
