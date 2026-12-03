@@ -19,7 +19,8 @@ APPS="$HOME/.local/share/applications"
 TARGET="${CARGO_TARGET_DIR:-target}"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
-cargo build --release
+# Without the `headless` feature (#778), as scripts/package-mac.sh.
+cargo build --release --no-default-features
 
 # Assemble the new folder beside the old one, so a failed build or copy never leaves no app at all.
 mkdir -p "$(dirname "$LIB")"

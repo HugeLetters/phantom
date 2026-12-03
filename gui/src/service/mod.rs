@@ -14,6 +14,7 @@
 //!
 //! [ADR 0007]: ../../../docs/adr/0007-commands-answer-their-caller.md
 
+#[cfg(feature = "headless")]
 mod memory;
 mod socket;
 
@@ -28,6 +29,7 @@ use crate::model::Phantom;
 
 #[cfg(test)]
 pub use memory::{DOWNLOADS, Disk, Probe};
+#[cfg(feature = "headless")]
 pub use memory::{DiskChange, MemoryService};
 pub use socket::SocketService;
 

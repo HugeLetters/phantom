@@ -163,7 +163,10 @@
    from `proptest-regressions/` in the same PR. Every property test in a source file replays every
    seed in that file's regressions file, on top of its cases, and a seed is an RNG seed: once the
    generator changes it draws another case, so it no longer pins the bug.
-5. **Artifacts:** for every user-visible change, render the real app headlessly:
+5. **Artifacts:** for every user-visible change, render the real app headlessly (a debug build, or
+   for stills of an optimized one a prerelease build, `PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh 1800
+   cargo build --release`: `gui`'s feature `headless` is on by default; what users install is built
+   with `--no-default-features`, which has no headless run, #778):
    - stills: `target/debug/phantom-gui --snap out.png --scene <scene> --size 960x600 --scale 2`
      (both `--theme dark` and `light` when colors change), plus the 640x320 minimum size. Add
      `--at 0.5` when the scene shows anything the service sends later, such as a torrent's files:

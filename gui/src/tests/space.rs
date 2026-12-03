@@ -95,7 +95,7 @@ fn step() -> impl Strategy<Value = Step> {
 }
 
 fn start() -> (Runtime<Phantom>, Disk, Probe) {
-    let torrents = (0..3).map(|i| crate::t(i as u64, &format!("T{i}"), Status::Downloading, 0, SIZES[i], 0, 0, 0)).collect();
+    let torrents = (0..3).map(|i| crate::scenes::t(i as u64, &format!("T{i}"), Status::Downloading, 0, SIZES[i], 0, 0, 0)).collect();
     let service = MemoryService::new().with_torrents(torrents).with_free_space(FREE);
     let (disk, probe) = (service.disk(), service.probe());
     let mut rt = app(service);
@@ -199,7 +199,7 @@ proptest! {
 /// property of `display`): a torrent alone on a disk too small for it says "this torrent".
 #[test]
 fn a_torrent_alone_on_a_disk_too_small_for_it_says_this_torrent() {
-    let torrents = vec![crate::t(0, "T0", Status::Downloading, 0, 6 * GIB, 0, 0, 0)];
+    let torrents = vec![crate::scenes::t(0, "T0", Status::Downloading, 0, 6 * GIB, 0, 0, 0)];
     let mut rt = app(MemoryService::new().with_torrents(torrents).with_free_space(FREE));
     rt.set_viewport((960.0, 600.0), 2.0);
     settle(&mut rt);

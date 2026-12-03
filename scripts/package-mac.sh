@@ -18,7 +18,9 @@ esac
 BUNDLE_ID="io.github.hugeletters.phantom"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
-cargo build --release
+# Without the `headless` feature (#778): no fake service, demo scenes or `--snap`, `--tree` and
+# `--script` in what users install.
+cargo build --release --no-default-features
 
 mkdir -p dist
 # Assemble the bundle in dist/, so a failed build never touches an installed app.

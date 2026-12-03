@@ -177,6 +177,7 @@ impl WindowFrame for Windows {
     }
 }
 
+#[cfg(feature = "headless")]
 /// Another OS's band, as a headless still shows it (`--scene band-linux…`): the room GNOME's
 /// buttons take in Rune's frame, `layout` as GNOME's `button-layout` names them, and the main menu.
 /// A run without a window draws no window buttons, so the still shows their room empty.
@@ -184,6 +185,7 @@ pub struct Still {
     pub buttons: Buttons,
 }
 
+#[cfg(feature = "headless")]
 impl Still {
     /// GNOME's `button-layout` (`close,minimize,maximize:`, `appmenu:close`) as Rune reads it:
     /// the buttons sit together on the side with close on it, else the side with more of them; a
@@ -211,6 +213,7 @@ impl Still {
     }
 }
 
+#[cfg(feature = "headless")]
 impl Still {
     /// A window that keeps the system's frame (KDE, sway, X11): no window buttons in the band, the
     /// ☰ at its start. A still draws no frame of the system's.
@@ -219,6 +222,7 @@ impl Still {
     }
 }
 
+#[cfg(feature = "headless")]
 impl WindowFrame for Still {
     fn install(&self, app: App<Phantom>, _: f32) -> App<Phantom> {
         app
@@ -233,6 +237,7 @@ impl WindowFrame for Still {
     }
 }
 
+#[cfg(feature = "headless")]
 /// The room `n` of Rune's round buttons take from the window's edge: its padding, a 34 pt cell
 /// each and 3 pt between. **A copy of Rune's `caption::round_width`**
 /// (`crates/rune/src/window/titlebar/caption.rs`, lines 49–53 and the `ROUND_PAD`, `ROUND_CELL`
