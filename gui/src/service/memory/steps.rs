@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{self, Arrival, Do, Observed, Part, Phase, What, view};
-use lifecycle::{Event, Phase as Lifecycle, State};
+use ::undo::{self, Arrival, Do, Observed, Part, StepPhase, What, view};
+use lifecycle::{Event, Phase, State};
 use proto::{Named, NotBack, Priority, Refusal, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 
 use client::Failure;
@@ -240,7 +240,7 @@ impl MemoryService {
             self.changed = true;
             return self.ready.push((answer(done, Err(Failure::Refused(Refusal::Undo { undo, why, stranded: Vec::new() }))), 0.0));
         }
-        let queued = self.undo.steps.get(&top.seq).filter(|s| s.phase == Phase::Queued).map(|s| s.torrents.clone());
+        let queued = self.undo.steps.get(&top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.undo = undo::decide(&self.undo, &undo::Event::Command(undo::Command::Undo)).expect("something on the stack");
         self.changed = true;
         match (queued, asked) {
@@ -279,7 +279,7 @@ impl MemoryService {
                     UndoAction::Delete => {
                         self.event(id, Event::Command(proto::Action::Delete));
                         // Without info it has no files: it leaves, as on a Remove.
-                        if !self.machines.get(&id).is_some_and(|m| matches!(m.state.phase, Lifecycle::Deleting { .. })) {
+                        if !self.machines.get(&id).is_some_and(|m| matches!(m.state.phase, Phase::Deleting { .. })) {
                             return self.removed(seq, id);
                         }
                         self.trash_secs
@@ -336,7 +336,7 @@ impl MemoryService {
     /// Trash's, an undo puts back what its action did.
     fn finish(&mut self, seq: u64, id: TorrentId) {
         let Some(step) = self.undo.steps.get(&seq).cloned() else { return };
-        let aborted = step.phase == Phase::Aborting;
+        let aborted = step.phase == StepPhase::Aborting;
         match step.what {
             What::Action(parts) => {
                 let Some(Part::Doing(run)) = parts.get(&id).cloned() else { return };
@@ -459,7 +459,7 @@ impl MemoryService {
     fn removed(&mut self, seq: u64, id: TorrentId) {
         self.event(id, Event::Command(proto::Action::Remove));
         let left = self.part(seq, id).map(|run| run.left.clone());
-        let aborted = self.undo.steps.get(&seq).is_some_and(|s| s.phase == Phase::Aborting);
+        let aborted = self.undo.steps.get(&seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         self.forget(&[id]);
         let how = match left {
             Some(left) => Observed::Finished(seq, id, Some(left)),
@@ -471,7 +471,7 @@ impl MemoryService {
     /// Rename, step `seq`'s part on torrent `id`, to `name`: renamed now, or why not; a Remove or a
     /// Delete waiting behind it cancels it, as the engine's.
     fn renamed(&mut self, seq: u64, id: TorrentId, name: String) {
-        let aborted = self.undo.steps.get(&seq).is_some_and(|s| s.phase == Phase::Aborting);
+        let aborted = self.undo.steps.get(&seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         let refused = |why| Some((id, Failure::Refused(Refusal::Torrent { id, why })));
         let named = || self.torrents.iter().find(|t| t.id == id).map_or_else(|| format!("torrent {id}"), |t| t.display_name().to_owned());
         if self.removed_behind(seq, id) {
@@ -580,7 +580,7 @@ impl view::Torrents<Run, Left> for MemoryService {
 
     fn now(&self, id: TorrentId) -> Option<view::Now> {
         let listed = self.torrents.iter().any(|t| t.id == id)
-            && self.machines.get(&id).is_none_or(|m| !matches!(m.state.phase, Lifecycle::Deleting { .. } | Lifecycle::Deleted));
+            && self.machines.get(&id).is_none_or(|m| !matches!(m.state.phase, Phase::Deleting { .. } | Phase::Deleted));
         listed.then(|| self.machines.get(&id).map_or(view::Now::Without, |m| view::Now::With(m.state.clone())))
     }
 

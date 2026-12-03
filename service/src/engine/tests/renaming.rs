@@ -373,7 +373,7 @@ async fn undo_while_a_rename_runs_puts_it_back() {
 async fn aborting(engine: &Engine) {
     for _ in 0..500 {
         let aborting =
-            engine.inspect(|a| a.steps.machine().steps.values().any(|s| s.phase == super::super::undo::machine::Phase::Aborting)).await;
+            engine.inspect(|a| a.steps.machine().steps.values().any(|s| s.phase == super::super::undo::machine::StepPhase::Aborting)).await;
         if aborting {
             return;
         }

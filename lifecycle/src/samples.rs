@@ -8,7 +8,7 @@ use proto::{AbsolutePath, Action, Kept, KeptWhy, NotMoved, Ratio, Reached, SeedT
 
 use crate::disk::{Disk, Expected, Found, Gone, Stamp};
 use crate::moving::{self, Stage};
-use crate::{Broke, Do, Event, Lib, Observation, Phase, State, Wants};
+use crate::{Broke, Do, Event, Librqbit, Observation, Phase, State, Wants};
 use machine::Every;
 use machine::every;
 use machine::proptest::prelude::*;
@@ -265,11 +265,11 @@ every!(Event {
     Event::Observed(_) => Observation::every().into_iter().map(Event::Observed),
 }, generated: prop_oneof![1 => select(actions()).prop_map(Event::Command), 4 => observations().prop_map(Event::Observed)]);
 
-every!(Lib {
-    Lib::Checking => [Lib::Checking],
-    Lib::Running => [Lib::Running],
-    Lib::Stopped => [Lib::Stopped],
-    Lib::Failed => [Lib::Failed],
+every!(Librqbit {
+    Librqbit::Checking => [Librqbit::Checking],
+    Librqbit::Running => [Librqbit::Running],
+    Librqbit::Stopped => [Librqbit::Stopped],
+    Librqbit::Failed => [Librqbit::Failed],
 });
 
 every!(Do { Do::Start => [Do::Start], Do::Stop => [Do::Stop], Do::AddAgain => [Do::AddAgain] });

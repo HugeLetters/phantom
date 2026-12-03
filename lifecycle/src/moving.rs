@@ -28,7 +28,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use machine::Machine;
 use proto::{AbsolutePath, Answered, Found, NotMoved, Unavailable};
 
 use crate::Refusal;
@@ -137,10 +136,13 @@ pub fn next(stage: &Stage, world: World) -> Option<Do> {
     }
 }
 
-/// The move as a [`Machine`]: its state is the stage, `None` once it's over.
+/// The move as a [`Machine`](machine::Machine): its state is the stage, `None` once it's over.
+/// Only the tests' harness takes a machine by its type.
+#[cfg(any(test, feature = "harness"))]
 pub struct Move;
 
-impl Machine for Move {
+#[cfg(any(test, feature = "harness"))]
+impl machine::Machine for Move {
     type State = Option<Stage>;
     type Event = Event;
     type Refusal = std::convert::Infallible;

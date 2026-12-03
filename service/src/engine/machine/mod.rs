@@ -3,7 +3,7 @@
 //!
 //! [ADR 0006]: ../../../docs/adr/0006-torrent-lifecycle-as-an-actor.md
 
-pub use lifecycle::{Broke, Do, Event, Lib, Observation, Phase, Refusal, State, Wants, counts, decide, next, seeding};
+pub use lifecycle::{Broke, Do, Event, Observation, Phase, Refusal, State, Wants, counts, decide, next, seeding};
 
 pub mod add;
 pub mod letgo;
