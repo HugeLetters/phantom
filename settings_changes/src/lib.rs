@@ -1,6 +1,6 @@
 //! The service's settings as a machine (#221), the real service's and the GUI's fake's: what a
 //! client's `SetSetting` or `UndoSetting` does to them, and what the service carries out so the
-//! engine runs with them. Its [`State`] is the [`Settings`] as `settings.json` keeps them and the
+//! engine runs with them. Its [`State`] is the [`Settings`] and the
 //! [`Changes`] an `UndoSetting` takes back. [`decide`] holds every rule of a change: what each
 //! setting's value is (a default for `None`, the port as [`port`] decides it), what's refused and
 //! why (a limit out of range; a folder that can't be reached, a fact the shell looks up and sends
@@ -20,19 +20,16 @@
 pub mod port;
 
 use std::collections::VecDeque;
-use std::num::NonZeroU16;
 
+use port::State as ListenPort;
 use proto::{
     AbsolutePath, Ratio, Refusal, SeedTime, SeedingLimit, SeedingLimits, Setting, SettingChange, SettingName, SpeedLimit, SpeedLimits,
     Unavailable,
 };
-use serde::{Deserialize, Serialize};
 
-use port::State as ListenPort;
-
-/// The settings as the service keeps them in `settings.json`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(from = "File", into = "File")]
+/// The service's settings: plain data. The service keeps them in `settings.json`, in a format of
+/// its own (`service/src/settings.rs`).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     /// Port for incoming peer connections ([`port`]).
     pub listen_port: ListenPort,
@@ -60,68 +57,6 @@ impl Default for Settings {
         }
     }
 }
-
-/// `settings.json` as written, the same since before [`ListenPort`]: its port is two fields, 0
-/// meaning not picked yet. A file pinning 0 is unpicked.
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-struct File {
-    listen_port: u16,
-    listen_port_pinned: bool,
-    upnp: bool,
-    default_destination: Option<AbsolutePath>,
-    keep_awake: bool,
-    /// Bytes per second; one that isn't a [`SpeedLimit`] doesn't decode, so it's reset.
-    download_limit: Option<SpeedLimit>,
-    upload_limit: Option<SpeedLimit>,
-    /// In hundredths, and minutes; one out of range doesn't decode, so it's reset.
-    seed_ratio: Option<Ratio>,
-    seed_time: Option<SeedTime>,
-}
-
-impl Default for File {
-    fn default() -> Self {
-        Settings::default().into()
-    }
-}
-
-impl From<File> for Settings {
-    fn from(file: File) -> Self {
-        let listen_port = match (NonZeroU16::new(file.listen_port), file.listen_port_pinned) {
-            (None, _) => ListenPort::Unpicked,
-            (Some(port), false) => ListenPort::Picked(port),
-            (Some(port), true) => ListenPort::Pinned(port),
-        };
-        Self {
-            listen_port,
-            upnp: file.upnp,
-            default_destination: file.default_destination,
-            keep_awake: file.keep_awake,
-            speed_limits: SpeedLimits { download: file.download_limit, upload: file.upload_limit },
-            seeding: SeedingLimits { ratio: file.seed_ratio, time: file.seed_time },
-        }
-    }
-}
-
-impl From<Settings> for File {
-    fn from(settings: Settings) -> Self {
-        Self {
-            listen_port: settings.listen_port.port().map_or(0, NonZeroU16::get),
-            listen_port_pinned: matches!(settings.listen_port, ListenPort::Pinned(_)),
-            upnp: settings.upnp,
-            default_destination: settings.default_destination,
-            keep_awake: settings.keep_awake,
-            download_limit: settings.speed_limits.download,
-            upload_limit: settings.speed_limits.upload,
-            seed_ratio: settings.seeding.ratio,
-            seed_time: settings.seeding.time,
-        }
-    }
-}
-
-/// The fields of `settings.json` the service keeps itself: a person doesn't set whether a port is
-/// pinned.
-pub const INTERNAL: [&str; 1] = ["listen_port_pinned"];
 
 /// The settings and the changes an `UndoSetting` takes back.
 #[derive(Debug, Clone, PartialEq)]

@@ -14,61 +14,131 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use proto::files;
 use proto::tolerant::{self, Decoded};
-use settings_changes::INTERNAL;
+use proto::{AbsolutePath, Ratio, SeedTime, SeedingLimits, SpeedLimit, SpeedLimits};
+use serde::{Deserialize, Serialize};
 pub use settings_changes::Settings;
-use settings_changes::port::{self, Do, Event, Observed};
+use settings_changes::port::{self, Do, Event, Observed, State as ListenPort};
 use tracing::{info, warn};
 
-/// The settings as `settings.json` keeps them, and the port a start listens on.
-pub trait Stored: Sized {
-    /// The settings in `dir`, and the names of those reset. A file with resets is repaired: the
-    /// settings are written over it, after a copy of it is kept.
-    fn load(dir: &Path) -> Result<Decoded<Self>>;
-
-    fn save(&self, dir: &Path) -> Result<()>;
-
-    /// The port to listen on as the engine starts, and the port setting as clients see it, decided
-    /// by the [`port`] machine from whether the port is free; a port newly picked is saved.
-    fn start_listening(&mut self, dir: &Path) -> Result<(NonZeroU16, proto::ListenPort)>;
+/// `settings.json` as written, the same since before [`ListenPort`]: its port is two fields, 0
+/// meaning not picked yet. A file pinning 0 is unpicked.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    listen_port: u16,
+    listen_port_pinned: bool,
+    upnp: bool,
+    default_destination: Option<AbsolutePath>,
+    keep_awake: bool,
+    /// Bytes per second; one that isn't a [`SpeedLimit`] doesn't decode, so it's reset.
+    download_limit: Option<SpeedLimit>,
+    upload_limit: Option<SpeedLimit>,
+    /// In hundredths, and minutes; one out of range doesn't decode, so it's reset.
+    seed_ratio: Option<Ratio>,
+    seed_time: Option<SeedTime>,
 }
 
-impl Stored for Settings {
-    fn load(dir: &Path) -> Result<Decoded<Self>> {
-        let decoded = files::repair::<Self>(&path(dir), |bytes| tolerant::decode(bytes, &INTERNAL))?;
-        if !decoded.reset.is_empty() {
-            warn!(reset = ?decoded.reset, "invalid settings reset to their defaults, the file is kept as settings.invalid.json");
-        }
-        Ok(decoded)
+impl Default for File {
+    fn default() -> Self {
+        Settings::default().into()
     }
+}
 
-    fn save(&self, dir: &Path) -> Result<()> {
-        std::fs::write(path(dir), serde_json::to_vec_pretty(self)?)?;
-        Ok(())
-    }
-
-    // Port policy: a random port is picked once and kept, so a forward the user set up by hand
-    // on their router keeps working across restarts. A port the user set (pinned) is never
-    // changed. UPnP is on by default, as in Transmission and qBittorrent, so most routers
-    // forward the port without the user doing anything.
-    fn start_listening(&mut self, dir: &Path) -> Result<(NonZeroU16, proto::ListenPort)> {
-        let free = self.listen_port.port().is_some_and(port_is_free);
-        let observed = Observed::Starting { free, fresh: random_free_port()? };
-        let Ok(decided) = port::decide(&self.listen_port, &Event::Observed(observed));
-        if decided != self.listen_port {
-            info!(old = ?self.listen_port, new = ?decided, "picked a listen port");
-            self.listen_port = decided;
-            self.save(dir)?;
-        }
-        let sent = decided.sent().context("no listen port after a start")?;
-        let listen = match port::next(&decided, &observed).context("no listen port after a start")? {
-            Do::Listen(listen) => listen,
-            Do::ListenTemporarily(listen) => {
-                warn!(pinned = ?decided, temporary = listen, "pinned listen port is taken, using a temporary one");
-                listen
-            }
+impl From<File> for Settings {
+    fn from(file: File) -> Self {
+        let listen_port = match (NonZeroU16::new(file.listen_port), file.listen_port_pinned) {
+            (None, _) => ListenPort::Unpicked,
+            (Some(port), false) => ListenPort::Picked(port),
+            (Some(port), true) => ListenPort::Pinned(port),
         };
-        Ok((listen, sent))
+        Self {
+            listen_port,
+            upnp: file.upnp,
+            default_destination: file.default_destination,
+            keep_awake: file.keep_awake,
+            speed_limits: SpeedLimits { download: file.download_limit, upload: file.upload_limit },
+            seeding: SeedingLimits { ratio: file.seed_ratio, time: file.seed_time },
+        }
     }
+}
+
+impl From<Settings> for File {
+    fn from(settings: Settings) -> Self {
+        Self {
+            listen_port: settings.listen_port.port().map_or(0, NonZeroU16::get),
+            listen_port_pinned: matches!(settings.listen_port, ListenPort::Pinned(_)),
+            upnp: settings.upnp,
+            default_destination: settings.default_destination,
+            keep_awake: settings.keep_awake,
+            download_limit: settings.speed_limits.download,
+            upload_limit: settings.speed_limits.upload,
+            seed_ratio: settings.seeding.ratio,
+            seed_time: settings.seeding.time,
+        }
+    }
+}
+
+/// The fields of `settings.json` the service keeps itself: a person doesn't set whether a port is
+/// pinned.
+const INTERNAL: [&str; 1] = ["listen_port_pinned"];
+
+/// The settings in `dir`, and the names of those reset. A file with resets is repaired: the
+/// settings are written over it, after a copy of it is kept.
+pub fn load(dir: &Path) -> Result<Decoded<Settings>> {
+    let Decoded { value, reset } = files::repair::<File>(&path(dir), |bytes| tolerant::decode(bytes, &INTERNAL))?;
+    if !reset.is_empty() {
+        warn!(?reset, "invalid settings reset to their defaults, the file is kept as settings.invalid.json");
+    }
+    Ok(Decoded { value: value.into(), reset })
+}
+
+pub fn save(settings: &Settings, dir: &Path) -> Result<()> {
+    std::fs::write(path(dir), serde_json::to_vec_pretty(&File::from(settings.clone()))?)?;
+    Ok(())
+}
+
+/// Saves `settings` with the port a start just picked, once its engine is up. One that can't be
+/// saved is logged and kept in memory: the engine runs on it, and the next start picks again.
+pub fn keep_port(settings: &Settings, dir: &Path) {
+    if let Err(e) = save(settings, dir) {
+        warn!(error = %format!("{e:#}"), port = ?settings.listen_port, "can't save the listen port picked");
+    }
+}
+
+/// What a start listens on ([`start_listening`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listening {
+    /// The port the engine listens on.
+    pub on: NonZeroU16,
+    /// The port setting as clients see it.
+    pub sent: proto::ListenPort,
+    /// The port setting after the start: a port newly picked, kept once the engine is up.
+    pub setting: ListenPort,
+}
+
+/// What a start with the port setting `listen_port` listens on, decided by the [`port`] machine
+/// from whether the port is free. Nothing is saved: a port newly picked is kept by the caller,
+/// once the engine has started on it.
+// Port policy: a random port is picked once and kept, so a forward the user set up by hand on
+// their router keeps working across restarts. A port the user set (pinned) is never changed. UPnP
+// is on by default, as in Transmission and qBittorrent, so most routers forward the port without
+// the user doing anything.
+pub fn start_listening(listen_port: ListenPort) -> Result<Listening> {
+    let free = listen_port.port().is_some_and(port_is_free);
+    let observed = Observed::Starting { free, fresh: random_free_port()? };
+    let Ok(decided) = port::decide(&listen_port, &Event::Observed(observed));
+    if decided != listen_port {
+        info!(old = ?listen_port, new = ?decided, "picked a listen port");
+    }
+    let sent = decided.sent().context("no listen port after a start")?;
+    let on = match port::next(&decided, &observed).context("no listen port after a start")? {
+        Do::Listen(on) => on,
+        Do::ListenTemporarily(on) => {
+            warn!(pinned = ?decided, temporary = on, "pinned listen port is taken, using a temporary one");
+            on
+        }
+    };
+    Ok(Listening { on, sent, setting: decided })
 }
 
 fn path(dir: &Path) -> PathBuf {
@@ -89,8 +159,6 @@ fn random_free_port() -> Result<NonZeroU16> {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use proto::{AbsolutePath, Ratio, SeedTime, SeedingLimits, SpeedLimit, SpeedLimits};
-    use settings_changes::port::State as ListenPort;
 
     use super::*;
 
@@ -168,9 +236,9 @@ mod tests {
         };
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(path(dir.path()), written).unwrap();
-        assert_eq!(Settings::load(dir.path()).unwrap(), Decoded { value: settings.clone(), reset: vec![] });
+        assert_eq!(load(dir.path()).unwrap(), Decoded { value: settings.clone(), reset: vec![] });
         let other = tempfile::tempdir().unwrap();
-        settings.save(other.path()).unwrap();
+        save(&settings, other.path()).unwrap();
         assert_eq!(std::fs::read_to_string(path(other.path())).unwrap(), written);
     }
 
@@ -178,17 +246,17 @@ mod tests {
         #[test]
         fn saved_settings_load_back_as_they_were(settings in settings()) {
             let dir = tempfile::tempdir().unwrap();
-            settings.save(dir.path()).unwrap();
-            prop_assert_eq!(Settings::load(dir.path()).unwrap(), Decoded { value: settings, reset: vec![] });
+            save(&settings, dir.path()).unwrap();
+            prop_assert_eq!(load(dir.path()).unwrap(), Decoded { value: settings, reset: vec![] });
         }
 
         #[test]
         fn an_invalid_internal_field_is_reset_silently(settings in settings()) {
             let dir = tempfile::tempdir().unwrap();
-            let mut file = serde_json::to_value(&settings).unwrap();
+            let mut file = serde_json::to_value(File::from(settings.clone())).unwrap();
             file["listen_port_pinned"] = "yes".into();
             std::fs::write(path(dir.path()), serde_json::to_vec(&file).unwrap()).unwrap();
-            let loaded = Settings::load(dir.path()).unwrap();
+            let loaded = load(dir.path()).unwrap();
             let listen_port = settings.listen_port.port().map_or(ListenPort::Unpicked, ListenPort::Picked);
             prop_assert_eq!(loaded, Decoded { value: Settings { listen_port, ..settings }, reset: vec![] });
             prop_assert!(!files::invalid_copy(&path(dir.path())).exists());
@@ -198,21 +266,20 @@ mod tests {
         #[test]
         fn the_two_port_fields_load_as_a_listen_port(port in any::<u16>(), pinned in any::<bool>()) {
             let file = serde_json::json!({ "listen_port": port, "listen_port_pinned": pinned });
-            let loaded = tolerant::decode::<Settings>(&serde_json::to_vec(&file).unwrap(), &INTERNAL);
+            let loaded = tolerant::decode::<File>(&serde_json::to_vec(&file).unwrap(), &INTERNAL);
             let expected = match NonZeroU16::new(port) {
                 None => ListenPort::Unpicked,
                 Some(port) if pinned => ListenPort::Pinned(port),
                 Some(port) => ListenPort::Picked(port),
             };
-            prop_assert_eq!(loaded.value.listen_port, expected);
+            prop_assert_eq!(Settings::from(loaded.value).listen_port, expected);
             prop_assert!(loaded.reset.is_empty());
         }
 
         /// A start against real sockets: the port it listens on is the state's when free; a picked
-        /// port that's taken is replaced and saved, a pinned one kept.
+        /// port that's taken is replaced, a pinned one kept.
         #[test]
-        fn a_start_listens_where_the_machine_says_and_saves_what_it_picked(listen_port in listen_port(), taken in any::<bool>()) {
-            let dir = tempfile::tempdir().unwrap();
+        fn a_start_listens_where_the_machine_says(listen_port in listen_port(), taken in any::<bool>()) {
             let _ports = ports_lock();
             let _no_spawns = crate::spawn_lock::rebinding();
             // A port that's free, held while `taken`.
@@ -223,39 +290,34 @@ mod tests {
                 ListenPort::Picked(_) => ListenPort::Picked(free),
                 ListenPort::Pinned(_) => ListenPort::Pinned(free),
             };
-            let mut settings = Settings { listen_port, ..Settings::default() };
-            let (port, _) = settings.start_listening(dir.path()).unwrap();
-            let saved = Settings::load(dir.path()).unwrap().value.listen_port;
+            let Listening { on: port, setting, .. } = start_listening(listen_port).unwrap();
             match listen_port {
-                ListenPort::Unpicked => prop_assert_eq!(settings.listen_port, ListenPort::Picked(port)),
-                ListenPort::Picked(p) if !taken => prop_assert_eq!((settings.listen_port, port), (ListenPort::Picked(p), p)),
+                ListenPort::Unpicked => prop_assert_eq!(setting, ListenPort::Picked(port)),
+                ListenPort::Picked(p) if !taken => prop_assert_eq!((setting, port), (ListenPort::Picked(p), p)),
                 ListenPort::Picked(p) => {
-                    prop_assert_eq!(settings.listen_port, ListenPort::Picked(port));
+                    prop_assert_eq!(setting, ListenPort::Picked(port));
                     prop_assert_ne!(port, p);
                 }
-                ListenPort::Pinned(p) if !taken => prop_assert_eq!((settings.listen_port, port), (listen_port, p)),
+                ListenPort::Pinned(p) if !taken => prop_assert_eq!((setting, port), (listen_port, p)),
                 ListenPort::Pinned(p) => {
-                    prop_assert_eq!(settings.listen_port, listen_port);
+                    prop_assert_eq!(setting, listen_port);
                     prop_assert_ne!(port, p);
                 }
-            }
-            if settings.listen_port != listen_port {
-                prop_assert_eq!(saved, settings.listen_port);
             }
         }
 
         #[test]
         fn an_invalid_setting_is_reset_the_rest_kept_and_the_file_repaired(settings in settings(), bad in "[a-z ]{1,8}") {
             let dir = tempfile::tempdir().unwrap();
-            let mut file = serde_json::to_value(&settings).unwrap();
+            let mut file = serde_json::to_value(File::from(settings.clone())).unwrap();
             file["upnp"] = bad.clone().into();
             let original = serde_json::to_vec(&file).unwrap();
             std::fs::write(path(dir.path()), &original).unwrap();
-            let loaded = Settings::load(dir.path()).unwrap();
+            let loaded = load(dir.path()).unwrap();
             prop_assert_eq!(loaded.reset, vec!["upnp"]);
             prop_assert_eq!(loaded.value, Settings { upnp: Settings::default().upnp, ..settings });
             prop_assert_eq!(std::fs::read(files::invalid_copy(&path(dir.path()))).unwrap(), original);
-            prop_assert!(Settings::load(dir.path()).unwrap().reset.is_empty(), "the file was repaired");
+            prop_assert!(load(dir.path()).unwrap().reset.is_empty(), "the file was repaired");
         }
 
         /// A limit in the file that isn't one (0, below the least, above the most) is reset to
@@ -264,10 +326,10 @@ mod tests {
         fn a_limit_out_of_range_in_the_file_is_reset(settings in settings(), bad in prop_oneof![0..SpeedLimit::MIN, SpeedLimit::MAX + 1..u64::MAX], upload in any::<bool>()) {
             let dir = tempfile::tempdir().unwrap();
             let name = if upload { "upload_limit" } else { "download_limit" };
-            let mut file = serde_json::to_value(&settings).unwrap();
+            let mut file = serde_json::to_value(File::from(settings.clone())).unwrap();
             file[name] = bad.into();
             std::fs::write(path(dir.path()), serde_json::to_vec(&file).unwrap()).unwrap();
-            let loaded = Settings::load(dir.path()).unwrap();
+            let loaded = load(dir.path()).unwrap();
             let mut expected = settings.clone();
             expected.speed_limits.set(if upload { proto::Direction::Upload } else { proto::Direction::Download }, None);
             prop_assert_eq!(loaded, Decoded { value: expected, reset: vec![name.to_owned()] });
@@ -277,10 +339,10 @@ mod tests {
         #[test]
         fn a_file_without_keep_awake_has_it_off(settings in settings()) {
             let dir = tempfile::tempdir().unwrap();
-            let mut file = serde_json::to_value(&settings).unwrap();
+            let mut file = serde_json::to_value(File::from(settings.clone())).unwrap();
             file.as_object_mut().unwrap().remove("keep_awake");
             std::fs::write(path(dir.path()), serde_json::to_vec(&file).unwrap()).unwrap();
-            prop_assert_eq!(Settings::load(dir.path()).unwrap(), Decoded { value: Settings { keep_awake: false, ..settings }, reset: vec![] });
+            prop_assert_eq!(load(dir.path()).unwrap(), Decoded { value: Settings { keep_awake: false, ..settings }, reset: vec![] });
         }
     }
 }

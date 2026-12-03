@@ -10,7 +10,6 @@ workspace = true
 [dependencies]
 proto.workspace = true
 machine.workspace = true
-serde.workspace = true
 
 [dev-dependencies]
 proptest = "1.12"

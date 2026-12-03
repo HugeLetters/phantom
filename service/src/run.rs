@@ -28,8 +28,8 @@ use crate::{awake, engine, lifetime, settings};
 use engine::{Destination, Engine, Failure};
 use lifetime::{Admit, Command, Do, Event, Needs, Observed, State};
 use proto::tolerant::Decoded;
+use settings::Settings;
 use settings::actor::SettingsActor;
-use settings::{Settings, Stored};
 
 pub(crate) struct Service {
     /// The engine; empty while it restarts, when `main`'s loop holds it. A request takes a handle
@@ -71,10 +71,12 @@ pub(crate) struct Running {
 }
 
 impl Running {
-    /// Starts the engine as `settings` say, deciding the port ([`rules::port`]), with the
-    /// Moves the engine before it didn't start (a restart for new settings) waiting their turn.
+    /// Starts the engine as `settings` say, deciding the port ([`settings::start_listening`]),
+    /// with the Moves the engine before it didn't start (a restart for new settings) waiting their
+    /// turn. A port newly picked is in `settings` once it has started, not saved: the caller keeps
+    /// it ([`settings::save`]), so a start that fails keeps nothing of it (#771).
     pub(crate) async fn start(dir: &std::path::Path, settings: &mut Settings, carried: engine::Carried) -> Result<Self> {
-        let (port, listen_port) = settings.start_listening(dir)?;
+        let settings::Listening { on: port, sent: listen_port, setting } = settings::start_listening(settings.listen_port)?;
         info!(port, upnp = settings.upnp, "peer listener");
         let engine = Engine::start(engine::Config {
             data_dir: dir.to_owned(),
@@ -91,6 +93,7 @@ impl Running {
         .await?;
         engine.set_default_destination(settings.default_destination.clone()).await;
         engine.resume(carried).await;
+        settings.listen_port = setting;
         Ok(Self { engine, listening_on: port, listen_port })
     }
 }
@@ -214,8 +217,12 @@ pub async fn main() -> Result<()> {
     let exe = std::env::current_exe()?;
     let build_id = tokio::task::spawn_blocking(move || proto::files::exe_id(&exe)).await??;
 
-    let Decoded { value: mut settings, reset } = Settings::load(&dir)?;
+    let Decoded { value: mut settings, reset } = settings::load(&dir)?;
+    let loaded = settings.listen_port;
     let running = Running::start(&dir, &mut settings, Default::default()).await?;
+    if settings.listen_port != loaded {
+        settings::keep_port(&settings, &dir);
+    }
     let records_set_aside = running.engine.records_set_aside().map(Into::into);
     let awake = awake::KeepAwake::start(settings.keep_awake);
 
@@ -798,7 +805,7 @@ mod set_tests {
         let taken = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).unwrap();
         let port = NonZeroU16::new(taken.local_addr().unwrap().port()).unwrap();
         let saved = Settings { listen_port: settings_changes::port::State::Picked(port), ..Settings::default() };
-        saved.save(dir.path()).unwrap();
+        settings::save(&saved, dir.path()).unwrap();
         // The next engine can't start: its session folder is a file.
         std::fs::write(dir.path().join("session"), b"").unwrap();
 
@@ -835,7 +842,7 @@ mod set_tests {
 
         let answer = service.settings.set(Setting::Upnp(Some(false)), None).await;
         assert!(matches!(answer, Err(Failure::Error(ServiceError::NotRestarted { .. }))), "{answer:?}");
-        let kept = Settings::load(dir.path()).unwrap().value;
+        let kept = settings::load(dir.path()).unwrap().value;
         assert_eq!(kept, Settings { upnp: false, ..saved }, "the change is saved, the port as it was");
         drop(taken);
     }
@@ -934,7 +941,7 @@ mod set_tests {
                     match &answer {
                         Err(_) => prop_assert_eq!(&after, &before, "refused, nothing saved: {:?}", change),
                         Ok(answered) => {
-                            let saved = Settings::load(dir.path()).unwrap().value;
+                            let saved = settings::load(dir.path()).unwrap().value;
                             prop_assert_eq!(saved.speed_limits, answered.settings.speed_limits, "saved what it answers");
                             let engine = &running.as_ref().expect("answered, so running").engine;
                             let applied = engine.limits();
@@ -1003,7 +1010,7 @@ mod set_tests {
                                 prop_assert_eq!(undone.change.name, name, "the newest");
                                 let now = service.rules().settings;
                                 prop_assert_eq!(&now, &restored(name, &before, &was), "back as it was, the rest as it is");
-                                prop_assert_eq!(&Settings::load(dir.path()).unwrap().value, &now, "and saved");
+                                prop_assert_eq!(&settings::load(dir.path()).unwrap().value, &now, "and saved");
                                 prop_assert_eq!(running.engine.limits().download_bps, now.speed_limits.download.map(SpeedLimit::bytes_per_sec), "and applied");
                             }
                             (Err(Failure::Refused(Refusal::NothingToUndo)), None) => {}
@@ -1052,7 +1059,7 @@ mod set_tests {
                     state = next;
                 }
                 prop_assert_eq!(&service.rules(), &state, "nothing lost");
-                prop_assert_eq!(&Settings::load(dir.path()).unwrap().value, &state.settings, "and saved");
+                prop_assert_eq!(&settings::load(dir.path()).unwrap().value, &state.settings, "and saved");
                 prop_assert_eq!(running.engine.limits().download_bps, state.settings.speed_limits.download.map(SpeedLimit::bytes_per_sec), "and applied");
                 drop(service);
                 Arc::into_inner(running).expect("the only holder").engine.stop().await;
@@ -1140,7 +1147,7 @@ mod set_tests {
                                 rules::Command::Set { .. } => decided.made_since(&before),
                             };
                             prop_assert_eq!(change, made, "the change it answers is the one decided");
-                            prop_assert_eq!(&Settings::load(dir.path()).unwrap().value, &decided.settings, "and saved");
+                            prop_assert_eq!(&settings::load(dir.path()).unwrap().value, &decided.settings, "and saved");
                         }
                         (answer, decided) => prop_assert!(false, "answered {:?}, decided {:?}", answer.map(drop), decided.map(drop)),
                     }
