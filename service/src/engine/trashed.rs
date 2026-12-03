@@ -123,6 +123,8 @@ struct Own {
     /// One bit per block of the pieces it spans (`first` on), most significant first.
     bits: Vec<u8>,
     unreadable: bool,
+    /// Where a read found the file to end, short of its length: bytes from there are not downloaded yet.
+    ends: Option<u64>,
 }
 
 impl Marks {
@@ -134,7 +136,7 @@ impl Marks {
                 (0, _) | (_, 0) => Own { start, len, ..Own::default() },
                 _ => {
                     let (first, last) = (start / piece_length, (start + len - 1) / piece_length);
-                    Own { start, len, first, bits: vec![0; ((last - first + 1) * per).div_ceil(8) as usize], unreadable: false }
+                    Own { start, len, first, bits: vec![0; ((last - first + 1) * per).div_ceil(8) as usize], unreadable: false, ends: None }
                 }
             })
             .collect();
@@ -173,6 +175,13 @@ impl Marks {
         }
     }
 
+    /// Notes that a read of file `file` found it ending at `at`, short of its length.
+    fn cut(&mut self, file: usize, at: u64) {
+        if let Some(own) = self.files.get_mut(file) {
+            own.ends = Some(own.ends.map_or(at, |ends| ends.min(at)));
+        }
+    }
+
     /// Notes that a read of file `file` failed, other than at its end.
     fn unreadable(&mut self, file: usize) {
         if let Some(own) = self.files.get_mut(file) {
@@ -204,7 +213,7 @@ impl Marks {
 
     /// Whether every block of `piece` holds a byte other than zero (ADR 0015, Q1: a block of zeros, or past
     /// a file's end, is not downloaded yet), the file's own bytes in it included: a piece shared with a
-    /// file that's absent or zero is never filled, whatever this file holds.
+    /// file that's absent or zero is never filled, whatever this file holds, nor one the file is cut short in.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn filled(&self, file: usize, piece: u64) -> bool {
         let (per, from, to) = (self.piece_length.div_ceil(BLOCK).max(1), piece * self.piece_length, (piece + 1) * self.piece_length);
@@ -216,7 +225,8 @@ impl Marks {
             let bit = piece * per + block;
             self.seen.get((bit / 8) as usize).is_some_and(|byte| byte & (0x80 >> (bit % 8)) != 0)
         });
-        every && self.of(file, piece).is_some_and(|mut blocks| blocks.all(|b| b))
+        let cut = self.files.get(file).is_some_and(|own| own.ends.is_some_and(|ends| to.min(own.start + own.len) > own.start + ends));
+        every && !cut && self.of(file, piece).is_some_and(|mut blocks| blocks.all(|b| b))
     }
 
     /// Whether a read of file `file` failed other than at its end.
@@ -683,6 +693,9 @@ impl Files {
         };
         // The file's own bytes, before what's kept aside is laid over them (ADR 0015): up to its end, which
         // is where a read that fails for it stops, so the last of them are seen too.
+        if read < buf.len() && file.is_some() {
+            self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.cut(index, offset + read as u64);
+        }
         if read > 0 {
             self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.saw(index, offset, &buf[..read]);
         }
@@ -1197,6 +1210,14 @@ mod tests {
         let marks = trashed.marks("t");
         assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "its last 8 bytes mark block 2, block 3 isn't there");
         assert!(!marks.is_unreadable(0), "at its end isn't a failed read");
+        // The last bytes of a piece cut short in its one block don't make it filled.
+        let short = dir.path().join("short.bin");
+        std::fs::write(&short, [1; 100]).unwrap();
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), BLOCK, &[(&short, BLOCK)], false);
+        assert!(files.pread_exact(0, 0, &mut vec![0; block]).is_err());
+        let marks = trashed.marks("t");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "a block with a file's cut in it is not downloaded yet");
         // A read of only the tail: its bytes are seen all the same.
         let trashed = Trashed::default();
         let files = marked(&trashed, dir.path(), 4 * BLOCK, &[(&path, 4 * BLOCK)], false);
