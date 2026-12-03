@@ -417,7 +417,7 @@ fn our_build_id(service_exe: &Path) -> Result<&'static str, Cant> {
     if let Some(id) = ID.get() {
         return Ok(id);
     }
-    let id = proto::exe_id(service_exe).map_err(|e| Cant::Read { path: service_exe.to_owned(), error: e.into() })?;
+    let id = proto::files::exe_id(service_exe).map_err(|e| Cant::Read { path: service_exe.to_owned(), error: e.into() })?;
     Ok(ID.get_or_init(|| id))
 }
 
@@ -528,7 +528,7 @@ impl Socket {
     /// now. It's only another build while that's still ours: one being installed (missing,
     /// half-written) or replaced twice isn't a reason to shut a service down.
     fn which(&self, build_id: &str, ours: &str) -> Observed {
-        match proto::exe_id(&self.service_exe) {
+        match proto::files::exe_id(&self.service_exe) {
             Ok(now) if now == build_id => Observed::Hello { build: Build::Updated },
             Ok(now) if now == ours => Observed::Hello { build: Build::Other },
             Ok(_) => Observed::Failed(Cant::Changing(self.service_exe.clone())),

@@ -44,7 +44,7 @@ fn a_target_that_cant_be_named_waits_for_the_hello() {
     let exe = dir.join("phantom-service");
     let write = |bytes: &str| {
         std::fs::write(&exe, bytes).unwrap();
-        proto::exe_id(&exe).unwrap()
+        proto::files::exe_id(&exe).unwrap()
     };
     let ours = write("ours");
     let mut socket = Socket::new(&exe);

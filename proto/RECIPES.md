@@ -31,7 +31,7 @@ The compiler lists what is left: `Service::handle` and the matches over `Action`
 
 A new field of an existing message needs steps 1, 4 and, where it is read or filled, 3 and 5. It
 carries no `serde(default)` for an older build: a client replaces a service of another build
-(`proto::exe_id`).
+(`proto::files::exe_id`).
 
 Tests:
 
