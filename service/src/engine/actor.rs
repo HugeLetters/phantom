@@ -297,6 +297,9 @@ pub(super) struct Actor {
     /// record goes (after what undoes it is kept), whichever that is; `.1` says it did.
     #[cfg(test)]
     pub(super) crash_before_forgetting: Option<(BTreeSet<TorrentId>, Arc<std::sync::atomic::AtomicBool>)>,
+    /// The Check a command orders now is Phantom's, not the person's (a Move to Trash's undo): it
+    /// keeps the note of a file it finds gone, which is Missing files (#757, #688).
+    pub(super) unasked: bool,
     /// Where a test kills it: right after it forgets the pieces librqbit saved of a torrent it adds
     /// back to check; `.1` says it did.
     #[cfg(test)]
@@ -610,6 +613,7 @@ impl Actor {
             adds_waiting: Vec::new(),
             #[cfg(test)]
             crash_before_forgetting: None,
+            unasked: false,
             #[cfg(test)]
             crash_after_forgetting_pieces: None,
             #[cfg(test)]
@@ -1196,7 +1200,7 @@ impl Actor {
             // The person's Check or Resume: its check gets a file that went from nothing (#757). Asked
             // of none that isn't due any more.
             if checks(&torrent.lifecycle.phase) && !checks(&before) {
-                torrent.asked = matches!(event, Event::Command(proto::Action::Check | proto::Action::Resume));
+                torrent.asked = !self.unasked && matches!(event, Event::Command(proto::Action::Check | proto::Action::Resume));
             } else if !checks(&torrent.lifecycle.phase) {
                 torrent.asked = false;
             }

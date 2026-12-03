@@ -5546,3 +5546,19 @@ fn a_move_after_a_cancelled_check_of_a_torrent_restarted_away_missing_a_file_is_
         Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
     ]);
 }
+
+/// #795's Long runs, seed `f7f02074…`: a file deleted by hand, then another moved to the Trash and
+/// undone. The undo's check isn't the person's: the file deleted by hand is Missing files, not got
+/// from nothing (#757, #688). The engine's undo checked it through the person's Check.
+#[test]
+fn a_file_deleted_by_hand_is_missing_once_a_move_to_trash_of_another_is_undone() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        HoldTrash,
+        DeleteFile { pack: 0, file: 0 },
+        ReleaseTrash,
+        TrashFiles { id: 0, files: vec![2] },
+        Undo,
+    ]);
+}
