@@ -3090,18 +3090,21 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
     assert!(eventually(10, || matches!(free_for(&engine, id), Some(Some(_)))).await, "its free space, read");
 
     stalling.set(true);
+    // The stalled probe never answers, so an engine held up by it never answers either: any bound
+    // tells that from a slow answer. A Pause is saved with F_FULLFSYNC, over 1 s on a loaded CI
+    // runner (#833).
     let started = std::time::Instant::now();
     let mut answered = 0;
     while free_for(&engine, id) != Some(None) {
-        assert!(started.elapsed() < super::space::STALLED_AFTER + Duration::from_secs(5), "never shown as unknown");
-        let answer = tokio::time::timeout(Duration::from_secs(1), engine.command(id, TorrentCommand::Resume)).await;
+        assert!(started.elapsed() < STATUS_WITHIN, "never shown as unknown");
+        let answer = tokio::time::timeout(STATUS_WITHIN, engine.command(id, TorrentCommand::Resume)).await;
         assert!(answer.is_ok(), "the engine answers while the disk is stalled");
         answered += 1;
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let volume = engine.snapshot.borrow().snapshot.volumes[0].clone();
     assert!(!volume.short() && volume.too_big(id).is_none(), "nothing short of what isn't known: {volume:?}");
-    let paused = tokio::time::timeout(Duration::from_secs(1), engine.command(id, TorrentCommand::Pause)).await;
+    let paused = tokio::time::timeout(STATUS_WITHIN, engine.command(id, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "{paused:?}");
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     // Each tick while the probe is stuck reports it stalled, and starts no other.
