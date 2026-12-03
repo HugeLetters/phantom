@@ -10,5 +10,5 @@ use crate::model::Phantom;
 /// Why torrent `id`'s row is warned, if its disk is short of space for the torrents that need it:
 /// the hover over its ⚠.
 pub fn short_on_space(s: &Phantom, id: TorrentId) -> Option<String> {
-    s.volumes.iter().find(|v| v.short() && v.needs.iter().any(|n| n.id == id)).and_then(|v| display::short_on_space(v, id))
+    s.volumes.iter().find(|v| v.short() && v.needs.iter().any(|n| n.id == id)).and_then(|v| display::app::short_on_space(v, id))
 }

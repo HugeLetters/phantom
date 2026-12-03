@@ -406,7 +406,7 @@ pub fn offered(s: &Phantom) -> Vec<Entry> {
             let folders = super::recent::offered(s);
             let names = super::recent::names(&folders);
             entries.extend(folders.into_iter().zip(names).map(|(f, name)| Entry {
-                label: client::display::move_to_folder(&name),
+                label: client::display::moving::move_to_folder(&name),
                 hint: None,
                 to: Some(f.folder),
                 ..entry(Command::Torrents(c), Group::Torrents, String::new())
@@ -426,7 +426,7 @@ pub fn offered(s: &Phantom) -> Vec<Entry> {
 /// title does over them.
 fn label_of(c: OnFiles) -> String {
     match c {
-        OnFiles::Priority(p) => client::display::priority_command(p),
+        OnFiles::Priority(p) => client::display::app::priority_command(p),
         _ => c.spec().name.to_owned(),
     }
 }
@@ -466,7 +466,7 @@ fn service_value(setting: &st::ServiceSetting, settings: &proto::Settings) -> St
         proto::SettingName::Upnp => on_off(settings.upnp),
         proto::SettingName::KeepAwake => on_off(settings.keep_awake),
         name => {
-            let mut value = client::display::setting_value(name, settings);
+            let mut value = client::display::settings::setting_value(name, settings);
             if let Some(first) = value.get_mut(0..1) {
                 first.make_ascii_uppercase();
             }
@@ -519,7 +519,7 @@ fn fixed() -> Vec<Fixed> {
     );
     out.push(place(
         Kind::Place(Place::AppIcon),
-        "App icon…",
+        client::display::app::app_icon_place(),
         Some("Appearance"),
         None,
         &["dock", "logo"],
@@ -765,7 +765,7 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
             choices.iter().map(|c| entry(Kind::Choice(sub.of, c.id), c.label, None, value == Value::Choice(c.id))).collect()
         }
     };
-    out.push(entry(Kind::Show(sub.of), "Show in Settings", Some(&chord(Named::Return, true, false).hint()), false));
+    out.push(entry(Kind::Show(sub.of), client::display::app::show_in_settings(), Some(&chord(Named::Return, true, false).hint()), false));
     out
 }
 
@@ -1294,7 +1294,7 @@ fn enter<H: Host>(s: &mut H, of: SettingRef, name: String, tx: &mut Tx) {
     p.seen = String::new();
     p.on = list.get(at).map(Entry::pin);
     let n = s.palette().sub.as_ref().map_or(0, |sub| choices_count(s, sub));
-    tx.announce(client::display::choices_of(&name, n), rune::LiveRegion::Polite);
+    tx.announce(client::display::app::choices_of(&name, n), rune::LiveRegion::Polite);
     tx.scroll_into_view(row_key(at));
     s.palette_mut().hover = None;
     sync_preview(s);
@@ -1466,7 +1466,7 @@ impl Host for Phantom {
         use std::rc::Rc;
 
         use crate::notice::{Notice, NoticeAction};
-        let mut undo = NoticeAction::new(client::display::undo(), crate::changes::press);
+        let mut undo = NoticeAction::new(client::display::app::undo(), crate::changes::press);
         undo.hint = Some(Rc::new(|_: &Phantom| Some(crate::shortcuts::hint(InApp::Undo))));
         undo.undo = true;
         self.bar.tell(Notice::new(words).long().with_actions(vec![undo]));

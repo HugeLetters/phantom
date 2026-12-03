@@ -1,0 +1,379 @@
+use proto::AbsolutePath;
+
+use super::*;
+
+/// The signal was sent and the service still runs: the approved words, on one line.
+#[test]
+fn stuck_after_a_signal_that_was_sent() {
+    assert_eq!(
+        stuck(None),
+        "A Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again"
+    );
+}
+
+/// The signal couldn't be sent: the reason is in the one sentence, not on a line of its own.
+#[test]
+fn stuck_after_a_signal_that_could_not_be_sent() {
+    assert_eq!(
+        stuck(Some(&Cant::Tell(TellRefusal::NotPhantomService { pid: 42, exe: "/usr/bin/sleep".into() }))),
+        "A Phantom service of another build is still running: it didn't stop when asked, and couldn't be told to quit (the process on the service's socket (42) is /usr/bin/sleep, not phantom-service). End phantom-service, then try again"
+    );
+}
+
+/// What the connection couldn't do, each as it read when it was text (#780): the OS's own words
+/// for its error, the path or pid with them. Unix: the OS's words are its own.
+#[cfg(unix)]
+#[test]
+fn each_thing_a_connection_cant_do_says_so() {
+    let os = |code| OsError { kind: std::io::Error::from_raw_os_error(code).kind(), code: Some(code) };
+    let (enoent, eacces) = (os(libc::ENOENT), os(libc::EACCES));
+    let tell = |refusal| cant(&Cant::Tell(refusal));
+    let exe = std::path::PathBuf::from("/A/phantom-service");
+    for (said, words) in [
+        (cant(&Cant::Read { path: exe.clone(), error: enoent }), "can't read /A/phantom-service: No such file or directory (os error 2)"),
+        (cant(&Cant::Changing(exe.clone())), "/A/phantom-service is changing"),
+        (cant(&Cant::Spawn { exe: exe.clone(), error: eacces }), "failed to start /A/phantom-service: Permission denied (os error 13)"),
+        (cant(&Cant::DataDir(eacces)), "Permission denied (os error 13)"),
+        (tell(TellRefusal::CantName(eacces)), "can't tell which process the service is: Permission denied (os error 13)"),
+        (tell(TellRefusal::NoPid { pid: 0 }), "can't tell which process the service is (pid 0)"),
+        (tell(TellRefusal::AnotherUser { pid: 7 }), "the service's socket belongs to another user's process (7)"),
+        (tell(TellRefusal::CantHold { pid: 7, error: eacces }), "can't hold process 7: Permission denied (os error 13)"),
+        (tell(TellRefusal::CantSee { pid: 7, error: eacces }), "can't tell what process 7 runs: Permission denied (os error 13)"),
+        (
+            tell(TellRefusal::NotPhantomService { pid: 7, exe: "/bin/sh".into() }),
+            "the process on the service's socket (7) is /bin/sh, not phantom-service",
+        ),
+        (
+            tell(TellRefusal::CantSignal { pid: 7, error: eacces }),
+            "can't tell phantom-service (7) to quit: Permission denied (os error 13)",
+        ),
+        (tell(TellRefusal::UnsupportedHere), "unsupported here: telling which process the service is"),
+        (tell(TellRefusal::Unsupported), "unsupported on Windows: telling the service to quit"),
+        (other_build("abc", "def"), "service is build abc, we start def"),
+    ] {
+        assert_eq!(said, words);
+    }
+}
+
+fn at(path: &str) -> AbsolutePath {
+    AbsolutePath::new(path).unwrap()
+}
+
+#[test]
+fn a_file_used_by_a_torrent_of_the_same_name_says_another_torrent() {
+    let used = |other: &str| {
+        let why = TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: other.into() }, path: at("/d/Album/a.mkv") };
+        command_failure("Album", &crate::Failure::Refused(Refusal::Torrent { id: 3, why })).1
+    };
+    assert_eq!(used("Album"), Reason::at("Used by another torrent with the same name", &at("/d/Album/a.mkv")), "the same name");
+    assert_eq!(used("Film"), Reason::at("Used by Film", &at("/d/Album/a.mkv")), "another name");
+}
+
+/// Reveal is Finder's on macOS and Files' elsewhere, and this build's is its platform's.
+#[test]
+fn reveal_is_named_for_each_platforms_file_manager() {
+    assert_eq!((reveal_on(true), reveal_on(false)), ("Reveal in Finder", "Show in Files"));
+    assert_eq!(
+        (reveal_file_on("a.mkv", true), reveal_file_on("a.mkv", false)),
+        ("Reveal a.mkv in Finder".into(), "Show a.mkv in Files".into())
+    );
+    let mac = cfg!(target_os = "macos");
+    assert_eq!((reveal(), reveal_file("a.mkv")), (reveal_on(mac), reveal_file_on("a.mkv", mac)));
+    assert_eq!(clash_choices()[3], reveal());
+}
+
+/// A setting's undo says which, short, and in the popover from what to what.
+#[test]
+fn a_setting_undo_says_which_and_from_what_to_what() {
+    assert_eq!(setting_undone_short("Download limit"), "Download limit undone");
+    assert_eq!(setting_undone_short("Accent color (Dark)"), "Accent color (Dark) undone");
+}
+
+/// A change reads "old → new" in a list, the setting's name staying in the line (rule 6).
+#[test]
+fn a_change_reads_old_arrow_new() {
+    assert_eq!(changed("10 MB/s", "2 MB/s"), "10 MB/s → 2 MB/s");
+}
+
+/// A Look Preset's name, which the user chose, is never in the bar's line (rule 8).
+#[test]
+fn the_line_of_a_look_preset_undo_names_no_preset() {
+    assert_eq!(look_preset_undone(), "Look Preset change undone");
+    assert_eq!(setting_undone_short(&of_a_saved_preset("Accent color (Dark)")), "Accent color (Dark) of a saved Look Preset undone");
+}
+
+/// One failure, one wording (rule 5): an undo that couldn't be done says "Couldn't undo" with its
+/// subject, for a setting or a torrent action alike.
+#[test]
+fn a_failed_undo_has_one_wording() {
+    assert_eq!(undo_failed(), "Couldn't undo the change");
+    let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![proto::Named { id: 3, name: "Album".into() }] };
+    assert_eq!(cant_undo_line(&undo, &CantUndo::NotInList, &[]).0, "Couldn't undo the Delete");
+}
+
+/// A reason is words, and a path on a line of its own, never inside the sentence (rules 1 and 3).
+#[test]
+fn a_reason_keeps_its_path_out_of_its_words() {
+    let path = at("/Users/me/Downloads/Album");
+    let taken = refused_why(&TorrentRefusal::NameTaken { path: path.clone() });
+    assert_eq!((taken.text.as_str(), taken.paths.clone()), ("Something is already at", vec!["/Users/me/Downloads/Album".to_owned()]));
+    let full = refused_why(&TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull });
+    assert_eq!(full.text, "The new destination's disk is full", "no \"Not moved:\", the line says it");
+    let gone = cant_undo_reason(&CantUndo::NotInTrash { path }, &[]);
+    assert_eq!((gone.text.as_str(), gone.paths.len()), ("Not in the Trash any more", 1));
+    let kept = [Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: "Operation not permitted (os error 1)".into() } }];
+    let still = refused_why(&TorrentRefusal::NotTrashed { name: "Pack".into(), kept: kept.to_vec() });
+    assert_eq!(
+        (still.text.as_str(), still.label.as_str(), still.paths.clone()),
+        ("Operation not permitted", "Still at:", vec!["/d/pack/a".to_owned()]),
+        "the system's words on one line, no os error code, the path under a label"
+    );
+    let no_trash = [Kept { path: at("/Volumes/USB/pack"), why: KeptWhy::NoTrash }];
+    assert_eq!(refused_why(&TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() }).text, "The drive has no Trash");
+}
+
+/// What the stranded files of a refused Delete's undo are listed as: names, the reason, then
+/// "Still in place:" and a path a line.
+#[test]
+fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
+    let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![proto::Named { id: 1, name: "Album".into() }] };
+    let why = CantUndo::AnotherHasFiles { other: proto::Named { id: 2, name: "Album".into() }, path: at("/d/Album/a.flac"), magnet: None };
+    let (short, list) = cant_undo_line(&undo, &why, &[]);
+    assert_eq!(short, "Couldn't undo the Remove");
+    assert_eq!(
+        list.lines().cloned().collect::<Vec<_>>(),
+        [
+            Line::Name("Album".into()),
+            Line::Muted("Its files would clash with another torrent's:".into()),
+            Line::Name("Album".into()),
+            Line::Path("/d/Album/a.flac".into()),
+        ]
+    );
+    assert_eq!(cant_undo(&undo, &why, &[]).1, "Its files would clash with another torrent's, Album, at /d/Album/a.flac");
+}
+
+/// #400: an undo a crash cut short with its drive away names all it was putting back as maybe
+/// back there: in the list a path a line, under the drive's name; in the CLI in its sentence.
+#[test]
+fn a_resumed_undo_refused_with_its_drive_away_names_what_may_be_back() {
+    let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![proto::Named { id: 1, name: "A".into() }] };
+    let why = CantUndo::DestinationMaybeBack {
+        reason: proto::Unavailable::DriveNotConnected { name: "MyDisk".into() },
+        items: vec![at("/Volumes/MyDisk/A"), at("/Volumes/MyDisk/A.nfo")],
+    };
+    let (_, list) = cant_undo_line(&undo, &why, &[]);
+    assert_eq!(
+        list.lines().cloned().collect::<Vec<_>>(),
+        [
+            Line::Name("A".into()),
+            Line::Muted("Drive MyDisk isn't connected".into()),
+            Line::Muted("Some of these may already be back on MyDisk:".into()),
+            Line::Path("/Volumes/MyDisk/A".into()),
+            Line::Path("/Volumes/MyDisk/A.nfo".into()),
+        ]
+    );
+    assert_eq!(
+        cant_undo(&undo, &why, &[]).1,
+        "Its destination is unavailable. Drive MyDisk isn't connected. Some of these may already be back on MyDisk: /Volumes/MyDisk/A, /Volumes/MyDisk/A.nfo"
+    );
+    let folder = CantUndo::DestinationMaybeBack {
+        reason: proto::Unavailable::FolderMissing { path: at("/Volumes/MyDisk/Films") },
+        items: vec![at("/Volumes/MyDisk/Films/A")],
+    };
+    assert!(
+        cant_undo(&undo, &folder, &[]).1.ends_with("Some of these may already be back on /Volumes/MyDisk/Films: /Volumes/MyDisk/Films/A")
+    );
+}
+#[test]
+fn a_refused_undos_stranded_paths_are_listed_each_on_a_line() {
+    let undo = Undoable {
+        seq: 1,
+        action: UndoAction::Delete,
+        torrents: vec![proto::Named { id: 1, name: "A".into() }, proto::Named { id: 2, name: "B".into() }],
+    };
+    let why = CantUndo::PutBackFailed { path: at("/d/B"), detail: "Operation not permitted".into() };
+    let (_, list) = cant_undo_line(&undo, &why, &[at("/d/A")]);
+    assert_eq!(list.lines().last(), Some(&Line::Path("/d/A".into())));
+    let plain = list.plain();
+    assert!(plain.contains("Still in place:") && plain.starts_with("A\nB\n"), "{plain}");
+    assert!(list.lines().filter(|l| matches!(l, Line::Path(_))).count() == 2, "both paths on lines of their own: {plain}");
+    assert!(list.lines().all(|l| matches!(l, Line::Path(_)) || !l.text().contains('/')), "no path inside a sentence: {plain}");
+}
+
+/// An add of a magnet link names the link's `dn=` name, else the link as a line of its own; a
+/// file is its name (rule 1).
+#[test]
+fn a_failed_adds_list_names_the_dn_name_or_the_link() {
+    let hash = "00000000000000000000000000000000000000ff";
+    assert_eq!(add_what(&format!("magnet:?xt=urn:btih:{hash}&dn=Big+Buck%20Bunny")), Line::Name("Big Buck Bunny".into()));
+    let bare = format!("magnet:?xt=urn:btih:{hash}&tr=udp%3A%2F%2Ft.example");
+    assert_eq!(add_what(&bare), Line::Path(bare));
+    assert_eq!(add_what("bad-1.torrent"), Line::Name("bad-1.torrent".into()));
+}
+
+/// A Move to Trash is worded by how many files the service says moved; no file is named in the
+/// line, the list has the torrent and the file.
+#[test]
+fn a_move_to_trash_says_how_many_files_moved() {
+    let files = |count| UndoAction::TrashFiles { count };
+    assert_eq!(happened(files(1), 2), "Moved a file to the Trash");
+    assert_eq!(happened(files(3), 1), "Moved 3 files to the Trash");
+    let named = ["Album".to_owned(), "01 Intro.flac".to_owned()];
+    assert_eq!(happened_listing(files(1), 1, &named).plain(), "Album\n01 Intro.flac\nSet to Off", "no \"so it won't be downloaded again\"");
+    assert_eq!(happened_listing(files(3), 3, &named[..1]).plain(), "Album\nSet to Off");
+    let undo = |count| Undoable { seq: 1, action: files(count), torrents: vec![proto::Named { id: 3, name: "Album".into() }] };
+    assert_eq!(undone_line(&undo(1)), "A file is back from the Trash");
+    assert_eq!(undone_listing(&undo(1), None).plain(), "Album");
+    assert_eq!(undone_listing(&undo(1), Some(&named)).plain(), "Album\n01 Intro.flac", "the file is named too");
+    assert_eq!(undone_line(&undo(2)), "2 files are back from the Trash");
+    let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() }, &[]);
+    assert_eq!(short, "Couldn't undo the Move to Trash");
+    assert_eq!(why.plain(), "Album\nNot in the Trash any more\n/d/Album/a.flac");
+}
+
+/// What a Remove or a Rename lists carries no note: "Its files stay where they are" and "Its
+/// files have this name on disk now" went (rule 2); a Delete's files are in the Trash.
+#[test]
+fn a_remove_and_a_rename_have_no_note_and_a_delete_keeps_its_one() {
+    let one = ["Album".to_owned()];
+    assert_eq!(happened_listing(UndoAction::Remove, 1, &one).plain(), "Album");
+    assert_eq!(happened_listing(UndoAction::Rename, 1, &[changed("Album", "Album 2")]).plain(), "Album → Album 2");
+    assert_eq!(happened_listing(UndoAction::Delete, 1, &one).plain(), "Album\nIts files are in the Trash.");
+    assert_eq!(happened_listing(UndoAction::Delete, 2, &one).plain(), "Album\nTheir files are in the Trash.");
+}
+
+/// A Rename's undo lists "renamed → original", once this app knows what it was renamed from.
+#[test]
+fn a_renamed_back_lists_old_arrow_new() {
+    let undo = Undoable { seq: 1, action: UndoAction::Rename, torrents: vec![proto::Named { id: 3, name: "Album 2".into() }] };
+    assert_eq!(undone_listing(&undo, Some(&["Album".to_owned(), "Album 2".to_owned()])).plain(), "Album 2 → Album");
+    assert_eq!(undone_listing(&undo, None).plain(), "Album 2", "a Rename this app didn't tell has only the name");
+}
+
+/// A failed part is worded as any service error or refusal, never as debug text.
+#[test]
+fn an_undo_that_failed_or_was_refused_otherwise_is_worded() {
+    let error = CantUndo::Error { error: ServiceError::AddAgainFailed { id: 3, detail: "no room".into() } };
+    assert!(!cant_undo_why(&error, &[]).contains("AddAgainFailed"), "{}", cant_undo_why(&error, &[]));
+    let refused = CantUndo::Refused { refusal: Box::new(Refusal::Stopping) };
+    assert_eq!(cant_undo_why(&refused, &[]), "it was refused: the service is stopping");
+}
+
+/// A refused Undo of a Rename names its torrent, as the app words the refusal, not "torrent 7".
+#[test]
+fn an_undo_refused_for_a_torrent_names_it() {
+    let album = vec![proto::Named { id: 7, name: "Album".into() }];
+    let missing = |why| CantUndo::Refused { refusal: Box::new(Refusal::Torrent { id: 7, why }) };
+    assert_eq!(
+        cant_undo_why(&missing(TorrentRefusal::FilesMissing), &album),
+        "it was refused: Album is missing some of its files: Check first"
+    );
+    assert_eq!(
+        cant_undo_why(&missing(TorrentRefusal::BeingChecked), &album),
+        "it was refused: Album's files are being checked: wait for the check to finish"
+    );
+    let undo = Undoable { seq: 1, action: UndoAction::Rename, torrents: album };
+    let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::FilesMissing), &[]);
+    assert_eq!(short, "Couldn't undo the Rename");
+    assert!(list.plain().contains("It was refused: Album is missing some of its files: Check first"), "{}", list.plain());
+}
+
+#[test]
+fn an_undo_of_a_torrent_in_the_list_again_says_so_as_the_app_does() {
+    let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![proto::Named { id: 3, name: "X".into() }] };
+    let refused = Refusal::Undo { undo, why: CantUndo::InList, stranded: Vec::new() };
+    assert_eq!(refusal(&refused), "can't undo Remove of X: already in the list");
+}
+
+/// An undo of a selection says how many came back, and of one that didn't, which and why (#235).
+#[test]
+fn an_undo_of_several_says_how_many_are_back_and_which_one_isnt() {
+    let named = |id: u64| proto::Named { id, name: format!("T{id}") };
+    let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: (1..=3).map(named).collect() };
+    assert_eq!(undone(&undo), "3 torrents are back");
+    assert_eq!(cant_undo(&undo, &CantUndo::NotKept, &[]).0, "Couldn't undo Delete of 3 torrents");
+    assert_eq!(
+        cant_undo_line(&undo, &CantUndo::NotKept, &[]),
+        ("Couldn't undo the Delete".into(), Listing::new("T1\nT2\nT3", "What Phantom kept of it can't be read"))
+    );
+    assert_eq!(undo_entry(&undo), "Undo Delete of 3 torrents", "Edit ▸ Undo names it so (#255)");
+    let not = proto::NotBack { torrent: named(2), action: UndoAction::Delete, why: CantUndo::NotKept, stranded: Vec::new() };
+    assert_eq!(not_back(&not), ("Couldn't undo Delete of T2".into(), "What Phantom kept of it can't be read".into()));
+    let again = proto::NotBack { why: CantUndo::InList, ..not };
+    assert_eq!(not_back(&again), ("T2 is already in the list".into(), String::new()), "nothing touched: nothing more to say");
+    assert_eq!(not_back_line(&again), ("Already in the list".into(), Listing::new("T2", "")), "the name is the list's");
+}
+
+#[test]
+fn statuses_priorities_adds_and_link_problems_have_their_words() {
+    assert_eq!(status(&Status::FetchingInfo), "Fetching info");
+    assert_eq!(status(&Status::Unchecked), "Unchecked");
+    assert_eq!(status(&Status::Error { failure: TorrentFailure::Librqbit { detail: "x".into() } }), "Error");
+    let fetch = Status::Error { failure: TorrentFailure::FetchFailed { detail: "no peers".into() } };
+    assert_eq!(status_reason("x", &fetch).as_deref(), Some("Couldn't fetch its info: no peers"));
+    let again = Status::Error { failure: TorrentFailure::AddAgainFailed { detail: "disk full".into() } };
+    assert_eq!(status_reason("x", &again).as_deref(), Some("Couldn't check it: disk full"), "Phantom's part worded here");
+    let full = Status::Error { failure: TorrentFailure::DiskFull };
+    assert_eq!(status_reason("x", &full).as_deref(), Some("The disk is full: free some space, then Resume"));
+    assert_eq!(priority(Priority::Off), "Off");
+    let new = Added { id: 3, name: Some("Big Buck Bunny".into()), already_existed: false };
+    assert_eq!(added(&new), "Added Big Buck Bunny");
+    assert_eq!(added_line(&new), "Added the torrent", "the name is the list's");
+    assert_eq!(added_line(&Added { already_existed: true, ..new.clone() }), "Already in the list");
+    assert_eq!(added(&Added { name: None, ..new.clone() }), "Added the torrent");
+    assert_eq!(added(&Added { already_existed: true, ..new.clone() }), "Big Buck Bunny is already in the list");
+    assert_eq!(added(&Added { already_existed: true, name: None, ..new }), "The torrent is already in the list");
+    assert_eq!(link_problem(LinkProblem::NotALink), "Not a magnet link, a .torrent URL or an info hash");
+    assert_eq!(link_problem(LinkProblem::NoInfoHash), "The magnet link has no complete info hash");
+    assert_eq!(adds_failed(2, 5), "Couldn't add 2 of 5");
+    assert_eq!(adds_failed(1, 1), "Couldn't add the torrent");
+    assert_eq!(only_torrent_files(), "Phantom only opens .torrent files");
+}
+
+#[test]
+fn a_service_error_has_the_words_the_service_used_to_write() {
+    let says = |error: ServiceError| service_error(&error);
+    assert_eq!(says(ServiceError::BadRequest { detail: "eof".into() }), "bad request: eof");
+    assert_eq!(says(ServiceError::NotHttpUrl { url: "ftp://x".into() }), "ftp://x isn't an http(s) URL");
+    let status = |phrase: Option<&str>| ServiceError::TorrentUrlStatus {
+        url: "http://x/a.torrent".into(),
+        status: 404,
+        phrase: phrase.map(str::to_owned),
+    };
+    assert_eq!(says(status(Some("Not Found"))), "downloading the .torrent: http://x/a.torrent answered 404 Not Found");
+    assert_eq!(says(status(None)), "downloading the .torrent: http://x/a.torrent answered 404");
+    assert_eq!(says(ServiceError::TorrentDownload { detail: "refused".into() }), "can't download the .torrent: refused");
+    assert_eq!(says(ServiceError::InvalidMagnet), "not a valid magnet link");
+    assert_eq!(says(ServiceError::NoV1InfoHash), "the magnet link has no BitTorrent v1 info hash");
+    assert_eq!(says(ServiceError::InvalidTorrentFile { detail: "eof".into() }), "not a valid .torrent file: eof");
+    assert_eq!(says(ServiceError::AddAgainFailed { id: 3, detail: "x".into() }), "torrent 3 failed to add it again: x");
+    assert_eq!(
+        says(ServiceError::NotRestarted { detail: "no room".into() }),
+        "the torrents didn't start again with the new settings: no room"
+    );
+    assert_eq!(says(ServiceError::Internal { detail: "librqbit's own text".into() }), "librqbit's own text");
+    assert_eq!(crate::Failure::Failed(ServiceError::InvalidMagnet).to_string(), "not a valid magnet link");
+}
+
+#[test]
+fn a_sentence_starts_with_a_capital() {
+    assert_eq!(sentence("could not add the torrent"), "Could not add the torrent");
+    assert_eq!(sentence("Already fine"), "Already fine");
+    assert_eq!(sentence("épique"), "Épique");
+    assert_eq!(sentence(""), "");
+}
+
+#[test]
+fn reasons_and_refusals_read_as_sentences() {
+    let drive = Unavailable::DriveNotConnected { name: "MyDisk".into() };
+    assert_eq!(unavailable(&drive), "Drive MyDisk isn't connected");
+    assert_eq!(
+        unavailable(&Unavailable::FolderMissing { path: AbsolutePath::new("/Users/me/Films").unwrap() }),
+        "Folder /Users/me/Films doesn't exist"
+    );
+    let why = TorrentRefusal::DestinationUnavailable { action: Action::Resume, reason: drive.clone() };
+    let start = Refusal::Torrent { id: 1, why };
+    assert_eq!(refusal(&start), "torrent 1 can't start: its destination is unavailable. Drive MyDisk isn't connected");
+    let default = Refusal::DefaultDestination { reason: drive };
+    assert_eq!(refusal(&default), "can't use it as the default destination. Drive MyDisk isn't connected");
+}

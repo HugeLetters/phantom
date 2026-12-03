@@ -307,9 +307,9 @@ listed_enum! {
 impl Tab {
     pub fn label(self) -> &'static str {
         match self {
-            Tab::General => "General",
-            Tab::Network => "Network",
-            Tab::Appearance => "Appearance",
+            Tab::General => display::settings::settings_tabs()[0],
+            Tab::Network => display::settings::settings_tabs()[1],
+            Tab::Appearance => display::settings::settings_tabs()[2],
         }
     }
 }
@@ -379,7 +379,7 @@ impl ServiceSetting {
 
     /// What Settings calls it: "Keep awake".
     pub fn label(&self) -> &'static str {
-        display::setting_label(self.key)
+        display::settings::setting_label(self.key)
     }
 
     /// Its text field, if it has one.
@@ -414,7 +414,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
             placeholder: Some("Never"),
             text: |settings| seeding_text(settings, SeedingLimit::Ratio),
             parse: |text| seeding_change(SeedingLimit::Ratio, text),
-            meaning: |_| display::seed_ratio_rule().to_owned(),
+            meaning: |_| display::settings::seed_ratio_rule().to_owned(),
             reset: None,
         }),
         &["share", "upload", "limit"],
@@ -428,7 +428,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
             placeholder: Some("Never"),
             text: |settings| seeding_text(settings, SeedingLimit::Time),
             parse: |text| seeding_change(SeedingLimit::Time, text),
-            meaning: |_| display::seed_time_rule().to_owned(),
+            meaning: |_| display::settings::seed_time_rule().to_owned(),
             reset: None,
         }),
         &["share", "upload", "limit", "duration", "hours"],
@@ -467,7 +467,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
             placeholder: Some("Unlimited"),
             text: |settings| limit_text(settings, Direction::Download),
             parse: |text| limit_change(Direction::Download, text),
-            meaning: |_| display::speed_limit_rule().to_owned(),
+            meaning: |_| display::settings::speed_limit_rule().to_owned(),
             reset: None,
         }),
         &["speed", "bandwidth", "throttle", "slow", "rate"],
@@ -481,7 +481,7 @@ pub const SERVICE: [ServiceSetting; 8] = [
             placeholder: Some("Unlimited"),
             text: |settings| limit_text(settings, Direction::Upload),
             parse: |text| limit_change(Direction::Upload, text),
-            meaning: |_| display::speed_limit_rule().to_owned(),
+            meaning: |_| display::settings::speed_limit_rule().to_owned(),
             reset: None,
         }),
         &["speed", "bandwidth", "throttle", "slow", "rate"],
@@ -1547,19 +1547,19 @@ pub fn reset_notice(reset: &[String], file: &str) -> Option<Notice> {
     let names: Vec<String> = reset
         .iter()
         .zip(&lines)
-        .map(|(name, line)| crate::theme::preset::reset_label(name).unwrap_or_else(|| display::setting_label(line).to_owned()))
+        .map(|(name, line)| crate::theme::preset::reset_label(name).unwrap_or_else(|| display::settings::setting_label(line).to_owned()))
         .collect();
     let copy = proto::files::invalid_copy(&proto::files::data_dir().join(file));
     let name = copy.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let reveal = NoticeAction::reveal(&copy);
     let reset = reset.to_vec();
-    let open = NoticeAction::new(display::open_settings(), move |s: &mut Phantom| {
+    let open = NoticeAction::new(display::app::open_settings(), move |s: &mut Phantom| {
         let reset = reset.clone();
         s.settings.post(move |w, _| open_reset(w, &reset));
     });
     Some(
-        Notice::warning(display::settings_reset_line())
-            .with_listing(display::settings_reset_listing(&names, &name))
+        Notice::warning(display::settings::settings_reset_line())
+            .with_listing(display::settings::settings_reset_listing(&names, &name))
             .with_actions(vec![open, reveal]),
     )
 }
@@ -1709,7 +1709,7 @@ fn change_of(sheet: &SettingsSheet, row: Row) -> Option<Result<Change, String>> 
             let field = service(name).field()?;
             (field.parse)(text).map(Change::Send).map_err(|problem| display::value_problem(problem).to_owned())
         }
-        Row::Color(..) => Rgb::parse(text).map(Change::Color).ok_or_else(|| NOT_A_COLOR.to_owned()),
+        Row::Color(..) => Rgb::parse(text).map(Change::Color).ok_or_else(|| display::settings::not_a_color().to_owned()),
         Row::All | Row::PresetName | Row::Image => return None,
     })
 }
@@ -1887,12 +1887,12 @@ pub fn choose_folder(s: &mut SettingsWindow, tx: &mut Tx) {
     let Some(sheet) = &s.sheet else { return };
     let current = sheet.service.as_ref().and_then(|settings| settings.default_destination.clone());
     let directory = current.map(|folder| folder.into_path_buf()).or_else(downloads);
-    let options = FileDialogOptions { title: "Choose the default download folder".into(), directory, ..Default::default() };
+    let options = FileDialogOptions { title: display::settings::default_folder_title().into(), directory, ..Default::default() };
     tx.open_folder(options, |s: &mut SettingsWindow, chosen, _| {
         let folder = match chosen {
             Ok(Some(folder)) => client::absolute(&folder).map_err(|e| format!("{e:#}")),
             Ok(None) => return,
-            Err(e) => Err(format!("can't ask for a folder: {e}")),
+            Err(e) => Err(display::app::cant_ask_for_folder(e)),
         };
         match folder {
             Ok(folder) => ask(s, Setting::DefaultDestination(Some(folder))),
@@ -1924,7 +1924,7 @@ pub fn choose_icon(s: &mut SettingsWindow, choice: Option<Icons>) {
 /// What Edit ▸ Undo calls a change of the App icon from `old` to `new`: "App icon: Dark Hour →
 /// Memento Mori".
 fn icon_change_words(icon: &AppIcon, old: Option<&Icons>, new: Option<&Icons>) -> String {
-    display::app_icon_change(&icon_full_name(icon, old), &icon_full_name(icon, new))
+    display::settings::app_icon_change(&icon_full_name(icon, old), &icon_full_name(icon, new))
 }
 
 /// An app setting changed, from `was`: a change ⌘Z takes back, on the main window's list.
@@ -1963,7 +1963,7 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
             } else {
                 show_setting(s, "app_icon", Some(tx));
             }
-            Notice::setting_undone(display::setting_short("app_icon"), &undone, &icon_name(&s.app_icon, choice.as_ref()))
+            Notice::setting_undone(display::settings::setting_short("app_icon"), &undone, &icon_name(&s.app_icon, choice.as_ref()))
         }
         Was::Theme { key, label, was, target, side } => {
             let value = |presets: &Presets| presets.get(&target).map(|p| theme_value(p, side, key)).unwrap_or_default();
@@ -1973,12 +1973,12 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
             // A saved Look Preset's name is the user's: the list's, not the line's.
             let (named, of) = match &target {
                 Target::Active => (theme_named(label, side), None),
-                Target::Saved(name) => (display::of_a_saved_preset(&theme_named(label, side)), Some(name.as_str().to_owned())),
+                Target::Saved(name) => (display::settings::of_a_saved_preset(&theme_named(label, side)), Some(name.as_str().to_owned())),
             };
             presets::show_setting(s, target, key, side, tx);
             // A restore changed many settings: nothing one value tells.
             let told = match key {
-                RESTORE => Notice::new(display::setting_undone_short(&named)).brief(),
+                RESTORE => Notice::new(display::settings::setting_undone_short(&named)).brief(),
                 _ => Notice::setting_undone(&named, &undone, &back),
             };
             match of {
@@ -1995,7 +1995,7 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
             close_over(s);
             restore(s, was);
             presets::show_change(s, &change, tx);
-            Notice::new(display::look_preset_undone()).brief().with_names(change.words())
+            Notice::new(display::settings::look_preset_undone()).brief().with_names(change.words())
         }
         // An editor's Done: the Look Presets as it opened on them, shown at the Look Presets.
         Was::Edit(was, target) => {
@@ -2004,10 +2004,10 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
             show_setting(s, presets::SETTING, Some(tx));
             // A saved Look Preset's name is the user's: the list's, not the line's.
             match &target {
-                Target::Active => Notice::new(display::setting_undone_short(&crate::changes::edit_words(&target))).brief(),
-                Target::Saved(name) => {
-                    Notice::new(display::setting_undone_short(&display::of_a_saved_preset("Edit"))).brief().with_names(name.as_str())
-                }
+                Target::Active => Notice::new(display::settings::setting_undone_short(&crate::changes::edit_words(&target))).brief(),
+                Target::Saved(name) => Notice::new(display::settings::setting_undone_short(&display::settings::of_a_saved_preset("Edit")))
+                    .brief()
+                    .with_names(name.as_str()),
             }
         }
         // The App icon's colors back to `was`: Customize, open, shows them and stays open (⌘Z in it
@@ -2021,7 +2021,7 @@ pub fn undo_app(s: &mut SettingsWindow, was: crate::changes::Was, sheet: Option<
             } else {
                 show_setting(s, "app_icon", Some(tx));
             }
-            Notice::new(display::setting_undone_short(display::setting_short("app_icon_settings"))).brief()
+            Notice::new(display::settings::setting_undone_short(display::settings::setting_short("app_icon_settings"))).brief()
         }
     };
     s.main.post(move |s, _| s.bar.tell(told));
@@ -2088,17 +2088,17 @@ pub fn icon_full_name(icon: &AppIcon, choice: Option<&Icons>) -> String {
 fn named(icon: &AppIcon, choice: Option<&Icons>, chars: usize) -> String {
     let manifest = icon.manifest.as_ref();
     let name = |id: &str| match id {
-        FOLLOW => "Follow theme".to_owned(),
+        FOLLOW => display::settings::follow_theme().to_owned(),
         id => icon.name(id),
     };
     match choice {
-        None => "Follow theme".into(),
+        None => display::settings::follow_theme().into(),
         Some(icons) if let Some(pair) = manifest.and_then(|m| m.pairs().iter().find(|p| p.icons() == *icons)) => pair.name.clone(),
         Some(Icons::One { icon }) => name(icon),
         Some(Icons::Pair { dark, light }) if dark == light => name(light),
         Some(Icons::Pair { dark, light }) => {
             let short = |id: &str| crate::ui::shorten_middle(&name(id), |t| t.chars().count() <= chars);
-            format!("{} · {}", short(light), short(dark))
+            display::settings::icon_pair(&short(light), &short(dark))
         }
     }
 }
@@ -2126,7 +2126,7 @@ pub fn theme_value(preset: &LookPreset, side: Side, key: &str) -> String {
 pub fn theme_named(label: &str, side: Side) -> String {
     match side {
         Side::Both => label.to_owned(),
-        Side::Only(appearance) => format!("{label} ({})", appearance.label()),
+        Side::Only(appearance) => display::settings::theme_named(label, appearance.label()),
     }
 }
 
@@ -2215,8 +2215,6 @@ fn looks_changed(s: &mut SettingsWindow) {
 
 /// The key a change of a half's theme is undone by, and its name.
 pub const THEME: &str = "theme";
-pub const THEME_LABEL: &str = "Theme";
-
 /// `preset` is now what the sheet's `target` holds: the Active look's halves (each look it changes
 /// rebuilt and kept), or the saved preset's (kept).
 fn keep_edited(s: &mut SettingsWindow, target: &Target, preset: LookPreset) {
@@ -2506,7 +2504,7 @@ fn change_theme_id(s: &mut SettingsWindow, target: Target, side: Side, id: &str)
     if let (Side::Only(_), Some(editor)) = (side, s.sheet.as_mut().and_then(|sheet| sheet.editor_mut())) {
         editor.split.insert(THEME);
     }
-    edited(s, was, target, side, THEME, THEME_LABEL);
+    edited(s, was, target, side, THEME, display::settings::theme());
 }
 
 /// `theme`'s settings as a fresh install has them for `appearance`: its default look's where that
@@ -2520,8 +2518,6 @@ fn default_settings(fresh: &LookPreset, appearance: Appearance, theme: &'static 
 
 /// The key a Restore Defaults is undone by, and its name.
 pub const RESTORE: &str = "restore";
-pub const RESTORE_LABEL: &str = "Restore Defaults";
-
 /// Whether Restore Defaults on `side` has anything to change in `preset`: a setting of a half
 /// there that isn't at its theme's default.
 pub fn restorable(preset: &LookPreset, side: Side) -> bool {
@@ -2550,11 +2546,8 @@ pub fn restore_defaults(s: &mut SettingsWindow, side: Side) {
         // The pickers show what they held.
         editor.picker = None;
     }
-    edited(s, was, target, side, RESTORE, RESTORE_LABEL);
+    edited(s, was, target, side, RESTORE, display::app::restore_defaults());
 }
-
-/// Why a color isn't one.
-pub const NOT_A_COLOR: &str = "A color is # and six hex digits, like #3366ff";
 
 impl Editor {
     /// The field of the color setting `key` on `side`.
@@ -2782,14 +2775,14 @@ pub fn pair_in_use(icon: &AppIcon, i: usize) -> bool {
 /// "+ Add image…": a file dialog for an image, which becomes an icon of its own ([`add_image`]).
 pub fn choose_image(s: &mut SettingsWindow, tx: &mut Tx) {
     follow_focus(s);
-    let options =
-        FileDialogOptions { title: "Add an image as an App icon".into(), ..Default::default() }.filter("Images", &crate::ui::IMAGES);
+    let options = FileDialogOptions { title: display::settings::add_icon_image_title().into(), ..Default::default() }
+        .filter("Images", &crate::ui::IMAGES);
     tx.open_file(options, move |s: &mut SettingsWindow, chosen, _| match chosen {
         Ok(Some(path)) => add_image(s, &path),
         Ok(None) => {}
         Err(e) => {
             if let Some(sheet) = &mut s.sheet {
-                sheet.refuse(Row::Image, display::sentence(&format!("can't ask for a file: {e}")));
+                sheet.refuse(Row::Image, display::sentence(&display::settings::cant_ask_for_image(e)));
             }
         }
     });
@@ -2902,10 +2895,10 @@ fn row_setting(row: Row) -> Option<&'static str> {
 fn answer(row: Row) -> Done<Result<Settings, Failure>> {
     Box::new(move |s: &mut Phantom, result, _| {
         if let Err(failure @ (Failure::Failed(_) | Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_))) = &result {
-            let of = row_setting(row).map(|key| display::setting_short(key).to_owned()).unwrap_or_default();
+            let of = row_setting(row).map(|key| display::settings::setting_short(key).to_owned()).unwrap_or_default();
             let why = display::sentence(&format!("{failure:#}"));
             let open = row_setting(row).map(crate::model::retry::open_settings);
-            let notice = Notice::error(display::setting_not_changed()).with_listing(display::Listing::new(&of, &why));
+            let notice = Notice::error(display::settings::setting_not_changed()).with_listing(display::notice::Listing::new(&of, &why));
             s.bar.tell(notice.with_actions(open.into_iter().collect()));
         }
         s.settings.post(move |s, _| {

@@ -37,7 +37,7 @@ fn applicable(s: &Phantom, of: &[Torrent], action: Action) -> Vec<TorrentId> {
 pub fn command(s: &Phantom, ids: &[TorrentId], action: Action) -> NoticeAction {
     let run = torrents(s, ids);
     let listed = run.clone();
-    NoticeAction::new(client::display::try_again(), move |s: &mut Phantom| {
+    NoticeAction::new(client::display::app::try_again(), move |s: &mut Phantom| {
         let ids = applicable(s, &run, action);
         match action {
             Action::Pause => crate::model::command(&mut *s.service, &ids, TorrentCommand::Pause),
@@ -53,7 +53,7 @@ pub fn command(s: &Phantom, ids: &[TorrentId], action: Action) -> NoticeAction {
 /// Try again for the adds that failed: each goes to the service as it went before, into the folder
 /// chosen for it, if one was.
 pub fn add(adds: Vec<Asked>) -> NoticeAction {
-    NoticeAction::new(client::display::try_again(), move |s: &mut Phantom| crate::model::add_again(s, adds.clone())).once()
+    NoticeAction::new(client::display::app::try_again(), move |s: &mut Phantom| crate::model::add_again(s, adds.clone())).once()
 }
 
 /// Try again and Move to… for a Move of `ids` into `to`.
@@ -66,7 +66,7 @@ pub fn moving(s: &Phantom, ids: &[TorrentId], to: proto::AbsolutePath) -> Vec<No
 fn move_again(s: &Phantom, ids: &[TorrentId], to: proto::AbsolutePath) -> NoticeAction {
     let of = torrents(s, ids);
     let (listed, there) = (of.clone(), to.to_path_buf());
-    NoticeAction::new(client::display::try_again(), move |s: &mut Phantom| {
+    NoticeAction::new(client::display::app::try_again(), move |s: &mut Phantom| {
         let ids = applicable(s, &of, Action::Move);
         moving::start(s, ids, to.clone());
     })
@@ -78,7 +78,7 @@ fn move_again(s: &Phantom, ids: &[TorrentId], to: proto::AbsolutePath) -> Notice
 pub fn move_to(s: &Phantom, ids: &[TorrentId]) -> NoticeAction {
     let of = torrents(s, ids);
     let listed = of.clone();
-    NoticeAction::leaving(client::display::move_to(), move |s: &mut Phantom, tx: &mut rune::Tx, notice| {
+    NoticeAction::leaving(client::display::moving::move_to(), move |s: &mut Phantom, tx: &mut rune::Tx, notice| {
         let ids = applicable(s, &of, Action::Move);
         moving::pick_folder(s, ids, Some(notice), tx);
     })
@@ -90,7 +90,7 @@ pub fn move_to(s: &Phantom, ids: &[TorrentId]) -> NoticeAction {
 pub fn check(s: &Phantom, id: TorrentId) -> NoticeAction {
     let of = torrents(s, &[id]);
     let listed = of.clone();
-    NoticeAction::new(client::display::check_files(), move |s: &mut Phantom| {
+    NoticeAction::new(client::display::app::check_files(), move |s: &mut Phantom| {
         let ids = applicable(s, &of, Action::Check);
         crate::model::command(&mut *s.service, &ids, TorrentCommand::Check);
     })
@@ -102,7 +102,7 @@ pub fn check(s: &Phantom, id: TorrentId) -> NoticeAction {
 pub fn rename(s: &Phantom, id: TorrentId) -> NoticeAction {
     let of = torrents(s, &[id]);
     let listed = of.clone();
-    NoticeAction::leaving(client::display::rename(), move |s: &mut Phantom, tx: &mut rune::Tx, notice| {
+    NoticeAction::leaving(client::display::moving::rename(), move |s: &mut Phantom, tx: &mut rune::Tx, notice| {
         if applicable(s, &of, Action::Rename).is_empty() {
             return;
         }
@@ -118,12 +118,12 @@ pub fn rename(s: &Phantom, id: TorrentId) -> NoticeAction {
 
 /// Try again for a restart that couldn't start: the same restart.
 pub fn restart() -> NoticeAction {
-    NoticeAction::with_tx(client::display::try_again(), |s: &mut Phantom, tx: &mut rune::Tx| crate::platform::restart(s, tx)).once()
+    NoticeAction::with_tx(client::display::app::try_again(), |s: &mut Phantom, tx: &mut rune::Tx| crate::platform::restart(s, tx)).once()
 }
 
 /// Open settings on the tab of `setting` (its key in the settings file), its control focused.
 pub fn open_settings(setting: &'static str) -> NoticeAction {
-    NoticeAction::new(client::display::open_settings(), move |s: &mut Phantom| {
+    NoticeAction::new(client::display::app::open_settings(), move |s: &mut Phantom| {
         s.settings.post(move |w, _| crate::model::settings::open_reset(w, &[setting.to_owned()]));
         s.bar.close();
     })

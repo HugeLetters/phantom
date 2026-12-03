@@ -48,7 +48,7 @@ impl SettingsWindow {
         let editor = self.sheet.as_ref()?.editor()?;
         let rows = match super::theme_rows(&preset, editor) {
             ThemeRows::Same { theme_joined, rows } => {
-                let theme = (super::THEME, super::THEME_LABEL, theme_joined);
+                let theme = (super::THEME, client::display::settings::theme(), theme_joined);
                 Some(std::iter::once(theme).chain(rows.iter().map(|r| (r.setting.key, r.setting.label, r.joined))).collect())
             }
             ThemeRows::Apart { .. } => None,
@@ -138,7 +138,7 @@ impl Host for SettingsWindow {
         match (group, self.sheet.as_ref()) {
             (Group::Sheet, Some(sheet)) => match sheet.target() {
                 Some(Target::Saved(name)) => name.as_str().to_owned(),
-                Some(Target::Active) | None => "Active look".to_owned(),
+                Some(Target::Active) | None => client::display::settings::active_look().to_owned(),
             },
             (Group::Here, Some(sheet)) => sheet.tab.label().to_owned(),
             _ => String::new(),

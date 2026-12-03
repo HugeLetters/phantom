@@ -36,7 +36,13 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, shown: &[Column
             if shown == [c] {
                 return Entry::Disabled { id, label, hint: None, icon, checked };
             }
-            Entry::Choice { id, label, hint: (wanted && !shown.contains(&c)).then(|| client::display::no_room().into()), icon, checked }
+            Entry::Choice {
+                id,
+                label,
+                hint: (wanted && !shown.contains(&c)).then(|| client::display::app::no_room().into()),
+                icon,
+                checked,
+            }
         })
         .collect();
     ui.context_menu(

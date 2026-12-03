@@ -53,7 +53,7 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Ent
             entries.push(Entry::Separator);
         }
         if group == 1 {
-            entries.push(Entry::Title(client::display::priority_title().into()));
+            entries.push(Entry::Title(client::display::app::priority_title().into()));
         }
         for (item, offer) in in_group {
             let spec = item.spec();

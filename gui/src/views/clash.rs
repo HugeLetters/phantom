@@ -30,8 +30,8 @@ const REVEAL_KEYS: [&str; PATHS] = ["clash-reveal-0", "clash-reveal-1", "clash-r
 /// The open clash dialog, in `layer`. `window` is the window's size, when known.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(clash) = &s.clash else { return };
-    let [use_existing, replace, cancel, _, rename_to, move_in] = display::clash_choices();
-    let [use_help, replace_help, rename_help] = display::clash_choice_help();
+    let [use_existing, replace, cancel, _, rename_to, move_in] = display::moving::clash_choices();
+    let [use_help, replace_help, rename_help] = display::moving::clash_choice_help();
     // A button with the focus takes Return itself and presses, rather than the dialog's first
     // choice, which sends this torrent's own files to the Trash.
     let presses = |button: El, act: fn(&mut Phantom, &mut Tx)| {
@@ -40,7 +40,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let cancel = || presses(ui.button("clash-cancel", cancel).on_press(|s: &mut Phantom| choose(s, None)).build(), |s, _| choose(s, None));
     let close = |s: &mut Phantom| choose(s, None);
     if clash.renaming.is_some() {
-        let title = display::clash_title(&display::clash_new_name(&clash.name, &clash.to), clash.at, clash.of);
+        let title = display::moving::clash_title(&display::moving::clash_new_name(&clash.name, &clash.to), clash.at, clash.of);
         let foot = row()
             .key("buttons")
             .w_full()
@@ -58,7 +58,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     }
     // Over the row of buttons, at the left: with four buttons beside it, it wouldn't fit.
     let rest = (clash.remaining > 0).then(|| {
-        ui.checkbox("clash-apply-to-rest", &display::clash_apply_to_remaining(clash.remaining), clash.apply_to_rest, apply_to_rest)
+        ui.checkbox("clash-apply-to-rest", &display::moving::clash_apply_to_remaining(clash.remaining), clash.apply_to_rest, apply_to_rest)
     });
     // What a choice does, in a tooltip under it while the pointer rests on it.
     let explained = |key: &'static str, button: El, message: &str| {
@@ -77,16 +77,17 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let foot = |choices: Vec<El>| col().key("buttons").w_full().gap(ui.spacing().s5).children(rest).child(buttons(choices));
     match &clash.other {
         Some(_) => {
-            let title = display::clash_title(&display::clash_question_another(&clash.name, &clash.to), clash.at, clash.of);
-            let keeps = ui.dialog_line(display::clash_another_keeps());
+            let title = display::moving::clash_title(&display::moving::clash_question_another(&clash.name, &clash.to), clash.at, clash.of);
+            let keeps = ui.dialog_line(display::moving::clash_another_keeps());
             let body = col().key("clash-body").w_full().gap(ui.spacing().s3).child(keeps).child(paths);
-            let show = ui.button("clash-show-in-list", display::clash_show_in_list()).on_press_tx(show_in_list).build();
+            let show = ui.button("clash-show-in-list", display::moving::clash_show_in_list()).on_press_tx(show_in_list).build();
             let foot = foot(vec![presses(show, show_in_list), cancel(), rename_button(true)]);
             let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || rename(s));
             ui.dialog("clash", &title, body, foot, close, on_key, layer);
         }
         None => {
-            let title = display::clash_title(&display::clash_question(&clash.name, &clash.files, &clash.to), clash.at, clash.of);
+            let title =
+                display::moving::clash_title(&display::moving::clash_question(&clash.name, &clash.files, &clash.to), clash.at, clash.of);
             let replace = ui.button("clash-replace", replace).on_press(|s: &mut Phantom| choose(s, Some(proto::Clash::Replace))).build();
             let replace = presses(replace, |s, _| choose(s, Some(proto::Clash::Replace)));
             let replace = explained("clash-replace", replace, replace_help);
@@ -105,7 +106,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     }
     for key in REVEAL_KEYS {
         if clash.explained == Some(key) {
-            ui.tooltip_below("clash-tip", key, display::reveal(), layer);
+            ui.tooltip_below("clash-tip", key, display::app::reveal(), layer);
         }
     }
     // Over the dialog, under the choice the pointer rests on.
@@ -137,17 +138,17 @@ fn paths(clash: &Clash, ui: &Ui, most: usize) -> El {
         let path = ui.dialog_path(&f.display().to_string());
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
         let key = REVEAL_KEYS[i];
-        let button = ui.glyph_button(Icon::Reveal, &display::reveal_file(&name)).on_press(move |s: &mut Phantom| reveal(s, i));
+        let button = ui.glyph_button(Icon::Reveal, &display::app::reveal_file(&name)).on_press(move |s: &mut Phantom| reveal(s, i));
         // With the focus, Return presses it, as on any button of the dialog; the tooltip is
         // anchored to the keyed element around it.
         let button = ui.glyph_el(button).on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i)));
-        let button = ui.explained(button, display::reveal(), move |s: &mut Phantom, resting| explain(s, key, resting));
+        let button = ui.explained(button, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, key, resting));
         let button = el().key(key).child(button);
         row().w_full().gap(ui.spacing().s4).items_start().child(path).child(el().grow(1.0)).child(button)
     });
     let first: Vec<El> = lines.collect();
     let more = files.len().saturating_sub(most);
-    let more = (more > 0).then(|| ui.dialog_line(&display::clash_more(more)));
+    let more = (more > 0).then(|| ui.dialog_line(&display::moving::clash_more(more)));
     col().key("clash-files").w_full().gap(ui.spacing().s1).children(first).children(more)
 }
 

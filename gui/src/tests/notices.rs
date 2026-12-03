@@ -326,7 +326,7 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     let pill = m.pill();
     assert_eq!(
         drawn_text(rt, "notice-count-text"),
-        pill.map(|(n, _)| client::display::notices_count(n)),
+        pill.map(|(n, _)| client::display::app::notices_count(n)),
         "the pill counts the notices, from two up"
     );
     if let Some((_, worst)) = pill {
@@ -340,7 +340,7 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
         assert_eq!(rt.find("notice-dismiss-all").is_some(), told > 1, "Dismiss all while there are several notices");
         if told > 1 {
             let label = super::generated::texts_under(rt, "notice-dismiss-all");
-            assert_eq!(label, [client::display::dismiss_all()], "Dismiss all");
+            assert_eq!(label, [client::display::app::dismiss_all()], "Dismiss all");
         }
     }
     if let (Some(shown), Some(at)) = (m.current(), m.at()) {
@@ -357,7 +357,7 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
         assert!(dismissals <= 1, "× for the shown one alone");
         assert_eq!(
             drawn_text(rt, "notice-place"),
-            (total > 1).then(|| client::display::notice_place(at, total)),
+            (total > 1).then(|| client::display::app::notice_place(at, total)),
             "its place among them, when there are several"
         );
         assert_eq!(rt.find("notice-newer").is_some() && rt.find("notice-older").is_some(), total > 1, "‹ and › when there are several");
@@ -379,9 +379,9 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
             let control =
                 elements.iter().find(|e| e.focusable && (e.path == wrapper.path || e.path.starts_with(&format!("{}/", wrapper.path))));
             let expected = match wrapper.key.as_deref() {
-                Some("notice-newer") => client::display::newer(),
-                Some("notice-older") => client::display::older(),
-                _ => client::display::dismiss(),
+                Some("notice-newer") => client::display::app::newer(),
+                Some("notice-older") => client::display::app::older(),
+                _ => client::display::app::dismiss(),
             };
             if let Some(control) = control {
                 assert_eq!(control.label.as_deref(), Some(expected), "a head button reads what it does");
@@ -812,7 +812,7 @@ fn a_show_that_fails_later_is_told_with_its_path_and_the_reason() {
     settle(&mut rt);
     settle(&mut rt);
     assert_eq!(rt.state.bar.entries().len(), 1, "told once");
-    assert_eq!(rt.state.bar.newest().expect("a notice").short, client::display::cant_start_finder());
+    assert_eq!(rt.state.bar.newest().expect("a notice").short, client::display::app::cant_start_finder());
 }
 
 const KEPT: &str = "/Users/me/Library/Application Support/Phantom/records.invalid.db";
@@ -961,7 +961,7 @@ fn a_restart_that_cannot_start_says_so_and_can_be_tried_again() {
     rt.state.relauncher = Box::new(Fails);
     rt.update(crate::platform::restart);
     let notice = &rt.state.bar.entries()[0].notice;
-    assert_eq!(notice.short, client::display::cant_restart());
+    assert_eq!(notice.short, client::display::connection::cant_restart());
     assert_eq!(notice.severity, Severity::Error);
     let why = notice.more.as_ref().map(|m| m.plain()).unwrap_or_default();
     assert!(why.contains("No such file"), "{why:?}");
@@ -1025,7 +1025,7 @@ fn has_path(text: &str) -> bool {
 /// words under the name and says nothing the line says.
 #[test]
 fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
-    use client::display::Line;
+    use client::display::notice::Line;
     use proto::{AbsolutePath, CantUndo, Named, NotBack, UndoAction};
     let path = |p: &str| AbsolutePath::new(p).unwrap();
     let sintel = Named { id: 2, name: "Sintel".into() };
@@ -1039,10 +1039,10 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
         )),
         Notice::records_set_aside(std::path::Path::new("/Users/me/Library/Application Support/Phantom/records.invalid.db")),
         Notice::error("Can't open the file")
-            .with_listing(client::display::show_failed_listing(std::path::Path::new(PART), "it isn't on disk")),
+            .with_listing(client::display::app::show_failed_listing(std::path::Path::new(PART), "it isn't on disk")),
         Notice::error("Couldn't rename the torrent").with_listing(crate::notice::Listing::of_entries([(
             "Album",
-            &client::display::refused_why(&proto::TorrentRefusal::NameTaken { path: path("/d/Album 2") }),
+            &client::display::torrents::refused_why(&proto::TorrentRefusal::NameTaken { path: path("/d/Album 2") }),
         )])),
     ];
     for notice in notices {
@@ -1217,7 +1217,7 @@ fn couldnt_undo_is_an_error_for_torrents_and_settings_alike() {
         why: CantUndo::NotKept,
         stranded: vec![],
     });
-    let (_, list) = client::display::cant_undo_line(
+    let (_, list) = client::display::undo::cant_undo_line(
         &proto::Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 2, name: "Sintel".into() }] },
         &CantUndo::NotInList,
         &[],
@@ -1284,7 +1284,7 @@ fn already_in_the_list_wears_a_neutral_mark_not_a_check() {
 /// fixed words, the preset is the list's.
 #[test]
 fn a_look_preset_undo_names_no_preset_in_the_bar() {
-    let notice = Notice::new(client::display::look_preset_undone()).brief().with_names("Delete Evening");
+    let notice = Notice::new(client::display::settings::look_preset_undone()).brief().with_names("Delete Evening");
     assert_eq!(notice.short, "Look Preset change undone");
     assert!(!notice.short.contains("Evening"));
     assert_eq!(notice.more.as_ref().map(|m| m.plain()), Some("Delete Evening".to_owned()));

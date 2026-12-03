@@ -23,13 +23,13 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
         Connection::Connecting | Connection::Replacing { .. } | Connection::Terminating { .. } | Connection::Spawning { .. } => Tone::Muted,
     };
     // The words are red while the dot is, as an error notice's line is.
-    let words = ui.caption(client::display::connection(&s.connection));
+    let words = ui.caption(client::display::connection::connection(&s.connection));
     let mut words = match tone {
-        Tone::Error => ui.error_caption(client::display::connection(&s.connection)),
+        Tone::Error => ui.error_caption(client::display::connection::connection(&s.connection)),
         _ => words,
     }
     .key("connection");
-    if let Some(why) = client::display::connection_why(&s.connection) {
+    if let Some(why) = client::display::connection::connection_why(&s.connection) {
         words = words.help(why);
     }
     let down: u64 = s.torrents.iter().map(|t| t.download_bytes_per_sec).sum();
@@ -41,7 +41,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     };
     let speeds = format!("{count} · ↓ {} · ↑ {}", speed(down), speed(up));
     // A notice's line is never cut: the totals give way, first their speeds, then the count.
-    let left = ui.caption_width(client::display::connection(&s.connection))
+    let left = ui.caption_width(client::display::connection::connection(&s.connection))
         + CONNECTION_ROOM
         + s.bar.newest().map_or(0.0, |n| notice_need(s, ui, n));
     let totals = [speeds, count].into_iter().find(|t| t.is_empty() || left + ui.caption_width(t) <= width).unwrap_or_default();
@@ -75,11 +75,11 @@ fn notice_need(s: &Phantom, ui: &Ui, newest: &crate::notice::Notice) -> f32 {
 /// newer build replaced.
 fn connection_button(s: &Phantom, ui: &Ui) -> Option<El> {
     let button = match &s.connection {
-        Connection::Lost { .. } => ui.button("show-log", client::display::show_log()).on_press(|s: &mut Phantom| {
+        Connection::Lost { .. } => ui.button("show-log", client::display::connection::show_log()).on_press(|s: &mut Phantom| {
             crate::platform::show(s, &proto::files::data_dir().join("service.log"), crate::platform::Show::Reveal);
         }),
-        Connection::Stuck { .. } => ui.button("try-again", client::display::try_again()).on_press(|s: &mut Phantom| s.service.retry()),
-        Connection::Outdated => ui.button("restart", client::display::restart_app()).on_press_tx(crate::platform::restart),
+        Connection::Stuck { .. } => ui.button("try-again", client::display::app::try_again()).on_press(|s: &mut Phantom| s.service.retry()),
+        Connection::Outdated => ui.button("restart", client::display::connection::restart_app()).on_press_tx(crate::platform::restart),
         _ => return None,
     };
     Some(row().child(button.small().build()).child(ui.focus_goes_nowhere()))
@@ -107,9 +107,9 @@ fn bar_undo(s: &Phantom, ui: &Ui) -> Option<El> {
 /// The bar's notice, a button: the newest's line in its color, its Undo, the pill (how many, in the color
 /// of the worst; none for one) and ›; and the popover, while open.
 fn notices(s: &Phantom, newest: String, tone: Tone, ui: &Ui, room: f32, layer: &mut Vec<El>) -> El {
-    let pill = s.bar.pill().map(|(count, worst)| (client::display::notices_count(count), tone_of(worst)));
+    let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     let line = ui
-        .notice_button(newest, tone, bar_undo(s, ui), pill, client::display::notices_open_glyph())
+        .notice_button(newest, tone, bar_undo(s, ui), pill, client::display::app::notices_open_glyph())
         .on_press(crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
@@ -150,7 +150,7 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize) -> (
         ui.glyph(
             // The same key for every notice: the focus on × stays there as the next one shows.
             "notice-dismiss",
-            ui.glyph_button(Icon::Close, client::display::dismiss()).on_press(move |s: &mut Phantom| s.bar.dismiss(id)),
+            ui.glyph_button(Icon::Close, client::display::app::dismiss()).on_press(move |s: &mut Phantom| s.bar.dismiss(id)),
         )
     };
     let head = (total > 1).then(|| {
@@ -163,7 +163,7 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize) -> (
             )
         };
         let all = ui
-            .button("notice-dismiss-all", client::display::dismiss_all())
+            .button("notice-dismiss-all", client::display::app::dismiss_all())
             .small()
             .borderless()
             .on_press(|s: &mut Phantom| s.bar.dismiss_all());
@@ -172,9 +172,9 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize) -> (
             .w_full()
             .gap(ui.spacing().s1)
             .center_y()
-            .child(step("notice-newer", Icon::Previous, client::display::newer(), Way::Newer, at > 0))
-            .child(ui.figures(client::display::notice_place(at, total)).key("notice-place"))
-            .child(step("notice-older", Icon::Next, client::display::older(), Way::Older, at + 1 < total))
+            .child(step("notice-newer", Icon::Previous, client::display::app::newer(), Way::Newer, at > 0))
+            .child(ui.figures(client::display::app::notice_place(at, total)).key("notice-place"))
+            .child(step("notice-older", Icon::Next, client::display::app::older(), Way::Older, at + 1 < total))
             .child(el().grow(1.0));
         col()
             .key("notices-head")

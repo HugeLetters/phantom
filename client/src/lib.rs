@@ -37,21 +37,12 @@ use transport::Stream;
 
 pub use link::{Link, add_source, magnet_link, parse_link};
 
-/// Why the link field's text can't be added; [`display::link_problem`] words it.
+/// Why the link field's text can't be added; [`display::torrents::link_problem`] words it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkProblem {
     NotALink,
     /// A magnet link whose info hash is missing or not whole.
     NoInfoHash,
-}
-
-/// Why something handed to the app from outside (a file opened from Finder, a link clicked in a
-/// browser) isn't added; [`display::open_refusal`] words it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OpenRefusal {
-    NotOnDisk,
-    NotATorrentFile,
-    NotAMagnetLink,
 }
 
 /// Why a request didn't do what it asks: the service refused it, for a reason a caller can act on
@@ -61,10 +52,10 @@ pub enum Failure {
     Refused(Refusal),
     /// The service failed it, for a reason of its own ([`display::service_error`] words it).
     Failed(proto::ServiceError),
-    /// The connection to the service is lost, or was never made ([`display::lost`] words it).
+    /// The connection to the service is lost, or was never made ([`display::connection::lost`] words it).
     Lost(Lost),
     /// A service of another build is still running: asked to stop, it didn't, and it wasn't told
-    /// to quit, or couldn't be (`refused`, why). [`display::stuck`] words it.
+    /// to quit, or couldn't be (`refused`, why). [`display::connection::stuck`] words it.
     Stuck {
         refused: Option<Cant>,
     },
@@ -103,10 +94,10 @@ impl From<serde_json::Error> for Failure {
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(refusal) => f.write_str(&display::refusal(refusal)),
+            Self::Refused(refusal) => f.write_str(&display::torrents::refusal(refusal)),
             Self::Failed(error) => f.write_str(&display::service_error(error)),
-            Self::Lost(why) => f.write_str(&display::lost(why)),
-            Self::Stuck { refused } => f.write_str(&display::stuck(refused.as_ref())),
+            Self::Lost(why) => f.write_str(&display::connection::lost(why)),
+            Self::Stuck { refused } => f.write_str(&display::connection::stuck(refused.as_ref())),
             Self::Error(e) => std::fmt::Display::fmt(e, f),
         }
     }
@@ -152,7 +143,7 @@ impl Client {
         let build_id = client.hello()?;
         let ours = our_build_id(service_exe)?;
         if build_id != ours {
-            bail!("{}", display::other_build(&build_id, ours));
+            bail!("{}", display::connection::other_build(&build_id, ours));
         }
         Ok(client)
     }

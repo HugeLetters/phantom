@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use client::{Client, Failure, display, setting};
+use client::setting::{self, ValueProblem};
+use client::{Client, Failure, display};
 use proto::{
     AddSource, Clash, Details, Direction, FileName, Priority, Refusal, SeedingLimit, Setting, Settings, TorrentCommand, TorrentId,
     TorrentInfo, TorrentRefusal,
@@ -271,12 +272,10 @@ fn main() -> Result<()> {
                 SettingsChange::Set { name: SettingName::ListeningPort, value } => {
                     Setting::ListenPort(Some(setting::port(&value).map_err(problem)?))
                 }
-                SettingsChange::Set { name: SettingName::Upnp, value } => Setting::Upnp(Some(setting::on_off(&value).map_err(problem)?)),
+                SettingsChange::Set { name: SettingName::Upnp, value } => Setting::Upnp(Some(on_off(&value).map_err(problem)?)),
                 SettingsChange::Unset { name: SettingName::DefaultDestination } => Setting::DefaultDestination(None),
                 SettingsChange::Unset { name: SettingName::ListeningPort } => Setting::ListenPort(None),
-                SettingsChange::Set { name: SettingName::KeepAwake, value } => {
-                    Setting::KeepAwake(Some(setting::on_off(&value).map_err(problem)?))
-                }
+                SettingsChange::Set { name: SettingName::KeepAwake, value } => Setting::KeepAwake(Some(on_off(&value).map_err(problem)?)),
                 SettingsChange::Unset { name: SettingName::Upnp } => Setting::Upnp(None),
                 SettingsChange::Unset { name: SettingName::KeepAwake } => Setting::KeepAwake(None),
                 SettingsChange::Set { name: SettingName::DownloadLimit, value } => limit(Direction::Download, Some(&value))?,
@@ -425,7 +424,8 @@ fn print_settings(settings: &Settings) {
     println!("seed-ratio           {}", settings.seeding.ratio.map_or("never".into(), display::ratio));
     println!("seed-time            {}", settings.seeding.time.map_or("never".into(), display::seed_time));
     if let Some(notice) = display::settings_reset(&settings.reset) {
-        eprintln!("note: {notice} (the file is kept as settings.invalid.json)");
+        let kept = proto::files::invalid_copy(Path::new("settings.json"));
+        eprintln!("note: {notice} (the file is kept as {})", kept.display());
     }
     if let Some(kept) = &settings.records_set_aside {
         eprintln!("warning: {}", display::records_set_aside_why(kept));
@@ -582,5 +582,33 @@ mod move_tests {
             super::new_name(&[3, 1], Some("Album".into())).unwrap_err().to_string(),
             "--name gives one torrent a new name: pass one ID"
         );
+    }
+}
+
+/// A switch: `on` or `off`, in any case.
+fn on_off(text: &str) -> Result<bool, ValueProblem> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(ValueProblem::NotOnOrOff),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        #[test]
+        fn on_and_off_in_any_case_and_nothing_else(text in "[a-zA-Z]{0,4}", before in "[ \t]{0,3}") {
+            let expected = match text.to_ascii_lowercase().as_str() {
+                "on" => Ok(true),
+                "off" => Ok(false),
+                _ => Err(ValueProblem::NotOnOrOff),
+            };
+            prop_assert_eq!(on_off(&format!("{before}{text}")), expected);
+        }
     }
 }

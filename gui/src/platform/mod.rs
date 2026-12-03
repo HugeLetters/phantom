@@ -23,11 +23,32 @@ use std::sync::{Arc, Mutex};
 use proto::{Action, AddSource, TorrentId};
 use rune::Tx;
 
-use client::{OpenRefusal, display};
+use client::display;
 
 use crate::model::{AddFailure, Phantom, add, reveal_target};
 use crate::notice::Notice;
 use crate::service::AddRequest;
+
+/// Why something handed to the app from outside (a file opened from Finder, a link clicked in a
+/// browser) isn't added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names, reason = "each says what it isn't")]
+pub enum OpenRefusal {
+    NotOnDisk,
+    NotATorrentFile,
+    NotAMagnetLink,
+}
+
+impl OpenRefusal {
+    /// As the add's notice says it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::NotOnDisk => display::app::not_on_disk(),
+            Self::NotATorrentFile => display::app::only_torrent_files(),
+            Self::NotAMagnetLink => display::app::only_magnet_links(),
+        }
+    }
+}
 
 /// Rune's `on_open_url`: macOS hands us a link; bring the window back and add it (asking where,
 /// without a default destination: the picker shows with the window).
@@ -481,7 +502,9 @@ pub fn restart(s: &mut Phantom, tx: &mut Tx) {
             tx.quit();
         }
         Err(why) => s.bar.tell(
-            Notice::error(display::cant_restart()).with_text(display::sentence(&why)).with_actions(vec![crate::model::retry::restart()]),
+            Notice::error(display::connection::cant_restart())
+                .with_text(display::sentence(&why))
+                .with_actions(vec![crate::model::retry::restart()]),
         ),
     }
 }
@@ -635,7 +658,7 @@ fn hand_over(s: &mut Phantom, items: Vec<Item>, asked: Show) -> Vec<Failure> {
 /// destination, Check isn't about it); with several, each path and its reason in the list.
 fn cant_show_all(s: &mut Phantom, asked: Show, mut failed: Vec<Failure>) {
     let reason = |e: &ShowError| match e {
-        ShowError::NotOnDisk => display::not_on_disk().to_owned(),
+        ShowError::NotOnDisk => display::app::not_on_disk().to_owned(),
         ShowError::NoFinder(why) => why.clone(),
     };
     match failed.len() {
@@ -646,18 +669,18 @@ fn cant_show_all(s: &mut Phantom, asked: Show, mut failed: Vec<Failure>) {
                 return cant_show(s, &item.path, asked, error, item.of);
             }
             let short = match error {
-                ShowError::NotOnDisk => display::cant_open_folder(),
-                ShowError::NoFinder(_) => display::cant_start_finder(),
+                ShowError::NotOnDisk => display::app::cant_open_folder(),
+                ShowError::NoFinder(_) => display::app::cant_start_finder(),
             };
-            s.bar.tell(Notice::error(short).with_listing(display::show_failed_listing(&item.path, &reason(&error))));
+            s.bar.tell(Notice::error(short).with_listing(display::app::show_failed_listing(&item.path, &reason(&error))));
         }
         n => {
             let reasons: Vec<String> = failed.iter().map(|f| reason(&f.error)).collect();
             let listing =
-                display::show_failed_listings(failed.iter().map(|f| f.item.path.as_path()).zip(reasons.iter().map(String::as_str)));
+                display::app::show_failed_listings(failed.iter().map(|f| f.item.path.as_path()).zip(reasons.iter().map(String::as_str)));
             let short = match failed.iter().all(|f| matches!(f.error, ShowError::NoFinder(_))) {
-                true => display::cant_start_finder().to_owned(),
-                false => display::cant_show_many(asked.action(), n),
+                true => display::app::cant_start_finder().to_owned(),
+                false => display::app::cant_show_many(asked.action(), n),
             };
             s.bar.tell(Notice::error(short).with_listing(listing));
         }
@@ -681,10 +704,10 @@ fn cant_show(s: &mut Phantom, path: &Path, how: Show, e: ShowError, of: Option<T
     let missing = matches!(e, ShowError::NotOnDisk);
     let (short, reason, folder) = match e {
         // The file's folder, if that is there: Show folder.
-        ShowError::NotOnDisk => (display::cant_show(how.action()), display::not_on_disk().to_owned(), path.parent()),
-        ShowError::NoFinder(reason) => (display::cant_start_finder(), reason, None),
+        ShowError::NotOnDisk => (display::app::cant_show(how.action()), display::app::not_on_disk().to_owned(), path.parent()),
+        ShowError::NoFinder(reason) => (display::app::cant_start_finder(), reason, None),
     };
-    let notice = Notice::error(short).with_listing(display::show_failed_listing(path, &reason));
+    let notice = Notice::error(short).with_listing(display::app::show_failed_listing(path, &reason));
     let check = of.filter(|_| missing).map(|id| crate::model::retry::check(s, id));
     s.bar.tell(notice.with_actions(folder.map(crate::notice::NoticeAction::folder).into_iter().chain(check).collect()));
 }

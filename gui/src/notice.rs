@@ -24,7 +24,7 @@ use crate::model::Phantom;
 
 /// What a notice's list says under its line: the names the line leaves out, a reason of their own,
 /// the paths each on a line of its own (as `client::display` words them).
-pub use client::display::{Line, Listing};
+pub use client::display::notice::{Line, Listing};
 
 /// How much a notice matters; the status bar colors it. Ordered from least to most: the worst of
 /// several is their `max`.
@@ -149,7 +149,7 @@ impl Notice {
     /// A setting's undo that worked: "Download limit undone", brief, and in the popover "10 MB/s →
     /// 2 MB/s".
     pub fn setting_undone(short: &str, undone: &str, now: &str) -> Self {
-        Self::new(display::setting_undone_short(short)).brief().with_names(display::changed(undone, now))
+        Self::new(display::settings::setting_undone_short(short)).brief().with_names(display::changed(undone, now))
     }
 
     pub fn warning(short: impl Into<String>) -> Self {
@@ -172,8 +172,8 @@ impl Notice {
     /// The service couldn't read the torrents' database and kept it aside at `kept`: a warning
     /// that stays until dismissed (#308).
     pub fn records_set_aside(kept: &std::path::Path) -> Self {
-        Self::warning(display::records_set_aside())
-            .with_listing(display::records_set_aside_listing(kept))
+        Self::warning(display::settings::records_set_aside())
+            .with_listing(display::settings::records_set_aside_listing(kept))
             .with_actions(vec![NoticeAction::reveal(kept)])
     }
 }
@@ -239,14 +239,14 @@ impl NoticeAction {
 
     /// Reveal in Finder for `path`, offered while it's on disk.
     pub fn reveal(path: &std::path::Path) -> Self {
-        Self::on_disk(display::reveal(), path)
+        Self::on_disk(display::app::reveal(), path)
     }
 
     /// Copy magnet link: puts `link`, a torrent that isn't in the list's, on the clipboard and says
     /// so in the status bar, naming the torrent if `name` is one.
     pub fn copy_magnet(link: String, name: Option<String>) -> Self {
-        let mut action = Self::new(display::copy_magnet_link(), move |s: &mut Phantom| {
-            let told = Notice::new(display::copied_magnet()).brief();
+        let mut action = Self::new(display::app::copy_magnet_link(), move |s: &mut Phantom| {
+            let told = Notice::new(display::app::copied_magnet()).brief();
             s.bar.tell(match &name {
                 Some(name) => told.with_names(name),
                 None => told,
@@ -259,7 +259,7 @@ impl NoticeAction {
     /// Show folder: reveals `folder` in Finder (never opens it: a package would launch), offered
     /// while it's on disk (a failed Open's, the file's folder).
     pub fn folder(folder: &std::path::Path) -> Self {
-        Self::on_disk(display::show_folder(), folder)
+        Self::on_disk(display::app::show_folder(), folder)
     }
 
     /// A button that reveals `path` in Finder, offered while it's on disk.

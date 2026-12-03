@@ -64,15 +64,16 @@ impl Column {
 
     /// Its header.
     pub fn title(self) -> &'static str {
+        let titles = client::display::app::column_titles();
         match self {
-            Column::Name => "Name",
-            Column::Progress => "Progress",
-            Column::Status => "Status",
-            Column::Size => "Size",
-            Column::Down => "Down",
-            Column::Up => "Up",
-            Column::Peers => "Peers",
-            Column::Eta => "ETA",
+            Column::Name => titles.name,
+            Column::Progress => titles.progress,
+            Column::Status => titles.status,
+            Column::Size => titles.size,
+            Column::Down => titles.down,
+            Column::Up => titles.up,
+            Column::Peers => titles.peers,
+            Column::Eta => titles.eta,
         }
     }
 
@@ -293,8 +294,8 @@ impl PaneTab {
 
     pub fn title(self) -> &'static str {
         match self {
-            PaneTab::Files => "Files",
-            PaneTab::Info => "Info",
+            PaneTab::Files => client::display::app::pane_tabs()[0],
+            PaneTab::Info => client::display::app::pane_tabs()[1],
         }
     }
 }

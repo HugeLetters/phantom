@@ -13,8 +13,8 @@ use crate::ui::Ui;
 /// The open dialog, in `layer`, while one is up.
 pub fn overlay(s: &Phantom, ui: &Ui, layer: &mut Vec<El>) {
     let Some(ask) = &s.open_many else { return };
-    let [cancel, open] = display::open_many_choices();
-    let title = display::open_many_question(ask.items.len(), ask.what == What::Torrents);
+    let [cancel, open] = display::app::open_many_choices();
+    let title = display::app::open_many_question(ask.items.len(), ask.what == What::Torrents);
     // A button with the focus takes Return itself and presses; with none, Return is Open.
     let presses = |button: El, open: bool| {
         button.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || answer_open_many(s, open)))

@@ -108,7 +108,7 @@ struct Unmoved {
     /// Try again and Move to… are for these.
     id: TorrentId,
     name: String,
-    why: display::Reason,
+    why: display::notice::Reason,
 }
 
 /// The selected torrents, in the list's order.
@@ -140,8 +140,8 @@ pub fn pick_folder(s: &mut Phantom, ids: Vec<TorrentId>, leaves: Option<NoticeId
     let Some(first) = s.torrents.iter().find(|t| ids.contains(&t.id) && t.actions.does(Action::Move)) else { return };
     let directory = first.location.as_ref().and_then(|l| l.parent()).map(|p| p.to_path_buf());
     let title = match ids.as_slice() {
-        [_] => display::move_picker(first.display_name()),
-        _ => display::move_picker_several(ids.len()),
+        [_] => display::moving::move_picker(first.display_name()),
+        _ => display::moving::move_picker_several(ids.len()),
     };
     let options = FileDialogOptions { title, directory, ..Default::default() };
     s.picking = true;
@@ -153,7 +153,7 @@ pub fn pick_folder(s: &mut Phantom, ids: Vec<TorrentId>, leaves: Option<NoticeId
                 Err(e) => unasked(s, &ids, &format!("{e:#}")),
             },
             Ok(None) => {}
-            Err(e) => unasked(s, &ids, &format!("can't ask for a folder: {e}")),
+            Err(e) => unasked(s, &ids, &display::app::cant_ask_for_folder(e)),
         }
     });
 }
@@ -182,7 +182,7 @@ fn start_leaving(s: &mut Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves:
                 Some(t) => skipped.push(Unmoved {
                     id: *id,
                     name: t.display_name().to_owned(),
-                    why: display::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default().into(),
+                    why: display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default().into(),
                 }),
                 // Not listed yet (a scene before its first snapshot): the service says whether it moves.
                 None => order.push(*id),
@@ -379,7 +379,7 @@ fn send(s: &mut Phantom, asking: Asking) {
     for id in order {
         match chosen.get(&id) {
             Some((Choice::Skip, _)) => {
-                skipped.push(Unmoved { id, name: name(s, id), why: display::not_moved(&NotMoved::Cancelled).into() })
+                skipped.push(Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() })
             }
             Some((Choice::Use(choice), found)) => {
                 moves.push(MoveOf { id, clash: Some(proto::Answered { choice: *choice, found: found.clone() }), name: None })
@@ -429,7 +429,7 @@ fn one(s: &mut Phantom, id: TorrentId, failed: Vec<(TorrentId, Failure)>, to: &A
         return;
     }
     let name = name(s, id);
-    let (what, why) = display::command_failure(&name, &failure);
+    let (what, why) = display::torrents::command_failure(&name, &failure);
     told(s, AddFailure { what, why, request: None }, retry::moving(s, &[id], to.clone()));
 }
 
@@ -437,10 +437,10 @@ fn one(s: &mut Phantom, id: TorrentId, failed: Vec<(TorrentId, Failure)>, to: &A
 /// more ("Its new folder changed while it waited: …").
 fn unmoved_by(s: &Phantom, id: TorrentId, failure: &Failure) -> Unmoved {
     match failure {
-        _ if cancelled(failure) => Unmoved { id, name: name(s, id), why: display::not_moved(&NotMoved::Cancelled).into() },
-        Failure::Refused(Refusal::Torrent { why, .. }) => Unmoved { id, name: name(s, id), why: display::refused_why(why) },
+        _ if cancelled(failure) => Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() },
+        Failure::Refused(Refusal::Torrent { why, .. }) => Unmoved { id, name: name(s, id), why: display::torrents::refused_why(why) },
         Failure::Refused(_) | Failure::Failed(_) | Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_) => {
-            let (what, why) = display::command_failure(&name(s, id), failure);
+            let (what, why) = display::torrents::command_failure(&name(s, id), failure);
             Unmoved { id, name: what, why }
         }
     }
@@ -460,11 +460,11 @@ fn tell_selection(s: &mut Phantom, selected: usize, moved: usize, unmoved: Vec<U
     let list = Listing::of_entries(unmoved.iter().map(|u| (u.name.as_str(), &u.why)));
     let left: Vec<TorrentId> = unmoved.iter().map(|u| u.id).collect();
     let actions = retry::moving(s, &left, to.clone());
-    s.bar.tell(Notice { more: Some(list), ..Notice::warning(display::moved_of(moved, selected)) }.with_actions(actions));
+    s.bar.tell(Notice { more: Some(list), ..Notice::warning(display::moving::moved_of(moved, selected)) }.with_actions(actions));
 }
 
 fn name(s: &Phantom, id: TorrentId) -> String {
-    s.torrents.iter().find(|t| t.id == id).map_or_else(|| format!("torrent {id}"), |t| t.display_name().to_owned())
+    s.torrents.iter().find(|t| t.id == id).map_or_else(|| display::app::unnamed_torrent(id), |t| t.display_name().to_owned())
 }
 
 /// A Move that couldn't be asked, `id` its first torrent: `why`, and the buttons that ask again.
