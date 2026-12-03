@@ -89,6 +89,119 @@ struct Shown {
     /// The pieces, by file, whose bytes of it were read from what's kept aside, the file holding other
     /// bytes there or none (#621): a check didn't find those in the file, whatever they hash to.
     lent: BTreeMap<usize, Vec<u8>>,
+    /// What each file's own bytes held, as read (ADR 0015).
+    marks: Marks,
+}
+
+/// librqbit's write unit: it writes a piece in chunks of this size, and hashes it once all are in.
+const BLOCK: u64 = 16 << 10;
+
+/// What a check read of each file's own bytes (ADR 0015): per 16 KiB block of each piece, whether a
+/// byte other than zero was read, from the file itself, before what's kept aside is laid over it. A
+/// byte past the file's end is zero (not downloaded yet). A read that failed other than at the end
+/// marks the file unreadable. A block shared by two files is marked by each one's own bytes in it.
+/// Only reads count: a check reads every piece, and the marks are taken as it ends.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct Marks {
+    piece_length: u64,
+    files: Vec<Own>,
+}
+
+/// One file's marks.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+struct Own {
+    /// Where the file starts in the torrent, and its length.
+    start: u64,
+    len: u64,
+    /// The first piece it has bytes in.
+    first: u64,
+    /// One bit per block of the pieces it spans (`first` on), most significant first.
+    bits: Vec<u8>,
+    unreadable: bool,
+}
+
+impl Marks {
+    /// No byte seen yet, of files `files` (start in the torrent, length) with pieces of `piece_length`.
+    fn new(piece_length: u64, files: impl Iterator<Item = (u64, u64)>) -> Self {
+        let per = piece_length.div_ceil(BLOCK).max(1);
+        let files = files
+            .map(|(start, len)| match (len, piece_length) {
+                (0, _) | (_, 0) => Own { start, len, ..Own::default() },
+                _ => {
+                    let (first, last) = (start / piece_length, (start + len - 1) / piece_length);
+                    Own { start, len, first, bits: vec![0; ((last - first + 1) * per).div_ceil(8) as usize], unreadable: false }
+                }
+            })
+            .collect();
+        Self { piece_length, files }
+    }
+
+    /// Notes that file `file`'s own bytes `buf`, at `offset` in it, as read.
+    fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
+        let (length, per) = (self.piece_length, self.piece_length.div_ceil(BLOCK).max(1));
+        let Some(own) = self.files.get_mut(file) else { return };
+        if length == 0 || own.bits.is_empty() {
+            return;
+        }
+        let at = own.start + offset;
+        let mut done = 0;
+        while done < buf.len() {
+            let here = at + done as u64;
+            let (piece, within) = (here / length, here % length);
+            // To the end of its block, or of its piece if that comes first.
+            let upto = (((within / BLOCK + 1) * BLOCK).min(length) - within) as usize;
+            let end = (done + upto).min(buf.len());
+            if buf[done..end].iter().any(|b| *b != 0)
+                && let Some(bit) = piece.checked_sub(own.first).map(|p| p * per + within / BLOCK)
+                && let Some(byte) = own.bits.get_mut((bit / 8) as usize)
+            {
+                *byte |= 0x80 >> (bit % 8);
+            }
+            done = end;
+        }
+    }
+
+    /// Notes that a read of file `file` failed, other than at its end.
+    fn unreadable(&mut self, file: usize) {
+        if let Some(own) = self.files.get_mut(file) {
+            own.unreadable = true;
+        }
+    }
+
+    /// The marks of the blocks file `file` has bytes of in `piece`: none if it has none there.
+    fn of(&self, file: usize, piece: u64) -> Option<impl Iterator<Item = bool> + '_> {
+        let (own, length) = (self.files.get(file)?, self.piece_length);
+        let per = length.div_ceil(BLOCK).max(1);
+        let (from, to) = ((piece * length).max(own.start), ((piece + 1) * length).min(own.start + own.len));
+        if length == 0 || from >= to || own.bits.is_empty() {
+            return None;
+        }
+        let (first, last) = ((from - piece * length) / BLOCK, (to - 1 - piece * length) / BLOCK);
+        let base = piece.checked_sub(own.first)? * per;
+        Some((first..=last).map(move |block| {
+            let bit = base + block;
+            own.bits.get((bit / 8) as usize).is_some_and(|byte| byte & (0x80 >> (bit % 8)) != 0)
+        }))
+    }
+
+    /// Whether file `file`'s own bytes in `piece` hold a byte other than zero.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn holds(&self, file: usize, piece: u64) -> bool {
+        self.of(file, piece).is_some_and(|mut blocks| blocks.any(|b| b))
+    }
+
+    /// Whether every block of file `file`'s own bytes in `piece` holds a byte other than zero: none of
+    /// it not downloaded yet, nor past the file's end.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn filled(&self, file: usize, piece: u64) -> bool {
+        self.of(file, piece).is_some_and(|mut blocks| blocks.all(|b| b))
+    }
+
+    /// Whether a read of file `file` failed other than at its end.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn is_unreadable(&self, file: usize) -> bool {
+        self.files.get(file).is_some_and(|own| own.unreadable)
+    }
 }
 
 impl Shown {
@@ -318,6 +431,14 @@ impl Trashed {
         torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).lent.clone()
     }
 
+    /// What its storage read of each file of torrent `info_hash`'s own bytes since it was last opened
+    /// (ADR 0015); none known: none.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn marks(&self, info_hash: &str) -> Marks {
+        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Marks::default() };
+        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.clone()
+    }
+
     /// Runs `f` while every file of torrent `info_hash` is being written, as by a write of librqbit's.
     #[cfg(test)]
     pub fn writing(&self, info_hash: &str, f: impl FnOnce()) {
@@ -529,9 +650,20 @@ impl Files {
     /// file doesn't hold (#621).
     fn read_into(&self, index: usize, file: Option<&std::fs::File>, offset: u64, buf: &mut [u8]) -> Result<Vec<(u64, u64)>> {
         let read = match file {
-            Some(file) => read_up_to(file, offset, buf)?,
+            Some(file) => match read_up_to(file, offset, buf) {
+                Ok(read) => read,
+                Err(e) => {
+                    self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.unreadable(index);
+                    return Err(e.into());
+                }
+            },
             None => 0,
         };
+        // The file's own bytes, before what's kept aside is laid over them (ADR 0015): up to its end, which
+        // is where a read that fails for it stops, so the last of them are seen too.
+        if read > 0 {
+            self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.saw(index, offset, &buf[..read]);
+        }
         let parts = self.torrent.slots.parts();
         if read == buf.len() && !parts.has(index) {
             return Ok(Vec::new());
@@ -688,11 +820,13 @@ impl TorrentStorage for Files {
         self.lens = Arc::new(metadata.file_infos.iter().map(|info| info.len).collect());
         // What it reads from now on: what a check finds.
         let pieces = metadata.info.lengths().total_pieces();
+        let piece_length = u64::from(metadata.info.lengths().default_piece_length());
         *self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Shown {
-            piece_length: u64::from(metadata.info.lengths().default_piece_length()),
+            piece_length,
             starts: metadata.file_infos.iter().map(|info| info.offset_in_torrent).collect(),
             bits: vec![0; pieces.div_ceil(8) as usize],
             lent: BTreeMap::new(),
+            marks: Marks::new(piece_length, metadata.file_infos.iter().map(|info| (info.offset_in_torrent, info.len))),
         };
         let mut files = Vec::with_capacity(metadata.file_infos.len());
         for info in &metadata.file_infos {
@@ -830,7 +964,7 @@ mod tests {
     /// covers is judged by its own part, across a piece's end and in a file further in.
     #[test]
     fn only_the_pieces_read_with_a_byte_other_than_zero_are_marked() {
-        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1], lent: BTreeMap::new() };
+        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1], lent: BTreeMap::new(), marks: Marks::default() };
         shown.saw(0, 0, &[0, 0, 0, 0, 0, 7]);
         assert_eq!(shown.bits, [0b0100_0000], "piece 0 zeros, piece 1 not");
         shown.saw(1, 2, &[1]);
@@ -948,7 +1082,8 @@ mod tests {
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
         files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
-        *trashed.torrent("t").shown.lock().unwrap() = Shown { piece_length: 16, starts: vec![0], bits: vec![0; 1], lent: BTreeMap::new() };
+        *trashed.torrent("t").shown.lock().unwrap() =
+            Shown { piece_length: 16, starts: vec![0], bits: vec![0; 1], lent: BTreeMap::new(), marks: Marks::default() };
         files.pwrite_all(0, 16, &[2; 8]).unwrap();
         files.pwrite_all(0, 48, &[1; 8]).unwrap();
         files.pwrite_all(0, 96, &[3; 8]).unwrap();
@@ -961,6 +1096,140 @@ mod tests {
             BTreeMap::from([(0, vec![0b0100_0010])]),
             "pieces 1 (other bytes) and 6 (past its end), not 3 (the same)"
         );
+    }
+
+    /// Storage of `files` (each opened for reading, closed if `kept`; its path and the length the
+    /// torrent says it has), of torrent "t" with pieces of `piece_length`, its marks as `init` makes them.
+    fn marked(trashed: &Trashed, dir: &Path, piece_length: u64, files: &[(&Path, u64)], kept: bool) -> Files {
+        let mut storage = trashed.storage("t", Layout::new(dir.to_owned(), if kept { Some(&[]) } else { None }), dir.to_owned());
+        let opened = |path: &Path| match std::fs::File::open(path) {
+            Ok(file) if kept => Opened::Closed(Some(file)),
+            Ok(file) => Opened::Open(file),
+            Err(_) => Opened::Closed(None),
+        };
+        storage.files = trashed.torrent("t").slots.open(files.iter().map(|(path, _)| (Some(path.to_path_buf()), opened(path))).collect());
+        let mut start = 0;
+        let starts: Vec<(u64, u64)> = files
+            .iter()
+            .map(|(_, len)| {
+                start += len;
+                (start - len, *len)
+            })
+            .collect();
+        let pieces = start.div_ceil(piece_length);
+        *trashed.torrent("t").shown.lock().unwrap() = Shown {
+            piece_length,
+            starts: starts.iter().map(|(s, _)| *s).collect(),
+            bits: vec![0; pieces.div_ceil(8) as usize],
+            lent: BTreeMap::new(),
+            marks: Marks::new(piece_length, starts.into_iter()),
+        };
+        storage
+    }
+
+    /// ADR 0015: each 16 KiB block of a piece is marked by a byte other than zero in the file's own bytes
+    /// of it. A piece with a block of zeros holds bytes, and isn't filled; past the file's end is zeros.
+    #[test]
+    fn a_block_is_marked_by_a_byte_other_than_zero_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        let block = BLOCK as usize;
+        let mut bytes = vec![1; 2 * 4 * block];
+        bytes[5 * block..6 * block].fill(0); // the second block of piece 1
+        std::fs::write(&path, &bytes).unwrap();
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), 4 * BLOCK, &[(&path, bytes.len() as u64)], false);
+        assert!(!trashed.marks("t").holds(0, 0), "nothing read yet");
+        files.pread_exact(0, 0, &mut vec![0; bytes.len()]).unwrap();
+        let marks = trashed.marks("t");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, true), "every block of piece 0 holds a byte");
+        assert_eq!((marks.holds(0, 1), marks.filled(0, 1)), (true, false), "piece 1 has a block of zeros");
+        assert_eq!((marks.holds(0, 2), marks.filled(0, 2)), (false, false), "no piece 2 in it");
+        assert!(!marks.is_unreadable(0));
+    }
+
+    /// A file of zeros holds none: a piece of zeros alone is marked by nothing.
+    #[test]
+    fn a_file_of_zeros_holds_no_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        std::fs::write(&path, vec![0; 2 * BLOCK as usize]).unwrap();
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&path, 2 * BLOCK)], false);
+        files.pread_exact(0, 0, &mut vec![0; 2 * BLOCK as usize]).unwrap();
+        let marks = trashed.marks("t");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (false, false));
+    }
+
+    /// A file shorter than the torrent says: the read fails at its end, as it did, but the bytes it had up
+    /// to there are seen, and what's past it is zeros.
+    #[test]
+    fn a_short_file_is_seen_to_its_end_and_past_it_is_zeros() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        let block = BLOCK as usize;
+        std::fs::write(&path, vec![1; 2 * block + 8]).unwrap();
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), 4 * BLOCK, &[(&path, 4 * BLOCK)], false);
+        assert!(files.pread_exact(0, 0, &mut vec![0; 4 * block]).is_err(), "ends before the piece does");
+        let marks = trashed.marks("t");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "its last 8 bytes mark block 2, block 3 isn't there");
+        assert!(!marks.is_unreadable(0), "at its end isn't a failed read");
+        // A read of only the tail: its bytes are seen all the same.
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), 4 * BLOCK, &[(&path, 4 * BLOCK)], false);
+        assert!(files.pread_exact(0, 2 * BLOCK, &mut vec![0; 2 * block]).is_err());
+        let marks = trashed.marks("t");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false));
+    }
+
+    /// What's kept aside is laid over a file's bytes as it's read; the marks are of the file's own.
+    #[test]
+    fn what_is_kept_aside_is_not_the_files_own_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        std::fs::write(&path, vec![0; 2 * BLOCK as usize]).unwrap();
+        let trashed = kept(&dir.path().join("data"));
+        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&path, 2 * BLOCK)], true);
+        files.pwrite_all(0, 0, &vec![7; 2 * BLOCK as usize]).unwrap();
+        let mut buf = vec![0; 2 * BLOCK as usize];
+        files.pread_exact(0, 0, &mut buf).unwrap();
+        assert!(buf.iter().all(|b| *b == 7), "what's kept, over the file");
+        assert_eq!(trashed.shown("t"), [0b1000_0000], "seen as it's read, with it over, as before");
+        assert_eq!(trashed.lent("t"), BTreeMap::from([(0, vec![0b1000_0000])]), "lent: the file holds none of it");
+        assert!(!trashed.marks("t").holds(0, 0), "the file's own are zeros");
+    }
+
+    /// A read that fails other than at the file's end marks the file unreadable; one of its neighbours
+    /// that reads isn't.
+    #[test]
+    fn a_failed_read_marks_the_file_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (readable, unreadable) = (dir.path().join("a.bin"), dir.path().join("folder"));
+        std::fs::write(&readable, vec![1; BLOCK as usize]).unwrap();
+        std::fs::create_dir(&unreadable).unwrap(); // opens, reads as EISDIR
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&readable, BLOCK), (&unreadable, BLOCK)], false);
+        files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
+        assert!(files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).is_err());
+        let marks = trashed.marks("t");
+        assert_eq!((marks.is_unreadable(0), marks.is_unreadable(1)), (false, true));
+    }
+
+    /// A piece two files share is judged on each file's own bytes in it.
+    #[test]
+    fn a_shared_piece_is_marked_by_each_files_own_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.bin"), dir.path().join("b.bin"));
+        std::fs::write(&a, vec![1; BLOCK as usize]).unwrap();
+        std::fs::write(&b, vec![0; BLOCK as usize]).unwrap();
+        let trashed = Trashed::default();
+        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&a, BLOCK), (&b, BLOCK)], false);
+        files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
+        files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).unwrap();
+        let marks = trashed.marks("t");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, true), "the first file's block");
+        assert_eq!((marks.holds(1, 0), marks.filled(1, 0)), (false, false), "the second's is zeros");
     }
 
     /// #376: librqbit writes 0 bytes into the file before a chunk. Not a byte, not a file, nor its
