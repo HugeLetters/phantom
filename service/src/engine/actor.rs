@@ -2580,13 +2580,13 @@ fn saved_progress(session: &Path, record: &Record) -> Option<Vec<u64>> {
 }
 
 impl Librqbit for Held {
-    fn doing(&self) -> machine::Lib {
+    fn doing(&self) -> lifecycle::Librqbit {
         // librqbit's own: no piece is counted for it.
         match (**self).stats().state {
-            TorrentStatsState::Initializing { .. } => machine::Lib::Checking,
-            TorrentStatsState::Live => machine::Lib::Running,
-            TorrentStatsState::Paused => machine::Lib::Stopped,
-            TorrentStatsState::Error => machine::Lib::Failed,
+            TorrentStatsState::Initializing { .. } => lifecycle::Librqbit::Checking,
+            TorrentStatsState::Live => lifecycle::Librqbit::Running,
+            TorrentStatsState::Paused => lifecycle::Librqbit::Stopped,
+            TorrentStatsState::Error => lifecycle::Librqbit::Failed,
         }
     }
 

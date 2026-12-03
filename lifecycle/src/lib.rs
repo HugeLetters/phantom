@@ -33,7 +33,6 @@ use proto::{AbsolutePath, Action, Actions, Answer, Kept, NotMoved, Reached, Stat
 use serde::{Deserialize, Serialize};
 
 use disk::{Disk, Gone};
-use machine::Machine;
 
 /// Run or stop: set by Pause and Resume (and the add), and by a seeding limit reached while it
 /// seeds (#123), and by nothing else.
@@ -229,7 +228,7 @@ pub use proto::TorrentRefusal as Refusal;
 
 /// What librqbit is doing with a torrent that has info.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lib {
+pub enum Librqbit {
     Checking,
     Running,
     Stopped,
@@ -927,8 +926,8 @@ fn dont_match(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk
 /// What makes librqbit, doing `lib`, match `s`. A check due is entered by adding the torrent
 /// again, unless librqbit is checking it already. Nothing interrupts a check: one that ended is
 /// stopped, until the actor sees so.
-pub fn next(s: &State, lib: Lib) -> Option<Do> {
-    use Lib as L;
+pub fn next(s: &State, lib: Librqbit) -> Option<Do> {
+    use Librqbit as L;
     use Phase as P;
     // What's wanted, as librqbit sees it: stopped at a seeding limit is stopped.
     enum Runs {
@@ -974,21 +973,24 @@ pub fn next(s: &State, lib: Lib) -> Option<Do> {
     }
 }
 
-/// The torrent's lifecycle as a [`Machine`]: [`decide`] and [`next`].
+/// The torrent's lifecycle as a [`Machine`](machine::Machine): [`decide`] and [`next`]. Only the
+/// tests' harness takes a machine by its type.
+#[cfg(any(test, feature = "harness"))]
 pub struct Torrent;
 
-impl Machine for Torrent {
+#[cfg(any(test, feature = "harness"))]
+impl machine::Machine for Torrent {
     type State = State;
     type Event = Event;
     type Refusal = Refusal;
-    type World = Lib;
+    type World = Librqbit;
     type Do = Do;
 
     fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
         decide(state, event)
     }
 
-    fn next(state: &State, lib: &Lib) -> Option<Do> {
+    fn next(state: &State, lib: &Librqbit) -> Option<Do> {
         next(state, *lib)
     }
 }
@@ -1765,12 +1767,12 @@ mod tests {
     /// Every state × what librqbit is doing, in exactly one row.
     #[test]
     fn librqbit_is_made_to_match_as_its_row_says() {
-        type NextRow = machine::Row<State, Lib, Option<Do>>;
+        type NextRow = machine::Row<State, Librqbit, Option<Do>>;
         let rows: [NextRow; 9] = [
             NextRow {
                 says: "a check due is added again, unless librqbit is checking it already",
                 when: |s, _| matches!(s.phase, Phase::CheckDue),
-                then: |_, lib, todo| *todo == (*lib != Lib::Checking).then_some(Do::AddAgain),
+                then: |_, lib, todo| *todo == (*lib != Librqbit::Checking).then_some(Do::AddAgain),
             },
             NextRow {
                 says: "nothing interrupts a check, nor starts one again once it ended",
@@ -1783,8 +1785,8 @@ mod tests {
                 then: |s, lib, todo| {
                     *todo
                         == match (s.wants, lib) {
-                            (wants, Lib::Stopped) if wants.runs() => Some(Do::Start),
-                            (wants, Lib::Running) if !wants.runs() => Some(Do::Stop),
+                            (wants, Librqbit::Stopped) if wants.runs() => Some(Do::Start),
+                            (wants, Librqbit::Running) if !wants.runs() => Some(Do::Stop),
                             _ => None,
                         }
                 },
@@ -1793,28 +1795,28 @@ mod tests {
                 says: "one whose files are gone, or partly in the Trash, is stopped if it runs, whatever is wanted; \
                        the check librqbit does by itself (restoring it) is never stopped: only a check cancelled is",
                 when: |s, _| matches!(s.phase, Phase::FilesDontMatch { .. } | Phase::DeleteFailed { .. }),
-                then: |_, lib, todo| *todo == (*lib == Lib::Running).then_some(Do::Stop),
+                then: |_, lib, todo| *todo == (*lib == Librqbit::Running).then_some(Do::Stop),
             },
             NextRow {
                 says: "one whose destination is away is stopped, running or checking, whatever is wanted: nothing is read or \
                        written there (the engine takes it out), and it's checked again once it's back (#316)",
                 when: |s, _| matches!(s.phase, Phase::DestinationUnavailable { .. }),
-                then: |_, lib, todo| *todo == matches!(lib, Lib::Running | Lib::Checking).then_some(Do::Stop),
+                then: |_, lib, todo| *todo == matches!(lib, Librqbit::Running | Librqbit::Checking).then_some(Do::Stop),
             },
             NextRow {
                 says: "one not checked is stopped, whatever is wanted: that's what ends a check under way; one halted already isn't",
                 when: |s, _| unchecked(&s.phase),
-                then: |_, lib, todo| *todo == matches!(lib, Lib::Running | Lib::Checking).then_some(Do::Stop),
+                then: |_, lib, todo| *todo == matches!(lib, Librqbit::Running | Librqbit::Checking).then_some(Do::Stop),
             },
             NextRow {
                 says: "one being deleted is stopped, running or checking: its files are on their way to the Trash",
                 when: |s, _| matches!(s.phase, Phase::Deleting { .. }),
-                then: |_, lib, todo| *todo == matches!(lib, Lib::Running | Lib::Checking).then_some(Do::Stop),
+                then: |_, lib, todo| *todo == matches!(lib, Librqbit::Running | Librqbit::Checking).then_some(Do::Stop),
             },
             NextRow {
                 says: "one moving is stopped, running or checking: librqbit lets go of its files",
                 when: |s, _| matches!(s.phase, Phase::Moving { .. }),
-                then: |_, lib, todo| *todo == matches!(lib, Lib::Running | Lib::Checking).then_some(Do::Stop),
+                then: |_, lib, todo| *todo == matches!(lib, Librqbit::Running | Librqbit::Checking).then_some(Do::Stop),
             },
             NextRow {
                 says: "without info, in error until Resume or Check, or deleted, nothing is done",

@@ -17,7 +17,7 @@ use tracing::warn;
 use super::super::machine::letgo;
 use super::super::notes::{Identity, Note, Why};
 use super::super::store::{Info, Record, Saved};
-use super::super::undo::machine::{Phase as StepPhase, What};
+use super::super::undo::machine::{StepPhase, What};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
 use super::steps::{Ended, Over};

@@ -51,6 +51,11 @@ A Rename is a Move within its destination under a new name, on Undo's stack as a
 (#331).
 _Avoid_: job, task, transaction (for the thing itself)
 
+**Step phase**:
+How far a step has got: queued, running, or aborting (an action running whose ⌘Z came, rolled
+back after the item in flight). Not a torrent's **Phase**.
+_Avoid_: phase (alone, for a step's)
+
 **Observation**:
 What the service sees of a torrent, as a fact: what librqbit is doing with it, or what a size
 check finds (the files it's getting and what's on disk at each, or its destination out of reach).

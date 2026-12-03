@@ -55,7 +55,7 @@ impl<H, T> Lib<H, T> {
 /// What librqbit says of a torrent it has.
 pub trait Librqbit {
     /// What it's doing with it.
-    fn doing(&self) -> super::Lib;
+    fn doing(&self) -> lifecycle::Librqbit;
     /// The files it gets, by index.
     fn gets(&self) -> BTreeSet<usize>;
 }
@@ -115,7 +115,7 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
                 (P::Moving { .. }, _) => Some(Do::TakeOut),
                 // A check reads files on their way to the Trash: it's taken out, which ends it, as a
                 // Delete's undo checks it again in full.
-                (P::Deleting { .. }, super::Lib::Checking) => Some(Do::TakeOut),
+                (P::Deleting { .. }, lifecycle::Librqbit::Checking) => Some(Do::TakeOut),
                 (
                     P::FetchingInfo
                     | P::FetchFailed { .. }
@@ -135,7 +135,9 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
                     Some(super::Do::AddAgain) => Some(Do::TakeOut),
                     // librqbit takes a change of files only between checks; one not checked gets its
                     // priorities as it's checked, added again with them.
-                    None => (doing != super::Lib::Checking && !s.phase.unchecked() && h.gets() != *normal).then_some(Do::Priorities),
+                    None => {
+                        (doing != lifecycle::Librqbit::Checking && !s.phase.unchecked() && h.gets() != *normal).then_some(Do::Priorities)
+                    }
                 },
             }
         }
@@ -147,8 +149,8 @@ mod tests {
     use ::machine::every;
     use ::machine::{Every, Row, table};
 
-    use super::super::Lib as Doing;
     use super::*;
+    use lifecycle::Librqbit as Doing;
 
     /// librqbit's torrent, as what it does and which files it gets.
     #[derive(Debug, Clone, PartialEq)]

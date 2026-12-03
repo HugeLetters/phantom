@@ -3,7 +3,7 @@
 //! through the steps on its lane, in turn, each by its part on that torrent (a step of a selection
 //! has one per torrent, #235):
 //!
-//! | Step | Phase | Its row |
+//! | Step | Step phase | Its row |
 //! |---|---|---|
 //! | a Remove, a Delete | queued, running | not listed |
 //! | a Remove, a Delete | aborting | listed as it was, while what it did is rolled back |
@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proto::{Answer, Priority, TorrentCommand, TorrentInfo, TorrentRefusal, UndoAction};
 
-use super::{Part, Phase, Serial, State as Machine, Torrent, What};
+use super::{Part, Serial, State as Machine, StepPhase, TorrentId, What};
 use lifecycle::{Event, State};
 
 /// What clients see of a torrent.
@@ -88,19 +88,19 @@ pub enum Now {
 /// The adapter's side: the torrents as they are, and what its steps (actions `R`, undos of `E`) kept.
 pub trait Torrents<R, E> {
     /// The torrents in the list, by id.
-    fn ids(&self) -> BTreeSet<Torrent>;
+    fn ids(&self) -> BTreeSet<TorrentId>;
     /// Torrent `id` as it is, if it's listed.
-    fn now(&self, id: Torrent) -> Option<Now>;
+    fn now(&self, id: TorrentId) -> Option<Now>;
     /// Torrent `id`'s row as it is, with these `priorities` where they change its files', and the
     /// status and actions `state` gives it (none: its own).
-    fn row(&self, id: Torrent, priorities: &BTreeMap<usize, Priority>, state: Option<&State>) -> Option<TorrentInfo>;
+    fn row(&self, id: TorrentId, priorities: &BTreeMap<usize, Priority>, state: Option<&State>) -> Option<TorrentInfo>;
     fn acting<'a>(&'a self, action: &'a R) -> Acting<'a>;
     fn undoing<'a>(&'a self, entry: &'a E) -> Undoing<'a>;
 }
 
 /// What clients see of torrent `id`, the steps of `machine` on its lane folded in: none while it
 /// isn't listed.
-pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<R, E, TorrentCommand>, id: Torrent) -> Option<Shown<'a>> {
+pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<R, E, TorrentCommand>, id: TorrentId) -> Option<Shown<'a>> {
     let state = |now| match now {
         Now::With(state) => Some(state),
         Now::Without => None,
@@ -114,20 +114,20 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
         match (&step.what, step.phase) {
             (What::Action(parts), phase) => match (parts.get(&id), phase) {
                 (Some(Part::Doing(action)), phase) => match (torrents.acting(action), phase) {
-                    (Acting::Leaves { .. }, Phase::Queued | Phase::Running) => shown = None,
-                    (Acting::Leaves { was }, Phase::Aborting) => shown = back(was).or(shown),
+                    (Acting::Leaves { .. }, StepPhase::Queued | StepPhase::Running) => shown = None,
+                    (Acting::Leaves { was }, StepPhase::Aborting) => shown = back(was).or(shown),
                     // Under way, its files are Off already, or will be as soon as the adapter starts it
                     // (it may hold a step while something no client asked runs on the torrent).
-                    (Acting::Trashes { asked, .. }, Phase::Queued | Phase::Running) => {
+                    (Acting::Trashes { asked, .. }, StepPhase::Queued | StepPhase::Running) => {
                         set(&mut shown, asked.iter().map(|i| (*i, Priority::Off)))
                     }
-                    (Acting::Trashes { previous, .. }, Phase::Aborting) => set(&mut shown, previous),
-                    (Acting::Renames, Phase::Queued | Phase::Running | Phase::Aborting) => {}
+                    (Acting::Trashes { previous, .. }, StepPhase::Aborting) => set(&mut shown, previous),
+                    (Acting::Renames, StepPhase::Queued | StepPhase::Running | StepPhase::Aborting) => {}
                 },
                 // Its part here is over while others run: aborted, it's rolled back here too.
-                (Some(Part::Over(Some(entry))), Phase::Aborting) => undo(&mut shown, torrents.undoing(entry)),
+                (Some(Part::Over(Some(entry))), StepPhase::Aborting) => undo(&mut shown, torrents.undoing(entry)),
                 // Otherwise it's as that part left it.
-                (Some(Part::Over(Some(_))), Phase::Queued | Phase::Running) | (Some(Part::Over(None)) | None, _) => {}
+                (Some(Part::Over(Some(_))), StepPhase::Queued | StepPhase::Running) | (Some(Part::Over(None)) | None, _) => {}
             },
             (What::Undo { parts, .. }, _) => match parts.get(&id) {
                 Some(Part::Doing(entry)) => undo(&mut shown, torrents.undoing(entry)),
@@ -139,8 +139,8 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
             // otherwise carried out at once. If it fails once it's carried out, the row follows, and
             // its client hears why.
             // A Move at its turn that hasn't started is judged then: nothing of it is done yet.
-            (What::Command(_), Phase::Queued) if step.alone() => {}
-            (What::Command(command), Phase::Queued | Phase::Running) => {
+            (What::Command(_), StepPhase::Queued) if step.alone() => {}
+            (What::Command(command), StepPhase::Queued | StepPhase::Running) => {
                 if let Some(shown) = &mut shown {
                     if let Some(mut next) = shown.state.as_ref().and_then(|s| lifecycle::decide(s, &Event::Command(command.action())).ok())
                     {
@@ -156,7 +156,7 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
                     }
                 }
             }
-            (What::Command(_), Phase::Aborting) => {}
+            (What::Command(_), StepPhase::Aborting) => {}
         }
     }
     // A Move waiting its turn is on no lane till then (`undo`'s `promote`).
@@ -169,7 +169,7 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
 
 /// Whether an undo is putting torrent `id` back (#468): its part of an undo isn't over, or an
 /// aborted action's part changed it and is still to be rolled back ([`put_back_why`]).
-pub fn putting_back<R, E, C: Serial>(machine: &Machine<R, E, C>, id: Torrent) -> bool {
+pub fn putting_back<R, E, C: Serial>(machine: &Machine<R, E, C>, id: TorrentId) -> bool {
     put_back_why(machine, id).is_some()
 }
 
@@ -180,25 +180,25 @@ pub fn putting_back<R, E, C: Serial>(machine: &Machine<R, E, C>, id: Torrent) ->
 /// being put back, but for an undo behind a Move of it on its lane (one of a Move to Trash, which
 /// the Move will leave refused as moved): refused as that Move's, Moving (Waiting to move while it
 /// waits there), for as long as the Move runs.
-pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: Torrent) -> Option<TorrentRefusal> {
+pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: TorrentId) -> Option<TorrentRefusal> {
     let mut moving = None;
     for step in machine.lanes.get(&id).into_iter().flatten().filter_map(|seq| machine.steps.get(seq)) {
         let putting_back = match (&step.what, step.phase) {
             (What::Undo { parts, .. }, _) => matches!(parts.get(&id), Some(Part::Doing(_))),
-            (What::Action(parts), Phase::Aborting) => matches!(parts.get(&id), Some(Part::Doing(_) | Part::Over(Some(_)))),
+            (What::Action(parts), StepPhase::Aborting) => matches!(parts.get(&id), Some(Part::Doing(_) | Part::Over(Some(_)))),
             (What::Command(command), phase) => {
                 if command.serial() && moving.is_none() {
                     moving = Some(phase);
                 }
                 false
             }
-            (What::Action(_), Phase::Queued | Phase::Running) => false,
+            (What::Action(_), StepPhase::Queued | StepPhase::Running) => false,
         };
         if putting_back {
             return Some(match moving {
                 None => TorrentRefusal::BeingPutBack,
-                Some(Phase::Queued) => TorrentRefusal::WaitingToMove,
-                Some(Phase::Running | Phase::Aborting) => TorrentRefusal::Moving,
+                Some(StepPhase::Queued) => TorrentRefusal::WaitingToMove,
+                Some(StepPhase::Running | StepPhase::Aborting) => TorrentRefusal::Moving,
             });
         }
     }
@@ -206,7 +206,7 @@ pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: Torrent) ->
 }
 
 /// Torrent `id`'s row as clients see it, if they do.
-pub fn listed<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E, TorrentCommand>, id: Torrent) -> Option<TorrentInfo> {
+pub fn listed<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E, TorrentCommand>, id: TorrentId) -> Option<TorrentInfo> {
     let shown = shown(torrents, machine, id)?;
     let info = match shown.was {
         Some(was) => seen_as(was.clone(), shown.state.as_ref()),

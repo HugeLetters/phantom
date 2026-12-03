@@ -21,7 +21,7 @@ use tokio::sync::oneshot;
 use tracing::warn;
 
 use super::super::Failure;
-use super::super::undo::machine::{self as stack, Arrival, Command, Do, Observed, Phase, What};
+use super::super::undo::machine::{self as stack, Arrival, Command, Do, Observed, StepPhase, What};
 use super::super::undo::{self, Back, Running, Seen};
 use super::undoing::name_of;
 use super::{Actor, Event, Refusal, State, lib};
@@ -232,7 +232,7 @@ impl Steps {
         let mut ended = Ended { seq, id, aborted: false, of: None, named: None, last: false };
         let mut kind = None;
         if let Some(step) = self.machine.steps.get(&seq) {
-            ended.aborted = step.phase == Phase::Aborting;
+            ended.aborted = step.phase == StepPhase::Aborting;
             kind = Some(std::mem::discriminant(&step.what));
             match &step.what {
                 What::Action(parts) => {
@@ -338,7 +338,7 @@ impl Steps {
     pub(super) fn undo(&mut self, reply: UndoReply) -> Vec<Answer> {
         let Some(top) = self.machine.top().cloned() else { return vec![Answer::Undo(reply, Err(proto::Refusal::NothingToUndo.into()))] };
         let asked = undo::undoable(&self.machine, top.seq);
-        let queued = self.machine.steps.get(&top.seq).filter(|s| s.phase == Phase::Queued).map(|s| s.torrents.clone());
+        let queued = self.machine.steps.get(&top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.decide(stack::Event::Command(Command::Undo));
         match (queued, asked) {
             (Some(torrents), Some(undo)) => {
@@ -410,7 +410,7 @@ impl Steps {
             .machine
             .steps
             .iter()
-            .filter(|(_, s)| s.alone() && s.phase == Phase::Queued)
+            .filter(|(_, s)| s.alone() && s.phase == StepPhase::Queued)
             .filter_map(|(seq, s)| match (&s.what, s.torrents.first()) {
                 (What::Command(command), Some(id)) => Some((*seq, *id, command.clone())),
                 _ => None,
@@ -797,7 +797,7 @@ impl Actor {
     /// The running action whose part on torrent `id` is `action` and under way, aborted or not.
     pub(super) fn running_step(&self, id: TorrentId, action: UndoAction) -> Option<u64> {
         self.steps.machine().steps.iter().find_map(|(seq, s)| match &s.what {
-            What::Action(parts) if s.phase != Phase::Queued => match parts.get(&id) {
+            What::Action(parts) if s.phase != StepPhase::Queued => match parts.get(&id) {
                 Some(Part::Doing(r)) if r.action == action => Some(*seq),
                 Some(Part::Doing(_) | Part::Over(_)) | None => None,
             },

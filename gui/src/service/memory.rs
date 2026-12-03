@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use lifecycle::disk::{Disk as Found, Expected, Stamp};
 use lifecycle::seeding::Meter;
-use lifecycle::{Do, Event, Lib as Librqbit, Observation, Phase, State, Wants};
+use lifecycle::{Do, Event, Librqbit, Observation, Phase, State, Wants};
 use proto::{
     AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, Needs, Priority, Refusal, Setting, Settings, Snapshot, Status,
     TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,

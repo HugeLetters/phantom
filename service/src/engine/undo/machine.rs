@@ -1,7 +1,7 @@
 //! The undo stack's machine is the shared one ([`::undo`], #150, #190), which the GUI's fake
 //! service runs too, over the engine's own [`Running`] steps and [`Entry`]s.
 
-pub use ::undo::{Arrival, Command, DEPTH, Do, Phase, World, decide, next};
+pub use ::undo::{Arrival, Command, DEPTH, Do, StepPhase, World, decide, next};
 use proto::TorrentCommand;
 
 use super::{Entry, Running};
@@ -95,10 +95,10 @@ pub fn sample_state() -> State {
         renaming: None,
     };
     state.stack.push(Pressed { seq: 4, torrents: one(9), done: None });
-    state.steps.insert(4, Step { torrents: one(9), what: What::Action([(9, ::undo::Part::Doing(running))].into()), phase: Phase::Running });
+    state.steps.insert(4, Step { torrents: one(9), what: What::Action([(9, ::undo::Part::Doing(running))].into()), phase: StepPhase::Running });
     let undoing = samples(6).pop().unwrap();
     let parts = [(undoing.id, ::undo::Part::Doing(undoing.clone()))].into();
-    state.steps.insert(5, Step { torrents: one(undoing.id), what: What::Undo { of: 0, parts }, phase: Phase::Running });
+    state.steps.insert(5, Step { torrents: one(undoing.id), what: What::Undo { of: 0, parts }, phase: StepPhase::Running });
     state.lanes.insert(9, [4].into());
     state.lanes.insert(undoing.id, [5].into());
     state.last = 5;

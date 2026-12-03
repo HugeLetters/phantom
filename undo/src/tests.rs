@@ -21,7 +21,7 @@ struct Run(u8);
 /// Delete of the same torrent absorbs; a Move to Trash, which absorbs none and is absorbed by none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Entry {
-    torrent: Torrent,
+    torrent: TorrentId,
     items: u8,
     partial: bool,
     files: bool,
@@ -55,40 +55,40 @@ type S = State<Run, Entry, Cmd>;
 type E = Event<Run, Entry, Cmd>;
 type M = Steps<Run, Entry, Cmd>;
 
-fn on(torrents: &[Torrent]) -> BTreeSet<Torrent> {
+fn on(torrents: &[TorrentId]) -> BTreeSet<TorrentId> {
     torrents.iter().copied().collect()
 }
 
-fn action(torrents: &[Torrent]) -> E {
+fn action(torrents: &[TorrentId]) -> E {
     Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Action(torrents.iter().map(|t| (*t, Run(0))).collect()) })
 }
 
-fn command(torrent: Torrent) -> E {
+fn command(torrent: TorrentId) -> E {
     Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, Cmd(1)) })
 }
 
 /// A Move of `torrent`: a command that runs alone.
-fn alone(torrent: Torrent) -> E {
+fn alone(torrent: TorrentId) -> E {
     Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, Cmd(2)) })
 }
 
-fn dequeue(torrent: Torrent) -> E {
+fn dequeue(torrent: TorrentId) -> E {
     Event::Command(Command::Dequeue(torrent))
 }
 
-fn entry(torrent: Torrent, items: u8) -> Entry {
+fn entry(torrent: TorrentId, items: u8) -> Entry {
     Entry { torrent, items, partial: false, files: false }
 }
 
-fn finished(seq: u64, t: Torrent, items: u8) -> E {
+fn finished(seq: u64, t: TorrentId, items: u8) -> E {
     Event::Observed(Observed::Finished(seq, t, (items > 0).then_some(entry(t, items))))
 }
 
-fn trashed(seq: u64, t: Torrent) -> E {
+fn trashed(seq: u64, t: TorrentId) -> E {
     Event::Observed(Observed::Finished(seq, t, Some(Entry { files: true, ..entry(t, 1) })))
 }
 
-fn partial(seq: u64, t: Torrent) -> E {
+fn partial(seq: u64, t: TorrentId) -> E {
     Event::Observed(Observed::Finished(seq, t, Some(Entry { partial: true, ..entry(t, 1) })))
 }
 
@@ -160,11 +160,11 @@ fn seqs() -> impl Strategy<Value = u64> {
     prop_oneof![3 => 1..=4u64, 4 => depth - 1..=depth + 2, 1 => 0..=2 * depth, 1 => Just(99)]
 }
 
-fn torrent() -> impl Strategy<Value = Torrent> {
-    1..=3 as Torrent
+fn torrent() -> impl Strategy<Value = TorrentId> {
+    1..=3 as TorrentId
 }
 
-fn entries(torrent: Torrent) -> impl Strategy<Value = Option<Entry>> {
+fn entries(torrent: TorrentId) -> impl Strategy<Value = Option<Entry>> {
     prop_oneof![1 => Just(None), 4 => (1..=3u8, any::<bool>(), any::<bool>()).prop_map(move |(items, partial, files)| {
         Some(Entry { torrent, items, partial: partial && !files, files })
     })]
@@ -206,7 +206,7 @@ every!(Event<Run, Entry, Cmd> {
 }, generated: generated_events());
 
 /// The part an event is news of: its step's seq and torrent, and whether it ends it.
-fn part_of(e: &E) -> Option<(u64, Torrent)> {
+fn part_of(e: &E) -> Option<(u64, TorrentId)> {
     match e {
         Event::Observed(o) => o.part().map(|(seq, t, _)| (seq, t)),
         Event::Command(_) => None,
@@ -261,7 +261,7 @@ fn shape(s: &S) -> (Vec<u64>, BTreeSet<u64>) {
 
 /// What an action's parts hold once `e`, the end of one of them, is in: what undoes each that
 /// changed something.
-fn entries_after(s: &S, e: &E) -> BTreeMap<Torrent, Entry> {
+fn entries_after(s: &S, e: &E) -> BTreeMap<TorrentId, Entry> {
     let (Some(What::Action(parts)), Some((_, t))) = (target(s, e).map(|st| &st.what), part_of(e)) else { return BTreeMap::new() };
     let ended = match e {
         Event::Observed(Observed::Finished(_, _, entry)) => *entry,
@@ -279,7 +279,7 @@ fn entries_after(s: &S, e: &E) -> BTreeMap<Torrent, Entry> {
 
 /// `s`'s step for `e`'s part, with that part as `part`: what news of a part that isn't its step's
 /// last does.
-fn with_part(s: &S, e: &E, part: impl FnOnce(&mut What<Run, Entry, Cmd>, Torrent)) -> S {
+fn with_part(s: &S, e: &E, part: impl FnOnce(&mut What<Run, Entry, Cmd>, TorrentId)) -> S {
     let mut want = s.clone();
     let (seq, t) = part_of(e).unwrap();
     part(&mut want.steps.get_mut(&seq).unwrap().what, t);
@@ -289,9 +289,9 @@ fn with_part(s: &S, e: &E, part: impl FnOnce(&mut What<Run, Entry, Cmd>, Torrent
 /// The stack once action `seq` ends with `entries`: committed in its place, if it's on the stack;
 /// the parts of entries older than it that they absorb gone, and the entries left with none (the
 /// second: why those left).
-type Stacked = Vec<(u64, BTreeSet<Torrent>, Option<BTreeMap<Torrent, Entry>>)>;
+type Stacked = Vec<(u64, BTreeSet<TorrentId>, Option<BTreeMap<TorrentId, Entry>>)>;
 
-fn absorbing(s: &S, seq: u64, entries: &BTreeMap<Torrent, Entry>) -> (Stacked, Vec<Left>) {
+fn absorbing(s: &S, seq: u64, entries: &BTreeMap<TorrentId, Entry>) -> (Stacked, Vec<Left>) {
     let mut absorbed = Vec::new();
     let want = s
         .stack
@@ -300,7 +300,7 @@ fn absorbing(s: &S, seq: u64, entries: &BTreeMap<Torrent, Entry>) -> (Stacked, V
             let done = match (&p.done, p.seq.cmp(&seq)) {
                 (_, std::cmp::Ordering::Equal) => entries.clone(),
                 (Some(done), std::cmp::Ordering::Less) => {
-                    let kept: BTreeMap<Torrent, Entry> =
+                    let kept: BTreeMap<TorrentId, Entry> =
                         done.iter().filter(|(_, old)| !entries.values().any(|n| n.absorbs(old))).map(|(t, e)| (*t, *e)).collect();
                     if kept.is_empty() {
                         absorbed.push(left(p.seq, Leave::Absorbed { by: seq }));
@@ -318,8 +318,8 @@ fn absorbing(s: &S, seq: u64, entries: &BTreeMap<Torrent, Entry>) -> (Stacked, V
 
 /// Undo part `t` of `parts` refused for `why`, as the machine records it: its torrent and action.
 fn refused_part(
-    parts: &BTreeMap<Torrent, Part<Entry, Undid>>,
-    t: Torrent,
+    parts: &BTreeMap<TorrentId, Part<Entry, Undid>>,
+    t: TorrentId,
     why: &CantUndo,
     stranded: &[proto::AbsolutePath],
 ) -> proto::NotBack {
@@ -344,7 +344,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 out.stack[..] == s.stack[..s.stack.len() - 1]
                     && new_left(s, out).is_empty()
                     && undo.is_some_and(|(seq, st)| {
-                        let parts: BTreeMap<Torrent, Part<Entry, Undid>> = done.iter().map(|(t, e)| (*t, Part::Doing(*e))).collect();
+                        let parts: BTreeMap<TorrentId, Part<Entry, Undid>> = done.iter().map(|(t, e)| (*t, Part::Doing(*e))).collect();
                         st.torrents == done.keys().copied().collect()
                             && matches!(&st.what, What::Undo { parts: p, .. } if *p == parts)
                             && st.torrents.iter().all(|t| out.lanes[t].back() == Some(seq))
@@ -369,7 +369,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
         },
         Row {
             says: "⌘Z on an action queued drops it: off the stack and its lanes",
-            when: |s, e| *e == UNDO && s.top().is_some_and(|p| s.steps.get(&p.seq).is_some_and(|st| st.phase == Phase::Queued)),
+            when: |s, e| *e == UNDO && s.top().is_some_and(|p| s.steps.get(&p.seq).is_some_and(|st| st.phase == StepPhase::Queued)),
             then: |s, _, out| {
                 let top = s.top().unwrap().seq;
                 out.as_ref().is_ok_and(|out| {
@@ -379,10 +379,12 @@ fn decide_rows() -> Vec<DecideRow<M>> {
         },
         Row {
             says: "⌘Z on an action running aborts it: off the stack, still in its lanes",
-            when: |s, e| *e == UNDO && s.top().is_some_and(|p| s.steps.get(&p.seq).is_some_and(|st| st.phase != Phase::Queued)),
+            when: |s, e| *e == UNDO && s.top().is_some_and(|p| s.steps.get(&p.seq).is_some_and(|st| st.phase != StepPhase::Queued)),
             then: |s, _, out| {
                 let (Ok(out), Some(top)) = (out, s.top()) else { return false };
-                out.stack[..] == s.stack[..s.stack.len() - 1] && out.steps[&top.seq].phase == Phase::Aborting && new_left(s, out).is_empty()
+                out.stack[..] == s.stack[..s.stack.len() - 1]
+                    && out.steps[&top.seq].phase == StepPhase::Aborting
+                    && new_left(s, out).is_empty()
             },
         },
         Row {
@@ -411,7 +413,8 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 let seq = s.last_seq() + 1;
                 let (stacked, torrents) = match what {
                     Arrival::Action(parts) => {
-                        let doing: BTreeMap<Torrent, Part<Run, Option<Entry>>> = parts.iter().map(|(t, r)| (*t, Part::Doing(*r))).collect();
+                        let doing: BTreeMap<TorrentId, Part<Run, Option<Entry>>> =
+                            parts.iter().map(|(t, r)| (*t, Part::Doing(*r))).collect();
                         let fresh =
                             out.top().is_some_and(|p| p.seq == seq && p.done.is_none() && p.torrents == parts.keys().copied().collect());
                         (fresh && out.steps[&seq].what == What::Action(doing), parts.keys().copied().collect())
@@ -489,9 +492,9 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 // What's first everywhere now runs: the next step on that lane, if nothing else holds it.
                 let first = |w: &S, x: u64| w.steps[&x].in_lanes().all(|u| w.lanes.get(&u).and_then(|l| l.front()) == Some(&x));
                 let starts: Vec<u64> =
-                    want.steps.iter().filter(|(x, st)| st.phase == Phase::Queued && first(&want, **x)).map(|(x, _)| *x).collect();
+                    want.steps.iter().filter(|(x, st)| st.phase == StepPhase::Queued && first(&want, **x)).map(|(x, _)| *x).collect();
                 for x in starts {
-                    want.steps.get_mut(&x).unwrap().phase = Phase::Running;
+                    want.steps.get_mut(&x).unwrap().phase = StepPhase::Running;
                 }
                 out.as_ref() == Ok(&want)
             },
@@ -500,7 +503,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             says: "a running action whose last part ends, having changed something, is committed in its place with what each part holds, without the parts of older entries they absorb",
             when: |s, e| {
                 matches!(e, Event::Observed(Observed::Finished(..) | Observed::Failed(..)))
-                    && target(s, e).is_some_and(|st| matches!(st.what, What::Action(_)) && st.phase == Phase::Running)
+                    && target(s, e).is_some_and(|st| matches!(st.what, What::Action(_)) && st.phase == StepPhase::Running)
                     && last_part(s, e)
                     && !entries_after(s, e).is_empty()
             },
@@ -526,7 +529,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 // One a ⌘Z took off the stack is undone; one that changed nothing had nothing to undo.
                 // (One pushed past the last 20 meanwhile has said so already.)
                 let want = match (s.steps[&seq].phase, s.stack.iter().any(|p| p.seq == seq)) {
-                    (Phase::Aborting, _) => vec![left(seq, Leave::Undone { refused: Vec::new() })],
+                    (StepPhase::Aborting, _) => vec![left(seq, Leave::Undone { refused: Vec::new() })],
                     (_, true) => vec![left(seq, Leave::Dropped)],
                     (_, false) => Vec::new(),
                 };
@@ -537,7 +540,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             says: "an aborted action whose last part ends, having changed something, is rolled back in its place: its undo, running, of the torrents it changed only; the parts of older entries it absorbs leave them",
             when: |s, e| {
                 matches!(e, Event::Observed(Observed::Finished(..) | Observed::Failed(..)))
-                    && target(s, e).is_some_and(|st| matches!(st.what, What::Action(_)) && st.phase == Phase::Aborting)
+                    && target(s, e).is_some_and(|st| matches!(st.what, What::Action(_)) && st.phase == StepPhase::Aborting)
                     && last_part(s, e)
                     && !entries_after(s, e).is_empty()
             },
@@ -546,10 +549,10 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 let Ok(out) = out else { return false };
                 let back = &out.steps[&seq];
                 let parts = entries.iter().map(|(t, e)| (*t, Part::Doing(*e))).collect();
-                let kept: BTreeSet<Torrent> = entries.keys().copied().collect();
+                let kept: BTreeSet<TorrentId> = entries.keys().copied().collect();
                 let (want, absorbed) = absorbing(s, seq, &entries);
                 back.what == What::Undo { of: seq, parts }
-                    && back.phase == Phase::Running
+                    && back.phase == StepPhase::Running
                     && back.torrents == kept
                     && s.steps[&seq].torrents.iter().all(|t| (out.lanes.get(t).and_then(|l| l.front()) == Some(&seq)) == kept.contains(t))
                     && out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
@@ -625,7 +628,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     .iter()
                     .filter_map(|p| match &p.done {
                         Some(done) if done.get(t).is_some_and(|e| e.files) => {
-                            let kept: BTreeMap<Torrent, Entry> = done.iter().filter(|(u, _)| *u != t).map(|(u, e)| (*u, *e)).collect();
+                            let kept: BTreeMap<TorrentId, Entry> = done.iter().filter(|(u, _)| *u != t).map(|(u, e)| (*u, *e)).collect();
                             if kept.is_empty() {
                                 moved.push(left(p.seq, Leave::Moved));
                                 return None;
@@ -646,7 +649,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             when: |_, e| *e == RESTARTING,
             then: |s, _, out| {
                 let Ok(out) = out else { return false };
-                let waiting = |st: &Step<Run, Entry, Cmd>| st.alone() && st.phase == Phase::Queued;
+                let waiting = |st: &Step<Run, Entry, Cmd>| st.alone() && st.phase == StepPhase::Queued;
                 out.restarting
                     && shape(out) == shape(s)
                     && out.steps.iter().all(|(seq, st)| !waiting(st) || !out.on_lanes(*seq))
@@ -660,7 +663,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             then: |s, _, out| {
                 let Ok(out) = out else { return false };
                 s.steps.iter().all(|(seq, st)| {
-                    let drops = st.phase == Phase::Queued && !matches!(st.what, What::Undo { .. });
+                    let drops = st.phase == StepPhase::Queued && !matches!(st.what, What::Undo { .. });
                     out.steps.contains_key(seq) != drops && (!drops || out.stack.iter().all(|p| p.seq != *seq))
                 }) && new_left(s, out).iter().all(|l| l.why == Leave::Dropped && s.stack.iter().any(|p| p.seq == l.seq))
             },
@@ -674,7 +677,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     let drops = match st.what {
                         What::Undo { .. } => false,
                         What::Command(_) => true,
-                        What::Action(_) => st.phase == Phase::Queued,
+                        What::Action(_) => st.phase == StepPhase::Queued,
                     };
                     out.steps.contains_key(seq) != drops
                 }) && new_left(s, out).iter().all(|l| l.why == Leave::Dropped && s.stack.iter().any(|p| p.seq == l.seq))
@@ -696,7 +699,7 @@ fn sound(s: &S) -> bool {
     // those whose part is over (#468).
     let in_their_lanes = s.steps.iter().all(|(seq, st)| {
         let n = usize::from(!st.alone() || s.on_lanes(*seq));
-        let lanes: BTreeSet<Torrent> = st.in_lanes().collect();
+        let lanes: BTreeSet<TorrentId> = st.in_lanes().collect();
         !st.torrents.is_empty() && s.lanes.iter().all(|(t, l)| l.iter().filter(|x| *x == seq).count() == n * usize::from(lanes.contains(t)))
     });
     // One Move on the lanes at most, older than every one waiting; one waits only for it, or a restart.
@@ -719,13 +722,13 @@ fn sound(s: &S) -> bool {
     });
     let lanes_real = s.lanes.values().all(|l| !l.is_empty() && l.iter().all(|seq| s.steps.contains_key(seq)));
     // Running exactly when first in all its lanes: at most one per lane.
-    let running = s.steps.iter().all(|(seq, st)| (st.phase != Phase::Queued) == s.first_everywhere(*seq));
-    let one_per_lane = s.lanes.values().all(|l| l.iter().filter(|seq| s.steps[seq].phase != Phase::Queued).count() <= 1);
+    let running = s.steps.iter().all(|(seq, st)| (st.phase != StepPhase::Queued) == s.first_everywhere(*seq));
+    let one_per_lane = s.lanes.values().all(|l| l.iter().filter(|seq| s.steps[seq].phase != StepPhase::Queued).count() <= 1);
     let stacked = s.stack.iter().all(|p| match &p.done {
         Some(done) => !done.is_empty() && done.keys().copied().collect::<BTreeSet<_>>() == p.torrents,
         None => s.steps.get(&p.seq).is_some_and(|st| matches!(st.what, What::Action(_))),
     });
-    let aborted_off = s.steps.iter().all(|(seq, st)| st.phase != Phase::Aborting || s.stack.iter().all(|p| p.seq != *seq));
+    let aborted_off = s.steps.iter().all(|(seq, st)| st.phase != StepPhase::Aborting || s.stack.iter().all(|p| p.seq != *seq));
     lanes_ordered && stack_ordered && in_their_lanes && turns && parts && lanes_real && running && one_per_lane && stacked && aborted_off
 }
 
@@ -775,7 +778,7 @@ fn every_sequence_follows_the_table() {
 impl Every for World {
     fn every() -> Vec<Self> {
         let set = |seqs: &[u64]| seqs.iter().copied().collect::<BTreeSet<u64>>();
-        let parts = |parts: &[(u64, Torrent)]| parts.iter().copied().collect::<BTreeSet<_>>();
+        let parts = |parts: &[(u64, TorrentId)]| parts.iter().copied().collect::<BTreeSet<_>>();
         vec![
             World::default(),
             World { started: parts(&[(1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (3, 2), (3, 3)]), aborted: BTreeSet::new() },
@@ -798,15 +801,15 @@ fn next_starts_each_part_under_way_once_and_aborts_each_aborting_step_once() {
             says: "then one aborting is told to stop, once",
             when: |s, w| {
                 s.steps.iter().all(|(seq, st)| st.underway().all(|t| w.started.contains(&(*seq, t))))
-                    && s.steps.iter().any(|(seq, st)| st.phase == Phase::Aborting && !w.aborted.contains(seq))
+                    && s.steps.iter().any(|(seq, st)| st.phase == StepPhase::Aborting && !w.aborted.contains(seq))
             },
-            then: |s, _, d| matches!(d, Some(Do::Abort(seq)) if s.steps[seq].phase == Phase::Aborting),
+            then: |s, _, d| matches!(d, Some(Do::Abort(seq)) if s.steps[seq].phase == StepPhase::Aborting),
         },
         Row {
             says: "else nothing",
             when: |s, w| {
                 s.steps.iter().all(|(seq, st)| {
-                    st.underway().all(|t| w.started.contains(&(*seq, t))) && (st.phase != Phase::Aborting || w.aborted.contains(seq))
+                    st.underway().all(|t| w.started.contains(&(*seq, t))) && (st.phase != StepPhase::Aborting || w.aborted.contains(seq))
                 })
             },
             then: |_, _, d| d.is_none(),
@@ -822,8 +825,8 @@ fn next_starts_each_part_under_way_once_and_aborts_each_aborting_step_once() {
 struct Sim {
     state: S,
     world: World,
-    away: BTreeMap<Torrent, i64>,
-    started: Vec<(u64, Torrent)>,
+    away: BTreeMap<TorrentId, i64>,
+    started: Vec<(u64, TorrentId)>,
     /// The seqs of the commands that run alone, in the order they started.
     alone: Vec<u64>,
     actions: usize,
@@ -833,8 +836,8 @@ struct Sim {
 #[derive(Debug, Clone)]
 enum Op {
     /// A Remove or Delete of a selection: one step.
-    Action(BTreeSet<Torrent>),
-    Command(Torrent),
+    Action(BTreeSet<TorrentId>),
+    Command(TorrentId),
     Undo,
     /// The `n`th part under way (of those, by seq and torrent, wrapping) moves an item, or ends,
     /// or fails (an action's that moved nothing, an undo's refused).
@@ -847,14 +850,14 @@ enum Op {
     /// actor carries out again what ran (it knows of nothing under way).
     Restart,
     /// A Move of the torrent, which runs alone (#270).
-    Alone(Torrent),
+    Alone(TorrentId),
     /// Cancel move of the torrent.
-    Dequeue(Torrent),
+    Dequeue(TorrentId),
     /// An engine restart for new settings begins.
     Restarting,
 }
 
-fn torrents() -> impl Strategy<Value = BTreeSet<Torrent>> {
+fn torrents() -> impl Strategy<Value = BTreeSet<TorrentId>> {
     prop::collection::btree_set(0u64..3, 1..=3)
 }
 
@@ -892,7 +895,7 @@ impl Sim {
     }
 
     /// The parts under way, by seq and torrent.
-    fn underway(&self) -> Vec<(u64, Torrent)> {
+    fn underway(&self) -> Vec<(u64, TorrentId)> {
         self.state.steps.iter().flat_map(|(seq, s)| s.underway().map(move |t| (*seq, t))).collect()
     }
 
@@ -902,7 +905,7 @@ impl Sim {
     }
 
     /// Part `t` of running step `seq` moves an item: an action's only.
-    fn moves(&mut self, seq: u64, t: Torrent) {
+    fn moves(&mut self, seq: u64, t: TorrentId) {
         let Some(Step { what: What::Action(parts), .. }) = self.state.steps.get(&seq) else { return };
         let Some(Part::Doing(Run(n))) = parts.get(&t) else { return };
         let n = *n;
@@ -912,7 +915,7 @@ impl Sim {
 
     /// Part `t` of running step `seq` ends: an action's with what it moved; an undo's putting it
     /// back. `fail`: an action's that moved nothing fails, an undo's is refused, keeping it away.
-    fn ends(&mut self, seq: u64, t: Torrent, fail: bool) {
+    fn ends(&mut self, seq: u64, t: TorrentId, fail: bool) {
         let Some(step) = self.state.steps.get(&seq).cloned() else { return };
         let event = match (step.what, fail) {
             (What::Action(parts), _) => match parts.get(&t) {
@@ -962,9 +965,9 @@ impl Sim {
     }
 
     /// Every part under way ends, but those of steps touching `slow`, until none is left that can.
-    fn drain(&mut self, slow: Option<Torrent>) {
+    fn drain(&mut self, slow: Option<TorrentId>) {
         for _ in 0..1000 {
-            let can: Vec<(u64, Torrent)> =
+            let can: Vec<(u64, TorrentId)> =
                 self.underway().into_iter().filter(|(seq, _)| slow.is_none_or(|x| !self.state.steps[seq].torrents.contains(&x))).collect();
             let Some((seq, t)) = can.first() else { return };
             self.ends(*seq, *t, false);
@@ -1215,13 +1218,13 @@ fn delete_a_delete_b_undo_undo_aborts_b_then_a_and_both_roll_back_at_once() {
     sim.moves(1, 1);
     sim.moves(2, 2);
     sim.run(&Op::Undo);
-    assert_eq!(sim.state.steps[&2].phase, Phase::Aborting, "B first");
+    assert_eq!(sim.state.steps[&2].phase, StepPhase::Aborting, "B first");
     sim.run(&Op::Undo);
-    assert_eq!(sim.state.steps[&1].phase, Phase::Aborting, "then A");
+    assert_eq!(sim.state.steps[&1].phase, StepPhase::Aborting, "then A");
     assert!(sim.state.stack.is_empty());
     sim.ends(1, 1, false);
     sim.ends(2, 2, false);
-    let rollbacks: Vec<(u64, Phase)> = sim
+    let rollbacks: Vec<(u64, StepPhase)> = sim
         .state
         .steps
         .values()
@@ -1230,7 +1233,7 @@ fn delete_a_delete_b_undo_undo_aborts_b_then_a_and_both_roll_back_at_once() {
             What::Action(_) | What::Command(_) => (0, st.phase),
         })
         .collect();
-    assert_eq!(rollbacks, [(1, Phase::Running), (2, Phase::Running)], "side by side");
+    assert_eq!(rollbacks, [(1, StepPhase::Running), (2, StepPhase::Running)], "side by side");
     sim.drain(None);
     assert!(sim.away.values().all(|n| *n == 0));
 }
@@ -1249,7 +1252,7 @@ fn two_moves_and_a_delete_of_one_torrent_then_three_undos_unwind_it_in_order() {
         sim.run(&Op::Undo);
     }
     assert_eq!(sim.state.steps.keys().copied().collect::<Vec<_>>(), [1], "the Delete and the second move never started");
-    assert_eq!(sim.state.steps[&1].phase, Phase::Aborting);
+    assert_eq!(sim.state.steps[&1].phase, StepPhase::Aborting);
     sim.drain(None);
     assert!(sim.away.values().all(|n| *n == 0) && sim.started.len() == 2, "the first and its rollback: {:?}", sim.started);
 }
@@ -1283,9 +1286,9 @@ fn undos_of_one_torrents_steps_run_on_its_lane_in_press_order() {
 #[test]
 fn a_torrent_back_is_free_while_another_part_of_its_undo_runs() {
     let s = after(&[action(&[1, 2]), finished(1, 1, 1), finished(1, 2, 1), UNDO, finished(2, 1, 0), command(1)]);
-    assert_eq!(s.steps[&2].phase, Phase::Running, "the undo still runs on 2");
+    assert_eq!(s.steps[&2].phase, StepPhase::Running, "the undo still runs on 2");
     assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![3]), "1's lane holds only the command");
-    assert_eq!(s.steps[&3].phase, Phase::Running, "which runs at once");
+    assert_eq!(s.steps[&3].phase, StepPhase::Running, "which runs at once");
     assert!(view::putting_back(&s, 2) && !view::putting_back(&s, 1));
 }
 
@@ -1296,7 +1299,7 @@ fn a_torrent_back_is_free_while_another_part_of_its_undo_runs() {
 #[test]
 fn an_undo_behind_a_move_of_its_torrent_refuses_as_the_move() {
     let s = after(&[action(&[1]), trashed(1, 1), alone(1), UNDO]);
-    assert_eq!(s.steps[&2].phase, Phase::Running, "the Move runs");
+    assert_eq!(s.steps[&2].phase, StepPhase::Running, "the Move runs");
     assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![2, 3]), "the undo behind it");
     assert_eq!(view::put_back_why(&s, 1), Some(proto::TorrentRefusal::Moving));
     let s = after(&[action(&[1]), trashed(1, 1), alone(1), UNDO, finished(2, 1, 0)]);

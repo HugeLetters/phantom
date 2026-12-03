@@ -303,8 +303,11 @@ pub fn carried_out(world: &Settings, todo: &Do, state: &State) -> Settings {
 }
 
 /// The settings as a [`machine::Machine`]: [`decide`] and [`next`].
+/// Only the tests' harness takes a machine by its type.
+#[cfg(test)]
 pub struct SettingsMachine;
 
+#[cfg(test)]
 impl machine::Machine for SettingsMachine {
     type State = State;
     type Event = Event;

@@ -105,8 +105,11 @@ pub fn next(state: &State, observed: &Observed) -> Option<Do> {
 
 /// The listening port as a [`Machine`](::machine::Machine): [`decide`] and [`next`],
 /// given the start that was decided.
+/// Only the tests' harness takes a machine by its type.
+#[cfg(test)]
 pub struct Port;
 
+#[cfg(test)]
 impl ::machine::Machine for Port {
     type State = State;
     type Event = Event;
