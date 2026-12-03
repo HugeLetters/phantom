@@ -601,7 +601,8 @@ impl view::Torrents<Run, Left> for MemoryService {
                 .iter()
                 .map(|f| proto::File { priority: priorities.get(&f.index).copied().unwrap_or(f.priority), ..f.clone() })
                 .collect();
-            super::sync(&mut t, &files, &self.missing(id));
+            let (_, progress) = self.counted(id, &files, state);
+            super::sync(&mut t, &files, progress.bytes());
         }
         Some(view::seen_as(t, state))
     }

@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use lifecycle::disk::{Disk as Found, Expected, Stamp};
 use lifecycle::seeding::Meter;
-use lifecycle::{Do, Event, Librqbit, Observation, Phase, State, Wants};
+use lifecycle::{Do, Event, Librqbit, Observation, Phase, State, Wants, counting};
 use proto::{
     AbsolutePath, AddSource, Added, Content, Details, File, Kept, KeptWhy, Needs, Priority, Refusal, Setting, Settings, Snapshot, Status,
     TorrentCommand, TorrentId, TorrentInfo, TorrentRefusal, Unavailable, UndoAction, Undoable, Volume,
@@ -1274,25 +1274,17 @@ impl MemoryService {
     /// Torrent `id`'s Status and actions, from its lifecycle, and its sizes and progress, from its
     /// files; its speeds follow its Status when that changes.
     fn refresh(&mut self, id: TorrentId) {
-        // None of a file that isn't its own counts, as none of one missing.
-        let missing: BTreeSet<usize> = self.missing(id).union(&self.mismatched(id)).copied().collect();
+        let files = self.files.get(&id).map(Vec::as_slice).unwrap_or_default();
+        let shown = (!files.is_empty()).then(|| self.counted(id, files, None).1.bytes());
         let Some(idx) = self.torrents.iter().position(|t| t.id == id) else { return };
         let (t, Some(m)) = (&mut self.torrents[idx], self.machines.get(&id)) else { return };
-        let files = self.files.get(&id).map(Vec::as_slice).unwrap_or_default();
-        if !files.is_empty() {
-            sync(t, files, &missing);
+        if let Some(progress) = shown {
+            sync(t, files, progress);
         }
         let normal = || files.iter().filter(|f| f.priority == Priority::Normal);
         let complete = normal().all(|f| f.progress_bytes == f.size_bytes);
         // Not listed while it's leaving: as it was.
         let Some(status) = m.state.status(complete) else { return };
-        // As the engine's: its check was cancelled, so nothing is known of its progress, a Delete
-        // under way or partly done or not.
-        if m.state.phase.unchecked()
-            && let Some(content) = &mut t.content
-        {
-            content.progress_bytes = 0;
-        }
         if status != t.status {
             (t.download_bytes_per_sec, t.upload_bytes_per_sec, t.live_peers) = match status {
                 Status::Downloading => (DOWNLOAD_SPEED, 0, 12),
@@ -1337,21 +1329,62 @@ impl MemoryService {
             .iter()
             .map(|f| File { priority: priorities.get(&f.index).copied().unwrap_or(f.priority), ..f.clone() })
             .collect();
-        let files = &files;
-        // As the engine shows them: one missing has nothing, whatever librqbit thinks.
         let (missing, theirs) = (self.missing(id), self.mismatched(id));
-        let there = |index: usize| self.machines.get(&id).is_some_and(|m| m.on_disk.get(&index).is_some_and(Option::is_some));
+        let (shown, _) = self.counted(id, &files, None);
         let files = files
             .iter()
-            .map(|f| {
+            .zip(shown)
+            .map(|(f, progress_bytes)| {
                 let (gone, mismatched) = (missing.contains(&f.index), theirs.contains(&f.index));
-                // One set Off and not on disk (in the Trash for an undo, say) shows none, as the engine's.
-                let none = gone || mismatched || (f.priority == Priority::Off && !there(f.index));
-                let progress_bytes = if none { 0 } else { f.progress_bytes };
-                File { missing: gone, mismatched, progress_bytes, on_disk: there(f.index), ..f.clone() }
+                File { missing: gone, mismatched, progress_bytes, on_disk: self.there(id, f.index), ..f.clone() }
             })
             .collect();
         Some(Details { id, files, location: self.location(t)? })
+    }
+
+    /// Whether file `index` of torrent `id` is on the pretend disk.
+    fn there(&self, id: TorrentId, index: usize) -> bool {
+        self.machines.get(&id).is_some_and(|m| m.on_disk.get(&index).is_some_and(Option::is_some))
+    }
+
+    /// What's shown had of each of torrent `id`'s `files` (with the priorities shown), and its bar, as
+    /// [`lifecycle::counting`] decides from what the fake knows, its lifecycle `shown` as that if
+    /// given. It keeps no notes: none differs. Its pretend check reads at once what it has.
+    pub(super) fn counted(&self, id: TorrentId, files: &[File], shown: Option<&State>) -> (Vec<u64>, counting::Shown) {
+        let m = self.machines.get(&id);
+        let state = shown.or(m.map(|m| &m.state));
+        let (missing, theirs) = (self.missing(id), self.mismatched(id));
+        let normal: u64 = files.iter().filter(|f| f.priority == Priority::Normal).map(|f| f.progress_bytes).sum();
+        let check = match (state, m.map(|m| m.librqbit)) {
+            (Some(s), _) if s.phase.unchecked() => counting::Check::Cancelled,
+            (Some(s), Some(Pretend::Checking { .. })) if s.status(false) == Some(Status::Checking) => {
+                counting::Check::UnderWay { checked: normal }
+            }
+            (Some(s), _) if s.status(false) == Some(Status::Checking) => counting::Check::Due,
+            (Some(_) | None, _) => counting::Check::Done,
+        };
+        let librqbit = match m.and_then(|m| m.unavailable.as_ref()) {
+            Some(_) => counting::Held::Away,
+            None => counting::Held::Holds,
+        };
+        let facts: Vec<counting::File> = files
+            .iter()
+            .map(|f| counting::File {
+                size: f.size_bytes,
+                had: f.progress_bytes,
+                wanted: f.priority,
+                at: match () {
+                    () if missing.contains(&f.index) => counting::At::Missing,
+                    () if theirs.contains(&f.index) => counting::At::NotItsOwn,
+                    // Set Off and gone (to the Trash for an undo, say): let go of, as the engine's.
+                    () if f.priority == Priority::Off && !self.there(id, f.index) => counting::At::LetGo,
+                    () => counting::At::Present,
+                },
+                note: counting::Note::Same,
+            })
+            .collect();
+        let counted = counting::counted(&counting::Torrent { check, librqbit, files: &facts });
+        (counted.files, counted.progress)
     }
 
     fn torrent_mut(&mut self, id: TorrentId) -> Option<&mut TorrentInfo> {
@@ -1863,7 +1896,7 @@ fn start_downloading(t: &mut TorrentInfo) -> Vec<File> {
         mismatched: false,
         on_disk: false,
     }];
-    sync(t, &files, &BTreeSet::new());
+    sync(t, &files, 0);
     files
 }
 
@@ -1903,12 +1936,12 @@ fn file_stamp(n: u64, f: &File) -> Stamp {
     Stamp { inode: n, len: f.size_bytes, modified: None }
 }
 
-/// The torrent's Size, Full size and progress, from its files; those `missing` have nothing.
-fn sync(t: &mut TorrentInfo, files: &[File], missing: &BTreeSet<usize>) {
+/// The torrent's Size and Full size, from its files, and its `progress` as counted.
+fn sync(t: &mut TorrentInfo, files: &[File], progress: u64) {
     let normal = || files.iter().filter(|f| f.priority == Priority::Normal);
     t.content = Some(Content {
         size_bytes: normal().map(|f| f.size_bytes).sum(),
-        progress_bytes: normal().filter(|f| !missing.contains(&f.index)).map(|f| f.progress_bytes).sum(),
+        progress_bytes: progress,
         full_size_bytes: files.iter().map(|f| f.size_bytes).sum(),
     });
 }

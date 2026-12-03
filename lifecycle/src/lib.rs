@@ -12,7 +12,7 @@
 //!
 //! Shared ([#95]): the engine runs it against librqbit and the disk; the GUI's fake service runs
 //! it against a pretend librqbit and disk, so the GUI's tests meet the engine's own rules.
-//! [`disk`] is what a size check finds, as plain data; the undo stack, the `undo` crate, which the engine
+//! [`disk`] is what a size check finds, as plain data; [`counting`], what progress counts of it; the undo stack, the `undo` crate, which the engine
 //! and the fake run too, and the settings, the `settings_changes` crate. Every machine is built on [`machine::Machine`].
 //!
 //! [ADR 0006]: ../../docs/adr/0006-torrent-lifecycle-as-an-actor.md
@@ -20,6 +20,7 @@
 
 #![deny(clippy::wildcard_enum_match_arm)]
 
+pub mod counting;
 pub mod disk;
 pub mod gate;
 pub mod moving;
