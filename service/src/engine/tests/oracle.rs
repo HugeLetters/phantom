@@ -2121,6 +2121,24 @@ async fn a_persons_cut_file_isnt_grown_after_a_delete_undone_and_a_restart() {
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
 }
 
+/// #813, found by this test: a person's a.bin put over the torrent's while it runs (replaced by hand),
+/// set Off, the rest downloaded; then a person's b.bin put at its path during a Move, which goes
+/// back. b.bin's note had followed it to whatever was at its path once the move was back, the
+/// person's file, which was written as the torrent's; it's Files don't match now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_put_at_a_moving_files_path_is_never_written() {
+    let steps = vec![
+        Step::By(By::Put { file: 0, kind: Same }),
+        Step::Settle,
+        Step::Do(Do::Off { file: 0 }),
+        Step::Do(Do::Resume),
+        Step::PeerOpens,
+        Step::Settle,
+        Step::During(Do::Move { replace: false }, By::Put { file: B, kind: Same }),
+    ];
+    strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, WIDTH)).await;
+}
+
 /// #764, found by this test: a person's cut-short a.bin put while the service was down after a
 /// crash, then the drive gone and back, and a Check.
 #[tokio::test(flavor = "multi_thread")]
