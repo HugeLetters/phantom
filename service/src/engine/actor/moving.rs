@@ -43,7 +43,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::Context;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, Task, ladder};
-use proto::{AbsolutePath, Action, Answered, CantUndo, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
+use proto::{AbsolutePath, Action, Answered, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
 use tracing::warn;
 
 use super::super::files;
@@ -201,7 +201,7 @@ impl Actor {
             StepOf::Undo { seq, of, entry } => {
                 let answer = outcome.map(|_| entry.undoable(of)).map_err(|failure| match failure {
                     Failure::Refused(proto::Refusal::Torrent { why, .. }) => {
-                        let why = undo_refused(id, why);
+                        let why = ::undo::rename_undo_refused(id, why);
                         Failure::Refused(proto::Refusal::Undo { undo: entry.undoable(of), why, stranded: Vec::new() })
                     }
                     other => other,
@@ -961,40 +961,6 @@ fn renamed(t: &super::Torrent, was: String) -> Entry {
         back: Back::Renamed { name: was, now },
         put_back: Vec::new(),
         listed: None,
-    }
-}
-
-/// A Rename's refusal, as its undo's: the name it goes back to is taken, say.
-fn undo_refused(id: TorrentId, why: TorrentRefusal) -> CantUndo {
-    use TorrentRefusal as R;
-    match why {
-        R::NameTaken { path } | R::NameOfAnother { path, .. } | R::AnothersFiles { path } => CantUndo::PathTaken { path },
-        R::NotInList => CantUndo::NotInList,
-        R::Deleting | R::PartlyDeleted => CantUndo::Deleting,
-        R::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
-        R::Moving | R::WaitingToMove | R::BeingPutBack => CantUndo::Busy,
-        R::NotRenamed { why: NotMoved::NotAFolder { path }, .. } => CantUndo::NotAFolder { path },
-        R::NotRenamed { why: NotMoved::Taken { path }, .. } => CantUndo::PathTaken { path },
-        R::NotRenamed { why: NotMoved::Unavailable { reason }, .. } => CantUndo::Destination { reason },
-        why @ (R::NotRenamed { .. }
-        | R::NoInfoYet
-        | R::NotChecking
-        | R::NothingToDownloadOver
-        | R::UsedBy { .. }
-        | R::FetchFailed
-        | R::NoFile { .. }
-        | R::NotTrashed { .. }
-        | R::FilesNotTrashed { .. }
-        | R::Clash { .. }
-        | R::IntoItself
-        | R::AlreadyThere
-        | R::NotMoved { .. }
-        | R::FilesMissing
-        | R::BeingChecked
-        | R::OnlyCase
-        | R::OnlyNormalization
-        | R::ClashChanged { .. }
-        | R::NotWaitingToMove) => CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id, why }) },
     }
 }
 

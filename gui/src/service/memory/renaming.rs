@@ -12,7 +12,7 @@ use ::undo::{Part, What};
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, ladder};
 use lifecycle::{Event, Phase};
-use proto::{AbsolutePath, Action, CantUndo, TorrentCommand, TorrentId, TorrentRefusal};
+use proto::{AbsolutePath, Action, TorrentCommand, TorrentId, TorrentRefusal};
 
 use super::MemoryService;
 
@@ -113,18 +113,6 @@ impl MemoryService {
             let lane = self.undo.lanes.get(&id).into_iter().flatten().filter_map(|s| self.undo.steps.get(s));
             moving || lane.into_iter().any(|s| matches!(s.what, What::Command(TorrentCommand::Move { .. })))
         })
-    }
-
-    /// What a Rename's undo, refused as a Rename is, says: the name it goes back to is taken, say.
-    pub(super) fn undo_refused(id: TorrentId, why: TorrentRefusal) -> CantUndo {
-        match why {
-            TorrentRefusal::NameTaken { path } | TorrentRefusal::NameOfAnother { path, .. } => CantUndo::PathTaken { path },
-            TorrentRefusal::NotInList => CantUndo::NotInList,
-            TorrentRefusal::Moving => CantUndo::Busy,
-            TorrentRefusal::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
-            TorrentRefusal::Deleting | TorrentRefusal::PartlyDeleted => CantUndo::Deleting,
-            why => CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id, why }) },
-        }
     }
 
     /// Whether a Remove or a Delete of torrent `id` waits behind step `seq`: a Rename waiting for it
