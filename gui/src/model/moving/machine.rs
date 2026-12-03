@@ -18,9 +18,10 @@
 //! clash found (the Moves sent at once), the check failing, or the last dialog answered (Cancel and
 //! Escape included). What each does is the model's, not the queue's.
 //!
-//! Another overlay opening over the clash dialog is no event: it hides the dialog, which is drawn
-//! again once nothing else is up ([`overlay::up`](crate::overlay::up)), its Move and its answers so
-//! far as they were. So is a dialog whose turn comes while another overlay is up: it waits.
+//! Overlays are no events here ([`overlay`](crate::overlay) says which closes which): another one
+//! opening over the clash dialog hides it, its Move and its answers so far as they were, till
+//! nothing else is up; a dialog whose answer comes closes what's open to look at (the popover, a
+//! menu, the palette) and waits only behind the open dialog, another question.
 
 use std::collections::VecDeque;
 
@@ -195,11 +196,11 @@ mod tests {
     use super::*;
 
     fn pick(id: TorrentId) -> Pick {
-        Pick { ids: vec![id], leaves: None, from: None }
+        Pick { ids: vec![id], leaves: None }
     }
 
     fn mv(id: TorrentId) -> Move {
-        Move { to: AbsolutePath::new("/Films").unwrap(), order: vec![id], skipped: Vec::new(), selected: 1, leaves: None, from: None }
+        Move { to: AbsolutePath::new("/Films").unwrap(), order: vec![id], skipped: Vec::new(), selected: 1, leaves: None }
     }
 
     fn ask(id: TorrentId) -> Asking {

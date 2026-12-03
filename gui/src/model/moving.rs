@@ -137,7 +137,7 @@ impl Moving {
     /// dialog as it is.
     #[cfg(test)]
     pub fn showing(clash: Clash) -> Self {
-        let move_ = Move { to: clash.to.clone(), order: vec![clash.id], skipped: Vec::new(), selected: 1, leaves: None, from: None };
+        let move_ = Move { to: clash.to.clone(), order: vec![clash.id], skipped: Vec::new(), selected: 1, leaves: None };
         let clashing = VecDeque::from([(clash.id, Vec::new(), clash.other)]);
         let now = Asking { move_, clashing, chosen: BTreeMap::new(), of: 1, dialog: clash };
         Moving { state: State::Asking { now, waiting: VecDeque::new() }, begun: machine::Begun::Nothing }
@@ -156,8 +156,6 @@ pub fn shown(s: &Phantom) -> Option<&Clash> {
 pub struct Pick {
     ids: Vec<TorrentId>,
     leaves: Option<NoticeId>,
-    /// The overlay it was asked from, if one was up ([`Move::from`]).
-    from: Option<Overlay>,
 }
 
 /// A Move of a selection into a folder, before anything is sent.
@@ -172,10 +170,6 @@ pub struct Move {
     selected: usize,
     /// The notice whose Move to… asked: it goes once a Move is sent.
     leaves: Option<NoticeId>,
-    /// The overlay it was started from, if one was up (a notice's Try again or Move to… in the
-    /// popover, say): its dialog closes it as it comes, if it's still the one up. Any other
-    /// overlay up then is one opened meanwhile, and the dialog waits for it.
-    from: Option<Overlay>,
 }
 
 /// A Move, while the dialogs ask what to do with each clash: nothing is sent till they're answered.
@@ -226,8 +220,7 @@ pub fn move_to(s: &mut Phantom, tx: &mut Tx) {
 /// [`move_to`] for `ids`; the notice `leaves` goes once the Move is sent. While a picker is open
 /// no second opens; while another Move is asked about, this one waits its turn.
 pub fn pick_folder(s: &mut Phantom, ids: Vec<TorrentId>, leaves: Option<NoticeId>, tx: &mut Tx) {
-    let from = started_from(s);
-    if step(s, Command::Pick(Pick { ids, leaves, from }).into()) {
+    if step(s, Command::Pick(Pick { ids, leaves }).into()) {
         drive(s, Some(tx));
     }
 }
@@ -237,7 +230,7 @@ pub fn pick_folder(s: &mut Phantom, ids: Vec<TorrentId>, leaves: Option<NoticeId
 /// the recent folders (Move to ▸) once they're sent. While another Move is asked about, this one
 /// waits its turn.
 pub fn start(s: &mut Phantom, ids: Vec<TorrentId>, to: AbsolutePath) {
-    let Some(move_) = prepare(s, ids, to, None, started_from(s)) else { return };
+    let Some(move_) = prepare(s, ids, to, None) else { return };
     if step(s, Command::Start(move_).into()) {
         drive(s, None);
     }
@@ -246,11 +239,6 @@ pub fn start(s: &mut Phantom, ids: Vec<TorrentId>, to: AbsolutePath) {
 /// Every frame: what the Move on the floor needs that wanted a `tx` (a picker whose turn came).
 pub fn follow(s: &mut Phantom, tx: &mut Tx) {
     drive(s, Some(tx));
-}
-
-/// The overlay up as a Move is started, the clash dialog aside.
-fn started_from(s: &Phantom) -> Option<Overlay> {
-    crate::overlay::up(s).filter(|o| *o != Overlay::Clash)
 }
 
 /// `event` to the machine; whether it took it.
@@ -289,7 +277,7 @@ fn drive(s: &mut Phantom, mut tx: Option<&mut Tx>) {
 /// Opens the folder picker for `pick`, starting where the first torrent that can move is;
 /// `false` when none can.
 fn open_picker(s: &mut Phantom, pick: Pick, tx: &mut Tx) -> bool {
-    let Pick { ids, leaves, from } = pick;
+    let Pick { ids, leaves } = pick;
     let Some(first) = s.torrents.iter().find(|t| ids.contains(&t.id) && t.actions.does(Action::Move)) else { return false };
     let directory = first.location.as_ref().and_then(|l| l.parent()).map(|p| p.to_path_buf());
     let title = match ids.as_slice() {
@@ -303,7 +291,7 @@ fn open_picker(s: &mut Phantom, pick: Pick, tx: &mut Tx) -> bool {
         match chosen {
             Ok(Some(folder)) => match client::absolute(&folder) {
                 Ok(to) => {
-                    let answer = prepare(s, ids, to, leaves, from).map_or(Observed::Over, Observed::Chosen);
+                    let answer = prepare(s, ids, to, leaves).map_or(Observed::Over, Observed::Chosen);
                     step(s, answer.into());
                 }
                 Err(e) => {
@@ -331,7 +319,7 @@ fn unasked(s: &mut Phantom, ids: &[TorrentId], why: &str) {
 }
 
 /// The Move of those of `ids` that can move into `to`, the others skipped; none when none can.
-fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<NoticeId>, from: Option<Overlay>) -> Option<Move> {
+fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<NoticeId>) -> Option<Move> {
     let mut order = Vec::new();
     let mut skipped = Vec::new();
     for id in &ids {
@@ -349,7 +337,7 @@ fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<No
     if order.is_empty() {
         return None;
     }
-    Some(Move { to, order, skipped, selected: ids.len(), leaves, from })
+    Some(Move { to, order, skipped, selected: ids.len(), leaves })
 }
 
 /// Asks the service which torrents of `move_` clash, then the first dialog, or with none, sends
@@ -366,13 +354,11 @@ fn check(s: &mut Phantom, move_: Move) {
                     let clashing: VecDeque<_> = found.into_iter().map(|c| (c.id, c.files, c.other)).collect();
                     match dialog(s, &move_.to, &clashing, clashing.len()) {
                         Some(dialog) => {
-                            let (of, from) = (clashing.len(), move_.from);
+                            let of = clashing.len();
                             step(s, Observed::Clashing(Asking { move_, clashing, chosen: BTreeMap::new(), of, dialog }).into());
-                            // Drawn once no other overlay is up: one the person opened meanwhile
-                            // stays, but the one the Move was started from closes, as it always did.
-                            if from.is_some() && crate::overlay::up(s) == from {
-                                crate::overlay::opening(s, Overlay::Clash);
-                            }
+                            // The question beats what's open to look at, which closes; behind the
+                            // open dialog, another question, it waits.
+                            crate::overlay::opening(s, Overlay::Clash);
                         }
                         None => {
                             step(s, Observed::Over.into());

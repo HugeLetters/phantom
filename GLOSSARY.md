@@ -296,9 +296,9 @@ only that torrent, with **Apply to the remaining N** giving the answer to the re
 while another is asked about (its folder picker, its clash check or its dialogs) waits its turn:
 Moves are asked about one at a time, first in, first out. Another overlay (a menu, the palette, the
 notices popover) opening over the dialog only hides it: the Move waits with the answers given so
-far, and the dialog is back once that overlay closes; a dialog whose turn comes while one is up
-waits for it the same way, but for the one its Move was started from (the popover of a notice's
-Try again or Move to…), which it closes. Only Cancel (or Escape) cancels. Rename… moves the
+far, and the dialog is back once that overlay closes. A dialog whose answer comes closes the
+popover, a menu or the palette (a Move's question beats what's open to look at), and waits only
+behind another question (the dialog of an Open of many). Only Cancel (or Escape) cancels. Rename… moves the
 torrent in under a name typed in the dialog (a Rename's rules: anything at that name when its turn
 comes refuses it); the field opens with a free name (`name (2)`, `(3)`… up to 999, the name's stem cut to keep it within 255 bytes, before the extension for a
 file), asked of the service as it opens (`Request::FreeName`); a name is one torrent's, so the box

@@ -126,6 +126,17 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   shortcut and Space do nothing, and Escape closes it first; the app's keys (⌘Z, ⌘P) still run.
   One rule decides which overlay holds which keys (`overlay::blocks_keys`,
   `gui/src/tests/notices.rs`, #789).
+- **A Move's question beats what the person opened to look at; questions queue.** A clash answer
+  that comes while the palette, a menu or the notices popover is open closes it and shows its
+  dialog. A question never interrupts another: a second Move's dialog waits behind the first's, and
+  the clash dialog waits behind Open's "Open 12 torrents?". The person opening something over a
+  dialog only hides it, its answers kept, until that closes (`overlay::closes`; enforced:
+  `opening_one_closes_the_others` in `overlay.rs`,
+  `a_dialog_whose_answer_comes_while_the_palette_is_open_closes_the_palette_and_shows_its_dialog`,
+  `…_while_a_menu_is_open_closes_the_menu_and_shows_its_dialog`,
+  `a_second_move_waits_for_the_first_ones_dialogs` and
+  `a_menu_opened_over_the_dialog_hides_it_and_the_dialog_comes_back_with_its_answers` in
+  `gui/src/tests/moving.rs`, #788).
 
 ## Sheets and windows
 

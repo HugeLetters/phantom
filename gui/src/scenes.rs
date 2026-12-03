@@ -379,7 +379,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         model::moving::start(s, vec![2], archive("/Clash"));
     }),
     // The palette opened while the service checks a Move's clashes, which takes a second
-    // (#788): the dialog waits for the palette to close.
+    // (#788): the answer closes the palette and its dialog asks.
     ("clash-waits", |s| {
         s.service = Box::new(moves().clashes_take(1.0));
         s.table.select("1");

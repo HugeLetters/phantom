@@ -220,25 +220,36 @@ fn a_menu_opened_over_the_dialog_hides_it_and_the_dialog_comes_back_with_its_ans
     );
 }
 
-/// The palette opened while the service checks a Move's clashes stays up when the answer comes: the
-/// dialog waits for it to close, then asks (#788).
-#[test]
-fn a_dialog_whose_answer_comes_while_the_palette_is_open_waits_for_it_to_close() {
+/// A Move whose clash check takes 1 s, with `open` opened while it's out: the app once the answer
+/// came.
+fn answer_comes_over(open: fn(&mut Phantom, &mut rune::Tx)) -> Runtime<Phantom> {
     let mut rt = app(three().holding("/Films").clashes_take(1.0));
     wait(&mut rt, 0.5);
     rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
     settle(&mut rt);
-    rt.key(super::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
+    rt.update(open);
     settle(&mut rt);
-    assert!(rt.state.palette.is_open(), "the palette is up");
-
+    assert!(crate::overlay::up(&rt.state).is_some() && rt.find("clash-dialog").is_none(), "it's up, no answer yet");
     wait(&mut rt, 1.2);
-    assert!(rt.state.palette.is_open(), "the answer leaves the palette open");
-    assert!(rt.find("clash-dialog").is_none(), "the dialog waits");
-    rt.key(rune::KeyEvent { key: Key::Escape, mods: rune::Mods::default() });
-    settle(&mut rt);
-    assert!(!rt.state.palette.is_open(), "Escape closes the palette");
-    assert!(rt.find("clash-dialog").is_some(), "then the dialog asks");
+    rt
+}
+
+/// The palette opened while the service checks a Move's clashes closes when the answer comes: the
+/// Move's question beats what the person opened to look at (#788).
+#[test]
+fn a_dialog_whose_answer_comes_while_the_palette_is_open_closes_the_palette_and_shows_its_dialog() {
+    let rt = answer_comes_over(|s, _| crate::model::palette::open(s));
+    assert!(!rt.state.palette.is_open(), "the answer closes the palette");
+    assert!(rt.find("clash-dialog").is_some(), "and its dialog asks");
+    assert_eq!(asked(&rt), Some((0, 0)));
+}
+
+/// The same with a menu open: the answer closes it and the dialog asks (#788).
+#[test]
+fn a_dialog_whose_answer_comes_while_a_menu_is_open_closes_the_menu_and_shows_its_dialog() {
+    let rt = answer_comes_over(|s, _| crate::overlay::open_menu(s, crate::menu::Open::Columns { at: (400.0, 60.0) }));
+    assert!(!rt.state.menu.is_open(), "the answer closes the menu");
+    assert!(rt.find("clash-dialog").is_some(), "and its dialog asks");
     assert_eq!(asked(&rt), Some((0, 0)));
 }
 

@@ -68,7 +68,7 @@ The two windows (#257), the main one and Settings, each with its own state, as R
 
 ## Overlays (`overlay.rs`)
 
-One overlay at a time: the notices popover, the menus, the clash dialog of a Move and the command palette. Opening one closes the others.
+One overlay at a time: the notices popover, the menus, the clash dialog of a Move, the dialog of an Open of many and the command palette. Opening one closes the others, but the clash dialog, which it only hides till the others close; a clash dialog that comes closes the popover, a menu or the palette, and waits behind the open dialog.
 
 ## Notices (`notice.rs`, `bar/`)
 
