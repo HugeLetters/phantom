@@ -1,0 +1,112 @@
+# One model for files: three kinds of piece, file-by-file Move, one rule at start
+
+Status: accepted (2026-12-03). Amends [ADR 0014](0014-surprises-stop-check-decides.md) where marked below, and
+[ADR 0008](0008-undo-is-inverse-commands-in-the-service.md) for undo after a crash.
+
+## Context
+
+From 2026-11-24 to 2026-12-03, 111 bugs were filed against Phantom's file handling. 15 put files at
+risk, and a file put back or replaced by hand was in 14 of those. Most of the rest came from rules that
+remember the past: which pieces a file once had (ADR 0014's "bar"), what an Off file had (`off_had`),
+how far an undo or a let-go got before a crash. Each such memory has to be kept right across every
+command, crash and restart, and each new case adds a rule. The person-facing model had grown to 36
+rules (from a cost audit of the issues filed in that time).
+
+The user settled ten rules instead ([How Phantom treats your files](../how-phantom-treats-your-files.md)).
+This ADR records what changes in the design to match.
+
+## Decision
+
+**A Check judges each piece from what it reads now, with no memory:** a piece matches, is all zeros
+(not downloaded yet, safe to download into), or holds other bytes. Any other bytes in a file stop the
+torrent at Files don't match, and nothing is written into that file. A file with no note where no piece
+matches and the rest is zeros is Files don't match too: zeros alone don't make a file the torrent's.
+An empty file (0 bytes) is still the torrent's to download into, as today. *Replaces ADR 0014's "the bar is
+the pieces that were had" and "a piece made of zero bytes alone isn't proof".*
+
+**A cancelled Check restores the state from before it.** If that was Unchecked, it stays Unchecked.
+*Replaces ADR 0014's "Cancel check leaves it Unchecked".*
+
+**A stopped torrent has no progress number.** The GUI is told "stopped, this status" and each theme
+draws it. The shared counting rule (`lifecycle::counting`, #822) counts running torrents only.
+
+**Resume at Files don't match asks "Download over them?"** Download Over Them leaves the menus and
+the palette. It stays in the Move clash dialog.
+
+**A Move or Rename decides file by file:** it carries the torrent's own files, carries nothing for a
+missing one, leaves the person's, and asks through the clash dialog for anything at the target that
+isn't the torrent's own. *Replaces ADR 0014's "No Move or Rename while any file the torrent gets is
+missing" and the "Check first" refusal (#633), and #517's "find it here" exception.*
+
+**The let-go stays, without memory.** When an Off file is found gone, the torrent leaves librqbit and
+comes back without that file's pieces. Commands on that torrent wait until it's done. A record notes
+"letting go" before it starts, and a start that finds the note adds the torrent back fresh and
+Checks it. Nothing is written step by step. `off_had` goes: under the three kinds, a new copy
+downloading into place is never confused with an old one. librqbit itself would keep offering a
+deleted Off file's pieces and drop each peer that asked; the user chose not to offer what Phantom
+can't serve, and not to change the fork.
+
+**Undo survives restarts and is safe to repeat.** The stack stays in `undo.json`. An undo puts back
+what's in the Trash, leaves what's already back (recognised by its note), and leaves in the Trash
+anything whose path is now taken, saying so. An undo cut short by a crash isn't resumed: it stays on
+the stack. A Delete cut short by a crash is finished at start, and its undo is on the stack.
+*Replaces ADR 0014's "an undo or Delete cut short leaves what happened, shown as Missing files or
+Error", and ADR 0008's resumed undo.*
+
+**⌘Z for Move to Trash stays, with fixed rules:** setting the file Normal again, or a Move or Rename
+of the torrent, drops it. Priorities are restored. Undos run newest first. ⌘Z waits for a Move to
+Trash still running. A crash while it ran drops it. *Replaces ADR 0014's "Undo after re-downloading a
+trashed file is allowed" (Phantom's new copy to the Trash first).*
+
+**Every start follows one rule.** Each file's note gains its modified time, saved with what the
+torrent has. At start, a torrent with a file whose size, modified time or identity differs from its
+note gets a Check. Every other torrent starts without one. Only a Move (rolled back) and a Delete
+(finished) are crash-specific.
+
+**Unchanged from ADR 0014:** surprises stop in a named state, only the person's Check or Resume
+gets a gone file from nothing, the gate denies by default, nothing is erased, Move's write-ahead
+rollback, and `parts/` for Off and not-yet-granted files.
+
+## Consequences
+
+- A half-downloaded file put back resumes, where it didn't match before.
+- A file edited in place stops at Files don't match. Resume offers to download over it.
+- A file of the person's that is entirely zeros (a blank disk image) at a torrent's path stays
+  Files don't match, as today.
+- A half file from a client that fills unfinished space with junk stops at Files don't match.
+- A file missing only through a drive hiccup stays behind on a Move.
+- A crash mid-download Checks only the torrents written after their last note. Untouched torrents
+  start at once, after a quit or a crash.
+- **Stored data:** the record gains a modified time per file, and loses `had_pieces`, `theirs` and
+  `off_had`. The let-go's record becomes one flag. Under the no-migration rule, records an older build
+  wrote may not load; nothing reads the old format.
+
+**What it removes:** the bar and its zero-piece and hard-link rules, `had_pieces`, persistent
+`theirs`, `off_had`, the let-go's and undo's write-ahead and their resumption at start, the crash-only
+undo refusals (#722, #739), Download Over Them in the menus, #633's refusal and #517's exception, and
+counting for stopped torrents. Four progress-count cases still failing in #773 go with it.
+
+## Considered options
+
+Each was decided on the desk with the user:
+- **Repair an edited file silently (1′):** an edit is the person's data; Phantom stops and asks instead.
+- **Undo only while Phantom runs (A):** the user wants ⌘Z after a restart; dropping only the resumption gets most of the saving.
+- **No ⌘Z for Move to Trash (B):** with the let-go, crash and resumption simplified, its six rules are cheap.
+- **A frozen last progress number:** it's wrong in exactly the cases these statuses describe.
+- **A Check after every crash:** the start rule covers crashes and edits while away alike, and checks less.
+- **No let-go (5):** librqbit keeps offering a deleted Off file's pieces; the user won't offer what can't be served.
+- **A cancelled Check always leaving Unchecked:** throws away a state that was known before the Check.
+- **Zeros always safe to download into (Z2):** would write into a blank disk image of the person's.
+
+## Plan
+
+Each step is a seam change, sketched on the desk before code:
+1. the three kinds of piece in the gate and the Check; the bar, `had_pieces` and `theirs` go
+2. the start rule: modified time in the note, a Check only for what changed
+3. the let-go without memory, with commands waiting and the crash reset; `off_had` goes
+4. undo: safe to repeat, no resumption; ⌘Z for Move to Trash with its rules
+5. Move and Rename file by file; #633's refusal goes, and #517 closes
+6. cancelled Check restores the state from before it; stopped torrents show no number; Resume asks
+   at Files don't match
+7. revisit the 2026-12-02/03 fixes (#759, #795/#814, #819, #827, #769, #790) and remove the rules
+   these make unneeded

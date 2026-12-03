@@ -1,0 +1,115 @@
+# How Phantom treats your files
+
+Ten rules, settled with the user on 2026-12-03. The design behind them is
+[ADR 0015](adr/0015-one-model-for-files.md). A fix that needs a rule not written here is a design
+question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
+
+## The rules
+
+1. **Phantom writes only into files it made, or that a Check found to be the torrent's.** It notes
+   each such file (which file, its size, its modified time). Anything else at a torrent's path is
+   yours. Phantom never writes into it, moves it or deletes it unless you tell it to.
+
+2. **A Check sorts every piece of a file into three kinds:**
+   - **matches:** the torrent's
+   - **all zeros:** not downloaded yet, safe to download into
+   - **any other bytes:** someone's data. The torrent stops at *Files don't match*, and nothing is
+     written into that file.
+
+   One exception: a file Phantom has no note of, where no piece matches and the rest is zeros (a
+   blank disk image of yours), is *Files don't match*, so it's never downloaded into. An empty file
+   (0 bytes) is still safe to download into.
+
+   So a half-downloaded file you put back resumes, and a complete one seeds. A file edited in place
+   stops at Files don't match. The cost: a half file from a client that fills unfinished space with
+   junk instead of zeros stops at Files don't match too.
+
+3. **When Phantom can't see or vouch for a file, it stops and says so:**
+   - **Missing files:** a file it had is gone.
+   - **Files don't match:** what's there isn't its own.
+   - **Destination unavailable:** the drive or folder is gone.
+
+   A stopped torrent shows *which* files, and "—" instead of a percentage. A theme is told "stopped,
+   no number, this status" and draws it its own way. In the Phantom theme the bar is full, in the
+   error colour. An Unchecked torrent isn't a problem, so its bar is empty.
+
+4. **Resume is Check, then download.** On a stopped torrent, Resume checks it and downloads what's
+   missing. At Files don't match, Resume asks: *"Some files aren't this torrent's. Download the
+   torrent's own over them? Your copies go to the Trash."* That's the only way in. There's no menu
+   item for it.
+
+5. **A Check decides from what it reads now.** It remembers nothing per file from earlier checks.
+   Cancelling a Check puts the torrent back as it was before. If it was Unchecked before, it stays
+   Unchecked, and Move is refused until a Check.
+
+6. **Off means not downloaded.** When an Off file disappears from disk, Phantom stops offering its
+   pieces to peers: it takes the torrent out of librqbit and adds it back without them. Other
+   commands on that torrent wait meanwhile. If a crash cuts this short, the torrent is added back
+   fresh at the next start and checked. Setting the file Normal again checks the torrent and
+   downloads what's missing.
+
+7. **A Move decides file by file:**
+   - **the torrent's own file at the old place:** carried
+   - **a missing file:** nothing to carry. It stays missing at the new place.
+   - **your own file at the old place:** left where it is
+   - **a file already at the target:** the torrent's own is used as it is. Anything else brings the
+     clash dialog: **Use Existing**, **Download Over Them** or **Cancel**.
+
+   Rename follows the same rule. The cost: a file missing only because a drive hiccuped stays
+   behind at the old place.
+
+8. **Nothing is erased.** Phantom only moves files to the Trash, and a Delete takes only the
+   torrent's own files. On a drive without a Trash, it refuses.
+
+9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename or setting, also after a restart.**
+   The stack keeps the last 20. Running an undo is safe to repeat, file by file:
+   - **in the Trash:** put back
+   - **already at its path,** recognised as the torrent's own: left alone
+   - **something else at its path:** that file stays in the Trash, and the undo says so
+
+   The torrent is checked afterwards. An undo cut short by a crash isn't resumed: it stays on the
+   stack, and ⌘Z runs it again.
+
+   **⌘Z for single files moved to the Trash:**
+   - **you set that file Normal again:** the undo is dropped, and a notice says why
+   - **the torrent is moved or renamed:** dropped
+   - **priorities changed:** the undo restores the ones it remembered
+   - **more files trashed, or the torrent deleted:** undos run newest first
+   - **still running:** ⌘Z waits for it to finish
+   - **a crash while it ran:** dropped. The files stay in the Trash, set Off.
+
+10. **Every start follows one rule, after a quit or a crash.** At start Phantom compares each file's
+    size, modified time and identity with its note, without reading any bytes:
+    - **a torrent with a file that differs** (edited, replaced or deleted while Phantom was off, or
+      written after the last note when it crashed) gets a Check
+    - **every other torrent** starts at once
+
+    Only two steps are crash-specific: a Move cut short is rolled back, and a Delete cut short is
+    finished. Its undo is on the stack.
+
+## What goes from today's model
+
+- the "bar" (every piece that was had, plus one), `had_pieces`, and the zero-piece rule
+- persistent `theirs` and `off_had`
+- the let-go's step-by-step record and its resume at start
+- undo progress written ahead, its resume after a crash, and the crash-only refusals (#722, #739)
+- sending Phantom's new copy to the Trash before a Move to Trash undo
+- progress counting for stopped torrents (#822's shared rule shrinks to running torrents)
+- #633's "Check first" refusal of a Move or Rename with a file missing, and #517's "find it here"
+- Download Over Them in the menus and palette
+- a Delete cut short left in Error for "Delete again"
+
+## What stays
+
+- the notes (which files are the torrent's own), the gate's default deny, and the Trash-only rule
+- the undo stack in `undo.json`, and ⌘Z for Move to Trash
+- the clash dialog for a Move, and Move's write-ahead rollback
+- `parts/` for Off and not-yet-granted files
+- a held Delete stopping after the file in flight when ⌘Z comes
+
+## What you lose
+
+- a progress number on a stopped torrent: "—" until a Check
+- a Check at start for a torrent with a file changed since Phantom last saw it
+- a half file from a client that doesn't leave zeros resumes only through Download Over Them
+- a file missing only through a drive hiccup stays behind on a Move
