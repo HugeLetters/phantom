@@ -622,11 +622,16 @@ impl Actor {
 
     /// A Move to Trash's undo put its files back, their priorities restored: the torrent is checked
     /// (ADR 0014), as librqbit let go of their pieces as they went; a torrent Unchecked is left so,
-    /// as nothing is known of its files either way.
+    /// as nothing is known of its files either way. The check isn't the person's: a file gone since
+    /// is Missing files (#757, #688).
     async fn files_back(&mut self, id: TorrentId) {
-        if self.torrents.get(&id).is_some_and(|t| !t.lifecycle.phase.unchecked())
-            && let Err(e) = self.command(id, proto::TorrentCommand::Check).await
-        {
+        if self.torrents.get(&id).is_none_or(|t| t.lifecycle.phase.unchecked()) {
+            return;
+        }
+        self.unasked = true;
+        let checked = self.command(id, proto::TorrentCommand::Check).await;
+        self.unasked = false;
+        if let Err(e) = checked {
             warn!("checking torrent {id} once its files are back: {e:?}");
         }
     }
@@ -711,6 +716,7 @@ impl Actor {
             replaced: Default::default(),
             meter: seeding::Meter::new(record.round),
             unnoted: None,
+            asked: false,
             record,
             #[cfg(test)]
             added: 0,
