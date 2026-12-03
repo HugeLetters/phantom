@@ -188,9 +188,81 @@ pub fn try_again() -> &'static str {
     "Try again"
 }
 
-/// The button of a failed Open that checks the torrent's files on disk.
+/// The command that checks a torrent's files on disk: "Check". Also the button of a failed Open.
 pub fn check_files() -> &'static str {
     "Check"
+}
+
+/// The command that starts a torrent again: "Resume".
+pub fn resume() -> &'static str {
+    "Resume"
+}
+
+/// The command that stops a torrent for now: "Pause".
+pub fn pause() -> &'static str {
+    "Pause"
+}
+
+/// The command that opens a torrent's files, or a file: "Open".
+pub fn open() -> &'static str {
+    "Open"
+}
+
+/// The command that takes a torrent out of the list, keeping its files: "Remove". The menus say
+/// how many ([`remove_choice`]).
+pub fn remove() -> &'static str {
+    "Remove"
+}
+
+/// The command that takes a torrent out of the list and its files to the Trash: "Delete". The
+/// menus say how many ([`delete_choice`]).
+pub fn delete() -> &'static str {
+    "Delete"
+}
+
+/// The command that adds a .torrent file picked from disk: "Add file…".
+pub fn add_file() -> &'static str {
+    "Add file…"
+}
+
+/// The command that opens the command palette: "Command palette…".
+pub fn command_palette() -> &'static str {
+    "Command palette…"
+}
+
+/// The Look Preset editor's command that keeps the edits: "Done".
+pub fn done() -> &'static str {
+    "Done"
+}
+
+/// The Look Preset editor's command that drops the edits: "Cancel".
+pub fn cancel() -> &'static str {
+    "Cancel"
+}
+
+/// The Look Preset editor's command that sets both halves back to the defaults: "Restore Defaults".
+pub fn restore_defaults() -> &'static str {
+    "Restore Defaults"
+}
+
+/// The Look Preset editor's command that sets the Light half back to its defaults.
+pub fn restore_light_defaults() -> &'static str {
+    "Restore Defaults ☀"
+}
+
+/// The Look Preset editor's command that sets the Dark half back to its defaults.
+pub fn restore_dark_defaults() -> &'static str {
+    "Restore Defaults ☾"
+}
+
+/// The Look Preset editor's command that gives a joined row a value per half: "Split".
+pub fn split() -> &'static str {
+    "Split"
+}
+
+/// The Look Preset editor's command that gives a split row one value for both halves: "Join".
+pub fn join() -> &'static str {
+    "Join"
 }
 
 /// The row menu's item that moves a torrent's files: "Move to…".
