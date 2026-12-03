@@ -126,7 +126,7 @@ impl Marks {
     /// No byte seen yet, of files `files` (start in the torrent, length) with pieces of `piece_length`.
     fn new(piece_length: u64, files: impl Iterator<Item = (u64, u64)>) -> Self {
         let per = piece_length.div_ceil(BLOCK).max(1);
-        let files = files
+        let files: Vec<Own> = files
             .map(|(start, len)| match (len, piece_length) {
                 (0, _) | (_, 0) => Own { start, len, ..Own::default() },
                 _ => {
