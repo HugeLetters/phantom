@@ -14,7 +14,6 @@ use settings_changes as rules;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::info;
 
-use super::Stored;
 use crate::engine::{self, Destination, Failure};
 use crate::lifetime::{Command, Event, State};
 use crate::run::{Running, Service};
@@ -134,7 +133,7 @@ impl Core {
         // Refused before anything is saved, as when the service is stopping: what's saved is what's
         // applied. Let go before a restart, which waits for every holder of the engine.
         let running = service.running().await?;
-        after.settings.save(&service.dir)?;
+        super::save(&after.settings, &service.dir)?;
         let before = std::mem::replace(&mut self.state.settings, after.settings.clone());
         let before = rules::State { settings: before, changes: self.state.changes.clone() };
         // The settings as saved; their change once it's carried out, with the count.
@@ -177,10 +176,13 @@ impl Core {
         let Some(Start { carried, reply }) = asked else { return Err(Refusal::Stopping.into()) };
         let mut settings = self.state.settings.clone();
         info!(port = ?settings.listen_port, upnp = settings.upnp, "restarting the engine with new settings");
-        // The start decides the port, kept only once it's started.
+        // The start decides the port, kept (saved, published) only once it's started.
         let started = Running::start(&service.dir, &mut settings, carried).await;
         let failed = started.as_ref().err().map(|e| format!("{e:#}"));
         if started.is_ok() {
+            if settings.listen_port != self.state.settings.listen_port {
+                super::keep_port(&settings, &service.dir);
+            }
             self.state.settings = settings.clone();
             self.world = settings;
             self.published();

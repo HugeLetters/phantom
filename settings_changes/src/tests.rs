@@ -1,6 +1,8 @@
 //! The settings machine over every state × event and state × world (the tables), and over
 //! generated sequences checked against the same rows.
 
+use std::num::NonZeroU16;
+
 use machine::{DecideRow, Every, Row, decide_table, every, sequences, table};
 use proptest::prelude::*;
 use proto::Direction;
