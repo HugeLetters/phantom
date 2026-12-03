@@ -54,7 +54,7 @@ An arrow means "imports". A dotted arrow is a dev-dependency: only tests use it.
 |---|---|---|
 | `proto` | The contract: every request, answer and snapshot, as data; where the data dir and socket are; the build id. | [`proto/src/lib.rs`](proto/src/lib.rs) |
 | `machine` | What a machine is: the `Machine` trait, `every!` samples, and the test harness (feature `harness`). | [`machine/src/lib.rs`](machine/src/lib.rs) |
-| `lifecycle` | A torrent's rules both the engine and the GUI's fake run: its lifecycle, a Move's stages, the gate, seeding. Pure: no I/O. | [lifecycle/ARCHITECTURE.md](lifecycle/ARCHITECTURE.md) |
+| `lifecycle` | A torrent's rules both the engine and the GUI's fake run: its lifecycle, a Move's stages, the gate, what progress counts, seeding. Pure: no I/O. | [lifecycle/ARCHITECTURE.md](lifecycle/ARCHITECTURE.md) |
 | `undo` | Undo's machine: the stack, a lane per torrent, what clients see of the torrents as steps make them. Pure. | [`undo/src/lib.rs`](undo/src/lib.rs) |
 | `settings_changes` | The service's settings and their changes, the ones `UndoSetting` takes back. Pure. | [`settings_changes/src/lib.rs`](settings_changes/src/lib.rs) |
 | `client` | What the CLI and the app share: the connection to the service, one method per request, and all text people see (`display`). | [`client/src/lib.rs`](client/src/lib.rs) |

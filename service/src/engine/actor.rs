@@ -76,7 +76,7 @@ use super::store::{Gets, Info, Record, Store};
 use super::trash::{self, Trash, Trashed};
 use super::undo;
 use super::{Failure, Prepared, default_folder};
-use lifecycle::gate;
+use lifecycle::{counting, gate};
 
 mod filetrash;
 pub(super) mod letgo;
@@ -381,9 +381,11 @@ pub(super) struct Torrent {
     /// Its files at their paths (by index), as the last size check found them.
     pub(super) there: BTreeSet<usize>,
     /// Those it gets at their paths that aren't the file its note names (replaced by hand), as the last
-    /// size check that reached them found them, less those a check noted since (kept while its destination is out of reach): out of librqbit (at a start that didn't check it, after a crash or a
-    /// stop), what was had of each isn't shown until a check reads it (ADR 0014: nothing records which
-    /// files were missing).
+    /// look that reached them found them (a size check, or a stat of each as it's taken out of
+    /// librqbit), less those a check noted since; kept while its destination is out of reach. Out of
+    /// librqbit (at a start that didn't check it, after a crash or a stop, or away), what was had of
+    /// each isn't shown until a check reads it ([`counting`]'s `Note::Differs`; ADR 0014: nothing
+    /// records which files were missing).
     pub(super) replaced: BTreeSet<usize>,
     /// Its seeding round, counted at each poll.
     pub(super) meter: seeding::Meter,
@@ -1626,6 +1628,11 @@ impl Actor {
         self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.lib = lib::Lib::Out;
+            // Nothing reads its files now: which were replaced by hand is what a stat of each finds as
+            // it goes, not what the last size check did (#724).
+            if files::unavailable(&torrent.record.destination).is_none() {
+                torrent.replaced = replaced_now(&torrent.record);
+            }
         }
         Ok(())
     }
@@ -1779,7 +1786,11 @@ impl Actor {
             }
             // Out of reach, what was had of one is as unknown as it was until a check reads it (#690).
             Some(Observation::DestinationGone { .. }) => std::mem::take(&mut torrent.replaced),
-            Some(_) | None => BTreeSet::new(),
+            // Nothing statted them: a stat of each tells (#724), as nothing reads them out of librqbit.
+            Some(_) | None => match files::unavailable(&torrent.record.destination) {
+                Some(_) => std::mem::take(&mut torrent.replaced),
+                None => replaced_now(&torrent.record),
+            },
         };
     }
 
@@ -2236,22 +2247,15 @@ impl Actor {
     fn details(&self, id: TorrentId) -> Result<Details, Failure> {
         let record = self.with_info(id)?;
         let torrent = &self.torrents[&id];
-        // Nothing is known of what an unchecked torrent has.
-        let progress = if torrent.lifecycle.phase.unchecked() { &[] } else { torrent.polled.file_progress.as_slice() };
-        let mut files = files(record, progress, &missing(&torrent.lifecycle.phase));
-        uncount(&mut files, torrent);
-        mark_mismatched(&mut files, &torrent.lifecycle.phase);
-        // One let go of, nothing at its path (moved to the Trash, say), shows none of it (#276): its
-        // pieces go once its torrent is added back, and it would download it all set Normal.
-        let letting = record.letting_go.files();
+        let mut files = files(record, &torrent.polled.file_progress, &missing(&torrent.lifecycle.phase));
+        let mismatched = gate::mismatched(&torrent.lifecycle.phase);
         for f in &mut files {
             f.on_disk = torrent.there.contains(&f.index);
-            if letting.contains(&f.index) && !f.on_disk {
-                f.progress_bytes = 0;
-            }
+            f.mismatched = mismatched.contains(&f.index);
         }
         let priorities = self.shown(id).map(|s| s.priorities).unwrap_or_default();
         shown_as(&mut files, &priorities);
+        shown_had(torrent, &torrent.lifecycle, &mut files);
         let location = record.location().context("a torrent with info has a location")?;
         let location = AbsolutePath::new(location).map_err(|p| anyhow!("torrent {id} is at a relative path: {}", p.display()))?;
         Ok(Details { id, files, location })
@@ -2714,14 +2718,6 @@ fn missing(phase: &Phase) -> BTreeSet<usize> {
     }
 }
 
-/// `files` as shown of a torrent in `phase`: one that isn't its own is marked so, with none of it had.
-fn mark_mismatched(files: &mut [File], phase: &Phase) {
-    let mismatched = gate::mismatched(phase);
-    for f in files.iter_mut().filter(|f| mismatched.contains(&f.index)) {
-        (f.mismatched, f.progress_bytes) = (true, 0);
-    }
-}
-
 /// Updates `uncounted` as a torrent's phase goes from `before` to `next`: files that can't be read
 /// are added as it's set aside, kept while a check is yet to end, forgotten once none is.
 pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, next: &Phase) {
@@ -2733,14 +2729,90 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
     }
 }
 
-/// `files` as shown: none counted of those whose bytes can't be read now, nor, out of librqbit, of
-/// those replaced by hand at their paths ([`Torrent::replaced`]).
-fn uncount(files: &mut [File], torrent: &Torrent) {
-    let out = matches!(torrent.lib, lib::Lib::Out) && !matches!(torrent.lifecycle.phase, Phase::Moving { .. });
-    let unknown = |i: &usize| torrent.polled.uncounted.contains(i) || (out && torrent.replaced.contains(i));
-    for f in files.iter_mut().filter(|f| unknown(&f.index)) {
-        f.progress_bytes = 0;
+/// `files` of torrent `t` (as listed, with the priorities shown) with what's shown had of each, as
+/// [`counting`] decides from what the engine knows, and the bar: of `t` shown with `lifecycle` (the
+/// one commands waiting for it will leave it in, #190), its own lifecycle telling a check under way.
+fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Shown {
+    let phase = &t.lifecycle.phase;
+    let (missing, theirs, letting) = (missing(phase), gate::mismatched(phase), t.record.letting_go.files());
+    let check = match lifecycle.status(t.polled.finished) {
+        _ if lifecycle.phase.unchecked() => counting::Check::Cancelled,
+        Some(Status::Checking) if t.lifecycle.status(t.polled.finished) == Some(Status::Checking) => {
+            counting::Check::UnderWay { checked: t.polled.checked_bytes }
+        }
+        // None yet of a check that waits to start.
+        Some(Status::Checking) => counting::Check::Due,
+        _ => counting::Check::Done,
+    };
+    // Out of reach, a partly deleted one too, which librqbit still holds stopped (#297, #724); out of
+    // librqbit, but not as a Move takes it out, which adds it back with its pieces.
+    let librqbit = match phase {
+        Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { away: Some(_), .. } => counting::Held::Away,
+        Phase::Moving { .. } => counting::Held::Holds,
+        _ if matches!(t.lib, lib::Lib::Out) => counting::Held::Out,
+        _ => counting::Held::Holds,
+    };
+    let at = |i: usize| match () {
+        () if missing.contains(&i) => counting::At::Missing,
+        () if theirs.contains(&i) => counting::At::NotItsOwn,
+        () if t.polled.uncounted.contains(&i) => counting::At::Unreadable,
+        // Its pieces go once it's added back, whatever librqbit says till then.
+        () if letting.contains(&i) => counting::At::LetGo,
+        () => counting::At::Present,
+    };
+    let facts: Vec<counting::File> = files
+        .iter()
+        .map(|f| counting::File {
+            size: f.size_bytes,
+            had: t.polled.file_progress.get(f.index).copied().unwrap_or(0),
+            wanted: f.priority,
+            at: at(f.index),
+            note: if t.replaced.contains(&f.index) { counting::Note::Differs } else { counting::Note::Same },
+        })
+        .collect();
+    let counted = counting::counted(&counting::Torrent { check, librqbit, files: &facts });
+    for (f, had) in files.iter_mut().zip(counted.files) {
+        f.progress_bytes = had;
     }
+    counted.progress
+}
+
+/// The torrent's files (as [`files`]) with `had` of each, by index, as counted with nothing else
+/// known of them: none of one let go of.
+fn had_of(record: &Record, had: &[u64]) -> Vec<File> {
+    let mut files = files(record, had, &BTreeSet::new());
+    let letting = record.letting_go.files();
+    let facts: Vec<counting::File> = files
+        .iter()
+        .map(|f| counting::File {
+            size: f.size_bytes,
+            had: f.progress_bytes,
+            wanted: f.priority,
+            at: if letting.contains(&f.index) { counting::At::LetGo } else { counting::At::Present },
+            note: counting::Note::Same,
+        })
+        .collect();
+    let counted = counting::counted(&counting::Torrent { check: counting::Check::Done, librqbit: counting::Held::Holds, files: &facts });
+    for (f, had) in files.iter_mut().zip(counted.files) {
+        f.progress_bytes = had;
+    }
+    files
+}
+
+/// The files it gets at their paths that aren't the one their note names (replaced by hand), as a
+/// stat of each finds now ([`Torrent::replaced`]).
+fn replaced_now(record: &Record) -> BTreeSet<usize> {
+    let paths = record.paths();
+    record
+        .normal()
+        .into_iter()
+        .filter(|i| {
+            paths
+                .get(*i)
+                .and_then(|p| notes::Identity::at(p))
+                .is_some_and(|at| notes::noted(record.notes.get(i), Some(&at)) == lifecycle::disk::Noted::Differs)
+        })
+        .collect()
 }
 
 /// What [`trash::plan`] decides from, for the torrent: from its record alone, without the disk.
@@ -2793,7 +2865,7 @@ fn expected(torrent: &Torrent) -> Vec<Expected> {
         Phase::DestinationUnavailable { .. } => torrent.record.had.clone(),
         _ => progress(torrent),
     };
-    files(&torrent.record, &had, &BTreeSet::new())
+    had_of(&torrent.record, &had)
         .into_iter()
         .filter(|f| f.priority == Priority::Normal)
         .map(|f| Expected { index: f.index, path: paths[f.index].clone(), size_bytes: f.size_bytes, progress_bytes: f.progress_bytes })
@@ -2829,11 +2901,9 @@ fn fetching_info(id: TorrentId, t: &Torrent, lifecycle: &State) -> Option<Torren
 
 /// The torrent's files, without BEP 47 padding (which only aligns the others and is never written),
 /// with the priorities its record says. `progress` is librqbit's bytes per file, empty while
-/// checking. `missing` files are gone from disk, so none of them is downloaded, whatever librqbit
-/// thinks.
+/// checking, as it says it: what's shown of each is [`shown_had`]'s. `missing` files are marked so.
 pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>) -> Vec<File> {
     let Some(info) = &record.info else { return Vec::new() };
-    let letting = record.letting_go.files();
     info.files
         .iter()
         .enumerate()
@@ -2842,12 +2912,7 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
             index,
             path: record.file_path(f),
             size_bytes: f.len,
-            // Let go of, it has none of it, whatever librqbit says until it's added back without it.
-            progress_bytes: if missing.contains(&index) || letting.contains(&index) {
-                0
-            } else {
-                progress.get(index).copied().unwrap_or(0)
-            },
+            progress_bytes: progress.get(index).copied().unwrap_or(0),
             priority: if record.gets(index) { Priority::Normal } else { Priority::Off },
             missing: missing.contains(&index),
             mismatched: false,
@@ -2863,24 +2928,11 @@ fn torrent_info(id: TorrentId, t: &Torrent, priorities: &BTreeMap<usize, Priorit
     // Size and progress from the files you're getting: librqbit counts whole pieces, which
     // spill into neighbouring files that may be Off.
     let mut files = files(&t.record, &stats.file_progress, &missing(&t.lifecycle.phase));
-    uncount(&mut files, t);
-    mark_mismatched(&mut files, &t.lifecycle.phase);
     shown_as(&mut files, priorities);
-    let normal = || files.iter().filter(|f| f.priority == Priority::Normal);
-    let size_bytes = normal().map(|f| f.size_bytes).sum();
+    let size_bytes = files.iter().filter(|f| f.priority == Priority::Normal).map(|f| f.size_bytes).sum();
     let status = lifecycle.status(stats.finished)?;
     // Shown as commands waiting for it will leave it (#190): its rates and progress are of that too.
-    let checking = t.lifecycle.status(stats.finished) == Some(Status::Checking);
-    let progress_bytes = match status {
-        // How much has been checked so far; none yet of a check that waits to start.
-        Status::Checking if checking => stats.checked_bytes.min(size_bytes),
-        Status::Checking => 0,
-        // Its check was cancelled: nothing is known until it's checked.
-        _ if lifecycle.phase.unchecked() => 0,
-        // Any other status: what librqbit last said it has, file by file. A check under way (in
-        // one taken out of librqbit mid-check, say) isn't progress (#141).
-        _ => normal().map(|f| f.progress_bytes).sum(),
-    };
+    let progress_bytes = shown_had(t, lifecycle, &mut files).bytes();
     let same = t.lifecycle.status(stats.finished).as_ref() == Some(&status);
     Some(TorrentInfo {
         id,
@@ -2924,8 +2976,8 @@ impl Polled {
     /// What librqbit last said of `record`'s torrent, before it has it again: it `had` this of each
     /// file (as the service stopped), and is finished once it has every file it gets.
     fn kept(record: &Record, had: Vec<u64>) -> Self {
-        let finished = !had.is_empty()
-            && files(record, &had, &BTreeSet::new()).iter().all(|f| f.priority == Priority::Off || f.progress_bytes >= f.size_bytes);
+        let finished =
+            !had.is_empty() && had_of(record, &had).iter().all(|f| f.priority == Priority::Off || f.progress_bytes >= f.size_bytes);
         Self { finished, file_progress: had, ..Self::default() }
     }
 

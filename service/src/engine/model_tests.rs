@@ -56,6 +56,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use lifecycle::counting;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::Config;
@@ -447,7 +448,58 @@ struct Stash {
     checking: bool,
 }
 
+/// What the model knows of a pack, as [`counting::counted`] decides from it.
+struct Facts {
+    check: counting::Check,
+    librqbit: counting::Held,
+    files: Vec<counting::File>,
+}
+
 impl Pack {
+    /// What it knows of the pack, for [`counting`] to decide what's shown had: its own facts, worked
+    /// out as the model does, never what's counted.
+    fn counting(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> Facts {
+        let check = match self.status() {
+            _ if self.unchecked => counting::Check::Cancelled,
+            Status::Checking => counting::Check::UnderWay { checked: 0 },
+            _ => counting::Check::Done,
+        };
+        // Away, partly deleted too (#694, #724); out of librqbit since a restart or a Move.
+        let librqbit = match (self.unavailable, self.out) {
+            (true, _) => counting::Held::Away,
+            (false, true) => counting::Held::Out,
+            (false, false) => counting::Held::Holds,
+        };
+        // One whose files don't match: a file not its own.
+        let theirs = |f: usize| matches!(self.status(), Status::FilesDontMatch) && self.theirs.contains(&f);
+        // The file at its path isn't the one noted. Away, nothing looks at its paths: those replaced as
+        // it went stay so, deleted since or not (#707, #734). While its Delete waits, it's listed as it
+        // was (#706). Only those it gets are size-checked, as the engine's (`Torrent::replaced`).
+        let differs = |f: usize| {
+            !self.off[f]
+                && match self.unavailable {
+                    true => self.went_replaced[f],
+                    false => (disk[f] != OnDisk::Absent || self.deleting) && matches!(self.noted[f], Note::Of(i) if i != inodes[f]),
+                }
+        };
+        let files = (0..FILES)
+            .map(|f| counting::File {
+                size: FULL,
+                had: if self.have[f] { FULL } else { 0 },
+                wanted: if self.off[f] { Priority::Off } else { Priority::Normal },
+                at: match () {
+                    () if self.missing.contains(&f) => counting::At::Missing,
+                    () if theirs(f) => counting::At::NotItsOwn,
+                    () if self.uncounted.contains(&f) => counting::At::Unreadable,
+                    // One let go of has none of it had already (`lets_go`).
+                    () => counting::At::Present,
+                },
+                note: if differs(f) { counting::Note::Differs } else { counting::Note::Same },
+            })
+            .collect();
+        Facts { check, librqbit, files }
+    }
+
     /// File `f` is let go of: librqbit's handle is closed, and none of its pieces are had.
     fn lets_go(&mut self, f: usize) {
         self.letting_go |= self.have[f];
@@ -1681,26 +1733,11 @@ impl Model {
                 },
                 Torrent::Pack(p) => {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
-                    // Out of librqbit, one replaced by hand at its path isn't counted till a check reads it,
-                    // nor while its Delete waits, which lists it as it was (#706). Away (partly deleted
-                    // too, #694, #724), nothing looks at its paths: those replaced as it went stay so,
-                    // deleted since or not (#707, #734).
-                    let replaced = |f: usize| match p.unavailable {
-                        true => p.went_replaced[f],
-                        false => p.out && (disk[f] != OnDisk::Absent || p.deleting) && matches!(p.noted[f], Note::Of(i) if i != inodes[f]),
-                    };
-                    // One whose files don't match shows none had of a file not its own (the engine's
-                    // `mark_mismatched`), whatever was had of it before.
-                    let mismatched = |f: usize| matches!(p.status(), Status::FilesDontMatch) && p.theirs.contains(&f);
-                    let counted = |f: usize| {
-                        !p.off[f] && p.have[f] && !p.missing.contains(&f) && !p.uncounted.contains(&f) && !replaced(f) && !mismatched(f)
-                    };
-                    // How far a check has got isn't the model's to say; nothing is known of one not checked.
-                    let progress_bytes = match p.status() {
-                        _ if p.unchecked => 0,
-                        Status::Checking => 0,
-                        _ => (0..FILES).filter(|&f| counted(f)).count() as u64 * FULL,
-                    };
+                    let facts = p.counting(disk, inodes);
+                    let check = facts.check;
+                    let counted = counting::counted(&counting::Torrent { check, librqbit: facts.librqbit, files: &facts.files });
+                    // How far a check has got isn't the model's to say (it passes none read).
+                    let progress_bytes = counted.progress.bytes();
                     // Listed again as it was while its aborted Delete is undone: its details come once it's back.
                     let files = match p.deleting {
                         true => Vec::new(),
@@ -1718,7 +1755,7 @@ impl Model {
                     // A Delete takes a file its note names at its path, whatever the last check found there.
                     let noted_now = |f: usize| (disk[f] != OnDisk::Absent && p.noted[f] == Note::Read) || p.noted[f] == Note::Of(inodes[f]);
                     let off_had = match offers(&p.status()) && !files.is_empty() {
-                        true => (0..FILES).filter(|&f| p.off[f]).map(|f| p.have[f]).collect(),
+                        true => counted.off_had(&counting::Torrent { check, librqbit: facts.librqbit, files: &facts.files }),
                         false => Vec::new(),
                     };
                     Listed {
@@ -5496,6 +5533,63 @@ fn an_off_file_set_normal_after_an_undone_held_delete_and_a_crash() {
         Burst(vec![HoldTrash, Delete(0)]),
         Undo,
         Kill,
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
+    ]);
+}
+
+/// #724, found by the deep hunt: the person's file beside a torrent makes its Delete go file by file,
+/// the trash refuses one, and the Delete stops partway; a file is put back by hand (before the Delete
+/// or after it, or overwritten and the one refused: #735's Long runs), then the destination goes. No check has read the file put back, and nothing reads it
+/// while it's away: what was had of it isn't shown (ADR 0014, `Torrent::replaced`, `counting::Held::Away`),
+/// though librqbit still holds the partly deleted torrent, stopped (#297). The engine counted it.
+#[test]
+fn a_file_put_back_by_hand_isnt_counted_once_its_partly_deleted_torrents_destination_is_gone() {
+    use Step::*;
+    // On pack 1 too: master's Long runs on `1a689aac`.
+    for pack in [0, 1] {
+        replay(&[
+            Add { pack: Some(pack), paused: false },
+            WriteMine { pack },
+            Refuse(Some((pack, Some(0)))),
+            Delete(0),
+            PutBack { pack, file: 0 },
+            DestinationGone { pack },
+        ]);
+    }
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        WriteMine { pack: 0 },
+        Refuse(Some((0, Some(1)))),
+        PutBack { pack: 0, file: 1 },
+        Delete(0),
+        DestinationGone { pack: 0 },
+    ]);
+    replay(&[
+        Add { pack: Some(1), paused: true },
+        Add { pack: Some(0), paused: false },
+        Overwrite { pack: 0, file: 0 },
+        WriteMine { pack: 0 },
+        Refuse(Some((0, Some(0)))),
+        Selection { delete: true, ids: vec![0, 1] },
+        DestinationGone { pack: 0 },
+    ]);
+}
+
+/// #756, found by master's Long runs: a file set Off, the person's copy put back at its path by
+/// hand, a Delete held at the trash's gate and undone, then the file set Normal again. The person's
+/// file isn't the torrent's: its files don't match, and none of it is shown had (the engine's
+/// `counting::At::NotItsOwn`, #732).
+#[test]
+fn an_off_file_put_back_by_hand_then_a_held_delete_undone_and_the_file_set_normal() {
+    use Step::*;
+    replay(&[
+        HoldTrash,
+        Add { pack: Some(0), paused: false },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        PutBack { pack: 0, file: 1 },
+        Delete(0),
+        Undo,
+        ReleaseTrash,
         SetPriority { id: 0, file: 1, priority: Priority::Normal },
     ]);
 }
