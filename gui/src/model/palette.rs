@@ -74,7 +74,7 @@ use crate::ui::Icon;
 use crate::windows::Which;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum State {
+enum State {
     #[default]
     Closed,
     /// Open, the `at`-th command highlighted.
@@ -82,7 +82,7 @@ pub enum State {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
+enum Event {
     Open,
     /// Up a list of `n` commands.
     Up {
@@ -96,7 +96,7 @@ pub enum Event {
     Close,
 }
 
-pub fn decide(state: State, event: Event) -> State {
+fn decide(state: State, event: Event) -> State {
     match (state, event) {
         (_, Event::Open) => State::Open { at: 0 },
         (State::Closed, Event::Up { .. } | Event::Down { .. } | Event::Close) | (State::Open { .. }, Event::Close) => State::Closed,
@@ -900,7 +900,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Opt
 /// Whether `word` is a typo of `target`: within the edits its length allows (under 4 letters none, 4
 /// to 7 one, 8 or more two) of the whole `target` or of its start as long as `word`, so a half-typed
 /// word with a typo still matches ("vrif" is "verify").
-pub fn typo(word: &str, target: &str) -> bool {
+fn typo(word: &str, target: &str) -> bool {
     let word: Vec<char> = word.chars().collect();
     let target: Vec<char> = target.chars().collect();
     let allowed = match word.len() {
@@ -914,7 +914,7 @@ pub fn typo(word: &str, target: &str) -> bool {
 
 /// The Damerau–Levenshtein distance (optimal string alignment): the fewest insertions, deletions,
 /// substitutions and swaps of two neighbours turning `a` into `b`.
-pub fn distance(a: &[char], b: &[char]) -> usize {
+fn distance(a: &[char], b: &[char]) -> usize {
     let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
     for (i, row) in d.iter_mut().enumerate() {
         row[0] = i;
@@ -953,7 +953,7 @@ impl Entry {
 /// ignored) in order in it, the best way of placing them. A letter starting a word scores most, then
 /// one right after the last; a match from the label's first letter more still. `Some(0)` for an
 /// empty query.
-pub fn score(query: &str, label: &str) -> Option<i32> {
+fn score(query: &str, label: &str) -> Option<i32> {
     align(query, label, false)
 }
 
@@ -995,7 +995,7 @@ fn align(query: &str, label: &str, first_starts_word: bool) -> Option<i32> {
 /// word, or follows the one before it inside a run that began at a word's start. Initials ("cml"),
 /// word-start runs ("comli") and a word's start ("sto") are; letters inside words ("start" in Stop
 /// seeding at ratio) aren't.
-pub fn anchored(query: &str, name: &str) -> bool {
+fn anchored(query: &str, name: &str) -> bool {
     let query: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
     let label: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
     if query.is_empty() {
@@ -1128,7 +1128,7 @@ fn candidate<H: Host>(s: &H, entry: &Entry) -> Option<LookPreset> {
 /// Shows in both windows what the choice under the pointer, or else the highlighted one, would
 /// leave the Look as, nothing kept; with no choices listed, or the palette closed, the Look as it is.
 /// Called wherever the highlight or the pointer moves.
-pub fn sync_preview<H: Host>(s: &H) {
+fn sync_preview<H: Host>(s: &H) {
     let shown = match &s.palette().sub {
         Some(_) if s.palette().is_open() => {
             let list = listed(s);
@@ -1446,7 +1446,7 @@ impl Host for Phantom {
     fn flip_switch(&mut self, switch: Switch, name: &str) {
         let Some(on) = self.service_settings.as_ref().map(|settings| switch.stored(settings)) else { return };
         let words = format!("{name}: {}", on_off(!on));
-        st::send(self, switch.set(!on), move |s| s.tell(words));
+        super::send_setting(self, switch.set(!on), move |s| s.tell(words));
     }
 
     fn set_theme(&mut self, side: Side, key: &'static str, value: Value) {

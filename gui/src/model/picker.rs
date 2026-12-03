@@ -106,9 +106,10 @@ pub fn next(state: &State, open: &Option<Ticket>) -> Option<Do> {
 
 /// The queue as a [`Machine`](machine::Machine), given the add its picker is open for. Only ever
 /// named, as a type.
-#[allow(dead_code)]
+#[cfg(test)]
 pub struct Picker;
 
+#[cfg(test)]
 impl machine::Machine for Picker {
     type State = State;
     type Event = Event;

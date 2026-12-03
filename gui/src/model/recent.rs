@@ -15,7 +15,7 @@ use crate::settings::file;
 pub const SETTING: &str = "recent_folders";
 
 /// The most recent folders kept, and offered.
-pub const MOST: usize = 5;
+const MOST: usize = 5;
 
 /// The folders torrents were last moved to, newest first, at most [`MOST`], each once.
 #[derive(Default)]

@@ -11,7 +11,7 @@ use proto::{TorrentId, TorrentInfo};
 use crate::commands;
 
 /// How long a put-back lasts before its row says Restoring.
-pub const AFTER: f64 = 0.5;
+const AFTER: f64 = 0.5;
 
 /// The torrents being put back, each by when the app first saw it, as of the last frame.
 #[derive(Debug, Default)]

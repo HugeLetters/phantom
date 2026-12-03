@@ -782,7 +782,7 @@ pub fn selected_files(pane: &DetailsPane) -> Vec<usize> {
 }
 
 /// The priority after `p` in the cycle a click on a file's priority steps through.
-pub fn next_priority(p: Priority) -> Priority {
+fn next_priority(p: Priority) -> Priority {
     match p {
         Priority::Normal => Priority::Off,
         Priority::Off => Priority::Normal,
@@ -1309,6 +1309,28 @@ pub fn sort_files(details: &mut Details, column: &str, dir: SortDir) {
             _ => a.index.cmp(&b.index),
         })
     });
+}
+
+/// Sends `setting` from the main window: Settings shows its answer at its row if it's open, and
+/// `told` runs once it's made a change. The palette's (#434) and Settings' own: main-window code,
+/// since the main window has the service.
+pub fn send_setting(s: &mut Phantom, setting: proto::Setting, told: impl FnOnce(&mut Phantom) + Send + 'static) {
+    let by = crate::changes::sent(s, setting.name());
+    let done = settings::answer(settings::Row::Service(setting.name()));
+    s.service.set_setting(
+        setting,
+        Some(by),
+        Box::new(move |s: &mut Phantom, result: Result<proto::SettingSet, client::Failure>, tx: &mut Tx| {
+            crate::changes::answered(s, by, result.as_ref().ok());
+            if let Ok(set) = &result {
+                s.service_settings = Some(set.settings.clone());
+                if set.change.is_some() {
+                    told(s);
+                }
+            }
+            done(s, result.map(|set| set.settings), tx);
+        }),
+    );
 }
 
 #[cfg(test)]

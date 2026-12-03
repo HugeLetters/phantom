@@ -190,7 +190,7 @@ pub const TOGGLE: f32 = 36.0;
 pub const ROW: f32 = 28.0;
 pub const TABLE_HEADER: f32 = 30.0;
 /// The rows the list always keeps under its header, however tall the pane.
-pub const LIST_ROWS: usize = 3;
+const LIST_ROWS: usize = 3;
 /// The list's least height: its header and [`LIST_ROWS`] rows.
 pub const LIST_MIN: f32 = TABLE_HEADER + LIST_ROWS as f32 * ROW;
 /// The divider between the list and the pane, which drags.
@@ -368,7 +368,7 @@ impl Kept {
 /// A column's edge being dragged: the width it's dragged to so far, and, while Name was taking
 /// the rest, the width it was fixed at as another column's drag began.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Resizing {
+pub struct ColumnResize {
     pub column: Column,
     pub width: f32,
     name: Option<f32>,
@@ -376,7 +376,7 @@ pub struct Resizing {
 
 /// A column being dragged along the header: the order before the drag, put back if it's cancelled.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Moving {
+pub struct ColumnDrag {
     pub column: Column,
     before: ColumnOrder,
 }
@@ -390,11 +390,11 @@ pub struct WindowPrefs {
     /// The divider's height while it's being dragged, not kept until it's let go.
     pub dragging: Option<f32>,
     /// The column being dragged along the header: the order changes as it goes, kept when let go.
-    pub moving: Option<Moving>,
+    pub moving: Option<ColumnDrag>,
     /// The last press on a header moved its column: it doesn't sort too.
     pub moved: bool,
     /// The column whose edge is being dragged: kept when let go.
-    pub resizing: Option<Resizing>,
+    pub resizing: Option<ColumnResize>,
     keep: Option<Rc<dyn Fn(&'static str, serde_json::Value)>>,
 }
 
@@ -450,7 +450,7 @@ impl WindowPrefs {
     pub fn width(&self, column: Column) -> Option<f32> {
         match self.resizing {
             Some(r) if r.column == column => Some(r.width),
-            Some(Resizing { name: Some(w), .. }) if column == Column::Name => Some(w),
+            Some(ColumnResize { name: Some(w), .. }) if column == Column::Name => Some(w),
             _ => self.kept.widths.0.get(&column).copied(),
         }
     }
@@ -460,7 +460,7 @@ impl WindowPrefs {
     pub fn resize_to(&mut self, column: Column, width: f32, name: Option<f32>) {
         let before = self.resizing.filter(|r| r.column == column).and_then(|r| r.name);
         let name = (column != Column::Name && !self.kept.widths.0.contains_key(&Column::Name)).then(|| name.or(before)).flatten();
-        self.resizing = Some(Resizing { column, width, name });
+        self.resizing = Some(ColumnResize { column, width, name });
     }
 
     /// The drag of the edge let go: the widths are kept, or, `cancelled`, forgotten.
@@ -493,7 +493,7 @@ impl WindowPrefs {
 
     /// A drag on `column`'s header began.
     pub fn start_move(&mut self, column: Column) {
-        self.moving = Some(Moving { column, before: self.kept.order.clone() });
+        self.moving = Some(ColumnDrag { column, before: self.kept.order.clone() });
     }
 
     /// The dragged column is over index `to` of those `shown` (in order, the dragged one among
