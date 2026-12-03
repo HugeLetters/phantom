@@ -1,6 +1,6 @@
 # Surprises stop; Check decides
 
-Status: accepted. Amends [ADR 0008](0008-undo-is-inverse-commands-in-the-service.md): its no-check undo, all-or-nothing undo, crash-finishing and trashed-file reading are superseded, as marked there.
+Status: accepted; amended by [ADR 0015](0015-one-model-for-files.md), which replaces its bar, zero-piece rule, Move refusal, cancelled-check rule, crash handling of undo and Delete, and undo after a re-download. Amends [ADR 0008](0008-undo-is-inverse-commands-in-the-service.md): its no-check undo, all-or-nothing undo, crash-finishing and trashed-file reading are superseded, as marked there.
 
 ## Context
 

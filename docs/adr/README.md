@@ -18,7 +18,8 @@ before changing its area.
 | [0011](0011-look-presets.md) | Look Presets: a theme and its settings per Appearance | Current |
 | [0012](0012-the-record-in-a-database.md) | The torrents' records are a libsql database, saved as transactions of what changed | Current |
 | [0013](0013-commands-declared-once-offered-by-what-is-shown.md) | Commands are declared once and offered by what's on screen | Current |
-| [0014](0014-surprises-stop-check-decides.md) | Surprises stop; Check decides | Current; its plan is being built |
+| [0014](0014-surprises-stop-check-decides.md) | Surprises stop; Check decides | Current; amended by 0015 |
+| [0015](0015-one-model-for-files.md) | One model for files: three kinds of piece, file-by-file Move, one rule at start | Current; its plan is being built |
 
 **A new ADR** is titled with its decision as a sentence. It says what was decided and why, then
 lists the options rejected, one line each with the reason: that list is what stops the question
