@@ -21,7 +21,7 @@ use crate::run::Running;
 
 /// What the actor asks of the service it runs in, which owns the lifetime and the engine slot
 /// alone (`run::Service`).
-pub trait Effects: Send + Sync + 'static {
+pub(crate) trait Effects: Send + Sync + 'static {
     /// The engine, to carry a change out on: at once, or once a restart is over; refused once the
     /// service is stopping.
     fn engine(&self) -> impl Future<Output = Result<Arc<Running>, Refusal>> + Send;
