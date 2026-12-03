@@ -1383,3 +1383,95 @@ fn a_file_trash_is_undone_only_where_trashing_files_would_do_something() {
         assert_eq!(got.is_ok(), does, "it agrees with what moving files to the Trash does: {state:?}");
     }
 }
+
+/// A Rename's undo refused as a Rename is says why in Undo's words, one row per refusal (and per
+/// reason a Rename isn't done): a name taken, the torrent busy, its destination away; the rest as the
+/// refusal itself.
+#[test]
+fn a_renames_undo_refused_says_why_in_undos_words() {
+    use proto::{Action, Kept, KeptWhy, Named, NotMoved, TorrentRefusal as R, Unavailable};
+    let path = |p: &str| proto::AbsolutePath::new(p).unwrap();
+    let reason = Unavailable::FolderMissing { path: path("/to") };
+    let not_renamed = |why| R::NotRenamed { name: "t".into(), why };
+    let found = proto::Found { path: path("/to/t"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
+    let kept = vec![Kept { path: path("/to/t"), why: KeptWhy::NoTrash }];
+    let taken = CantUndo::PathTaken { path: path("/to/t") };
+    let rows: Vec<(R, Option<CantUndo>)> = vec![
+        (R::NameTaken { path: path("/to/t") }, Some(taken.clone())),
+        (R::NameOfAnother { path: path("/to/t"), other: "o".into() }, Some(taken.clone())),
+        (R::AnothersFiles { path: path("/to/t") }, Some(taken.clone())),
+        (not_renamed(NotMoved::Taken { path: path("/to/t") }), Some(taken)),
+        (R::NotInList, Some(CantUndo::NotInList)),
+        (R::Deleting, Some(CantUndo::Deleting)),
+        (R::PartlyDeleted, Some(CantUndo::Deleting)),
+        (
+            R::DestinationUnavailable { action: Action::Rename, reason: reason.clone() },
+            Some(CantUndo::Destination { reason: reason.clone() }),
+        ),
+        (not_renamed(NotMoved::Unavailable { reason: reason.clone() }), Some(CantUndo::Destination { reason })),
+        (R::Moving, Some(CantUndo::Busy)),
+        (R::WaitingToMove, Some(CantUndo::Busy)),
+        (R::BeingPutBack, Some(CantUndo::Busy)),
+        (not_renamed(NotMoved::NotAFolder { path: path("/to/t") }), Some(CantUndo::NotAFolder { path: path("/to/t") })),
+        // As the refusal itself.
+        (not_renamed(NotMoved::Cancelled), None),
+        (R::NoInfoYet, None),
+        (R::NotChecking, None),
+        (R::NothingToDownloadOver, None),
+        (R::UsedBy { other: Named { id: 2, name: "o".into() }, path: path("/to/t") }, None),
+        (R::FetchFailed, None),
+        (R::NoFile { index: 0 }, None),
+        (R::NotTrashed { name: "t".into(), kept: kept.clone() }, None),
+        (R::FilesNotTrashed { name: "t".into(), kept }, None),
+        (R::Clash { files: vec![found] }, None),
+        (R::IntoItself, None),
+        (R::AlreadyThere, None),
+        (R::NotMoved { name: "t".into(), why: NotMoved::DiskFull }, None),
+        (R::FilesMissing, None),
+        (R::BeingChecked, None),
+        (R::OnlyCase, None),
+        (R::OnlyNormalization, None),
+        (R::ClashChanged { path: path("/to/t") }, None),
+        (R::NotWaitingToMove, None),
+    ];
+    // Every refusal has a row: a new one is a new arm here, then a new row.
+    fn kind(why: &R) -> u8 {
+        match why {
+            R::NotInList => 0,
+            R::NoInfoYet => 1,
+            R::NotChecking => 2,
+            R::NothingToDownloadOver => 3,
+            R::UsedBy { .. } => 4,
+            R::FetchFailed => 5,
+            R::Deleting => 6,
+            R::PartlyDeleted => 7,
+            R::DestinationUnavailable { .. } => 8,
+            R::NoFile { .. } => 9,
+            R::NotTrashed { .. } => 10,
+            R::FilesNotTrashed { .. } => 11,
+            R::Moving => 12,
+            R::WaitingToMove => 13,
+            R::NotWaitingToMove => 14,
+            R::BeingPutBack => 15,
+            R::Clash { .. } => 16,
+            R::ClashChanged { .. } => 17,
+            R::AnothersFiles { .. } => 18,
+            R::IntoItself => 19,
+            R::AlreadyThere => 20,
+            R::NotMoved { .. } => 21,
+            R::FilesMissing => 22,
+            R::BeingChecked => 23,
+            R::NameTaken { .. } => 24,
+            R::NameOfAnother { .. } => 25,
+            R::OnlyCase => 26,
+            R::OnlyNormalization => 27,
+            R::NotRenamed { .. } => 28,
+        }
+    }
+    let kinds: BTreeSet<u8> = rows.iter().map(|(why, _)| kind(why)).collect();
+    assert_eq!(kinds, (0..=28).collect(), "a row for every refusal");
+    for (why, want) in rows {
+        let want = want.unwrap_or_else(|| CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id: 7, why: why.clone() }) });
+        assert_eq!(rename_undo_refused(7, why.clone()), want, "{why:?}");
+    }
+}

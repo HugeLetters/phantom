@@ -730,6 +730,41 @@ pub fn undone(
     Err(proto::Refusal::Undo { undo, why, stranded })
 }
 
+/// What a Rename's undo of torrent `id` says when it's refused as a Rename is, for `why` (the ladder
+/// chose it): the name it goes back to is taken, say. The engine's and the fake's.
+pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> CantUndo {
+    use proto::{NotMoved, TorrentRefusal as R};
+    match why {
+        R::NameTaken { path } | R::NameOfAnother { path, .. } | R::AnothersFiles { path } => CantUndo::PathTaken { path },
+        R::NotInList => CantUndo::NotInList,
+        R::Deleting | R::PartlyDeleted => CantUndo::Deleting,
+        R::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
+        R::Moving | R::WaitingToMove | R::BeingPutBack => CantUndo::Busy,
+        R::NotRenamed { why: NotMoved::NotAFolder { path }, .. } => CantUndo::NotAFolder { path },
+        R::NotRenamed { why: NotMoved::Taken { path }, .. } => CantUndo::PathTaken { path },
+        R::NotRenamed { why: NotMoved::Unavailable { reason }, .. } => CantUndo::Destination { reason },
+        why @ (R::NotRenamed { .. }
+        | R::NoInfoYet
+        | R::NotChecking
+        | R::NothingToDownloadOver
+        | R::UsedBy { .. }
+        | R::FetchFailed
+        | R::NoFile { .. }
+        | R::NotTrashed { .. }
+        | R::FilesNotTrashed { .. }
+        | R::Clash { .. }
+        | R::IntoItself
+        | R::AlreadyThere
+        | R::NotMoved { .. }
+        | R::FilesMissing
+        | R::BeingChecked
+        | R::OnlyCase
+        | R::OnlyNormalization
+        | R::ClashChanged { .. }
+        | R::NotWaitingToMove) => CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id, why }) },
+    }
+}
+
 /// Whether the files a Move to Trash moved can be put back into a torrent that's `torrent` now
 /// (its lifecycle; `None`: not in the list): the torrent must be one moving files to the Trash would do
 /// something to now, and its destination reachable. Nothing is found by looking at the disk here;

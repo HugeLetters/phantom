@@ -1753,7 +1753,7 @@ impl MemoryService {
             let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
             let renamed = if same { self.rename(id, was) } else { Err(TorrentRefusal::NotInList) };
             return renamed.map(|_| left.undoable(of)).map_err(|why| {
-                let why = Self::undo_refused(id, why);
+                let why = ::undo::rename_undo_refused(id, why);
                 Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() })
             });
         }
