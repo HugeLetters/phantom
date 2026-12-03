@@ -1,4 +1,4 @@
-//! The fake's refusal of a Move to Trash's undo is the engine's (`lifecycle::undo::files_back`), for
+//! The fake's refusal of a Move to Trash's undo is the engine's (`::undo::files_back`), for
 //! every state the torrent can be in: the fake adds no word of its own.
 
 use ::machine::Every;
@@ -25,7 +25,7 @@ fn refused_in(state: &State) -> Option<CantUndo> {
 #[test]
 fn the_fake_refuses_a_move_to_trashs_undo_as_the_engine_does() {
     for state in State::every() {
-        assert_eq!(refused_in(&state), lifecycle::undo::files_back(Some(&state)).err(), "{state:?}");
+        assert_eq!(refused_in(&state), ::undo::files_back(Some(&state)).err(), "{state:?}");
     }
     let fetch = |phase| State::new(lifecycle::Wants::Run, phase);
     assert_eq!(refused_in(&fetch(Phase::FetchFailed { detail: "no".into() })), Some(CantUndo::NotInList), "no info yet is not in the list");

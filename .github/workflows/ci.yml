@@ -1,6 +1,6 @@
 # GitHub-hosted CI (free on a public repo): the checks of docs/agent-workflow.md step 4, run in
 # the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
-# The long runs also run on a PR that touches the engine, lifecycle, the GUI model or the generated tests (the "Long runs" job).
+# The long runs also run on a PR that touches the engine, lifecycle, undo, settings, the GUI model or the generated tests (the "Long runs" job).
 # scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
 name: CI
 
@@ -113,7 +113,7 @@ jobs:
       # AbsolutePath rejects there (lifecycle, proto). A gap to fix with the Windows port, not a CI fault.
       - name: Tests of the platform-free crates (continue-on-error, POSIX-path fixtures)
         continue-on-error: true
-        run: cargo nextest run --no-fail-fast -p proto -p machine -p lifecycle -p cases
+        run: cargo nextest run --no-fail-fast -p proto -p machine -p lifecycle -p undo -p settings_changes -p cases
 
   long:
     name: Long runs
@@ -130,7 +130,7 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only HEAD^1 HEAD | grep -E '^(service/src/engine/|lifecycle/|gui/src/model(/|\.rs$)|gui/src/tests/generated\.rs$|cases/|proptest-regressions/|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'; then
+          elif git diff --name-only HEAD^1 HEAD | grep -E '^(service/src/engine/|lifecycle/|undo/|settings_changes/|gui/src/model(/|\.rs$)|gui/src/tests/generated\.rs$|cases/|proptest-regressions/|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -161,8 +161,8 @@ jobs:
         env:
           PROPTEST_CASES: 256
         run: >
-          cargo nextest run --profile long -p service -p lifecycle
-          -E 'package(lifecycle) or test(/model_tests|race_tests|oracle/)'
+          cargo nextest run --profile long -p service -p lifecycle -p undo -p settings_changes
+          -E 'package(lifecycle) or package(undo) or package(settings_changes) or test(/model_tests|race_tests|oracle/)'
       - name: GUI generated tests at 500 cases
         if: ${{ steps.scope.outputs.run == 'true' && !cancelled() }}
         env:

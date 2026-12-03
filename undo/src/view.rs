@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use proto::{Answer, Priority, TorrentCommand, TorrentInfo, TorrentRefusal, UndoAction};
 
 use super::{Part, Phase, Serial, State as Machine, Torrent, What};
-use crate::{Event, State};
+use lifecycle::{Event, State};
 
 /// What clients see of a torrent.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,11 +142,12 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
             (What::Command(_), Phase::Queued) if step.alone() => {}
             (What::Command(command), Phase::Queued | Phase::Running) => {
                 if let Some(shown) = &mut shown {
-                    if let Some(mut next) = shown.state.as_ref().and_then(|s| crate::decide(s, &Event::Command(command.action())).ok()) {
+                    if let Some(mut next) = shown.state.as_ref().and_then(|s| lifecycle::decide(s, &Event::Command(command.action())).ok())
+                    {
                         // A check due is under way as soon as it runs: the adapter hands it to
                         // librqbit then. So it can be cancelled, as it shows.
-                        if next.phase == crate::Phase::CheckDue {
-                            next.phase = crate::Phase::Checking;
+                        if next.phase == lifecycle::Phase::CheckDue {
+                            next.phase = lifecycle::Phase::Checking;
                         }
                         shown.state = Some(next);
                     }

@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use ::undo::Part;
 use anyhow::{Context, Result};
-use lifecycle::undo::Part;
 use proto::{Named, Priority, TorrentId, TorrentInfo, UndoAction, Undoable};
 use serde::{Deserialize, Serialize};
 use tracing::warn;

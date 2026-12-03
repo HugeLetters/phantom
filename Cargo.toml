@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["proto", "machine", "lifecycle", "client", "service", "cli", "gui", "cases"]
+members = ["proto", "machine", "lifecycle", "undo", "settings_changes", "client", "service", "cli", "gui", "cases"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,8 @@ edition = "2024"
 proto = { path = "proto" }
 machine = { path = "machine" }
 lifecycle = { path = "lifecycle" }
+undo = { path = "undo" }
+settings_changes = { path = "settings_changes" }
 client = { path = "client" }
 cases = { path = "cases" }
 serde = { version = "1", features = ["derive"] }

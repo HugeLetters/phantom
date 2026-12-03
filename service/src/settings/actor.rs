@@ -9,8 +9,8 @@
 use std::sync::Weak;
 
 use anyhow::Result;
-use lifecycle::settings as rules;
 use proto::{Refusal, ServiceError, Setting};
+use settings_changes as rules;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::info;
 

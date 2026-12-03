@@ -1159,7 +1159,7 @@ async fn an_aborted_deletes_rollback_that_cant_finish_leaves_it_partly_deleted_n
     let shown = find(&engine, id).await;
     assert!(matches!(shown.status, Status::Error { .. }), "listed, partly deleted: {:?}", shown.status);
     assert!(!listed_put_back(&shown), "nothing listed as being put back: {:?}", shown.actions);
-    assert!(!engine.inspect(move |a| lifecycle::undo::view::putting_back(a.steps.machine(), id)).await);
+    assert!(!engine.inspect(move |a| ::undo::view::putting_back(a.steps.machine(), id)).await);
     assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::PartlyDeleted));
     engine.stop().await;
 }
@@ -1417,8 +1417,8 @@ async fn saved_as_moved(data: &Path, item: &Path) {
         let in_record = super::store::saved_in(data).values().any(|s| s.trashed.iter().any(|t| t.from == item));
         let in_step = super::undo::load(data).steps.values().any(|step| match &step.what {
             super::undo::machine::What::Action(parts) => parts.values().any(|part| match part {
-                lifecycle::undo::Part::Doing(running) => running.moved.iter().any(|t| t.from == item),
-                lifecycle::undo::Part::Over(_) => false,
+                ::undo::Part::Doing(running) => running.moved.iter().any(|t| t.from == item),
+                ::undo::Part::Over(_) => false,
             }),
             super::undo::machine::What::Undo { .. } | super::undo::machine::What::Command(_) => false,
         });
@@ -5033,7 +5033,7 @@ async fn after_a_crash_a_torrent_a_resumed_undo_puts_back_refuses_its_commands()
     assert_eq!(shown.actions.get(Action::Resume), &proto::Answer::Refused { why: TorrentRefusal::BeingPutBack });
     assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::BeingPutBack));
     super::trash::hold(&gate, false);
-    let back = move |a: &super::actor::Actor| !lifecycle::undo::view::putting_back(a.steps.machine(), id);
+    let back = move |a: &super::actor::Actor| !::undo::view::putting_back(a.steps.machine(), id);
     until_actor(&engine, "its undo puts it back", back).await;
     engine.command(id, TorrentCommand::Resume).await.expect("once it's back");
     engine.stop().await;

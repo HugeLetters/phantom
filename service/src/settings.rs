@@ -1,7 +1,7 @@
 //! Service settings persisted as `settings.json` in the data dir. Settings are the defaults plus
 //! whatever the file overrides: a setting that is missing, or invalid, has its default, so files
 //! from older versions load ([`proto::tolerant`]). The ones reset are reported, and the bad file
-//! is kept as `settings.invalid.json`. What a change does is [`lifecycle::settings`]'s, the
+//! is kept as `settings.invalid.json`. What a change does is [`settings_changes`]'s, the
 //! machine the GUI's fake runs too; this is where they're kept, and the port probed at a start.
 //! One [`actor`] owns them.
 
@@ -12,11 +12,11 @@ use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use lifecycle::settings::INTERNAL;
-pub use lifecycle::settings::Settings;
-use lifecycle::settings::port::{self, Do, Event, Observed};
 use proto::files;
 use proto::tolerant::{self, Decoded};
+use settings_changes::INTERNAL;
+pub use settings_changes::Settings;
+use settings_changes::port::{self, Do, Event, Observed};
 use tracing::{info, warn};
 
 /// The settings as `settings.json` keeps them, and the port a start listens on.
@@ -88,9 +88,9 @@ fn random_free_port() -> Result<NonZeroU16> {
 
 #[cfg(test)]
 mod tests {
-    use lifecycle::settings::port::State as ListenPort;
     use proptest::prelude::*;
     use proto::{AbsolutePath, Ratio, SeedTime, SeedingLimits, SpeedLimit, SpeedLimits};
+    use settings_changes::port::State as ListenPort;
 
     use super::*;
 

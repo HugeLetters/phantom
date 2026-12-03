@@ -1,4 +1,4 @@
-//! The fake's settings are the service's machine's (`lifecycle::settings`): over generated
+//! The fake's settings are the service's machine's (`settings_changes`): over generated
 //! changes and undos, what it answers and keeps is what the machine decides from what it kept
 //! before, and the only thing it adds is its mechanics (a start of the pretend engine deciding the
 //! port). The service checks itself against the same machine (`service/src/run.rs`), so the two
@@ -6,9 +6,9 @@
 
 use std::num::NonZeroU16;
 
-use lifecycle::settings::{self as rules, Command, Event, Observed};
 use proptest::prelude::*;
 use proto::{AbsolutePath, Direction, SeedingLimit, Setting, SpeedLimit, Unavailable};
+use settings_changes::{self as rules, Command, Event, Observed};
 
 use super::MemoryService;
 use client::Failure;

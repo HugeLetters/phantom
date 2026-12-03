@@ -1,7 +1,7 @@
 # Service
 
 The words of the service's own model of a torrent ([ADR 0006](../docs/adr/0006-torrent-lifecycle-as-an-actor.md)),
-which the `lifecycle` crate holds as pure rules and the engine runs; the GUI's in-memory fake runs
+which the `lifecycle` crate (and `undo` for Undo) holds as pure rules and the engine runs; the GUI's in-memory fake runs
 the same. Global words are in the [root glossary](../GLOSSARY.md).
 
 ## How a torrent runs

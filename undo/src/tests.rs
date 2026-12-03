@@ -1362,13 +1362,13 @@ fn an_undo_of_a_selection_refused_in_part_says_which_part_in_why_it_left() {
 /// reason by its own arm, no `_`): the lifecycle's own answer, in the words of Undo.
 #[test]
 fn a_file_trash_is_undone_only_where_trashing_files_would_do_something() {
-    use crate::Phase as P;
     use ::machine::Every;
+    use lifecycle::Phase as P;
     use proto::{Action, Answer};
     assert_eq!(files_back(None), Err(CantUndo::NotInList), "not in the list");
-    for state in crate::State::every() {
+    for state in lifecycle::State::every() {
         let got = files_back(Some(&state));
-        let does = crate::answer(&state, Action::TrashFiles) == Answer::Does;
+        let does = lifecycle::answer(&state, Action::TrashFiles) == Answer::Does;
         let want = match &state.phase {
             P::DestinationUnavailable { reason, .. } => Err(CantUndo::Destination { reason: reason.clone() }),
             P::Deleting { .. } | P::DeleteFailed { .. } => Err(CantUndo::Deleting),
