@@ -36,7 +36,9 @@ use self::{app::*, connection::*, moving::*, notice::*, settings::*, torrents::*
 
 // `connection_why` and `add_failure`: the pinned words of a lost connection (#780) read them here.
 pub use connection::connection_why;
-pub use settings::{listen_port, ratio, records_set_aside_why, seed_time, setting_undone, settings_reset, speed_limit, value_problem};
+pub use settings::{
+    cant_forward, listen_port, ratio, records_set_aside_why, seed_time, setting_undone, settings_reset, speed_limit, value_problem,
+};
 pub use torrents::{
     add_failure, added, commands_failed, move_progress, name_problem, not_added, priority, service_error, status, status_reason,
     unavailable,

@@ -404,6 +404,18 @@ fn destination_lines(settings: &Settings) -> Vec<String> {
     lines
 }
 
+/// UPnP's lines: on or off, and under it, while it's on, why the router isn't forwarding the port.
+fn upnp_lines(settings: &Settings) -> Vec<String> {
+    let mut lines = vec![format!("upnp                 {}", if settings.upnp { "on" } else { "off" })];
+    lines.extend(
+        settings
+            .cant_forward
+            .filter(|_| settings.upnp)
+            .map(|reason| format!("                     {}", display::cant_forward(reason, settings.listening_on))),
+    );
+    lines
+}
+
 /// What `phantom settings undo` prints: the setting it took back and what it went back to.
 fn undone_line(undone: &proto::SettingUndone) -> String {
     display::setting_undone(undone.change.name, &undone.settings)
@@ -415,7 +427,9 @@ fn print_settings(settings: &Settings) {
     }
     let port = settings.listen_port.port();
     println!("listening-port       {port} ({})", display::listen_port(settings.listen_port, settings.listening_on));
-    println!("upnp                 {}", if settings.upnp { "on" } else { "off" });
+    for line in upnp_lines(settings) {
+        println!("{line}");
+    }
     println!("keep-awake           {}", if settings.keep_awake { "on" } else { "off" });
     for (name, direction) in [("download-limit", Direction::Download), ("upload-limit", Direction::Upload)] {
         let limit = settings.speed_limits.get(direction).map_or("unlimited".into(), display::speed_limit);
@@ -498,12 +512,35 @@ mod settings_tests {
             listen_port: ListenPort::Picked(port),
             listening_on: port,
             upnp: true,
+            cant_forward: None,
             keep_awake: false,
             speed_limits: Default::default(),
             seeding: Default::default(),
             reset: Vec::new(),
             records_set_aside: None,
         }
+    }
+
+    /// `phantom settings` says under `upnp` why the router isn't forwarding the port, while UPnP is on
+    /// (#818), worded as Settings words it.
+    #[test]
+    fn upnp_says_why_the_router_isnt_forwarding() {
+        use proto::CantForward::{LocalNetworkBlocked, NoRouter, Refused};
+
+        use super::upnp_lines;
+        let with = |upnp, cant_forward| upnp_lines(&Settings { upnp, cant_forward, ..settings(None, None) });
+        let blocked = if cfg!(target_os = "macos") {
+            "macOS blocks Phantom from the local network. Quit Phantom and open it again; if it stays, allow Phantom in System \
+             Settings ▸ Privacy & Security ▸ Local Network"
+        } else {
+            "The local network can't be reached from this computer"
+        };
+        let under = |line: &str| ["upnp                 on".to_owned(), format!("                     {line}")];
+        assert_eq!(with(true, Some(LocalNetworkBlocked)), under(blocked));
+        assert_eq!(with(true, Some(NoRouter)), under("No router answered: UPnP may be off on the router"));
+        assert_eq!(with(true, Some(Refused { status: Some(500) })), under("The router refused to forward port 51413"));
+        assert_eq!(with(true, None), ["upnp                 on"], "forwarding, or the first search under way");
+        assert_eq!(with(false, Some(NoRouter)), ["upnp                 off"], "off, nothing is asked of the router");
     }
 
     /// `phantom settings undo` asks for the undo of the newest settings change, and says what it

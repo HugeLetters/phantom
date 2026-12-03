@@ -58,6 +58,9 @@ pub struct SettingsWindow {
     /// Why the default destination can't be reached, as the main window's latest snapshot says
     /// (#209): the folder's row shows it as it changes.
     pub default_unavailable: Option<proto::Unavailable>,
+    /// Why the router isn't forwarding the port, as the main window's latest snapshot says (#818):
+    /// the UPnP row shows it while the switch is on.
+    pub cant_forward: Option<proto::CantForward>,
     pub main: Link<Phantom>,
     pub inbox: Inbox<SettingsWindow>,
     /// The command palette (⌘P, #434), listing what applies in this window.
@@ -88,6 +91,7 @@ impl SettingsWindow {
             looks,
             saved,
             default_unavailable: None,
+            cant_forward: None,
             main,
             inbox,
             palette: Default::default(),

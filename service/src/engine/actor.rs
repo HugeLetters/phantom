@@ -140,6 +140,8 @@ pub(super) enum Message {
     DefaultFolder(Option<AbsolutePath>, oneshot::Sender<()>),
     /// What a probe of the default folder found (`default_folder.rs`).
     DefaultFolderProbe(default_folder::Report),
+    /// Why the router isn't forwarding the port now, or that it is (`upnp.rs`).
+    Forwarding(Option<proto::CantForward>),
     /// Record what's missing, pause what runs, stop the session, answer and end: with the pieces
     /// each torrent has, and (a restart for new settings) the Moves it didn't start.
     Stop(Ending, oneshot::Sender<(Vec<(String, u64)>, steps::Carried)>),
@@ -180,6 +182,8 @@ pub(super) struct Setup {
     pub seeding: seeding::Limits,
     /// The undo stack, as kept.
     pub undo: undo::machine::State,
+    /// The port to ask the router to forward, with UPnP on ([`super::upnp`]).
+    pub forward: Option<u16>,
 }
 
 pub(super) struct Actor {
@@ -261,6 +265,11 @@ pub(super) struct Actor {
     /// Why it can't be reached, as the last probe found it. Unknown (so none) until the first probe
     /// answers or stalls, a few seconds after start for a folder on a disk that doesn't answer.
     default_unavailable: Option<Unavailable>,
+    /// The UPnP forwarder, with UPnP on: it ends with the actor, or as its stop begins.
+    forwarding: JoinSet<()>,
+    /// Why the router isn't forwarding the port, as the forwarder last said: nothing until its
+    /// first round says something.
+    cant_forward: Option<proto::CantForward>,
     /// When a finished torrent stops seeding.
     seeding: seeding::Limits,
     /// Undo's machine: the undo stack and each torrent's lane of steps, and the clients waiting on
@@ -428,6 +437,7 @@ impl Actor {
             probes,
             seeding,
             undo,
+            forward,
         } = setup;
         let mut ended = Vec::new();
         let mut torrents = BTreeMap::new();
@@ -538,6 +548,17 @@ impl Actor {
             let _ = inbox.try_send(Message::DefaultFolderProbe(report));
             true
         });
+        let mut forwarding = JoinSet::new();
+        if let Some(port) = forward {
+            let upnp_inbox = inbox.clone();
+            forwarding.spawn(super::upnp::forward(probes.gateway.clone(), port, move |cant| {
+                let inbox = upnp_inbox.upgrade();
+                async move {
+                    let Some(inbox) = inbox else { return false };
+                    inbox.send(Message::Forwarding(cant)).await.is_ok()
+                }
+            }));
+        }
         // Each start of the engine is a new epoch: a later one's is larger.
         let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         let published = watch::Sender::new(Published { epoch, ..Published::default() });
@@ -585,6 +606,8 @@ impl Actor {
             default_folder,
             gone_probes,
             default_unavailable: None,
+            forwarding,
+            cant_forward: None,
             seeding,
             steps: steps::Steps::new(undo),
             putting_back: JoinSet::new(),
@@ -840,6 +863,7 @@ impl Actor {
             undo: undo::stacked(self.steps.machine()),
             left: self.steps.machine().left.iter().cloned().collect(),
             default_unavailable: self.default_unavailable.clone(),
+            cant_forward: self.cant_forward,
         }
     }
 
@@ -960,6 +984,7 @@ impl Actor {
                 self.default_folder_found(report);
                 self.probes_reported += 1;
             }
+            Message::Forwarding(cant) => self.cant_forward = cant,
             // Applied at the next poll.
             Message::Seeding(limits) => self.seeding = limits,
             Message::Undo(reply) => self.undo(reply).await,
@@ -989,6 +1014,8 @@ impl Actor {
         self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         #[cfg(test)]
         self.stop_gate.wait();
+        // The session stops listening: nothing more is asked of the router, whose lease runs out.
+        self.forwarding.abort_all();
         match ending {
             Ending::Shutdown => self.report(steps::Fact::Stopping),
             Ending::Restart => self.report(steps::Fact::Restarting),

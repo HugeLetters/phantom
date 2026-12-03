@@ -60,6 +60,7 @@ mod store;
 mod trash;
 mod trashed;
 mod undo;
+mod upnp;
 
 pub use trash::{Trash, system as system_trash};
 
@@ -101,6 +102,8 @@ pub struct Config {
     /// only uses it to name a torrent's own folder.
     pub download_dir: PathBuf,
     pub listen_port: u16,
+    /// Ask the router to forward `listen_port` ([`upnp`]), through the engine's gateway: a test
+    /// that turns it on gives its own.
     pub upnp: bool,
     /// No DHT, no local peer discovery and no listener: only trackers a torrent names find
     /// peers. For tests, which must not reach the internet.
@@ -182,18 +185,21 @@ struct Prepared {
     destination: AbsolutePath,
 }
 
-/// How the engine probes the disk and the folders it watches: the real ones, or a test's.
+/// How the engine probes the disk and the folders it watches, and reaches the router: the real
+/// ones, or a test's.
 #[derive(Clone)]
 struct Probes {
     /// Each destination's disk and its files ([`space`]).
     disks: space::Probe,
     /// The default destination ([`default_folder`]).
     default_folder: default_folder::Probe,
+    /// The routers UPnP asks to forward the port ([`upnp`]).
+    gateway: Arc<dyn upnp::Gateway>,
 }
 
 impl Probes {
     fn real() -> Self {
-        Self { disks: space::probe(), default_folder: default_folder::probe() }
+        Self { disks: space::probe(), default_folder: default_folder::probe(), gateway: upnp::real() }
     }
 }
 
@@ -262,7 +268,9 @@ impl Engine {
                 }),
                 listen: (!offline).then(|| ListenerOptions {
                     listen_addr: (Ipv6Addr::UNSPECIFIED, listen_port).into(),
-                    enable_upnp_port_forwarding: upnp,
+                    // The engine forwards the port itself ([`upnp`]): librqbit's forwarder only
+                    // logs why it can't (#818).
+                    enable_upnp_port_forwarding: false,
                     ..Default::default()
                 }),
                 disable_local_service_discovery: offline,
@@ -291,6 +299,7 @@ impl Engine {
                 probes,
                 seeding,
                 undo,
+                forward: upnp.then_some(listen_port),
             },
             store,
             records,
@@ -578,6 +587,11 @@ impl Engine {
     /// Why the default destination can't be reached, as the last snapshot says.
     pub fn default_unavailable(&self) -> Option<Unavailable> {
         self.snapshot.borrow().snapshot.default_unavailable.clone()
+    }
+
+    /// Why the router isn't forwarding the port, as the last snapshot says ([`upnp`]).
+    pub fn cant_forward(&self) -> Option<proto::CantForward> {
+        self.snapshot.borrow().snapshot.cant_forward
     }
 
     /// When a finished torrent stops seeding, from now: its round so far counts.

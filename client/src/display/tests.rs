@@ -82,6 +82,28 @@ fn reveal_is_named_for_each_platforms_file_manager() {
     assert_eq!(clash_choices()[3], reveal());
 }
 
+/// Why UPnP can't forward, worded per reason (#818): a blocked local network says what mends it on
+/// macOS, and only that it's blocked elsewhere; a refusal names the port.
+#[test]
+fn each_reason_upnp_cant_forward_is_worded() {
+    use proto::CantForward::{LocalNetworkBlocked, NoRouter, Refused};
+    let port = std::num::NonZeroU16::new(54499).unwrap();
+    assert_eq!(
+        cant_forward_on(LocalNetworkBlocked, port, true),
+        "macOS blocks Phantom from the local network. Quit Phantom and open it again; if it stays, allow Phantom in System \
+         Settings ▸ Privacy & Security ▸ Local Network"
+    );
+    assert_eq!(cant_forward_on(LocalNetworkBlocked, port, false), "The local network can't be reached from this computer");
+    for mac in [true, false] {
+        assert_eq!(cant_forward_on(NoRouter, port, mac), "No router answered: UPnP may be off on the router");
+        for status in [Some(500), None] {
+            assert_eq!(cant_forward_on(Refused { status }, port, mac), "The router refused to forward port 54499");
+        }
+    }
+    let mac = cfg!(target_os = "macos");
+    assert_eq!(cant_forward(LocalNetworkBlocked, port), cant_forward_on(LocalNetworkBlocked, port, mac));
+}
+
 /// A setting's undo says which, short, and in the popover from what to what.
 #[test]
 fn a_setting_undo_says_which_and_from_what_to_what() {

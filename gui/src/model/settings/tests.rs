@@ -20,6 +20,7 @@ fn settings(port: ListenPort, limits: [Option<u64>; 2], ratio: Option<u64>, minu
         listening_on: port.port(),
         listen_port: port,
         upnp: true,
+        cant_forward: None,
         keep_awake: false,
         speed_limits: SpeedLimits { download, upload },
         seeding: SeedingLimits { ratio: ratio.and_then(|r| Ratio::new(r).ok()), time: minutes.and_then(|m| SeedTime::new(m).ok()) },

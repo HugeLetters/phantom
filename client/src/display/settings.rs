@@ -11,6 +11,26 @@ pub fn setting_note(key: &str) -> Option<&'static str> {
     }
 }
 
+/// Why the router isn't forwarding `port`, under the UPnP switch while it's on (#818): "No router
+/// answered: UPnP may be off on the router".
+pub fn cant_forward(reason: proto::CantForward, port: NonZeroU16) -> String {
+    cant_forward_on(reason, port, cfg!(target_os = "macos"))
+}
+
+/// [`cant_forward`] on macOS (`mac`) or elsewhere. On macOS a blocked local network is most often a
+/// service that outlived the app that started it, which reopening Phantom mends; then the setting.
+pub(crate) fn cant_forward_on(reason: proto::CantForward, port: NonZeroU16, mac: bool) -> String {
+    use proto::CantForward;
+    match reason {
+        CantForward::LocalNetworkBlocked if mac => "macOS blocks Phantom from the local network. Quit Phantom and open it again; if it \
+                                                    stays, allow Phantom in System Settings ▸ Privacy & Security ▸ Local Network"
+            .into(),
+        CantForward::LocalNetworkBlocked => "The local network can't be reached from this computer".into(),
+        CantForward::NoRouter => "No router answered: UPnP may be off on the router".into(),
+        CantForward::Refused { .. } => format!("The router refused to forward port {port}"),
+    }
+}
+
 /// What a person calls a setting, from its key in the settings file; a key without a label is
 /// shown as it is.
 pub fn setting_label(key: &str) -> &str {

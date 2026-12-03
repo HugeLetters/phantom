@@ -88,6 +88,9 @@ pub struct Phantom {
     /// Why the default destination can't be reached, as the latest snapshot says (#209): Settings'
     /// row shows it as it changes, told each time it does.
     pub default_unavailable: Option<proto::Unavailable>,
+    /// Why the router isn't forwarding the port, as the latest snapshot says (#818): Settings' UPnP
+    /// row shows it, told each time it changes.
+    pub cant_forward: Option<proto::CantForward>,
     /// The service's undo stack, as the latest snapshot has it: whether a notice's Undo is on.
     pub undo: Vec<proto::Undoable>,
     /// What became of the entries that left it (#200).
@@ -358,6 +361,7 @@ impl Phantom {
             service_records_set_aside: None,
             volumes: Vec::new(),
             default_unavailable: None,
+            cant_forward: None,
             undo: Vec::new(),
             undos: undone::Undos::default(),
             why_off_note: None,
@@ -421,6 +425,11 @@ impl Phantom {
                     self.settings.post(move |w, _| w.default_unavailable = unavailable);
                 }
                 self.default_unavailable = snapshot.default_destination_unavailable;
+                if snapshot.cant_forward != self.cant_forward {
+                    let cant = snapshot.cant_forward;
+                    self.settings.post(move |w, _| w.cant_forward = cant);
+                }
+                self.cant_forward = snapshot.cant_forward;
                 // Off the stack with no word yet why: an undo under way, whoever asked (#200, #235).
                 // Its notices leave now, as for one pressed here, and come back if it's refused.
                 let undoing: Vec<u64> = self

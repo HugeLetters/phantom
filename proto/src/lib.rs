@@ -1076,6 +1076,10 @@ pub struct Snapshot {
     /// destination. `None` while it can, or there's none.
     #[serde(default)]
     pub default_destination_unavailable: Option<Unavailable>,
+    /// Why the router isn't forwarding the listening port (UPnP), while it isn't (#818). `None` while
+    /// it is, while the first search is under way, or with UPnP off.
+    #[serde(default)]
+    pub cant_forward: Option<CantForward>,
     /// The settings and their changes, as they are now (#221): a change from any client shows in
     /// every client at once. `None` from a service that doesn't send them.
     #[serde(default)]
@@ -1511,6 +1515,10 @@ pub struct Settings {
     pub listening_on: NonZeroU16,
     /// Ask the router to forward the port (UPnP).
     pub upnp: bool,
+    /// Why the router isn't forwarding the port, while it isn't: the same as every snapshot says.
+    /// `None` while it is, while the first search is under way, or with UPnP off.
+    #[serde(default)]
+    pub cant_forward: Option<CantForward>,
     /// Keep the Mac from going to sleep while a torrent downloads, fetches its info or checks; the display still may.
     pub keep_awake: bool,
     /// For all torrents together; applied at once, without restarting them.
@@ -1676,6 +1684,20 @@ pub enum TorrentFailure {
     /// Delete moved some of its files to the Trash, but not these: it's stopped until Delete is
     /// tried again.
     NotTrashed { kept: Vec<Kept> },
+}
+
+/// Why the router isn't forwarding the listening port (UPnP, #818).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CantForward {
+    /// The search couldn't be sent: `EHOSTUNREACH` on its multicast send, which on macOS is Local
+    /// Network privacy blocking the service.
+    LocalNetworkBlocked,
+    /// The search went out and no router offering port forwarding (an IGD) answered.
+    NoRouter,
+    /// A router answered and refused the forward: its HTTP status (a SOAP fault is one too), or
+    /// none when it didn't answer the request.
+    Refused { status: Option<u16> },
 }
 
 /// Why a destination can't be reached.

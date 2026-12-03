@@ -5660,6 +5660,79 @@ async fn engine_probing_the_default_folder(dir: &Path, probe: super::default_fol
     Engine::start_with(config, add_into, super::files::Guard::default(), probes).await.unwrap()
 }
 
+/// A router that answers every search with `searched`, and every forward with `mapped`; counts the
+/// forwards asked.
+struct Gateway {
+    searched: super::upnp::Searched,
+    mapped: Result<(), super::upnp::Refused>,
+    asked: std::sync::atomic::AtomicUsize,
+}
+
+impl super::upnp::Gateway for Gateway {
+    fn search(&self) -> super::upnp::BoxFuture<'_, super::upnp::Searched> {
+        Box::pin(async { self.searched.clone() })
+    }
+
+    fn map<'a>(&'a self, _: &'a super::upnp::Router, _: u16, _: Duration) -> super::upnp::BoxFuture<'a, Result<(), super::upnp::Refused>> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async { self.mapped.clone() })
+    }
+}
+
+/// With UPnP on, the engine asks the router to forward its port (#818), and every snapshot says why
+/// it doesn't, each reason as the router gives it: blocked from the local network, no router, a
+/// router that refuses; and nothing while it forwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_reason_the_router_doesnt_forward_shows_in_the_snapshots() {
+    use super::upnp::{Refused, Router, Searched};
+    use proto::CantForward;
+    let router =
+        Router { control: "http://192.168.1.1:5000/ctl".parse().unwrap(), local_ip: std::net::Ipv4Addr::new(192, 168, 1, 9).into() };
+    let refused = Err(Refused { status: Some(500), detail: "fault".into() });
+    let cases = [
+        (Searched::Blocked, Ok(()), Some(CantForward::LocalNetworkBlocked)),
+        (Searched::Answered(vec![]), Ok(()), Some(CantForward::NoRouter)),
+        (Searched::Answered(vec![router.clone()]), refused, Some(CantForward::Refused { status: Some(500) })),
+        (Searched::Answered(vec![router]), Ok(()), None),
+    ];
+    side_by_side(4, cases, |(searched, mapped, says)| async move {
+        let dir = temp();
+        let gateway = Arc::new(Gateway { searched, mapped, asked: Default::default() });
+        let config = Config {
+            data_dir: dir.path().join("data"),
+            download_dir: dir.path().join("downloads"),
+            listen_port: 0,
+            upnp: true,
+            offline: true,
+            size_check_every: SIZE_CHECK_EVERY,
+            poll_every: Duration::from_millis(100),
+            trash: super::trash::into(dir.path().join("trash"), Default::default(), Default::default()),
+            speed_limits: Default::default(),
+            seeding: Default::default(),
+        };
+        let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
+            Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
+        });
+        let probes = super::Probes { gateway: gateway.clone(), ..super::Probes::real() };
+        let engine = Engine::start_with(config, add_into, super::files::Guard::default(), probes).await.unwrap();
+        // What a client gets, which is what the protocol carries.
+        let said = || engine.snapshot.borrow().for_client(&[], &[], None).cant_forward;
+        match says {
+            Some(_) => assert!(eventually(10, || said() == says).await, "{says:?}: {:?}", said()),
+            None => {
+                let asked = || gateway.asked.load(std::sync::atomic::Ordering::SeqCst) > 0;
+                assert!(eventually(10, asked).await, "the router is asked");
+                // Its report, had there been one, came before the round ended.
+                engine.inspect(|_| ()).await;
+                assert_eq!(said(), None, "forwarded");
+            }
+        }
+        assert_eq!(engine.cant_forward(), says, "the settings say it too");
+        engine.stop().await;
+    })
+    .await;
+}
+
 fn default_unavailable(engine: &Engine) -> Option<proto::Unavailable> {
     // What a client gets, which is what the protocol carries.
     engine.snapshot.borrow().for_client(&[], &[], None).default_destination_unavailable

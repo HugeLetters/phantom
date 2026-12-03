@@ -74,96 +74,10 @@ impl Write for Stderr {
     }
 }
 
-/// The targets whose warnings [`Repeats`] logs once: librqbit's UPnP, which retries every minute
-/// (discovery) or half minute (a port mapping) for as long as it fails, and warns each time (#818).
-const REPEATING: &[&str] = &["librqbit_upnp"];
-
-/// Drops a warning from a [`REPEATING`] target that says what that line last said: logged once,
-/// and again only when it says something else. Other lines pass.
-#[derive(Default)]
-pub(crate) struct Repeats {
-    /// Each call site's last line, as its fields read.
-    last: Mutex<std::collections::HashMap<tracing::callsite::Identifier, String>>,
-}
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Repeats {
-    fn event_enabled(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) -> bool {
-        let meta = event.metadata();
-        if *meta.level() != tracing::Level::WARN || !REPEATING.iter().any(|t| meta.target().starts_with(t)) {
-            return true;
-        }
-        let mut said = Said(String::new());
-        event.record(&mut said);
-        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
-        last.insert(meta.callsite(), said.0.clone()).as_ref() != Some(&said.0)
-    }
-}
-
-/// An event's fields, as one string.
-struct Said(String);
-
-impl tracing::field::Visit for Said {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        use std::fmt::Write as _;
-        let _ = write!(self.0, "{}={value:?};", field.name());
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs::File;
-
-    #[test]
-    fn a_repeated_upnp_warning_is_logged_once_and_again_when_it_changes() {
-        use tracing_subscriber::layer::SubscriberExt;
-
-        /// What reached the log: each line's target and message.
-        #[derive(Clone, Default)]
-        struct Logged(std::sync::Arc<Mutex<Vec<String>>>);
-        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Logged {
-            fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-                let mut said = Said(String::new());
-                event.record(&mut said);
-                self.0.lock().unwrap().push(format!("{} {}", event.metadata().target(), said.0));
-            }
-        }
-        fn discovery(error: &str) {
-            tracing::warn!(target: "librqbit_upnp", "failed to run SSDP/UPNP discovery: {error}");
-        }
-        fn forward(error: &str) {
-            tracing::warn!(target: "librqbit_upnp", "failed to forward port: {error}");
-        }
-        fn ours(n: u32) {
-            tracing::warn!(n, "ours");
-        }
-
-        let logged = Logged::default();
-        let subscriber = tracing_subscriber::registry().with(Repeats::default()).with(logged.clone());
-        tracing::subscriber::with_default(subscriber, || {
-            for error in ["no route", "no route", "no route", "refused", "refused", "no route"] {
-                discovery(error);
-            }
-            // Another call site keeps its own last line.
-            forward("500");
-            forward("500");
-            // Other targets always pass.
-            ours(1);
-            ours(1);
-        });
-        let line = |m: &str| format!("librqbit_upnp message={m};");
-        assert_eq!(
-            *logged.0.lock().unwrap(),
-            vec![
-                line("failed to run SSDP/UPNP discovery: no route"),
-                line("failed to run SSDP/UPNP discovery: refused"),
-                line("failed to run SSDP/UPNP discovery: no route"),
-                line("failed to forward port: 500"),
-                format!("{} message=ours;n=1;", module_path!()),
-                format!("{} message=ours;n=1;", module_path!()),
-            ]
-        );
-    }
 
     fn append(log: &Path) -> File {
         OpenOptions::new().create(true).append(true).open(log).unwrap()

@@ -158,7 +158,7 @@ fn service_rows(tab: Tab, settings: &Settings, s: &SettingsWindow, sheet: &Setti
         .filter(|setting| setting.tab == tab)
         .map(|setting| match &setting.control {
             Control::Folder => default_destination(settings, s.default_unavailable.as_ref(), sheet, ui),
-            Control::Switch(which) => switch(setting, *which, sheet, ui),
+            Control::Switch(which) => switch(setting, *which, settings, s.cant_forward, sheet, ui),
             Control::Field(field) => text_field(setting, field, settings, sheet, ui),
         })
         .collect()
@@ -221,12 +221,24 @@ fn text_field(setting: &ServiceSetting, field: &Field, settings: &Settings, shee
     ui.setting_row(setting.key, setting.label(), controls, notes(sheet, Row::Service(name), Some((field.meaning)(settings))))
 }
 
-/// A setting that's on or off, and what it does.
-fn switch(setting: &ServiceSetting, which: Switch, sheet: &SettingsSheet, ui: &Ui) -> El {
+/// A setting that's on or off, and what it does; UPnP's, while on, why the router isn't forwarding
+/// the port, if it isn't (#818), as the default folder's row says why it can't be reached.
+fn switch(
+    setting: &ServiceSetting,
+    which: Switch,
+    settings: &Settings,
+    cant_forward: Option<proto::CantForward>,
+    sheet: &SettingsSheet,
+    ui: &Ui,
+) -> El {
     let (name, label) = (setting.key, setting.label());
     let on = sheet.switch(which).unwrap_or_default();
     let control = ui.switch(which.key(), label, on, first(sheet, name), move |s: &mut SettingsWindow| toggle(s, which));
-    ui.setting_row(name, label, control, notes(sheet, Row::Service(setting.name), display::settings::setting_note(name).map(str::to_owned)))
+    let mut notes = notes(sheet, Row::Service(setting.name), display::settings::setting_note(name).map(str::to_owned));
+    if which == Switch::Upnp && on {
+        notes.extend(cant_forward.map(|why| (display::cant_forward(why, settings.listening_on), Tone::Warning)));
+    }
+    ui.setting_row(name, label, control, notes)
 }
 
 /// A section of a tab: `title` over `content`.

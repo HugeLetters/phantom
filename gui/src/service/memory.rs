@@ -101,7 +101,16 @@ pub struct MemoryService {
     version: u64,
     /// The torrents as of `version`, the watched ones whose details are still on their way, and
     /// what Undo would undo.
-    published: Option<(Vec<TorrentInfo>, Vec<Details>, BTreeSet<TorrentId>, Vec<Undoable>, Vec<proto::Left>, Option<Unavailable>, u64)>,
+    published: Option<(
+        Vec<TorrentInfo>,
+        Vec<Details>,
+        BTreeSet<TorrentId>,
+        Vec<Undoable>,
+        Vec<proto::Left>,
+        Option<Unavailable>,
+        Option<proto::CantForward>,
+        u64,
+    )>,
     /// Seconds a command's own snapshot and answer take, in turn: as with the real service, whose
     /// commands each run on a connection of their own, so they can land after newer snapshots
     /// from the stream, and out of order.
@@ -128,6 +137,8 @@ pub struct MemoryService {
     reset: Vec<String>,
     /// Where the service kept the torrents' database aside at its start, in every snapshot.
     records_set_aside: Option<std::path::PathBuf>,
+    /// Why the router won't forward the port, if it won't: said while UPnP is on (#818).
+    router: Option<proto::CantForward>,
     /// The files whose parts the service couldn't keep, in every snapshot until changed.
     timings: Vec<Timing>,
     info_after: f64,
@@ -505,6 +516,7 @@ impl Default for MemoryService {
             sent: BTreeMap::new(),
             reset: Vec::new(),
             records_set_aside: None,
+            router: None,
             timings: Vec::new(),
             info_after: 2.0,
             rejecting_links: false,
@@ -663,6 +675,13 @@ impl MemoryService {
     /// The service kept the torrents' database aside at `kept` at its start.
     pub fn with_records_set_aside(mut self, kept: &str) -> Self {
         self.records_set_aside = Some(kept.into());
+        self
+    }
+
+    /// The router won't forward the port, for `why`: the service says so while UPnP is on (#818).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn with_cant_forward(mut self, why: proto::CantForward) -> Self {
+        self.router = Some(why);
         self
     }
 
@@ -985,12 +1004,18 @@ impl MemoryService {
             listen_port: self.running_with.listen_port.sent().expect("picked from the start"),
             listening_on,
             upnp: stored.upnp,
+            cant_forward: self.cant_forward(),
             keep_awake: stored.keep_awake,
             speed_limits: stored.speed_limits,
             seeding: stored.seeding,
             reset: Vec::new(),
             records_set_aside: None,
         }
+    }
+
+    /// Why the router isn't forwarding the port: none with UPnP off, as the engine runs no forwarder.
+    fn cant_forward(&self) -> Option<proto::CantForward> {
+        self.router.filter(|_| self.running_with.upnp)
     }
 
     /// Why the default destination can't be reached, while there is one and it can't.
@@ -1114,6 +1139,7 @@ impl MemoryService {
             undo.clone(),
             left.clone(),
             unavailable.clone(),
+            self.cant_forward(),
             self.free_bytes,
         ));
         if self.published != now {
@@ -1134,6 +1160,7 @@ impl MemoryService {
             undo,
             left,
             default_destination_unavailable: unavailable,
+            cant_forward: self.cant_forward(),
             settings: Some(proto::Configured {
                 at: self.settings_at,
                 settings: self.current_settings(),

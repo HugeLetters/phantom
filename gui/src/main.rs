@@ -357,6 +357,7 @@ fn demo_settings(taken: bool) -> Settings {
         listen_port: if taken { ListenPort::Pinned(port) } else { ListenPort::Picked(port) },
         listening_on: if taken { NonZeroU16::new(54321).unwrap() } else { port },
         upnp: true,
+        cant_forward: None,
         keep_awake: false,
         speed_limits: proto::SpeedLimits { download: proto::SpeedLimit::new(2 << 20).ok(), upload: None },
         seeding: proto::SeedingLimits { ratio: proto::Ratio::new(200).ok(), time: None },
@@ -1349,6 +1350,19 @@ fn settings_spec() -> AppSpec<SettingsWindow> {
                 s.default_unavailable = Some(Unavailable::DriveNotConnected { name: "MyDisk".into() });
             }),
             ("settings-network", |s| settings_scene(s, Tab::Network, demo_settings(false))),
+            // The router isn't forwarding the port (#818): the UPnP row says why.
+            ("settings-upnp-blocked", |s| {
+                settings_scene(s, Tab::Network, demo_settings(false));
+                s.cant_forward = Some(proto::CantForward::LocalNetworkBlocked);
+            }),
+            ("settings-upnp-no-router", |s| {
+                settings_scene(s, Tab::Network, demo_settings(false));
+                s.cant_forward = Some(proto::CantForward::NoRouter);
+            }),
+            ("settings-upnp-refused", |s| {
+                settings_scene(s, Tab::Network, demo_settings(false));
+                s.cant_forward = Some(proto::CantForward::Refused { status: Some(500) });
+            }),
             // A pinned port another program has: a temporary one for now.
             ("settings-taken", |s| settings_scene(s, Tab::Network, demo_settings(true))),
             ("settings-refused", |s| {

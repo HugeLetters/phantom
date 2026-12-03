@@ -180,8 +180,6 @@ impl Service {
 
 #[tokio::main]
 pub async fn main() -> Result<()> {
-    use tracing_subscriber::layer::SubscriberExt as _;
-    use tracing_subscriber::util::SubscriberInitExt as _;
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,librqbit=warn,librqbit_dht=warn".into()),
@@ -190,9 +188,6 @@ pub async fn main() -> Result<()> {
         .with_ansi(std::io::stderr().is_terminal())
         // Stderr, which caps service.log (#573).
         .with_writer(|| crate::log::Stderr)
-        .finish()
-        // librqbit's UPnP warnings, once each (#818).
-        .with(crate::log::Repeats::default())
         .init();
 
     let dir = proto::files::data_dir();
@@ -709,6 +704,7 @@ impl Service {
             listen_port: running.listen_port,
             listening_on: running.listening_on,
             upnp: settings.upnp,
+            cant_forward: running.engine.cant_forward(),
             keep_awake: settings.keep_awake,
             speed_limits: settings.speed_limits,
             seeding: settings.seeding,

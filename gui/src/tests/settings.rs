@@ -431,6 +431,8 @@ struct Model {
     pairs: Vec<Icons>,
     /// The fake fails a new port or UPnP, as when the torrents don't start again with them.
     restarts_fail: bool,
+    /// Why the router won't forward the port, if it won't: the service says so while UPnP is on.
+    router: Option<proto::CantForward>,
     /// Error notices the status bar got.
     errors: usize,
     /// The control focused, by key, right after Open settings.
@@ -978,7 +980,14 @@ struct Sut {
 /// active one among them, as "Current"), and where it starts (below 5: Settings open on
 /// Appearance; 2, with the App icon's sheet open; 3, the first saved preset's editor; 4, the
 /// Active look's).
-fn start_model(restarts_fail: bool, preset: LookPreset, mut saved: Vec<SavedPreset>, current: bool, start: u8) -> Model {
+fn start_model(
+    restarts_fail: bool,
+    router: Option<proto::CantForward>,
+    preset: LookPreset,
+    mut saved: Vec<SavedPreset>,
+    current: bool,
+    start: u8,
+) -> Model {
     let manifest = manifest();
     let ids: Vec<String> = manifest.icons().iter().map(|i| i.id.clone()).collect();
     let pairs: Vec<Icons> = manifest.pairs().iter().map(|p| p.icons()).collect();
@@ -1015,6 +1024,7 @@ fn start_model(restarts_fail: bool, preset: LookPreset, mut saved: Vec<SavedPres
         ids,
         pairs,
         restarts_fail,
+        router,
         errors: 0,
         focus: None,
         preset: preset.clone(),
@@ -1072,8 +1082,15 @@ impl ReferenceStateMachine for Sheet {
         // Some start with Settings open on Appearance, as after ⌘, and a click on its tab, and some
         // of those with a sheet open, the first saved preset's or the Active look's, as after
         // their Edit…: the most controls, reached in fewer steps.
-        (0..4u8, preset, crate::theme::saved::tests::saved(), any::<bool>(), 0..7u8)
-            .prop_map(|(n, preset, saved, current, start)| start_model(n == 0, preset, saved, current, start))
+        // A router that forwards, or each reason one doesn't (#818).
+        let router = proptest::sample::select(vec![
+            None,
+            Some(proto::CantForward::LocalNetworkBlocked),
+            Some(proto::CantForward::NoRouter),
+            Some(proto::CantForward::Refused { status: Some(500) }),
+        ]);
+        (0..4u8, router, preset, crate::theme::saved::tests::saved(), any::<bool>(), 0..7u8)
+            .prop_map(|(n, router, preset, saved, current, start)| start_model(n == 0, router, preset, saved, current, start))
             .boxed()
     }
 
@@ -1982,6 +1999,10 @@ impl StateMachineTest for Sheet {
             .unreachable(FOLDERS[GONE], Unavailable::DriveNotConnected { name: "MyDisk".into() })
             .port_taken(TAKEN);
         let service = if m.restarts_fail { service.failing_restarts() } else { service };
+        let service = match m.router {
+            Some(why) => service.with_cant_forward(why),
+            None => service,
+        };
         let (disk, probe) = (service.disk(), service.probe());
         let mut d = desk(service);
         let kept = Rc::new(RefCell::new(None));
@@ -2377,6 +2398,13 @@ impl StateMachineTest for Sheet {
             assert_eq!(rt.find(name).is_some(), tab_of(name) == Some(m.tab), "{name} on {:?}", m.tab);
         }
         if m.tab == Tab::Network {
+            // The UPnP row says why the router isn't forwarding the port, while UPnP is on (#818).
+            let cant = m.router.filter(|_| m.stored.upnp);
+            assert_eq!(rt.find("upnp-problem").is_some(), cant.is_some(), "the UPnP row says why it can't forward, while it's on");
+            if let Some(why) = cant {
+                let port = rt.state.sheet.as_ref().and_then(|s| s.service.as_ref()).expect("read").listening_on;
+                assert_eq!(text_of(&els, "upnp-problem"), client::display::cant_forward(why, port), "why, worded by display");
+            }
             let refused = m.port_refused.as_ref().is_some_and(|(text, _)| *text == m.field);
             assert_eq!(rt.find("listen_port-refused").is_some(), refused, "the port's refusal shows until its text changes");
             if let Some((_, Some(why))) = m.port_refused.as_ref().filter(|_| refused) {
@@ -3400,7 +3428,7 @@ fn replay(m: Model, steps: &[Step]) {
 /// change, so it tries no restart.
 #[test]
 fn upnp_pressed_twice_with_restarts_failing_lists_one_failure() {
-    let m = start_model(true, LookPreset::fresh(), Vec::new(), false, 0);
+    let m = start_model(true, None, LookPreset::fresh(), Vec::new(), false, 0);
     replay(m, &[Step::Tab(Tab::Network), Step::Toggle { switch: Switch::Upnp, twice: true }]);
 }
 
@@ -3446,7 +3474,7 @@ prop_state_machine! {
 
 /// Settings open on Appearance, with the Active look `preset` and nothing saved.
 fn on_appearance(preset: LookPreset) -> Model {
-    start_model(false, preset, Vec::new(), false, 0)
+    start_model(false, None, preset, Vec::new(), false, 0)
 }
 
 /// #539: in the Active look's sheet (a theme in each half, so the Light column is Phantom's long
