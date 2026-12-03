@@ -2255,7 +2255,7 @@ impl Actor {
         }
         let priorities = self.shown(id).map(|s| s.priorities).unwrap_or_default();
         shown_as(&mut files, &priorities);
-        counted(torrent, &torrent.lifecycle, &mut files);
+        shown_had(torrent, &torrent.lifecycle, &mut files);
         let location = record.location().context("a torrent with info has a location")?;
         let location = AbsolutePath::new(location).map_err(|p| anyhow!("torrent {id} is at a relative path: {}", p.display()))?;
         Ok(Details { id, files, location })
@@ -2732,7 +2732,7 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
 /// `files` of torrent `t` (as listed, with the priorities shown) with what's shown had of each, as
 /// [`counting`] decides from what the engine knows, and the bar: of `t` shown with `lifecycle` (the
 /// one commands waiting for it will leave it in, #190), its own lifecycle telling a check under way.
-fn counted(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Shown {
+fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Shown {
     let phase = &t.lifecycle.phase;
     let (missing, theirs, letting) = (missing(phase), gate::mismatched(phase), t.record.letting_go.files());
     let check = match lifecycle.status(t.polled.finished) {
@@ -2901,7 +2901,7 @@ fn fetching_info(id: TorrentId, t: &Torrent, lifecycle: &State) -> Option<Torren
 
 /// The torrent's files, without BEP 47 padding (which only aligns the others and is never written),
 /// with the priorities its record says. `progress` is librqbit's bytes per file, empty while
-/// checking, as it says it: what's shown of each is [`counted`]'s. `missing` files are marked so.
+/// checking, as it says it: what's shown of each is [`shown_had`]'s. `missing` files are marked so.
 pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>) -> Vec<File> {
     let Some(info) = &record.info else { return Vec::new() };
     info.files
@@ -2932,7 +2932,7 @@ fn torrent_info(id: TorrentId, t: &Torrent, priorities: &BTreeMap<usize, Priorit
     let size_bytes = files.iter().filter(|f| f.priority == Priority::Normal).map(|f| f.size_bytes).sum();
     let status = lifecycle.status(stats.finished)?;
     // Shown as commands waiting for it will leave it (#190): its rates and progress are of that too.
-    let progress_bytes = counted(t, lifecycle, &mut files).bytes();
+    let progress_bytes = shown_had(t, lifecycle, &mut files).bytes();
     let same = t.lifecycle.status(stats.finished).as_ref() == Some(&status);
     Some(TorrentInfo {
         id,
