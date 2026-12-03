@@ -1096,9 +1096,9 @@ fn each_path_has_a_reveal_button_naming_its_file() {
         let inside = format!("{at}/");
         elements.into_iter().find(|e| e.path.starts_with(&inside) && e.role == "button").map(|e| e.label.unwrap_or_default())
     };
-    assert_eq!(label(&rt, "clash-reveal-0").as_deref(), Some(client::display::reveal_file("00 Song.flac").as_str()));
-    assert_eq!(label(&rt, "clash-reveal-1").as_deref(), Some(client::display::reveal_file("01 Song.flac").as_str()));
-    assert_eq!(label(&rt, "clash-reveal-2").as_deref(), Some(client::display::reveal_file("02 Song.flac").as_str()));
+    assert_eq!(label(&rt, "clash-reveal-0").as_deref(), Some(client::display::app::reveal_file("00 Song.flac").as_str()));
+    assert_eq!(label(&rt, "clash-reveal-1").as_deref(), Some(client::display::app::reveal_file("01 Song.flac").as_str()));
+    assert_eq!(label(&rt, "clash-reveal-2").as_deref(), Some(client::display::app::reveal_file("02 Song.flac").as_str()));
     assert_eq!(label(&rt, "clash-reveal-3"), None, "\"and 2 more\" has no button");
     assert_eq!(tooltip_on(&mut rt, "clash-reveal-1"), [REVEAL]);
 

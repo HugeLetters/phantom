@@ -30,21 +30,21 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// How often a connection looks again while it waits for a service to go or to answer.
-pub const TICK: Duration = Duration::from_millis(100);
+pub(crate) const TICK: Duration = Duration::from_millis(100);
 /// How long a service has to go once it's asked to, or seen stopping: shared with the service,
 /// whose own stop deadline is shorter (`proto::STOP_WITHIN`). For one asked, counted from the last
 /// rise seen in its stop's progress.
 pub use proto::REPLACE_WITHIN;
 /// How long a service told to quit (SIGTERM) has to go, once it didn't when asked.
-pub const TERMINATE_WITHIN: Duration = Duration::from_secs(10);
+pub(crate) const TERMINATE_WITHIN: Duration = Duration::from_secs(10);
 /// How long a service started has to answer.
-pub const START_WITHIN: Duration = Duration::from_secs(10);
+pub(crate) const START_WITHIN: Duration = Duration::from_secs(10);
 /// How long a lost connection waits before connecting again.
-pub const RETRY_AFTER: Duration = Duration::from_secs(2);
+pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(2);
 /// How long a connection lasts before losing it means "restart the service, requests wait"
 /// rather than "it crashed: lost, requests fail, retry after [`RETRY_AFTER`]". At least
 /// `RETRY_AFTER`, so services are never started closer together than that.
-pub const STABLE_AFTER: Duration = Duration::from_secs(10);
+pub(crate) const STABLE_AFTER: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -98,7 +98,7 @@ pub enum Step {
     LookAt(Instant),
 }
 
-/// Why the connection is lost; [`crate::display::lost`] words it.
+/// Why the connection is lost; [`crate::display::connection::lost`] words it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lost {
     /// A service seen stopping didn't go within [`REPLACE_WITHIN`].
@@ -116,7 +116,7 @@ pub enum Lost {
     Failed(Cant),
 }
 
-/// What the connection couldn't do, with the facts [`crate::display::cant`] words it from.
+/// What the connection couldn't do, with the facts [`crate::display::connection::cant`] words it from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cant {
     /// `path` can't be read: our build of the service, to know its id, or the data dir's lock.
@@ -131,10 +131,10 @@ pub enum Cant {
     Tell(TellRefusal),
 }
 
-/// Words the error as the OS does, through [`crate::display::cant`].
+/// Words the error as the OS does, through [`crate::display::connection::cant`].
 impl std::fmt::Display for Cant {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&crate::display::cant(self))
+        f.write_str(&crate::display::connection::cant(self))
     }
 }
 
@@ -265,7 +265,7 @@ pub trait World {
 
 /// What a request does in a state: the one place that says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Route {
+pub(crate) enum Route {
     /// Wait for the connection: a service is being reached, replaced or started.
     Hold,
     /// Connected: run it now.
@@ -276,7 +276,7 @@ pub enum Route {
 
 /// What a request does in `state`: held until connected, run when connected, refused while lost,
 /// stuck or outdated.
-pub fn route(state: &State) -> Route {
+pub(crate) fn route(state: &State) -> Route {
     match state {
         State::Connected { .. } => Route::Run,
         State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => Route::Hold,
@@ -348,11 +348,13 @@ impl<T> Requests<T> {
     }
 
     /// How many are held.
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.held.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.held.is_empty()
     }
 }
@@ -429,8 +431,10 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
 
 /// The connection as a [`Machine`](machine::Machine): [`decide`] and [`next`], at
 /// the clock's `now`.
+#[cfg(test)]
 pub struct Connection;
 
+#[cfg(test)]
 impl machine::Machine for Connection {
     type State = State;
     type Event = Event;
@@ -466,7 +470,7 @@ pub fn next(state: &State, now: Instant) -> Option<Do> {
 
 /// One step of a connection: carries out what `state` asks for and decides on what came of it. `None`
 /// once connected, stuck or outdated.
-pub fn step(state: &State, world: &mut impl World) -> Option<State> {
+pub(crate) fn step(state: &State, world: &mut impl World) -> Option<State> {
     let act = next(state, world.now())?;
     Some(carry_out(state, world, &act))
 }

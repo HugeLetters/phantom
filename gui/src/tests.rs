@@ -44,7 +44,7 @@ use std::rc::Rc;
 const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000aa&dn=Big+Buck+Bunny";
 const FRAME: f64 = 1.0 / 60.0;
 /// Reveal's name on this platform: Reveal in Finder on macOS, Show in Files elsewhere.
-const REVEAL: &str = client::display::reveal();
+const REVEAL: &str = client::display::app::reveal();
 
 pub(crate) fn app(service: MemoryService) -> Runtime<Phantom> {
     app_in(service, true)
@@ -1615,7 +1615,7 @@ fn copying_says_so_in_the_status_bar() {
     settle(&mut rt);
     row_pick(&mut rt, 0, "Copy magnet link");
     assert!(rt.copy_request.take().is_some(), "a copy");
-    assert_eq!(notice(&rt), Some(client::display::copied_magnet()));
+    assert_eq!(notice(&rt), Some(client::display::app::copied_magnet()));
 }
 
 /// A copied magnet link's notice, told with the first torrent selected; one frame on, so its clock has started.
@@ -2382,7 +2382,7 @@ fn settings_the_service_reset_show_from_its_snapshot() {
     let mut rt = app(MemoryService::new().with_reset(&["upnp"]));
     settle(&mut rt);
     let notice = rt.state.bar.newest().cloned().expect("a notice");
-    assert_eq!(notice.short, client::display::settings_reset_line());
+    assert_eq!(notice.short, client::display::settings::settings_reset_line());
     let id = rt.state.bar.entries()[0].id;
     rt.state.bar.dismiss(id);
     wait(&mut rt, 1.0);

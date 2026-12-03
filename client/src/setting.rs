@@ -147,15 +147,6 @@ pub fn port(text: &str) -> Result<NonZeroU16, ValueProblem> {
     digits.parse::<u16>().ok().and_then(NonZeroU16::new).ok_or(ValueProblem::PortOutOfRange)
 }
 
-/// A switch: `on` or `off`, in any case.
-pub fn on_off(text: &str) -> Result<bool, ValueProblem> {
-    match text.trim().to_ascii_lowercase().as_str() {
-        "on" => Ok(true),
-        "off" => Ok(false),
-        _ => Err(ValueProblem::NotOnOrOff),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -180,16 +171,6 @@ mod tests {
         #[test]
         fn text_with_anything_but_digits_is_not_a_port(before in "[0-9]{0,3}", odd in "[^0-9\\s]", after in "[0-9]{0,3}") {
             prop_assert_eq!(port(&format!("{before}{odd}{after}")), Err(ValueProblem::NotAPort));
-        }
-
-        #[test]
-        fn on_and_off_in_any_case_and_nothing_else(text in "[a-zA-Z]{0,4}", before in spaces()) {
-            let expected = match text.to_ascii_lowercase().as_str() {
-                "on" => Ok(true),
-                "off" => Ok(false),
-                _ => Err(ValueProblem::NotOnOrOff),
-            };
-            prop_assert_eq!(on_off(&format!("{before}{text}")), expected);
         }
 
         /// What the app shows for a ratio or a seeding time reads back as it.

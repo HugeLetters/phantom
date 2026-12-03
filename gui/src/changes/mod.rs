@@ -79,13 +79,15 @@ impl Was {
     /// What Edit ▸ Undo says of undoing this change.
     fn menu_title(&self) -> String {
         match self {
-            Was::Presets(_, change) => display::undo_named(&change.words()),
-            Was::Edit(_, target) => display::undo_named(&edit_words(target)),
+            Was::Presets(_, change) => display::undo::undo_named(&change.words()),
+            Was::Edit(_, target) => display::undo::undo_named(&edit_words(target)),
             // A saved preset's: named with it, "Undo Tone of Evening".
-            Was::Theme { label, target: Target::Saved(name), .. } => display::undo_named(&display::of_preset(label, name.as_str())),
-            Was::Theme { label, .. } => display::undo_change(label),
-            Was::Icon(_, words) => display::undo_named(words),
-            Was::Tints(..) => display::undo_change(display::setting_short("app_icon_settings")),
+            Was::Theme { label, target: Target::Saved(name), .. } => {
+                display::undo::undo_named(&display::settings::of_preset(label, name.as_str()))
+            }
+            Was::Theme { label, .. } => display::undo::undo_change(label),
+            Was::Icon(_, words) => display::undo::undo_named(words),
+            Was::Tints(..) => display::undo::undo_change(display::settings::setting_short("app_icon_settings")),
         }
     }
 }
@@ -148,7 +150,7 @@ impl PresetChange {
             PresetVerb::Replace => ("Replace", None),
             PresetVerb::Delete => ("Delete", None),
         };
-        display::preset_change(verb, self.name.as_str(), half)
+        display::settings::preset_change(verb, self.name.as_str(), half)
     }
 }
 
@@ -156,8 +158,8 @@ impl PresetChange {
 /// the Active look".
 pub fn edit_words(target: &Target) -> String {
     match target {
-        Target::Active => display::of_preset("Edit", "the Active look"),
-        Target::Saved(name) => display::of_preset("Edit", name.as_str()),
+        Target::Active => display::settings::of_preset("Edit", "the Active look"),
+        Target::Saved(name) => display::settings::of_preset("Edit", name.as_str()),
     }
 }
 
@@ -174,7 +176,7 @@ impl Changes {
     /// Takes `settings` as the service's now.
     fn see(&mut self, settings: &proto::Settings) {
         for name in proto::SettingName::ALL {
-            let value = display::setting_value(name, settings);
+            let value = display::settings::setting_value(name, settings);
             match self.seen.get_mut(&name) {
                 Some((before, now)) if *now != value => *before = Some(std::mem::replace(now, value)),
                 Some(_) => {}
@@ -188,7 +190,7 @@ impl Changes {
     /// What `name` was before the undo that answered with `after`: what the app had, or, if the
     /// stream already brought the undone value back, the one before it.
     fn undone_value(&mut self, name: proto::SettingName, after: &proto::Settings) -> String {
-        let now = display::setting_value(name, after);
+        let now = display::settings::setting_value(name, after);
         let undone = match self.seen.get(&name) {
             Some((before, seen)) if *seen == now => before.clone(),
             Some((_, seen)) => Some(seen.clone()),
@@ -373,13 +375,13 @@ pub fn menu_title(s: &Phantom) -> String {
     };
     let named = match top.map(machine::Change::of) {
         _ if editing => None,
-        Some(Of::Action(seq)) => s.undo.iter().find(|u| u.seq == seq).map(display::undo_entry),
-        Some(Of::Service(name)) => Some(display::undo_change(display::setting_short(name.key()))),
+        Some(Of::Action(seq)) => s.undo.iter().find(|u| u.seq == seq).map(display::undo::undo_entry),
+        Some(Of::Service(name)) => Some(display::undo::undo_change(display::settings::setting_short(name.key()))),
         Some(Of::App(_)) => top.and_then(|c| s.changes.was_of(c)).map(Was::menu_title),
         // Sent, not listed yet: for a moment.
         Some(Of::Pending) | None => None,
     };
-    named.unwrap_or_else(|| display::undo().to_owned())
+    named.unwrap_or_else(|| display::app::undo().to_owned())
 }
 
 /// Carries out what the machine says, until it says nothing.
@@ -422,23 +424,25 @@ fn undid(s: &mut Phantom, asked: u64, undone: Result<SettingUndone, Failure>) {
             // From the main window too: Settings opens at it.
             let (name, shown) = (change.name, settings.clone());
             s.settings.post(move |w, tx| settings::undone(w, name, shown, tx));
-            let short = display::setting_short(change.name.key());
+            let short = display::settings::setting_short(change.name.key());
             // What was set before the undo: the settings as the app last had them.
-            let now = display::setting_value(change.name, &settings);
+            let now = display::settings::setting_value(change.name, &settings);
             let undone = s.changes.undone_value(change.name, &settings);
             s.bar.tell(Notice::setting_undone(short, &undone, &now));
         }
         Err(failure) => {
             // The setting it was of, as the list names it, before the entry goes.
             let of = s.changes.state.list.iter().find_map(|c| match c {
-                machine::Change::Listed { seq, name, .. } if *seq == asked => Some(display::setting_short(name.key()).to_owned()),
+                machine::Change::Listed { seq, name, .. } if *seq == asked => Some(display::settings::setting_short(name.key()).to_owned()),
                 _ => None,
             });
             let _ = s.changes.decide(Event::Observed(Observed::Refused { asked }));
             // Nothing there: another client undid it first, and the list follows.
             if !matches!(failure, Failure::Refused(Refusal::NothingToUndo)) {
                 let why = display::sentence(&format!("{failure:#}"));
-                s.bar.tell(Notice::error(display::undo_failed()).with_listing(display::Listing::new(&of.unwrap_or_default(), &why)));
+                s.bar.tell(
+                    Notice::error(display::undo::undo_failed()).with_listing(display::notice::Listing::new(&of.unwrap_or_default(), &why)),
+                );
             }
         }
     }

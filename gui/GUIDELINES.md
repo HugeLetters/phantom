@@ -14,8 +14,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `an_ellipsis_ends_only_a_command_that_asks_first` in `gui/src/commands.rs`.
 - **US spelling:** "color", "gray", "behavior".
 - **Case:** menu titles in title case; buttons and the window's own menus in sentence case.
-- **Undo titles keep "Change …":** a setting's is "Undo Port Change" (`display::undo_change`); a
-  Look Preset's names the act ("Undo Apply Evening", `display::undo_named`). Titles are built in
+- **Undo titles keep "Change …":** a setting's is "Undo Port Change" (`display::undo::undo_change`); a
+  Look Preset's names the act ("Undo Apply Evening", `display::undo::undo_named`). Titles are built in
   `menu_title` (`gui/src/changes/mod.rs`).
 - **Words come from `client::display`**, one place for every line the GUI and the CLI share.
 - **A connection state that won't change by itself says so plainly and offers the one action that
@@ -94,7 +94,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 
 ## Platforms
 
-Off macOS the app says what that platform says (`shortcuts.rs`, `client::display::reveal`):
+Off macOS the app says what that platform says (`shortcuts.rs`, `client::display::app::reveal`):
 
 | macOS | elsewhere |
 |-------|-----------|

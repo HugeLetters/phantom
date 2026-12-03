@@ -44,7 +44,7 @@ pub fn overlay<H: Host>(s: &H, ui: &Ui, window: Option<(f32, f32)>, layer: &mut 
         .collect();
     let choices = s.palette().sub.as_ref().map(|sub| {
         let n = palette::choices_count(s, sub);
-        client::display::choices_of(&sub.name, n)
+        client::display::app::choices_of(&sub.name, n)
     });
     ui.palette(
         "palette",

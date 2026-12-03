@@ -967,7 +967,7 @@ fn spec() -> AppSpec<Phantom> {
             ("add-note", |s| {
                 s.service = Box::new(demo_service());
                 s.magnet = rune::TextEdit::new("hello");
-                s.add_note = Some(model::AddNote::about(&s.magnet, display::link_problem(client::LinkProblem::NotALink)));
+                s.add_note = Some(model::AddNote::about(&s.magnet, display::torrents::link_problem(client::LinkProblem::NotALink)));
             }),
             ("add-refused", |s| {
                 s.service = Box::new(failing_adds().adds_after(0.0, 0.0));
@@ -1041,7 +1041,7 @@ fn spec() -> AppSpec<Phantom> {
             ("receipt", |s| {
                 s.service = Box::new(demo_service());
                 s.bar.tell(
-                    Notice::new(display::added_line(&proto::Added {
+                    Notice::new(display::torrents::added_line(&proto::Added {
                         id: 1,
                         name: Some("Big Buck Bunny (2008)".into()),
                         already_existed: false,
@@ -1137,14 +1137,14 @@ fn spec() -> AppSpec<Phantom> {
             ("add-failed-and-add-note", |s| {
                 s.service = Box::new(failing_adds());
                 add(s, files(&["bad-1.torrent", "Sintel.torrent", "bad-2.torrent"]), Vec::new());
-                s.add_note = Some(model::AddNote::about(&s.magnet, display::link_problem(client::LinkProblem::NotALink)));
+                s.add_note = Some(model::AddNote::about(&s.magnet, display::torrents::link_problem(client::LinkProblem::NotALink)));
             }),
             // Several entries of different shapes, enough to scroll.
             ("several-entries", |s| {
                 s.service = Box::new(failing_adds());
                 add(s, files(&["bad-1.torrent", "Sintel.torrent", "bad-2.torrent"]), Vec::new());
                 add(s, vec![AddRequest::link(NOBODY).expect("a magnet link")], Vec::new());
-                s.bar.tell(Notice::error(display::cant_start_finder()).with_text("No such application"));
+                s.bar.tell(Notice::error(display::app::cant_start_finder()).with_text("No such application"));
                 add(s, files(&["bad-1.torrent", "bad-2.torrent", "bad-3.torrent", "Tears of Steel.torrent"]), Vec::new());
                 add(s, vec![AddRequest::link(NOBODY).expect("a magnet link")], Vec::new());
             }),
@@ -1161,7 +1161,7 @@ fn spec() -> AppSpec<Phantom> {
                 s.service = Box::new(failing_adds());
                 for n in 0..12 {
                     add(s, files(&["bad-1.torrent", "bad-2.torrent"]), Vec::new());
-                    s.bar.tell(Notice::error(display::cant_start_finder()).with_text(format!("Attempt {n}")));
+                    s.bar.tell(Notice::error(display::app::cant_start_finder()).with_text(format!("Attempt {n}")));
                 }
             }),
             // The notices of #87: an action's, with its Undo in the bar and the list; notices of
@@ -1196,7 +1196,7 @@ fn spec() -> AppSpec<Phantom> {
                 let failed = vec![model::AddFailure { what: "bad-1.torrent".into(), why: "Not a torrent file.".into(), request: None }];
                 s.bar.tell(model::FailedAdds { total: 3, failed }.notice());
                 s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
-                s.bar.tell(Notice::new(display::copied_magnet()).brief().with_names("Big Buck Bunny (2008)"));
+                s.bar.tell(Notice::new(display::app::copied_magnet()).brief().with_names("Big Buck Bunny (2008)"));
             }),
             // The buttons of a failure's notice (#367): Try again after a failed add.
             ("notice-add-failed", |s| {
@@ -1232,12 +1232,12 @@ fn spec() -> AppSpec<Phantom> {
                 let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
                 let list = notice::Listing::of_entries([("Sintel (2010)", &"Cancelled".into())]);
                 let actions = model::retry::moving(s, &[1], to);
-                s.bar.tell(Notice::warning(display::moved_of(1, 2)).with_listing(list).with_actions(actions));
+                s.bar.tell(Notice::warning(display::moving::moved_of(1, 2)).with_listing(list).with_actions(actions));
             }),
             ("notice-rename-clash", |s| {
                 listed(s, demo_service());
                 let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008) (1)").expect("absolute");
-                let why = display::refused_why(&proto::TorrentRefusal::NameTaken { path: path.clone() });
+                let why = display::torrents::refused_why(&proto::TorrentRefusal::NameTaken { path: path.clone() });
                 let list = notice::Listing::of_entries([("Big Buck Bunny (2008)", &why)]);
                 let way = notice::NoticeAction::reveal(std::path::Path::new(&path.display().to_string()));
                 s.bar.tell(
@@ -1249,16 +1249,16 @@ fn spec() -> AppSpec<Phantom> {
             ("notice-restart-failed", |s| {
                 s.service = Box::new(demo_service());
                 s.bar.tell(
-                    Notice::error(display::cant_restart())
+                    Notice::error(display::connection::cant_restart())
                         .with_text(display::sentence("no such file or directory"))
                         .with_actions(vec![model::retry::restart()]),
                 );
             }),
             ("notice-setting-failed", |s| {
                 s.service = Box::new(demo_service());
-                let list = display::Listing::new("Listen port", display::sentence("the torrents didn't start again"));
+                let list = display::notice::Listing::new("Listen port", display::sentence("the torrents didn't start again"));
                 s.bar.tell(
-                    Notice::error(display::setting_not_changed())
+                    Notice::error(display::settings::setting_not_changed())
                         .with_listing(list)
                         .with_actions(vec![model::retry::open_settings("listen_port")]),
                 );
@@ -1282,11 +1282,11 @@ fn spec() -> AppSpec<Phantom> {
             // of both on two pages.
             ("notice-width-narrow", |s| {
                 s.service = Box::new(demo_service());
-                s.bar.tell(Notice::new(display::copied_magnet()).brief());
+                s.bar.tell(Notice::new(display::app::copied_magnet()).brief());
             }),
             ("notice-width-path", |s| {
                 s.service = Box::new(demo_service());
-                s.bar.tell(Notice::error("Can't open the file").with_listing(display::show_failed_listing(
+                s.bar.tell(Notice::error("Can't open the file").with_listing(display::app::show_failed_listing(
                     std::path::Path::new("/Users/me/Downloads/Pack/a.mkv"),
                     "It isn't on disk",
                 )));
@@ -1294,7 +1294,7 @@ fn spec() -> AppSpec<Phantom> {
             // A long path and a long reason in the list: both wrap whole, at any window size; the line is short.
             ("notice-long", |s| {
                 s.service = Box::new(demo_service());
-                s.bar.tell(Notice::error("Couldn't add the torrent").with_listing(display::show_failed_listing(
+                s.bar.tell(Notice::error("Couldn't add the torrent").with_listing(display::app::show_failed_listing(
                     std::path::Path::new(
                         "/Volumes/An External Drive With a Long Name/Downloads/A Folder Deep Down/And Deeper/And Deeper Still/file.torrent",
                     ),
@@ -1303,11 +1303,11 @@ fn spec() -> AppSpec<Phantom> {
             }),
             ("notice-width-mixed", |s| {
                 s.service = Box::new(demo_service());
-                s.bar.tell(Notice::error("Can't open the file").with_listing(display::show_failed_listing(
+                s.bar.tell(Notice::error("Can't open the file").with_listing(display::app::show_failed_listing(
                     std::path::Path::new("/Users/me/Downloads/Pack/a.mkv"),
                     "It isn't on disk",
                 )));
-                s.bar.tell(Notice::new(display::copied_magnet()).brief());
+                s.bar.tell(Notice::new(display::app::copied_magnet()).brief());
             }),
             // The list, for scripts that open Settings; a folder on a drive that isn't connected
             // can't be the default.
@@ -1785,7 +1785,8 @@ fn main() {
             }
             Err(e) => {
                 let file = proto::files::data_dir().join("gui.json");
-                let notice = Notice::error(display::cant_read_gui_json()).with_listing(display::gui_json_listing(&file, &e.to_string()));
+                let notice = Notice::error(display::settings::cant_read_gui_json())
+                    .with_listing(display::settings::gui_json_listing(&file, &e.to_string()));
                 app.bar.tell(notice.with_actions(vec![notice::NoticeAction::reveal(&file)]));
             }
         }

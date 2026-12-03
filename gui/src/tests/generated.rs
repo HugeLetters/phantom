@@ -392,7 +392,7 @@ struct Note {
     /// How many were in the batch.
     total: usize,
     /// Each failure: the file or link, and why.
-    failed: Vec<(String, client::display::Reason)>,
+    failed: Vec<(String, client::display::notice::Reason)>,
     /// A move's, not adds'.
     moved: bool,
     /// An undo's that another torrent's files refused (#371), named after the press it would have
@@ -407,7 +407,7 @@ impl Note {
             (Some(Press::Remove), _) => "Couldn't undo the Remove".into(),
             (Some(Press::Delete), _) => "Couldn't undo the Delete".into(),
             (None, true) => client::display::commands_failed(Do::Move, 1, 1),
-            (None, false) => client::display::adds_failed(self.failed.len(), self.total),
+            (None, false) => client::display::torrents::adds_failed(self.failed.len(), self.total),
         }
     }
 
@@ -426,7 +426,7 @@ impl Note {
     fn move_refused(id: TorrentId, why: proto::TorrentRefusal) -> Note {
         let name = if id == 0 { "a" } else { "Album" };
         let failure = client::Failure::Refused(proto::Refusal::Torrent { id, why });
-        let (what, why) = client::display::command_failure(name, &failure);
+        let (what, why) = client::display::torrents::command_failure(name, &failure);
         Note { total: 1, failed: vec![(what, why)], moved: true, undo: None }
     }
 
@@ -434,7 +434,7 @@ impl Note {
     fn lines(&self) -> Vec<String> {
         let mut lines = vec![self.title()];
         lines.extend(self.failed.iter().flat_map(|(what, why)| {
-            let lines = std::iter::once(client::display::add_what(what)).chain(why.lines());
+            let lines = std::iter::once(client::display::app::add_what(what)).chain(why.lines());
             lines.map(|l| l.text().to_owned()).collect::<Vec<_>>()
         }));
         lines
@@ -1253,7 +1253,7 @@ impl StateMachineTest for Screen {
                 step(rt);
                 // Move to ▸ opened its folders: Other… asks for one.
                 if label.as_deref().is_some_and(|l| l.starts_with("Move to")) && rt.state.menu.is_open() {
-                    pick_in(rt, "row-menu", client::display::other_folder());
+                    pick_in(rt, "row-menu", client::display::moving::other_folder());
                 }
                 // Other… asks where, starting where the torrent is, and the person answers.
                 if let (Some(label), Leave::Click(Pick::Move(folder)) | Leave::Keys(Pick::Move(folder)) | Leave::Hint(Pick::Move(folder))) =
@@ -1262,7 +1262,7 @@ impl StateMachineTest for Screen {
                 {
                     let (title, directory) = super::picker(rt).expect("Move to… asks where");
                     let t = rt.state.torrents.iter().find(|t| t.id == *id).expect("listed");
-                    assert_eq!(title, client::display::move_picker(t.display_name()), "the picker's title");
+                    assert_eq!(title, client::display::moving::move_picker(t.display_name()), "the picker's title");
                     assert_eq!(directory.as_deref(), t.location.as_deref().and_then(|l| l.parent()), "the picker starts where it is");
                     rt.resolve_file_dialog(folder.map(|f| f.path().into())).unwrap();
                     // The service says which clash first, then the Move is sent: two answers, no time on the app clock.
@@ -1361,14 +1361,18 @@ impl StateMachineTest for Screen {
                     // place another has, which it tells as an error (#371).
                     Some((_, _, places)) => match places {
                         0 => {
-                            assert_eq!(short, client::display::already_in_list(), "the status bar says it's in the list already: {short:?}")
+                            assert_eq!(
+                                short,
+                                client::display::undo::already_in_list(),
+                                "the status bar says it's in the list already: {short:?}"
+                            )
                         }
                         // The refusal for a taken place is an error notice, which `newest_told` skips: the
                         // bar's newest line of all is it (#512).
                         _ => {
                             let newest = rt.state.bar.entries().last().map(|e| e.notice.clone()).expect("a notice");
                             assert!(
-                                newest.short == client::display::already_in_list()
+                                newest.short == client::display::undo::already_in_list()
                                     || (newest.severity == Severity::Error && newest.short.starts_with("Couldn't undo the ")),
                                 "the status bar says why: {:?}",
                                 newest.short
@@ -1690,7 +1694,7 @@ impl StateMachineTest for Screen {
             .volumes
             .iter()
             .filter(|v| v.short())
-            .flat_map(|v| v.needs.iter().filter_map(|n| Some((n.id, client::display::short_on_space(v, n.id)?))))
+            .flat_map(|v| v.needs.iter().filter_map(|n| Some((n.id, client::display::app::short_on_space(v, n.id)?))))
             .collect();
         // What's drawn, read once: nothing changes it while the checks look.
         let els = rt.elements();
@@ -2123,13 +2127,13 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
                 }
             {
                 match label {
-                    "Remove" => offered.push(client::display::remove_choice(1, delete)),
-                    "Delete" => offered.push(client::display::delete_choice(1)),
+                    "Remove" => offered.push(client::display::app::remove_choice(1, delete)),
+                    "Delete" => offered.push(client::display::app::delete_choice(1)),
                     // Move to ▸: Move to… (Other…), and its folders, each by name.
                     "Move to" => {
-                        offered.push(client::display::move_to().into());
+                        offered.push(client::display::moving::move_to().into());
                         let folders = crate::model::recent::offered(s);
-                        offered.extend(crate::model::recent::names(&folders).iter().map(|n| client::display::move_to_folder(n)));
+                        offered.extend(crate::model::recent::names(&folders).iter().map(|n| client::display::moving::move_to_folder(n)));
                     }
                     other => offered.push(other.into()),
                 }

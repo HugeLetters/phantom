@@ -39,7 +39,7 @@ pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
     let open = s.menu == Menu::Open(Open::Main);
     let trigger = rune_kit::IconButton::new(ui.icon(Icon::Menu))
         .variant(rune_kit::IconButtonVariant::Ghost)
-        .label(client::display::main_menu())
+        .label(client::display::app::main_menu())
         .on_press(|s: &mut Phantom| toggle(s));
     let trigger = crate::ui::keyed_el(BUTTON, ui.glyph_el(trigger));
     let entries = drawn(s);

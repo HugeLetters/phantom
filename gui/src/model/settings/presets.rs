@@ -70,7 +70,7 @@ pub fn save(s: &mut SettingsWindow, tx: &mut Tx) {
     let Some(sheet) = &mut s.sheet else { return };
     let Some(text) = sheet.save_as.as_ref().map(|a| a.name.text.clone()) else { return };
     match s.saved.new_name(&text) {
-        Err(NameProblem::Blank) => sheet.refuse(Row::PresetName, display::preset_name_blank()),
+        Err(NameProblem::Blank) => sheet.refuse(Row::PresetName, display::settings::preset_name_blank()),
         // The question's Replace takes the focus.
         Err(NameProblem::Taken(name)) => {
             if let Some(save_as) = &mut sheet.save_as {

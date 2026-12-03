@@ -55,7 +55,7 @@ works there.
 |---|---|---|
 | ⌘ | Ctrl | `gui/src/shortcuts.rs` |
 | Remove ⌫, Delete ⌘⌫ | Remove Delete, Delete Ctrl+Delete (Backspace stays text's) | `gui/src/shortcuts.rs`; [GUIDELINES](../gui/GUIDELINES.md#platforms) |
-| Reveal in Finder | Show in Files, found also by "reveal" | `client::display::reveal`, `REVEAL_KEYWORDS` in `gui/src/commands.rs` |
+| Reveal in Finder | Show in Files, found also by "reveal" | `client::display::app::reveal`, `REVEAL_KEYWORDS` in `gui/src/commands.rs` |
 | The bundle is the menu entry, the icon and the open handlers; the system hands links and files over as events | The app writes its own `.desktop` and icon, which lists it for magnet links and .torrent files without making it their default; Rune delivers a launch's arguments, not events, so `launch_args` rewrites a magnet or path for it | #506, PR #546, `gui/src/platform/launch_args.rs` |
 | The menu bar, at the top of the screen | The band's main menu (☰), the same menus as submenus; Settings… and Quit at its end | `gui/src/views/main_menu.rs` |
 | Traffic lights at the band's left | GNOME's window buttons where its `button-layout` puts them, in its order; the ☰ at the other end | `gui/src/platform/band.rs` |

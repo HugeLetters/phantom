@@ -403,7 +403,7 @@ impl OnTorrents {
             OnTorrents::Resume => Decl {
                 id: "resume",
                 hide_when_off: false,
-                name: display::resume(),
+                name: display::app::resume(),
                 icon: Some(Icon::Resume),
                 keys: Keys::NONE,
                 keywords: &["start", "continue", "play", "unpause"],
@@ -414,7 +414,7 @@ impl OnTorrents {
             OnTorrents::Pause => Decl {
                 id: "pause",
                 hide_when_off: false,
-                name: display::pause(),
+                name: display::app::pause(),
                 icon: Some(Icon::Pause),
                 keys: Keys::NONE,
                 keywords: &["stop", "halt", "suspend", "hold"],
@@ -425,7 +425,7 @@ impl OnTorrents {
             OnTorrents::Check => Decl {
                 id: "check",
                 hide_when_off: false,
-                name: display::check_files(),
+                name: display::app::check_files(),
                 icon: Some(Icon::Verify),
                 keys: Keys::NONE,
                 keywords: &["verify", "integrity", "hash", "validate"],
@@ -436,7 +436,7 @@ impl OnTorrents {
             OnTorrents::CancelCheck => Decl {
                 id: "cancel-check",
                 hide_when_off: true,
-                name: display::cancel_check(),
+                name: display::app::cancel_check(),
                 icon: Some(Icon::CancelCheck),
                 keys: Keys::NONE,
                 keywords: &["abort"],
@@ -447,7 +447,7 @@ impl OnTorrents {
             OnTorrents::CancelMove => Decl {
                 id: "cancel-move",
                 hide_when_off: true,
-                name: display::cancel_move(),
+                name: display::moving::cancel_move(),
                 icon: Some(Icon::CancelMove),
                 keys: Keys::NONE,
                 keywords: &["abort"],
@@ -458,7 +458,7 @@ impl OnTorrents {
             OnTorrents::DownloadOver => Decl {
                 id: "download-over",
                 hide_when_off: true,
-                name: display::download_over(),
+                name: display::app::download_over(),
                 icon: Some(Icon::DownloadOver),
                 keys: Keys::NONE,
                 keywords: &["overwrite", "replace", "redownload", "mismatch"],
@@ -469,7 +469,7 @@ impl OnTorrents {
             OnTorrents::Open => Decl {
                 id: "open",
                 hide_when_off: false,
-                name: display::open(),
+                name: display::app::open(),
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
                 keywords: &["launch", "view", "run"],
@@ -480,7 +480,7 @@ impl OnTorrents {
             OnTorrents::Reveal => Decl {
                 id: "reveal",
                 hide_when_off: false,
-                name: display::reveal(),
+                name: display::app::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
                 keywords: REVEAL_KEYWORDS,
@@ -491,7 +491,7 @@ impl OnTorrents {
             OnTorrents::MoveTo => Decl {
                 id: "move",
                 hide_when_off: false,
-                name: display::move_to(),
+                name: display::moving::move_to(),
                 icon: Some(Icon::MoveTo),
                 keys: Keys::NONE,
                 keywords: &["relocate", "change", "folder", "directory", "location"],
@@ -502,7 +502,7 @@ impl OnTorrents {
             OnTorrents::Rename => Decl {
                 id: "rename",
                 hide_when_off: false,
-                name: display::rename(),
+                name: display::moving::rename(),
                 icon: Some(Icon::Rename),
                 keys: Keys::NONE,
                 keywords: &["name", "retitle", "change", "title"],
@@ -513,7 +513,7 @@ impl OnTorrents {
             OnTorrents::CopyMagnet => Decl {
                 id: "copy-magnet",
                 hide_when_off: false,
-                name: display::copy_magnet_link(),
+                name: display::app::copy_magnet_link(),
                 icon: Some(Icon::Copy),
                 keys: COPY_KEYS,
                 keywords: &["share", "uri", "url", "clipboard"],
@@ -524,7 +524,7 @@ impl OnTorrents {
             OnTorrents::Remove => Decl {
                 id: "remove",
                 hide_when_off: false,
-                name: display::remove(),
+                name: display::app::remove(),
                 icon: Some(Icon::Remove),
                 keys: REMOVE_KEYS,
                 keywords: &["forget", "delete", "untrack", "clear"],
@@ -535,7 +535,7 @@ impl OnTorrents {
             OnTorrents::Delete => Decl {
                 id: "delete",
                 hide_when_off: false,
-                name: display::delete(),
+                name: display::app::delete(),
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
                 keywords: &["erase", "remove", "trash", "bin"],
@@ -575,9 +575,9 @@ impl OnTorrents {
     pub fn wording(self, n: usize, can_delete: bool) -> String {
         use client::display;
         match self {
-            OnTorrents::Remove => client::display::remove_choice(n, can_delete),
-            OnTorrents::Delete => client::display::delete_choice(n),
-            OnTorrents::CopyMagnet => display::copy_magnet_choice(n).into(),
+            OnTorrents::Remove => client::display::app::remove_choice(n, can_delete),
+            OnTorrents::Delete => client::display::app::delete_choice(n),
+            OnTorrents::CopyMagnet => display::app::copy_magnet_choice(n).into(),
             other => other.spec().name.into(),
         }
     }
@@ -699,7 +699,7 @@ impl OnFiles {
             OnFiles::Open => Decl {
                 id: "open",
                 hide_when_off: false,
-                name: display::open(),
+                name: display::app::open(),
                 icon: Some(Icon::Open),
                 keys: OPEN_KEYS,
                 keywords: &["launch", "view", "run"],
@@ -710,7 +710,7 @@ impl OnFiles {
             OnFiles::Reveal => Decl {
                 id: "reveal",
                 hide_when_off: false,
-                name: display::reveal(),
+                name: display::app::reveal(),
                 icon: Some(Icon::Reveal),
                 keys: REVEAL_KEYS,
                 keywords: REVEAL_KEYWORDS,
@@ -743,7 +743,7 @@ impl OnFiles {
             OnFiles::MoveToTrash => Decl {
                 id: "trash",
                 hide_when_off: false,
-                name: display::move_to_trash(),
+                name: display::app::move_to_trash(),
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
                 keywords: &["delete", "erase", "bin", "discard"],
@@ -810,7 +810,7 @@ impl InApp {
             InApp::AddFile => Decl {
                 id: "add-file",
                 hide_when_off: false,
-                name: client::display::add_file(),
+                name: client::display::app::add_file(),
                 icon: Some(Icon::AddFile),
                 keys: ADD_FILE_KEYS,
                 keywords: &["open", "torrent", "import", "new", "download"],
@@ -822,7 +822,7 @@ impl InApp {
             InApp::Undo => Decl {
                 id: "undo",
                 hide_when_off: false,
-                name: client::display::undo(),
+                name: client::display::app::undo(),
                 icon: Some(Icon::Undo),
                 keys: UNDO_KEYS,
                 keywords: &["revert", "back", "rollback", "restore"],
@@ -834,7 +834,7 @@ impl InApp {
             InApp::Palette => Decl {
                 id: "palette",
                 hide_when_off: false,
-                name: client::display::command_palette(),
+                name: client::display::app::command_palette(),
                 icon: Some(Icon::Search),
                 keys: PALETTE_KEYS,
                 keywords: &[],
@@ -890,7 +890,7 @@ impl OnSheet {
             OnSheet::Done => Decl {
                 id: "done",
                 hide_when_off: false,
-                name: client::display::done(),
+                name: client::display::app::done(),
                 icon,
                 keys,
                 keywords: &["save", "apply", "ok", "close", "finish"],
@@ -901,7 +901,7 @@ impl OnSheet {
             OnSheet::Cancel => Decl {
                 id: "cancel",
                 hide_when_off: false,
-                name: client::display::cancel(),
+                name: client::display::app::cancel(),
                 icon,
                 keys,
                 keywords: &["discard", "dismiss", "revert"],
@@ -912,7 +912,7 @@ impl OnSheet {
             OnSheet::Restore(Side::Both) => Decl {
                 id: "restore-both",
                 hide_when_off: false,
-                name: client::display::restore_defaults(),
+                name: client::display::app::restore_defaults(),
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original"],
@@ -923,7 +923,7 @@ impl OnSheet {
             OnSheet::Restore(Side::Only(Appearance::Light)) => Decl {
                 id: "restore-light",
                 hide_when_off: false,
-                name: client::display::restore_light_defaults(),
+                name: client::display::app::restore_light_defaults(),
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "light", "sun"],
@@ -934,7 +934,7 @@ impl OnSheet {
             OnSheet::Restore(Side::Only(Appearance::Dark)) => Decl {
                 id: "restore-dark",
                 hide_when_off: false,
-                name: client::display::restore_dark_defaults(),
+                name: client::display::app::restore_dark_defaults(),
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "dark", "moon"],
@@ -945,7 +945,7 @@ impl OnSheet {
             OnSheet::Split(_) => Decl {
                 id: "split",
                 hide_when_off: false,
-                name: client::display::split(),
+                name: client::display::app::split(),
                 icon,
                 keys,
                 keywords: &["separate", "unlink", "divide", "detach"],
@@ -960,7 +960,7 @@ impl OnSheet {
             OnSheet::Join(_) => Decl {
                 id: "join",
                 hide_when_off: false,
-                name: client::display::join(),
+                name: client::display::app::join(),
                 icon,
                 keys,
                 keywords: &["merge", "combine", "unify", "link"],

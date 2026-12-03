@@ -241,7 +241,8 @@ fn a_long_path_and_a_long_reason_wrap_whole_inside_the_popover() {
         rt.set_viewport((w, h), 2.0);
         let id = told(
             &mut rt,
-            Notice::error("Couldn't add the torrent").with_listing(client::display::show_failed_listing(std::path::Path::new(path), line)),
+            Notice::error("Couldn't add the torrent")
+                .with_listing(client::display::app::show_failed_listing(std::path::Path::new(path), line)),
         );
         show_notice(&mut rt, id);
         for _ in 0..3 {
@@ -637,11 +638,17 @@ fn every_notice_line() -> Vec<String> {
         Action::Reveal,
     ];
     lines.extend(actions.into_iter().flat_map(|a| [d::commands_failed(a, 1, 1), d::commands_failed(a, 999, 999)]));
-    lines.extend([d::adds_failed(1, 1), d::adds_failed(999, 999), d::moved_of(999, 999), d::copied_magnets(1), d::copied_magnets(999)]);
-    lines.extend([d::several_undone(999), d::partly_undone(999, 999), d::already_in_list().into()]);
+    lines.extend([
+        d::torrents::adds_failed(1, 1),
+        d::torrents::adds_failed(999, 999),
+        d::moving::moved_of(999, 999),
+        d::app::copied_magnets(1),
+        d::app::copied_magnets(999),
+    ]);
+    lines.extend([d::undo::several_undone(999), d::partly_undone(999, 999), d::undo::already_in_list().into()]);
     for added in [false, true] {
         let added = proto::Added { id: 0, name: None, already_existed: added };
-        lines.push(d::added_line(&added).into());
+        lines.push(d::torrents::added_line(&added).into());
     }
     let named = |n: u64| (0..n).map(|id| proto::Named { id, name: String::new() }).collect::<Vec<_>>();
     for action in [
@@ -652,37 +659,37 @@ fn every_notice_line() -> Vec<String> {
         proto::UndoAction::Rename,
     ] {
         for torrents in [1u64, 999] {
-            lines.push(d::happened(action, torrents as usize));
+            lines.push(d::undo::happened(action, torrents as usize));
             let undo = proto::Undoable { seq: 1, action, torrents: named(torrents) };
-            lines.push(d::undone_line(&undo));
+            lines.push(d::undo::undone_line(&undo));
             let why = proto::CantUndo::Failed { detail: "x".into() };
-            lines.push(d::cant_undo_line(&undo, &why, &[]).0);
+            lines.push(d::undo::cant_undo_line(&undo, &why, &[]).0);
         }
     }
     lines.extend([
-        d::cant_show(Action::Open).into(),
-        d::cant_show(Action::Reveal).into(),
-        d::cant_start_finder().into(),
-        d::settings_reset_line().into(),
-        d::look_preset_undone().into(),
-        d::setting_not_changed().into(),
-        d::cant_ask_for_file().into(),
-        d::cant_read_gui_json().into(),
-        d::records_set_aside().into(),
-        d::undo_failed().into(),
-        d::cant_restart().into(),
+        d::app::cant_show(Action::Open).into(),
+        d::app::cant_show(Action::Reveal).into(),
+        d::app::cant_start_finder().into(),
+        d::settings::settings_reset_line().into(),
+        d::settings::look_preset_undone().into(),
+        d::settings::setting_not_changed().into(),
+        d::settings::cant_ask_for_file().into(),
+        d::settings::cant_read_gui_json().into(),
+        d::settings::records_set_aside().into(),
+        d::undo::undo_failed().into(),
+        d::connection::cant_restart().into(),
     ]);
     let keys = ["listen_port", "default_destination", "upnp", "keep_awake", "download_limit", "upload_limit", "seed_ratio", "seed_time"];
     let mut shorts: Vec<String> =
-        keys.into_iter().chain(["app_icon", "app_icon_settings"]).map(|k| d::setting_short(k).to_owned()).collect();
+        keys.into_iter().chain(["app_icon", "app_icon_settings"]).map(|k| d::settings::setting_short(k).to_owned()).collect();
     shorts.extend(
         crate::theme::phantom::colors::settings()
             .flat_map(|s| [s.label.to_owned(), format!("{} (Light)", s.label), format!("{} (Dark)", s.label)]),
     );
     shorts.push("Edit of the Active look".into());
     for short in shorts {
-        lines.push(d::setting_undone_short(&short));
-        lines.push(d::setting_undone_short(&d::of_a_saved_preset(&short)));
+        lines.push(d::settings::setting_undone_short(&short));
+        lines.push(d::settings::setting_undone_short(&d::settings::of_a_saved_preset(&short)));
     }
     lines
 }

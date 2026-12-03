@@ -184,7 +184,7 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
 /// Torrent `t`'s Status cell: its status, but Restoring once an undo has been putting it back for a
 /// moment (#468, `model::restoring`).
 fn status_word(s: &Phantom, t: &TorrentInfo) -> &'static str {
-    if s.restoring.shows(t.id) { display::restoring() } else { display::status(&t.status) }
+    if s.restoring.shows(t.id) { display::torrents::restoring() } else { display::status(&t.status) }
 }
 
 /// The tip of a toggle shown disabled: why, while an undo puts its torrent back ("Coming back from
@@ -192,7 +192,7 @@ fn status_word(s: &Phantom, t: &TorrentInfo) -> &'static str {
 pub(crate) fn toggle_off_tip(t: &TorrentInfo) -> String {
     if crate::commands::put_back(t) {
         let coming_back = proto::Answer::Refused { why: proto::TorrentRefusal::BeingPutBack };
-        display::why_off(&[&coming_back]).unwrap_or_default()
+        display::torrents::why_off(&[&coming_back]).unwrap_or_default()
     } else {
         display::status(&t.status).to_owned()
     }

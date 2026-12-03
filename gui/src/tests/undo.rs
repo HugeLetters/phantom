@@ -23,7 +23,7 @@
 
 use std::collections::BTreeSet;
 
-use client::display::{self, UndoOff};
+use client::display::{self, undo::UndoOff};
 use proptest::prelude::*;
 use proptest::test_runner::Config;
 use proto::{Named, TorrentId, UndoAction, Undoable};
@@ -174,7 +174,7 @@ impl Model {
 
     fn short(&self, told: &Told) -> String {
         match told {
-            Told::Act(a) => display::happened(self.acts[*a].action, self.acts[*a].ids.len()),
+            Told::Act(a) => display::undo::happened(self.acts[*a].action, self.acts[*a].ids.len()),
             Told::Said(said) => said.clone(),
         }
     }
@@ -202,7 +202,7 @@ impl Model {
         ids.sort();
         let undone =
             Undoable { seq: 0, action: self.acts[a].action, torrents: ids.into_iter().map(|id| Named { id, name: name(id) }).collect() };
-        self.tell(Told::Said(display::undone_line(&undone)));
+        self.tell(Told::Said(display::undo::undone_line(&undone)));
     }
 
     /// ⌘Z: the newest change, an act or a setting's.
@@ -212,7 +212,7 @@ impl Model {
             Some(Change::Awake(was)) => {
                 self.changes.pop();
                 self.awake = was;
-                self.tell(Told::Said(display::setting_undone_short(display::setting_short("keep_awake"))));
+                self.tell(Told::Said(display::settings::setting_undone_short(display::settings::setting_short("keep_awake"))));
             }
             None => {}
         }
@@ -474,7 +474,7 @@ fn an_old_notices_undo_is_off_after_a_newer_remove_and_says_why() {
     tap(&mut rt, "notice-action");
     quiet(&mut rt);
     assert!(listed(&rt).is_empty(), "nothing came back");
-    assert_eq!(rt.state.why_off_note.as_deref(), Some(display::undo_off(&display::UndoOff::Newer, &[]).as_str()));
+    assert_eq!(rt.state.why_off_note.as_deref(), Some(display::undo::undo_off(&display::undo::UndoOff::Newer, &[]).as_str()));
     assert!(rt.find("notice-action-why").is_some(), "the reason shows under the button");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
@@ -497,8 +497,8 @@ fn an_undo_of_a_torrent_added_again_says_already_in_the_list() {
         })
     };
     let notice = crate::model::undo_notices(&Err(refused(proto::CantUndo::InList)), &Default::default()).pop().expect("a notice");
-    assert_eq!((notice.short.as_str(), notice.severity), (display::already_in_list(), crate::notice::Severity::Info));
-    assert_eq!(display::already_in_list(), "Already in the list");
+    assert_eq!((notice.short.as_str(), notice.severity), (display::undo::already_in_list(), crate::notice::Severity::Info));
+    assert_eq!(display::undo::already_in_list(), "Already in the list");
     assert!(notice.more.is_some(), "the torrent's name is the list's");
     // Others still say why they couldn't.
     let other = crate::model::undo_notices(&Err(refused(proto::CantUndo::NotKept)), &Default::default()).pop().expect("a notice");
@@ -968,7 +968,7 @@ fn a_push_and_an_undo_between_two_snapshots_still_age_the_oldest() {
     quiet(&mut rt);
     let notices = shorts(&rt);
     assert!(notices.contains(&"Removed".to_owned()), "the oldest aged, and stays: {notices:?}");
-    assert_eq!(press_undo_of(&mut rt, "Removed"), Some(display::undo_off(&UndoOff::PastLimit, &[])));
+    assert_eq!(press_undo_of(&mut rt, "Removed"), Some(display::undo::undo_off(&UndoOff::PastLimit, &[])));
 }
 
 /// Refused for another client (the CLI's `phantom undo`): the notice stays, its Undo off with why.
@@ -1090,7 +1090,7 @@ fn an_undo_that_failed_without_a_refusal_says_it_failed_not_past_the_last_twenty
     undos.observe(&[Left { seq: 1, why: failed }]);
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
     assert_ne!(off, UndoOff::PastLimit);
-    assert_eq!(display::undo_off(&off, &[]), "Couldn't be undone: it failed (the list couldn't be changed)");
+    assert_eq!(display::undo::undo_off(&off, &[]), "Couldn't be undone: it failed (the list couldn't be changed)");
 }
 
 /// The tooltip of an Undo whose entry left the stack, refused for a torrent, names it: never "torrent 7".
@@ -1103,7 +1103,10 @@ fn the_reason_an_undo_is_off_names_the_torrent_a_refusal_is_about() {
     undos.observe(&[Left { seq: 1, why: Leave::Refused { why, stranded: Vec::new() } }]);
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
     let album = [proto::Named { id: 7, name: "Album".into() }];
-    assert_eq!(display::undo_off(&off, &album), "Couldn't be undone: it was refused: Album is missing some of its files: Check first");
+    assert_eq!(
+        display::undo::undo_off(&off, &album),
+        "Couldn't be undone: it was refused: Album is missing some of its files: Check first"
+    );
 }
 
 // Optimistic Undo (#200): a notice leaves the moment Undo is pressed, and comes back if it's refused.
@@ -1274,7 +1277,7 @@ fn of_another_clients_setting_and_action_in_one_snapshot_the_setting_is_older() 
     key_in(&mut d, shortcuts::keys(InApp::Undo)[0].event());
     assert!(d.main.state.torrents.iter().any(|t| t.id == 1), "One is back");
     assert!(d.settings.state.sheet.is_none() && !d.shown().settings, "the setting is still to undo");
-    assert_eq!(crate::changes::menu_title(&d.main.state), display::undo_change(display::setting_short("keep_awake")));
+    assert_eq!(crate::changes::menu_title(&d.main.state), display::undo::undo_change(display::settings::setting_short("keep_awake")));
 }
 
 /// How long a notice stays, by kind (5 s for a receipt, 1 minute for an action's with its Undo,

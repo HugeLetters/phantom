@@ -118,7 +118,7 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
         .map(|(f, label)| Entry::Choice {
             id: format!("{FOLDER}{}", f.folder.display()).into(),
             label,
-            hint: f.default.then(|| client::display::default_folder().to_owned()),
+            hint: f.default.then(|| client::display::moving::default_folder().to_owned()),
             icon: None,
             checked: None,
         })
@@ -126,7 +126,13 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
     if !entries.is_empty() {
         entries.push(Entry::Separator);
     }
-    entries.push(Entry::Choice { id: OTHER.into(), label: client::display::other_folder().into(), hint: None, icon: None, checked: None });
+    entries.push(Entry::Choice {
+        id: OTHER.into(),
+        label: client::display::moving::other_folder().into(),
+        hint: None,
+        icon: None,
+        checked: None,
+    });
     entries
 }
 
@@ -142,7 +148,7 @@ pub fn entries(items: &[(OnTorrents, Offer)], n: usize, folders: &[recent::Offer
         }
         let spec = item.spec();
         let label = match item {
-            OnTorrents::MoveTo => client::display::move_to_submenu().into(),
+            OnTorrents::MoveTo => client::display::moving::move_to_submenu().into(),
             item => item.wording(n, can_delete),
         };
         entries.push(match (item, offer) {

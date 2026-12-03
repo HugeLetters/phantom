@@ -137,7 +137,7 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
         (Tab::Appearance, _) => col()
             .w_full()
             .gap(ui.spacing().s6)
-            .child(section(ui, display::setting_label(presets::SETTING), look_presets(s, sheet, ui, appearance)))
+            .child(section(ui, display::settings::setting_label(presets::SETTING), look_presets(s, sheet, ui, appearance)))
             .child(ui.card([app_icon(&s.app_icon, sheet, ui)])),
         (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui)),
         (_, None) => match sheet.refused(Row::All) {
@@ -185,7 +185,7 @@ fn default_destination(settings: &Settings, unavailable: Option<&proto::Unavaila
         .child(ui.button("clear-folder", "Clear").disabled(settings.default_destination.is_none()).on_press(clear_folder).build());
     let mut notes = notes(sheet, Row::Service(SettingName::DefaultDestination), Some(folder));
     notes.extend(unavailable.filter(|_| settings.default_destination.is_some()).map(|why| (display::unavailable(why), Tone::Warning)));
-    ui.setting_row("default_destination", display::setting_label("default_destination"), controls, notes)
+    ui.setting_row("default_destination", display::settings::setting_label("default_destination"), controls, notes)
 }
 
 /// Escape in a text setting's field being edited puts the stored value back, before the sheet's own
@@ -226,7 +226,7 @@ fn switch(setting: &ServiceSetting, which: Switch, sheet: &SettingsSheet, ui: &U
     let (name, label) = (setting.key, setting.label());
     let on = sheet.switch(which).unwrap_or_default();
     let control = ui.switch(which.key(), label, on, first(sheet, name), move |s: &mut SettingsWindow| toggle(s, which));
-    ui.setting_row(name, label, control, notes(sheet, Row::Service(setting.name), display::setting_note(name).map(str::to_owned)))
+    ui.setting_row(name, label, control, notes(sheet, Row::Service(setting.name), display::settings::setting_note(name).map(str::to_owned)))
 }
 
 /// A section of a tab: `title` over `content`.
@@ -553,7 +553,7 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
         .px(ui.spacing().s4)
         .pb(ui.spacing().s2);
     if let Some(name) = &save_as.replace {
-        let ask = ui.caption(display::replace_preset(name.as_str())).key("save-as-replace-ask");
+        let ask = ui.caption(display::settings::replace_preset(name.as_str())).key("save-as-replace-ask");
         let replace = ui.button(presets::REPLACE, "Replace").first_focus(first(sheet, presets::REPLACE)).on_press(presets::replace).build();
         let cancel = ui.button("save-as-cancel", "Cancel").on_press(presets::cancel_replace).build();
         return Some(line.child(ask).child(replace).child(cancel));
@@ -712,10 +712,10 @@ fn look_presets(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: 
             let in_use = halves.iter().all(|h| saved.preset.get(*h) == active.get(*h));
             let shown: Vec<_> = halves.iter().map(|h| colors(*h, &saved.preset)).collect();
             let help = match (half, in_use) {
-                (None, false) => display::apply_both(name),
-                (None, true) => display::both_in_use(name),
-                (Some(half), false) => display::apply_half(name, half.label()),
-                (Some(half), true) => display::half_in_use(name, half.label()),
+                (None, false) => display::settings::apply_both(name),
+                (None, true) => display::settings::both_in_use(name),
+                (Some(half), false) => display::settings::apply_half(name, half.label()),
+                (Some(half), true) => display::settings::half_in_use(name, half.label()),
             };
             let accent = colors(half.unwrap_or(appearance), &saved.preset).2;
             let glyph = match half {
@@ -762,7 +762,7 @@ fn active_row(
     let [light, dark] = Appearance::BOTH.map(|half| {
         let (page, text, accent) = colors(half, active);
         let glyph = if half == Appearance::Light { Icon::Light } else { Icon::Dark };
-        let help = display::edit_active_half(half.label());
+        let help = display::settings::edit_active_half(half.label());
         let chip = LookChip { glyph, pages: vec![page], texts: vec![text], accent, in_use: false, help };
         let edit: Box<dyn Fn(&mut SettingsWindow)> = Box::new(presets::edit_active);
         ui.look_chip::<SettingsWindow>(format!("active-{}", half.key()), chip, false, Some(edit))
@@ -815,9 +815,9 @@ fn edit_sheet(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, room: Room) ->
 /// with a theme in each, a pull-down of Light, Dark and Both. Disabled while what it would reset is
 /// at its defaults (a pull-down's entry too). Tab reaches it with Full Keyboard Access off.
 fn restore_defaults_button(preset: &LookPreset, editor: &Editor, ui: &Ui, layer: &mut Vec<El>) -> El {
-    use crate::model::settings::{RESTORE, RESTORE_LABEL, restorable, restore_defaults};
+    use crate::model::settings::{RESTORE, restorable, restore_defaults};
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
-    let button = ui.button("edit-restore", RESTORE_LABEL).tab_stop();
+    let button = ui.button("edit-restore", display::app::restore_defaults()).tab_stop();
     if preset.light.theme.id() == preset.dark.theme.id() {
         return button.disabled(!restorable(preset, Side::Both)).on_press(|s: &mut SettingsWindow| restore_defaults(s, Side::Both)).build();
     }
@@ -861,7 +861,7 @@ const ICONS_WIDTH: f32 = 600.0;
 /// each with a ☀ or ☾ at its corner, while they differ; one while they're the same), and Edit…,
 /// which opens its sheet.
 fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui) -> El {
-    let label = display::setting_label("app_icon");
+    let label = display::settings::setting_label("app_icon");
     if icon.manifest.is_none() {
         let unread = vec![("The icons can't be read".to_owned(), Tone::Error)];
         return ui.setting_row("app_icon", label, el(), unread);
@@ -917,7 +917,7 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
     let name = |id: &str| icon.name(id);
     let faces = chip_faces();
     let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
-        let help = display::use_icon_pair(&name(&pair.light), &name(&pair.dark));
+        let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
         ui.pair_tile(
             format!("icon-pair-{i}"),
             icon.image_in(&pair.light, Appearance::Light),
@@ -933,9 +933,9 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
         let chips = [None, Some(Appearance::Light), Some(Appearance::Dark)].map(|half| {
             let in_use = chip_in_use(icon, id, half);
             let help = match (half, id) {
-                (None, None) => display::follow_theme_help().to_owned(),
-                (None, Some(_)) => display::use_icon(&shown, "Light and Dark"),
-                (Some(half), _) => display::use_icon(&shown, half.label()),
+                (None, None) => display::settings::follow_theme_help().to_owned(),
+                (None, Some(_)) => display::settings::use_icon(&shown, "Light and Dark"),
+                (Some(half), _) => display::settings::use_icon(&shown, half.label()),
             };
             let id = id.map(str::to_owned);
             ui.icon_chip(
@@ -948,8 +948,8 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
             )
         });
         let action = match id {
-            None => display::follow_theme_help().to_owned(),
-            Some(_) => display::use_icon(&shown, "Light and Dark"),
+            None => display::settings::follow_theme_help().to_owned(),
+            Some(_) => display::settings::use_icon(&shown, "Light and Dark"),
         };
         let both = id.map(str::to_owned);
         ui.icon_tile(
@@ -1001,7 +1001,7 @@ fn icon_sheet(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
     }
     ui.over_sheet(
         "icons",
-        display::setting_label("app_icon"),
+        display::settings::setting_label("app_icon"),
         ICONS_WIDTH,
         body,
         |s: &mut SettingsWindow| {

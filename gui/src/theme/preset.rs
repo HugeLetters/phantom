@@ -126,7 +126,7 @@ impl LookPreset {
 }
 
 /// What a person calls what `name`, one of [`LookPreset::read`]'s, names, worded by
-/// [`client::display::theme_reset`]: a setting by the label of the first theme with that key, else
+/// [`client::display::settings::theme_reset`]: a setting by the label of the first theme with that key, else
 /// the key; a half by its theme. `None` for a name that isn't one.
 pub fn reset_label(name: &str) -> Option<String> {
     match name.strip_prefix(SETTING) {
@@ -149,7 +149,7 @@ pub(super) fn half_label(name: &str) -> Option<String> {
     let half = parts.next()?;
     let appearance = Appearance::BOTH.into_iter().find(|a| a.key() == half)?;
     let setting = parts.next().map(|key| super::themes().iter().flat_map(|t| t.settings()).find(|s| s.key == key).map_or(key, |s| s.label));
-    Some(client::display::theme_reset(setting, appearance.label()))
+    Some(client::display::settings::theme_reset(setting, appearance.label()))
 }
 
 /// The Active Look Preset as `gui.json` holds it, before its themes and settings are checked.

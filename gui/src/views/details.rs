@@ -47,13 +47,13 @@ pub fn content(t: &TorrentInfo, files: Option<usize>) -> PaneContent {
 /// The Info tab's lines: what each is, its text, and its key. What it uploaded and its ratio
 /// come once its info has arrived; the seeding limit only when it stopped at one.
 fn info_lines(t: &TorrentInfo) -> Vec<(&'static str, String, &'static str)> {
-    let labels = display::info_labels();
+    let labels = display::app::info_labels();
     let mut lines = Vec::new();
     if let Some(c) = t.content {
         lines.push((labels.uploaded, display::bytes(t.uploaded_bytes), "info-uploaded"));
-        lines.extend(display::uploaded_ratio(t.uploaded_bytes, c.size_bytes).map(|ratio| (labels.ratio, ratio, "info-ratio")));
+        lines.extend(display::app::uploaded_ratio(t.uploaded_bytes, c.size_bytes).map(|ratio| (labels.ratio, ratio, "info-ratio")));
     }
-    lines.extend(display::seeding_limit(&t.status).map(|limit| (labels.limit, limit, "info-limit")));
+    lines.extend(display::app::seeding_limit(&t.status).map(|limit| (labels.limit, limit, "info-limit")));
     lines.push((labels.hash, t.info_hash.clone(), "info-hash"));
     lines.push((labels.magnet, client::magnet_link(t), "info-magnet"));
     lines.extend(t.original_name.iter().map(|name| (labels.original, name.clone(), "info-original")));
@@ -64,7 +64,7 @@ fn info_lines(t: &TorrentInfo) -> Vec<(&'static str, String, &'static str)> {
 fn reason(s: &Phantom, t: &TorrentInfo) -> Option<(String, Option<String>)> {
     let files = s.pane.details.as_ref().filter(|d| d.id == t.id).map_or(&[][..], |d| &d.files[..]);
     let count = |marked: fn(&proto::File) -> bool| files.iter().filter(|f| marked(f)).count();
-    display::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched))
+    display::app::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched))
 }
 
 /// The name and the path stop at this share of the header's width, however wide it is: shortened
@@ -119,7 +119,7 @@ pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let header = match shape.header {
         Header::Whole => {
             // The name's line: the size (and Off) whole, the name in what it leaves.
-            let side = display::size_and_off(t.content.as_ref());
+            let side = display::app::size_and_off(t.content.as_ref());
             let side_width = ui.caption_width(&side);
             let side = ui.caption(side).key("details-side");
             let gap = || el().grow(1.0).min_w(ui.spacing().s7);
@@ -248,7 +248,7 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         let line =
             row().w_full().h(ui.spacing().info_line).gap(ui.spacing().s6).center_y().child(ui.caption(label).w(INFO_LABEL)).child(value);
         if key == "info-magnet" {
-            line.child(el().grow(1.0)).child(ui.button("copy-magnet", display::copy()).on_press_tx(copy_magnet).build())
+            line.child(el().grow(1.0)).child(ui.button("copy-magnet", display::app::copy()).on_press_tx(copy_magnet).build())
         } else {
             line
         }
@@ -287,7 +287,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         match column {
             "path" => cui.cell(cui.cell_text(f.path.to_string_lossy(), Tone::Normal, false), Align::Start),
             "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
-            "progress" if f.mismatched => cui.cell(cui.cell_text(display::doesnt_match(), Tone::Error, false), Align::Start),
+            "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
             "progress" => cui.cell(cui.progress_bar(f.progress()), Align::Start),
             "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
             _ => {

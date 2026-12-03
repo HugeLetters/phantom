@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use client::{LinkProblem, OpenRefusal, display};
+use client::{LinkProblem, display};
 use proto::{AbsolutePath, Action, Added, Details, File, Priority, TorrentCommand, TorrentId, TorrentInfo};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use rune_kit::{SortDir, TableState};
@@ -17,11 +17,12 @@ use crate::bar::Bar;
 use crate::menu::{Event, Menu, Open as MenuOpen};
 use crate::notice::{Listing, Notice, NoticeAction};
 use crate::pane::{self, DetailsPane};
+use crate::platform::OpenRefusal;
 use crate::platform::{Finder, Shown};
 use crate::service::{AddError, AddRequest, Connection, Done, Live, Service};
 use crate::theme::preset::Looks;
 use crate::windows::{Inbox, Link, Shared, Which, Window};
-use client::display::UndoOff;
+use client::display::undo::UndoOff;
 use proto::Leave;
 use undone::Undos;
 
@@ -144,7 +145,7 @@ impl FailedAdds {
         let list = Listing::of_entries(self.failed.iter().map(|f| (f.what.as_str(), &f.why)));
         let again: Vec<Asked> = self.failed.iter().filter_map(|f| f.request.clone()).collect();
         let actions = if again.is_empty() { Vec::new() } else { vec![retry::add(again)] };
-        Notice { more: Some(list), ..Notice::error(display::adds_failed(self.failed.len(), self.total)) }.with_actions(actions)
+        Notice { more: Some(list), ..Notice::error(display::torrents::adds_failed(self.failed.len(), self.total)) }.with_actions(actions)
     }
 }
 
@@ -152,7 +153,7 @@ impl FailedAdds {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AddFailure {
     pub what: String,
-    pub why: display::Reason,
+    pub why: display::notice::Reason,
     /// What was asked of the service, if it was: Try again sends it again.
     pub request: Option<Asked>,
 }
@@ -169,17 +170,17 @@ pub struct Asked {
 
 impl AddFailure {
     pub fn refused(request: &AddRequest, why: OpenRefusal) -> Self {
-        Self { what: what(request), why: display::open_refusal(why).into(), request: None }
+        Self { what: what(request), why: why.words().into(), request: None }
     }
 
     /// The link `text`, handed to the app from outside, refused for `why`.
     pub fn refused_link(text: &str, why: OpenRefusal) -> Self {
-        Self { what: text.trim().to_owned(), why: display::open_refusal(why).into(), request: None }
+        Self { what: text.trim().to_owned(), why: why.words().into(), request: None }
     }
 
     /// `text` isn't a link Add accepts.
     pub fn not_a_link(text: &str, problem: LinkProblem) -> Self {
-        Self { what: text.trim().to_owned(), why: display::link_problem(problem).into(), request: None }
+        Self { what: text.trim().to_owned(), why: display::torrents::link_problem(problem).into(), request: None }
     }
 }
 
@@ -305,7 +306,7 @@ impl Batch {
                     self.total += 1;
                     self.failed.push(AddFailure {
                         what: what(request),
-                        why: display::add_failure(&e).into(),
+                        why: display::torrents::add_failure(&e).into(),
                         request: Some(Asked { request: request.clone(), to: to.clone(), by_field: self.field.is_some() }),
                     });
                 }
@@ -484,7 +485,7 @@ pub(crate) fn show_added(table: &mut TableState, added: &Added, tx: &mut Tx) -> 
     if added.already_existed {
         table.reveal(added.id.to_string(), tx);
     }
-    let notice = Notice::new(display::added_line(added)).brief();
+    let notice = Notice::new(display::torrents::added_line(added)).brief();
     let notice = if added.already_existed { notice.nothing_done() } else { notice };
     // A torrent without a name yet has nothing to list.
     match &added.name {
@@ -808,14 +809,14 @@ pub fn copy_magnet(s: &mut Phantom, tx: &mut Tx) {
     }
     let lines = |of: fn(&TorrentInfo) -> String| torrents.iter().map(|t| of(t)).collect::<Vec<_>>().join("\n");
     let (names, links) = (lines(|t| t.display_name().to_owned()), lines(client::magnet_link));
-    s.bar.tell(Notice::new(display::copied_magnets(torrents.len())).brief().with_names(names));
+    s.bar.tell(Notice::new(display::app::copied_magnets(torrents.len())).brief().with_names(names));
     tx.copy(links);
 }
 
 /// "Size of Full size" when some files are Off, else just the Size.
 /// Nothing until its info arrives.
 pub fn size_label(t: &TorrentInfo) -> String {
-    display::size_and_off(t.content.as_ref())
+    display::app::size_and_off(t.content.as_ref())
 }
 
 /// Whether the text is something Add accepts: a magnet link with an info hash, an info hash on
@@ -830,7 +831,7 @@ pub fn link_problem(text: &str) -> Option<LinkProblem> {
 /// the focus is still there ([`Phantom::refocus_link`]). The answer is the field's: see [`Batch::answered`].
 pub fn submit_url(service: &mut dyn Service, field: &TextEdit, note: &mut Option<AddNote>, refocus: &mut bool, button: bool) {
     match AddRequest::link(&field.text) {
-        Err(problem) => *note = Some(AddNote::about(field, display::link_problem(problem))),
+        Err(problem) => *note = Some(AddNote::about(field, display::torrents::link_problem(problem))),
         Ok(request) => {
             *note = None;
             *refocus = button;
@@ -946,7 +947,7 @@ pub(crate) fn refused_asked(s: &mut Phantom, mut seqs: Vec<u64>, failure: &clien
 /// A torrent of a selection's undo that didn't come back (#235): one added again since says so, short
 /// (nothing was touched); another, "Couldn't undo Delete of X", and why (more, in the popover).
 pub(crate) fn not_back_notice(not: &proto::NotBack) -> Notice {
-    match display::not_back_line(not) {
+    match display::undo::not_back_line(not) {
         (short, list) if matches!(not.why, proto::CantUndo::InList) => Notice::new(short).brief().nothing_done().with_listing(list),
         (short, list) => cant_undo(short, list, &not.why, &not.stranded, Some(&not.torrent.name)),
     }
@@ -965,7 +966,7 @@ fn cant_undo(
         (Some(path), _) => Some(std::path::PathBuf::from(path.display().to_string())),
         // Its drive is away (#400): nothing of it to reveal.
         (None, proto::CantUndo::DestinationMaybeBack { .. }) => None,
-        (None, _) => display::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from),
+        (None, _) => display::undo::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from),
     };
     let mut actions: Vec<NoticeAction> = path.iter().map(|p| NoticeAction::reveal(p)).collect();
     // Another torrent has its files (#371): the refused one stays off the list and its step is
@@ -984,22 +985,29 @@ pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Und
     match undone {
         // What didn't come back the snapshot told already, as it comes first (`Leave::Undone`).
         Ok(undone) => vec![
-            Notice::new(display::undone_line(&undone.undo)).brief().with_listing(display::undone_listing(&undone.undo, did(&undone.undo))),
+            Notice::new(display::undo::undone_line(&undone.undo))
+                .brief()
+                .with_listing(display::undo::undone_listing(&undone.undo, did(&undone.undo))),
         ],
         Err(client::Failure::Refused(proto::Refusal::NothingToUndo)) => Vec::new(),
         // Added again by hand: nothing to bring back, and nothing touched.
         Err(client::Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::InList, undo, .. })) => {
-            vec![Notice::new(display::already_in_list()).brief().nothing_done().with_listing(display::undone_listing(undo, None))]
+            vec![
+                Notice::new(display::undo::already_in_list())
+                    .brief()
+                    .nothing_done()
+                    .with_listing(display::undo::undone_listing(undo, None)),
+            ]
         }
         Err(client::Failure::Refused(proto::Refusal::Undo { undo, why, stranded })) => {
-            let (short, list) = display::cant_undo_line(undo, why, stranded);
+            let (short, list) = display::undo::cant_undo_line(undo, why, stranded);
             let name = match &undo.torrents[..] {
                 [one] => Some(one.name.as_str()),
                 _ => None,
             };
             vec![cant_undo(short, list, why, stranded, name)]
         }
-        Err(e) => vec![Notice::error(display::undo_failed()).with_text(display::sentence(&format!("{e:#}")))],
+        Err(e) => vec![Notice::error(display::undo::undo_failed()).with_text(display::sentence(&format!("{e:#}")))],
     }
 }
 
@@ -1047,13 +1055,13 @@ fn command_then(
                 _ => Vec::new(),
             };
             let named = |id: TorrentId| {
-                s.torrents.iter().find(|t| t.id == id).map_or_else(|| format!("torrent {id}"), |t| t.display_name().to_owned())
+                s.torrents.iter().find(|t| t.id == id).map_or_else(|| display::app::unnamed_torrent(id), |t| t.display_name().to_owned())
             };
             let failed_ids: Vec<TorrentId> = failed.iter().map(|(id, _)| *id).collect();
             let failed: Vec<AddFailure> = failed
                 .iter()
                 .map(|(id, e)| {
-                    let (what, why) = display::command_failure(&named(*id), e);
+                    let (what, why) = display::torrents::command_failure(&named(*id), e);
                     AddFailure { what, why, request: None }
                 })
                 .collect();
@@ -1104,7 +1112,7 @@ fn ask_destination(s: &mut Phantom, tx: &mut Tx) {
         let folder = match chosen {
             Ok(Some(folder)) => client::absolute(&folder).map_err(|e| Some(format!("{e:#}"))),
             Ok(None) => Err(None),
-            Err(e) => Err(Some(format!("can't ask where to download: {e}"))),
+            Err(e) => Err(Some(display::app::cant_ask_where_to_download(e))),
         };
         match folder {
             Ok(folder) => {
@@ -1130,14 +1138,11 @@ fn ask_destination(s: &mut Phantom, tx: &mut Tx) {
 
 /// What the folder picker asks.
 fn destination_title(requests: &[AddRequest]) -> String {
-    match requests {
-        [AddRequest::File(path)] => match path.file_stem() {
-            Some(name) => format!("Choose where to download {}", name.to_string_lossy()),
-            None => "Choose where to download the torrent".into(),
-        },
-        [_] => "Choose where to download the torrent".into(),
-        _ => format!("Choose where to download {} torrents", requests.len()),
-    }
+    let name = match requests {
+        [AddRequest::File(path)] => path.file_stem().map(|name| name.to_string_lossy()),
+        _ => None,
+    };
+    display::app::download_folder_title(requests.len(), name.as_deref())
 }
 
 /// Where the folder picker starts: `~/Downloads`.
@@ -1239,7 +1244,7 @@ fn named(torrents: &[TorrentInfo]) -> Vec<proto::Named> {
 /// back that Remove or Delete and then tells what came back in its place.
 fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction, names: &[String]) {
     let off = happened.clone();
-    let mut undo = crate::notice::NoticeAction::new(display::undo(), {
+    let mut undo = crate::notice::NoticeAction::new(display::app::undo(), {
         let happened = happened.clone();
         move |s: &mut Phantom| {
             if happened.off(&s.undo, &s.undos).is_none() {
@@ -1253,7 +1258,7 @@ fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction,
         let next = s.changes.state.top().and_then(crate::changes::machine::Change::entry);
         (next == Some(seq)).then(|| crate::shortcuts::hint(crate::commands::InApp::Undo))
     }));
-    undo.off = Some(Rc::new(move |s: &Phantom| off.off(&s.undo, &s.undos).map(|why| display::undo_off(&why, &named(&s.torrents)))));
+    undo.off = Some(Rc::new(move |s: &Phantom| off.off(&s.undo, &s.undos).map(|why| display::undo::undo_off(&why, &named(&s.torrents)))));
     let count = match action {
         proto::UndoAction::TrashFiles { count } => count,
         proto::UndoAction::Remove | proto::UndoAction::Delete | proto::UndoAction::Rename => names.len(),
@@ -1263,7 +1268,9 @@ fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction,
     if matches!(action, proto::UndoAction::TrashFiles { .. }) {
         s.undos.remember(happened.seq, names.to_vec());
     }
-    let notice = Notice::new(display::happened(action, names.len())).long().with_listing(display::happened_listing(action, count, names));
+    let notice = Notice::new(display::undo::happened(action, names.len()))
+        .long()
+        .with_listing(display::undo::happened_listing(action, count, names));
     s.bar.tell(Notice { of: vec![happened.seq], ..notice.with_actions(vec![undo]) });
 }
 

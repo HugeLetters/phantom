@@ -122,7 +122,7 @@ const THEME: &str = crate::model::settings::THEME;
 /// What a change of a theme setting of a Look Preset is called: its label; a half's theme, "Theme".
 fn theme_label(presets: &Presets, target: &Target, key: &str) -> &'static str {
     match key {
-        THEME => crate::model::settings::THEME_LABEL,
+        THEME => client::display::settings::theme(),
         _ => {
             let preset = presets.get(target).unwrap();
             preset.light.settings.iter().chain(preset.dark.settings.iter()).find(|(s, _)| s.key == key).unwrap().0.label
@@ -593,7 +593,7 @@ impl Model {
     /// Why `text` isn't a value of the field, as the app words it.
     fn fld_problem(f: Fld, text: &str) -> Option<String> {
         if let Fld::Color(..) = f {
-            return Rgb::parse(text).is_none().then(|| crate::model::settings::NOT_A_COLOR.to_owned());
+            return Rgb::parse(text).is_none().then(|| client::display::settings::not_a_color().to_owned());
         }
         let why = match f {
             Fld::Port => setting::port(text).err(),
@@ -1507,26 +1507,26 @@ impl Model {
                 self.told.push("Back in the list".to_owned());
             }
             Change::Service(..) if refused => {
-                self.told.push(client::display::undo_failed().to_owned());
+                self.told.push(client::display::undo::undo_failed().to_owned());
             }
             Change::Service(name, was) => {
                 self.close_sheet();
                 self.back(name, &was);
                 self.tab = tab_of(name.key()).unwrap();
                 self.focus = Some(control_of(name).into());
-                self.told.push(client::display::setting_undone_short(client::display::setting_short(name.key())));
+                self.told.push(client::display::settings::setting_undone_short(client::display::settings::setting_short(name.key())));
             }
             Change::Icon(was) if in_sheet => {
                 self.visit -= 1;
                 self.choice = was;
-                self.told.push(client::display::setting_undone_short("App icon"));
+                self.told.push(client::display::settings::setting_undone_short("App icon"));
             }
             Change::Icon(was) => {
                 self.close_sheet();
                 self.choice = was;
                 self.tab = Tab::Appearance;
                 self.focus = Some("app-icon-edit".into());
-                self.told.push(client::display::setting_undone_short("App icon"));
+                self.told.push(client::display::settings::setting_undone_short("App icon"));
             }
             Change::Presets(was, _, name, half) => {
                 self.restore(was);
@@ -1539,7 +1539,7 @@ impl Model {
                     Some(i) => format!("preset-{i}-{}", half.map_or("both", Appearance::key)),
                     None => "active-edit".to_owned(),
                 });
-                self.told.push(client::display::look_preset_undone().to_owned());
+                self.told.push(client::display::settings::look_preset_undone().to_owned());
             }
             Change::Edit(was, target) => {
                 self.restore(was);
@@ -1551,7 +1551,7 @@ impl Model {
                 // A saved Look Preset's name is the user's: the list's, not the line's.
                 let words = match &target {
                     Target::Active => "Edit of the Active look".to_owned(),
-                    Target::Saved(_) => client::display::of_a_saved_preset("Edit"),
+                    Target::Saved(_) => client::display::settings::of_a_saved_preset("Edit"),
                 };
                 self.told.push(format!("{words} undone"));
             }
@@ -1578,9 +1578,9 @@ impl Model {
                 };
                 let named = match &target {
                     Target::Active => named,
-                    Target::Saved(_) => client::display::of_a_saved_preset(&named),
+                    Target::Saved(_) => client::display::settings::of_a_saved_preset(&named),
                 };
-                self.told.push(client::display::setting_undone_short(&named));
+                self.told.push(client::display::settings::setting_undone_short(&named));
             }
         }
     }
@@ -2267,7 +2267,7 @@ impl StateMachineTest for Sheet {
         assert_eq!(w.sheet.is_some(), m.open, "Settings is open");
         assert_eq!(rt.find("settings-sheet").is_some(), m.open, "and drawn");
         assert_eq!(w.app_icon.choice, m.choice, "the App icon");
-        let listed = s.bar.entries().iter().filter(|e| e.notice.short == client::display::setting_not_changed()).count();
+        let listed = s.bar.entries().iter().filter(|e| e.notice.short == client::display::settings::setting_not_changed()).count();
         assert_eq!(listed, m.errors, "each failed restart is listed");
         let told: Vec<&str> = s
             .bar
@@ -2291,16 +2291,16 @@ impl StateMachineTest for Sheet {
             None => m.changes.last(),
         };
         let newest = newest.map(|change| match change {
-            Change::Service(name, _) => client::display::undo_change(client::display::setting_short(name.key())),
+            Change::Service(name, _) => client::display::undo::undo_change(client::display::settings::setting_short(name.key())),
             // The pick, or the visit, from `was` to what the icon is now: it's the newest change.
             Change::Icon(was) => {
                 let name = |choice: Option<&Icons>| crate::model::settings::icon_full_name(&w.app_icon, choice);
-                format!("Undo {}", client::display::app_icon_change(&name(was.as_ref()), &name(m.choice.as_ref())))
+                format!("Undo {}", client::display::settings::app_icon_change(&name(was.as_ref()), &name(m.choice.as_ref())))
             }
             Change::Theme(presets, target, _, key) => {
                 let label = theme_label(presets, target, key);
                 match target {
-                    Target::Active => client::display::undo_change(label),
+                    Target::Active => client::display::undo::undo_change(label),
                     Target::Saved(name) => format!("Undo {label} of {}", name.as_str()),
                 }
             }
@@ -3224,7 +3224,7 @@ fn cmd_z_in_the_main_window_applies_another_field_being_typed_then_undoes_that()
     d.front(Which::Main);
     d.settle();
     assert_eq!(stored(&d).speed_limits.upload.map(u64::from), Some(500 * 1024), "applied as Settings lost the front");
-    let upload = client::display::undo_change(client::display::setting_short("upload_limit"));
+    let upload = client::display::undo::undo_change(client::display::settings::setting_short("upload_limit"));
     assert_eq!(crate::changes::menu_title(&d.main.state), upload);
     d.key(cmd('z'));
     d.settle();
@@ -3271,11 +3271,11 @@ fn a_cmd_z_from_settings_runs_before_what_the_service_sends_in_the_same_frame() 
     disk.change(DiskChange::SetByAnother(proto::Setting::KeepAwake(Some(true))));
     d.settle();
     d.wait(0.5);
-    let told = client::display::setting_undone_short(client::display::setting_short("upnp"));
+    let told = client::display::settings::setting_undone_short(client::display::settings::setting_short("upnp"));
     assert_eq!(d.main.state.bar.newest().map(|n| n.short.clone()), Some(told), "the app's own change undone");
     crate::tests::tap(&mut d.main, "notice");
     assert!(crate::tests::texts(&d.main, "notice-listing").contains(&"off → on".to_owned()), "and the popover says from what to what");
-    let next = client::display::undo_change(client::display::setting_short("keep_awake"));
+    let next = client::display::undo::undo_change(client::display::settings::setting_short("keep_awake"));
     assert_eq!(crate::changes::menu_title(&d.main.state), next, "the other client's, newer to the main window than the press, stays");
     let now = stored(&d);
     assert!(now.upnp, "the sheet shows UPnP back on");

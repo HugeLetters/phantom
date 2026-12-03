@@ -113,8 +113,8 @@ fn prefix(name: &Name) -> String {
 /// "Look Preset Calm"; `None` for a name that isn't one. This names the preset: the list's wording.
 pub(super) fn reset_label(name: &str) -> Option<String> {
     match reset_parts(name)? {
-        (None, _) => Some(client::display::setting_label(SETTING).to_owned()),
-        (Some(preset), what) => Some(client::display::saved_reset(&preset, what.as_deref())),
+        (None, _) => Some(client::display::settings::setting_label(SETTING).to_owned()),
+        (Some(preset), what) => Some(client::display::settings::saved_reset(&preset, what.as_deref())),
     }
 }
 
@@ -122,8 +122,8 @@ pub(super) fn reset_label(name: &str) -> Option<String> {
 /// Preset", as the status bar's line words it.
 pub(super) fn reset_line(name: &str) -> Option<String> {
     match reset_parts(name)? {
-        (None, _) => Some(client::display::setting_label(SETTING).to_owned()),
-        (Some(_), what) => Some(client::display::saved_reset_line(what.as_deref())),
+        (None, _) => Some(client::display::settings::setting_label(SETTING).to_owned()),
+        (Some(_), what) => Some(client::display::settings::saved_reset_line(what.as_deref())),
     }
 }
 

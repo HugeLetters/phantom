@@ -105,7 +105,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .disabled(link_problem(&s.magnet.text).is_some())
         .on_press(|s: &mut Phantom| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, true))
         .on_press_disabled(|s: &mut Phantom| {
-            s.add_note = link_problem(&s.magnet.text).map(|p| AddNote::about(&s.magnet, client::display::link_problem(p)));
+            s.add_note = link_problem(&s.magnet.text).map(|p| AddNote::about(&s.magnet, client::display::torrents::link_problem(p)));
         })
         .build();
     // The message about the text in the field, until the text changes.
@@ -118,7 +118,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .button(InApp::AddFile.spec().id, InApp::AddFile.spec().name)
         .on_press_tx(add_torrent_file)
         .build()
-        .help(display::add_file_help(&crate::shortcuts::hint(InApp::AddFile)));
+        .help(display::app::add_file_help(&crate::shortcuts::hint(InApp::AddFile)));
     let placeholder =
         PLACEHOLDERS.into_iter().find(|p| ui.placeholder_fits(p, band.field())).unwrap_or(PLACEHOLDERS[PLACEHOLDERS.len() - 1]);
     let field = ui
@@ -168,6 +168,8 @@ pub fn add_torrent_file(_: &mut Phantom, tx: &mut Tx) {
     tx.open_file(options, |s: &mut Phantom, result, _| match result {
         Ok(Some(path)) => add_files(s, &[path]),
         Ok(None) => {}
-        Err(e) => s.bar.tell(Notice::error(client::display::cant_ask_for_file()).with_text(client::display::sentence(&format!("{e:#}")))),
+        Err(e) => s
+            .bar
+            .tell(Notice::error(client::display::settings::cant_ask_for_file()).with_text(client::display::sentence(&format!("{e:#}")))),
     });
 }
