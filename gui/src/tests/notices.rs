@@ -1316,3 +1316,66 @@ fn the_connections_words_are_red_when_its_dot_is() {
         assert_ne!(words(&rt), muted);
     }
 }
+
+/// The notices popover is modal for the list's keys (#789): while it's open a torrent's shortcut
+/// (⌫ Remove) does nothing, whether a click opened it or not; once it's closed the list's keys
+/// (Space: Pause) work again.
+#[test]
+fn a_list_shortcut_does_nothing_while_the_notices_popover_is_open() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B")]);
+    let probe = service.probe();
+    let mut rt = app(service);
+    settle(&mut rt);
+    tap(&mut rt, "rows/0");
+    rt.update(|s, _| s.bar.tell(Notice::error("Couldn't pause")));
+    settle(&mut rt);
+    let remove = shortcuts::keys(OnTorrents::Remove)[0].event();
+    let space = KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() };
+
+    // Opened by a click on the bar, the focus in it; then by the model, the focus left on the list.
+    tap(&mut rt, "notice-text");
+    assert!(rt.state.bar.is_open());
+    rt.key(remove.clone());
+    settle(&mut rt);
+    assert!(probe.commands().is_empty(), "⌫ under the popover, the focus in it: {:?}", probe.commands());
+    rt.update(|s, _| {
+        s.bar.close();
+    });
+    tap(&mut rt, "rows/0");
+    rt.update(|s, _| crate::overlay::press_notices(s));
+    settle(&mut rt);
+    assert!(rt.state.bar.is_open());
+    rt.key(remove.clone());
+    settle(&mut rt);
+    assert!(rt.state.bar.is_open(), "still open");
+    assert!(probe.commands().is_empty(), "nothing ran under the popover: {:?}", probe.commands());
+
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    assert!(!rt.state.bar.is_open());
+    tap(&mut rt, "rows/0");
+    rt.key(space);
+    settle(&mut rt);
+    assert_eq!(probe.commands().len(), 1, "closed, Space pauses: {:?}", probe.commands());
+}
+
+/// Escape with the notices popover open closes it and does nothing else: the selection stays,
+/// and only the next Escape clears it.
+#[test]
+fn escape_closes_the_notices_popover_first() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "A")]));
+    settle(&mut rt);
+    tap(&mut rt, "rows/0");
+    rt.update(|s, _| s.bar.tell(Notice::error("Couldn't pause")));
+    settle(&mut rt);
+    tap(&mut rt, "notice-text");
+    assert!(rt.state.bar.is_open());
+    let escape = KeyEvent { key: Key::Escape, mods: Mods::default() };
+    rt.key(escape.clone());
+    settle(&mut rt);
+    assert!(!rt.state.bar.is_open(), "the popover closes");
+    assert_eq!(rt.state.table.selected_len(), 1, "the selection stays");
+    rt.key(escape);
+    settle(&mut rt);
+    assert_eq!(rt.state.table.selected_len(), 0, "the next Escape clears it");
+}
