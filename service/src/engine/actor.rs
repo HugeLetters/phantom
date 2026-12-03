@@ -65,9 +65,8 @@ use tracing::{debug, warn};
 use super::bitv;
 use super::files::{self, Expected, Guard, Watcher};
 use super::held::Held;
-use super::machine::add;
-use super::machine::lib::{self, Librqbit};
-use super::machine::{self, Broke, Event, Observation, Phase, Refusal, State, Wants, decide, seeding};
+use super::machine::librqbit::{self as lib, Librqbit};
+use super::machine::{self, add};
 use super::notes;
 use super::slots::{Granting, Refused};
 use super::snapshot::{Published, Snapshot};
@@ -76,6 +75,7 @@ use super::store::{Gets, Info, Record, Store};
 use super::trash::{self, Trash, Trashed};
 use super::undo;
 use super::{Failure, Prepared, default_folder};
+use lifecycle::{Broke, Event, Observation, Phase, Refusal, State, Wants, seeding};
 use lifecycle::{counting, gate};
 
 mod filetrash;
@@ -179,7 +179,7 @@ pub(super) struct Setup {
     /// When a finished torrent stops seeding.
     pub seeding: seeding::Limits,
     /// The undo stack, as kept.
-    pub undo: undo::machine::State,
+    pub undo: ::undo::State<undo::Running, undo::Entry, TorrentCommand>,
 }
 
 pub(super) struct Actor {
@@ -857,13 +857,13 @@ impl Actor {
         }
     }
 
-    /// A torrent that counts on its disk ([`machine::counts`]: wanted running, its destination
+    /// A torrent that counts on its disk ([`lifecycle::counts`]: wanted running, its destination
     /// not unavailable), with info: its destination, and each file it's getting with its length.
     /// What it needs comes from what's allocated to them, never from its progress, which is a
     /// check's while it's checked.
     fn counted(&self, id: TorrentId) -> Option<(&AbsolutePath, Vec<(PathBuf, u64)>)> {
         let torrent = &self.torrents[&id];
-        if !machine::counts(&torrent.lifecycle) {
+        if !lifecycle::counts(&torrent.lifecycle) {
             return None;
         }
         let record = &torrent.record;
@@ -1150,7 +1150,7 @@ impl Actor {
         loop {
             let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
             let before = torrent.lifecycle.phase.clone();
-            let next = decide(&torrent.lifecycle, &event).map_err(|refusal| Failure::torrent(id, refusal))?;
+            let next = lifecycle::decide(&torrent.lifecycle, &event).map_err(|refusal| Failure::torrent(id, refusal))?;
             let wants_changed = next.wants != torrent.lifecycle.wants;
             torrent.meter.wants_changed(torrent.lifecycle.wants, next.wants);
             torrent.lifecycle = next;
@@ -1229,8 +1229,8 @@ impl Actor {
                     if let Some(noted) = self.on_noted.take() {
                         noted();
                     }
-                    torrent.lifecycle =
-                        decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
+                    torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs }))
+                        .expect("never refused");
                 }
             }
             let (wants, round) = (torrent.lifecycle.wants, torrent.meter.round);
@@ -1375,7 +1375,7 @@ impl Actor {
         }) {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             let failed = Event::Observed(Observation::Failed(broke(&detail)));
-            torrent.lifecycle = decide(&torrent.lifecycle, &failed).expect("never refused");
+            torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
             return Ok(false);
         }
         let any = |why: Refused| refused.iter().any(|(_, r)| *r == why);
@@ -1391,7 +1391,7 @@ impl Actor {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.theirs.extend(&theirs);
             torrent.lifecycle =
-                decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
+                lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
             torrent.keep_had(torrent.pieces(&session));
             self.save();
             return Ok(false);
@@ -1485,7 +1485,7 @@ impl Actor {
                 Err(e) => {
                     let detail = format!("{e:#}");
                     let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                    torrent.lifecycle = decide(&torrent.lifecycle, &failed).expect("never refused");
+                    torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
                     return Err(proto::ServiceError::AddAgainFailed { id, detail }.into());
                 }
             }
@@ -1584,16 +1584,18 @@ impl Actor {
                 // librqbit check it at the next poll; the files its check reads are noted all the same
                 // ([`check_over`]).
                 if replaced {
-                    torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
+                    torrent.lifecycle =
+                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
                 } else if checks {
-                    torrent.lifecycle = decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");
+                    torrent.lifecycle =
+                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");
                 }
                 Ok(())
             }
             Err(e) => {
                 let detail = format!("{e:#}");
                 let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                torrent.lifecycle = decide(&torrent.lifecycle, &failed).expect("never refused");
+                torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
                 torrent.lib = lib::Lib::Out;
                 Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
             }

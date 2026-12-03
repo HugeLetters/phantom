@@ -821,7 +821,7 @@ impl Actor {
             torrent.record.before_check = notes::bar(&torrent.record.before_check, &had);
         }
         let before = torrent.lifecycle.phase.clone();
-        torrent.lifecycle = super::decide(&torrent.lifecycle, &moved(stages::Event::Ended)).expect("never refused");
+        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended)).expect("never refused");
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         match torrent.record.moving.take() {
             // Checked in full once librqbit has it again. None of a file taken as it was there is had

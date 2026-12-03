@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::actor::letgo::CrashAt;
 use super::super::machine::letgo;
-use super::super::machine::lib::Lib;
+use super::super::machine::librqbit::Lib;
 use super::super::trashed::open_on;
 use super::*;
 

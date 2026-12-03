@@ -24,7 +24,7 @@ use super::super::notes::{Identity, Note, Why};
 use super::super::{Failure, trash};
 use super::steps::Over;
 use super::undoing::name_of;
-use super::{Actor, Event, Kept, Refusal, ToTrash, decide, to_trash};
+use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
 
 /// How a Download over them's trashing ended: what couldn't go to the Trash, and each file made again
 /// where the person's went (by index; none if it couldn't be made).
@@ -50,7 +50,7 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
-        decide(&torrent.lifecycle, &Event::Command(Action::DownloadOver)).map_err(|why| Failure::torrent(id, why))?;
+        lifecycle::decide(&torrent.lifecycle, &Event::Command(Action::DownloadOver)).map_err(|why| Failure::torrent(id, why))?;
         let record = self.with_info(id)?;
         let theirs = lifecycle::gate::over(&torrent.lifecycle.phase, &self.used_by_others(id, &record.paths()))
             .map_err(|why| Failure::torrent(id, why))?;

@@ -15,13 +15,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{Part, view};
+use ::undo::{Arrival, Command, Do, Observed, Part, StepPhase, What, view};
 use proto::{Named, NotBack, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
 
 use super::super::Failure;
-use super::super::undo::machine::{self as stack, Arrival, Command, Do, Observed, StepPhase, What};
 use super::super::undo::{self, Back, Running, Seen};
 use super::undoing::name_of;
 use super::{Actor, Event, Refusal, State, lib};
@@ -33,9 +32,9 @@ pub(super) type UndoReply = oneshot::Sender<Result<Undone, Failure>>;
 /// Undo's machine as the actor drives it: the stack and the lanes, the parts the actor carries out,
 /// and the clients waiting on them. The actor saves it after each change, written ahead.
 pub(in super::super) struct Steps {
-    machine: stack::State,
+    machine: ::undo::State<Running, undo::Entry, TorrentCommand>,
     /// The parts the actor carries out now: the machine's world.
-    world: stack::World,
+    world: ::undo::World,
     /// Each command's client, by batch, with what failed so far and how many parts it waits on.
     batches: BTreeMap<u64, Batch>,
     /// The batch of each part, by seq and torrent.
@@ -132,7 +131,7 @@ pub(super) enum Answer {
 }
 
 impl Steps {
-    pub(super) fn new(machine: stack::State) -> Self {
+    pub(super) fn new(machine: ::undo::State<Running, undo::Entry, TorrentCommand>) -> Self {
         Self {
             machine,
             world: Default::default(),
@@ -146,7 +145,7 @@ impl Steps {
     }
 
     /// The stack and the lanes, as they are.
-    pub(in super::super) fn machine(&self) -> &stack::State {
+    pub(in super::super) fn machine(&self) -> &::undo::State<Running, undo::Entry, TorrentCommand> {
         &self.machine
     }
 
@@ -190,7 +189,7 @@ impl Steps {
             Arrival::Command(id, _) => vec![*id],
         };
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-        self.decide(stack::Event::Observed(Observed::Arrived { seq: nanos, what }));
+        self.decide(::undo::Event::Observed(Observed::Arrived { seq: nanos, what }));
         let seq = self.machine.last;
         if judged {
             self.cancels_judged.insert(seq);
@@ -216,7 +215,7 @@ impl Steps {
         };
         let before: Vec<(u64, Vec<TorrentId>)> =
             self.machine.steps.iter().map(|(seq, s)| (*seq, s.torrents.iter().copied().collect())).collect();
-        self.decide(stack::Event::Observed(observed));
+        self.decide(::undo::Event::Observed(observed));
         // Dropped by the stop: each client hears the service is stopping.
         let gone: Vec<(u64, TorrentId)> = before
             .into_iter()
@@ -255,7 +254,7 @@ impl Steps {
             Over::Failed => Observed::Failed(seq, id),
             Over::Refused(why, stranded) => Observed::Refused { seq, torrent: id, why, stranded },
         };
-        self.decide(stack::Event::Observed(observed));
+        self.decide(::undo::Event::Observed(observed));
         ended.last = self.machine.steps.get(&seq).map(|s| std::mem::discriminant(&s.what)) != kind;
         ended
     }
@@ -339,7 +338,7 @@ impl Steps {
         let Some(top) = self.machine.top().cloned() else { return vec![Answer::Undo(reply, Err(proto::Refusal::NothingToUndo.into()))] };
         let asked = undo::undoable(&self.machine, top.seq);
         let queued = self.machine.steps.get(&top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
-        self.decide(stack::Event::Command(Command::Undo));
+        self.decide(::undo::Event::Command(Command::Undo));
         match (queued, asked) {
             (Some(torrents), Some(undo)) => {
                 let mut answers: Vec<Answer> =
@@ -361,13 +360,13 @@ impl Steps {
         let Some(undo) = self.machine.top().filter(|p| p.done.is_some()).and_then(|p| undo::undoable(&self.machine, p.seq)) else {
             return self.undo(reply);
         };
-        self.decide(stack::Event::Command(Command::Refuse(why.clone())));
+        self.decide(::undo::Event::Command(Command::Refuse(why.clone())));
         vec![Answer::Undo(reply, Err(proto::Refusal::Undo { undo, why, stranded: Vec::new() }.into()))]
     }
 
     /// What the actor starts or aborts now; it carries it out from then on.
     pub(super) fn next(&mut self) -> Option<Do> {
-        let todo = stack::next(&self.machine, &self.world)?;
+        let todo = ::undo::next(&self.machine, &self.world)?;
         match todo {
             Do::Start(seq, id) => self.world.started.insert((seq, id)),
             Do::Abort(seq) => self.world.aborted.insert(seq),
@@ -386,8 +385,9 @@ impl Steps {
         }
     }
 
-    fn decide(&mut self, event: stack::Event) {
-        self.machine = stack::decide(&self.machine, &event).expect("only an Undo is ever refused, of an empty stack, which `undo` answers");
+    fn decide(&mut self, event: ::undo::Event<Running, undo::Entry, TorrentCommand>) {
+        self.machine =
+            ::undo::decide(&self.machine, &event).expect("only an Undo is ever refused, of an empty stack, which `undo` answers");
         self.world.follow(&event, &self.machine);
     }
 
@@ -395,8 +395,8 @@ impl Steps {
     /// `failure`. None: none waits (a Move that runs is no one's to cancel).
     pub(super) fn dequeue(&mut self, id: TorrentId, failure: Failure) -> Option<Vec<Answer>> {
         let seq = self.machine.waiting(id)?;
-        let event = stack::Event::Command(Command::Dequeue(id));
-        self.machine = stack::decide(&self.machine, &event).ok()?;
+        let event = ::undo::Event::Command(Command::Dequeue(id));
+        self.machine = ::undo::decide(&self.machine, &event).ok()?;
         self.world.follow(&event, &self.machine);
         Some(self.answered(seq, id, Err(failure)))
     }
@@ -417,7 +417,7 @@ impl Steps {
             })
             .collect();
         for (seq, id, command) in waiting {
-            self.decide(stack::Event::Command(Command::Dequeue(id)));
+            self.decide(::undo::Event::Command(Command::Dequeue(id)));
             let Some(batch) = self.batch_of.remove(&(seq, id)) else { continue };
             let at = match placed.get(&batch) {
                 Some(at) => *at,

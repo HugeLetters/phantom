@@ -25,7 +25,7 @@ use super::notes::Identity;
 use super::parts::Parts;
 use super::slots::{Granting, Handle, Opened, Refused, Slots};
 use super::trash::{self, Carried, Plan, Trash};
-use super::undo::machine;
+use super::undo::{Entry, Running};
 
 /// The open files of every torrent, shared by the actor and every storage librqbit gets.
 #[derive(Clone, Default)]
@@ -200,8 +200,8 @@ impl Trashed {
     /// What's kept aside of each torrent neither in `listed` (by info hash) nor named by the undo
     /// stack `stack` goes: nothing can bring it back with its pieces. At a start, before any torrent
     /// is added to librqbit; then whenever the stack changes.
-    pub fn keep_parts_of(&self, stack: &machine::State, listed: &BTreeSet<String>) {
-        let kept: BTreeSet<String> = listed.iter().cloned().chain(machine::info_hashes(stack)).collect();
+    pub fn keep_parts_of(&self, stack: &::undo::State<Running, Entry, proto::TorrentCommand>, listed: &BTreeSet<String>) {
+        let kept: BTreeSet<String> = listed.iter().cloned().chain(super::undo::machine::info_hashes(stack)).collect();
         let hashes: Vec<String> = self.torrents.lock().unwrap().keys().cloned().collect();
         for hash in hashes.iter().filter(|h| !kept.contains(*h)) {
             self.torrent(hash).slots.parts().forget_all();

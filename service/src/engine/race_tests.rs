@@ -68,8 +68,8 @@ use tokio::sync::{oneshot, watch};
 use super::actor::Actor;
 use super::actor::{AddInto, add_into};
 use super::files::{self, Guard, InitIn};
-use super::machine::Phase;
 use super::{Config as EngineConfig, Destination, Engine};
+use lifecycle::Phase;
 
 const PACKS: usize = 2;
 /// How long a call may take to be answered, and the engine to settle.
@@ -573,7 +573,7 @@ impl Sut {
     /// hold that, nor what's asked of it behind that sampling (#465).
     fn sampled(&self) {
         let deadline = Instant::now() + SETTLE;
-        let resuming = |a: &mut Actor| a.torrents.values().any(|t| matches!(t.lib, super::machine::lib::Lib::Resuming(_)));
+        let resuming = |a: &mut Actor| a.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)));
         while !self.checks.is_held() && self.rt.block_on(self.engine().inspect(resuming)) {
             assert!(Instant::now() < deadline, "librqbit never sampled a torrent");
             std::thread::sleep(Duration::from_millis(5));
@@ -709,7 +709,8 @@ impl Sut {
             std::thread::sleep(Duration::from_millis(5));
         }
         // And once librqbit has sampled it where it is now: checks held from here on don't hold that.
-        let resuming = move |a: &mut Actor| a.torrents.get(&id).is_some_and(|t| matches!(t.lib, super::machine::lib::Lib::Resuming(_)));
+        let resuming =
+            move |a: &mut Actor| a.torrents.get(&id).is_some_and(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)));
         while self.rt.block_on(self.engine().inspect(resuming)) {
             assert!(Instant::now() < deadline, "librqbit never sampled the moved torrent");
             std::thread::sleep(Duration::from_millis(5));
@@ -977,7 +978,7 @@ impl Sut {
                 // The start finishes what the crash cut short before it handles anything.
                 let press = ids.clone();
                 let (top, entries) = self.rt.block_on(self.engine().inspect(move |actor| {
-                    let ids_of = |p: &super::undo::machine::Pressed| {
+                    let ids_of = |p: &::undo::Pressed<super::undo::Entry>| {
                         super::undo::undoable(actor.steps.machine(), p.seq).map(|u| u.torrents.iter().map(|t| t.id).collect::<Vec<_>>())
                     };
                     (
@@ -1508,7 +1509,7 @@ fn under_way(actor: &mut Actor) -> Option<super::undo::Entry> {
 
 /// The torrents whose librqbit side and phase disagree, and why.
 fn librqbit_side_disagrees(actor: &mut Actor) -> Vec<String> {
-    use super::machine::lib::Lib;
+    use super::machine::librqbit::Lib;
     let mut wrong = Vec::new();
     let listed = actor.snapshot().torrents;
     for (id, t) in &actor.torrents {
@@ -1554,8 +1555,8 @@ fn librqbit_side_disagrees(actor: &mut Actor) -> Vec<String> {
     wrong
 }
 
-fn kind<H, T>(s: &super::machine::lib::Lib<H, T>) -> &'static str {
-    use super::machine::lib::Lib;
+fn kind<H, T>(s: &super::machine::librqbit::Lib<H, T>) -> &'static str {
+    use super::machine::librqbit::Lib;
     match s {
         Lib::Adding(_) => "Adding",
         Lib::In(_) => "In",

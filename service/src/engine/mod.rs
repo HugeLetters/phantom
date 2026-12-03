@@ -116,7 +116,7 @@ pub struct Config {
     /// For all torrents together; [`Engine::set_limits`] changes them while it runs.
     pub speed_limits: proto::SpeedLimits,
     /// When a finished torrent stops seeding; [`Engine::set_seeding`] changes them while it runs.
-    pub seeding: machine::seeding::Limits,
+    pub seeding: lifecycle::seeding::Limits,
 }
 
 // Why the engine owns torrent ids: in the user's terms a torrent exists from the moment it's
@@ -581,13 +581,13 @@ impl Engine {
     }
 
     /// When a finished torrent stops seeding, from now: its round so far counts.
-    pub async fn set_seeding(&self, limits: machine::seeding::Limits) {
+    pub async fn set_seeding(&self, limits: lifecycle::seeding::Limits) {
         let _ = self.actor.send(Message::Seeding(limits)).await;
     }
 
     /// The seeding limits the actor goes by now.
     #[cfg(test)]
-    pub async fn seeding(&self) -> machine::seeding::Limits {
+    pub async fn seeding(&self) -> lifecycle::seeding::Limits {
         self.inspect(|actor| actor.seeding()).await
     }
 

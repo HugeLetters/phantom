@@ -3455,7 +3455,7 @@ impl StateMachineTest for EngineModel {
             {
                 let normal: BTreeSet<usize> = (0..FILES).filter(|&f| !p.off[f]).collect();
                 let librqbit = sut.rt.block_on(sut.engine().inspect(move |actor| {
-                    use super::machine::lib::Librqbit;
+                    use super::machine::librqbit::Librqbit;
                     let handle = actor.torrents[&id].lib.torrent()?;
                     let checking = matches!(handle.stats().state, librqbit::TorrentStatsState::Initializing { .. });
                     Some((handle.gets(), checking))
@@ -3463,7 +3463,7 @@ impl StateMachineTest for EngineModel {
                 let out = matches!(p.status(), Status::Unchecked | Status::DestinationUnavailable { .. });
                 // Out of librqbit only away or not checked, missing files since a start (it isn't added
                 // until it's checked or Ready again), its files not matching once it was out (a Move:
-                // out until it's checked, `machine/lib.rs`), or as a check takes it out to add it again.
+                // out until it's checked, `machine/librqbit.rs`), or as a check takes it out to add it again.
                 let may_be_out = out || !p.missing.is_empty() || !p.theirs.is_empty() || p.checking;
                 match librqbit {
                     Some(_) if out => panic!("torrent {id} is {:?}, yet in librqbit after {step:?}", p.status()),

@@ -185,7 +185,8 @@ async fn until(engine: &Engine, id: u64, want: impl Fn(&Status) -> bool) {
 /// it resumes (at a start, after an undo): its row is its record's until then.
 async fn sampled(engine: &Engine, id: u64) {
     for _ in 0..1000 {
-        if engine.inspect(move |a| !a.torrents.get(&id).is_some_and(|t| matches!(t.lib, super::machine::lib::Lib::Resuming(_)))).await {
+        if engine.inspect(move |a| !a.torrents.get(&id).is_some_and(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)))).await
+        {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -1416,11 +1417,11 @@ async fn saved_as_moved(data: &Path, item: &Path) {
     let saved = || {
         let in_record = super::store::saved_in(data).values().any(|s| s.trashed.iter().any(|t| t.from == item));
         let in_step = super::undo::load(data).steps.values().any(|step| match &step.what {
-            super::undo::machine::What::Action(parts) => parts.values().any(|part| match part {
+            ::undo::What::Action(parts) => parts.values().any(|part| match part {
                 ::undo::Part::Doing(running) => running.moved.iter().any(|t| t.from == item),
                 ::undo::Part::Over(_) => false,
             }),
-            super::undo::machine::What::Undo { .. } | super::undo::machine::What::Command(_) => false,
+            ::undo::What::Undo { .. } | ::undo::What::Command(_) => false,
         });
         in_record || in_step
     };
@@ -1610,7 +1611,7 @@ async fn priorities(engine: &Engine, id: u64) -> Vec<Priority> {
 /// The files librqbit itself gets, not the priorities the record says: `None` while librqbit
 /// doesn't have the torrent.
 async fn librqbit_only_files(engine: &Engine, id: u64) -> Option<BTreeSet<usize>> {
-    engine.inspect(move |actor| actor.torrents[&id].lib.torrent().map(super::machine::lib::Librqbit::gets)).await
+    engine.inspect(move |actor| actor.torrents[&id].lib.torrent().map(super::machine::librqbit::Librqbit::gets)).await
 }
 
 /// The priorities the record says that librqbit doesn't have yet, held until it can take them.
@@ -1618,7 +1619,7 @@ async fn held(engine: &Engine, id: u64) -> Option<BTreeSet<usize>> {
     engine
         .inspect(move |actor| {
             let torrent = &actor.torrents[&id];
-            let gets = torrent.lib.torrent().map(super::machine::lib::Librqbit::gets);
+            let gets = torrent.lib.torrent().map(super::machine::librqbit::Librqbit::gets);
             (gets.as_ref() != Some(&torrent.record.normal())).then(|| torrent.record.normal())
         })
         .await
@@ -1691,7 +1692,7 @@ async fn running_torrents_resume_after_a_restart_and_paused_ones_stay_paused() {
         (running, paused, added_paused)
     };
     let saved = super::store::saved_in(&dir.path().join("data"));
-    assert_eq!(saved.values().filter(|s| s.wants == super::machine::Wants::Run).count(), 1, "{saved:?}");
+    assert_eq!(saved.values().filter(|s| s.wants == lifecycle::Wants::Run).count(), 1, "{saved:?}");
     let destination = AbsolutePath::new(dir.path().join("downloads")).unwrap();
     assert_eq!(saved.values().filter(|s| s.destination == destination).count(), 3, "each torrent's destination: {saved:?}");
 
@@ -3300,8 +3301,8 @@ mod seeding_limits {
 
     use proto::{Ratio, Reached, SeedTime, TorrentCommand};
 
-    use super::super::machine::seeding::Limits;
     use super::*;
+    use lifecycle::seeding::Limits;
 
     async fn start(dir: &Path, seeding: Limits) -> Engine {
         Engine::start(Config {
@@ -5860,7 +5861,7 @@ async fn the_late_end_of_a_removed_adds_task_isnt_the_end_of_its_undos() {
     assert_ne!(old, new);
 
     send_end(&engine, id, old, added).await;
-    let fetching = engine.inspect(move |actor| matches!(actor.torrents[&id].lib, super::machine::lib::Lib::Adding(_))).await;
+    let fetching = engine.inspect(move |actor| matches!(actor.torrents[&id].lib, super::machine::librqbit::Lib::Adding(_))).await;
     assert!(fetching, "the torrent is still fetching: it's the new task's to end");
     engine.stop().await;
 }
@@ -5990,7 +5991,7 @@ async fn a_pause_during_the_start_sampling_shows_at_once_and_runs_after_it() {
     polls(&engine, 2).await;
     assert!(unanswered(&mut paused).await, "it waits for the sampling");
     let wants = engine.inspect(move |a| a.torrents[&id].lifecycle.wants).await;
-    assert_eq!(wants, super::machine::Wants::Run, "not carried out yet");
+    assert_eq!(wants, lifecycle::Wants::Run, "not carried out yet");
     assert_eq!(find(&engine, id).await.status, Status::Done { reached: None }, "still shown done");
     gate.hold(false);
     tokio::time::timeout(Duration::from_secs(10), paused).await.expect("runs once the sampling is over").unwrap();
@@ -6053,7 +6054,7 @@ async fn a_file_deleted_by_hand_is_closed_at_once_off_the_actor() {
     size_checks(&engine, 3).await;
     assert!(open_moved() > 0, "one moved elsewhere stays open");
     assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
-    let kept = engine.inspect(move |a| matches!(a.torrents[&id].lib, super::machine::lib::Lib::In(_))).await;
+    let kept = engine.inspect(move |a| matches!(a.torrents[&id].lib, super::machine::librqbit::Lib::In(_))).await;
     assert!(kept, "still in librqbit");
     assert!(!librqbit_live(&engine, id).await, "stopped");
     let before = librqbit_torrent(&engine, id).await;
@@ -6124,7 +6125,7 @@ async fn a_step_held_during_the_sampling_runs_once_its_destination_goes() {
     let _opens = Opens(gate.clone());
     gate.hold(true);
     let engine = engine_gated(dir.path(), &gate).await;
-    let resuming = engine.inspect(move |a| matches!(a.torrents[&id].lib, super::machine::lib::Lib::Resuming(_))).await;
+    let resuming = engine.inspect(move |a| matches!(a.torrents[&id].lib, super::machine::librqbit::Lib::Resuming(_))).await;
     assert!(resuming, "librqbit samples what it saved");
     let mut pausing = Box::pin(engine.sent(id, TorrentCommand::Pause).await);
     polls(&engine, 1).await;

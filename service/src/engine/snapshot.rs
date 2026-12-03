@@ -49,7 +49,7 @@ impl Published {
 #[cfg(test)]
 use super::Failure;
 #[cfg(test)]
-use super::machine::Refusal;
+use lifecycle::Refusal;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Snapshot {
