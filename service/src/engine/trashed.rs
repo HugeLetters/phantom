@@ -104,6 +104,8 @@ const BLOCK: u64 = 16 << 10;
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Marks {
     piece_length: u64,
+    /// The torrent's length: its last piece is short.
+    total: u64,
     files: Vec<Own>,
 }
 
@@ -133,7 +135,8 @@ impl Marks {
                 }
             })
             .collect();
-        Self { piece_length, files }
+        let total = files.iter().map(|own| own.start + own.len).max().unwrap_or(0);
+        Self { piece_length, total, files }
     }
 
     /// Notes that file `file`'s own bytes `buf`, at `offset` in it, as read.
@@ -190,11 +193,16 @@ impl Marks {
         self.of(file, piece).is_some_and(|mut blocks| blocks.any(|b| b))
     }
 
-    /// Whether every block of file `file`'s own bytes in `piece` holds a byte other than zero: none of
-    /// it not downloaded yet, nor past the file's end.
+    /// Whether every block of `piece` is the file's own and holds a byte other than zero: none of it not
+    /// downloaded yet, nor past the file's end. A piece the file shares with another is never filled: a
+    /// block of the neighbour's is a block this file has no byte in (ADR 0015, Q1).
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn filled(&self, file: usize, piece: u64) -> bool {
-        self.of(file, piece).is_some_and(|mut blocks| blocks.all(|b| b))
+        let covers = self.files.get(file).is_some_and(|own| {
+            let (from, to) = (piece * self.piece_length, ((piece + 1) * self.piece_length).min(self.total));
+            own.start <= from && to <= own.start + own.len
+        });
+        covers && self.of(file, piece).is_some_and(|mut blocks| blocks.all(|b| b))
     }
 
     /// Whether a read of file `file` failed other than at its end.
@@ -1216,9 +1224,9 @@ mod tests {
         assert_eq!((marks.is_unreadable(0), marks.is_unreadable(1)), (false, true));
     }
 
-    /// A piece two files share is judged on each file's own bytes in it.
+    /// A piece two files share is marked by each file's own bytes in it, and filled for neither (Q1).
     #[test]
-    fn a_shared_piece_is_marked_by_each_files_own_bytes() {
+    fn a_shared_piece_is_marked_by_each_files_own_bytes_and_filled_for_neither() {
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = (dir.path().join("a.bin"), dir.path().join("b.bin"));
         std::fs::write(&a, vec![1; BLOCK as usize]).unwrap();
@@ -1228,7 +1236,7 @@ mod tests {
         files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
         files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).unwrap();
         let marks = trashed.marks("t");
-        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, true), "the first file's block");
+        assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "the first file's block: the other half isn't its own");
         assert_eq!((marks.holds(1, 0), marks.filled(1, 0)), (false, false), "the second's is zeros");
     }
 
