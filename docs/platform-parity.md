@@ -64,6 +64,7 @@ works there.
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::files::data_dir` |
 | Settings keeps its size and place (AppKit's frame autosave) | Settings keeps its size; GNOME places it, as Wayland lets no app place its windows | `platform::remember_frame`; `model::settings::size` |
+| An installed app's service starts as its own responsible process (`responsibility_spawnattrs_setdisclaim`), so Local Network privacy judges it by its fixed signing identifier and it keeps access after its GUI quits (#818); a service run from `target/` doesn't | A plain child in its own process group: Linux has no Local Network privacy | `client/src/spawn.rs` |
 | A service told to quit (SIGTERM): `kill(pid)` once its executable is `phantom-service`; the peer is named by `LOCAL_PEERPID` | The same process held as a pidfd, so a pid reused meanwhile is never signalled; on a kernel with no pidfds (before 5.3) or a sandbox blocking them (ENOSYS), `kill(pid)` as on the Mac | `client/src/peer.rs` |
 
 ## Windows gaps

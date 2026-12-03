@@ -9,7 +9,6 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -27,6 +26,7 @@ mod link;
 #[cfg(unix)]
 mod peer;
 pub mod setting;
+mod spawn;
 #[cfg(all(test, unix))]
 mod terminate_tests;
 mod transport;
@@ -408,11 +408,7 @@ fn spawn_service(service_exe: &Path) -> Result<(), Cant> {
     let data_dir_error = |e: std::io::Error| Cant::DataDir(e.into());
     std::fs::create_dir_all(data_dir()).map_err(data_dir_error)?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log")).map_err(data_dir_error)?;
-    let mut command = Command::new(service_exe);
-    command.stdin(Stdio::null()).stdout(log.try_clone().map_err(data_dir_error)?).stderr(log);
-    // Own process group, so Ctrl+C in the client's terminal doesn't reach the service.
-    transport::detached(&mut command).spawn().map_err(|e| Cant::Spawn { exe: service_exe.to_owned(), error: e.into() })?;
-    Ok(())
+    spawn::service(service_exe, log).map_err(|e| Cant::Spawn { exe: service_exe.to_owned(), error: e.into() })
 }
 
 /// The socket and the real clock, which a connection reaches the service through.

@@ -96,8 +96,11 @@ EOF
 # has no custom icon of its own (the app sets it again at launch, see
 # gui/src/platform/app_icon/appkit.rs), but `cp` carries over the files' extended attributes.
 xattr -cr "$stage/Phantom.app"
-# Ad hoc signature: enough to run locally (Apple silicon refuses unsigned code).
-codesign --force --sign - "$contents/MacOS/phantom-service"
+# Ad hoc signature: enough to run locally (Apple silicon refuses unsigned code). The service runs as
+# its own responsible process (client/src/spawn.rs), and Local Network privacy matches ad hoc code by
+# signing identifier: a fixed one keeps the person's Allow across updates, where the linker's default
+# changes with every build and is silently blocked (docs/research/launch-agent.md).
+codesign --force --sign - -i "$BUNDLE_ID.service" "$contents/MacOS/phantom-service"
 codesign --force --sign - "$stage/Phantom.app"
 
 $app_only && exit 0
