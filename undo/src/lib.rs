@@ -282,7 +282,7 @@ impl<R, E, C> State<R, E, C> {
 
     /// Whether step `seq` is in its lanes: every step is, but a command that runs alone before its
     /// turn.
-    pub fn on_lanes(&self, seq: u64) -> bool {
+    pub(crate) fn on_lanes(&self, seq: u64) -> bool {
         self.lanes.values().any(|l| l.contains(&seq))
     }
 

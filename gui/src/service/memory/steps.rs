@@ -63,6 +63,14 @@ pub(super) struct Batch {
     done: Done<Vec<(TorrentId, Failure)>>,
 }
 
+/// Whether `action` takes its torrent off the list (a Remove, a Delete) rather than moving files.
+fn leaves(action: UndoAction) -> bool {
+    match action {
+        UndoAction::Remove | UndoAction::Delete => true,
+        UndoAction::TrashFiles { .. } | UndoAction::Rename => false,
+    }
+}
+
 impl MemoryService {
     /// `command` for each of `ids`, answered together through `done`: a Remove, a Delete or a Move to
     /// Trash one step on all their lanes (one press, one step: #235), any other a step each. As the
@@ -578,10 +586,10 @@ impl view::Torrents<Run, Left> for MemoryService {
         self.torrents.iter().map(|t| t.id).collect()
     }
 
-    fn now(&self, id: TorrentId) -> Option<view::Now> {
-        let listed = self.torrents.iter().any(|t| t.id == id)
-            && self.machines.get(&id).is_none_or(|m| !matches!(m.state.phase, Phase::Deleting { .. } | Phase::Deleted));
-        listed.then(|| self.machines.get(&id).map_or(view::Now::Without, |m| view::Now::With(m.state.clone())))
+    fn now(&self, id: TorrentId) -> Option<State> {
+        let listed = self.torrents.iter().any(|t| t.id == id);
+        let machine = self.machines.get(&id).filter(|m| listed && !matches!(m.state.phase, Phase::Deleting { .. } | Phase::Deleted));
+        machine.map(|m| m.state.clone())
     }
 
     fn row(&self, id: TorrentId, priorities: &BTreeMap<usize, Priority>, state: Option<&State>) -> Option<TorrentInfo> {
@@ -599,7 +607,7 @@ impl view::Torrents<Run, Left> for MemoryService {
     }
 
     fn acting<'a>(&'a self, run: &'a Run) -> view::Acting<'a> {
-        match (view::leaves(run.action), run.action) {
+        match (leaves(run.action), run.action) {
             (_, UndoAction::Rename) => view::Acting::Renames,
             (true, _) => {
                 view::Acting::Leaves { was: Some(view::Was { info: &run.left.info, state: Some(run.left.machine.state.clone()) }) }

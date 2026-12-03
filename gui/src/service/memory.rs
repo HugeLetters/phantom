@@ -1703,8 +1703,8 @@ impl MemoryService {
             meter: Meter::default(),
             live_uploaded: 0,
         });
-        if let Phase::Moving { was, .. } = &machine.state.phase {
-            machine.state.phase = (**was).clone();
+        if let Phase::Moving { .. } = &machine.state.phase {
+            machine.state = machine.state.as_it_was();
             info = ::undo::view::seen_as(info, Some(&machine.state));
         }
         Left {

@@ -50,7 +50,7 @@ pub enum Wants {
 
 impl Wants {
     /// Wanted running, rather than stopped for whatever reason.
-    pub fn runs(self) -> bool {
+    pub(crate) fn runs(self) -> bool {
         match self {
             Wants::Run => true,
             Wants::Stop | Wants::Seeded { .. } => false,
@@ -112,6 +112,24 @@ impl Phase {
     /// Whether a check of it is due or under way: its end says what's there.
     pub fn being_checked(&self) -> bool {
         matches!(self, Phase::CheckDue | Phase::Checking)
+    }
+
+    /// The phase it was in before its Delete or Move began, while one is under way; else itself.
+    pub fn was(&self) -> &Phase {
+        match self {
+            Phase::Deleting { was } | Phase::Moving { was, .. } => was,
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::CheckDue
+            | Phase::Checking
+            | Phase::Ready
+            | Phase::Unchecked
+            | Phase::FilesDontMatch { .. }
+            | Phase::DestinationUnavailable { .. }
+            | Phase::Error { .. }
+            | Phase::DeleteFailed { .. }
+            | Phase::Deleted => self,
+        }
     }
 
     /// Missing files `gone`, every file there its own.
@@ -248,6 +266,11 @@ pub enum Do {
 impl State {
     pub fn new(wants: Wants, phase: Phase) -> Self {
         Self { wants, phase }
+    }
+
+    /// The torrent as it was before its Delete or Move began ([`Phase::was`]), what's wanted as now.
+    pub fn as_it_was(&self) -> State {
+        State::new(self.wants, self.phase.was().clone())
     }
 
     /// What clients see. `complete`: it has every file it's getting. None while its Delete is under

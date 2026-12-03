@@ -1159,7 +1159,7 @@ async fn an_aborted_deletes_rollback_that_cant_finish_leaves_it_partly_deleted_n
     let shown = find(&engine, id).await;
     assert!(matches!(shown.status, Status::Error { .. }), "listed, partly deleted: {:?}", shown.status);
     assert!(!listed_put_back(&shown), "nothing listed as being put back: {:?}", shown.actions);
-    assert!(!engine.inspect(move |a| ::undo::view::putting_back(a.steps.machine(), id)).await);
+    assert!(!engine.inspect(move |a| ::undo::view::put_back_why(a.steps.machine(), id).is_some()).await);
     assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::PartlyDeleted));
     engine.stop().await;
 }
@@ -5033,7 +5033,7 @@ async fn after_a_crash_a_torrent_a_resumed_undo_puts_back_refuses_its_commands()
     assert_eq!(shown.actions.get(Action::Resume), &proto::Answer::Refused { why: TorrentRefusal::BeingPutBack });
     assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::BeingPutBack));
     super::trash::hold(&gate, false);
-    let back = move |a: &super::actor::Actor| !::undo::view::putting_back(a.steps.machine(), id);
+    let back = move |a: &super::actor::Actor| !::undo::view::put_back_why(a.steps.machine(), id).is_some();
     until_actor(&engine, "its undo puts it back", back).await;
     engine.command(id, TorrentCommand::Resume).await.expect("once it's back");
     engine.stop().await;

@@ -60,7 +60,7 @@ pub struct Judged {
 /// it, where `had` were had as the check began. At least one piece where none was had, else every
 /// piece that was had, plus any more: a file missing one isn't the one that was, however many more
 /// of the torrent's bytes it holds (a damaged copy too, which Download over them replaces).
-pub fn enough(had: &Pieces, has: &Pieces) -> bool {
+pub(crate) fn enough(had: &Pieces, has: &Pieces) -> bool {
     if had.is_empty() { !has.is_empty() } else { had.is_subset(has) }
 }
 

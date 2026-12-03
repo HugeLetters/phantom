@@ -1289,7 +1289,7 @@ fn a_torrent_back_is_free_while_another_part_of_its_undo_runs() {
     assert_eq!(s.steps[&2].phase, StepPhase::Running, "the undo still runs on 2");
     assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![3]), "1's lane holds only the command");
     assert_eq!(s.steps[&3].phase, StepPhase::Running, "which runs at once");
-    assert!(view::putting_back(&s, 2) && !view::putting_back(&s, 1));
+    assert!(view::put_back_why(&s, 2).is_some() && !view::put_back_why(&s, 1).is_some());
 }
 
 /// #468's review: ⌘Z on a Move to Trash while a Move of its torrent runs. Its undo waits behind the

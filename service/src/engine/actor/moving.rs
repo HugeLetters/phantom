@@ -41,7 +41,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
-use lifecycle::moving::{self as stages, AtName, Go, Stage, Task};
+use lifecycle::moving::ladder::{AtName, Go};
+use lifecycle::moving::{self as stages, Stage, Task, ladder};
 use proto::{AbsolutePath, Action, Answered, CantUndo, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
 use tracing::warn;
 
@@ -226,7 +227,7 @@ impl Actor {
             true => AtName::Own,
             false => self.at_name(id, &to, &name)?,
         };
-        match self.plan_in(id, &to, stages::To::Own, Some(&name), Some(at_name), None)? {
+        match self.plan_in(id, &to, ladder::To::Own, Some(&name), Some(at_name), None)? {
             Some(plan) => self.begin(id, to, Some(name), plan).await,
             None => Ok(false),
         }
@@ -312,11 +313,11 @@ impl Actor {
         self.event(id, Event::Command(Action::Move)).await?;
         let record = &self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?.record;
         let location = record.location().context("a torrent with info has a location")?;
-        let into = stages::To::Folder(match files::unavailable(&to) {
-            Some(reason) => stages::Folder::Unreachable(reason),
-            None if moving::same_folder(&record.destination, &to) => stages::Folder::Same,
-            None if moving::inside(&to, &location) => stages::Folder::Inside,
-            None => stages::Folder::Elsewhere,
+        let into = ladder::To::Folder(match files::unavailable(&to) {
+            Some(reason) => ladder::Folder::Unreachable(reason),
+            None if moving::same_folder(&record.destination, &to) => ladder::Folder::Same,
+            None if moving::inside(&to, &location) => ladder::Folder::Inside,
+            None => ladder::Folder::Elsewhere,
         });
         let at_name = name.map(|name| self.at_name(id, &to, name)).transpose()?;
         match self.plan_in(id, &to, into, name, at_name, clash)? {
@@ -334,7 +335,7 @@ impl Actor {
         &self,
         id: TorrentId,
         to: &AbsolutePath,
-        into: stages::To,
+        into: ladder::To,
         name: Option<&str>,
         at_name: Option<AtName>,
         clash: Option<&Answered>,
@@ -350,14 +351,14 @@ impl Actor {
             Err(path) => Err(absolute(path)?),
         };
         let phase = &torrent.lifecycle.phase;
-        let asked = stages::Asked {
+        let asked = ladder::Asked {
             files: match self.missing(id) {
-                true => stages::Files::Missing { checking: phase.being_checked() },
-                false => stages::Files::Present,
+                true => ladder::Files::Missing { checking: phase.being_checked() },
+                false => ladder::Files::Present,
             },
             to: into,
             name: at_name,
-            at_destination: stages::AtDestination { anothers, found, answer: clash },
+            at_destination: ladder::AtDestination { anothers, found, answer: clash },
         };
         let taken = match stages::ladder(&asked) {
             Ok(Go::Moves) => asked.at_destination.found.unwrap_or_default(),

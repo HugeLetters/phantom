@@ -617,8 +617,8 @@ impl Actor {
         };
         // As it was, at rest: its rates are of a moment that's gone once it's back. One moving (a
         // Remove or a Delete cancels its move first) as it is once it's back where it was.
-        let listed = listed.map(|l| match self.torrents.get(&id).map(|t| (&t.lifecycle.phase, t.lifecycle.wants)) {
-            Some((lifecycle::Phase::Moving { was, .. }, wants)) => view::seen_as(l, Some(&State::new(wants, (**was).clone()))),
+        let listed = listed.map(|l| match self.torrents.get(&id).map(|t| &t.lifecycle) {
+            Some(moving @ State { phase: lifecycle::Phase::Moving { .. }, .. }) => view::seen_as(l, Some(&moving.as_it_was())),
             _ => l,
         });
         let listed = listed.map(|l| Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..l } });
@@ -919,8 +919,8 @@ impl view::Torrents<Running, undo::Entry> for Actor {
         self.torrents.keys().copied().collect()
     }
 
-    fn now(&self, id: TorrentId) -> Option<view::Now> {
-        self.torrents.get(&id).filter(|t| t.lifecycle.status(false).is_some()).map(|t| view::Now::With(t.lifecycle.clone()))
+    fn now(&self, id: TorrentId) -> Option<State> {
+        self.torrents.get(&id).filter(|t| t.lifecycle.status(false).is_some()).map(|t| t.lifecycle.clone())
     }
 
     fn row(&self, id: TorrentId, priorities: &BTreeMap<usize, Priority>, state: Option<&State>) -> Option<TorrentInfo> {
@@ -932,7 +932,7 @@ impl view::Torrents<Running, undo::Entry> for Actor {
             UndoAction::Remove | UndoAction::Delete => {
                 // Back as it was while what it did is undone: in the phase its Delete came from.
                 let state = self.torrents.get(&running.id).and_then(|t| match &t.lifecycle.phase {
-                    lifecycle::Phase::Deleting { was } => Some(State::new(t.lifecycle.wants, (**was).clone())),
+                    lifecycle::Phase::Deleting { .. } => Some(t.lifecycle.as_it_was()),
                     _ => None,
                 });
                 view::Acting::Leaves { was: running.listed.as_ref().map(|s| view::Was { info: &s.info, state }) }
