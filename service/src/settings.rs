@@ -161,7 +161,7 @@ mod tests {
         let settings = Settings {
             listen_port: ListenPort::Pinned(NonZeroU16::new(51413).unwrap()),
             upnp: false,
-            default_destination: Some(AbsolutePath::new("/Volumes/Media".into()).unwrap()),
+            default_destination: Some(AbsolutePath::new("/Volumes/Media").unwrap()),
             keep_awake: true,
             speed_limits: SpeedLimits { download: Some(SpeedLimit::new(1048576).unwrap()), upload: None },
             seeding: SeedingLimits { ratio: Some(Ratio::new(150).unwrap()), time: Some(SeedTime::new(90).unwrap()) },
