@@ -125,11 +125,13 @@ pub fn interrupt(s: &mut Phantom, ev: &KeyEvent) {
 }
 
 impl Subs {
+    #[cfg(feature = "headless")]
     /// `menu`'s submenu open (Torrent ▸), as a scene shows it.
     pub fn at(menu: &str) -> Subs {
         Subs { top: Some(format!("{MENU}{menu}")), ..Subs::default() }
     }
 
+    #[cfg(feature = "headless")]
     /// `menu`'s submenu `sub` open in it (View ▸ Columns ▸), as a scene shows it.
     pub fn inside(menu: &str, sub: &str) -> Subs {
         Subs { inner: Some(format!("{SUB}{menu}:{sub}")), ..Subs::at(menu) }

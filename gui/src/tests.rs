@@ -2701,7 +2701,7 @@ fn what_leaves_with_the_focus_hands_it_to_no_neighbour() {
 /// real service sends a new epoch's first as soon as it has it.
 #[test]
 fn a_restarts_snapshot_is_not_held() {
-    let torrents = vec![crate::t(0, "T0", Status::Downloading, 0, 1 << 30, 0, 0, 0)];
+    let torrents = vec![crate::scenes::t(0, "T0", Status::Downloading, 0, 1 << 30, 0, 0, 0)];
     let service = MemoryService::new().with_torrents(torrents);
     let (disk, probe) = (service.disk(), service.probe());
     let mut rt = app(service);

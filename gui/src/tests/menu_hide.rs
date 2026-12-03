@@ -19,7 +19,7 @@ const HIDING: [(OnTorrents, Action); 3] = [
 
 /// Torrent 1 selected, doing exactly `does`.
 fn selected_doing(does: &[Action]) -> Runtime<Phantom> {
-    let t = |id, name: &str| crate::t(id, name, Status::Downloading, 10, 100, 0, 0, 0);
+    let t = |id, name: &str| crate::scenes::t(id, name, Status::Downloading, 10, 100, 0, 0, 0);
     let mut rt = app(MemoryService::new().with_torrents(vec![t(1, "Album"), t(2, "Beta")]));
     settle(&mut rt);
     tap(&mut rt, "rows/1");

@@ -25,6 +25,10 @@
 # checkout's, so the routing is always master's; the cwd's tree is what runs. Output streams back; the exit status is the
 # remote command's. A build there checks the code but leaves no binary here.
 #
+# A prerelease build (optimized, with headless runs for measurements and stills): `cargo build
+# --release`, `gui`'s feature `headless` being on by default, with PHANTOM_HEAVY_WHERE=mac to keep
+# the binary here; what users install is `--no-default-features` (scripts/package-*.sh, #778).
+#
 # The worker is set up in scripts/remote.local (git-ignored; see remote.local.example), in this
 # checkout or the main one, or by PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE. Without a host,
 # every run stays on the Mac.

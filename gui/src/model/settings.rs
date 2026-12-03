@@ -269,6 +269,7 @@ pub struct Refused {
 }
 
 impl SettingsSheet {
+    #[cfg(feature = "headless")]
     /// Open on `tab`, showing `settings` as already answered: for scenes.
     pub fn showing(tab: Tab, settings: Settings) -> Self {
         let mut sheet = Self { tab, ..Self::new() };
@@ -867,6 +868,7 @@ pub fn submit(s: &mut SettingsWindow, row: Row) {
     }
 }
 
+#[cfg(feature = "headless")]
 /// Sends the port field's port, or says why its text isn't one.
 pub fn submit_port(s: &mut SettingsWindow) {
     submit(s, Row::Service(SettingName::ListenPort));

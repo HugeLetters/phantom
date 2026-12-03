@@ -8,7 +8,7 @@ file.
 
 ```mermaid
 flowchart TD
-  main["main: wiring, scenes, which service"]
+  main["main: wiring, which service; scenes.rs: the demo scenes (headless)"]
   windows["windows: main + Settings, Link"]
   model["model: Phantom (state, no drawing)"]
   views["views + ui: drawing"]
@@ -33,7 +33,10 @@ flowchart TD
 The GUI's seam to the service: a trait with a socket implementation (one connection thread owns the connection and subscribes on it, nothing polls; commands are messages to it) and an in-memory fake for tests and headless runs: an actor without a thread, whose mailbox the app clock drains, running each torrent's shared lifecycle against a pretend librqbit and disk, and streaming snapshots at the service's pace on that clock (`proto::SNAPSHOTS_EVERY`: a change at most every 100 ms, the settings and a new subscription at once).
 
 `gui` imports `lifecycle`, `undo` and `settings_changes` for the fake, which runs the torrent, Undo
-and settings machines, so the GUI can't drift from the engine's rules.
+and settings machines, so the GUI can't drift from the engine's rules. The fake, the demo scenes
+(`scenes.rs`) and the headless flags (`--snap`, `--tree`, `--script`) are the feature `headless`
+(#778): on by default, for development, tests and CI; what users install is built without it
+(`--no-default-features`, `scripts/package-*.sh`), where those flags say "not in this build" and exit.
 
 ## The model (`model.rs`, `model/`)
 

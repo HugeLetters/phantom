@@ -31,7 +31,7 @@ zig cc -target "x86_64-linux-gnu.$GLIBC" -shared -o "$stubs/libxkbcommon.so" "$s
 # Stripped: about a quarter smaller, for a file sent around (a crash's backtrace loses its names).
 CARGO_PROFILE_RELEASE_STRIP=symbols \
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-L native=$(cd "$stubs" && pwd)" \
-  cargo zigbuild --release --target "$TRIPLE.$GLIBC" --bin phantom-gui --bin phantom-service --bin phantom
+  cargo zigbuild --release --no-default-features --target "$TRIPLE.$GLIBC" --bin phantom-gui --bin phantom-service --bin phantom
 out="$TARGET/$TRIPLE/release"
 
 # A symbol from a newer glibc would make it refuse to start on the older systems.
@@ -105,3 +105,13 @@ tarball="dist/$NAME.tar.gz"
 tar -C "$stage" -czf "$tarball.new" --owner=0 --group=0 "$NAME"
 mv "$tarball.new" "$tarball"
 echo "Wrote $tarball ($(du -h "$tarball" | cut -f1))"
+
+# Smoke test, unpacked as a friend would: its CLI starts its service on a throwaway data dir and
+# Downloads, which answers, then stops. (Its GUI has no headless run to try: #778.)
+smoke=$(mktemp -d)
+trap 'rm -rf "$smoke"' EXIT
+tar -C "$smoke" -xzf "$tarball"
+export PHANTOM_DATA_DIR="$smoke/data" PHANTOM_DOWNLOAD_DIR="$smoke/downloads"
+"$smoke/$NAME/phantom" list
+"$smoke/$NAME/phantom" stop
+echo "Smoke test: its service started, answered and stopped"

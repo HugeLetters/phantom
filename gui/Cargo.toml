@@ -20,20 +20,27 @@ harness = false
 [lints]
 workspace = true
 
+[features]
+default = ["headless"]
+# Headless runs (#778): the in-memory fake service, the demo scenes, and `--snap`, `--tree` and
+# `--script`, with Rune's flags in a release build too (`keys-overlay`, `tooling` with it). On for
+# development, tests and CI; what users install is built without it (`--no-default-features`, in
+# `scripts/package-*.sh` and `install-linux.sh`), where those flags say "not in this build" and exit.
+headless = ["dep:lifecycle", "dep:undo", "dep:settings_changes", "rune/keys-overlay"]
+
 [dependencies]
 proto.workspace = true
-lifecycle.workspace = true
-undo.workspace = true
-settings_changes.workspace = true
+# The shared rules, for the fake service only (feature `headless`).
+lifecycle = { workspace = true, optional = true }
+undo = { workspace = true, optional = true }
+settings_changes = { workspace = true, optional = true }
 machine.workspace = true
 client.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Rune is pre-release: pin a `dev` rev and bump it deliberately, with the root Cargo.toml's patches.
-# `keys-overlay` (and `tooling` with it) keeps the headless flags in release builds: without them a
-# release `--snap` would open the real app, on the user's own data.
-rune = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798", features = ["native-file-dialog", "keys-overlay"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798", features = ["native-file-dialog"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
 
 # The App icon (gui/src/platform/app_icon/appkit.rs).

@@ -85,7 +85,7 @@ fn space(rt: &mut Runtime<Phantom>) {
 
 /// Three torrents: two running, the third paused; the first two selected if `both`.
 fn three() -> Runtime<Phantom> {
-    let t = |id, name: &str, status| crate::t(id, name, status, 10, 100, 0, 0, 0);
+    let t = |id, name: &str, status| crate::scenes::t(id, name, status, 10, 100, 0, 0, 0);
     let mut rt = app(MemoryService::new().with_torrents(vec![
         t(1, "Album", Status::Downloading),
         t(2, "Beta", Status::Downloading),
@@ -262,7 +262,7 @@ fn the_file_lists_focus_takes_removes_keys_off_its_items() {
         on_disk: false,
     };
     let mut rt = app(MemoryService::new()
-        .with_torrents(vec![crate::t(1, "Album", Status::Downloading, 10, 100, 0, 0, 0)])
+        .with_torrents(vec![crate::scenes::t(1, "Album", Status::Downloading, 10, 100, 0, 0, 0)])
         .with_files(1, (0..3).map(file).collect()));
     settle(&mut rt);
     select(&mut rt, 1);
@@ -300,7 +300,7 @@ fn space_toggles_the_selection_by_the_focused_torrent() {
 #[test]
 fn an_error_counts_as_running() {
     let failure = proto::TorrentFailure::DiskFull;
-    let mut rt = app(MemoryService::new().with_torrents(vec![crate::t(1, "Album", Status::Error { failure }, 1, 2, 0, 0, 0)]));
+    let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", Status::Error { failure }, 1, 2, 0, 0, 0)]));
     select(&mut rt, 1);
     assert_eq!(crate::commands::toggle(&rt.state), Some(OnTorrents::Pause));
 }

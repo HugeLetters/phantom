@@ -27,9 +27,9 @@ flowchart TD
 
   gui --> client
   cli --> client
-  gui --> lifecycle
-  gui --> undo
-  gui --> settings
+  gui -. headless .-> lifecycle
+  gui -. headless .-> undo
+  gui -. headless .-> settings
   service --> lifecycle
   service --> undo
   service --> settings
@@ -46,7 +46,7 @@ flowchart TD
   service -. tests .-> cases
 ```
 
-An arrow means "imports". A dotted arrow is a dev-dependency: only tests use it. Every crate but
+An arrow means "imports". A dotted arrow is a dev-dependency (only tests use it) or, marked headless, an optional one: only `gui`'s feature `headless` (its fake service, demo scenes and headless runs; on by default, off in what users install) imports it. Every crate but
 `machine` and `cases` imports `proto`; only two of those arrows are drawn. Clients never import
 `service`. Only `service` uses librqbit (our fork: [docs/research/librqbit.md](docs/research/librqbit.md)).
 
@@ -60,7 +60,7 @@ An arrow means "imports". A dotted arrow is a dev-dependency: only tests use it.
 | `client` | What the CLI and the app share: the connection to the service, one method per request, and all text people see (`display`). | [`client/src/lib.rs`](client/src/lib.rs) |
 | `cli` | `phantom`: parses arguments, asks through `client`, prints. | [`cli/src/main.rs`](cli/src/main.rs) |
 | `service` | The background process: the socket, its lifetime, the settings, keeping awake, and the engine, which runs the torrents on librqbit. | [service/ARCHITECTURE.md](service/ARCHITECTURE.md) |
-| `gui` | The app: windows, model, views, themes, commands, Undo's list, and an in-memory fake service for tests and headless runs. | [gui/ARCHITECTURE.md](gui/ARCHITECTURE.md) |
+| `gui` | The app: windows, model, views, themes, commands, Undo's list, and an in-memory fake service for tests and headless runs (feature `headless`, off in what users install). | [gui/ARCHITECTURE.md](gui/ARCHITECTURE.md) |
 | `cases` | Test-only: proptest's macros, with cases run side by side, for property tests that wait on an engine. | [`cases/src/lib.rs`](cases/src/lib.rs) |
 
 ## At runtime
