@@ -158,6 +158,15 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   (`engine/mod.rs`). **Unverified** in the source.
 - **librqbit listens on `[::]`** (IPv4 and IPv6), so the service tests a port on the same address
   (`port_is_free` in `service/src/settings.rs`). **Unverified** in the source.
+- **UPnP is a task of the session** (`enable_upnp_port_forwarding`, `session.rs:862`), from the
+  `librqbit-upnp` crate (`crates/upnp/src/lib.rs`): an SSDP search on `239.255.255.250:1900` every
+  60 s (10 s for answers), then `AddPortMapping` for each router's `WANIPConnection` every 30 s
+  (60 s leases). Nothing typed comes out: a failed search or mapping is only a `warn!`, each time, so
+  one that keeps failing logs every minute; a search no router answers is a `debug!`. *Phantom:*
+  `log::Repeats` logs each of those warnings once, and again when it says something else (#818).
+  On macOS 15+ an `EHOSTUNREACH` (`No route to host`, os error 65) on the search's send is Local
+  Network privacy blocking the service: macOS ties the service's sends to the GUI that spawned it (its
+  responsible process) and blocks them once that GUI has quit, even with Phantom allowed (#818).
 - **Speed limits swap at once through the session's limiter**, no restart (`Engine::set_limits`,
   `engine/mod.rs`, #124). The options exist (`session.rs:145`, `:291`); that a swap is immediate is
   **unverified**.
@@ -202,6 +211,7 @@ Each is described above; this is the list to scan, with what removes it.
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
+| UPnP warns every minute while it fails | `log::Repeats` | typed outcomes upstream, or Phantom runs the forwarder |
 
 ## Upstream reports
 

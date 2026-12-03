@@ -40,6 +40,7 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 |---|---|---|
 | Start | `service listening socket=/…/service.sock pid=4242` | `service/src/run.rs:213` |
 | Peer port | `peer listener port=51413 upnp=true` | `service/src/run.rs:75` |
+| UPnP failing: each line logged once, and again only when it says something else (`log::Repeats`). `No route to host (os error 65)` on macOS is Local Network privacy blocking the service | `WARN librqbit_upnp: failed to run SSDP/UPNP discovery: …`; `WARN librqbit_upnp: failed to forward port: …` | `service/src/log.rs` |
 | Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/run.rs:197` |
 | Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/run.rs:256`, `:265` |
 | Stop held: no progress for 10 s (no turn of the engine's stop, no item trashed or put back, no chunk copied) | `WARN … the engine's stop has made no progress for a while secs=10` | `service/src/run.rs:348` |
