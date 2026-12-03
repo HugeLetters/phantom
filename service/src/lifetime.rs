@@ -1,7 +1,8 @@
 //! The service's lifetime (#116): starting, idle or serving clients, restarting the engine with
 //! new settings, stopping, exiting. `main`'s loop is the actor that owns it; `serve` tasks tell it
 //! when a connection opens and closes, ask it to restart, and read the state it publishes to
-//! answer, hold or refuse each request ([`admit`]).
+//! answer, hold or refuse each request ([`admit`]). The settings' actor reads it too, to know
+//! when a restart it asked for won't ask for its engine ([`restart_gone`]).
 //!
 //! ```text
 //! Starting --lock held--> Exiting      Starting --ready--> Idle
@@ -55,15 +56,14 @@ pub enum Event {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Any request a client sends, by what it needs: answered, held or refused ([`admit`]).
-    Request(Needs),
     /// A client's `Shutdown`, SIGTERM or SIGINT.
     Shutdown,
     /// The settings changed the listener or UPnP: start the engine again with them.
     Restart,
 }
 
-/// What a request needs to be answered.
+/// What a request needs to be answered ([`admit`]): requests aren't events, each decides on
+/// the state it reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Needs {
     /// The torrents or the settings the engine runs with: held while it restarts.
@@ -120,8 +120,17 @@ pub fn admit(state: &State, needs: Needs) -> Admit {
     }
 }
 
-/// Only a request is ever refused: while stopping or once stopped, or a restart then. Observations
-/// never are.
+/// Whether a restart the settings' actor asked for is gone: it will never ask for its engine, as
+/// the service stops without it. Not `Restarting { stop: true }`: that restart still runs, and
+/// asks for its engine, though the service stops once it's back.
+pub fn restart_gone(state: &State) -> bool {
+    match state {
+        State::Stopping | State::Exiting => true,
+        State::Starting | State::Idle { .. } | State::Serving { .. } | State::Restarting { .. } => false,
+    }
+}
+
+/// Only a restart is ever refused: while stopping or once stopped. Observations never are.
 pub fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
     match event {
         Event::Command(command) => command_(state, command),
@@ -133,10 +142,6 @@ fn command_(state: &State, command: &Command) -> Result<State, Refusal> {
     use Command::*;
     use State::*;
     match (state, command) {
-        (_, Request(needs)) => match admit(state, *needs) {
-            Admit::Now | Admit::Wait => Ok(state.clone()),
-            Admit::Refused(refusal) => Err(refusal),
-        },
         (Starting | Idle { .. } | Serving { .. }, Shutdown) => Ok(Stopping),
         (Restarting { clients, .. }, Shutdown) => Ok(Restarting { clients: *clients, stop: true }),
         (Stopping | Exiting, Shutdown) => Ok(state.clone()),
@@ -215,7 +220,7 @@ mod tests {
 
     use super::*;
 
-    // The table: every state × event is in exactly one row. A new state, event or `Needs` needs
+    // The table: every state × event is in exactly one row. A new state or event needs
     // samples (`every!`) and a row before this passes.
 
     fn base() -> Instant {
@@ -232,10 +237,7 @@ mod tests {
         State::Exiting => [State::Exiting],
     });
 
-    every!(Needs { Needs::Engine => [Needs::Engine], Needs::Nothing => [Needs::Nothing] });
-
     every!(Command {
-        Command::Request(_) => <Needs as machine::Every>::every().into_iter().map(Command::Request),
         Command::Shutdown => [Command::Shutdown],
         Command::Restart => [Command::Restart],
     });
@@ -285,14 +287,9 @@ mod tests {
     fn rows() -> Vec<R> {
         vec![
             Row {
-                says: "a request or a restart once stopping, or bound to stop, is refused: Stopping",
-                when: |s, e| stopping(s) && matches!(e, Event::Command(Command::Request(_) | Command::Restart)),
+                says: "a restart once stopping, or bound to stop, is refused: Stopping",
+                when: |s, e| stopping(s) && matches!(e, Event::Command(Command::Restart)),
                 then: |_, _, out| *out == Err(Refusal::Stopping),
-            },
-            Row {
-                says: "a request not refused changes nothing",
-                when: |s, e| !stopping(s) && matches!(e, Event::Command(Command::Request(_))),
-                then: |s, _, out| out.as_ref() == Ok(s),
             },
             Row {
                 says: "a restart not refused: Restarting with the clients it had, none from Starting; one running goes on",
@@ -387,14 +384,14 @@ mod tests {
     fn every_state_and_event_is_decided_as_its_row_says() {
         decide_table::<Lifetime>(
             &rows(),
-            &[Row::always("only a command is refused, and only once stopping", |s, e, out| {
-                out.is_ok() || (stopping(s) && matches!(e, Event::Command(_)))
+            &[Row::always("only a restart is refused, and only once stopping", |s, e, out| {
+                out.is_ok() || (stopping(s) && matches!(e, Event::Command(Command::Restart)))
             })],
         );
     }
 
     /// What can happen once the service is up: connections opening and closing, time passing, a
-    /// request, a shutdown, a restart (the engine coming back or failing to), the engine stopping
+    /// shutdown, a restart (the engine coming back or failing to), the engine stopping
     /// (only ever after it was asked to).
     #[derive(Debug, Clone)]
     enum Step {
@@ -402,7 +399,6 @@ mod tests {
         /// Closes one of the open connections, if any.
         Close,
         Wait(Duration),
-        Request(Needs),
         Shutdown,
         /// Asks for a restart; while one runs, the next steps happen during it.
         Restart,
@@ -417,7 +413,6 @@ mod tests {
             3 => Just(Step::Open),
             3 => Just(Step::Close),
             4 => (0..2 * IDLE_GRACE.as_millis() as u64).prop_map(|ms| Step::Wait(Duration::from_millis(ms))),
-            2 => prop_oneof![Just(Needs::Engine), Just(Needs::Nothing)].prop_map(Step::Request),
             1 => Just(Step::Shutdown),
             2 => Just(Step::Restart),
             2 => (0..6u8).prop_map(|n| Step::Restarted { ok: n > 0 }),
@@ -449,7 +444,6 @@ mod tests {
                     Event::Observed { what: Observed::Closed, at }
                 }
                 Step::Close => continue,
-                Step::Request(needs) => Event::Command(Command::Request(*needs)),
                 Step::Shutdown => Event::Command(Command::Shutdown),
                 Step::Restart => Event::Command(Command::Restart),
                 // Only a restart that runs ends.
@@ -516,14 +510,14 @@ mod tests {
             }
         }
 
-        /// Once stopping, or bound to stop after a restart, every request is refused with
-        /// `Stopping`, and it only goes on to exiting once the engine has stopped.
+        /// Once stopping, or bound to stop after a restart, a restart is refused with `Stopping`,
+        /// and it only goes on to exiting once the engine has stopped.
         #[test]
         fn once_stopping_it_refuses_everything_and_exits_after_the_engine(steps in prop::collection::vec(step(), 0..40)) {
             let mut engine_stopped = false;
             for (before, event, decided) in run(Instant::now(), &steps) {
                 let stopping = matches!(before, State::Stopping | State::Exiting | State::Restarting { stop: true, .. });
-                if stopping && matches!(event, Event::Command(Command::Request(_) | Command::Restart)) {
+                if stopping && matches!(event, Event::Command(Command::Restart)) {
                     prop_assert_eq!(&decided, &Err(Refusal::Stopping));
                 }
                 engine_stopped |= matches!(event, Event::Observed { what: Observed::EngineStopped, .. });
@@ -547,6 +541,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every request is refused once a restart is gone, and a restart bound to stop is not gone
+    /// though it refuses them: it still asks for its engine (`Do::RestartEngine`).
+    #[test]
+    fn a_restart_is_gone_once_stopping_not_while_bound_to_stop() {
+        use machine::Every;
+        for state in State::every() {
+            let gone = restart_gone(&state);
+            assert_eq!(gone, matches!(state, State::Stopping | State::Exiting), "{state:?}");
+            if gone {
+                assert_eq!(admit(&state, Needs::Engine), Admit::Refused(Refusal::Stopping), "{state:?}");
+                assert_eq!(admit(&state, Needs::Nothing), Admit::Refused(Refusal::Stopping), "{state:?}");
+            }
+        }
+        let bound = State::Restarting { clients: 0, stop: true };
+        assert!(!restart_gone(&bound));
+        assert_eq!(next(&bound), Some(Do::RestartEngine));
     }
 
     #[test]

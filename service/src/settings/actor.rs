@@ -6,7 +6,8 @@
 //! change it's carrying out, so the port that start decides is its own too. Everyone else reads
 //! the settings it last published.
 
-use std::sync::Weak;
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
 
 use anyhow::Result;
 use proto::{Refusal, ServiceError, Setting};
@@ -14,9 +15,36 @@ use settings_changes as rules;
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::info;
 
+use super::Settings;
 use crate::engine::{self, Destination, Failure};
-use crate::lifetime::{Command, Event, State};
-use crate::run::{Running, Service};
+use crate::run::Running;
+
+/// What the actor asks of the service it runs in, which owns the lifetime and the engine slot
+/// alone (`run::Service`).
+pub trait Effects: Send + Sync + 'static {
+    /// The engine, to carry a change out on: at once, or once a restart is over; refused once the
+    /// service is stopping.
+    fn engine(&self) -> impl Future<Output = Result<Arc<Running>, Refusal>> + Send;
+
+    /// The settings as the actor last published them, as clients see them with what `running`
+    /// listens on.
+    fn client_settings(&self, running: &Running) -> proto::Settings;
+
+    /// The settings changed: counts up [`proto::Configured::at`], so every subscriber sends them
+    /// again. The new count.
+    fn configured(&self) -> u64;
+
+    fn keep_awake(&self, on: bool);
+
+    /// Has `main`'s loop restart the engine: it asks for the next one ([`SettingsActor::start`]).
+    /// Ends once that restart won't ask any longer ([`lifetime::restart_gone`]).
+    ///
+    /// [`lifetime::restart_gone`]: crate::lifetime::restart_gone
+    fn ask_restart(&self) -> impl Future<Output = ()> + Send;
+
+    /// Starts the next engine as `settings` say ([`Running::start`]).
+    fn start(&self, settings: &mut Settings, carried: engine::Carried) -> impl Future<Output = Result<Running>> + Send;
+}
 
 /// The handle: every change is a message to the actor's task.
 pub struct SettingsActor {
@@ -38,13 +66,13 @@ struct Start {
 }
 
 impl SettingsActor {
-    /// The handle, and the actor holding `state`, which the running engine was started with; it
-    /// runs once given its service ([`Core::run`]).
-    pub fn new(state: rules::State) -> (Self, Core) {
+    /// The handle, and the actor holding `state`, which the running engine was started with,
+    /// keeping it in the data dir `dir`; it runs once given its service ([`Core::run`]).
+    pub fn new(state: rules::State, dir: PathBuf) -> (Self, Core) {
         let (inbox, mailbox) = mpsc::unbounded_channel();
         let (starts, asked) = mpsc::unbounded_channel();
         let (publish, published) = watch::channel(state.clone());
-        let core = Core { world: state.settings.clone(), state, mailbox, asked, publish };
+        let core = Core { world: state.settings.clone(), state, dir, mailbox, asked, publish };
         (Self { inbox, starts, published }, core)
     }
 
@@ -80,6 +108,8 @@ pub struct Core {
     state: rules::State,
     /// The settings the engine and the keeping awake were last told ([`rules::next`]'s world).
     world: rules::Settings,
+    /// The data dir, where `settings.json` is.
+    dir: PathBuf,
     mailbox: mpsc::UnboundedReceiver<Message>,
     asked: mpsc::UnboundedReceiver<Start>,
     publish: watch::Sender<rules::State>,
@@ -88,7 +118,7 @@ pub struct Core {
 impl Core {
     /// Takes each message in turn until the service is gone. It holds the service only while it
     /// carries one out, and lets go before answering, so nothing outlives the service.
-    pub async fn run(mut self, service: Weak<Service>) {
+    pub async fn run(mut self, service: Weak<impl Effects>) {
         while let Some(message) = self.mailbox.recv().await {
             let Some(service) = service.upgrade() else { return };
             match message {
@@ -109,7 +139,7 @@ impl Core {
     /// Changes one setting, as [`rules`] decide, and saves them. A default destination is looked
     /// at as an add's is: one that doesn't exist is never created. One that changes the value is a
     /// settings change, `by` the client's id for it, from the moment it's saved.
-    async fn set(&mut self, service: &Service, setting: Setting, by: Option<u64>) -> Result<proto::SettingSet, Failure> {
+    async fn set(&mut self, service: &impl Effects, setting: Setting, by: Option<u64>) -> Result<proto::SettingSet, Failure> {
         let set = rules::Command::set(setting, by, |folder| Destination::parse(folder.clone()).err());
         let after = rules::decide(&self.state, &rules::Event::Command(set))?;
         self.apply(service, after).await
@@ -117,23 +147,23 @@ impl Core {
 
     /// Undoes the newest settings change: its setting goes back to what it was, as [`rules`]
     /// decide. Taken off first, so one refused is gone.
-    async fn undo(&mut self, service: &Service) -> Result<proto::SettingUndone, Failure> {
+    async fn undo(&mut self, service: &impl Effects) -> Result<proto::SettingUndone, Failure> {
         let after = rules::decide(&self.state, &rules::Event::Command(rules::Command::Undo))?;
         let change = self.state.changes.newest().cloned().expect("an undo decided takes the newest");
         self.state.changes = after.changes.clone();
         self.published();
-        service.configured.send_modify(|at| *at += 1);
+        service.configured();
         let settings = self.apply(service, after).await?.settings;
         Ok(proto::SettingUndone { change, settings })
     }
 
     /// Goes to the settings decided `after`, carrying out what [`rules::next`] says. A new port or
     /// UPnP has `main`'s loop restart the engine, and is answered once it's back.
-    async fn apply(&mut self, service: &Service, after: rules::State) -> Result<proto::SettingSet, Failure> {
+    async fn apply(&mut self, service: &impl Effects, after: rules::State) -> Result<proto::SettingSet, Failure> {
         // Refused before anything is saved, as when the service is stopping: what's saved is what's
         // applied. Let go before a restart, which waits for every holder of the engine.
-        let running = service.running().await?;
-        super::save(&after.settings, &service.dir)?;
+        let running = service.engine().await?;
+        super::save(&after.settings, &self.dir)?;
         let before = std::mem::replace(&mut self.state.settings, after.settings.clone());
         let before = rules::State { settings: before, changes: self.state.changes.clone() };
         // The settings as saved; their change once it's carried out, with the count.
@@ -141,7 +171,7 @@ impl Core {
         let mut restarts = false;
         while let Some(todo) = rules::next(&after, &self.world) {
             match &todo {
-                rules::Do::KeepAwake(on) => service.awake.set(*on),
+                rules::Do::KeepAwake(on) => service.keep_awake(*on),
                 // Once the change is in: the next engine starts with every setting.
                 rules::Do::Restart => restarts = true,
                 rules::Do::SetLimits(limits) => running.engine.set_limits(*limits),
@@ -154,34 +184,31 @@ impl Core {
         self.state = after;
         self.published();
         let change = self.state.made_since(&before);
-        service.configured.send_modify(|at| *at += 1);
-        let at = *service.configured.borrow();
+        let at = service.configured();
         if restarts {
             self.restart(service).await?;
         }
-        Ok(proto::SettingSet { settings: service.settings(&*service.running().await?), change, at })
+        Ok(proto::SettingSet { settings: service.client_settings(&*service.engine().await?), change, at })
     }
 
     /// Has `main`'s loop restart the engine, and starts the next one when it asks; refused, as
     /// once the service is stopping, it never asks.
-    async fn restart(&mut self, service: &Service) -> Result<(), Failure> {
-        let _ = service.events.send(Event::Command(Command::Restart));
-        let mut lifetime = service.lifetime.clone();
-        let stopping = lifetime.wait_for(|state| matches!(state, State::Stopping | State::Exiting));
+    async fn restart(&mut self, service: &impl Effects) -> Result<(), Failure> {
+        let gone = service.ask_restart();
         let asked = tokio::select! {
             biased;
             asked = self.asked.recv() => asked,
-            _ = stopping => None,
+            () = gone => None,
         };
         let Some(Start { carried, reply }) = asked else { return Err(Refusal::Stopping.into()) };
         let mut settings = self.state.settings.clone();
         info!(port = ?settings.listen_port, upnp = settings.upnp, "restarting the engine with new settings");
         // The start decides the port, kept (saved, published) only once it's started.
-        let started = Running::start(&service.dir, &mut settings, carried).await;
+        let started = service.start(&mut settings, carried).await;
         let failed = started.as_ref().err().map(|e| format!("{e:#}"));
         if started.is_ok() {
             if settings.listen_port != self.state.settings.listen_port {
-                super::keep_port(&settings, &service.dir);
+                super::keep_port(&settings, &self.dir);
             }
             self.state.settings = settings.clone();
             self.world = settings;
