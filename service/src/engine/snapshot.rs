@@ -68,14 +68,11 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    /// Torrent `id`'s details, or why there are none: it isn't in the list, or has no info yet.
+    /// Torrent `id`'s details, or why there are none, as a client's snapshot says ([`proto::Snapshot::details_of`]).
     #[cfg(test)]
     pub fn details(&self, id: TorrentId) -> Result<Details, Failure> {
-        if let Some(details) = self.details.get(&id) {
-            return Ok(details.clone());
-        }
-        let why = if self.torrents.iter().any(|t| t.id == id) { Refusal::NoInfoYet } else { Refusal::NotInList };
-        Err(Failure::torrent(id, why))
+        let torrent = self.torrents.iter().find(|t| t.id == id);
+        self.details.get(&id).cloned().ok_or_else(|| Failure::torrent(id, Refusal::without_details(torrent)))
     }
 }
 

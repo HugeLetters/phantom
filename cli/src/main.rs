@@ -245,12 +245,7 @@ fn main() -> Result<()> {
                 anyhow::bail!("{}", display::partly_undone(undone.refused.len(), total));
             }
         }
-        Command::Magnet { id } => {
-            let listing = client.list()?;
-            let torrent =
-                listing.iter().find(|t| t.id == id).ok_or(Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotInList }))?;
-            println!("{}", client::magnet_link(torrent));
-        }
+        Command::Magnet { id } => println!("{}", magnet_of(&client.snapshot(Vec::new())?, id)?),
         Command::Files { id } => print_files(&client.details(id)?),
         Command::Priority { id, priority, files } => {
             let priority = match priority {
@@ -582,6 +577,43 @@ mod move_tests {
             super::new_name(&[3, 1], Some("Album".into())).unwrap_err().to_string(),
             "--name gives one torrent a new name: pass one ID"
         );
+    }
+}
+
+/// `phantom magnet ID`: the link of any torrent in the list, one whose fetch failed included (its
+/// magnet still works); refused only when it isn't there.
+fn magnet_of(snapshot: &proto::Snapshot, id: TorrentId) -> Result<String, Failure> {
+    let torrent = snapshot.torrent(id).ok_or(Failure::Refused(Refusal::Torrent { id, why: TorrentRefusal::NotInList }))?;
+    Ok(client::magnet_link(torrent))
+}
+
+#[cfg(test)]
+mod magnet_tests {
+    use proto::{Actions, Refusal, Snapshot, Status, TorrentFailure, TorrentInfo, TorrentRefusal};
+
+    use super::{Failure, magnet_of};
+
+    #[test]
+    fn a_torrent_whose_fetch_failed_still_gets_its_magnet_link() {
+        let hash = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a".to_string();
+        let failed = TorrentInfo {
+            id: 3,
+            info_hash: hash.clone(),
+            name: None,
+            status: Status::Error { failure: TorrentFailure::FetchFailed { detail: "no peers".into() } },
+            content: None,
+            uploaded_bytes: 0,
+            download_bytes_per_sec: 0,
+            upload_bytes_per_sec: 0,
+            live_peers: 0,
+            original_name: None,
+            trackers: Vec::new(),
+            location: None,
+            actions: Actions::default(),
+        };
+        let snapshot = Snapshot { torrents: vec![failed], ..Snapshot::default() };
+        assert_eq!(magnet_of(&snapshot, 3).unwrap(), format!("magnet:?xt=urn:btih:{hash}"));
+        assert!(matches!(magnet_of(&snapshot, 4), Err(Failure::Refused(Refusal::Torrent { id: 4, why: TorrentRefusal::NotInList }))));
     }
 }
 
