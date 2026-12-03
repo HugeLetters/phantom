@@ -87,7 +87,7 @@ impl Found {
 
     /// A file of a size it can have is there, but it's another file's too while the torrent hasn't
     /// all of it (a hard link): read, never written, so it isn't the torrent's to finish (#374).
-    pub fn doesnt_match(&self) -> bool {
+    pub(crate) fn doesnt_match(&self) -> bool {
         self.at.is_some_and(|at| at.len <= self.file.size_bytes && at.len >= self.file.progress_bytes)
             && self.links > 1
             && !self.whole_but_shared()
@@ -96,14 +96,14 @@ impl Found {
     /// A file is there that can't be the torrent's: longer than the torrent's, shorter than what was
     /// had of it, or another file's too while it's incomplete (written, the other would change). It
     /// isn't the torrent's file as it was, whatever a check finds in it, and nothing writes into it.
-    pub fn is_impossible(&self) -> bool {
+    pub(crate) fn is_impossible(&self) -> bool {
         self.at.is_some_and(|at| {
             at.len > self.file.size_bytes || at.len < self.file.progress_bytes || (self.links > 1 && !self.whole_but_shared())
         })
     }
 
     /// librqbit has every piece of it but those it shares with other files, which only they complete.
-    pub fn whole_but_shared(&self) -> bool {
+    pub(crate) fn whole_but_shared(&self) -> bool {
         self.file.progress_bytes + self.shared >= self.file.size_bytes
     }
 }
@@ -127,7 +127,7 @@ impl Gone {
     /// torrent's, nor shorter than what librqbit had of it before it went (what it has now can be
     /// nothing: out of librqbit, nothing is known). Only such a file is checked: nothing writes into
     /// one that can't be it (#374).
-    pub fn fits(&self, found: &Found) -> bool {
+    pub(crate) fn fits(&self, found: &Found) -> bool {
         found.at.is_some_and(|at| at.len <= self.size_bytes && at.len >= self.progress_bytes) && !found.is_missing()
     }
 }

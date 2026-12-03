@@ -9,7 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use ::undo::{Part, What};
-use lifecycle::moving::{self as stages, AtName, Go};
+use lifecycle::moving::ladder::{AtName, Go};
+use lifecycle::moving::{self as stages, ladder};
 use lifecycle::{Event, Phase};
 use proto::{AbsolutePath, Action, CantUndo, TorrentCommand, TorrentId, TorrentRefusal};
 
@@ -41,11 +42,11 @@ impl MemoryService {
         let anothers = AbsolutePath::new(destination.clone())
             .ok()
             .and_then(|folder| self.anothers(id, &folder, Some(name)).map(|_| AbsolutePath::new(folder.join(name)).expect("absolute")));
-        let asked = stages::Asked {
+        let asked = ladder::Asked {
             files: self.files_of(id),
-            to: stages::To::Own,
+            to: ladder::To::Own,
             name: Some(if was == name { AtName::Own } else { self.at_name(id, &destination, name) }),
-            at_destination: stages::AtDestination { anothers, found: Ok(Vec::new()), answer: None },
+            at_destination: ladder::AtDestination { anothers, found: Ok(Vec::new()), answer: None },
         };
         match stages::ladder(&asked) {
             Ok(Go::Moves) => {}
@@ -63,12 +64,12 @@ impl MemoryService {
 
     /// Whether a file torrent `id` gets is gone from the pretend disk, whatever its phase says
     /// (ADR 0014): a Move or a Rename is refused then, as the engine's.
-    pub(super) fn files_of(&self, id: TorrentId) -> stages::Files {
-        let Some(m) = self.machines.get(&id) else { return stages::Files::Present };
+    pub(super) fn files_of(&self, id: TorrentId) -> ladder::Files {
+        let Some(m) = self.machines.get(&id) else { return ladder::Files::Present };
         let gets = self.files.get(&id).into_iter().flatten().filter(|f| f.priority == proto::Priority::Normal);
         match gets.into_iter().any(|f| m.on_disk.get(&f.index) == Some(&None)) {
-            true => stages::Files::Missing { checking: m.state.phase.being_checked() },
-            false => stages::Files::Present,
+            true => ladder::Files::Missing { checking: m.state.phase.being_checked() },
+            false => ladder::Files::Present,
         }
     }
 

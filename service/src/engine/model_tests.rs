@@ -622,7 +622,7 @@ impl Pack {
     /// what the model knows: into the pack's other destination, with nothing at its paths there
     /// (`movable`), so only for a file it gets that's missing. Nothing moves.
     fn refuses_a_move(&self, disk: &[OnDisk; FILES]) -> bool {
-        use lifecycle::moving::{Asked, AtDestination, Files, Folder, To};
+        use lifecycle::moving::ladder::{Asked, AtDestination, Files, Folder, To};
         let asked = Asked {
             files: match self.missing_a_file(disk) {
                 true => Files::Missing { checking: self.checking },

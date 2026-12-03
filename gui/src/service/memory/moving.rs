@@ -14,7 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use ::undo::{Part, What};
-use lifecycle::moving::{self as stages, AtName, Go, Stage};
+use lifecycle::moving::ladder::{AtName, Go};
+use lifecycle::moving::{self as stages, Stage, ladder};
 use lifecycle::{Event, Observation, Phase};
 use proto::{AbsolutePath, Action, Clash, NotMoved, Refusal, TorrentId, TorrentRefusal, UndoAction};
 
@@ -100,20 +101,20 @@ impl MemoryService {
             return refused(why);
         }
         let from = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
-        let into = stages::To::Folder(match () {
-            () if from == **to => stages::Folder::Same,
-            () if self.location(t).is_some_and(|location| to.starts_with(&location)) => stages::Folder::Inside,
-            () => stages::Folder::Elsewhere,
+        let into = ladder::To::Folder(match () {
+            () if from == **to => ladder::Folder::Same,
+            () if self.location(t).is_some_and(|location| to.starts_with(&location)) => ladder::Folder::Inside,
+            () => ladder::Folder::Elsewhere,
         });
         // What the folder holds is at the torrent's own name, not a new one.
         let taken = new_name.is_none() && self.holding.contains(&**to);
         let found = if taken { self.clash_files(id, to).unwrap_or_default() } else { Vec::new() };
         let anothers = self.anothers(id, to, new_name).map(|_| AbsolutePath::new(to.join(new_name.unwrap_or(&name))).expect("absolute"));
-        let asked = stages::Asked {
+        let asked = ladder::Asked {
             files: self.files_of(id),
             to: into,
             name: new_name.map(|new_name| self.at_name(id, to, new_name)),
-            at_destination: stages::AtDestination { anothers, found: Ok(found), answer: clash },
+            at_destination: ladder::AtDestination { anothers, found: Ok(found), answer: clash },
         };
         match stages::ladder(&asked) {
             Ok(Go::Moves) => {}

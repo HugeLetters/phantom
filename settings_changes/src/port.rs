@@ -68,7 +68,7 @@ pub enum Observed {
 }
 
 /// Nothing is refused: a port is parsed, nonzero, before it gets here.
-pub type Refusal = Infallible;
+pub(crate) type Refusal = Infallible;
 
 /// What the service carries out once it has decided a start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

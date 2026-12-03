@@ -92,13 +92,13 @@ impl Meter {
 
 /// Whether going from wanting `before` to `after` starts a new round: resumed after stopping at
 /// a limit.
-pub fn starts_round(before: Wants, after: Wants) -> bool {
+pub(crate) fn starts_round(before: Wants, after: Wants) -> bool {
     matches!((before, after), (Wants::Seeded { .. }, Wants::Run))
 }
 
 /// The limit `round` reached, of a torrent of `size` bytes (its Size), if any: the ratio first
 /// when both are. Size 0 has no ratio.
-pub fn reached(round: &Round, size: u64, limits: &Limits) -> Option<Reached> {
+pub(crate) fn reached(round: &Round, size: u64, limits: &Limits) -> Option<Reached> {
     let ratio = limits.ratio.filter(|r| size > 0 && u128::from(round.uploaded) * 100 >= u128::from(r.hundredths()) * u128::from(size));
     let time = limits.time.filter(|(duration, _)| round.seeded >= *duration);
     ratio.map(Reached::Ratio).or(time.map(|(_, t)| Reached::Time(t)))

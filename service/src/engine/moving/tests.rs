@@ -15,7 +15,7 @@ enum Refused {
 }
 
 /// A move's plan as the engine makes it: what's at its new paths ([`found_in`]), what the shared
-/// ladder says of a clash about them ([`lifecycle::moving::clash`]), then the plan.
+/// ladder says of a clash about them ([`lifecycle::moving::ladder::clash`]), then the plan.
 #[allow(clippy::too_many_arguments, reason = "as `super::plan`")]
 fn plan(
     from: &Path,
@@ -28,7 +28,7 @@ fn plan(
     renames: bool,
 ) -> Result<Plan, Refused> {
     let taken = found_in(to, name, files).map_err(Refused::NotAFolder)?;
-    match lifecycle::moving::clash(&taken, answer) {
+    match lifecycle::moving::ladder::clash(&taken, answer) {
         Ok(()) => {}
         Err(proto::TorrentRefusal::Clash { files }) => return Err(Refused::Clash(files)),
         Err(proto::TorrentRefusal::ClashChanged { path }) => return Err(Refused::Changed(path.to_path_buf())),

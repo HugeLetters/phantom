@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use proto::{Answer, Priority, TorrentCommand, TorrentInfo, TorrentRefusal, UndoAction};
+use proto::{Answer, Priority, TorrentCommand, TorrentInfo, TorrentRefusal};
 
 use super::{Part, Serial, State as Machine, StepPhase, TorrentId, What};
 use lifecycle::{Event, State};
@@ -76,21 +76,12 @@ pub enum Undoing<'a> {
     Renames,
 }
 
-/// A torrent as it is, in the list (not one gone from it nor being deleted).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Now {
-    /// With its lifecycle.
-    With(State),
-    /// Without one (the GUI's fake has torrents without): its row's own status and actions.
-    Without,
-}
-
 /// The adapter's side: the torrents as they are, and what its steps (actions `R`, undos of `E`) kept.
 pub trait Torrents<R, E> {
     /// The torrents in the list, by id.
     fn ids(&self) -> BTreeSet<TorrentId>;
-    /// Torrent `id` as it is, if it's listed.
-    fn now(&self, id: TorrentId) -> Option<Now>;
+    /// Torrent `id`'s lifecycle as it is, if it's listed (not gone from the list nor being deleted).
+    fn now(&self, id: TorrentId) -> Option<State>;
     /// Torrent `id`'s row as it is, with these `priorities` where they change its files', and the
     /// status and actions `state` gives it (none: its own).
     fn row(&self, id: TorrentId, priorities: &BTreeMap<usize, Priority>, state: Option<&State>) -> Option<TorrentInfo>;
@@ -101,12 +92,8 @@ pub trait Torrents<R, E> {
 /// What clients see of torrent `id`, the steps of `machine` on its lane folded in: none while it
 /// isn't listed.
 pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<R, E, TorrentCommand>, id: TorrentId) -> Option<Shown<'a>> {
-    let state = |now| match now {
-        Now::With(state) => Some(state),
-        Now::Without => None,
-    };
     let mut shown =
-        torrents.now(id).map(|now| Shown { was: None, priorities: BTreeMap::new(), state: state(now), waiting: false, put_back: None });
+        torrents.now(id).map(|now| Shown { was: None, priorities: BTreeMap::new(), state: Some(now), waiting: false, put_back: None });
     let back = |was: Option<Was<'a>>| {
         was.map(|w| Shown { was: Some(w.info), priorities: BTreeMap::new(), state: w.state, waiting: false, put_back: None })
     };
@@ -165,12 +152,6 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
         shown.put_back = put_back_why(machine, id);
     }
     shown
-}
-
-/// Whether an undo is putting torrent `id` back (#468): its part of an undo isn't over, or an
-/// aborted action's part changed it and is still to be rolled back ([`put_back_why`]).
-pub fn putting_back<R, E, C: Serial>(machine: &Machine<R, E, C>, id: TorrentId) -> bool {
-    put_back_why(machine, id).is_some()
 }
 
 /// Why torrent `id`'s commands are refused while an undo puts it back (#468), if one does: its part
@@ -234,7 +215,7 @@ pub fn put_back(mut info: TorrentInfo, why: TorrentRefusal) -> TorrentInfo {
 /// `info` as it's shown while its Move waits its turn (#270): Waiting to move, its rates and peers
 /// as they are, as it runs meanwhile; its Move is refused (it's in the queue), and Cancel move takes
 /// it out.
-pub fn waits(mut info: TorrentInfo) -> TorrentInfo {
+fn waits(mut info: TorrentInfo) -> TorrentInfo {
     info.status = proto::Status::WaitingToMove;
     info.actions.move_to = proto::Answer::Refused { why: proto::TorrentRefusal::WaitingToMove };
     info.actions.cancel_move = proto::Answer::Does;
@@ -260,14 +241,6 @@ pub fn seen_as(mut info: TorrentInfo, state: Option<&State>) -> TorrentInfo {
         info.actions = state.actions();
     }
     info
-}
-
-/// Whether `action` takes its torrent off the list (a Remove, a Delete) rather than moving files.
-pub fn leaves(action: UndoAction) -> bool {
-    match action {
-        UndoAction::Remove | UndoAction::Delete => true,
-        UndoAction::TrashFiles { .. } | UndoAction::Rename => false,
-    }
 }
 
 /// What an undo of a part does to the row: back as it was until it's back, or its files' priorities.

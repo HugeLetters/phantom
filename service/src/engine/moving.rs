@@ -270,7 +270,7 @@ fn found(path: &Path, m: &std::fs::Metadata) -> Option<Found> {
 
 /// The files at the paths torrent `files` (each by index, with its path inside its destination)
 /// would take in `to`, under `name` there if it's given one: what a clash is about
-/// ([`lifecycle::moving::clash`]). Or the path where something other than a real folder is on the
+/// ([`lifecycle::moving::ladder::clash`]). Or the path where something other than a real folder is on the
 /// way to one of them, or other than a file is at one: nothing goes through it, nor over it.
 pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Result<Vec<Found>, PathBuf> {
     let mut taken = Vec::new();
