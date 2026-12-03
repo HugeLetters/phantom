@@ -5482,3 +5482,20 @@ fn an_undo_after_a_crash_during_a_held_delete_of_a_file_put_back_by_hand() {
         Undo,
     ]);
 }
+
+/// #826, found by PR #822's long run: a file set Off after a Move, then a Delete held at the
+/// trash's gate and undone, the service killed, and the file set Normal again. Nothing was put
+/// back by hand: every file at its path is Phantom's own.
+#[test]
+fn an_off_file_set_normal_after_an_undone_held_delete_and_a_crash() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Check(0), Move(0)]),
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
+        Kill,
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
+    ]);
+}
