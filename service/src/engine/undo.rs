@@ -10,9 +10,9 @@
 //! Every step is on the stack from the moment its command comes (#190), running ([`Running`]) until
 //! it ends with what reverses it, an [`Entry`].
 //!
-//! Kept in the data dir, next to the store: `undo.json`, the stack and the undos under way (written
-//! before they start, so one cut short by a crash is finished at the next start), and `undo/`, a
-//! folder per stash. A stash goes once neither the stack nor a torrent's record names it.
+//! Kept in the data dir, next to the store: `undo.json`, the stack and the undos under way (one cut
+//! short by a crash is back on the stack at the next start, and ⌘Z runs it again: ADR 0015), and
+//! `undo/`, a folder per stash. A stash goes once neither the stack nor a torrent's record names it.
 //!
 //! [ADR 0008]: ../../../docs/adr/0008-undo-is-inverse-commands-in-the-service.md
 
@@ -167,14 +167,10 @@ pub enum Back {
     /// Trash those of them still there, and each file asked about (every file the trash was asked
     /// for, by index and path, including those that weren't on disk) back to its priority
     /// `previous`, except a file that was moved and didn't come back, which stays Off. Then it checks
-    /// the torrent (ADR 0014): librqbit let go of their pieces as they went.
-    /// `replacing`: the paths of the torrent's own new copies (#276) that this undo sends to the
-    /// Trash before it puts the old ones back, written into the step before anything moves. A
-    /// resumed undo counts as a copy only one of these whose old copy is still in the Trash.
+    /// the torrent (ADR 0014): librqbit let go of their pieces as they went. What's at a file's path
+    /// since, Phantom's new download there among it, isn't put back over (ADR 0015).
     Files {
         previous: Vec<(usize, Priority, PathBuf)>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        replacing: Vec<PathBuf>,
         /// The notes of the files as they went (#374): each put back as the same file is the torrent's
         /// again, as it was, before the check, which would take one it had nothing of for the person's.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

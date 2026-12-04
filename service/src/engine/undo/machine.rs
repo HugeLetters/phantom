@@ -50,7 +50,6 @@ pub fn samples(n: usize) -> Vec<Entry> {
             let back = match i % 3 {
                 _ if i % 7 == 4 => Back::Files {
                     previous: vec![(0, proto::Priority::Normal, "/d/0".into()), (1, proto::Priority::Off, "/d/1".into())],
-                    replacing: Vec::new(),
                     notes: Default::default(),
                 },
                 2 => Back::InList { stash },

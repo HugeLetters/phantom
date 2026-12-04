@@ -98,12 +98,6 @@ pub fn untrashed(in_trash: &Path) {
     freedesktop::untrashed(in_trash);
 }
 
-/// What an undo that can't finish put back went back to the trash: listed again
-/// ([`freedesktop::retrashed`]).
-pub fn retrashed(original: &Path, in_trash: &Path) {
-    freedesktop::retrashed(original, in_trash);
-}
-
 /// Renames `from` to `to` only if nothing is at `to` (`renameat2` with `RENAME_NOREPLACE`): the
 /// check and the move are one step.
 pub fn rename_excl(from: &CStr, to: &CStr) -> std::io::Result<()> {

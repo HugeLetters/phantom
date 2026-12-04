@@ -9,7 +9,7 @@
 //!
 //! It also keeps a trash's list (`<trash>/info/<name>.trashinfo`, one per item in
 //! `<trash>/files`) as the engine moves items: where an item went ([`went_to`]), and its entry
-//! taken away ([`untrashed`]) and written again ([`retrashed`]) as an undo puts it back.
+//! taken away ([`untrashed`]) as an undo puts it back.
 //!
 //! On macOS it's built for the engine's tests of [`guarded`], so what only Linux calls goes unused.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -179,53 +179,11 @@ fn info_of(in_trash: &Path) -> Option<PathBuf> {
 }
 
 /// An item at `in_trash` (`<trash>/files/<name>`) was put back out of the trash: its
-/// `<trash>/info/<name>.trashinfo` goes, so the trash doesn't list it any longer. An undo that
-/// can't finish writes it again ([`retrashed`]).
+/// `<trash>/info/<name>.trashinfo` goes, so the trash doesn't list it any longer.
 pub fn untrashed(in_trash: &Path) {
     if let Some(info) = info_of(in_trash) {
         let _ = std::fs::remove_file(info);
     }
-}
-
-/// What an undo that can't finish put back from `original` went back to the trash at `in_trash`:
-/// the trash item it's in is listed again, with a new `.trashinfo` (its path, and now as when it
-/// was deleted), so the trash shows it and empties it. That item is `in_trash` itself, or the
-/// folder there it's in, when only the torrent's own files of a folder went back
-/// (`engine::trash::take_back`): then the first of them writes the folder's. Nothing is written
-/// over a `.trashinfo` there.
-pub fn retrashed(original: &Path, in_trash: &Path) {
-    // The highest folder above that's an item in a trash's `files`, `in_trash` itself at the least.
-    let item = in_trash.ancestors().enumerate().filter(|(_, a)| info_of(a).is_some_and(|i| i.parent().is_some_and(Path::is_dir))).last();
-    let Some((depth, item)) = item else { return };
-    let (Some(info), Some(original)) = (info_of(item), original.ancestors().nth(depth)) else { return };
-    let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&info) else { return };
-    let written =
-        std::io::Write::write_all(&mut file, format!("[Trash Info]\nPath={}\nDeletionDate={}\n", uri_path(original), now()).as_bytes());
-    if written.is_err() {
-        drop(file);
-        let _ = std::fs::remove_file(info);
-    }
-}
-
-/// `path` as a `.trashinfo`'s `Path` holds it: each byte other than an unreserved one or `/`
-/// percent-encoded.
-fn uri_path(path: &Path) -> String {
-    path.as_os_str()
-        .as_bytes()
-        .iter()
-        .map(|&b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-/// Now, in local time, as a `.trashinfo`'s `DeletionDate` holds it: `YYYY-MM-DDThh:mm:ss`.
-fn now() -> String {
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: `time` reads no pointer when given null; `localtime_r` writes only into `tm`.
-    unsafe { libc::localtime_r(&libc::time(std::ptr::null_mut()), &mut tm) };
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
 #[cfg(test)]

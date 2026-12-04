@@ -199,10 +199,10 @@ impl Actor {
                 self.step_ended(seq, id, over, outcome.map(|_| ()));
             }
             StepOf::Undo { seq, of, entry } => {
-                let answer = outcome.map(|_| entry.undoable(of)).map_err(|failure| match failure {
+                let answer = outcome.map(|_| (entry.undoable(of), Vec::new())).map_err(|failure| match failure {
                     Failure::Refused(proto::Refusal::Torrent { why, .. }) => {
                         let why = ::undo::rename_undo_refused(id, why);
-                        Failure::Refused(proto::Refusal::Undo { undo: entry.undoable(of), why, stranded: Vec::new() })
+                        Failure::Refused(proto::Refusal::Undo { undo: entry.undoable(of), why })
                     }
                     other => other,
                 });

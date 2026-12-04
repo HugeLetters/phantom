@@ -6,7 +6,8 @@
 //! [`carry_out`] trashes the plan, all of it, keeping what couldn't go and telling where each item
 //! went ([`Trashed`]), and then removes the folders left with nothing of the user's ([`tidy`]).
 //! [`put_back`] is Undo's way back: each item from where it went in the Trash to the path it had,
-//! never over anything there, all of them or none. [`Trash`] is macOS's Trash ([`system`]), or in
+//! never over anything there, item by item as [`::undo::item`] says, so running it again is safe
+//! (ADR 0015). [`Trash`] is macOS's Trash ([`system`]), or in
 //! tests a folder of their own, so a test never fills the user's Trash. Nothing is ever erased
 //! instead.
 
@@ -14,7 +15,8 @@ use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use proto::KeptWhy;
+use ::undo::{AtPath, InTrash, Item};
+use proto::{KeptWhy, Stayed};
 use serde::{Deserialize, Serialize};
 
 /// Where Delete moves files, and Undo takes them back from.
@@ -23,11 +25,6 @@ pub trait Bin: Send + Sync {
     fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy>;
     /// Moves `from`, in the Trash, back to `to`, which must be free: the system's text if it can't.
     fn give_back(&self, from: &Path, to: &Path) -> Result<(), String>;
-    /// Moves `path`, which an undo put back, to `to`, where it was in the Trash, which must be
-    /// free: the system's text if it can't. An undo that can't finish returns what it put back so.
-    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
-        rename_free(path, to)
-    }
     /// After each item taken or given back (`item`, where it was or goes back), once it's told:
     /// where a test holds a Delete or an undo under way.
     fn after_each(&self, _item: &Path) {}
@@ -46,14 +43,25 @@ pub struct Trashed {
 }
 
 /// What tells one file or folder from another at the same path: its volume and inode, which a
-/// rename keeps, and a file's length and modification time. A folder's own are left out: Finder
-/// writes into folders it shows, the Trash's too.
+/// rename keeps, its birth time, which tells a new file from an old one whose inode it took, and a
+/// file's length and modification time. A folder's own are left out: Finder writes into folders it
+/// shows, the Trash's too.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Identity {
     pub dev: u64,
     pub ino: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth: Option<std::time::SystemTime>,
+}
+
+impl Identity {
+    /// Whether this is the file or folder that was `seen`, whatever was written into it since: the
+    /// same volume and inode, born at the same time (one seen without a birth time, by the inode).
+    pub fn is(&self, seen: &Identity) -> bool {
+        (self.dev, self.ino) == (seen.dev, seen.ino) && (self.birth.is_none() || seen.birth.is_none() || self.birth == seen.birth)
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,7 +76,7 @@ pub fn identity(path: &Path) -> Option<Identity> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::symlink_metadata(path).ok()?;
     let file = m.file_type().is_file().then(|| Stamp { len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() });
-    Some(Identity { dev: m.dev(), ino: m.ino(), file })
+    Some(Identity { dev: m.dev(), ino: m.ino(), file, birth: m.created().ok() })
 }
 
 /// The system's Trash ([`crate::platform::trash`]: Finder's on macOS, through `NSFileManager
@@ -87,12 +95,6 @@ impl Bin for System {
     fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
         rename_free(from, to)?;
         crate::platform::untrashed(from);
-        Ok(())
-    }
-
-    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
-        rename_free(path, to)?;
-        crate::platform::retrashed(path, to);
         Ok(())
     }
 }
@@ -114,10 +116,6 @@ impl Bin for Counted {
 
     fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
         self.trash.give_back(from, to)
-    }
-
-    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
-        self.trash.return_to(path, to)
     }
 
     fn after_each(&self, item: &Path) {
@@ -292,318 +290,96 @@ pub fn tidy(dir: &Path) {
     }
 }
 
-/// Why an item can't go back: found before anything moves, and again just before it does.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Blocked {
-    /// What's where it went in the Trash isn't what went there (or where is unknown).
-    NotInTrash(PathBuf),
-    /// Something is at the path it had.
-    Taken(PathBuf),
-    /// A folder on its way back, inside the destination, isn't a real folder: a symbolic link
-    /// (which would take it elsewhere) or a file. Nothing is ever reached through a link.
-    NotAFolder(PathBuf),
-}
-
-/// The items still in the Trash as they went: what an undo of a Move to Trash has left to put back
-/// when some were emptied from it.
-pub fn still_in_trash(items: &[Trashed]) -> Vec<Trashed> {
-    items
-        .iter()
-        .filter(|item| matches!((&item.to, &item.seen), (Some(to), Some(seen)) if identity(to).as_ref() == Some(seen)))
-        .cloned()
-        .collect()
-}
-
-/// The torrent's own new copies of files a Move to Trash took (#276): set Normal since, made again
-/// at their paths and downloaded there. Its undo sends them to the Trash (never erased), then puts
-/// the old ones back: the old copy always wins. `location` is the torrent's folder (or its one file).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Copies {
-    pub location: PathBuf,
-    pub files: Vec<PathBuf>,
-    /// The `(dev, ino)` of each of `files` as the undo was checked; a file here that isn't that
-    /// one when the undo runs (replaced since) isn't Phantom's and refuses it. Empty: not checked.
-    pub seen: std::collections::BTreeMap<PathBuf, (u64, u64)>,
-}
-
-impl Copies {
-    /// A copy replaced since it was `seen`.
-    fn replaced(&self) -> Option<&PathBuf> {
-        self.files.iter().find(|f| self.seen.get(*f).is_some_and(|s| identity(f).map(|i| (i.dev, i.ino)) != Some(*s)))
-    }
-
-    /// Whether what's at `path` is only these: one of them, or a real folder of only them, litter
-    /// and real folders of only those.
-    fn hold_only(&self, path: &Path) -> bool {
-        match std::fs::symlink_metadata(path) {
-            Ok(m) if real_file(&m) => self.files.iter().any(|f| f == path),
-            Ok(m) if real_dir(&m) => only(path, &self.files),
-            Ok(_) | Err(_) => false,
-        }
-    }
-}
-
-/// Whether every item can go back now: each still in the Trash as it went, nothing at the path it
-/// had but the torrent's own new `copies` of it, and every folder on its way inside `destination` a
-/// real one or not there yet.
-pub fn can_put_back(items: &[Trashed], destination: &Path, copies: &Copies) -> Result<(), Blocked> {
-    items.iter().try_for_each(|item| can_go_back(item, destination, copies))
-}
-
-fn can_go_back(item: &Trashed, destination: &Path, copies: &Copies) -> Result<(), Blocked> {
-    let in_trash = matches!((&item.to, &item.seen), (Some(to), Some(seen)) if identity(to).as_ref() == Some(seen));
-    if !in_trash {
-        return Err(Blocked::NotInTrash(item.from.clone()));
-    }
-    if std::fs::symlink_metadata(&item.from).is_ok() && !copies.hold_only(&item.from) {
-        return Err(Blocked::Taken(item.from.clone()));
-    }
-    on_the_way(destination, &item.from)
-}
-
-/// Every folder between `destination` and `path` (not `destination` itself, which the user chose)
-/// that's there is a real folder; past the first that isn't there, none is.
-fn on_the_way(destination: &Path, path: &Path) -> Result<(), Blocked> {
-    let Some(inside) = path.parent().and_then(|p| p.strip_prefix(destination).ok()) else {
-        return Err(Blocked::NotAFolder(path.to_owned()));
+/// What's where `item` went in the Trash, and at the path it had inside `destination`: what
+/// [`::undo::item`] decides from. Nothing is reached through a symbolic link.
+pub fn judge(item: &Trashed, destination: &Path) -> (InTrash, AtPath) {
+    let in_trash = match (&item.to, &item.seen) {
+        (Some(to), Some(seen)) if identity(to).is_some_and(|now| now.is(seen)) => InTrash::AsItWent,
+        _ => InTrash::Gone,
     };
+    (in_trash, at_path(item, destination))
+}
+
+fn at_path(item: &Trashed, destination: &Path) -> AtPath {
+    if !on_the_way(destination, &item.from) {
+        return AtPath::NotAFolder;
+    }
+    let Ok(m) = std::fs::symlink_metadata(&item.from) else { return AtPath::Free };
+    let folder = item.seen.is_some_and(|s| s.file.is_none());
+    match (identity(&item.from), &item.seen) {
+        (Some(now), Some(seen)) if now.is(seen) => AtPath::Same,
+        _ if folder && real_dir(&m) => AtPath::Folder,
+        _ => AtPath::Other,
+    }
+}
+
+/// Whether every folder between `destination` and `path` (not `destination` itself, which the user
+/// chose) that's there is a real folder, `path` being inside `destination`.
+fn on_the_way(destination: &Path, path: &Path) -> bool {
+    let Some(inside) = path.parent().and_then(|p| p.strip_prefix(destination).ok()) else { return false };
     let mut at = destination.to_path_buf();
     for part in inside.components() {
         at.push(part);
         match std::fs::symlink_metadata(&at) {
             Ok(m) if real_dir(&m) => {}
-            Ok(_) => return Err(Blocked::NotAFolder(at)),
-            Err(_) => return Ok(()),
+            Ok(_) => return false,
+            Err(_) => return true,
         }
     }
-    Ok(())
+    true
 }
 
-/// Whether an undo cut short by a crash put any of `items` back: gone from the Trash, at its path.
-pub fn any_back(items: &[Trashed]) -> bool {
-    let gone = |t: &Trashed| t.to.as_deref().is_none_or(|to| std::fs::symlink_metadata(to).is_err());
-    items.iter().any(|t| t.seen.is_some() && gone(t) && identity(&t.from) == t.seen)
-}
-
-/// Why [`put_back`] didn't.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PutBackError {
-    Blocked(Blocked),
-    /// Making a folder or moving the item failed: the system's text.
-    Failed {
-        path: PathBuf,
-        detail: String,
-    },
-}
-
-/// Moves every item back from the Trash to the path it had, last moved first, making the folders on
-/// its way inside `destination` (never `destination` itself: a drive that went stays gone), never
-/// over anything there and never through a symbolic link, each checked again just before it
-/// moves: all of them, or, at the first that can't go, none (those already back go to where they
-/// were in the Trash, and the folders made go). `resumed`: an undo cut short by a crash, whose
-/// items no longer in the Trash are the ones it put back before (those at their path as they
-/// went), or ones emptied from the Trash meanwhile, which stay gone while their path is free
-/// (#162); an item that can't go back, an emptied one whose path is taken too, returns those it
-/// put back before the crash as well, as any undo that can't finish does, and the folders left
-/// empty on their way go. `own`: the torrent's files; of a folder back that has anything else in it by
-/// then only they go to the Trash again ([`take_back`]). What's back, in the order it went to the Trash; or why
-/// not, with what couldn't return to the Trash.
-pub fn put_back(
-    items: &[Trashed],
-    destination: &Path,
-    trash: &Trash,
-    resumed: bool,
-    copies: &Copies,
-    own: &Own,
-) -> Result<Vec<Trashed>, (PutBackError, Vec<PathBuf>)> {
-    // The torrent's own new copies go to the Trash first, as a Move to Trash sends them; given back
-    // if the undo can't finish, so a refused one changes nothing.
-    if let Some(path) = copies.replaced() {
-        return Err((PutBackError::Blocked(Blocked::Taken(path.clone())), Vec::new()));
-    }
-    let sent = match copies.files.is_empty() {
-        true => Carried::default(),
-        false => {
-            let plan = Plan { location: copies.location.clone(), items: copies.files.clone() };
-            carry_out_until(&plan, trash, |_| {}, &std::sync::atomic::AtomicBool::new(false))
-        }
-    };
-    if let Some((path, why)) = sent.kept.first() {
-        let detail = format!("{why:?}");
-        let failed = PutBackError::Failed { path: path.clone(), detail };
-        return Err((failed, give_back(trash, &sent.moved)));
-    }
-    let put = put_back_items(items, destination, trash, resumed, own);
-    match put {
-        Ok(back) => Ok(back),
-        Err((failed, mut stranded)) => {
-            stranded.extend(give_back(trash, &sent.moved));
-            Err((failed, stranded))
-        }
-    }
-}
-
-/// Gives `sent` back from the Trash, to their paths: those that couldn't go back.
-fn give_back(trash: &Trash, sent: &[Trashed]) -> Vec<PathBuf> {
-    let mut stuck = Vec::new();
-    for item in sent.iter().rev() {
-        let given = item.to.as_deref().map_or(Err("where it went is unknown".to_owned()), |to| {
-            if let Some(parent) = item.from.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            trash.give_back(to, &item.from)
-        });
-        if let Err(e) = given {
-            tracing::warn!(path = %item.from.display(), error = %e, "failed to give back a new copy after a failed undo");
-            stuck.push(item.from.clone());
-        }
-    }
-    stuck
-}
-
-/// [`put_back`] of the items alone.
-fn put_back_items(
-    items: &[Trashed],
-    destination: &Path,
-    trash: &Trash,
-    resumed: bool,
-    own: &Own,
-) -> Result<Vec<Trashed>, (PutBackError, Vec<PathBuf>)> {
-    let mut back: Vec<&Trashed> = Vec::new();
-    // Put back before the crash: the folders on their way, which that run made, aren't in `made`.
-    let mut before: Vec<&Trashed> = Vec::new();
-    let mut made: Vec<PathBuf> = Vec::new();
-    let mut failed = None;
+/// Undo's way back (ADR 0015, rule 9): each item, newest first, as [`::undo::item`] says from
+/// what's in the Trash and at its path ([`judge`]): put back, making the folders on its way inside
+/// `destination` (never `destination` itself: a drive that went stays gone), never over anything
+/// and never through a symbolic link; left alone where it's back already; a folder whose path holds
+/// another merged into it, each of its files and folders an item of its own; else it stays where it
+/// is. Never fails whole and never takes anything back to the Trash, so running it again, after a
+/// crash, does only what's left. What it did with each, the items a merge met among them.
+pub fn put_back(items: &[Trashed], destination: &Path, trash: &Trash) -> Vec<(Trashed, Item)> {
+    let mut done = Vec::new();
     for item in items.iter().rev() {
-        if resumed && item.to.as_deref().is_none_or(|to| std::fs::symlink_metadata(to).is_err()) {
-            if item.seen.is_some() && identity(&item.from) == item.seen {
-                back.push(item);
-                before.push(item);
-            } else if std::fs::symlink_metadata(&item.from).is_ok() {
-                failed = Some(PutBackError::Blocked(Blocked::Taken(item.from.clone())));
-                break;
-            }
-            continue;
-        }
-        // Newest first: an older item whose path one put back here holds (a file a partial Delete
-        // moved, then the person's written there and moved by the Delete again) stays in the
-        // Trash: nothing goes back over the person's file (#677).
-        if back.iter().any(|b| item.from.starts_with(&b.from)) && std::fs::symlink_metadata(&item.from).is_ok() {
-            continue;
-        }
-        if let Err(blocked) = can_go_back(item, destination, &Copies::default()) {
-            failed = Some(PutBackError::Blocked(blocked));
-            break;
-        }
-        let to = item.to.as_deref().expect("checked");
-        if let Some(parent) = item.from.parent() {
-            let missing: Vec<PathBuf> =
-                parent.ancestors().take_while(|a| std::fs::symlink_metadata(a).is_err()).map(Path::to_owned).collect();
-            let made_here = match missing.last() {
-                Some(top) if !top.starts_with(destination) || top == destination => Err(format!("{} isn't there", destination.display())),
-                _ => std::fs::create_dir_all(parent).map_err(|e| e.to_string()),
-            };
-            if let Err(detail) = made_here {
-                failed = Some(PutBackError::Failed { path: item.from.clone(), detail });
-                break;
-            }
-            made.extend(missing.into_iter().rev());
-        }
-        let given = trash.give_back(to, &item.from);
-        trash.after_each(&item.from);
-        match given {
-            Ok(()) => back.push(item),
-            Err(detail) => {
-                failed = Some(PutBackError::Failed { path: item.from.clone(), detail });
-                break;
-            }
-        }
+        put_back_one(item, destination, trash, &mut done);
     }
-    let Some(failed) = failed else { return Ok(back.into_iter().rev().cloned().collect()) };
-    let stranded = take_back(trash, back.into_iter().rev(), own);
-    for dir in made.iter().rev() {
-        let _ = std::fs::remove_dir(dir);
-    }
-    // Only an empty folder goes: nothing of the user's.
-    for item in before {
-        for dir in item.from.ancestors().skip(1).take_while(|d| d.starts_with(destination) && *d != destination) {
-            let _ = std::fs::remove_dir(dir);
-        }
-    }
-    Err((failed, stranded))
+    done
 }
 
-/// What an undo that can't finish takes back of a folder it put back (#371).
-#[derive(Debug, Clone, Default)]
-pub struct Own {
-    /// The torrent's files, each as it was when it was kept aside.
-    pub files: Vec<(PathBuf, Option<Identity>)>,
-    /// The folders other torrents in the list have their files in: never taken.
-    pub kept: Vec<PathBuf>,
-}
-
-impl Own {
-    /// Whether the folder `dir` can go whole: nothing in it but the torrent's files and litter, as
-    /// when a Delete takes it, and no other torrent's destination.
-    fn whole(&self, dir: &Path) -> bool {
-        let files: Vec<PathBuf> = self.files.iter().map(|(path, _)| path.clone()).collect();
-        let place = super::moving::folder_place(dir);
-        let kept = || self.kept.iter().any(|k| k.ancestors().any(|a| super::moving::folder_place(a) == place));
-        only(dir, &files) && !kept()
-    }
-
-    /// Takes the torrent's files in `dir`, and them alone, into a folder at `to` in the Trash, each
-    /// at its path in it; then the folders this left empty in `dir` go. `dir` stays.
-    fn take_from(&self, dir: &Path, to: &Path, trash: &Trash) -> Result<(), String> {
-        let same = |path: &Path, seen: &Identity| identity(path).is_some_and(|now| is_same(&now, seen));
-        let ours = self
-            .files
-            .iter()
-            .filter(|(path, seen)| path.starts_with(dir) && reached(dir, path) && seen.is_some_and(|seen| same(path, &seen)));
-        // Nothing is ever put into something already there.
-        std::fs::create_dir(to).map_err(|e| e.to_string())?;
-        let mut failed = None;
-        for (path, _) in ours {
-            let there = to.join(path.strip_prefix(dir).unwrap_or(path));
-            let made = there.parent().map_or(Ok(()), std::fs::create_dir_all).map_err(|e| e.to_string());
-            if let Err(e) = made.and_then(|()| trash.return_to(path, &there)) {
-                failed.get_or_insert(e);
-                continue;
-            }
-            for empty in path.ancestors().skip(1).take_while(|a| a.starts_with(dir) && *a != dir) {
-                if std::fs::remove_dir(empty).is_err() {
-                    break;
-                }
+fn put_back_one(item: &Trashed, destination: &Path, trash: &Trash, done: &mut Vec<(Trashed, Item)>) {
+    let (in_trash, at) = judge(item, destination);
+    let what = match (::undo::item(in_trash, at), &item.to) {
+        (Item::PutBack, Some(to)) => {
+            let given = make_way(&item.from, destination).and_then(|()| trash.give_back(to, &item.from));
+            trash.after_each(&item.from);
+            match given {
+                Ok(()) => Item::PutBack,
+                Err(detail) => Item::Stays(Stayed::Failed { detail }),
             }
         }
-        failed.map_or(Ok(()), Err)
-    }
-}
-
-/// Whether two are the same file or folder: a rename keeps both its volume and its inode.
-fn is_same(a: &Identity, b: &Identity) -> bool {
-    (a.dev, a.ino) == (b.dev, b.ino)
-}
-
-/// Returns items put back to where they were in the Trash, in turn: those that couldn't go. Only what
-/// was put back goes, by its volume and inode: of a folder with anything else in it by then, another
-/// torrent's or the person's, the torrent's own files alone, the rest staying as it is (#371).
-pub fn take_back<'a>(trash: &Trash, items: impl IntoIterator<Item = &'a Trashed>, own: &Own) -> Vec<PathBuf> {
-    let mut stranded = Vec::new();
-    for item in items {
-        let now = identity(&item.from);
-        let returned = match (&item.to, &item.seen) {
-            (None, _) => Err("where it went is unknown".to_owned()),
-            (Some(_), Some(seen)) if !now.is_some_and(|now| is_same(&now, seen)) => Err("what's there isn't what was put back".to_owned()),
-            (Some(to), _) if now.is_some_and(|n| n.file.is_none()) && !own.whole(&item.from) => own.take_from(&item.from, to, trash),
-            (Some(to), _) => trash.return_to(&item.from, to),
-        };
-        if let Err(e) = returned {
-            tracing::warn!(path = %item.from.display(), error = %e, "failed to return an item to the Trash after a failed undo");
-            stranded.push(item.from.clone());
+        (Item::Merge, Some(to)) => {
+            let mut inside: Vec<PathBuf> = std::fs::read_dir(to).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            inside.sort();
+            for path in inside {
+                let Some(name) = path.file_name() else { continue };
+                let child = Trashed { from: item.from.join(name), seen: identity(&path), to: Some(path) };
+                put_back_one(&child, destination, trash, done);
+            }
+            Item::Merge
         }
+        // Where it went is known for one in the Trash as it went.
+        (Item::PutBack | Item::Merge, None) => Item::Stays(Stayed::Emptied),
+        (what @ (Item::LeftAlone | Item::Stays(_)), _) => what,
+    };
+    done.push((item.clone(), what));
+}
+
+/// Makes the folders missing on the way to `path`, inside `destination` but never it.
+fn make_way(path: &Path, destination: &Path) -> Result<(), String> {
+    let Some(parent) = path.parent() else { return Ok(()) };
+    let missing: Vec<&Path> = parent.ancestors().take_while(|a| std::fs::symlink_metadata(a).is_err()).collect();
+    match missing.last() {
+        Some(top) if !top.starts_with(destination) || *top == destination => Err(format!("{} isn't there", destination.display())),
+        _ => std::fs::create_dir_all(parent).map_err(|e| e.to_string()),
     }
-    stranded
 }
 
 /// A test trash's gate: open, held (it waits after each item it takes, so a Delete under way
@@ -716,14 +492,6 @@ impl Bin for Folder {
             return Err("interrupted".into());
         }
         rename_free(from, to)
-    }
-
-    /// A killed service's returns nothing either: a crash leaves what was put back where it is.
-    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
-        if self.abandoned() {
-            return Err("interrupted".into());
-        }
-        rename_free(path, to)
     }
 
     fn after_each(&self, item: &Path) {
@@ -966,6 +734,11 @@ mod tests {
         }
     }
 
+    /// What `put_back` did with each item, by its path.
+    fn did(done: &[(Trashed, Item)]) -> BTreeMap<PathBuf, Item> {
+        done.iter().map(|(t, i)| (t.from.clone(), i.clone())).collect()
+    }
+
     proptest! {
         /// Delete, then putting back what it moved: every file is back at its path with its bytes,
         /// and the trash is empty again. Only Finder's litter, which tidying a folder removes, and
@@ -980,211 +753,131 @@ mod tests {
             let mut told = Vec::new();
             let carried = carry_out(&plan(&location, &files, t.single), &trash, |m| told.push(m.clone()));
             prop_assert_eq!(&told, &carried.moved, "told of each item as it went");
-            prop_assert_eq!(can_put_back(&carried.moved, root.path(), &Copies::default()), Ok(()));
-            prop_assert_eq!(put_back(&carried.moved, root.path(), &trash, false, &Copies::default(), &own(&files)), Ok(carried.moved.clone()));
+            let done = put_back(&carried.moved, root.path(), &trash);
+            prop_assert!(done.iter().all(|(_, i)| *i == Item::PutBack), "{:?}", done);
+            prop_assert_eq!(done.len(), carried.moved.len());
             prop_assert_eq!(contents(root.path()), before);
             prop_assert!(tree(&trash_dir).is_empty(), "nothing left in the trash");
         }
 
-        /// One item that can't go back, as a locked one: none goes back, everything is where Delete
-        /// left it, and no folder was made for it.
+        /// An undo cut short after any number of items (a crash), then run again: what's back is left
+        /// alone, the rest goes back, and it ends as one run does (ADR 0015).
         #[test]
-        fn a_put_back_that_fails_puts_back_nothing(t in trees(), fail in any::<prop::sample::Index>()) {
+        fn a_put_back_run_again_after_a_crash_ends_as_one_run_does(t in trees(), cut in any::<prop::sample::Index>()) {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
-            let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let carried = carry_out(&plan(&location, &files, t.single), &trash, |_| {});
-            prop_assume!(!carried.moved.is_empty());
-            let after_delete = contents(root.path());
-            let dirs_after = tree(root.path());
-            let failing = carried.moved[fail.index(carried.moved.len())].from.clone();
-            struct Fails(Trash, PathBuf);
-            impl Bin for Fails {
-                fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> { self.0.take(path) }
-                fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
-                    if to == self.1 { Err("locked".into()) } else { self.0.give_back(from, to) }
-                }
+            let before = contents(root.path());
+            let trash_dir = root.path().join("trash");
+            let trash = into(trash_dir.clone(), Arc::default(), Arc::default());
+            let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
+            prop_assume!(!moved.is_empty());
+            // Newest first: the last k went back before the crash.
+            let k = cut.index(moved.len() + 1);
+            let first = put_back(&moved[moved.len() - k..], root.path(), &trash);
+            prop_assert!(first.iter().all(|(_, i)| *i == Item::PutBack));
+            let again = did(&put_back(&moved, root.path(), &trash));
+            for (n, item) in moved.iter().enumerate() {
+                let want = if n >= moved.len() - k { Item::LeftAlone } else { Item::PutBack };
+                prop_assert_eq!(&again[&item.from], &want, "{}", item.from.display());
             }
-            let failing_trash: Trash = Arc::new(Fails(trash, failing.clone()));
-            let failed = PutBackError::Failed { path: failing, detail: "locked".to_owned() };
-            prop_assert_eq!(put_back(&carried.moved, root.path(), &failing_trash, false, &Copies::default(), &own(&files)), Err((failed, Vec::new())));
-            prop_assert_eq!(contents(root.path()), after_delete);
-            prop_assert_eq!(tree(root.path()), dirs_after);
+            prop_assert_eq!(contents(root.path()), before);
+            prop_assert!(tree(&trash_dir).is_empty());
         }
-    }
 
-    /// A torrent folder whose files go one by one, at least two: the user's file is in it.
-    fn split_trees() -> impl Strategy<Value = Tree> {
-        trees().prop_map(|mut t| {
-            t.single = false;
-            t.mine = Some(t.mine.unwrap_or(0));
-            t.on_disk[0] = t.on_disk[0].or(Some(true));
-            t.on_disk[1] = t.on_disk[1].or(Some(true));
-            t
-        })
-    }
-
-    /// As [`split_trees`], with three files on disk, each its own item.
-    fn split_trees3() -> impl Strategy<Value = Tree> {
-        split_trees().prop_map(|mut t| {
-            t.sub_is_link = false;
-            t.on_disk[2] = t.on_disk[2].or(Some(true));
-            t
-        })
-    }
-
-    /// Puts back the last `n` items Delete moved, last first, as an undo does before a crash
-    /// cuts it short.
-    fn put_back_first(moved: &[Trashed], n: usize) {
-        for item in moved.iter().rev().take(n) {
-            std::fs::create_dir_all(item.from.parent().unwrap()).unwrap();
-            rename_free(item.to.as_deref().unwrap(), &item.from).unwrap();
-        }
-    }
-
-    proptest! {
-        /// An undo cut short by a crash once it put back some items, resumed with one of the rest
-        /// blocked (a file of the user's put at its path meanwhile): nothing is back, what the
-        /// first run put back is in the Trash again too, and the user's file stays (#162).
+        /// Something else written at an item's path since: that item stays in the Trash, what's
+        /// there is untouched, and every other item goes back.
         #[test]
-        fn a_resumed_put_back_that_is_blocked_puts_back_nothing(t in split_trees(), cut in any::<prop::sample::Index>(), block in any::<prop::sample::Index>()) {
+        fn an_item_whose_path_is_taken_stays_in_the_trash_and_the_rest_go_back(t in trees(), pick in any::<prop::sample::Index>()) {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
             let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
-            prop_assume!(moved.len() >= 2);
-            let mut want = contents(root.path());
-            let first = 1 + cut.index(moved.len() - 1);
-            put_back_first(&moved, first);
-            let blocked = &moved[block.index(moved.len() - first)];
-            write(&blocked.from);
-            want.insert(blocked.from.strip_prefix(root.path()).unwrap().to_owned(), b"x".to_vec());
-            let refused = put_back(&moved, root.path(), &trash, true, &Copies::default(), &own(&files));
-            prop_assert_eq!(refused, Err((PutBackError::Blocked(Blocked::Taken(blocked.from.clone())), Vec::new())));
-            prop_assert_eq!(contents(root.path()), want);
+            prop_assume!(!moved.is_empty());
+            let taken = &moved[pick.index(moved.len())];
+            write(&taken.from);
+            std::fs::write(&taken.from, b"mine").unwrap();
+            let done = did(&put_back(&moved, root.path(), &trash));
+            prop_assert_eq!(&done[&taken.from], &Item::Stays(Stayed::Taken));
+            prop_assert_eq!(std::fs::read(&taken.from).unwrap(), b"mine".to_vec());
+            prop_assert!(taken.to.as_ref().unwrap().exists(), "it's still in the trash");
+            for item in moved.iter().filter(|m| m.from != taken.from) {
+                prop_assert_eq!(&done[&item.from], &Item::PutBack);
+            }
         }
 
-        /// An undo cut short by a crash, resumed after one item still in the Trash was emptied from
-        /// it and a file of the user's put at its path, and another blocked so too: nothing is
-        /// back, and both of the user's files stay at their paths, none in the Trash (#162).
+        /// An item gone from the Trash (emptied, or something else of that name there since): it
+        /// stays gone, nothing is put at its path, and the rest go back.
         #[test]
-        fn a_resumed_put_back_never_takes_the_users_file_at_an_emptied_items_path(t in split_trees3(), cut in any::<prop::sample::Index>(), pick in any::<(prop::sample::Index, prop::sample::Index)>()) {
+        fn an_item_emptied_from_the_trash_stays_gone_and_the_rest_go_back(t in trees(), swap in any::<prop::sample::Index>()) {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
             let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
-            prop_assume!(moved.len() >= 3);
-            let first = 1 + cut.index(moved.len() - 2);
-            let left = moved.len() - first;
-            let emptied = pick.0.index(left);
-            let blocked = (emptied + 1 + pick.1.index(left - 1)) % left;
-            let mut want = contents(root.path());
-            put_back_first(&moved, first);
-            let to = moved[emptied].to.as_deref().unwrap();
-            want.remove(to.strip_prefix(root.path()).unwrap());
-            std::fs::remove_file(to).unwrap();
-            for item in [&moved[emptied], &moved[blocked]] {
-                write(&item.from);
-                want.insert(item.from.strip_prefix(root.path()).unwrap().to_owned(), b"x".to_vec());
-            }
-            // The first of the two in the order they go back.
-            let taken = moved[emptied.max(blocked)].from.clone();
-            prop_assert_eq!(put_back(&moved, root.path(), &trash, true, &Copies::default(), &own(&files)), Err((PutBackError::Blocked(Blocked::Taken(taken)), Vec::new())));
-            prop_assert_eq!(contents(root.path()), want);
-        }
-
-        /// An undo cut short by a crash, resumed after some of what's still in the Trash was
-        /// emptied from it: what's left goes back, the emptied items stay gone, and what's back is
-        /// both runs' (#162).
-        #[test]
-        fn a_resumed_put_back_puts_back_what_is_left_in_the_trash(t in split_trees(), cut in any::<prop::sample::Index>(), emptied in any::<prop::sample::Index>()) {
-            let root = tempfile::tempdir().unwrap();
-            let (location, files) = build(root.path(), &t);
-            let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
-            prop_assume!(moved.len() >= 2);
-            let first = 1 + cut.index(moved.len() - 1);
-            put_back_first(&moved, first);
-            let gone = &moved[emptied.index(moved.len() - first)];
-            let to = gone.to.as_deref().unwrap();
-            if to.is_dir() { std::fs::remove_dir_all(to).unwrap() } else { std::fs::remove_file(to).unwrap() }
-            let back: Vec<Trashed> = moved.iter().filter(|m| *m != gone).cloned().collect();
-            prop_assert_eq!(put_back(&moved, root.path(), &trash, true, &Copies::default(), &own(&files)), Ok(back.clone()));
-            for item in &back {
-                prop_assert_eq!(identity(&item.from), item.seen, "{} is back as it went", item.from.display());
-            }
-            prop_assert!(std::fs::symlink_metadata(&gone.from).is_err(), "what was emptied stays gone");
-            prop_assert!(tree(&root.path().join("trash")).is_empty());
-        }
-    }
-
-    proptest! {
-        /// An item in the trash swapped for another at the same path, as when the Trash was
-        /// emptied and something else of that name went there since: nothing goes back, and
-        /// everything stays where it is.
-        #[test]
-        fn another_item_at_the_trash_path_is_never_put_back(t in trees(), swap in any::<prop::sample::Index>()) {
-            let root = tempfile::tempdir().unwrap();
-            let (location, files) = build(root.path(), &t);
-            let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let carried = carry_out(&plan(&location, &files, t.single), &trash, |_| {});
-            prop_assume!(!carried.moved.is_empty());
-            let swapped = &carried.moved[swap.index(carried.moved.len())];
+            prop_assume!(!moved.is_empty());
+            let swapped = &moved[swap.index(moved.len())];
             let to = swapped.to.clone().unwrap();
             std::fs::rename(&to, root.path().join("emptied")).unwrap();
             if root.path().join("emptied").is_dir() {
                 std::fs::create_dir(&to).unwrap();
             } else {
-                let len = std::fs::metadata(root.path().join("emptied")).unwrap().len() as usize;
-                std::fs::write(&to, vec![0xee; len]).unwrap();
+                std::fs::write(&to, b"another").unwrap();
             }
-            let before = contents(root.path());
-            prop_assert_eq!(can_put_back(&carried.moved, root.path(), &Copies::default()), Err(Blocked::NotInTrash(swapped.from.clone())));
-            prop_assert!(put_back(&carried.moved, root.path(), &trash, false, &Copies::default(), &own(&files)).is_err());
-            prop_assert_eq!(contents(root.path()), before);
+            let done = did(&put_back(&moved, root.path(), &trash));
+            prop_assert_eq!(&done[&swapped.from], &Item::Stays(Stayed::Emptied));
+            prop_assert!(std::fs::symlink_metadata(&swapped.from).is_err(), "nothing is put at its path");
+            prop_assert!(to.exists(), "what's in the trash now stays there");
         }
 
         /// A folder on the way back replaced by a symbolic link to a folder elsewhere: nothing goes
-        /// back, and nothing lands behind the link.
+        /// back through it, and nothing lands behind the link.
         #[test]
         fn nothing_goes_back_through_a_link(t in trees()) {
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let carried = carry_out(&plan(&location, &files, t.single), &trash, |_| {});
+            let moved = carry_out(&plan(&location, &files, t.single), &trash, |_| {}).moved;
             // Files went one by one, so their folder stayed: it becomes a link.
-            prop_assume!(!t.single && location.is_dir() && !carried.moved.is_empty());
+            prop_assume!(!t.single && location.is_dir() && !moved.is_empty());
             let elsewhere = root.path().join("elsewhere");
             std::fs::create_dir(&elsewhere).unwrap();
             std::fs::rename(&location, root.path().join("was-pack")).unwrap();
             std::os::unix::fs::symlink(&elsewhere, &location).unwrap();
-            prop_assert_eq!(can_put_back(&carried.moved, root.path(), &Copies::default()), Err(Blocked::NotAFolder(location.clone())));
-            prop_assert!(put_back(&carried.moved, root.path(), &trash, false, &Copies::default(), &own(&files)).is_err());
+            let done = put_back(&moved, root.path(), &trash);
+            prop_assert!(done.iter().all(|(_, i)| *i == Item::Stays(Stayed::NotAFolder)), "{:?}", done);
             prop_assert!(tree(&elsewhere).is_empty(), "nothing behind the link: {:?}", tree(&elsewhere));
         }
     }
 
+    /// A trashed folder whose path holds another folder now (Q2): its files merge in one by one, a
+    /// clashing one stays in the Trash, and the person's file there is untouched. Run again, nothing
+    /// more moves.
     #[test]
-    fn nothing_goes_back_over_what_is_there_or_from_an_emptied_trash() {
+    fn a_folder_merges_into_the_one_at_its_path_and_a_clashing_file_stays() {
         let root = tempfile::tempdir().unwrap();
-        let file = root.path().join("pack/a");
-        write(&file);
-        let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-        let moved = carry_out(&plan(&file, std::slice::from_ref(&file), true), &trash, |_| {}).moved;
-        std::fs::write(&file, b"mine").unwrap();
-        assert_eq!(can_put_back(&moved, root.path(), &Copies::default()), Err(Blocked::Taken(file.clone())));
-        assert!(
-            put_back(&moved, root.path(), &trash, false, &Copies::default(), &Own::default()).is_err(),
-            "and the move itself never replaces it"
-        );
-        assert_eq!(std::fs::read(&file).unwrap(), b"mine");
-        std::fs::remove_file(&file).unwrap();
-        std::fs::remove_dir_all(root.path().join("trash")).unwrap();
-        assert_eq!(can_put_back(&moved, root.path(), &Copies::default()), Err(Blocked::NotInTrash(file)));
+        let pack = root.path().join("pack");
+        let files = vec![pack.join("a"), pack.join("sub/b")];
+        files.iter().for_each(|f| write(f));
+        let trash_dir = root.path().join("trash");
+        let trash = into(trash_dir.clone(), Arc::default(), Arc::default());
+        let moved = carry_out(&plan(&pack, &files, false), &trash, |_| {}).moved;
+        assert_eq!(moved.len(), 1, "the folder went whole");
+        write(&pack.join("a"));
+        std::fs::write(pack.join("a"), b"mine").unwrap();
+        write(&pack.join("theirs"));
+        let done = did(&put_back(&moved, root.path(), &trash));
+        assert_eq!(done[&pack], Item::Merge);
+        assert_eq!(done[&pack.join("a")], Item::Stays(Stayed::Taken));
+        assert_eq!(done[&pack.join("sub")], Item::PutBack);
+        assert_eq!(std::fs::read(pack.join("a")).unwrap(), b"mine");
+        assert!(pack.join("sub/b").exists() && pack.join("theirs").exists());
+        assert!(moved[0].to.as_ref().unwrap().join("a").exists(), "the clashing file is still in the trash");
+        let again = did(&put_back(&moved, root.path(), &trash));
+        assert_eq!(again[&pack.join("a")], Item::Stays(Stayed::Taken));
+        assert!(!again.contains_key(&pack.join("sub")), "what merged in left the trash");
     }
 
-    /// Something put at the path just before the move, after the check: the move itself never
-    /// replaces it (`RENAME_EXCL`), and nothing goes back.
+    /// Something put at the path just before the move, after it was judged: the move itself never
+    /// replaces it (`RENAME_EXCL`), and the item stays in the Trash.
     #[test]
     fn a_file_put_there_between_the_check_and_the_move_stays() {
         struct Races(Trash);
@@ -1203,7 +896,8 @@ mod tests {
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
         let moved = carry_out(&plan(&file, std::slice::from_ref(&file), true), &trash, |_| {}).moved;
         let racing: Trash = Arc::new(Races(trash));
-        assert!(put_back(&moved, root.path(), &racing, false, &Copies::default(), &Own::default()).is_err());
+        let done = put_back(&moved, root.path(), &racing);
+        assert!(matches!(&done[..], [(_, Item::Stays(Stayed::Failed { .. }))]), "{done:?}");
         assert_eq!(std::fs::read(&file).unwrap(), b"mine", "what was put there stays");
         assert!(moved[0].to.as_ref().unwrap().exists(), "and the item stays in the trash");
     }
@@ -1219,7 +913,8 @@ mod tests {
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
         let moved = carry_out(&plan(&destination.join("pack"), &files, false), &trash, |_| {}).moved;
         std::fs::remove_dir_all(&destination).unwrap();
-        assert!(put_back(&moved, &destination, &trash, false, &Copies::default(), &own(&files)).is_err());
+        let done = put_back(&moved, &destination, &trash);
+        assert!(done.iter().all(|(_, i)| matches!(i, Item::Stays(Stayed::Failed { .. }))), "{done:?}");
         assert!(!destination.exists());
     }
 
@@ -1268,59 +963,6 @@ mod tests {
         moved.0 = Some(file);
     }
 
-    /// Of a folder put back that has anything else in it by the time the undo fails, or is another
-    /// torrent's destination, only the torrent's own files go to the Trash again, by identity; the rest
-    /// stays (#371). What took an item's place stays too, and is named.
-    #[test]
-    fn only_what_was_put_back_is_taken_back() {
-        for (foreign, kept) in
-            [(None, false), (Some(".DS_Store"), false), (Some("other.bin"), false), (Some("sub/other.bin"), false), (None, true)]
-        {
-            let root = tempfile::tempdir().unwrap();
-            let folder = root.path().join("A");
-            let files = vec![folder.join("x"), folder.join("sub/y")];
-            files.iter().for_each(|f| write(f));
-            // In another case on macOS, whose drive (APFS) ignores case; elsewhere spelled so.
-            #[cfg(target_os = "macos")]
-            let sub = "a/sub";
-            #[cfg(not(target_os = "macos"))]
-            let sub = "A/sub";
-            let own = Own { kept: if kept { vec![root.path().join(sub)] } else { Vec::new() }, ..own(&files) };
-            let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-            let moved = carry_out(&plan(&folder, &files, false), &trash, |_| {}).moved;
-            let in_trash = contents(&root.path().join("trash"));
-            let back = put_back(&moved, root.path(), &trash, false, &Copies::default(), &own).unwrap();
-            if let Some(name) = foreign {
-                write(&folder.join(name));
-            }
-            assert_eq!(take_back(&trash, back.iter(), &own), Vec::<PathBuf>::new(), "{foreign:?}");
-            let mut now = contents(&root.path().join("trash"));
-            let litter = foreign == Some(".DS_Store");
-            if litter {
-                now.retain(|p, _| !p.ends_with(".DS_Store"));
-            }
-            assert_eq!(now, in_trash, "{foreign:?}, {kept}: the torrent's own");
-            let stays = foreign.filter(|_| !litter).map(|name| folder.join(name));
-            assert_eq!(folder.exists(), stays.is_some() || kept, "{foreign:?}, {kept}");
-            assert!(stays.is_none_or(|path| path.exists()), "{foreign:?} stays");
-        }
-        let root = tempfile::tempdir().unwrap();
-        let file = root.path().join("x");
-        write(&file);
-        let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
-        let moved = carry_out(&plan(&file, std::slice::from_ref(&file), true), &trash, |_| {}).moved;
-        let back = put_back(&moved, root.path(), &trash, false, &Copies::default(), &Own::default()).unwrap();
-        std::fs::rename(&file, root.path().join("kept")).unwrap();
-        write(&file);
-        assert_eq!(take_back(&trash, back.iter(), &Own::default()), vec![file.clone()]);
-        assert!(file.exists());
-    }
-
-    /// `files`, as they are or as they were in the Trash: for tests that take folders whole.
-    fn own(files: &[PathBuf]) -> Own {
-        Own { files: files.iter().map(|f| (f.clone(), identity(f))).collect(), kept: Vec::new() }
-    }
-
     /// Linux's FreeDesktop trash, the real one ([`system`]), in a test's own home trash
     /// ([`crate::platform::sandbox`]).
     #[cfg(target_os = "linux")]
@@ -1348,38 +990,11 @@ mod tests {
             assert_ne!(old_to, new_to);
             assert_eq!(std::fs::read(&old_to).unwrap(), b"old");
             assert_eq!(std::fs::read(&new_to).unwrap(), b"new");
-            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system(), false, &Copies::default(), &Own::default());
-            assert_eq!(back, Ok(vec![older]));
+            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system());
+            assert_eq!(back, vec![(older, Item::PutBack)]);
             assert_eq!(std::fs::read(&file).unwrap(), b"old");
             assert!(!sandbox.lists(&old_to, &file), "what's back isn't listed");
             assert!(sandbox.lists(&new_to, &file), "the newer is still in the trash");
-        }
-
-        /// An undo that can't finish returns what it put back to the trash, which lists it again
-        /// with the path it had: a file, and a folder of which only the torrent's own file goes
-        /// back (another torrent's destination is in it).
-        #[test]
-        fn what_an_undo_that_cant_finish_returns_is_listed_in_the_trash() {
-            let sandbox = sandbox();
-            let (blocked, file, folder) =
-                (sandbox.files().join("blocked.bin"), sandbox.files().join("b.bin"), sandbox.files().join("pack"));
-            let inside = folder.join("x.bin");
-            for path in [&blocked, &file, &inside] {
-                write(path);
-            }
-            let own = Own { files: vec![(inside.clone(), identity(&inside))], kept: vec![folder.clone()] };
-            let items: Vec<Trashed> = [&blocked, &file, &folder].into_iter().map(|p| take(p)).collect();
-            // Put back last first: the folder and the file go back, then the first is in the way.
-            write(&blocked);
-            let failed = put_back(&items, &sandbox.files(), &system(), false, &Copies::default(), &own);
-            assert_eq!(failed, Err((PutBackError::Blocked(Blocked::Taken(blocked.clone())), Vec::new())));
-            // The folder itself stays where it is, emptied: only the torrent's file went.
-            for (item, gone, there) in [(&items[1], &file, None), (&items[2], &inside, Some("x.bin"))] {
-                let to = item.to.as_deref().unwrap();
-                let at = there.map_or_else(|| to.to_owned(), |name| to.join(name));
-                assert!(std::fs::symlink_metadata(gone).is_err() && at.exists(), "{} is in the trash", gone.display());
-                assert!(sandbox.lists(to, &item.from), "and the trash lists {}", item.from.display());
-            }
         }
     }
 }
