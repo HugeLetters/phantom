@@ -29,6 +29,13 @@ fn until(socket: &mut Socket, seen: Observed) {
     }
 }
 
+/// Once the service that answered has started its engine: a request that needs it is answered
+/// then. It answers as soon as it holds the data dir, and one told to quit while its engine starts
+/// stops only once it has (#746): a running service is what's told here.
+fn started(socket: &mut Socket) {
+    socket.take().expect("it answered").settings().unwrap();
+}
+
 /// The service at `exe`, on the test's data dir, its log in `log`.
 fn start(exe: &Path, log: &Path) -> Child {
     let log = std::fs::File::create(log).unwrap();
@@ -78,6 +85,7 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
     let log = dir.path().join("service.log");
     let service = start(exe, &log);
     until(&mut socket, Observed::Hello { build: Build::Other });
+    started(&mut socket);
     told_and_gone(&mut socket, service, &log);
 
     // Linux: one whose executable was deleted since it started is still a phantom-service.
@@ -89,6 +97,7 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
         let log = dir.path().join("deleted.log");
         let service = start(&copy, &log);
         until(&mut socket, Observed::Hello { build: Build::Other });
+        started(&mut socket);
         std::fs::remove_file(&copy).unwrap();
         told_and_gone(&mut socket, service, &log);
     }
