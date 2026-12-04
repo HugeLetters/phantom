@@ -554,6 +554,93 @@ async fn a_file_replaced_by_hand_is_left_where_it_is_by_a_move() {
     engine.stop().await;
 }
 
+/// Q1 of step 5: a noted file edited in place is still the torrent's (its identity), so a Move
+/// carries it; its time differs from its note, so it's checked there (rule 10), and its other bytes
+/// stop the torrent at Files don't match (rule 2), with the bytes untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_noted_file_edited_in_place_is_carried_and_checked_there_to_files_dont_match() {
+    use std::io::{Seek, Write};
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), many_pieces(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let a = dir.path().join("downloads/pack/a.bin");
+    let mut file = std::fs::OpenOptions::new().write(true).open(&a).unwrap();
+    file.seek(std::io::SeekFrom::Start(PIECE as u64)).unwrap();
+    file.write_all(&vec![0xEE; PIECE]).unwrap();
+    drop(file);
+    let edited = std::fs::read(&a).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+
+    engine.command(id, move_to(&elsewhere)).await.unwrap();
+    moved(&engine, id).await;
+
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(std::fs::read(elsewhere.join("pack/a.bin")).unwrap(), edited, "carried, its bytes untouched");
+    assert!(!a.exists(), "nothing left at the old place");
+    engine.stop().await;
+}
+
+/// #517: a torrent's folder moved in Finder, then the torrent moved there: its own files are at
+/// every new path, so nothing is copied, nothing is checked, and it seeds on.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "step 5: the size check after the Move sees every missing file back and Checks (rule 3); the sketch says no Check: open"]
+async fn a_folder_moved_in_finder_then_the_torrent_moved_there_moves_nothing_and_seeds_unchecked() {
+    use std::os::unix::fs::MetadataExt;
+    let pieces = 3 * PER_FILE;
+    let dir = temp();
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let engine = engine_counting(dir.path(), reads.clone()).await;
+    let id = add(&engine, &dir.path().join("downloads"), many_pieces(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::rename(dir.path().join("downloads/pack"), elsewhere.join("pack")).unwrap();
+    wait_for(&engine, id, Status::MissingFiles).await;
+    let inodes = |dir: &Path| ["a.bin", "b.bin", "c.bin"].map(|n| std::fs::metadata(dir.join(n)).unwrap().ino());
+    let before = inodes(&elsewhere.join("pack"));
+    reads.store(0, Ordering::SeqCst);
+
+    engine.command(id, move_to(&elsewhere)).await.unwrap();
+    moved(&engine, id).await;
+
+    wait_for(&engine, id, Status::Seeding).await;
+    let t = find(&engine, id).await;
+    assert_eq!(t.location, Some(AbsolutePath::new(elsewhere.join("pack")).unwrap()));
+    assert_eq!(t.content.unwrap().progress_bytes, Some((pieces * PIECE) as u64), "everything it had");
+    assert_eq!(inodes(&elsewhere.join("pack")), before, "the same files: nothing copied");
+    let read = reads.load(Ordering::SeqCst);
+    assert!(read < pieces / 2, "sampled, not checked in full ({pieces} pieces): {read} reads");
+    engine.stop().await;
+}
+
+/// Rule 5: a Move of a torrent Unchecked is refused until a Check, and nothing moves.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_while_unchecked_is_refused_and_nothing_moves() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = super::Opens(gate.clone());
+    let engine = super::engine_gated(dir.path(), &gate).await;
+    let id = add(&engine, &dir.path().join("downloads"), super::valid_pack(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    gate.hold(true);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    gate.hold(false);
+    wait_for(&engine, id, Status::Unchecked).await;
+    let before = bytes_in(&dir.path().join("downloads"));
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+
+    assert_eq!(refusal(engine.command(id, move_to(&elsewhere)).await), (id, TorrentRefusal::Unchecked));
+
+    assert_eq!(bytes_in(&dir.path().join("downloads")), before, "nothing moved");
+    assert!(bytes_in(&elsewhere).is_empty(), "nothing at the new place");
+    assert_eq!(find(&engine, id).await.status, Status::Unchecked);
+    engine.stop().await;
+}
 /// Should-fix 2 of #264's seventh review: a ⌘Z pressed while a Move waits its turn takes the
 /// torrent's Move to Trash, whose undo waits behind the Move (lanes keep the order the steps came
 /// in). At its turn the torrent has moved: the undo is refused, as moved to another folder since,
