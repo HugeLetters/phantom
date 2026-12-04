@@ -155,7 +155,7 @@ async fn a_crash_within_a_coarse_tick_of_a_write_checks_the_torrent() {
     let unsettled = engine
         .inspect(move |a| {
             a.coarse = Some(Duration::from_secs(2));
-            a.refresh_notes(downloading);
+            a.refresh_notes(downloading, super::super::actor::Notes::All);
             a.save();
             super::super::notes::unsettled(&a.torrents[&downloading].record.notes)
         })
@@ -185,19 +185,16 @@ async fn a_file_edited_while_it_seeds_is_checked_at_the_next_start() {
     engine.stop().await;
 
     let engine = started(dir, &gate, &[seeding], &[]).await;
-    eprintln!(
-        "TRACE bytes at check {:?} bitv {:?}",
-        &std::fs::read(&path).unwrap()[PIECE..PIECE + 4],
-        std::fs::read_dir(dir.join("data/session")).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>()
-    );
+    eprintln!("TRACE at check {:?}", &std::fs::read(&path).unwrap()[PIECE..PIECE + 2]);
     gate.hold(false);
-    for _ in 0..30 {
+    for _ in 0..15 {
         tokio::time::sleep(Duration::from_millis(200)).await;
+        let added = librqbit_torrent(&engine, seeding).await;
         eprintln!(
-            "TRACE {:?} {:?} {:?}",
+            "TRACE {:?} {:?} {:?} added {added}",
             find(&engine, seeding).await.status,
             files_on(&engine, seeding).await,
-            &std::fs::read(&path).unwrap()[PIECE..PIECE + 4]
+            &std::fs::read(&path).unwrap()[PIECE..PIECE + 2]
         );
     }
     wait_for(&engine, seeding, Status::FilesDontMatch).await;

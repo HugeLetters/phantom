@@ -550,10 +550,9 @@ impl Engine {
 
     /// Drops the session and waits for it to end, and for the pieces each torrent has (`held`, by info
     /// hash) to be saved: librqbit's last save of each lands as it drops the torrent (see `bitv`).
-    /// Up to 2 s; in a test, whose machine is shared, 20 s, so a save that lands late never overwrites
-    /// what the next start decided of the pieces (rule 10 forgets them for a Check).
+    /// Up to 2 s.
     async fn end_session(&self, held: &[(String, u64)]) {
-        const WAITS: usize = if cfg!(test) { 400 } else { 40 };
+        const WAITS: usize = 40;
         let Some(session) = self.session.lock().unwrap().take() else { return };
         let ended = Arc::downgrade(&session);
         drop(session);

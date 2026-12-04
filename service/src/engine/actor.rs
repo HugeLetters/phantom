@@ -1115,7 +1115,7 @@ impl Actor {
         // each torrent nothing changed at once (rule 10).
         let mut refreshed = false;
         for id in wrote {
-            refreshed |= self.refresh_notes(id);
+            refreshed |= self.refresh_notes(id, Notes::All);
         }
         if refreshed {
             self.save();
@@ -1228,7 +1228,7 @@ impl Actor {
                     let found = found(&session, &torrent.record, self.guard.trashed());
                     let theirs = note_checked(torrent, self.guard.trashed(), &found, added.asked);
                     // What it read is noted as it is now (rule 10).
-                    keep_notes(torrent, self.coarse);
+                    keep_notes(torrent, self.coarse, Notes::All);
                     #[cfg(test)]
                     if let Some(noted) = self.on_noted.take() {
                         noted();
@@ -1333,7 +1333,7 @@ impl Actor {
                     let wrote = torrent.writes();
                     self.session.pause(&handle).await?;
                     // What it wrote is done: its notes keep its files as they are (rule 10).
-                    if wrote && self.refresh_notes(id) {
+                    if wrote && self.refresh_notes(id, Notes::All) {
                         self.save();
                     }
                 }
@@ -1633,7 +1633,7 @@ impl Actor {
         let wrote = self.torrents[&id].writes();
         self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
         // What it wrote is done: its notes keep its files as they are (rule 10).
-        if wrote && self.refresh_notes(id) {
+        if wrote && self.refresh_notes(id, Notes::All) {
             self.save();
         }
         if let Some(torrent) = self.torrents.get_mut(&id) {
@@ -1696,8 +1696,10 @@ impl Actor {
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
             let torrent = &self.torrents[&id];
-            if torrent.writes() || notes::unsettled(&torrent.record.notes) {
-                changed |= self.refresh_notes(id);
+            if torrent.writes() {
+                changed |= self.refresh_notes(id, Notes::All);
+            } else if notes::unsettled(&torrent.record.notes) {
+                changed |= self.refresh_notes(id, Notes::Unsettled);
             }
             let torrent = self.torrents.get_mut(&id).expect("just listed");
             if torrent.record.round != torrent.meter.round {
@@ -1732,25 +1734,15 @@ impl Actor {
     }
 
     /// Keeps anew what the notes of torrent `id` keep of their files: size and modified time, as
-    /// they are now ([`notes::refresh`]). Whether any changed; saved by the caller.
-    pub(super) fn refresh_notes(&mut self, id: TorrentId) -> bool {
+    /// they are now ([`notes::refresh`]); with `Notes::Unsettled`, only those whose time isn't kept yet.
+    /// Whether any changed; saved by the caller.
+    pub(super) fn refresh_notes(&mut self, id: TorrentId, which: Notes) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         if torrent.record.notes.is_empty() || files::unavailable(&torrent.record.destination).is_some() {
             return false;
         }
         let coarse = self.coarse;
-        let changed = keep_notes(self.torrents.get_mut(&id).expect("just found"), coarse);
-        eprintln!(
-            "TRACE refresh {id} changed {changed} {}",
-            std::backtrace::Backtrace::force_capture()
-                .to_string()
-                .lines()
-                .filter(|l| l.contains("engine::actor"))
-                .take(3)
-                .collect::<Vec<_>>()
-                .join(" | ")
-        );
-        changed
+        keep_notes(self.torrents.get_mut(&id).expect("just found"), coarse, which)
     }
 
     /// Watches the torrents with info for files going missing: each destination one level deep,
@@ -1857,7 +1849,7 @@ impl Actor {
             return;
         }
         notes::made(&mut torrent.record.notes, made);
-        self.refresh_notes(id);
+        self.refresh_notes(id, Notes::All);
         self.save();
     }
 
@@ -2488,12 +2480,24 @@ impl Torrent {
     }
 }
 
-/// Keeps anew what `torrent`'s notes keep of their files ([`notes::refresh`]), on a file system whose
-/// times are as coarse as [`files::tick`] says, or `coarse` (a test's). Whether any changed.
-fn keep_notes(torrent: &mut Torrent, coarse: Option<std::time::Duration>) -> bool {
+/// Which of a torrent's notes are kept anew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Notes {
+    All,
+    /// Those whose time isn't kept yet (within its file system's tick): the rest as they were, so a file
+    /// edited since isn't taken for the torrent's.
+    Unsettled,
+}
+
+/// Keeps anew what `torrent`'s notes keep of their files, `which` ([`notes::refresh`]), on a file
+/// system whose times are as coarse as [`files::tick`] says, or `coarse` (a test's). Whether any changed.
+fn keep_notes(torrent: &mut Torrent, coarse: Option<std::time::Duration>, which: Notes) -> bool {
     let tick = coarse.unwrap_or_else(|| files::tick(&torrent.record.destination));
     let paths = torrent.record.paths();
-    notes::refresh(&mut torrent.record.notes, |_| true, &paths, std::time::SystemTime::now(), tick)
+    let unsettled: BTreeSet<usize> =
+        torrent.record.notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i).collect();
+    let which = |i: usize| which == Notes::All || unsettled.contains(&i);
+    notes::refresh(&mut torrent.record.notes, which, &paths, std::time::SystemTime::now(), tick)
 }
 
 /// Notes the files a check of `torrent` just read, as it ends, from its storage in `trashed`, as
