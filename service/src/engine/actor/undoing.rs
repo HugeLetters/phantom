@@ -482,7 +482,7 @@ impl Actor {
             Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
             Back::Renamed { .. } => Err(anyhow!("a Rename's undo puts nothing back from the Trash").into()),
             Back::Files { previous, notes } => {
-                let restored = self.restore_priorities(entry.id, previous, &entry.put_back, &back).await;
+                let restored = self.restore_priorities(entry.id, previous, &back).await;
                 if restored.is_ok() {
                     self.noted_again(entry.id, previous, notes);
                 }
@@ -539,21 +539,20 @@ impl Actor {
         }
     }
 
-    /// A Move to Trash's undo, once its files are back: each file asked about has the priority it had,
-    /// those Off first (but a file moved that isn't back keeps the priority it has now). The torrent's lifecycle is asked as for any priority change.
+    /// A Move to Trash's undo, once its files are back: each file it put back (or found back) has the
+    /// priority it had, those Off first; any other keeps the priority it has now (ADR 0015, rule 9).
+    /// The torrent's lifecycle is asked as for any priority change.
     async fn restore_priorities(
         &mut self,
         id: TorrentId,
         previous: &[(usize, Priority, PathBuf)],
-        moved: &[Trashed],
         back: &[Trashed],
     ) -> Result<(), Failure> {
         self.event(id, super::Event::Command(proto::Action::SetPriority)).await?;
-        // A file that was moved and isn't back (it stayed in the Trash) keeps its priority.
-        // (A file at an emptied one's path isn't it coming back: only what the put-back says is.)
-        let came_back = |path: &PathBuf| moved.iter().all(|t| &t.from != path) || back.iter().any(|t| &t.from == path);
+        // Only what the put-back says is back: a file at an emptied one's path isn't it coming back.
+        let came_back = |path: &PathBuf| back.iter().any(|t| path.starts_with(&t.from));
         let put_back: std::collections::BTreeSet<usize> =
-            previous.iter().filter(|(_, _, path)| back.iter().any(|t| path.starts_with(&t.from))).map(|(i, _, _)| *i).collect();
+            previous.iter().filter(|(_, _, path)| came_back(path)).map(|(i, _, _)| *i).collect();
         for (priority, files) in restore_order(previous, came_back) {
             self.set_priority_back(id, &files, priority, &put_back).await?;
         }
@@ -724,7 +723,7 @@ impl Actor {
 }
 
 /// The priorities a Move to Trash's undo sets, in the order it sets them: those Off first, Normal
-/// last, so a failure between them leaves no file Normal that was Off. A file moved that isn't back
+/// last, so a failure between them leaves no file Normal that was Off. A file that isn't back
 /// (`came_back` says) keeps the priority it has now: Off, or Normal again since (ADR 0015, rule 9).
 fn restore_order(previous: &[(usize, Priority, PathBuf)], came_back: impl Fn(&PathBuf) -> bool) -> Vec<(Priority, Vec<usize>)> {
     [Priority::Off, Priority::Normal]

@@ -54,7 +54,8 @@ the stack. A Delete cut short by a crash is finished at start, and its undo is o
 Error", and ADR 0008's resumed undo.*
 
 **⌘Z for Move to Trash stays, with fixed rules:** a Move or Rename of the torrent drops it.
-Priorities are restored. Undos run newest first. ⌘Z waits for a Move to Trash still running. A crash
+Priorities are restored for the files it puts back; a file that stays in the Trash keeps the
+priority it has. Undos run newest first. ⌘Z waits for a Move to Trash still running. A crash
 while it ran drops it. Setting the file Normal again doesn't drop it (amended 2026-12-04): the undo
 goes file by file, so Phantom's new download at the file's path is something else there, and the old
 copy stays in the Trash; a free path gets it back. *Replaces ADR 0014's "Undo after re-downloading a

@@ -1090,7 +1090,8 @@ async fn one_torrent_back_is_usable_while_anothers_put_back_of_the_same_undo_is_
     super::trash::hold_under(&gate, &downloads.join("slow.bin"));
     let undo = tokio::spawn(engine.undo_later());
     held_at_the_gate(&gate).await;
-    let started = move |a: &super::actor::Actor| a.torrents.get(&fast).is_some_and(|t| t.started == 1);
+    // Added back, then checked (rule 9): started at least once.
+    let started = move |a: &super::actor::Actor| a.torrents.get(&fast).is_some_and(|t| t.started >= 1);
     until_actor(&engine, "back, it starts without waiting for the other's put-back", started).await;
     let soon = |id, command| tokio::time::timeout(Duration::from_secs(5), engine.command(id, command));
     soon(fast, TorrentCommand::Pause).await.expect("not held behind the other").unwrap();
@@ -1128,12 +1129,11 @@ async fn a_pause_the_moment_a_put_back_is_over_doesnt_overtake_a_start_put_off()
     engine.stop().await;
 }
 
-/// #468's review: an aborted Delete's rollback that can't finish (something of the user's where a
-/// file goes back) leaves the torrent listed, partly deleted, and no longer being put back: its row
-/// lists nothing refused so, and its commands are refused for what it is (Resume, as partly
-/// deleted).
+/// #468's review, rule 9: an aborted Delete's rollback with something of the person's where a file
+/// goes back leaves that file in the Trash and says so; the rest is back, and the torrent is listed,
+/// whole, no longer being put back, and checked: its files don't match.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_aborted_deletes_rollback_that_cant_finish_leaves_it_partly_deleted_not_put_back() {
+async fn an_aborted_deletes_rollback_leaves_in_the_trash_a_file_whose_path_was_taken() {
     let dir = temp();
     let (engine, gate, id) = gated_pack(dir.path()).await;
     let _opens = OpensTrash(gate.clone());
@@ -1148,20 +1148,23 @@ async fn an_aborted_deletes_rollback_that_cant_finish_leaves_it_partly_deleted_n
     engine.inspect(|_| ()).await;
     assert!(listed_put_back(&find(&engine, id).await), "listed again, being put back");
     // The user's file where what the Delete moved goes back.
+    let mut taken = Vec::new();
     for name in ["a.bin", "b.bin", "c.bin"] {
         if !pack.join(name).exists() {
             std::fs::write(pack.join(name), b"the user's").unwrap();
+            taken.push((name.to_owned(), proto::Stayed::Taken));
         }
     }
     super::trash::hold(&gate, false);
     let _ = delete.await;
-    let refused = undo.await;
-    assert!(matches!(refused, Err(Failure::Refused(proto::Refusal::Undo { .. }))), "refused, with why: {refused:?}");
+    assert_eq!(stayed_of(undo.await), taken);
+    for (name, _) in &taken {
+        assert_eq!(std::fs::read(pack.join(name)).unwrap(), b"the user's", "{name} untouched");
+    }
     let shown = find(&engine, id).await;
-    assert!(matches!(shown.status, Status::Error { .. }), "listed, partly deleted: {:?}", shown.status);
     assert!(!listed_put_back(&shown), "nothing listed as being put back: {:?}", shown.actions);
-    assert!(!engine.inspect(move |a| ::undo::view::put_back_why(a.steps.machine(), id).is_some()).await);
-    assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::PartlyDeleted));
+    until(&engine, id, |s| *s != Status::Checking).await;
+    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
     engine.stop().await;
 }
 
@@ -1192,13 +1195,14 @@ async fn undoing_a_move_to_trash_with_one_file_emptied_from_the_trash_keeps_that
     engine.stop().await;
 }
 
-/// #162's rule for an undo cut short by a crash, for a Move to Trash's: killed while the put-back
-/// waits after its first file, the service finishes the undo at start (the rest of the files back, and
-/// every priority as it was); or, with something of the user's where one still in the Trash goes back,
-/// puts back nothing: what had gone back before the crash returns to the Trash, the undo is refused
-/// and dropped, the files stay Off, and the user's file is untouched. Either way it's off the stack.
+/// ADR 0015, rule 9: a Move to Trash's undo cut short by a crash, killed as the put-back waits after
+/// its first file, isn't resumed: at the next start its entry is on the stack, the file that went
+/// back stays, the rest are in the Trash, and every file is still Off. ⌘Z runs it again: the file
+/// back is left alone, the rest go back, and each file put back has its priority again. With
+/// something of the person's at one's path meanwhile, that one stays in the Trash and Off, and the
+/// undo says so.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_to_trash_undo_cut_short_by_a_crash_is_finished_at_start_or_puts_back_nothing() {
+async fn a_move_to_trash_undo_cut_short_by_a_crash_is_on_the_stack_and_runs_again() {
     for blocked in [false, true] {
         let dir = temp();
         let pack = dir.path().join("downloads/pack");
@@ -1219,23 +1223,21 @@ async fn a_move_to_trash_undo_cut_short_by_a_crash_is_finished_at_start_or_puts_
             std::fs::write(pack.join("a.bin"), b"mine").unwrap();
         }
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-        // The undo under way is finished (or refused) as the engine starts.
-        for _ in 0..500 {
-            if engine.inspect(|actor| super::undo::undoing(actor.steps.machine()).next().is_none()).await {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert_eq!(stack(&engine).await, [], "blocked: {blocked}: off the stack either way");
-        let priorities: Vec<Priority> = engine.details(id).await.unwrap().files.iter().map(|f| f.priority).collect();
+        settled(&engine).await;
+        assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 3 }], "blocked: {blocked}: on the stack");
+        assert_eq!(priorities(&engine, id).await, [Priority::Off; 3], "nothing ran it");
+        assert!(pack.join("c.bin").exists() && !pack.join("b.bin").exists(), "as the crash left it");
+        let stayed = stayed_of(engine.undo().await);
+        assert!(pack.join("a.bin").exists() && pack.join("b.bin").exists() && pack.join("c.bin").exists());
         if blocked {
-            assert!(!pack.join("b.bin").exists() && !pack.join("c.bin").exists(), "nothing is put back, c.bin returns to the Trash");
-            assert_eq!(std::fs::read(pack.join("a.bin")).unwrap(), b"mine", "the user's file is untouched");
-            assert_eq!(priorities, [Priority::Off; 3], "the files stay Off");
+            assert_eq!(stayed, [("a.bin".to_owned(), proto::Stayed::Taken)]);
+            assert_eq!(std::fs::read(pack.join("a.bin")).unwrap(), b"mine", "the person's file is untouched");
+            assert_eq!(priorities(&engine, id).await, [Priority::Off, Priority::Normal, Priority::Normal], "a.bin stays Off");
         } else {
-            assert!(pack.join("a.bin").exists() && pack.join("b.bin").exists() && pack.join("c.bin").exists(), "all back");
-            assert_eq!(priorities, [Priority::Normal; 3], "each priority as it was");
+            assert_eq!(stayed, []);
+            assert_eq!(priorities(&engine, id).await, [Priority::Normal; 3], "each priority as it was");
         }
+        assert!(stack(&engine).await.is_empty());
         assert_ne!(find(&engine, id).await.status, Status::MissingFiles);
         engine.stop().await;
     }
@@ -1593,6 +1595,53 @@ async fn checking_torrent(engine: &Engine, dir: &Path) -> u64 {
     let added = add(&engine, &dir.join("downloads"), AddSource::TorrentFile(file), false).await.unwrap();
     wait_for(engine, added.id, Status::Checking).await;
     added.id
+}
+
+/// ADR 0015, Q4: a Delete's undo is checked in full afterwards, its files unchanged too; a Remove's,
+/// which put nothing back, follows the start's rule (rule 10): its files unchanged, nothing is
+/// checked. Checks are held: one under way stays Checking.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletes_undo_is_checked_and_a_removes_is_not() {
+    for delete in [false, true] {
+        let dir = temp();
+        let gate = Arc::new(super::files::Gate::default());
+        let _opens = Opens(gate.clone());
+        let engine = engine_gated(dir.path(), &gate).await;
+        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.command(id, if delete { TorrentCommand::Delete } else { TorrentCommand::Remove }).await.unwrap();
+        gate.hold(true);
+        let undoing = tokio::spawn(engine.undo_later());
+        let want = if delete { Status::Checking } else { Status::Seeding };
+        until(&engine, id, |s| *s == want).await;
+        gate.hold(false);
+        undoing.await.unwrap().unwrap();
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.stop().await;
+    }
+}
+
+/// ADR 0015, Q1: a Delete's file emptied from the Trash stays gone, and the undo says so; the rest
+/// comes back, and the torrent, checked, is Missing files: only the person gets a file from nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_emptied_from_the_trash_stays_gone_and_the_rest_comes_back() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    // So each file goes on its own.
+    std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    for item in std::fs::read_dir(dir.path().join("trash")).unwrap().flatten() {
+        if item.file_name().to_string_lossy().ends_with("a.bin") {
+            std::fs::remove_file(item.path()).unwrap();
+        }
+    }
+    assert_eq!(stayed_of(engine.undo().await), [("a.bin".to_owned(), proto::Stayed::Emptied)]);
+    assert!(!file(dir.path(), "a.bin").exists() && file(dir.path(), "b.bin").exists() && file(dir.path(), "c.bin").exists());
+    until(&engine, id, |s| *s != Status::Checking).await;
+    assert!(matches!(find(&engine, id).await.status, Status::MissingFiles { .. }), "{:?}", find(&engine, id).await.status);
+    engine.stop().await;
 }
 
 /// An engine whose checks wait at the gate it returns, held: [`checking_torrent`]'s. The guard opens
@@ -3562,6 +3611,12 @@ impl Undid for proto::Undone {
     }
 }
 
+/// What stayed in the Trash, by file name, of an undo answered (ADR 0015, rule 9).
+fn stayed_of(undone: Result<proto::Undone, Failure>) -> Vec<(String, proto::Stayed)> {
+    let undone = undone.expect("answered, not refused");
+    undone.stayed.into_iter().map(|s| (s.path.file_name().unwrap().to_string_lossy().into_owned(), s.why)).collect()
+}
+
 /// The undo refusal `result` is.
 fn cant_undo<T: std::fmt::Debug>(result: Result<T, Failure>) -> (proto::Undoable, proto::CantUndo) {
     match result.unwrap_err() {
@@ -3794,19 +3849,29 @@ async fn an_undo_after_the_trash_was_emptied_is_refused_and_dropped() {
     engine.stop().await;
 }
 
-/// Something written where a file goes back stays: the undo is refused before anything moves.
+/// A Delete took the torrent's folder whole; another folder is at its path since, with the person's
+/// files in it, one of them at a.bin's path. ⌘Z merges the folder back file by file (ADR 0015, Q2):
+/// b.bin and c.bin go back, a.bin stays in the Trash and the undo says so, and the person's files
+/// are as they were.
 #[tokio::test(flavor = "multi_thread")]
-async fn undo_never_puts_a_file_back_over_one_there() {
+async fn undo_merges_a_folder_into_one_at_its_path_and_never_puts_a_file_back_over_one_there() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
+    let before = pack_bytes(dir.path());
     engine.command(id, TorrentCommand::Delete).await.unwrap();
     std::fs::create_dir_all(dir.path().join("downloads/pack")).unwrap();
     std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
-    let (_, why) = cant_undo(engine.undo().await);
-    assert!(matches!(why, proto::CantUndo::PathTaken { path } if path.ends_with("pack")));
-    assert_eq!(pack_bytes(dir.path()), [("mine.txt".to_owned(), b"mine".to_vec())]);
+    std::fs::write(file(dir.path(), "a.bin"), b"mine too").unwrap();
+    assert_eq!(stayed_of(engine.undo().await), [("a.bin".to_owned(), proto::Stayed::Taken)]);
+    let mut want: Vec<(String, Vec<u8>)> = before.into_iter().filter(|(name, _)| name != "a.bin").collect();
+    want.extend([("a.bin".to_owned(), b"mine too".to_vec()), ("mine.txt".to_owned(), b"mine".to_vec())]);
+    want.sort();
+    assert_eq!(pack_bytes(dir.path()), want, "merged, the person's files as they were");
+    assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().count(), 1, "the folder, a.bin in it");
+    until(&engine, id, |s| *s != Status::Checking).await;
+    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "checked: a.bin isn't its own");
     engine.stop().await;
 }
 
@@ -4014,7 +4079,7 @@ async fn the_engine_starts_whatever_undo_json_holds() {
 }
 
 /// The torrent's folder replaced by a link to a folder elsewhere after a Delete that went file by
-/// file: nothing goes back through it, and the torrent stays off the list.
+/// file: nothing goes back through it. Each file stays in the Trash, and the undo says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_never_puts_files_back_through_a_link() {
     let dir = temp();
@@ -4029,10 +4094,12 @@ async fn undo_never_puts_files_back_through_a_link() {
     std::fs::create_dir(&elsewhere).unwrap();
     std::fs::rename(&pack, dir.path().join("was-pack")).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &pack).unwrap();
-    let (_, why) = cant_undo(engine.undo().await);
-    assert!(matches!(&why, proto::CantUndo::NotAFolder { path } if path.ends_with("pack")), "{why:?}");
+    let mut stayed = stayed_of(engine.undo().await);
+    stayed.sort_by(|a, b| a.0.cmp(&b.0));
+    let names = ["a.bin", "b.bin", "c.bin"];
+    assert_eq!(stayed, names.map(|n| (n.to_owned(), proto::Stayed::NotAFolder)), "every file stays in the Trash");
+    assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().count(), 3);
     assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "nothing behind the link");
-    assert!(engine.listing().await.is_empty());
     engine.stop().await;
 }
 
@@ -4806,7 +4873,13 @@ async fn cmd_z_stops_a_running_delete_or_move_to_trash_after_the_item_in_flight(
         assert!(matches!(step.await, Err(Failure::Refused(proto::Refusal::Undone))), "delete: {delete}");
         undo.await.unwrap();
         assert_eq!(takes.load(std::sync::atomic::Ordering::SeqCst), 1, "delete: {delete}: only the item in flight was taken");
-        settles_at(&engine, dir.path(), &start).await;
+        let mut want = start;
+        if !delete {
+            // Only the file it put back (a.bin, the first) has its priority again; the two it never
+            // moved keep theirs, Off (rule 9). 4b's ⌘Z waits for a running Move to Trash instead.
+            want.torrents[0].2 = vec![Priority::Normal, Priority::Off, Priority::Off];
+        }
+        settles_at(&engine, dir.path(), &want).await;
         engine.stop().await;
     }
 }
@@ -4876,7 +4949,8 @@ async fn a_restart_for_new_settings_runs_what_waits_on_a_lane() {
 
 /// S4 of #217's review: a Move to Trash cut short by a crash after its first file ends at the next
 /// start with what it moved, written ahead, which ⌘Z puts back; one an Undo had aborted is rolled
-/// back at start. Either way every file and priority is back.
+/// back at start. Either way every file is back, and the one it put back has its priority again;
+/// the two it never moved keep theirs, Off (rule 9: only a file put back has its priority again).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_to_trash_cut_short_by_a_crash_ends_with_what_it_moved_or_is_rolled_back() {
     for aborted in [false, true] {
@@ -4912,8 +4986,8 @@ async fn a_move_to_trash_cut_short_by_a_crash_ends_with_what_it_moved_or_is_roll
             engine.undo().await.unwrap();
         }
         assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| pack.join(n).exists()));
-        let priorities: Vec<Priority> = engine.details(id).await.unwrap().files.iter().map(|f| f.priority).collect();
-        assert_eq!(priorities, [Priority::Normal; 3]);
+        let priorities = priorities(&engine, id).await;
+        assert_eq!(priorities.iter().filter(|p| **p == Priority::Normal).count(), 1, "aborted: {aborted}: {priorities:?}");
         assert_eq!(stack(&engine).await, []);
         engine.stop().await;
     }
@@ -4921,7 +4995,8 @@ async fn a_move_to_trash_cut_short_by_a_crash_ends_with_what_it_moved_or_is_roll
 
 /// A Move to Trash of two torrents in one request (one step, a part each: #235), cut short by a crash
 /// with both parts under way, ends at the next start with what each moved: one entry, which one ⌘Z
-/// puts back whole, every file and priority.
+/// puts back whole, every file, and the priority of each it put back (one per torrent; the one it
+/// never moved keeps its own, Off).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_selections_move_to_trash_cut_short_by_a_crash_ends_each_part_with_what_it_moved() {
     let dir = temp();
@@ -4960,8 +5035,8 @@ async fn a_selections_move_to_trash_cut_short_by_a_crash_ends_each_part_with_wha
     assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| a_pack.join(n).exists()));
     assert!(["d.bin", "e.bin"].iter().all(|n| b_pack.join(n).exists()));
     for id in [a, b] {
-        let priorities: Vec<Priority> = engine.details(id).await.unwrap().files.iter().map(|f| f.priority).collect();
-        assert!(priorities.iter().all(|p| *p == Priority::Normal), "torrent {id}: {priorities:?}");
+        let priorities = priorities(&engine, id).await;
+        assert_eq!(priorities.iter().filter(|p| **p == Priority::Off).count(), 1, "torrent {id}: {priorities:?}");
     }
     assert_eq!(super::tests::stack(&engine).await, []);
     engine.stop().await;
@@ -5007,42 +5082,6 @@ async fn a_move_to_trash_right_after_an_undo_can_be_undone() {
         settles_at(&engine, dir.path(), &start).await;
         engine.stop().await;
     }
-}
-
-/// S1 of #217's re-review: after a crash, a torrent an undo resumed at the start puts back is shown
-/// as it was, its lifecycle rebuilt from the undo's record, and its commands are refused meanwhile
-/// (#468); once it's back they work.
-#[tokio::test(flavor = "multi_thread")]
-async fn after_a_crash_a_torrent_a_resumed_undo_puts_back_refuses_its_commands() {
-    let dir = temp();
-    let pack = dir.path().join("downloads/pack");
-    let id = {
-        let (engine, gate, id) = gated_pack(dir.path()).await;
-        wait_for(&engine, id, Status::Paused).await;
-        std::fs::write(pack.join("mine.txt"), b"mine").unwrap();
-        engine.command(id, TorrentCommand::Delete).await.unwrap();
-        super::trash::hold(&gate, true);
-        let undoing = tokio::spawn(engine.undo_later());
-        held_at_the_gate(&gate).await;
-        engine.kill().await;
-        super::trash::abandon(&gate);
-        let _ = undoing.await;
-        id
-    };
-    let gate = super::trash::Gate::default();
-    let _opens = OpensTrash(gate.clone());
-    super::trash::hold(&gate, true);
-    let engine = engine_with(dir.path(), Duration::from_millis(20), Default::default(), gate.clone()).await;
-    held_at_the_gate(&gate).await;
-    let shown = find(&engine, id).await;
-    assert_eq!(shown.status, Status::Paused, "back as it was, while its files go back");
-    assert_eq!(shown.actions.get(Action::Resume), &proto::Answer::Refused { why: TorrentRefusal::BeingPutBack });
-    assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::BeingPutBack));
-    super::trash::hold(&gate, false);
-    let back = move |a: &super::actor::Actor| !::undo::view::put_back_why(a.steps.machine(), id).is_some();
-    until_actor(&engine, "its undo puts it back", back).await;
-    engine.command(id, TorrentCommand::Resume).await.expect("once it's back");
-    engine.stop().await;
 }
 
 /// #217's re-review, S3: an action asked of a torrent with a step under way is judged at once on what
@@ -5180,10 +5219,11 @@ async fn a_move_to_trash_during_a_check_can_be_undone() {
 
 /// ADR 0014: a file a Move to Trash took that shares a piece with one still downloading is made
 /// anew at its path by that piece, a stub of Phantom's own, as for any file set Off that isn't
-/// there: the piece checks and the other file completes. Its undo sends the stub to the Trash, never
-/// erased, puts the old file back and checks the torrent. With a restart before it resumes too.
+/// there: the piece checks and the other file completes. Its undo leaves the stub (something else at
+/// its path, rule 9), the old file stays in the Trash and Off, and the undo says so. With a restart
+/// before it resumes too.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_sends_phantoms_own_stub_to_the_trash_then_checks() {
+async fn the_undo_of_a_move_to_trash_leaves_phantoms_own_stub_and_the_old_file_in_the_trash() {
     for restart in [false, true] {
         let dir = temp();
         let seeded = dir.path().join("seed/pack");
@@ -5218,52 +5258,18 @@ async fn the_undo_of_a_move_to_trash_sends_phantoms_own_stub_to_the_trash_then_c
         assert!(first.exists(), "restart {restart}: a stub of the piece it shares");
         assert_ne!(std::fs::read(&first).unwrap(), before);
         assert_eq!(std::fs::read(&second).unwrap().len(), 24576, "the other file is complete");
-        let undone = engine.undo().await;
-        assert!(undone.is_ok(), "restart {restart}: {undone:?}");
-        assert_eq!(std::fs::read(&first).unwrap(), before, "back as it went");
-        let trashed: Vec<PathBuf> = std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| e.path()).collect();
-        assert_eq!(trashed.len(), 1, "restart {restart}: the stub is in the Trash: {trashed:?}");
+        let stub = std::fs::read(&first).unwrap();
+        let stayed = stayed_of(engine.undo().await);
+        assert_eq!(stayed.iter().map(|(_, why)| why.clone()).collect::<Vec<_>>(), [proto::Stayed::Taken], "restart {restart}");
+        assert_eq!(std::fs::read(&first).unwrap(), stub, "the stub stays");
+        let trashed: Vec<Vec<u8>> =
+            std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();
+        assert_eq!(trashed, [before], "restart {restart}: the old file stays in the Trash");
         until(&engine, id, |s| *s != Status::Checking).await;
         wait_for(&engine, id, Status::Seeding).await;
-        let content = find(&engine, id).await.content.unwrap();
-        assert_eq!(content.progress_bytes, Some(content.size_bytes), "restart {restart}: checked, whole");
+        assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Off, "it keeps the priority it has");
         engine.stop().await;
     }
-}
-
-/// #374: the stub above, made by a write since the last size check, is noted Made before the undo
-/// asks whether its path is taken: never refused as a person's file (PathTaken). No size check
-/// runs meanwhile here, as none may under load.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_takes_a_stub_made_since_the_last_size_check_for_phantoms_own() {
-    let dir = temp();
-    let seeded = dir.path().join("seed/pack");
-    std::fs::create_dir_all(&seeded).unwrap();
-    for (name, byte) in [("a.bin", 3u8), ("b.bin", 5)] {
-        std::fs::write(seeded.join(name), (0..24576usize).map(|n| (n % 241) as u8 ^ byte).collect::<Vec<u8>>()).unwrap();
-    }
-    let (_seeder, torrent, _, _) = seed(dir.path(), &seeded, 16384).await;
-    let mut engine = engine(dir.path()).await;
-    let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    let files = engine.details(id).await.unwrap().files;
-    let pack = dir.path().join("downloads/pack");
-    let (first, second) = (pack.join(files[0].path.file_name().unwrap()), pack.join(files[1].path.file_name().unwrap()));
-    engine.command(id, TorrentCommand::Pause).await.unwrap();
-    std::fs::remove_file(&second).unwrap();
-    engine.command(id, TorrentCommand::Check).await.unwrap();
-    until(&engine, id, |s| !matches!(s, Status::Checking | Status::Seeding | Status::Done { .. })).await;
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
-    engine.stop().await;
-    engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
-    engine.command(id, TorrentCommand::Resume).await.unwrap();
-    wait_for(&engine, id, Status::Seeding).await;
-    assert!(first.exists(), "a stub of the piece it shares");
-    let undone = engine.undo().await;
-    assert!(undone.is_ok(), "{undone:?}");
-    let trashed: Vec<PathBuf> = std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| e.path()).collect();
-    assert_eq!(trashed.len(), 1, "the stub is in the Trash: {trashed:?}");
-    engine.stop().await;
 }
 
 /// #374: a shared piece got for a file set Off (at its path, so read only) that can't be kept in the
@@ -5621,11 +5627,10 @@ mod restore {
     }
 }
 
-/// ADR 0014: anything at a trashed file's path that Phantom didn't make there (here the person's
-/// own file) refuses the undo as something at its path: nothing moves, the person's file stays as
-/// it is, and the old copy stays in the Trash, for Finder's Put Back.
+/// Rule 9: a file of the person's at a trashed file's path stays as it is, the old copy stays in the
+/// Trash (for Finder's Put Back), and the undo says so. The file keeps the priority it has.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_is_refused_over_a_file_phantom_didnt_make() {
+async fn the_undo_of_a_move_to_trash_leaves_a_persons_file_at_its_path() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
@@ -5635,13 +5640,13 @@ async fn the_undo_of_a_move_to_trash_is_refused_over_a_file_phantom_didnt_make()
     let old = std::fs::read(&path).unwrap();
     engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
     std::fs::write(&path, b"mine").unwrap();
-    let (_, why) = cant_undo(engine.undo().await);
-    assert!(matches!(&why, proto::CantUndo::PathTaken { path: p } if p.ends_with("b.bin")), "{why:?}");
+    assert_eq!(stayed_of(engine.undo().await), [("b.bin".to_owned(), proto::Stayed::Taken)]);
     assert_eq!(std::fs::read(&path).unwrap(), b"mine", "the person's file stays");
     let trashed: Vec<Vec<u8>> =
         std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();
     assert_eq!(trashed, [old], "the old copy stays in the Trash");
-    assert!(stack(&engine).await.is_empty(), "a refused undo is gone");
+    assert_eq!(engine.details(id).await.unwrap().files[b].priority, Priority::Off, "it keeps the priority it has");
+    assert!(stack(&engine).await.is_empty(), "the undo is over");
     engine.stop().await;
 }
 
@@ -6193,12 +6198,12 @@ async fn a_move_to_trash_does_nothing_for_a_file_not_on_disk() {
     engine.stop().await;
 }
 
-/// #276: a file a Move to Trash took, set Normal again, is made at its path and downloaded there;
-/// the Move to Trash can still be undone. ⌘Z sends that new copy to the Trash (never erased), puts
-/// the old one back, whatever the sizes, and checks the torrent: it has the old one whole, with the
-/// priority it had before the move. Set Off before the move or not.
+/// ADR 0015, Q3: a file a Move to Trash took, set Normal again, is made at its path and downloaded
+/// there. ⌘Z leaves that new download alone (something else at its path), the old copy stays in the
+/// Trash and the undo says so, the file keeps its priority now (Normal), and the torrent is checked.
+/// Set Off before the move or not.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_puts_the_old_copy_back_over_a_new_download() {
+async fn the_undo_of_a_move_to_trash_leaves_a_new_download_and_the_old_copy_in_the_trash() {
     for off in [false, true] {
         let dir = temp();
         let engine = engine(dir.path()).await;
@@ -6212,123 +6217,19 @@ async fn the_undo_of_a_move_to_trash_puts_the_old_copy_back_over_a_new_download(
         }
         engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
         engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Normal }).await.unwrap();
-        // The new copy, as far as it got: made as librqbit gets it, once it's added back without
-        // the pieces it let go of (#374, #436), Downloading meanwhile.
         until(&engine, id, |s| *s == Status::Downloading).await;
         assert!(eventually(10, || path.exists()).await, "made again at its path");
-        assert_ne!(std::fs::read(&path).unwrap(), old);
-        assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 1 }], "still undoable");
-        engine.undo().await.unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), old, "the old copy is back (off: {off})");
-        let trashed: Vec<PathBuf> = std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| e.path()).collect();
-        assert_eq!(trashed.len(), 1, "the new copy is in the Trash: {trashed:?}");
+        assert_eq!(stayed_of(engine.undo().await), [("b.bin".to_owned(), proto::Stayed::Taken)], "off: {off}");
+        assert_ne!(std::fs::read(&path).unwrap(), old, "the new download stays (off: {off})");
+        let trashed: Vec<Vec<u8>> =
+            std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();
+        assert_eq!(trashed, [old], "the old copy stays in the Trash");
         until(&engine, id, |s| *s != Status::Checking).await;
-        let details = engine.details(id).await.unwrap();
-        assert_eq!(details.files[b].progress_bytes, Some(2 * PIECE as u64), "checked: the old copy is whole");
-        assert_eq!(details.files[b].priority, if off { Priority::Off } else { Priority::Normal });
-        assert_eq!(find(&engine, id).await.status, Status::Seeding);
+        assert_eq!(engine.details(id).await.unwrap().files[b].priority, Priority::Normal, "off: {off}");
+        assert_eq!(find(&engine, id).await.status, Status::Downloading);
         assert!(stack(&engine).await.is_empty());
         engine.stop().await;
     }
-}
-
-/// #278 review: an undo over new copies, cut short by a crash after it put back one old copy
-/// (c.bin) and before another (a.bin), goes on at the next start. The old c.bin it put back is
-/// no new copy: it stays, and is never sent to the Trash with the copies.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_resumed_undo_keeps_an_old_copy_it_put_back_before_the_crash() {
-    use std::os::unix::fs::MetadataExt;
-    let dir = temp();
-    let pack = dir.path().join("downloads/pack");
-    let (old_a, old_c) = {
-        let (engine, gate, id) = gated_pack(dir.path()).await;
-        let (old_a, old_c) = (std::fs::metadata(pack.join("a.bin")).unwrap().ino(), std::fs::metadata(pack.join("c.bin")).unwrap().ino());
-        engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }).await.unwrap();
-        engine.command(id, TorrentCommand::SetPriority { files: vec![0, 2], priority: Priority::Normal }).await.unwrap();
-        super::trash::hold_under(&gate, &pack.join("b.bin"));
-        let undoing = tokio::spawn(engine.undo_later());
-        held_at_the_gate(&gate).await;
-        assert_eq!(std::fs::metadata(pack.join("c.bin")).unwrap().ino(), old_c, "the old c.bin is back before the crash");
-        engine.kill().await;
-        super::trash::abandon(&gate);
-        let _ = undoing.await;
-        (old_a, old_c)
-    };
-    let engine = engine_with(dir.path(), Duration::from_millis(20), Default::default(), Default::default()).await;
-    for _ in 0..500 {
-        if engine.inspect(|actor| super::undo::undoing(actor.steps.machine()).next().is_none()).await {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let at = |name: &str| std::fs::metadata(pack.join(name)).map(|m| m.ino()).ok();
-    assert_eq!(at("c.bin"), Some(old_c), "the old c.bin stays back");
-    assert_eq!(at("a.bin"), Some(old_a), "the old a.bin is put back");
-    engine.stop().await;
-}
-
-/// Phantom's stub at a trashed file's path, replaced by the person's own file of the
-/// same length (an editor's save: a new file renamed onto it), isn't Phantom's: ⌘Z is refused, the
-/// person's file stays, and the old copy stays in the Trash.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stub_replaced_by_the_persons_file_refuses_the_undo() {
-    let dir = temp();
-    let seeded = dir.path().join("seed/pack");
-    std::fs::create_dir_all(&seeded).unwrap();
-    for (name, byte) in [("a.bin", 3u8), ("b.bin", 5)] {
-        std::fs::write(seeded.join(name), (0..24576usize).map(|n| (n % 241) as u8 ^ byte).collect::<Vec<u8>>()).unwrap();
-    }
-    let (_seeder, torrent, _, _) = seed(dir.path(), &seeded, 16384).await;
-    let engine = engine_size_checking_every(dir.path(), SIZE_CHECK_EVERY).await;
-    let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    let files = engine.details(id).await.unwrap().files;
-    let pack = dir.path().join("downloads/pack");
-    let (first, second) = (pack.join(files[0].path.file_name().unwrap()), pack.join(files[1].path.file_name().unwrap()));
-    let before = std::fs::read(&first).unwrap();
-    engine.command(id, TorrentCommand::Pause).await.unwrap();
-    std::fs::remove_file(&second).unwrap();
-    engine.command(id, TorrentCommand::Check).await.unwrap();
-    until(&engine, id, |s| !matches!(s, Status::Checking | Status::Seeding | Status::Done { .. })).await;
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
-    engine.command(id, TorrentCommand::Resume).await.unwrap();
-    wait_for(&engine, id, Status::Seeding).await;
-    assert!(first.exists(), "a stub of the piece it shares");
-    let mine = vec![7u8; std::fs::metadata(&first).unwrap().len() as usize];
-    let new = first.with_extension("new");
-    std::fs::write(&new, &mine).unwrap();
-    std::fs::rename(&new, &first).unwrap();
-    let (_, why) = cant_undo(engine.undo().await);
-    assert!(matches!(&why, proto::CantUndo::PathTaken { .. }), "{why:?}");
-    assert_eq!(std::fs::read(&first).unwrap(), mine, "the person's file stays");
-    let trashed: Vec<Vec<u8>> =
-        std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();
-    assert_eq!(trashed, [before], "only the old copy is in the Trash");
-    settled(&engine).await;
-    assert_eq!(std::fs::read(&first).unwrap(), mine, "nothing writes into the person's file");
-    engine.stop().await;
-}
-
-/// (ADR 0014: "anything else at the path refuses the undo"): a trashed file set Normal
-/// again while paused, so nothing of Phantom's is made at its path, then the person's own file
-/// put there: ⌘Z is refused, and the person's file isn't sent to the Trash as a new copy.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_persons_file_at_the_path_of_a_file_set_normal_again_refuses_the_undo() {
-    let dir = temp();
-    let engine = engine(dir.path()).await;
-    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    let b = index_of(&engine, id, "b.bin").await;
-    let path = file(dir.path(), "b.bin");
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
-    engine.command(id, TorrentCommand::Pause).await.unwrap();
-    engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Normal }).await.unwrap();
-    std::fs::write(&path, b"mine").unwrap();
-    let undone = engine.undo().await;
-    assert_eq!(std::fs::read(&path).ok().as_deref(), Some(&b"mine"[..]), "the person's file stays: {undone:?}");
-    let (_, why) = cant_undo(undone);
-    assert!(matches!(&why, proto::CantUndo::PathTaken { .. }), "{why:?}");
-    engine.stop().await;
 }
 
 /// #643: a stop, or a kill as a crash would, answers once the engine's connection to the records is

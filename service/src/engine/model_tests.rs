@@ -1567,8 +1567,9 @@ impl Model {
             p.noted[f] = note;
         }
         for &(f, off, moved_as) in previous {
-            // A file that was moved and isn't back keeps its priority.
-            if moved_as.is_some_and(|n| !back.contains(&n)) {
+            // Only a file it put back (or found back) has its priority again: any other keeps the one
+            // it has now (one the trash refused too).
+            if !moved_as.is_some_and(|n| back.contains(&n)) {
                 continue;
             }
             p.off[f] = off;
