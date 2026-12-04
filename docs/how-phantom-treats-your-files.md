@@ -24,6 +24,17 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    stops at Files don't match. The cost: a half file from a client that fills unfinished space with
    junk instead of zeros stops at Files don't match too.
 
+   Phantom writes a piece 16 KiB at a time, so a piece is other bytes only if every 16 KiB block of
+   it holds a byte other than zero; one with a block of zeros, or past the file's end, is not
+   downloaded yet. A piece that spans two files can't say whose bytes are whose:
+   - **a file Phantom noted as the torrent's:** only its own part of each block counts, so it keeps
+     downloading beside a neighbour that isn't downloaded yet
+   - **a file it has no note of:** any file's bytes in a block count, so yours beside a neighbour that
+     isn't downloaded yet, or is gone, are other bytes, and nothing is written into them (#858)
+
+   The cost: a noted file edited in place while Phantom runs isn't caught by a Check until the next
+   start compares it with its note (rule 10).
+
 3. **When Phantom can't see or vouch for a file, it stops and says so:**
    - **Missing files:** a file it had is gone.
    - **Files don't match:** what's there isn't its own.

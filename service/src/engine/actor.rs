@@ -2608,9 +2608,17 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, found:
 /// pieces (its pieces file in its `session` folder, written anew as the check ended) and what its storage
 /// `marks` read of each file's own bytes (ADR 0015, rule 2): a piece that hashes and holds a byte other
 /// than zero matches (one made of zeros alone proves nothing of whose a file is: any file of zeros
-/// holds it); a piece that doesn't hash and has a byte other than zero in every block of the file's
-/// bytes of it is other bytes (one with a block of zeros, or short of the file's end, isn't downloaded
-/// yet). A piece whose bytes of a file were read from what's kept aside of it, the file holding others
+/// holds it); a piece that doesn't hash and has a byte other than zero in every block is other bytes
+/// (one with a block of zeros, or short of the file's end, isn't downloaded yet). Which blocks count
+/// (ADR 0015, Q1) depends on whether a note names the file the check read:
+/// - **noted** ([`Marks::filled`](super::trashed::Marks::filled)): each file's own bytes in each block, so a
+///   neighbour absent, empty or cut short leaves the piece not downloaded yet. A noted file is the
+///   torrent's; its download goes on beside a neighbour not downloaded yet.
+/// - **no note** ([`Marks::held`](super::trashed::Marks::held)): any file's bytes in a block. A v1 piece
+///   spanning two files can't say whose bytes are whose, and an unnoted file may be the person's: their
+///   bytes beside a neighbour not downloaded yet are other bytes, never written over (#858).
+///
+/// A piece whose bytes of a file were read from what's kept aside of it, the file holding others
 /// (the person's, put at its path since), doesn't hash for that file (#621). A file that couldn't be
 /// read is other bytes, which the gate denies by default. Nothing saved: no piece hashes.
 fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<gate::Found> {
@@ -2619,6 +2627,13 @@ fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> 
     let saved = std::fs::read(bitv::path(session, &record.info_hash)).unwrap_or_default();
     let hashes = bitv::file_pieces(&saved, &lens, info.piece_length);
     let (marks, lent) = (trashed.marks(&record.info_hash), trashed.lent(&record.info_hash));
+    let identities = trashed.identities(&record.info_hash);
+    let noted = |i: usize| {
+        identities
+            .get(&i)
+            .and_then(|at| at.as_ref())
+            .is_some_and(|at| notes::noted(record.notes.get(&i), Some(at)) == lifecycle::disk::Noted::Same)
+    };
     info.files
         .iter()
         .enumerate()
@@ -2630,7 +2645,8 @@ fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> 
                 if hashes.get(i).is_some_and(|h| h.contains(&p)) && !lent_here(p) {
                     found.matches |= marks.holds(i, u64::from(p));
                 } else {
-                    found.other |= marks.filled(i, u64::from(p));
+                    let other = if noted(i) { marks.filled(i, u64::from(p)) } else { marks.held(i, u64::from(p)) };
+                    found.other |= other;
                 }
             }
             found

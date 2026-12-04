@@ -16,7 +16,8 @@ struct Case {
     running: bool,
     restart: bool,
     /// `a.bin` is there as the torrent is added, and shares a piece with `b.bin`, whichever of them
-    /// comes first in the torrent. Else neither is there, and they share none.
+    /// comes first in the torrent: unnoted, it stops at Files don't match (#858). Else neither is there, and they
+    /// share none.
     shared: bool,
     /// A check is under way as it's set Normal, held at its reads.
     checking: bool,
@@ -43,13 +44,23 @@ async fn run(case: Case) {
     let downloads = dir.join("downloads");
     let path = downloads.join("pack/b.bin");
     std::fs::create_dir_all(downloads.join("pack")).unwrap();
-    if case.shared {
-        std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
-    }
 
     let gate = Arc::new(super::super::files::Gate::default());
     let mut engine = engine_gated(dir, &gate).await;
     let _opens = Opens(gate.clone());
+    if case.shared {
+        std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
+        // ADR 0015, Q1, strict for a file no note names (#858): a.bin, whole, isn't noted, so it may be the
+        // person's. Pieces here are one block, and its bytes in the piece it shares with b.bin, not
+        // downloaded yet, fill that block: a v1 piece can't say whose they are, so they're other bytes.
+        // It stops at Files don't match, and nothing is written into it.
+        let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+        settled(&engine).await;
+        assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), a, "as it was");
+        engine.stop().await;
+        return;
+    }
     let id = add_made(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
     let (first, file) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
@@ -90,10 +101,9 @@ async fn run(case: Case) {
     if !case.running {
         // What's let go of is, at the size checks.
         settled(&engine).await;
-        let whole = if case.shared { 3 * PIECE as u64 } else { 0 };
         let has = engine.inspect(move |t| t.torrents[&id].lib.torrent().map(|h| h.stats().file_progress).unwrap()).await;
-        assert_eq!((has[first], has[file]), (whole, 0), "the neighbour's pieces stay had, the file's aren't");
-        assert_eq!(super::letgo::saved_pieces(dir, &hash), whole / PIECE as u64);
+        assert_eq!((has[first], has[file]), (0, 0), "no piece is had");
+        assert_eq!(super::letgo::saved_pieces(dir, &hash), 0);
     }
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until(&engine, id, |s| *s == Status::Seeding).await;
