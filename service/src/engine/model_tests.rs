@@ -1781,10 +1781,11 @@ impl Model {
                 let read = read(&self.disk[p.pack]);
                 // Rule 10: a file at its path that isn't as its note keeps it (another file, or written
                 // since), or one it gets with no note, and it's checked in full as it's added, which notes
-                // what it reads; every other one resumes with what it has. One not checked isn't added:
-                // nothing is known of what it has, the destination gone or not.
+                // what it reads; every other one resumes with what it has. One missing a file or not
+                // checked isn't added, so nothing compares it: what it has stays as it was (a file not the
+                // one noted shows none of it, by its note).
                 let replaced = p.differs_at_start(&self.disk[p.pack], &self.inodes[p.pack], &self.stamps);
-                let checked = replaced && !p.unchecked;
+                let checked = replaced && !p.unchecked && p.missing.is_empty();
                 // Its files that weren't its own are found again by the check, if there's one (#374).
                 p.dont_match.clear();
                 // Not of a file missing: it isn't added, and what it had of it is the next check's bar (#767).
@@ -3804,6 +3805,25 @@ fn a_paused_torrents_file_edited_then_a_restart_is_checked_at_the_start() {
 fn a_rechecked_torrents_file_edited_then_a_restart_is_checked_at_the_start() {
     use Step::*;
     replay(&[Add { pack: Some(1), paused: false }, Check(0), Burst(vec![Edit { pack: 1, file: 1 }, Restart])]);
+}
+
+/// Rule 10 runs only for a torrent that's added: one Missing files at a start keeps what it had, though
+/// another file of it differs from its note (PR #845's Long runs).
+#[test]
+fn a_torrent_missing_a_file_at_a_start_keeps_what_it_had() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: true },
+        DestinationGone { pack: 0 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        DestinationBack { pack: 0 },
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 1 },
+        Delete(1),
+        Undo,
+        ReleaseTrash,
+        Burst(vec![Edit { pack: 0, file: 0 }, Restart]),
+    ]);
 }
 
 /// #563: the case the model failed on under load, shrunk. A Delete held at the gate is undone while
