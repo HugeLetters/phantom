@@ -1292,21 +1292,23 @@ fn a_move_with_a_file_missing_goes_and_it_stays_missing_there() {
     assert_eq!((&t.status, &t.location), (&Status::MissingFiles, &Some(to("/Volumes/Big/A"))));
 }
 
-/// A Move of an Unchecked torrent is refused until a Check (rule 5), and the notice says so; nothing
-/// moves.
+/// Move to… is off for an Unchecked torrent until a Check (rule 5), and says why; asked all the same,
+/// nothing moves.
 #[test]
 fn a_move_of_an_unchecked_torrent_is_refused_check_first() {
     let mut a = torrent(0, "A");
     a.status = Status::Unchecked;
     let mut rt = app(MemoryService::new().with_torrents(vec![a]));
     settle(&mut rt);
-    let was = find_torrent(&rt, 0).location.clone();
+    let t = find_torrent(&rt, 0);
+    assert!(!t.actions.does(Action::Move), "Move to… off");
+    let why = client::display::torrents::why_off(&[t.actions.get(Action::Move)]).unwrap_or_default();
+    assert_eq!(why, "Its files haven't been checked: Check first");
+    let was = t.location.clone();
     rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Volumes/Big")));
     wait(&mut rt, 1.0);
     let t = find_torrent(&rt, 0);
     assert_eq!((&t.status, &t.location), (&Status::Unchecked, &was), "nothing moved");
-    let shown = format!("{:?}", rt.state.bar.entries().last().expect("a notice"));
-    assert!(shown.contains("haven't been checked: Check first"), "{shown}");
 }
 
 /// A Move of a torrent whose file doesn't match takes only its own (rule 7): the person's file stays
