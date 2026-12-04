@@ -37,7 +37,7 @@ pub fn found(index: usize, at: Option<Stamp>) -> (usize, Found) {
 }
 
 pub fn disk(files: impl IntoIterator<Item = (usize, Option<Stamp>)>) -> Disk {
-    Disk { files: files.into_iter().map(|(i, at)| found(i, at)).collect() }
+    Disk { files: files.into_iter().map(|(i, at)| found(i, at)).collect(), unchanged: false }
 }
 
 /// A file Delete couldn't move to the Trash.
@@ -209,7 +209,13 @@ every!(Observation {
             disk([(1, fits)]),
             disk([(1, None)]),
             // A hard link where an incomplete file goes (#374).
-            Disk { files: [(0, Found { links: 2, ..found(0, Some(stamp(OTHER, 10))).1 }), found(1, Some(stamp(OTHER, 10)))].into() },
+            Disk {
+                files: [(0, Found { links: 2, ..found(0, Some(stamp(OTHER, 10))).1 }), found(1, Some(stamp(OTHER, 10)))].into(),
+                unchanged: false,
+            },
+            // Each file as its note has it (rule 10).
+            Disk { unchanged: true, ..disk([(0, fits), (1, fits)]) },
+            Disk { unchanged: true, ..disk([(0, None), (1, fits)]) },
         ]
         .map(Observation::Files)
     },

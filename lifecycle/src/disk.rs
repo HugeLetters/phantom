@@ -76,6 +76,11 @@ pub enum Noted {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Disk {
     pub files: BTreeMap<usize, Found>,
+    /// Every file of the torrent, noted or got, compared with its note as at a start
+    /// ([`differs_at_start`], rule 10) and none differs, and what librqbit saved of its pieces is at
+    /// hand: a torrent whose destination is back then resumes, else it's checked. Only the engine
+    /// knows the notes and the pieces; false unless it says so.
+    pub unchanged: bool,
 }
 
 /// A file a torrent is getting, and what a size check found at its path (`None`: no file).
