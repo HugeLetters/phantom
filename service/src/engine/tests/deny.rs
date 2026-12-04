@@ -705,7 +705,8 @@ async fn a_delete_leaves_the_persons_file_put_where_one_went_missing() {
     engine.stop().await;
 }
 
-/// As above, with a Move: the torrent's own files move, the person's stays where it was.
+/// As above, with a Move (rule 7): the torrent's own files move, the person's stays where it was, and
+/// the torrent's own is downloaded at the new place, never had: checked there, nothing of it is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_leaves_the_persons_file_put_where_one_went_missing() {
     let temp = temp();
@@ -716,9 +717,13 @@ async fn a_move_leaves_the_persons_file_put_where_one_went_missing() {
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     super::moving::moved(&engine, id).await;
     assert!(std::fs::read(file(dir, "a.bin")).ok().as_ref() == Some(&theirs), "the person's file stays where it was");
-    assert!(!elsewhere.join("pack/a.bin").exists(), "the person's didn't move");
+    assert!(std::fs::read(elsewhere.join("pack/a.bin")).ok().as_ref() != Some(&theirs), "the person's didn't move");
     assert!(elsewhere.join("pack/b.bin").exists() && elsewhere.join("pack/c.bin").exists(), "its own moved");
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    until(&engine, id, |s| !matches!(s, Status::Checking | Status::CheckDue)).await;
+    assert_eq!(find(&engine, id).await.status, Status::Downloading, "a.bin to download there");
+    let files = engine.details(id).await.unwrap().files;
+    let a = files.iter().find(|f| f.path.ends_with("a.bin")).unwrap();
+    assert_eq!(a.progress_bytes, Some(0), "none of a.bin had there");
     engine.stop().await;
 }
 
@@ -857,9 +862,8 @@ async fn not_matching(dir: &Path) -> (Arc<librqbit::Session>, Engine, u64, Vec<u
     (seeder, engine, id, theirs, a, b)
 }
 
-/// A Move of a torrent whose files don't match takes only its own (#374, decided): the person's
-/// file stays where it is, and at the new place it's missing; Resume downloads the torrent's own
-/// there.
+/// A Move of a torrent whose files don't match takes only its own (rule 7): the person's file stays
+/// where it is, and the torrent's own is downloaded at the new place.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_of_a_torrent_whose_files_dont_match_leaves_the_persons_file() {
     let dir = temp();
@@ -870,9 +874,6 @@ async fn a_move_of_a_torrent_whose_files_dont_match_leaves_the_persons_file() {
     super::moving::moved(&engine, id).await;
     assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "the person's stays where it was");
     assert!(std::fs::read(elsewhere.join("pack/b.bin")).unwrap() == b, "its own moved");
-    assert!(!elsewhere.join("pack/a.bin").exists(), "the person's didn't");
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
-    engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     assert!(std::fs::read(elsewhere.join("pack/a.bin")).unwrap() == a, "downloaded there");
     assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs);
@@ -901,9 +902,8 @@ async fn a_rename_of_a_torrent_whose_files_dont_match_leaves_the_persons_file_at
     engine.stop().await;
 }
 
-/// As above, with a Check before ⌘Z: it finds the torrent isn't missing a.bin under the new name (none
-/// of it was had, and no note names a file there), so the Rename back is refused for what's at the
-/// old name, the person's file: the name is taken (ADR 0014's third gate rule). Nothing moves.
+/// As above, with a Check before ⌘Z, a.bin downloaded under the new name by then: the Rename back is
+/// refused for what's at the old name, the person's file: the path is taken. Nothing moves.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_renames_undo_after_a_check_is_refused_for_the_persons_file_at_the_old_name() {
     let dir = temp();
@@ -911,9 +911,9 @@ async fn a_renames_undo_after_a_check_is_refused_for_the_persons_file_at_the_old
     let downloads = dir.path().join("downloads");
     engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap() }).await.unwrap();
     super::moving::moved(&engine, id).await;
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    wait_for(&engine, id, Status::Seeding).await;
     engine.command(id, TorrentCommand::Check).await.unwrap();
-    until(&engine, id, |s| !matches!(s, Status::Checking | Status::MissingFiles)).await;
+    wait_for(&engine, id, Status::Seeding).await;
     let refused = engine.undo().await.unwrap_err();
     let Failure::Refused(proto::Refusal::Undo { why, .. }) = refused else { panic!("{refused:?}") };
     assert!(matches!(why, proto::CantUndo::PathTaken { .. }), "{why:?}");
@@ -923,26 +923,27 @@ async fn a_renames_undo_after_a_check_is_refused_for_the_persons_file_at_the_old
 }
 
 /// A crash once a Move of a torrent whose files don't match has moved its own, before the record
-/// says it's over: the start finishes it as it was planned, the person's file left where it was and
-/// missing at the new place.
+/// says it's over: the start finishes it as it was planned, the person's file left where it was, and
+/// the torrent's own downloaded at the new place.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crash_mid_move_of_a_torrent_whose_files_dont_match_leaves_the_persons_file() {
     let dir = temp();
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
-    let (_seeder, id, theirs, b) = {
-        let (seeder, engine, id, theirs, _, b) = not_matching(dir.path()).await;
+    let (_seeder, id, theirs, a, b) = {
+        let (seeder, engine, id, theirs, a, b) = not_matching(dir.path()).await;
         let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hold = crashed.clone();
         engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await;
         super::moving::crashes(&engine, id, super::moving::move_to(&elsewhere), &crashed).await;
-        (seeder, id, theirs, b)
+        (seeder, id, theirs, a, b)
     };
     let engine = engine(dir.path()).await;
     super::moving::moved(&engine, id).await;
     assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "the person's stays where it was");
     assert!(std::fs::read(elsewhere.join("pack/b.bin")).unwrap() == b);
-    assert!(!elsewhere.join("pack/a.bin").exists());
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(elsewhere.join("pack/a.bin")).unwrap() == a, "downloaded there");
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs);
     engine.stop().await;
 }

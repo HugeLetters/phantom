@@ -1376,9 +1376,9 @@ async fn a_waiting_move_under_a_new_name_lands_at_that_name() {
     engine.stop().await;
 }
 
-/// The new name is checked at the Move's turn, as a Rename's is: a folder put at `elsewhere/B 2`
-/// while B waits refuses B's Move with that path, and nothing is merged into it; B stays where it
-/// was, seeding.
+/// The new name is checked at the Move's turn, as a Rename's is: the person's file put at one of B's
+/// paths under `elsewhere/B 2` while B waits is a clash then, unanswered: B's Move is refused with
+/// it, and nothing is merged into the folder; B stays where it was, seeding.
 #[tokio::test(flavor = "multi_thread")]
 async fn something_put_at_the_new_name_while_the_move_waits_refuses_it_at_its_turn() {
     let dir = temp();
@@ -1398,13 +1398,14 @@ async fn something_put_at_the_new_name_while_the_move_waits_refuses_it_at_its_tu
     let second = tokio::spawn(engine.command_later(b, move_named(&elsewhere, "B 2")));
     until(&engine, b, |s| *s == Status::WaitingToMove).await;
     std::fs::create_dir_all(elsewhere.join("B 2")).unwrap();
-    std::fs::write(elsewhere.join("B 2/theirs.txt"), b"theirs").unwrap();
+    std::fs::write(elsewhere.join("B 2/x.bin"), b"theirs").unwrap();
 
     super::super::trash::hold(&gate, false);
     first.await.unwrap().unwrap();
     let (who, why) = refusal(second.await.unwrap());
-    assert_eq!((who, why), (b, TorrentRefusal::NameTaken { path: AbsolutePath::new(elsewhere.join("B 2")).unwrap() }));
-    assert_eq!(bytes_in(&elsewhere.join("B 2")), BTreeMap::from([(PathBuf::from("theirs.txt"), b"theirs".to_vec())]), "nothing merged");
+    let path = AbsolutePath::new(elsewhere.join("B 2/x.bin")).unwrap();
+    assert!(who == b && matches!(&why, TorrentRefusal::Clash { files } if proto::Found::paths(files) == [path]), "{why:?}");
+    assert_eq!(bytes_in(&elsewhere.join("B 2")), BTreeMap::from([(PathBuf::from("x.bin"), b"theirs".to_vec())]), "nothing merged");
     assert_eq!(bytes_in(&dir.path().join("downloads/B")), ours, "B stayed");
     assert_eq!(find(&engine, b).await.status, Status::Seeding);
     engine.stop().await;

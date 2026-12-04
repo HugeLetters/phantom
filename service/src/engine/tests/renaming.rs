@@ -150,9 +150,10 @@ async fn a_torrent_of_one_file_has_its_file_renamed_and_keeps_it_after_a_restart
     engine.stop().await;
 }
 
-/// Something at the new name, a file, a folder, a link (dangling or not): refused with its path,
-/// nothing moved, nothing followed or written over, and nothing on the undo stack. A name that is
-/// another listed torrent's place, its files not there (yet), is refused too.
+/// Something at the new name that isn't a folder, a file or a link (dangling or not): in the way,
+/// refused with its path, nothing moved, nothing followed or written over, and nothing on the undo
+/// stack. A name that is another listed torrent's place, its files not there (yet), is refused too.
+/// A folder there is merged into: `a_folder_at_the_new_name_is_merged_into_unless_a_file_clashes`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_name_taken_on_disk_or_by_another_torrent_is_refused_and_nothing_moves() {
     let dir = temp();
@@ -167,13 +168,17 @@ async fn a_name_taken_on_disk_or_by_another_torrent_is_refused_and_nothing_moves
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::write(downloads.join("A file"), b"mine").unwrap();
-    std::fs::create_dir_all(downloads.join("A folder")).unwrap();
     std::os::unix::fs::symlink(&elsewhere, downloads.join("A link")).unwrap();
     std::os::unix::fs::symlink(dir.path().join("nowhere"), downloads.join("A dangling link")).unwrap();
 
-    for name in ["A file", "A folder", "A link", "A dangling link"] {
-        let why = refusal(engine.command(id, rename(name)).await);
-        assert_eq!(why, (id, TorrentRefusal::NameTaken { path: AbsolutePath::new(downloads.join(name)).unwrap() }), "{name}");
+    for name in ["A file", "A link", "A dangling link"] {
+        let (who, why) = refusal(engine.command(id, rename(name)).await);
+        let path = AbsolutePath::new(downloads.join(name)).unwrap();
+        assert_eq!(who, id);
+        assert!(
+            matches!(why, TorrentRefusal::NotRenamed { why: proto::NotMoved::NotAFolder { path: ref p }, .. } if *p == path),
+            "{name}: {why:?}"
+        );
     }
     let why = refusal(engine.command(id, rename("theirs")).await);
     let path = AbsolutePath::new(downloads.join("theirs")).unwrap();
@@ -202,8 +207,9 @@ async fn its_own_name_does_nothing() {
 }
 
 /// ⌘Z renames it back, as one step: its files under the old name, which is its info's again (no
-/// original name shown). With something at the old name by then, the undo is refused with that
-/// path and dropped, and nothing is written over: it keeps its new name.
+/// original name shown). With the person's file at one of its paths under the old name by then, the
+/// undo is refused with that path ("path taken": an undo asks nothing) and dropped, and nothing is
+/// written over: it keeps its new name.
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_renames_it_back_unless_something_is_at_the_old_name() {
     for taken in [false, true] {
@@ -218,7 +224,7 @@ async fn undo_renames_it_back_unless_something_is_at_the_old_name() {
         let seq = super::seqs(&engine)[0];
         if taken {
             std::fs::create_dir_all(downloads.join("pack")).unwrap();
-            std::fs::write(downloads.join("pack/mine.txt"), b"mine").unwrap();
+            std::fs::write(downloads.join("pack/a.bin"), b"mine").unwrap();
         }
 
         let undone = engine.undo().await;
@@ -233,14 +239,14 @@ async fn undo_renames_it_back_unless_something_is_at_the_old_name() {
                 assert!(!downloads.join("New").exists());
             }
             true => {
-                let path = AbsolutePath::new(downloads.join("pack")).unwrap();
+                let path = AbsolutePath::new(downloads.join("pack/a.bin")).unwrap();
                 assert!(
                     matches!(&undone, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { path: p }, .. })) if *p == path),
                     "{undone:?}"
                 );
                 assert_eq!(t.location, at(downloads.join("New")), "it keeps its new name");
                 assert_eq!(bytes_in(&downloads.join("New")), before);
-                assert_eq!(bytes_in(&downloads.join("pack")), BTreeMap::from([(PathBuf::from("mine.txt"), b"mine".to_vec())]));
+                assert_eq!(bytes_in(&downloads.join("pack")), BTreeMap::from([(PathBuf::from("a.bin"), b"mine".to_vec())]));
                 let left = super::left(&engine);
                 let why = Leave::Refused { why: CantUndo::PathTaken { path } };
                 assert!(left.contains(&proto::Left { seq, why }), "{left:?}");
@@ -458,41 +464,59 @@ async fn a_file_put_back_under_a_rename_is_counted_whichever_order_they_are_undo
     }
 }
 
-/// #335 review: a folder made at the new name while the rename runs (after its start checked that
-/// nothing was there) is never merged into: the rename is refused as a failed Move is, its files
-/// back under the old name, and the person's file stays where they put it.
+/// #335 review, rule 7: a folder made at the new name while the rename runs (after its start found
+/// nothing there) is merged into, as a Move's destination is: the person's file there stays as it
+/// is, beside the torrent's. One with the person's file at a path of the torrent's refuses it at the
+/// end, as a failed Move is: its files back under the old name, the person's file where they put it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_folder_made_at_the_new_name_while_it_renames_is_not_merged_into() {
-    let dir = temp();
-    let engine = engine(dir.path()).await;
-    let downloads = dir.path().join("downloads");
-    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    let before = bytes_in(&downloads.join("pack"));
-    let gate = super::super::trash::Gate::default();
-    engine
-        .inspect({
-            let gate = gate.clone();
-            move |a| a.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
-        })
-        .await;
-    super::super::trash::hold(&gate, true);
-    let _opens = OpensTrash(gate.clone());
-    let renaming = tokio::spawn(engine.command_later(id, rename("New")));
-    until(&engine, id, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    std::fs::create_dir_all(downloads.join("New")).unwrap();
-    std::fs::write(downloads.join("New/mine.txt"), b"mine").unwrap();
-    super::super::trash::hold(&gate, false);
+async fn a_folder_made_at_the_new_name_while_it_renames_is_merged_into_unless_a_file_clashes() {
+    for clashes in [false, true] {
+        let dir = temp();
+        let engine = engine(dir.path()).await;
+        let downloads = dir.path().join("downloads");
+        let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let before = bytes_in(&downloads.join("pack"));
+        let gate = super::super::trash::Gate::default();
+        engine
+            .inspect({
+                let gate = gate.clone();
+                move |a| a.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
+            })
+            .await;
+        super::super::trash::hold(&gate, true);
+        let _opens = OpensTrash(gate.clone());
+        let renaming = tokio::spawn(engine.command_later(id, rename("New")));
+        until(&engine, id, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
+        let mine = if clashes { "a.bin" } else { "mine.txt" };
+        std::fs::create_dir_all(downloads.join("New")).unwrap();
+        std::fs::write(downloads.join("New").join(mine), b"mine").unwrap();
+        super::super::trash::hold(&gate, false);
 
-    let (_, why) = refusal(renaming.await.unwrap());
-    assert!(matches!(why, TorrentRefusal::NotRenamed { why: proto::NotMoved::Taken { .. }, .. }), "{why:?}");
-    moved(&engine, id).await;
-    wait_for(&engine, id, Status::Seeding).await;
-    assert_eq!(find(&engine, id).await.location, at(downloads.join("pack")), "it keeps its name");
-    assert_eq!(bytes_in(&downloads.join("pack")), before);
-    assert_eq!(bytes_in(&downloads.join("New")), BTreeMap::from([(PathBuf::from("mine.txt"), b"mine".to_vec())]));
-    assert!(super::stack(&engine).await.is_empty(), "nothing to undo");
-    engine.stop().await;
+        let answer = renaming.await.unwrap();
+        moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
+        let theirs = (PathBuf::from(mine), b"mine".to_vec());
+        match clashes {
+            false => {
+                answer.unwrap();
+                assert_eq!(find(&engine, id).await.location, at(downloads.join("New")), "renamed");
+                let mut merged = before.clone();
+                merged.insert(theirs.0, theirs.1);
+                assert_eq!(bytes_in(&downloads.join("New")), merged, "merged, the person's file as it was");
+                assert!(!downloads.join("pack").exists());
+            }
+            true => {
+                let (_, why) = refusal(answer);
+                assert!(matches!(why, TorrentRefusal::NotRenamed { why: proto::NotMoved::Taken { .. }, .. }), "{why:?}");
+                assert_eq!(find(&engine, id).await.location, at(downloads.join("pack")), "it keeps its name");
+                assert_eq!(bytes_in(&downloads.join("pack")), before);
+                assert_eq!(bytes_in(&downloads.join("New")), BTreeMap::from([theirs]));
+                assert!(super::stack(&engine).await.is_empty(), "nothing to undo");
+            }
+        }
+        engine.stop().await;
+    }
 }
 
 /// #335 review: names are told apart as the drive does, by their letters and not how they're
@@ -540,7 +564,7 @@ async fn the_undo_of_an_older_rename_is_refused_as_moved_once_a_newer_one_was_re
         moved(&engine, id).await;
     }
     std::fs::create_dir_all(downloads.join("B")).unwrap();
-    std::fs::write(downloads.join("B/mine.txt"), b"mine").unwrap();
+    std::fs::write(downloads.join("B/a.bin"), b"mine").unwrap();
 
     let first = engine.undo().await;
     assert!(matches!(&first, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { .. }, .. }))), "{first:?}");

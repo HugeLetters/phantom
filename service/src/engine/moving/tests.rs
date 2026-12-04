@@ -244,10 +244,14 @@ cases::proptest! {
         let staged = stage(&plan, |_, _| {}, &stop, &between);
         let destroyed = destroyed.into_inner();
         let stopped = stop.load(Ordering::SeqCst);
-        // A file it moves gone before its turn: the move never goes on without it (ADR 0014).
-        let gone_moving = c.gone.is_some_and(|n| !kept(n));
-        if gone_moving {
-            prop_assert!(staged.is_err(), "a source gone, staged all the same: {staged:?}");
+        // A file it moves gone before its turn isn't staged, and the move goes on without it (rule 7:
+        // missing at the new place).
+        let gone_moving = c.gone.filter(|n| !kept(*n));
+        if let Some(n) = gone_moving
+            && !stopped
+            && c.during.is_none()
+        {
+            prop_assert!(matches!(&staged, Ok(found) if found.iter().all(|(i, _)| *i != n)), "a source gone: {staged:?}");
         } else if deleted_staged.get() && !stopped && !source_gone.get() {
             prop_assert!(matches!(staged, Err(Stop::Failed(NotMoved::CopyGone { .. }))), "a staged file deleted: {staged:?}");
         }
@@ -273,23 +277,21 @@ cases::proptest! {
                     std::fs::write(from.join(path(n)), b"mine").unwrap();
                     old_taken = Some(n);
                 }
-                // A move under a new name makes its top folder itself (#331): one made meanwhile blocks it.
-                let makes_top = c.name
-                    && plan.items.iter().all(|i| !i.kept && i.replaces.is_none())
-                    && plan.items.iter().any(|i| i.staged.is_some() && i.renamed.as_ref().is_some_and(|r| r.components().count() > 1));
+                // Replace sends what it found at a new path to the Trash even when nothing lands there.
+                let clears = |n: usize| c.theirs == Some(n) && c.clash == Some(Clash::Replace);
                 match c.appears {
                     Some(Appears::File(n)) => {
                         let at = to.join(new_path(n));
                         let _ = std::fs::remove_file(&at);
                         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
                         std::fs::write(&at, b"appeared").unwrap();
-                        blocks = plan.items[n].staged.is_some() || plan.items[n].kept || makes_top;
+                        blocks = plan.items[n].staged.is_some() || plan.items[n].kept || clears(n);
                     }
                     Some(Appears::Link) if meta(&to.join(new_path(1)).parent().unwrap()).is_none() => {
                         let sub = to.join(new_path(1)).parent().unwrap().to_owned();
                         std::fs::create_dir_all(sub.parent().unwrap()).unwrap();
                         std::os::unix::fs::symlink(&elsewhere, sub).unwrap();
-                        blocks = plan.items[1].staged.is_some() || makes_top;
+                        blocks = plan.items[1].staged.is_some() || clears(1);
                     }
                     Some(Appears::Link) | None => {}
                 }
@@ -347,7 +349,7 @@ cases::proptest! {
         }
         if let Some(n) = c.theirs {
             let at = to.join(new_path(n));
-            let replaced = moved && c.clash == Some(Clash::Replace) && plan.items[n].staged.is_some();
+            let replaced = moved && c.clash == Some(Clash::Replace);
             let over = appeared == Some(Appears::File(n));
             match (replaced, over) {
                 (_, true) => {}

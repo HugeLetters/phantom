@@ -135,8 +135,10 @@ pub enum TorrentCommand {
     /// it was. Refused with [`TorrentRefusal::Clash`] when something is at a path one of its files
     /// would take there and `clash` doesn't say what to do with it, with
     /// [`TorrentRefusal::ClashChanged`] when what's there isn't what `clash` was answered for, and
-    /// with [`Refusal::Destination`] when `to` can't be reached. Under `name` there, if it's given
-    /// one (#270): refused with [`TorrentRefusal::NameTaken`] when anything is at `to/name`, and
+    /// with [`Refusal::Destination`] when `to` can't be reached. File by file (rule 7): a missing file
+    /// stays missing there, the person's is left where it is, and the torrent's own at its new path is
+    /// used as it is (#517). Refused with [`TorrentRefusal::Unchecked`] until a Check. Under `name`
+    /// there, if it's given one (#270): a folder already there is merged into, as `to` is; refused
     /// with [`TorrentRefusal::NameOfAnother`] when that's another listed torrent's place.
     Move {
         to: AbsolutePath,
@@ -147,10 +149,10 @@ pub enum TorrentCommand {
     },
     /// Give it a new name on disk (#331): a torrent of one file's file, a torrent of several's own
     /// folder (the files in it keep theirs), renamed where it is, as a Move on the same drive.
-    /// Answered once it's renamed. On the undo stack: an `Undo` renames it back. Refused with
-    /// [`TorrentRefusal::NameTaken`] when something is at the new name, and with
-    /// [`TorrentRefusal::NameOfAnother`] when it's another listed torrent's. Its own name does
-    /// nothing.
+    /// Answered once it's renamed. On the undo stack: an `Undo` renames it back. What's at the new
+    /// name is decided as for a Move: a folder there is merged into, and something at one of its
+    /// files' paths is a [`TorrentRefusal::Clash`]. Refused with [`TorrentRefusal::NameOfAnother`]
+    /// when it's another listed torrent's. Its own name does nothing.
     Rename { name: FileName },
     /// Take a Move that waits its turn behind another's out of the queue (#270): it never starts,
     /// and its torrent stays where it is. Refused with [`TorrentRefusal::NotWaitingToMove`]
@@ -453,7 +455,7 @@ pub struct MoveOf {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clash: Option<Answered>,
     /// The name it takes there, its own folder's or its one file's (a clash's Rename…, #270): as a
-    /// Rename's, refused with [`TorrentRefusal::NameTaken`] when anything is at it at its turn.
+    /// Rename's, decided at its turn: a folder there is merged into, a file at one of its paths is a clash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<FileName>,
 }
