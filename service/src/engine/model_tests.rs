@@ -4408,21 +4408,44 @@ fn a_file_edited_after_a_let_go_then_a_crash_is_checked_at_the_start() {
 }
 
 /// Rule 10 after an undo of a Delete: the undo adds the torrent back with the pieces it had, then a
-/// file of it is edited in place before the next tick, and the service restarts. Adding it back isn't
-/// librqbit writing: the edit isn't noted as the torrent's, and the start checks it (#859).
+/// file of it is edited in place before the next regular keep, and the service restarts. Adding it back
+/// isn't librqbit writing: the edit isn't noted as the torrent's, and the start checks it (#859). The
+/// regular keep is held from the undo to the restart, as the late tick of #859's run was (`cc bc80afaf…`).
 #[test]
 fn a_file_edited_after_an_undone_delete_then_a_restart_is_checked_at_the_start() {
     use Step::*;
-    replay(&[
-        Add { pack: Some(1), paused: true },
-        Add { pack: Some(0), paused: false },
-        Burst(vec![HoldTrash, Delete(1)]),
-        SetPriority { id: 0, file: 0, priority: Priority::Off },
-        Burst(vec![Undo, TrashFiles { id: 1, files: vec![0] }]),
-        ReleaseTrash,
-        Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
-    ]);
+    replay_with(
+        &[
+            Add { pack: Some(1), paused: true },
+            Add { pack: Some(0), paused: false },
+            Burst(vec![HoldTrash, Delete(1)]),
+            SetPriority { id: 0, file: 0, priority: Priority::Off },
+            Burst(vec![Undo, TrashFiles { id: 1, files: vec![0] }]),
+            ReleaseTrash,
+            Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+        ],
+        |n, sut| {
+            // Held from the undo until the restart, which starts an engine that keeps as usual.
+            if n == 4 {
+                sut.rt.block_on(sut.engine().inspect(|actor| actor.keeping_held = true));
+            }
+        },
+    );
 }
+
+/// #859's class, its simplest path: an undo of a Remove adds the torrent back with `record.had` taken
+/// (`[]`), a file of it is edited before the next regular keep (held here), and the stop reads that as
+/// librqbit writing, noting the edit as the torrent's. The start must check it.
+#[test]
+fn a_file_edited_after_an_undone_remove_then_a_restart_is_checked_at_the_start() {
+    use Step::*;
+    replay_with(&[Add { pack: Some(0), paused: false }, Remove(0), Undo, Burst(vec![Edit { pack: 0, file: 1 }, Restart])], |n, sut| {
+        if n == 2 {
+            sut.rt.block_on(sut.engine().inspect(|actor| actor.keeping_held = true));
+        }
+    });
+}
+
 /// Rule 10 runs only for a torrent that's added: one Missing files at a start keeps what it had, though
 /// another file of it differs from its note (PR #845's Long runs).
 #[test]

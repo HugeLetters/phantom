@@ -310,6 +310,10 @@ pub(super) struct Actor {
     /// and its torrent isn't started, until the test opens it ([`Actor::release_noting`]).
     #[cfg(test)]
     pub(super) noting_held: bool,
+    /// A test's hold on the regular keep ([`Actor::keep_regularly`]): while it's held, nothing is kept
+    /// there, as if the next tick were late.
+    #[cfg(test)]
+    pub(super) keeping_held: bool,
     /// Run once as the actor next notes what a check read, before anything else.
     #[cfg(test)]
     on_noted: Option<Box<dyn FnOnce() + Send + Sync>>,
@@ -624,6 +628,8 @@ impl Actor {
             fail_letting_go: false,
             #[cfg(test)]
             noting_held: false,
+            #[cfg(test)]
+            keeping_held: false,
             #[cfg(test)]
             on_noted: None,
             #[cfg(test)]
@@ -1717,10 +1723,27 @@ impl Actor {
     /// this (rule 10). In any other phase what it has is kept as the phase changes only: away or
     /// missing a file, what librqbit last said isn't what's had (#366).
     fn keep_regularly(&mut self) {
+        #[cfg(test)]
+        if self.keeping_held {
+            return;
+        }
         let mut changed = false;
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
             let torrent = &self.torrents[&id];
+            eprintln!(
+                "TRACE tick id={id} phase={:?} lib={} writes={} had={:?} prog={:?}",
+                torrent.lifecycle.phase,
+                match &torrent.lib {
+                    lib::Lib::In(_) => "In",
+                    lib::Lib::Resuming(_) => "Resuming",
+                    lib::Lib::Out => "Out",
+                    lib::Lib::Adding(_) => "Adding",
+                },
+                torrent.writes(),
+                torrent.record.had,
+                progress(torrent)
+            );
             if torrent.writes() {
                 changed |= self.refresh_notes(id, Notes::All);
             } else if notes::unsettled(&torrent.record.notes) {
