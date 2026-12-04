@@ -3,9 +3,9 @@
 //! (of a torrent of one file; a folder's whole name), and the field has the focus. Return renames
 //! it, if the name is one a file can have, and so does a click away (the field losing the focus),
 //! as in Finder; a name a file can't have keeps the field open, and a tooltip under it says why
-//! until the next keystroke. Only Escape cancels, or the pane no longer showing the torrent. What
-//! the service refuses (something at that name) is told in the status bar, as any command's
-//! failure.
+//! until the next keystroke. Only Escape cancels, or the pane no longer showing the torrent.
+//! Something of the person's at the new name brings Move's clash dialog ([`super::moving`]); what
+//! the service refuses is told in the status bar, as any command's failure.
 
 use proto::{FileName, NameProblem, TorrentId};
 use rune::TextEdit;

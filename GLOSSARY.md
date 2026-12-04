@@ -334,12 +334,15 @@ header; a long name scrolls inside it); the list's row shows the new name once d
 Return or a click away renames it; only Escape doesn't. A name a file can't have (empty, with `/`
 or `:`, `.` or `..`, too long) keeps the field open, said in a tooltip under it until the next
 keystroke. Its files are renamed as a Move on the same drive does,
-and it keeps what it had, without a check. Something at the new name (a file, a folder, a link) or
-another torrent in the list keeping its files there refuses it: nothing is written over or merged.
-Refused while files of it are missing, as **Move to…** is ("Check first"). A torrent whose **Files
-don't match** renames only its own files: the person's stay at the old name. Its undo is then
-refused while it misses that file under the new name ("Check first"); once a Check has found it
-isn't missing, while the person's file is at the old name (the old name is taken).
+and it keeps what it had, without a check. What's at the new name is decided file by file, as for
+**Move to…** (rule 7): a folder there is merged into, the torrent's own files there are used as they
+are, and anything else at one of its files' paths brings Move's **clash dialog**, asking about the
+new name ("Live is already in Downloads"): Use existing, Replace, Rename… (another name, its field's
+button Rename) or Cancel (`phantom rename --clash`). Another torrent in the list keeping its files
+there refuses it, and so does a file or link at the name of a torrent of several files (no folder to
+merge into). A Rename waits its turn behind a Move being asked
+about. Its undo asks nothing: anything at its paths under the old name refuses it (the path is
+taken), and nothing moves.
 The list, search and sort go by the new name; its details show its info's own as **Original
 name**. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
 start; its undo, cut short, is on the stack again, and run again by ⌘Z.

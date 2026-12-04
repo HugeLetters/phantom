@@ -13,6 +13,10 @@
 //!
 //! One torrent that fails is told as an error notice, as ever; a selection tells once all have
 //! ended: "Moved 2 of 3", the torrents that didn't, and why, in its list.
+//!
+//! A Rename (#331) goes through the same machine, as a Move of its one torrent into its own folder
+//! under the new name (rule 7: Rename follows Move): its check is the Rename itself, sent with no
+//! answer, and a clash it's refused with is the dialog's, whose answer sends it again.
 
 use std::collections::{BTreeMap, VecDeque};
 
