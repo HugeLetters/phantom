@@ -2061,12 +2061,6 @@ impl ReferenceStateMachine for EngineModel {
             // An edit in place is told by nothing but a check: what librqbit trusts of the file until one is its
             // own to say (a Move, a Delete's undo, a restart each trust the pieces saved). So it comes with its
             // check (ADR 0015's scenario: a noted file edited in place, then Check).
-            (
-                2,
-                (pack.clone(), file, id.clone())
-                    .prop_map(|(pack, file, id)| Step::Burst(vec![Step::Edit { pack, file }, Step::Check(id)]))
-                    .boxed(),
-            ),
             (1, pack.clone().prop_map(|pack| Step::DestinationGone { pack }).boxed()),
             (2, pack.clone().prop_map(|pack| Step::DestinationBack { pack }).boxed()),
             (1, Just(Step::Restart).boxed()),
@@ -2122,6 +2116,17 @@ impl ReferenceStateMachine for EngineModel {
             steps.push((4, proptest::sample::select(whole).prop_map(|pack| Step::WriteMine { pack }).boxed()));
         }
         // Into a held trash, one Delete or several, each of its own torrent (#190).
+        // The check is of the torrent whose pack is edited: one of another pack says nothing of it.
+        let editable: Vec<(TorrentId, usize)> =
+            packs.iter().filter(|(_, p)| !p.deleting && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
+        if !editable.is_empty() {
+            steps.push((
+                2,
+                (proptest::sample::select(editable), 0..FILES)
+                    .prop_map(|((id, pack), file)| Step::Burst(vec![Step::Edit { pack, file }, Step::Check(id)]))
+                    .boxed(),
+            ));
+        }
         let listed_packs: Vec<TorrentId> = packs.iter().filter(|(_, p)| !p.deleting).map(|(id, _)| *id).collect();
         if model.held && !listed_packs.is_empty() {
             steps.push((10, proptest::sample::select(listed_packs.clone()).prop_map(Step::Delete).boxed()));
@@ -2149,8 +2154,19 @@ impl ReferenceStateMachine for EngineModel {
         // missing, and the Move must still not go on without it (ADR 0014, #633). Often with a file
         // deleted by hand just before, so the torrent is missing it, and sometimes another put back
         // first, so the check is of a file put back while one is still gone.
-        let movable: Vec<(TorrentId, usize)> =
-            packs.iter().filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
+        let movable: Vec<(TorrentId, usize)> = packs
+            .iter()
+            // Not one with a file the torrent doesn't own: a Move leaves it where it is, which the model's
+            // one disk per pack can't follow (`movable`).
+            .filter(|(_, p)| {
+                !p.deleting
+                    && !p.delete_failed
+                    && !p.unavailable
+                    && p.dont_match.is_empty()
+                    && p.leaves(&model.disk[p.pack], &model.inodes[p.pack]).is_empty()
+            })
+            .map(|(id, p)| (*id, p.pack))
+            .collect();
         if !movable.is_empty() && !model.checks_held && model.pending.is_empty() {
             let then_move = (proptest::sample::select(movable), proptest::option::of(0..FILES), any::<bool>(), 0..6usize).prop_map(
                 |((id, pack), file, put_back, how)| {
