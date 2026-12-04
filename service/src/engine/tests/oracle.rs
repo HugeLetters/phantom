@@ -2181,3 +2181,27 @@ async fn a_move_then_the_folder_renamed_back() {
     ];
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, true).await;
 }
+
+/// #858, found by this test: a person's one-piece a.bin put where the torrent's was missing; the
+/// drive gone and back, and a crash as it comes back; then a Move to Trash of c.bin, undone while the
+/// person puts an equal c.bin at its path.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_one_piece_file_put_where_one_was_missing_isnt_written_after_a_drive_back_a_crash_and_an_undo() {
+    let steps = vec![
+        Step::By(By::Put { file: B, kind: Empty }),
+        Step::By(By::TakeAway { file: 0 }),
+        Step::Settle,
+        Step::By(By::Put { file: 0, kind: OnePiece }),
+        Step::By(By::DriveGone),
+        Step::Settle,
+        Step::By(By::DriveBack),
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+        Step::Between { by: By::DriveBack, crash: true },
+        Step::Do(Do::TrashFile { file: 2 }),
+        Step::During(Do::Undo, By::Put { file: 2, kind: Equal }),
+        Step::Settle,
+    ];
+    strictly(std::iter::repeat_n(Case { start: Start::Whole, peer: false, paused: false, before: None, steps }, WIDTH)).await;
+}
