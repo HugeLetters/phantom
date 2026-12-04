@@ -14,7 +14,7 @@ use rune::{Align, Cursor, Drag, El, Phase, Tx, el, row};
 use super::{columns_menu, row_menu, space, speed, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, Table, TableColumn, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -107,9 +107,9 @@ pub fn torrent_table(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
                 // Moving, what's copied of what it copies (#24); its status says how much on hover.
                 ("progress", _) if matches!(t.status, Status::Moving { total, .. } if total > 0) => {
                     let Status::Moving { done, total } = t.status else { unreachable!() };
-                    cui.progress_bar((done as f64 / total as f64) as f32)
+                    cui.progress_bar(Bar::Fraction((done as f64 / total as f64) as f32))
                 }
-                ("progress", Some(c)) => cui.progress_bar(c.progress()),
+                ("progress", Some(c)) => cui.progress_bar(Bar::of(c.progress(), &t.status)),
                 ("size", Some(c)) => cui.cell_text(display::bytes(c.size_bytes), Tone::Normal, true),
                 ("down", _) => cui.cell_text(speed(t.download_bytes_per_sec), Tone::Normal, true),
                 ("up", _) => cui.cell_text(speed(t.upload_bytes_per_sec), Tone::Normal, true),

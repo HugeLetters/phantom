@@ -241,7 +241,8 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
     // interview is: a script presses Download over them, which is refused naming it (#374).
     ("dont-match-used-by", |s| {
         let copy = t(5, "Big Buck Bunny (2008)", Status::Seeding, 0, 0, 0, 0, 0);
-        let whole = bunny_files().into_iter().map(|f| File { progress_bytes: f.size_bytes, priority: Priority::Normal, ..f }).collect();
+        let whole =
+            bunny_files().into_iter().map(|f| File { progress_bytes: Some(f.size_bytes), priority: Priority::Normal, ..f }).collect();
         listed(s, demo_service().with_torrents(vec![copy]).with_files(5, whole).with_missing(4, &[3]).with_not_its_own(4, &[2]));
         s.table.select("4");
     }),
@@ -282,6 +283,13 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.service = Box::new(demo_service().with_torrents(vec![unchecked]));
         s.table.select("5");
     }),
+    // Every stopped status, a row each, below a Paused one (ADR 0015, rule 3): "—" for its progress,
+    // Phantom's bar empty at Unchecked and full in the error colour at the rest. The Missing files one
+    // is selected: every file of it shows "—" too, the missing one flagged.
+    ("stopped", |s| {
+        listed(s, stopped());
+        s.table.select("4");
+    }),
     ("error", |s| {
         let failure = proto::TorrentFailure::DiskFull;
         let failed = t(5, "Tears of Steel (2012)", Status::Error { failure }, 210 * MIB, 3400 * MIB, 0, 0, 0);
@@ -308,7 +316,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             index: 0,
             path: "debian-13.7.0-amd64-netinst.iso".into(),
             size_bytes: 756 * MIB,
-            progress_bytes: 412 * MIB,
+            progress_bytes: Some(412 * MIB),
             priority: Priority::Normal,
             missing: false,
             mismatched: false,
@@ -409,7 +417,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             index: 0,
             path: LONG_ISO.into(),
             size_bytes: 6100 * MIB,
-            progress_bytes: 6100 * MIB,
+            progress_bytes: Some(6100 * MIB),
             priority: Priority::Normal,
             missing: false,
             mismatched: false,
@@ -1068,7 +1076,8 @@ const MIB: u64 = 1024 * 1024;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn t(id: u64, name: &str, status: Status, progress: u64, size: u64, down: u64, up: u64, peers: u32) -> TorrentInfo {
     // Nothing known until its info arrives.
-    let content = (status != Status::FetchingInfo).then_some(Content { size_bytes: size, full_size_bytes: size, progress_bytes: progress });
+    let content =
+        (status != Status::FetchingInfo).then_some(Content { size_bytes: size, full_size_bytes: size, progress_bytes: Some(progress) });
     TorrentInfo {
         id,
         info_hash: format!("{id:040x}"),
@@ -1116,7 +1125,7 @@ fn bunny_files() -> Vec<File> {
         index,
         path: path.into(),
         size_bytes: size,
-        progress_bytes: progress,
+        progress_bytes: Some(progress),
         priority,
         missing: false,
         mismatched: false,
@@ -1151,6 +1160,26 @@ fn states() -> MemoryService {
         .at(0.0, DiskChange::DestinationGone { id: 8, reason })
 }
 
+/// A Paused torrent, then one of each stopped status: Unchecked, Missing files, Files don't match,
+/// Destination unavailable and Error.
+fn stopped() -> MemoryService {
+    let failure = proto::TorrentFailure::DiskFull;
+    let reason = Unavailable::DriveNotConnected { name: "MyDisk".into() };
+    MemoryService::new()
+        .with_torrents(vec![
+            t(2, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 300 * MIB, 1200 * MIB, 0, 0, 0),
+            t(3, "Sintel (2010) 4K", Status::Unchecked, 0, 3400 * MIB, 0, 0, 0),
+            TorrentInfo { uploaded_bytes: 960 * MIB, ..t(4, "Big Buck Bunny (2008)", Status::Paused, 0, 0, 0, 0, 0) },
+            t(5, "Elephants Dream (2006)", Status::Paused, 300 * MIB, 820 * MIB, 0, 0, 0),
+            t(6, "Spring (2019)", Status::Seeding, 1100 * MIB, 1100 * MIB, 0, 0, 0),
+            t(7, "Tears of Steel (2012)", Status::Error { failure }, 210 * MIB, 3400 * MIB, 0, 0, 0),
+        ])
+        .with_files(4, bunny_files())
+        .with_missing(4, &[3])
+        .with_not_its_own(5, &[0])
+        .at(0.0, DiskChange::DestinationGone { id: 6, reason })
+}
+
 /// Two torrents, one of them of 24 files: the list needs little of the window (#33).
 fn few_rows() -> MemoryService {
     MemoryService::new()
@@ -1167,7 +1196,7 @@ fn few_rows_files() -> Vec<File> {
         index,
         path: format!("Big Buck Bunny (2008)/Frames/{:03}-{:03}.png", index * 100, index * 100 + 99).into(),
         size_bytes: (40 + index as u64 * 3) * MIB,
-        progress_bytes: (index as u64 % 3) * 20 * MIB,
+        progress_bytes: Some((index as u64 % 3) * 20 * MIB),
         priority: if index % 7 == 6 { Priority::Off } else { Priority::Normal },
         missing: false,
         mismatched: false,

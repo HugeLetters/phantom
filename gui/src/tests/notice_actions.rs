@@ -278,7 +278,7 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
         index: 0,
         path: "a.mkv".into(),
         size_bytes: 1,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority: proto::Priority::Normal,
         missing: false,
         mismatched: false,

@@ -39,6 +39,7 @@ pub use icon::Icon;
 pub use menu::{At, Entry};
 pub use notice::NOTICES_REST;
 pub use palette::PaletteRow;
+pub use progress::Bar;
 #[cfg(test)]
 pub(crate) use sheet::NAME_LINE;
 pub use sheet::{Fit, Halves, IMAGES, LookChip, TRAFFIC_LIGHTS};

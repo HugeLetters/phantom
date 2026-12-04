@@ -110,7 +110,7 @@ async fn a_moved_torrent_keeps_its_progress_without_a_full_check() {
 
         wait_for(&engine, id, Status::Seeding).await;
         let t = find(&engine, id).await;
-        assert_eq!(t.content.unwrap().progress_bytes, (pieces * PIECE) as u64, "copies {copies}: everything it had");
+        assert_eq!(t.content.unwrap().progress_bytes, Some((pieces * PIECE) as u64), "copies {copies}: everything it had");
         assert_eq!(t.location, Some(AbsolutePath::new(elsewhere.join("pack")).unwrap()));
         assert_eq!(bytes_in(&elsewhere), before, "copies {copies}: the same bytes, in the new destination");
         assert!(!dir.path().join("downloads/pack").exists(), "copies {copies}: nothing left in the old one");
@@ -154,11 +154,11 @@ async fn a_clash_is_refused_with_its_files_and_each_choice_does_as_it_says() {
         match clash {
             proto::Clash::UseExisting => {
                 assert_eq!(std::fs::read(&theirs).unwrap(), vec![9; 2 * PIECE], "theirs kept");
-                assert_eq!(progress, 0, "checked there: theirs isn't the torrent's file");
+                assert_eq!(progress, None, "checked there: theirs isn't the torrent's file, so it's stopped");
                 assert_eq!(trashed, vec![a_bin], "its own copy in the Trash, not erased");
             }
             proto::Clash::Replace => {
-                assert_eq!((progress, find(&engine, id).await.status), (FULL, Status::Seeding), "the torrent's own");
+                assert_eq!((progress, find(&engine, id).await.status), (Some(FULL), Status::Seeding), "the torrent's own");
                 assert_eq!(trashed, vec![vec![9; 2 * PIECE]], "theirs in the Trash, not erased");
             }
         }
@@ -200,7 +200,7 @@ async fn a_move_into_its_own_folder_spelled_another_way_moves_nothing_and_says_s
     assert_eq!(refusal(refused), (id, TorrentRefusal::IntoItself));
     assert_eq!(bytes_in(&downloads), before, "nothing moved, nothing lost");
     let t = find(&engine, id).await;
-    assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::Seeding, 3 * FULL));
+    assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::Seeding, Some(3 * FULL)));
     engine.stop().await;
 }
 
@@ -276,7 +276,7 @@ async fn a_crash_after_a_move_is_written_ahead_is_put_back_at_the_start() {
     wait_for(&engine, id, Status::Seeding).await;
     assert_eq!(bytes_in(&dir.path().join("downloads")), before, "back where it was");
     assert!(bytes_in(&elsewhere).is_empty(), "nothing in the new destination, nothing staged");
-    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, 3 * FULL);
+    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, Some(3 * FULL));
     engine.stop().await;
 }
 

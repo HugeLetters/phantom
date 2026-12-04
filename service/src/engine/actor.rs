@@ -1748,15 +1748,6 @@ impl Actor {
         }
     }
 
-    /// Tells the actor `paths` changed, as the file watcher does: the size check it sets off comes
-    /// after whatever the actor is doing now.
-    #[cfg(test)]
-    pub(super) fn heard(&self, paths: Vec<PathBuf>) {
-        if let Some(inbox) = self.inbox.upgrade() {
-            let _ = inbox.try_send(Message::FilesChanged(paths));
-        }
-    }
-
     /// Size-checks the torrent, for its machine to decide what that means.
     pub(super) async fn size_check(&mut self, id: TorrentId) {
         self.note_made(id);
@@ -2751,11 +2742,11 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
 /// `files` of torrent `t` (as listed, with the priorities shown) with what's shown had of each, as
 /// [`counting`] decides from what the engine knows, and the bar: of `t` shown with `lifecycle` (the
 /// one commands waiting for it will leave it in, #190), its own lifecycle telling a check under way.
+/// Stopped as `lifecycle` is, it shows no number (ADR 0015, rule 3).
 fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Shown {
     let phase = &t.lifecycle.phase;
     let (missing, theirs) = (missing(phase), gate::mismatched(phase));
     let check = match lifecycle.status(t.polled.finished) {
-        _ if lifecycle.phase.unchecked() => counting::Check::Cancelled,
         Some(Status::Checking) if t.lifecycle.status(t.polled.finished) == Some(Status::Checking) => {
             counting::Check::UnderWay { checked: t.polled.checked_bytes }
         }
@@ -2763,10 +2754,8 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
         Some(Status::Checking) => counting::Check::Due,
         _ => counting::Check::Done,
     };
-    // Out of reach, a partly deleted one too, which librqbit still holds stopped (#297, #724); out of
-    // librqbit, but not as a Move takes it out, which adds it back with its pieces.
+    // Out of librqbit, but not as a Move takes it out, which adds it back with its pieces.
     let librqbit = match phase {
-        Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { away: Some(_), .. } => counting::Held::Away,
         Phase::Moving { .. } => counting::Held::Holds,
         _ if matches!(t.lib, lib::Lib::Out) => counting::Held::Out,
         _ => counting::Held::Holds,
@@ -2790,7 +2779,7 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
             note: if t.replaced.contains(&f.index) { counting::Note::Differs } else { counting::Note::Same },
         })
         .collect();
-    let counted = counting::counted(&counting::Torrent { check, librqbit, files: &facts });
+    let counted = counting::counted(&counting::Torrent { stopped: lifecycle.stopped().is_some(), check, librqbit, files: &facts });
     for (f, had) in files.iter_mut().zip(counted.files) {
         f.progress_bytes = had;
     }
@@ -2805,13 +2794,14 @@ fn had_of(record: &Record, had: &[u64]) -> Vec<File> {
         .iter()
         .map(|f| counting::File {
             size: f.size_bytes,
-            had: f.progress_bytes,
+            had: f.progress_bytes.unwrap_or(0),
             wanted: f.priority,
             at: counting::At::Present,
             note: counting::Note::Same,
         })
         .collect();
-    let counted = counting::counted(&counting::Torrent { check: counting::Check::Done, librqbit: counting::Held::Holds, files: &facts });
+    let running = counting::Torrent { stopped: false, check: counting::Check::Done, librqbit: counting::Held::Holds, files: &facts };
+    let counted = counting::counted(&running);
     for (f, had) in files.iter_mut().zip(counted.files) {
         f.progress_bytes = had;
     }
@@ -2892,7 +2882,12 @@ fn expected(torrent: &Torrent) -> Vec<Expected> {
     had_of(&torrent.record, &had)
         .into_iter()
         .filter(|f| f.priority == Priority::Normal)
-        .map(|f| Expected { index: f.index, path: paths[f.index].clone(), size_bytes: f.size_bytes, progress_bytes: f.progress_bytes })
+        .map(|f| Expected {
+            index: f.index,
+            path: paths[f.index].clone(),
+            size_bytes: f.size_bytes,
+            progress_bytes: f.progress_bytes.unwrap_or(0),
+        })
         .collect()
 }
 
@@ -2936,7 +2931,7 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
             index,
             path: record.file_path(f),
             size_bytes: f.len,
-            progress_bytes: progress.get(index).copied().unwrap_or(0),
+            progress_bytes: Some(progress.get(index).copied().unwrap_or(0)),
             priority: if record.gets(index) { Priority::Normal } else { Priority::Off },
             missing: missing.contains(&index),
             mismatched: false,
@@ -3001,7 +2996,7 @@ impl Polled {
     /// file (as the service stopped), and is finished once it has every file it gets.
     fn kept(record: &Record, had: Vec<u64>) -> Self {
         let finished =
-            !had.is_empty() && had_of(record, &had).iter().all(|f| f.priority == Priority::Off || f.progress_bytes >= f.size_bytes);
+            !had.is_empty() && had_of(record, &had).iter().all(|f| f.priority == Priority::Off || f.progress_bytes >= Some(f.size_bytes));
         Self { finished, file_progress: had, ..Self::default() }
     }
 

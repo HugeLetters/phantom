@@ -94,7 +94,7 @@ async fn a_link_to_a_file_at_a_files_path_never_has_that_file_read_or_written() 
         assert_eq!(settled(&engine, id).await, Status::MissingFiles, "valid {valid}: added");
         let b = index_of(&engine, id, "b.bin").await;
         let shown = &engine.details(id).await.unwrap().files[b];
-        assert_eq!((shown.missing, shown.progress_bytes), (true, 0), "valid {valid}: b.bin is missing, none of it had");
+        assert_eq!((shown.missing, shown.progress_bytes), (true, None), "valid {valid}: b.bin is missing, no number");
         let _ = engine.command(id, TorrentCommand::Check).await;
         assert_eq!(settled(&engine, id).await, Status::MissingFiles, "valid {valid}: checked");
         assert_eq!(as_it_is(&target), was, "valid {valid}: the file the link points to, as it was");

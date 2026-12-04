@@ -80,7 +80,7 @@ async fn librqbit_handle(engine: &Engine, id: u64) -> Option<u32> {
 
 /// What librqbit has of each file of torrent `id`, as its details say.
 async fn progress(engine: &Engine, id: u64) -> Vec<u64> {
-    engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect()
+    engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes.unwrap_or(0)).collect()
 }
 
 /// Waits up to 10 seconds for torrent `id` to have let go of its file `file`:
@@ -566,7 +566,7 @@ async fn a_file_set_off_and_gone_set_normal_again_downloads_from_nothing() {
         assert_eq!(librqbit_has(&engine, id).await, [0, 65536], "librqbit has none of it (trashed: {trashed})");
         let details = engine.details(id).await.unwrap();
         assert!(details.files[0].on_disk && path.exists(), "made at its path (trashed: {trashed})");
-        assert_eq!(details.files[0].progress_bytes, 0);
+        assert_eq!(details.files[0].progress_bytes, Some(0));
         engine.stop().await;
     }
 }
@@ -714,14 +714,11 @@ async fn the_undo_of_a_move_to_trash_of_a_file_replaced_by_hand_puts_it_back_wit
         let counted = until_librqbit_counts(&engine, id, 1, 65536).await;
         assert_eq!(counted[0], 0, "{at_once}: none of the file put back is counted: {counted:?}");
         assert_eq!(counted[1], 65536, "{at_once}: the other file, whole where it went and back, is");
-        // The listing follows librqbit's count a poll later.
-        for _ in 0..100 {
-            if progress(&engine, id).await == [0, 65536] {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(progress(&engine, id).await, [0, 65536], "{at_once}: nor does the row show it");
+        // Files don't match (the file put back isn't the torrent's, ADR 0015 rule 2): the row shows no number.
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+        let t = find(&engine, id).await;
+        let shown: Vec<Option<u64>> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
+        assert_eq!((t.status, shown), (Status::FilesDontMatch, vec![None, None]), "{at_once}: nor does the row show it");
         engine.stop().await;
     }
 }

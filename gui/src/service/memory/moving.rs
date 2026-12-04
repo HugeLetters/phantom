@@ -269,7 +269,7 @@ impl MemoryService {
                 mover.leaves = leaves;
                 let since = *mover.since.get_or_insert(now);
                 let done = if self.move_secs > 0.0 { ((now - since) / self.move_secs).min(1.0) } else { 1.0 };
-                let total = self.files.get(&id).into_iter().flatten().map(|f| f.progress_bytes).sum::<u64>();
+                let total = self.files.get(&id).into_iter().flatten().filter_map(|f| f.progress_bytes).sum::<u64>();
                 let failing = self.move_failing.get(&*mover.to).cloned();
                 let (adopted, to) = (mover.adopted.clone(), mover.to.clone());
                 let event = match (failing, done) {
@@ -369,7 +369,7 @@ mod tests {
             info_hash: format!("{id:040x}"),
             name: Some("Album".into()),
             status: Status::Seeding,
-            content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: 1 << 30 }),
+            content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: Some(1 << 30) }),
             uploaded_bytes: 0,
             download_bytes_per_sec: 0,
             upload_bytes_per_sec: 0,

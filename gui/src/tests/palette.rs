@@ -193,7 +193,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         index,
         path: path.into(),
         size_bytes: 100 * MIB,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority: proto::Priority::Normal,
         missing: false,
         mismatched: false,

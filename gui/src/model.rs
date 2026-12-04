@@ -1280,6 +1280,7 @@ pub fn sort(torrents: &mut [TorrentInfo], column: &str, dir: SortDir) {
     torrents.sort_by(|a, b| {
         dir.apply(match column {
             "name" => rune_kit::natural_cmp(a.name.as_deref().unwrap_or(""), b.name.as_deref().unwrap_or("")),
+            // Stopped ones, with no number, below 0%; those still fetching info below them.
             "progress" => {
                 a.content.map(|c| c.progress()).partial_cmp(&b.content.map(|c| c.progress())).unwrap_or(std::cmp::Ordering::Equal)
             }
@@ -1298,7 +1299,7 @@ pub fn sort_files(details: &mut Details, column: &str, dir: SortDir) {
     details.files.sort_by(|a, b| {
         dir.apply(match column {
             "path" => rune_kit::natural_cmp(&a.path.to_string_lossy(), &b.path.to_string_lossy()),
-            "progress" => a.progress().total_cmp(&b.progress()),
+            "progress" => a.progress().partial_cmp(&b.progress()).unwrap_or(std::cmp::Ordering::Equal),
             "size" => a.size_bytes.cmp(&b.size_bytes),
             "priority" => a.priority.cmp(&b.priority),
             _ => a.index.cmp(&b.index),

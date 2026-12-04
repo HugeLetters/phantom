@@ -49,11 +49,19 @@ _Avoid_: state, resolving, initializing, live
 
 **Unchecked**:
 A torrent whose check was cancelled; its status is **Unchecked**. Stopped, with nothing known
-of what's on disk (so no progress shown), and never Ready on its own: only Check, Resume, or its
+of what's on disk (so "—" for its progress: a **Stopped** one), and never Ready on its own: only Check, Resume, or its
 destination coming back after it was unavailable, checks it again. Pause is remembered (it stays
 Unchecked), a priority is held until the next check, and it stays so across a restart, and
 through a Delete that moved only some of its files (no progress shown there either).
 _Avoid_: cancelled, unverified, stopped
+
+**Stopped**:
+A torrent at **Unchecked**, **Missing files**, **Files don't match**, **Destination unavailable** or
+**Error** (or moved or deleted from Unchecked): it shows "—" for its progress and every file's, never a
+number (ADR 0015, rule 3). A theme is told it's stopped and why (`proto::Stopped`), and draws its bar
+its own way: Phantom's is empty at Unchecked, full in the error colour at the rest. Sorted by
+progress, below 0%. Not **Paused** or **Done**, which keep their number.
+_Avoid_: no progress, unknown, 0%
 
 **Files don't match**:
 A torrent stopped because a file at one of its paths isn't its own: Phantom never made it there, and

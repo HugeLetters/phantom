@@ -1549,7 +1549,7 @@ async fn every_file_off_finishes_the_torrent() {
         let t = find(&engine, added.id).await;
         assert_eq!(
             (t.content.unwrap().size_bytes, t.content.unwrap().full_size_bytes, t.content.unwrap().progress_bytes),
-            (0, 2 * 16384, 0),
+            (0, 2 * 16384, Some(0)),
             "nothing left to get"
         );
         assert_eq!(t.status, Status::Seeding, "so it's finished");
@@ -1746,7 +1746,7 @@ async fn a_cancelled_check_leaves_the_torrent_not_checked_until_it_is_checked_ag
         // The read in flight ends, and librqbit's check with it.
         gate.hold(false);
         let t = find(&engine, id).await;
-        assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::Unchecked, 0));
+        assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::Unchecked, None), "no number");
         assert!(!t.actions.does(proto::Action::CancelCheck), "nothing left to cancel");
         assert_eq!(refusal(engine.command(id, TorrentCommand::CancelCheck).await), (id, TorrentRefusal::NotChecking));
         settled(&engine).await;
@@ -1854,8 +1854,8 @@ async fn a_torrent_not_checked_shows_no_progress_of_files_it_had_before() {
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
-    let had: Vec<u64> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
-    assert_eq!(had, [65536, 65536]);
+    let had: Vec<Option<u64>> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
+    assert_eq!(had, [Some(65536), Some(65536)]);
 
     gate.hold(true);
     engine.command(id, TorrentCommand::Check).await.unwrap();
@@ -1863,13 +1863,13 @@ async fn a_torrent_not_checked_shows_no_progress_of_files_it_had_before() {
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);
     settled(&engine).await;
-    let shown: Vec<u64> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
-    assert_eq!((find(&engine, id).await.status, shown), (Status::Unchecked, vec![0, 0]));
+    let shown: Vec<Option<u64>> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
+    assert_eq!((find(&engine, id).await.status, shown), (Status::Unchecked, vec![None, None]), "no number of any file");
     // Checked again, what it has shows again.
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
-    let shown: Vec<u64> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
-    assert_eq!(shown, [65536, 65536]);
+    let shown: Vec<Option<u64>> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
+    assert_eq!(shown, [Some(65536), Some(65536)]);
     engine.stop().await;
 }
 
@@ -1931,10 +1931,10 @@ async fn an_undo_of_a_torrent_missing_a_file_has_it_checked_in_full() {
 }
 
 /// A torrent whose file went while the service was stopped (#88's review, #45): Missing files at the
-/// start, with the progress of the files still there, and out of librqbit, which never makes the
-/// file again: it's added only once a check is asked for.
+/// start, with no number (ADR 0015, rule 3), and out of librqbit, which never makes the file again:
+/// it's added only once a check is asked for.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_torrent_missing_files_at_start_shows_its_progress_and_isnt_added() {
+async fn a_torrent_missing_files_at_start_shows_no_number_and_isnt_added() {
     let dir = temp();
     let id = {
         let engine = engine(dir.path()).await;
@@ -1955,19 +1955,9 @@ async fn a_torrent_missing_files_at_start_shows_its_progress_and_isnt_added() {
     assert_eq!(librqbit_torrent(&engine, id).await, 0, "never added");
     assert!(!dir.path().join("downloads/pack/b.bin").exists(), "nothing made it again");
     gate.hold(false);
-    assert!(
-        eventually(10, || engine
-            .snapshot
-            .borrow()
-            .snapshot
-            .torrents
-            .iter()
-            .any(|t| t.id == id && t.content.is_some_and(|c| c.progress_bytes == 65536)))
-        .await,
-        "the file that's there is had: {:?}",
-        find(&engine, id).await
-    );
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    settled(&engine).await;
+    let t = find(&engine, id).await;
+    assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::MissingFiles, None), "stopped: no number");
     engine.stop().await;
 }
 
@@ -2061,7 +2051,7 @@ fn file(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Each file's (path, progress, missing), by path.
-async fn files_on(engine: &Engine, id: u64) -> Vec<(String, u64, bool)> {
+async fn files_on(engine: &Engine, id: u64) -> Vec<(String, Option<u64>, bool)> {
     let details = engine.details(id).await.unwrap();
     let mut files: Vec<_> = details.files.iter().map(|f| (f.path.to_string_lossy().into_owned(), f.progress_bytes, f.missing)).collect();
     files.sort();
@@ -2095,10 +2085,10 @@ async fn a_file_deleted_outside_phantom_stops_the_torrent_as_missing_files() {
     wait_for(&engine, id, Status::MissingFiles).await;
     assert_eq!(
         files_on(&engine, id).await,
-        [("a.bin".into(), FULL, false), ("b.bin".into(), 0, true), ("c.bin".into(), FULL, false)],
-        "the missing file is marked, with nothing downloaded"
+        [("a.bin".into(), None, false), ("b.bin".into(), None, true), ("c.bin".into(), None, false)],
+        "the missing file is marked; stopped, no file shows a number"
     );
-    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, 2 * FULL, "nor counted in the torrent's progress");
+    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, None, "nor does the torrent");
     assert!(!librqbit_live(&engine, id).await, "stopped in librqbit");
     settled(&engine).await;
     assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "and stays so");
@@ -2118,7 +2108,7 @@ async fn a_file_of_a_size_it_cannot_have_is_missing_too() {
 
     std::fs::File::options().write(true).open(file(dir.path(), "c.bin")).unwrap().set_len(10).unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
-    assert_eq!(files_on(&engine, id).await[2], ("c.bin".into(), 0, true), "cut short");
+    assert_eq!(files_on(&engine, id).await[2], ("c.bin".into(), None, true), "cut short");
     engine.stop().await;
 }
 
@@ -2156,14 +2146,14 @@ async fn resuming_a_torrent_missing_files_checks_it_and_downloads_them_again() {
     wait_for(&engine, id, Status::Downloading).await;
     assert_eq!(
         files_on(&engine, id).await,
-        [("a.bin".into(), FULL, false), ("b.bin".into(), 0, false), ("c.bin".into(), FULL, false)],
+        [("a.bin".into(), Some(FULL), false), ("b.bin".into(), Some(0), false), ("c.bin".into(), Some(FULL), false)],
         "the check kept what's there; the missing file is to download"
     );
     assert!(file(dir.path(), "b.bin").exists(), "into a new file");
     let t = find(&engine, id).await;
     assert_eq!(
         (t.id, t.content.unwrap().size_bytes, t.content.unwrap().progress_bytes),
-        (id, 3 * FULL, 2 * FULL),
+        (id, 3 * FULL, Some(2 * FULL)),
         "the same torrent and row"
     );
     assert_eq!(engine.listing().await.len(), 1);
@@ -2228,7 +2218,7 @@ async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destinat
         wait_for(&engine, id, Status::MissingFiles).await;
         std::fs::rename(&here, &away).unwrap();
         until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
-        assert_eq!(files_on(&engine, id).await[1].1, 0, "the missing file isn't counted while away");
+        assert_eq!(files_on(&engine, id).await[1].1, None, "away, stopped: no number");
         engine.stop().await;
         id
     };
@@ -2241,7 +2231,7 @@ async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destinat
     // Its size check sees the file, and a check ends.
     judged(&engine, id).await;
     assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "not the file that went");
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, false), "there, not its own: none of it counted");
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, false), "there, not its own: stopped, no number");
     assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), other, "not written over");
     engine.stop().await;
 }
@@ -2261,7 +2251,7 @@ async fn a_file_deleted_while_the_service_was_stopped_is_missing_on_start_and_no
     let id = {
         let engine = engine(dir.path()).await;
         assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "instead of resuming");
-        assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, true));
+        assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, true));
         settled(&engine).await;
         assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "though librqbit made the file again");
         assert!(!librqbit_live(&engine, id).await);
@@ -2271,7 +2261,7 @@ async fn a_file_deleted_while_the_service_was_stopped_is_missing_on_start_and_no
 
     let engine = engine(dir.path()).await;
     assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "across another restart");
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, true));
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, true));
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::Downloading).await;
     engine.stop().await;
@@ -2293,7 +2283,10 @@ async fn check_finds_a_changed_file_keeps_what_is_valid_and_keeps_the_torrent_ru
     engine.command(id, TorrentCommand::Check).await.unwrap();
     assert_ne!(librqbit_torrent(&engine, id).await, before, "added to librqbit again");
     wait_for(&engine, id, Status::Downloading).await;
-    assert_eq!(files_on(&engine, id).await, [("a.bin".into(), FULL, false), ("b.bin".into(), 0, false), ("c.bin".into(), FULL, false)]);
+    assert_eq!(
+        files_on(&engine, id).await,
+        [("a.bin".into(), Some(FULL), false), ("b.bin".into(), Some(0), false), ("c.bin".into(), Some(FULL), false)]
+    );
 
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     engine.command(id, TorrentCommand::Check).await.unwrap();
@@ -2448,7 +2441,10 @@ async fn a_missing_file_put_back_is_checked_and_the_torrent_runs_again_as_it_was
     std::fs::rename(&trash, file(dir.path(), "b.bin")).unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     assert_ne!(librqbit_torrent(&engine, id).await, before, "added again, so its files were checked");
-    assert_eq!(files_on(&engine, id).await, [("a.bin".into(), FULL, false), ("b.bin".into(), FULL, false), ("c.bin".into(), FULL, false)]);
+    assert_eq!(
+        files_on(&engine, id).await,
+        [("a.bin".into(), Some(FULL), false), ("b.bin".into(), Some(FULL), false), ("c.bin".into(), Some(FULL), false)]
+    );
 
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     std::fs::rename(file(dir.path(), "b.bin"), &trash).unwrap();
@@ -2481,7 +2477,7 @@ async fn a_file_put_back_that_is_not_the_one_that_went_doesnt_match() {
     }
     assert_ne!(librqbit_torrent(&engine, id).await, before, "checked");
     assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, false), "there, not its own: none of it counted");
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, false), "there, not its own: stopped, no number");
     let checked = librqbit_torrent(&engine, id).await;
     settled(&engine).await;
     assert_eq!(librqbit_torrent(&engine, id).await, checked, "not checked over and over");
@@ -2511,7 +2507,7 @@ async fn after_a_restart_a_missing_file_isnt_made_again_and_counts_once_put_back
 
     std::fs::rename(&trash, file(dir.path(), "b.bin")).unwrap();
     wait_for(&engine, id, Status::Seeding).await;
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), FULL, false));
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), Some(FULL), false));
     engine.stop().await;
 }
 
@@ -2793,7 +2789,7 @@ async fn what_was_downloaded_is_kept_when_the_service_stops() {
     let mut before = 0;
     for _ in 0..600 {
         let t = find(&engine, id).await;
-        before = t.content.unwrap().progress_bytes;
+        before = t.content.unwrap().progress_bytes.unwrap_or(0);
         if t.status == Status::Downloading && before > 20 << 20 {
             break;
         }
@@ -2808,7 +2804,7 @@ async fn what_was_downloaded_is_kept_when_the_service_stops() {
     let mut after = 0;
     for _ in 0..600 {
         let t = restarted.listing().await.remove(0);
-        after = t.content.unwrap().progress_bytes;
+        after = t.content.unwrap().progress_bytes.unwrap_or(0);
         if t.status != Status::Checking {
             break;
         }
@@ -3262,7 +3258,7 @@ async fn a_limit_set_while_downloading_applies_at_once() {
     let (_seeder, torrent, _, _) = seeder(dir.path()).await;
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
-    let progress = || async { find(&engine, id).await.content.map_or(0, |c| c.progress_bytes) };
+    let progress = || async { find(&engine, id).await.content.and_then(|c| c.progress_bytes).unwrap_or(0) };
     let started = std::time::Instant::now();
     while !(find(&engine, id).await.status == Status::Downloading && progress().await > 1 << 20) {
         assert!(started.elapsed() < Duration::from_secs(60), "the download never got going");
@@ -3633,7 +3629,7 @@ async fn undo_remove_brings_the_torrent_back_with_its_pieces_and_priorities_with
     let files = |d: &proto::Details| d.files.iter().map(|f| (f.path.clone(), f.priority, f.progress_bytes)).collect::<Vec<_>>();
     let without_c: Vec<_> = files(&before)
         .into_iter()
-        .map(|(path, p, progress)| (path.clone(), p, if path.ends_with("c.bin") { 0 } else { progress }))
+        .map(|(path, p, progress)| (path.clone(), p, if path.ends_with("c.bin") { Some(0) } else { progress }))
         .collect();
     assert_eq!(files(&engine.details(id).await.unwrap()), without_c, "the same priorities, and the pieces kept: c.bin unchecked");
     assert_eq!(top(&engine).await, None);
@@ -3663,7 +3659,7 @@ async fn undo_delete_puts_the_files_back_and_the_torrent_with_them() {
     assert_eq!(unnumbered(engine.undo().await.unwrap()), undoable(proto::UndoAction::Delete, id, "pack"));
     assert_eq!(pack_bytes(dir.path()), before);
     wait_for(&engine, id, Status::Seeding).await;
-    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, 3 * FULL);
+    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, Some(3 * FULL));
     assert!(std::fs::read_dir(dir.path().join("trash")).unwrap().next().is_none(), "nothing left in the trash");
     engine.stop().await;
 }
@@ -3833,7 +3829,7 @@ async fn a_partial_delete_undoes_what_it_moved() {
     engine.undo().await.unwrap();
     assert_eq!(pack_bytes(dir.path()), before);
     wait_for(&engine, id, Status::Seeding).await;
-    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, 3 * FULL);
+    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, Some(3 * FULL));
     engine.stop().await;
 }
 
@@ -4187,8 +4183,8 @@ async fn undo_after_some_files_left_the_trash_goes_ahead_with_the_folder_that_is
     wait_for(&engine, id, Status::MissingFiles).await;
     assert_eq!(
         files_on(&engine, id).await,
-        [("a.bin".to_owned(), FULL, false), ("b.bin".to_owned(), 0, true), ("c.bin".to_owned(), FULL, false)],
-        "the others whole, b.bin missing"
+        [("a.bin".to_owned(), None, false), ("b.bin".to_owned(), None, true), ("c.bin".to_owned(), None, false)],
+        "b.bin missing; stopped, no file shows a number"
     );
     assert!(!file(dir.path(), "b.bin").exists(), "not made again");
     engine.command(id, TorrentCommand::Check).await.unwrap();
@@ -4238,7 +4234,7 @@ async fn undo_of_a_partly_downloaded_torrent_brings_its_progress_back() {
     wait_for(&engine, id, Status::Downloading).await;
     let before = files_on(&engine, id).await;
     let progress = find(&engine, id).await.content.unwrap().progress_bytes;
-    assert_eq!(progress, FULL + PIECE as u64, "a whole and a piece of b");
+    assert_eq!(progress, Some(FULL + PIECE as u64), "a whole and a piece of b");
 
     engine.command(id, TorrentCommand::Delete).await.unwrap();
     engine.undo().await.unwrap();
@@ -4282,7 +4278,7 @@ async fn undo_of_a_remove_or_delete_while_unchecked_brings_it_back_unchecked() {
             engine.command(id, command.clone()).await.unwrap();
             engine.undo().await.unwrap();
             let t = find(&engine, id).await;
-            assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::Unchecked, 0), "{command:?}, undone");
+            assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::Unchecked, None), "{command:?}, undone");
             settled(&engine).await;
             assert_eq!(find(&engine, id).await.status, Status::Unchecked, "{command:?}: and it stays so");
             assert!(!librqbit_live(&engine, id).await);
@@ -5174,7 +5170,7 @@ async fn a_move_to_trash_during_a_check_can_be_undone() {
             _ => {
                 wait_for(&engine, id, Status::Seeding).await;
                 let content = find(&engine, id).await.content.unwrap();
-                assert_eq!(content.progress_bytes, content.size_bytes, "{case}: all of it");
+                assert_eq!(content.progress_bytes, Some(content.size_bytes), "{case}: all of it");
             }
         }
         engine.stop().await;
@@ -5209,7 +5205,7 @@ async fn the_undo_of_a_move_to_trash_sends_phantoms_own_stub_to_the_trash_then_c
         engine.command(id, TorrentCommand::Check).await.unwrap();
         until(&engine, id, |s| !matches!(s, Status::Checking | Status::Seeding | Status::Done { .. })).await;
         let content = find(&engine, id).await.content.unwrap();
-        assert!(content.progress_bytes < content.size_bytes, "the second file is to get again");
+        assert!(content.progress_bytes.is_some_and(|had| had < content.size_bytes), "the second file is to get again: {content:?}");
         engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
         assert!(!first.exists());
         if restart {
@@ -5229,7 +5225,7 @@ async fn the_undo_of_a_move_to_trash_sends_phantoms_own_stub_to_the_trash_then_c
         until(&engine, id, |s| *s != Status::Checking).await;
         wait_for(&engine, id, Status::Seeding).await;
         let content = find(&engine, id).await.content.unwrap();
-        assert_eq!(content.progress_bytes, content.size_bytes, "restart {restart}: checked, whole");
+        assert_eq!(content.progress_bytes, Some(content.size_bytes), "restart {restart}: checked, whole");
         engine.stop().await;
     }
 }
@@ -5506,7 +5502,7 @@ async fn a_status_librqbit_isnt_in_yet_shows_no_rates() {
     let check = engine.sent(id, TorrentCommand::Check).await;
     engine.inspect(|_| ()).await;
     let shown = find(&engine, id).await;
-    assert_eq!((shown.status, shown.content.map(|c| c.progress_bytes)), (Status::Checking, Some(0)));
+    assert_eq!((shown.status, shown.content.and_then(|c| c.progress_bytes)), (Status::Checking, Some(0)));
     super::trash::hold(&gate, false);
     moving.await.unwrap();
     pause.await.unwrap();
@@ -6166,7 +6162,7 @@ async fn a_missing_file_set_off_and_put_back_before_a_check_keeps_its_pieces() {
     until(&engine, id, |s| *s != Status::Checking).await;
     let added = librqbit_torrent(&engine, id).await;
     size_checks(&engine, 3).await;
-    assert_eq!(engine.details(id).await.unwrap().files[b].progress_bytes, 2 * PIECE as u64, "it keeps its pieces");
+    assert_eq!(engine.details(id).await.unwrap().files[b].progress_bytes, Some(2 * PIECE as u64), "it keeps its pieces");
     assert_eq!(librqbit_torrent(&engine, id).await, added, "not taken out and added back");
     engine.stop().await;
 }
@@ -6227,7 +6223,7 @@ async fn the_undo_of_a_move_to_trash_puts_the_old_copy_back_over_a_new_download(
         assert_eq!(trashed.len(), 1, "the new copy is in the Trash: {trashed:?}");
         until(&engine, id, |s| *s != Status::Checking).await;
         let details = engine.details(id).await.unwrap();
-        assert_eq!(details.files[b].progress_bytes, 2 * PIECE as u64, "checked: the old copy is whole");
+        assert_eq!(details.files[b].progress_bytes, Some(2 * PIECE as u64), "checked: the old copy is whole");
         assert_eq!(details.files[b].priority, if off { Priority::Off } else { Priority::Normal });
         assert_eq!(find(&engine, id).await.status, Status::Seeding);
         assert!(stack(&engine).await.is_empty());

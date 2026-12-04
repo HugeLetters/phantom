@@ -680,7 +680,7 @@ impl MemoryService {
                     index: 0,
                     path: name.into(),
                     size_bytes: content.size_bytes,
-                    progress_bytes: content.progress_bytes,
+                    progress_bytes: Some(content.progress_bytes.unwrap_or(0)),
                     priority: Priority::Normal,
                     missing: false,
                     mismatched: false,
@@ -802,7 +802,7 @@ impl MemoryService {
                 self.on_disk(id, &files, |_| None);
                 // One set Off is let go of, as the engine's (#276): librqbit has none of it.
                 for f in self.files.get_mut(&id).into_iter().flatten().filter(|f| files.contains(&f.index) && f.priority == Priority::Off) {
-                    f.progress_bytes = 0;
+                    f.progress_bytes = Some(0);
                 }
                 id
             }
@@ -916,7 +916,7 @@ impl MemoryService {
         let needs = self.torrents.iter().filter_map(|t| {
             self.machines.get(&t.id).filter(|m| lifecycle::counts(&m.state))?;
             let content = t.content?;
-            let bytes = content.size_bytes.saturating_sub(content.progress_bytes);
+            let bytes = content.size_bytes.saturating_sub(content.progress_bytes.unwrap_or(0));
             (bytes > 0).then_some(Needs { id: t.id, bytes })
         });
         let needs: Vec<Needs> = needs.collect();
@@ -1040,7 +1040,7 @@ impl MemoryService {
                 // Added again it makes the files that aren't there, empty, and checks them.
                 for f in self.files.get_mut(&id).into_iter().flatten() {
                     if m.on_disk.get(&f.index).is_none_or(Option::is_none) {
-                        f.progress_bytes = 0;
+                        f.progress_bytes = Some(0);
                     }
                 }
                 self.make_files(id);
@@ -1069,7 +1069,8 @@ impl MemoryService {
             return None;
         }
         let found = files.iter().filter(|f| f.priority == Priority::Normal).map(|f| {
-            let file = Expected { index: f.index, path: f.path.clone(), size_bytes: f.size_bytes, progress_bytes: f.progress_bytes };
+            let file =
+                Expected { index: f.index, path: f.path.clone(), size_bytes: f.size_bytes, progress_bytes: f.progress_bytes.unwrap_or(0) };
             // One the pretend disk had is the torrent's, open for writing as the engine's are.
             let found = lifecycle::disk::Found::of(file, m.on_disk.get(&f.index).copied().flatten());
             // A file it made or was given at its path is noted, as the engine's (#374): one noted and
@@ -1250,7 +1251,7 @@ impl MemoryService {
                 };
                 // The pretend disk has no pieces: a file had any of is had whole or not at all, as one
                 // piece standing for them all. The torrent's own holds it; the person's holds other bytes.
-                let found = lifecycle::gate::Found { matches: !theirs && f.progress_bytes > 0, other: theirs };
+                let found = lifecycle::gate::Found { matches: !theirs && f.progress_bytes > Some(0), other: theirs };
                 let read = lifecycle::gate::Read { gets: f.priority == Priority::Normal, missing: missing.contains(&f.index), at, found };
                 (f.index, read)
             })
@@ -1268,7 +1269,7 @@ impl MemoryService {
             sync(t, files, progress);
         }
         let normal = || files.iter().filter(|f| f.priority == Priority::Normal);
-        let complete = normal().all(|f| f.progress_bytes == f.size_bytes);
+        let complete = normal().all(|f| f.progress_bytes == Some(f.size_bytes));
         // Not listed while it's leaving: as it was.
         let Some(status) = m.state.status(complete) else { return };
         if status != t.status {
@@ -1335,29 +1336,26 @@ impl MemoryService {
 
     /// What's shown had of each of torrent `id`'s `files` (with the priorities shown), and its bar, as
     /// [`lifecycle::counting`] decides from what the fake knows, its lifecycle `shown` as that if
-    /// given. It keeps no notes: none differs. Its pretend check reads at once what it has.
-    pub(super) fn counted(&self, id: TorrentId, files: &[File], shown: Option<&State>) -> (Vec<u64>, counting::Shown) {
+    /// given: none of a stopped one. It keeps no notes: none differs. Its pretend check reads at once
+    /// what it has.
+    pub(super) fn counted(&self, id: TorrentId, files: &[File], shown: Option<&State>) -> (Vec<Option<u64>>, counting::Shown) {
         let m = self.machines.get(&id);
         let state = shown.or(m.map(|m| &m.state));
         let (missing, theirs) = (self.missing(id), self.mismatched(id));
-        let normal: u64 = files.iter().filter(|f| f.priority == Priority::Normal).map(|f| f.progress_bytes).sum();
+        let had = |f: &File| f.progress_bytes.unwrap_or(0);
+        let normal: u64 = files.iter().filter(|f| f.priority == Priority::Normal).map(had).sum();
         let check = match (state, m.map(|m| m.librqbit)) {
-            (Some(s), _) if s.phase.unchecked() => counting::Check::Cancelled,
             (Some(s), Some(Pretend::Checking { .. })) if s.status(false) == Some(Status::Checking) => {
                 counting::Check::UnderWay { checked: normal }
             }
             (Some(s), _) if s.status(false) == Some(Status::Checking) => counting::Check::Due,
             (Some(_) | None, _) => counting::Check::Done,
         };
-        let librqbit = match m.and_then(|m| m.unavailable.as_ref()) {
-            Some(_) => counting::Held::Away,
-            None => counting::Held::Holds,
-        };
         let facts: Vec<counting::File> = files
             .iter()
             .map(|f| counting::File {
                 size: f.size_bytes,
-                had: f.progress_bytes,
+                had: had(f),
                 wanted: f.priority,
                 at: match () {
                     () if missing.contains(&f.index) => counting::At::Missing,
@@ -1369,7 +1367,8 @@ impl MemoryService {
                 note: counting::Note::Same,
             })
             .collect();
-        let counted = counting::counted(&counting::Torrent { check, librqbit, files: &facts });
+        let stopped = state.is_some_and(|s| s.stopped().is_some());
+        let counted = counting::counted(&counting::Torrent { stopped, check, librqbit: counting::Held::Holds, files: &facts });
         (counted.files, counted.progress)
     }
 
@@ -1410,8 +1409,9 @@ impl MemoryService {
                 let files = self.files.entry(t.id).or_default();
                 let mut got = (t.download_bytes_per_sec as f64 * dt) as u64;
                 for f in files.iter_mut().filter(|f| f.priority == Priority::Normal) {
-                    let more = got.min(f.size_bytes - f.progress_bytes);
-                    f.progress_bytes += more;
+                    let had = f.progress_bytes.get_or_insert(0);
+                    let more = got.min(f.size_bytes - *had);
+                    *had += more;
                     got -= more;
                 }
             }
@@ -1447,7 +1447,7 @@ impl MemoryService {
             }
         }
         for id in ended {
-            let have = self.files.get(&id).map(|files| files.iter().map(|f| f.progress_bytes).collect()).unwrap_or_default();
+            let have = self.files.get(&id).map(|files| files.iter().map(|f| f.progress_bytes.unwrap_or(0)).collect()).unwrap_or_default();
             self.event(id, Event::Observed(Observation::Idle { have }));
             // As the engine's: what the check found other bytes in, or no piece of, at its path, isn't its own (#374).
             let judged = lifecycle::gate::judged(&self.read(id));
@@ -1508,7 +1508,7 @@ impl MemoryService {
                     self.made += 1;
                     m.theirs.remove(&f.index);
                     m.on_disk.insert(f.index, Some(Stamp { len: 0, ..file_stamp(self.made, f) }));
-                    f.progress_bytes = 0;
+                    f.progress_bytes = Some(0);
                 }
             }
         }
@@ -1525,7 +1525,7 @@ impl MemoryService {
                         if m.on_disk.get(&f.index).is_none_or(Option::is_none) {
                             self.made += 1;
                             m.on_disk.insert(f.index, Some(file_stamp(self.made, f)));
-                            f.progress_bytes = 0;
+                            f.progress_bytes = Some(0);
                         }
                     }
                 }
@@ -1568,7 +1568,7 @@ impl MemoryService {
                 if let Some(stamp) = machine.on_disk.get_mut(index).and_then(Option::take) {
                     // Forgotten as it goes (ADR 0014): none of it is had any more.
                     let file = self.files.get_mut(&id).and_then(|fs| fs.iter_mut().find(|f| f.index == *index));
-                    let had = file.map_or(0, |f| std::mem::take(&mut f.progress_bytes));
+                    let had = file.map_or(0, |f| f.progress_bytes.replace(0).unwrap_or(0));
                     moved.push((*index, stamp, had));
                     if partly {
                         break;
@@ -1816,7 +1816,7 @@ impl MemoryService {
             for (index, stamp, had) in &trashed.moved {
                 m.on_disk.insert(*index, Some(*stamp));
                 if let Some(f) = self.files.get_mut(&id).and_then(|fs| fs.iter_mut().find(|f| f.index == *index)) {
-                    f.progress_bytes = *had;
+                    f.progress_bytes = Some(*had);
                 }
             }
         }
@@ -1871,13 +1871,13 @@ fn start_downloading(t: &mut TorrentInfo) -> Vec<File> {
         index: 0,
         path: name.into(),
         size_bytes: NEW_TORRENT_SIZE,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority: Priority::Normal,
         missing: false,
         mismatched: false,
         on_disk: false,
     }];
-    sync(t, &files, 0);
+    sync(t, &files, Some(0));
     files
 }
 
@@ -1918,7 +1918,7 @@ fn file_stamp(n: u64, f: &File) -> Stamp {
 }
 
 /// The torrent's Size and Full size, from its files, and its `progress` as counted.
-fn sync(t: &mut TorrentInfo, files: &[File], progress: u64) {
+fn sync(t: &mut TorrentInfo, files: &[File], progress: Option<u64>) {
     let normal = || files.iter().filter(|f| f.priority == Priority::Normal);
     t.content = Some(Content {
         size_bytes: normal().map(|f| f.size_bytes).sum(),

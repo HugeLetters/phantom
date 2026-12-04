@@ -255,7 +255,7 @@ fn the_file_lists_focus_takes_removes_keys_off_its_items() {
         index,
         path: format!("0{index}.flac").into(),
         size_bytes: 100,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority: proto::Priority::Normal,
         missing: false,
         mismatched: false,

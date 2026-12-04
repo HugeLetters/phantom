@@ -203,7 +203,7 @@ proptest! {
     fn a_block_follows_its_theme_looks_settings(settings in values_of(&SAMPLE_SETTINGS)) {
         let motion = settings.get("pulse") == Some(Value::Toggle(true));
         let look = Rc::new(Look::build(&ThemeLook { theme: &SAMPLE, settings }));
-        let view = |look: &Rc<Look>, _: &mut rune::Cx<Rc<Look>>| (look.ui.blocks().progress_bar)(&look.ui, 0.5);
+        let view = |look: &Rc<Look>, _: &mut rune::Cx<Rc<Look>>| (look.ui.blocks().progress_bar)(&look.ui, crate::ui::Bar::Fraction(0.5));
         let mut rt = rune::Runtime::new(look, view, (200.0, 100.0), rune::Env { system_dark: false, scale: 1.0 });
         rt.frame(0.0);
         prop_assert!(rt.find(sample_bar_key(motion)).is_some(), "drawn as Motion {} says", motion);

@@ -1331,18 +1331,26 @@ pub struct Content {
     pub size_bytes: u64,
     /// The torrent's Full size: all its files, whatever their priority.
     pub full_size_bytes: u64,
-    pub progress_bytes: u64,
+    /// What it has of the files it's getting; `None` while it's stopped ([`Stopped`]): no number.
+    pub progress_bytes: Option<u64>,
 }
 
 impl Content {
-    /// Downloaded fraction, 0.0 to 1.0. With every file Off nothing is left: 1.0.
-    pub fn progress(&self) -> f32 {
-        if self.size_bytes == 0 { 1.0 } else { (self.progress_bytes as f64 / self.size_bytes as f64) as f32 }
+    /// Downloaded fraction, 0.0 to 1.0. With every file Off nothing is left: 1.0. `None` while
+    /// it's stopped.
+    pub fn progress(&self) -> Option<f32> {
+        self.progress_bytes.map(|had| fraction(had, self.size_bytes))
     }
 
-    /// How long what's left takes at `bytes_per_sec`; `None` with nothing left or no speed.
+    /// Whether it has every file it's getting; never while it's stopped.
+    pub fn complete(&self) -> bool {
+        self.progress_bytes.is_some_and(|had| had >= self.size_bytes)
+    }
+
+    /// How long what's left takes at `bytes_per_sec`; `None` with nothing left, no speed, or
+    /// stopped.
     pub fn eta(&self, bytes_per_sec: u64) -> Option<Duration> {
-        let left = self.size_bytes.saturating_sub(self.progress_bytes);
+        let left = self.size_bytes.saturating_sub(self.progress_bytes?);
         if left == 0 || bytes_per_sec == 0 {
             return None;
         }
@@ -1609,13 +1617,14 @@ pub struct File {
     /// Inside the torrent, e.g. `disc 1/track 01.flac`.
     pub path: PathBuf,
     pub size_bytes: u64,
-    pub progress_bytes: u64,
+    /// What the torrent has of it; `None` while the torrent is stopped ([`Stopped`]), whatever the file.
+    pub progress_bytes: Option<u64>,
     pub priority: Priority,
-    /// Gone from disk (or of a size it can't have) since it was last checked; its progress is 0.
-    /// Only a file whose priority is Normal is missing.
+    /// Gone from disk (or of a size it can't have) since it was last checked. Only a file whose
+    /// priority is Normal is missing.
     pub missing: bool,
-    /// At its path is a file that isn't the torrent's (#374): nothing writes into it, and its progress
-    /// is 0. Only while the torrent's files don't match; never missing too.
+    /// At its path is a file that isn't the torrent's (#374): nothing writes into it. Only while the
+    /// torrent's files don't match; never missing too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mismatched: bool,
     /// At its path, as the service last looked: what Open, Reveal and Move to Trash act on. Not one
@@ -1624,9 +1633,47 @@ pub struct File {
 }
 
 impl File {
-    /// Downloaded fraction, 0.0 to 1.0.
-    pub fn progress(&self) -> f32 {
-        if self.size_bytes == 0 { 1.0 } else { (self.progress_bytes as f64 / self.size_bytes as f64) as f32 }
+    /// Downloaded fraction, 0.0 to 1.0; `None` while the torrent is stopped.
+    pub fn progress(&self) -> Option<f32> {
+        self.progress_bytes.map(|had| fraction(had, self.size_bytes))
+    }
+}
+
+/// `had` of `size`, 0.0 to 1.0: 1.0 of nothing.
+fn fraction(had: u64, size: u64) -> f32 {
+    if size == 0 { 1.0 } else { (had as f64 / size as f64) as f32 }
+}
+
+/// Why a torrent is stopped where it shows no progress number (ADR 0015, rule 3): a theme draws
+/// each its own way. Unchecked isn't a problem; the rest are.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Stopped {
+    Unchecked,
+    MissingFiles,
+    FilesDontMatch,
+    DestinationUnavailable,
+    Error,
+}
+
+impl Status {
+    /// The [`Stopped`] this status is, if it's one: a torrent shown so has no progress number.
+    pub fn stopped(&self) -> Option<Stopped> {
+        match self {
+            Status::Unchecked => Some(Stopped::Unchecked),
+            Status::MissingFiles => Some(Stopped::MissingFiles),
+            Status::FilesDontMatch => Some(Stopped::FilesDontMatch),
+            Status::DestinationUnavailable { .. } => Some(Stopped::DestinationUnavailable),
+            Status::Error { .. } => Some(Stopped::Error),
+            Status::FetchingInfo
+            | Status::Checking
+            | Status::Downloading
+            | Status::Seeding
+            | Status::Paused
+            | Status::Done { .. }
+            | Status::Moving { .. }
+            | Status::WaitingToMove => None,
+        }
     }
 }
 

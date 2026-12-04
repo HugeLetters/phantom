@@ -22,14 +22,14 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use client::display;
-use proto::{Action, File, Priority, TorrentInfo};
+use proto::{Action, File, Priority, Status, TorrentInfo};
 use rune::{Align, El, ScrollSpec, Tx, col, el, row};
 
 use crate::commands::OnTorrents;
 use crate::model::layout::{Header, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{TEXT_INSET, Table, TableColumn, Tone, Ui};
+use crate::ui::{Bar, TEXT_INSET, Table, TableColumn, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -264,6 +264,12 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
 /// The width of the Info tab's labels, so the texts line up.
 const INFO_LABEL: f32 = 96.0;
 
+/// The status of the torrent the pane shows: its files' bars say it while it's stopped.
+fn pane_status(s: &Phantom) -> &Status {
+    let id = s.pane.details.as_ref().map(|d| d.id);
+    s.torrents.iter().find(|t| Some(t.id) == id).map_or(&Status::Unchecked, |t| &t.status)
+}
+
 /// The files; with `settable`, a click on a file's priority cycles it (Normal → Off → Normal):
 /// for the selected files if it's one of them, else for it alone.
 fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
@@ -288,7 +294,8 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
             "path" => cui.cell(cui.cell_text(f.path.to_string_lossy(), Tone::Normal, false), Align::Start),
             "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
             "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
-            "progress" => cui.cell(cui.progress_bar(f.progress()), Align::Start),
+            // A stopped torrent's files show no number, as it does (ADR 0015, rule 3).
+            "progress" => cui.cell(cui.progress_bar(Bar::of(f.progress(), pane_status(s))), Align::Start),
             "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
             _ => {
                 let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
