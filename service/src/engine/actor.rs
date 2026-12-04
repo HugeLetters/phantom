@@ -155,7 +155,7 @@ pub(super) enum Message {
     Inspect(Box<dyn FnOnce(&mut Actor) + Send>),
     /// Ends at once, as a crash would: nothing saved, nothing waited for.
     #[cfg(test)]
-    Kill(oneshot::Sender<Vec<(String, u64)>>),
+    Kill(oneshot::Sender<()>),
 }
 
 /// What the actor works with, besides what's kept across restarts.
@@ -644,7 +644,6 @@ impl Actor {
         let ids: Vec<TorrentId> = actor.torrents.keys().copied().collect();
         for &id in &ids {
             actor.size_check(id).await;
-            actor.compare_at_start(id);
             if let Err(e) = actor.carry_out(id).await {
                 warn!(id, error = ?e, "failed to add a torrent to librqbit at start");
             }
@@ -706,13 +705,11 @@ impl Actor {
                     #[cfg(test)]
                     Some(Message::Kill(reply)) => {
                         self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
-                        // What librqbit's last save of each holds, which the engine waits for.
-                        let held = self.pieces_kept();
                         self.session.stop().await;
                         // Gone before the answer, the records' connection with it, as a process
                         // that died closed it: the next start opens them at once (#643).
                         drop(self);
-                        let _ = reply.send(held);
+                        let _ = reply.send(());
                         return;
                     }
                     // Looks without changing anything, so publishes nothing.
@@ -1717,22 +1714,6 @@ impl Actor {
         }
     }
 
-    /// Rule 10 at a start, for torrent `id` as its size check left it: one Ready (neither missing a
-    /// file, nor away, Unchecked, moving or in error) with a file at its path that isn't as its note
-    /// keeps it is checked in full, the pieces librqbit saved forgotten ([`notes::start_checks`]).
-    /// Every other one resumes from them. Reads no bytes.
-    fn compare_at_start(&mut self, id: TorrentId) {
-        let Some(torrent) = self.torrents.get(&id) else { return };
-        if torrent.lifecycle.phase != Phase::Ready || torrent.record.info.is_none() {
-            return;
-        }
-        let record = &torrent.record;
-        let gets = record.normal().into_iter().collect();
-        if notes::start_checks(&record.notes, &gets, &record.paths()) {
-            bitv::forget(&bitv::path(&self.session_folder(), &record.info_hash));
-        }
-    }
-
     /// Keeps anew what the notes of torrent `id` keep of their files: size and modified time, as
     /// they are now ([`notes::refresh`]); with `Notes::Unsettled`, only those whose time isn't kept yet.
     /// Whether any changed; saved by the caller.
@@ -2477,6 +2458,30 @@ impl Torrent {
             _ => Some(progress(self)).filter(|p| !p.is_empty()).unwrap_or_else(|| self.record.had.clone()),
         };
         self.record.had = had;
+    }
+}
+
+/// Rule 10 at a start, before librqbit's session does (so nothing it restores or saves late reads the
+/// pieces first): each torrent with a file at its path that isn't as its note keeps it
+/// ([`notes::start_checks`]) has the pieces librqbit saved forgotten, so it's checked in full as it's
+/// added; every other one resumes from them. Reads no bytes. Not one whose crash-specific step comes
+/// first (a Move rolled back, a Delete), nor one Unchecked or partly deleted (not added till a Check),
+/// nor one away (`unavailable`, by info hash), nor one without its .torrent.
+pub(super) fn checks_at_start(records: &[Record], session: &Path, unavailable: &BTreeMap<String, Unavailable>) {
+    for record in records {
+        if record.info.is_none()
+            || record.moving.is_some()
+            || !record.deleting.is_empty()
+            || !record.delete_failed.is_empty()
+            || record.unchecked
+            || unavailable.contains_key(&record.info_hash)
+        {
+            continue;
+        }
+        let gets = record.normal().into_iter().collect();
+        if notes::start_checks(&record.notes, &gets, &record.paths()) {
+            bitv::forget(&bitv::path(session, &record.info_hash));
+        }
     }
 }
 

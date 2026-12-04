@@ -247,6 +247,7 @@ impl Engine {
         // Trash while the service was stopped (#276), unless an undo puts it back (#826).
         actor::letgo::clear_at_start(&mut records, &session_folder, &undo);
         let unavailable = unavailable_at_start(&records);
+        actor::checks_at_start(&records, &session_folder, &unavailable);
         let session = Session::new_with_opts(
             download_dir.clone(),
             SessionOptions {
@@ -544,25 +545,17 @@ impl Engine {
 
     async fn stop_as(&self, ending: actor::Ending) -> Carried {
         let (held, carried) = self.ask(|reply| Message::Stop(ending, reply)).await.unwrap_or_default();
-        self.end_session(&held).await;
-        carried
-    }
-
-    /// Drops the session and waits for it to end, and for the pieces each torrent has (`held`, by info
-    /// hash) to be saved: librqbit's last save of each lands as it drops the torrent (see `bitv`).
-    /// Up to 2 s.
-    async fn end_session(&self, held: &[(String, u64)]) {
-        const WAITS: usize = 40;
-        let Some(session) = self.session.lock().unwrap().take() else { return };
+        let Some(session) = self.session.lock().unwrap().take() else { return carried };
         let ended = Arc::downgrade(&session);
         drop(session);
-        for _ in 0..WAITS {
+        for _ in 0..40 {
             if ended.strong_count() == 0 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        bitv::wait_for_saves(&self.session_folder, held).await;
+        bitv::wait_for_saves(&self.session_folder, &held).await;
+        carried
     }
 
     /// Every torrent's traffic goes through the session's limiter, which librqbit swaps at once:
@@ -612,14 +605,10 @@ impl Engine {
         answer.await.map_err(|_| stopping())
     }
 
-    /// Ends the actor as a crash would; the engine is dropped next. Its session is let end first, as
-    /// a stop's is ([`Engine::end_session`]): a process that crashed writes nothing later, where a
-    /// session left running in a test's process would save its pieces late, over what the next start
-    /// decided of them.
+    /// Ends the actor as a crash would; the engine is dropped next.
     #[cfg(test)]
     pub async fn kill(&self) {
-        let held = self.ask(Message::Kill).await.unwrap_or_default();
-        self.end_session(&held).await;
+        let _ = self.ask(Message::Kill).await;
     }
 
     /// Runs `f` on the actor and returns what it returns.

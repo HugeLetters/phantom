@@ -3798,6 +3798,14 @@ fn a_paused_torrents_file_edited_then_a_restart_is_checked_at_the_start() {
     replay(&[Add { pack: None, paused: false }, Add { pack: Some(0), paused: true }, Burst(vec![Edit { pack: 0, file: 2 }, Restart])]);
 }
 
+/// Rule 10: a seeding torrent checked again by the person, a file of it edited, then a restart: the
+/// start checks it.
+#[test]
+fn a_rechecked_torrents_file_edited_then_a_restart_is_checked_at_the_start() {
+    use Step::*;
+    replay(&[Add { pack: Some(1), paused: false }, Check(0), Burst(vec![Edit { pack: 1, file: 1 }, Restart])]);
+}
+
 /// #563: the case the model failed on under load, shrunk. A Delete held at the gate is undone while
 /// its torrent is missing a file, and the engine restarts. Before #561 the torrent came back
 /// Missing files on some interleavings and checked in full (Paused) on others, which the model caught
