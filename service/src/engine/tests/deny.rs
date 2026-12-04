@@ -888,7 +888,7 @@ async fn a_rename_of_a_torrent_whose_files_dont_match_leaves_the_persons_file_at
     let dir = temp();
     let (_seeder, engine, id, theirs, _, b) = not_matching(dir.path()).await;
     let downloads = dir.path().join("downloads");
-    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap() }).await.unwrap();
+    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap(), clash: None }).await.unwrap();
     super::moving::moved(&engine, id).await;
     assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), theirs, "the person's stays at the old name");
     assert!(std::fs::read(downloads.join("renamed/b.bin")).unwrap() == b, "its own renamed");
@@ -908,7 +908,7 @@ async fn a_renames_undo_after_a_check_is_refused_for_the_persons_file_at_the_old
     let dir = temp();
     let (_seeder, engine, id, theirs, _, b) = not_matching(dir.path()).await;
     let downloads = dir.path().join("downloads");
-    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap() }).await.unwrap();
+    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap(), clash: None }).await.unwrap();
     super::moving::moved(&engine, id).await;
     wait_for(&engine, id, Status::Seeding).await;
     engine.command(id, TorrentCommand::Check).await.unwrap();

@@ -150,10 +150,17 @@ pub enum TorrentCommand {
     /// Give it a new name on disk (#331): a torrent of one file's file, a torrent of several's own
     /// folder (the files in it keep theirs), renamed where it is, as a Move on the same drive.
     /// Answered once it's renamed. On the undo stack: an `Undo` renames it back. What's at the new
-    /// name is decided as for a Move: a folder there is merged into, and something at one of its
-    /// files' paths is a [`TorrentRefusal::Clash`]. Refused with [`TorrentRefusal::NameOfAnother`]
-    /// when it's another listed torrent's. Its own name does nothing.
-    Rename { name: FileName },
+    /// name is decided as for a Move: a folder there is merged into, the torrent's own files at its
+    /// new paths are used as they are (#517), and anything else at one of them is a
+    /// [`TorrentRefusal::Clash`] unless `clash` answers it, as a Move's does (refused with
+    /// [`TorrentRefusal::ClashChanged`] when what's there isn't what it was answered for). Refused
+    /// with [`TorrentRefusal::NameOfAnother`] when it's another listed torrent's. Its own name does
+    /// nothing. Its undo answers no clash: one at the old name refuses it.
+    Rename {
+        name: FileName,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clash: Option<Answered>,
+    },
     /// Take a Move that waits its turn behind another's out of the queue (#270): it never starts,
     /// and its torrent stays where it is. Refused with [`TorrentRefusal::NotWaitingToMove`]
     /// unless one waits. It never waits on its torrent's lane, as it'd wait for what it cancels.
@@ -930,8 +937,8 @@ pub enum TorrentRefusal {
     /// An Undo is putting it back (its files, or what an aborted Delete moved): none of its
     /// commands applies until its part of the undo is over, and nothing waits for it (#468).
     BeingPutBack,
-    /// A Move: something is at these paths in the new destination, which the torrent's files would
-    /// take, as they are now. The client asks what to do with them and sends the Move again with
+    /// A Move or a Rename: something is at these paths in the new destination (or under the new
+    /// name), which the torrent's files would take, as they are now. The client asks what to do with them and sends the Move again with
     /// its [`Answered`], which holds these.
     Clash {
         files: Vec<Found>,

@@ -1185,7 +1185,7 @@ impl World {
             }
             Do::Rename => {
                 self.renames += 1;
-                TorrentCommand::Rename { name: proto::FileName::new(&format!("pack{}", self.renames)).unwrap() }
+                TorrentCommand::Rename { name: proto::FileName::new(&format!("pack{}", self.renames)).unwrap(), clash: None }
             }
             Do::Remove => TorrentCommand::Remove,
             Do::Delete => TorrentCommand::Delete,

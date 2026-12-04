@@ -1523,7 +1523,7 @@ async fn a_rename_never_takes_the_paths_another_torrents_move_is_copying_to() {
     let copying = tokio::spawn(engine.command_later(c, move_named(&elsewhere, "Q")));
     until(&engine, c, |s| matches!(s, Status::Moving { .. })).await;
 
-    let rename = TorrentCommand::Rename { name: proto::FileName::new("Q").unwrap() };
+    let rename = TorrentCommand::Rename { name: proto::FileName::new("Q").unwrap(), clash: None };
     let why = refusal(engine.command(d, rename).await).1;
     // Which of C's files is named first depends on the drive's directory order (APFS sorts, ext4 doesn't).
     assert!(

@@ -13,7 +13,7 @@ use super::moving::{PER_FILE, bytes_in, many_pieces, move_to, moved};
 use super::*;
 
 fn rename(name: &str) -> TorrentCommand {
-    TorrentCommand::Rename { name: FileName::new(name).unwrap() }
+    TorrentCommand::Rename { name: FileName::new(name).unwrap(), clash: None }
 }
 
 /// A .torrent of one file, `one.bin` (two pieces), written into the download dir: complete once

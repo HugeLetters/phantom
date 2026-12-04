@@ -149,10 +149,11 @@ impl Actor {
         }
     }
 
-    /// Renames torrent `id` to `name` on disk (#331), as `step`: a Rename's part, or its undo's.
-    /// Its step runs until it's renamed, or back as it was. Refused, or to the name it has, it's
-    /// over at once. A Rename writes ahead the name it had, which its undo gives back.
-    pub(super) async fn start_rename(&mut self, id: TorrentId, name: String, step: StepOf) {
+    /// Renames torrent `id` to `name` on disk (#331), as `step`: a Rename's part, or its undo's
+    /// (which answers no clash), `clash` answering what's at its paths there as a Move's does. Its
+    /// step runs until it's renamed, or back as it was. Refused, or to the name it has, it's over at
+    /// once. A Rename writes ahead the name it had, which its undo gives back.
+    pub(super) async fn start_rename(&mut self, id: TorrentId, name: String, clash: Option<Answered>, step: StepOf) {
         if self.removed_behind(step.seq(), id) {
             let named = self.torrents.get(&id).map_or_else(|| format!("torrent {id}"), |t| name_of(&t.record));
             return self.move_over(
@@ -168,7 +169,7 @@ impl Actor {
             renaming.was = was;
             self.report(super::steps::Fact::Moved(*seq, id, running));
         }
-        match self.begin_rename(id, name).await {
+        match self.begin_rename(id, name, clash.as_ref()).await {
             Ok(true) => {
                 if let Some(mover) = self.moves.get_mut(&id) {
                     mover.step = Some(step);
@@ -211,8 +212,8 @@ impl Actor {
     }
 
     /// Starts renaming torrent `id` to `name` (#331), decided on it as it is now: whether it
-    /// moves. What's at the new name is decided file by file, as for a Move.
-    async fn begin_rename(&mut self, id: TorrentId, name: String) -> Result<bool, Failure> {
+    /// moves. What's at the new name is decided file by file, as for a Move, `clash` answering it.
+    async fn begin_rename(&mut self, id: TorrentId, name: String, clash: Option<&Answered>) -> Result<bool, Failure> {
         let refused = |why| Failure::torrent(id, why);
         if !self.torrents.contains_key(&id) {
             return Err(refused(TorrentRefusal::NotInList));
@@ -226,7 +227,7 @@ impl Actor {
             true => AtName::Own,
             false => self.at_name(id, &to, &name)?,
         };
-        match self.plan_in(id, &to, ladder::To::Own, Some(&name), Some(at_name), None)? {
+        match self.plan_in(id, &to, ladder::To::Own, Some(&name), Some(at_name), clash)? {
             Some(plan) => self.begin(id, to, Some(name), plan).await,
             None => Ok(false),
         }

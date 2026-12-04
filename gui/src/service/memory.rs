@@ -1766,7 +1766,7 @@ impl MemoryService {
         if let Some(was) = &left.renamed {
             let id = left.info.id;
             let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
-            let renamed = if same { self.rename(id, was) } else { Err(TorrentRefusal::NotInList) };
+            let renamed = if same { self.rename(id, was, None) } else { Err(TorrentRefusal::NotInList) };
             return renamed.map(|_| (left.undoable(of), Vec::new())).map_err(|why| {
                 let why = ::undo::rename_undo_refused(id, why);
                 Failure::Refused(Refusal::Undo { undo: left.undoable(of), why })

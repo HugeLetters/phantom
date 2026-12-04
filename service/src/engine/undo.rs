@@ -90,11 +90,14 @@ pub struct Running {
     pub renaming: Option<Renaming>,
 }
 
-/// A Rename under way: the name it gives the torrent on disk, and the one it had there as it
-/// started (none until then), which its undo gives it back.
+/// A Rename under way: the name it gives the torrent on disk, what its clash dialog answered for
+/// what's there (none if it wasn't asked), and the name it had there as it started (none until
+/// then), which its undo gives it back.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Renaming {
     pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clash: Option<proto::Answered>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
 }
