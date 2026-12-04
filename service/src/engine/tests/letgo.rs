@@ -592,11 +592,14 @@ async fn until_librqbit_counts(engine: &Engine, id: u64, file: usize, want: u64)
 
 /// ADR 0014: a Move to Trash forgets the file at once. librqbit's storage closes it as it goes,
 /// and the torrent is added back without its pieces, so librqbit has none of them to offer (it
-/// stops seeding it) and saves none; the other file keeps its own, and seeds.
+/// stops seeding it) and saves none; the other file keeps its own, and seeds. Added back, librqbit
+/// only samples a few of the other file's 4 pieces: had it been given the file's pieces too, it would
+/// fail to read one in the Trash and check them all.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_to_trash_forgets_the_file_and_stops_seeding_it() {
     let dir = temp();
-    let engine = engine(dir.path()).await;
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let engine = engine_counting(dir.path(), reads.clone()).await;
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
@@ -604,9 +607,14 @@ async fn a_move_to_trash_forgets_the_file_and_stops_seeding_it() {
     let first = dir.path().join("downloads/pack").join(name(&engine, id, 0).await);
     let open = open_on(&first);
     assert!(open() > 0, "open as it seeds");
+    settled(&engine).await;
+    reads.store(0, Ordering::SeqCst);
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
     assert_eq!(open(), 0, "closed as it went: nothing reads it in the Trash");
     assert_eq!(until_librqbit_counts(&engine, id, 0, 0).await, [0, 65536], "none of its pieces had, so none offered");
+    settled(&engine).await;
+    let reads = reads.load(Ordering::SeqCst);
+    assert!((1..=4).contains(&reads), "added back with the other file's pieces only, sampled: {reads} reads");
     assert_eq!(saved_pieces(dir.path(), &hash), 4, "nor saved: the other file's only");
     assert_eq!(progress(&engine, id).await, [0, 65536]);
     assert_eq!(find(&engine, id).await.status, Status::Seeding, "the other file seeds");
@@ -916,4 +924,25 @@ async fn a_peer_is_sent_of_a_file_written_by_hand_only_what_the_undo_of_its_move
         engine.stop().await;
         leecher.stop().await;
     }
+}
+
+/// Rule 6 at a start: a torrent whose let-go a crash cut short (its flag set) has what librqbit saved
+/// of it forgotten, so it's checked in full, and the flag is cleared; one without the flag keeps it.
+#[test]
+fn a_start_forgets_what_librqbit_saved_of_a_torrent_whose_let_go_a_crash_cut_short() {
+    let dir = temp();
+    let session = dir.path().join("session");
+    std::fs::create_dir_all(&session).unwrap();
+    let destination = proto::AbsolutePath::new(dir.path().join("downloads")).unwrap();
+    let record = |hash: &str, id, letting_go| {
+        std::fs::write(super::super::bitv::path(&session, hash), [0xff]).unwrap();
+        let mut record = super::super::store::Record::new(hash.into(), id, None, destination.clone(), Vec::new(), Default::default());
+        record.letting_go = letting_go;
+        record
+    };
+    let mut records = [record("aa", 1, true), record("bb", 2, false)];
+    super::super::actor::checks_at_start(&mut records, &session, &Default::default());
+    assert!(!super::super::bitv::path(&session, "aa").exists(), "forgotten: checked in full");
+    assert!(!records[0].letting_go, "cleared");
+    assert!(super::super::bitv::path(&session, "bb").exists(), "kept");
 }
