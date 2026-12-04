@@ -34,7 +34,7 @@ async fn a_file_overwritten_by_hand_is_checked_when_another_is_let_go_of() {
     std::fs::remove_file(file(dir, "a.bin")).unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
     let details = engine.details(id).await.unwrap();
-    assert!(details.files[b].mismatched && details.files[b].progress_bytes == 0, "checked: none of it is the torrent's");
+    assert!(details.files[b].mismatched && details.files[b].progress_bytes.is_none(), "checked: none of it is the torrent's");
     assert!(!notes(&engine, id).await.contains_key(&b), "not noted");
     assert!(std::fs::read(file(dir, "b.bin")).unwrap().iter().all(|&x| x == 0xee), "the person's, as it was");
     engine.stop().await;
@@ -63,8 +63,8 @@ async fn a_file_overwritten_while_stopped_is_checked_at_the_start() {
         if overwritten {
             wait_for(&engine, id, Status::FilesDontMatch).await;
             let details = engine.details(id).await.unwrap();
-            assert!(details.files[b].mismatched && details.files[b].progress_bytes == 0, "checked in full");
-            assert!(details.files.iter().filter(|f| f.index != b).all(|f| f.progress_bytes == 2 * PIECE as u64), "the rest whole");
+            assert!(details.files[b].mismatched, "checked in full");
+            assert!(details.files.iter().all(|f| f.progress_bytes.is_none()), "stopped: no file shows a number");
         } else {
             sampled(&engine, id).await;
             wait_for(&engine, id, Status::Seeding).await;
@@ -109,7 +109,7 @@ async fn the_undo_of_a_move_to_trash_tells_the_new_copy_after_a_restart() {
     let trashed: Vec<PathBuf> = std::fs::read_dir(dir.join("trash")).unwrap().flatten().map(|e| e.path()).collect();
     assert_eq!(trashed.len(), 1, "the new copy is in the Trash: {trashed:?}");
     until(&engine, id, |s| *s != Status::Checking).await;
-    assert_eq!(engine.details(id).await.unwrap().files[b].progress_bytes, 2 * PIECE as u64, "checked: the old copy is whole");
+    assert_eq!(engine.details(id).await.unwrap().files[b].progress_bytes, Some(2 * PIECE as u64), "checked: the old copy is whole");
     engine.stop().await;
 }
 

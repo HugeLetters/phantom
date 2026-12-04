@@ -494,7 +494,8 @@ impl Sut {
             .into_iter()
             // Nothing is known of one whose check was cancelled; one moving is put back by the stop.
             .filter(|t| reachable.contains(&t.id) && !matches!(t.status, Status::Checking | Status::Unchecked | Status::Moving { .. }))
-            .map(|t| (t.id, t.content.map_or(0, |c| c.progress_bytes)))
+            // A stopped one has no number to keep.
+            .filter_map(|t| Some((t.id, t.content?.progress_bytes?)))
             .collect()
     }
 
@@ -527,7 +528,7 @@ impl Sut {
         loop {
             let listed = self.rt.block_on(self.engine().listing());
             let Some(t) = listed.iter().find(|t| t.id == id) else { return };
-            let progress = t.content.as_ref().map_or(0, |c| c.progress_bytes);
+            let progress = t.content.and_then(|c| c.progress_bytes).unwrap_or(0);
             match t.status {
                 // Held at the gate: nothing arrives until it opens (a piece is read to be verified, as a
                 // check reads them).
@@ -1473,7 +1474,8 @@ impl Sut {
         // Check progress shows only while Checking: otherwise progress is pieces had (#141).
         for (&pack, &(id, ..)) in &self.model {
             let Some(t) = published.torrents.iter().find(|t| t.id == id) else { continue };
-            let shown = t.content.map_or(0, |c| c.progress_bytes);
+            // A stopped one shows no number.
+            let Some(shown) = t.content.and_then(|c| c.progress_bytes) else { continue };
             let valid = valid_on_disk(&self.folder_of(pack, &disk), pack);
             // Moving, its files are on their way: what it had is what it shows.
             assert!(

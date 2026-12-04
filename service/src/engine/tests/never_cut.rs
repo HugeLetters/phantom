@@ -234,7 +234,7 @@ async fn a_file_cut_off_as_its_drive_went_is_checked_and_downloaded_by_resume() 
             engine.command(id, TorrentCommand::Check).await.unwrap();
             wait_for(&engine, id, Status::Paused).await;
             let b = files_on(&engine, id).await[1].clone();
-            assert_eq!(b, ("b.bin".into(), PIECE as u64, false), "{case}: its whole piece kept");
+            assert_eq!(b, ("b.bin".into(), Some(PIECE as u64), false), "{case}: its whole piece kept");
         }
         engine.command(id, TorrentCommand::Resume).await.unwrap();
         wait_for(&engine, id, Status::Seeding).await;
@@ -291,7 +291,7 @@ async fn the_rest_of_a_returned_torrent_is_checked_in_full_once_the_file_is_set_
         let b = index_of(&engine, id, "b.bin").await;
         engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
         wait_for(&engine, id, Status::Downloading).await;
-        assert_eq!(files_on(&engine, id).await[0], ("a.bin".into(), PIECE as u64, false), "{started:?}");
+        assert_eq!(files_on(&engine, id).await[0], ("a.bin".into(), Some(PIECE as u64), false), "{started:?}");
         engine.stop().await;
     })
     .await;

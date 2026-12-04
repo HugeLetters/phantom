@@ -357,7 +357,7 @@ async fn move_using(engine: &Engine, dir: &Path, id: u64, choice: proto::Clash) 
 }
 
 /// What each file of torrent `id` shows it has, by name.
-async fn shown_had(engine: &Engine, id: u64) -> std::collections::BTreeMap<String, u64> {
+async fn shown_had(engine: &Engine, id: u64) -> std::collections::BTreeMap<String, Option<u64>> {
     let files = engine.details(id).await.unwrap().files;
     files.into_iter().map(|f| (f.path.to_string_lossy().into_owned(), f.progress_bytes)).collect()
 }
@@ -425,7 +425,7 @@ async fn moved_missing(then: MovedThen) {
     let there = elsewhere.join("b.bin");
     assert!(!there.exists(), "{then:?}: the person's file didn't move");
     if then != MovedThen::Copied {
-        assert_eq!(shown_had(&engine, id).await["a.bin"], 0, "not checked yet");
+        assert_eq!(shown_had(&engine, id).await["a.bin"], None, "stopped: no number");
     }
     match then {
         MovedThen::Copied | MovedThen::CrashInIt => {}
@@ -454,7 +454,7 @@ async fn moved_missing(then: MovedThen) {
             std::fs::rename(&own, &there).unwrap();
             until(&engine, id, |s| !matches!(s, Status::MissingFiles | Status::Checking)).await;
             let had = shown_had(&engine, id).await;
-            assert_eq!((had["a.bin"], had["b.bin"], had["c.bin"]), (0, 2 * PIECE as u64, 2 * PIECE as u64));
+            assert_eq!((had["a.bin"], had["b.bin"], had["c.bin"]), (None, None, None), "stopped: no number");
             assert_eq!(std::fs::read(&b).unwrap(), other());
             return engine.stop().await;
         }
@@ -464,14 +464,14 @@ async fn moved_missing(then: MovedThen) {
             until(&engine, id, |s| !matches!(s, Status::MissingFiles | Status::Checking)).await;
             judged(&engine, id).await;
             until(&engine, id, |s| !matches!(s, Status::MissingFiles | Status::Checking)).await;
-            assert_eq!(shown_had(&engine, id).await["a.bin"], 0, "checked, nothing of it matched");
+            assert_eq!(shown_had(&engine, id).await["a.bin"], None, "checked, nothing of it matched: stopped, no number");
             assert_eq!(std::fs::read(&b).unwrap(), other());
             return engine.stop().await;
         }
     }
     judged(&engine, id).await;
     wait_for(&engine, id, stopped).await;
-    assert_eq!(shown_had(&engine, id).await["a.bin"], 0, "{then:?}");
+    assert_eq!(shown_had(&engine, id).await["a.bin"], None, "{then:?}");
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}");
     // Resume downloads only what's gone: the file it took as a.bin is the person's, nothing of which
     // matched (#374). Its files don't match, and neither of the person's is written.

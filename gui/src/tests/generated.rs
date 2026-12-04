@@ -1421,7 +1421,10 @@ impl StateMachineTest for Screen {
                     && now.priority == proto::Priority::Normal
                     && reachable
                 {
-                    assert!(now.on_disk && !now.missing && now.progress_bytes == 0, "set Normal, made again from nothing: {now:?}");
+                    assert!(
+                        now.on_disk && !now.missing && now.progress_bytes.unwrap_or(0) == 0,
+                        "set Normal, made again from nothing: {now:?}"
+                    );
                 }
             }
             Action::FileOpen { row, double, more } => {
@@ -1493,7 +1496,7 @@ impl StateMachineTest for Screen {
                 // Let go of only while nothing runs on it: a priority waits behind a move.
                 let idle = reachable(rt);
                 if let Some(gone) = file(rt).filter(|f| f.priority == proto::Priority::Off && !f.on_disk) {
-                    assert_eq!(gone.progress_bytes, 0, "Off and gone, it has none of it: {gone:?}");
+                    assert_eq!(gone.progress_bytes.unwrap_or(0), 0, "Off and gone, it has none of it: {gone:?}");
                     press(rt, &format!("files/viewport/rows/{row}"));
                     right_click(rt, &format!("files/viewport/rows/{row}/path"));
                     if let Some(drawn) = drawn_menu(rt, "file-menu") {
@@ -1511,14 +1514,17 @@ impl StateMachineTest for Screen {
                         sut.disk.change(DiskChange::FilesPutBack { id: ALBUM, files: vec![*row] });
                         step(rt);
                         if let Some(now) = file(rt).filter(|f| f.on_disk && idle) {
-                            assert_eq!(now.progress_bytes, 0, "put back by hand once let go of, it has none of it: {now:?}");
+                            assert_eq!(now.progress_bytes.unwrap_or(0), 0, "put back by hand once let go of, it has none of it: {now:?}");
                         }
                     } else {
                         press(rt, &format!("files/viewport/rows/{row}/priority"));
                         if let Some(now) = file(rt).filter(|f| f.priority == proto::Priority::Normal)
                             && reachable(rt)
                         {
-                            assert!(now.on_disk && !now.missing && now.progress_bytes == 0, "set Normal, made again from nothing: {now:?}");
+                            assert!(
+                                now.on_disk && !now.missing && now.progress_bytes.unwrap_or(0) == 0,
+                                "set Normal, made again from nothing: {now:?}"
+                            );
                         }
                     }
                 }
@@ -1729,20 +1735,26 @@ impl StateMachineTest for Screen {
                 "torrent {}'s status",
                 t.id
             );
-            // Its progress is what it has, but while it moves: what's copied of what it copies (#24).
+            // Its progress is what it has, but while it moves: what's copied of what it copies (#24); "—"
+            // while it's stopped (ADR 0015, rule 3).
             let fraction = match (&t.status, t.content) {
-                (Status::Moving { done, total }, _) if *total > 0 => Some((*done as f64 / *total as f64) as f32),
+                (Status::Moving { done, total }, _) if *total > 0 => Some(Some((*done as f64 / *total as f64) as f32)),
                 (_, Some(c)) => Some(c.progress()),
                 (_, None) => None,
             };
             if let Some(f) = fraction {
                 let shown = cells[&t.id].get("progress").cloned();
-                assert_eq!(shown, Some(format!("{:.0}%", (f * 100.0).floor())), "torrent {}'s progress, as {:?}", t.id, t.status);
+                assert_eq!(shown, Some(percent(f)), "torrent {}'s progress, as {:?}", t.id, t.status);
             }
             // Its sizes are known exactly once its info is (#98).
             assert_eq!(t.content.is_none(), t.status == Status::FetchingInfo, "torrent {}: {t:?}", t.id);
             if let Some(c) = t.content {
-                assert!(c.progress_bytes <= c.size_bytes && c.size_bytes <= c.full_size_bytes, "torrent {}: {t:?}", t.id);
+                assert!(t.status.stopped().is_none() || c.progress_bytes.is_none(), "torrent {} is stopped: no number: {t:?}", t.id);
+                assert!(
+                    c.progress_bytes.is_none_or(|had| had <= c.size_bytes) && c.size_bytes <= c.full_size_bytes,
+                    "torrent {}: {t:?}",
+                    t.id
+                );
                 assert_eq!(cells[&t.id].get("size"), Some(&client::display::bytes(c.size_bytes)), "torrent {}'s size", t.id);
             }
         }
@@ -1800,10 +1812,12 @@ impl StateMachineTest for Screen {
             assert_eq!(shown.as_deref() == Some("Missing"), f.missing, "file {}: {f:?}", f.index);
             // One set Off and not on disk has none of it (#276), whatever it had.
             if f.priority == proto::Priority::Off && !f.on_disk {
-                assert_eq!(f.progress_bytes, 0, "file {} is Off and not on disk: {f:?}", f.index);
+                assert_eq!(f.progress_bytes.unwrap_or(0), 0, "file {} is Off and not on disk: {f:?}", f.index);
             }
+            // A stopped torrent's files show no number, every one of them.
+            assert!(t.status.stopped().is_none() || f.progress_bytes.is_none(), "file {} of a stopped torrent: {f:?}", f.index);
             if !f.missing {
-                assert_eq!(shown, Some(format!("{:.0}%", (f.progress() * 100.0).floor())), "file {}'s progress: {f:?}", f.index);
+                assert_eq!(shown, Some(percent(f.progress())), "file {}'s progress: {f:?}", f.index);
             }
         }
     }
@@ -2606,4 +2620,9 @@ fn in_the_list(path: &str) -> bool {
 /// The path of the element focused now, if any.
 fn focused_path(rt: &Runtime<Phantom>) -> Option<String> {
     rt.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path)
+}
+
+/// A bar's label as the Phantom theme draws it: the percentage rounded down, or "—" with no number.
+fn percent(fraction: Option<f32>) -> String {
+    fraction.map_or_else(|| "—".into(), |f| format!("{:.0}%", (f * 100.0).floor()))
 }

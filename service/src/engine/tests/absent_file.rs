@@ -248,7 +248,7 @@ async fn a_file_missing_before_its_destination_went_stays_missing_until_it_is_pu
             wait_for(&engine, id, Status::Seeding).await;
         } else {
             assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "{case}");
-            assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), 0, true), "{case}");
+            assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, true), "{case}");
             assert!(!file(dir, "b.bin").exists(), "{case}");
             assert_eq!(librqbit_torrent(&engine, id).await, added, "{case}");
         }

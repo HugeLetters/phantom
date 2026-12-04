@@ -116,8 +116,8 @@ async fn a_crash_checks_only_the_torrent_written_after_its_note() {
     let engine = started(dir, &gate, &[downloading], &[(seeding, Status::Seeding)]).await;
     gate.hold(false);
     wait_for(&engine, downloading, Status::Downloading).await;
-    let had: Vec<u64> = files_on(&engine, downloading).await.iter().map(|f| f.1).collect();
-    assert_eq!(had, [FULL, FULL, 0], "what its check read");
+    let had: Vec<Option<u64>> = files_on(&engine, downloading).await.iter().map(|f| f.1).collect();
+    assert_eq!(had, [Some(FULL), Some(FULL), Some(0)], "what its check read");
     engine.stop().await;
 }
 
@@ -135,8 +135,8 @@ async fn a_quit_mid_download_starts_at_once() {
     engine.stop().await;
 
     let engine = started(dir, &gate, &[], &[(downloading, Status::Downloading), (seeding, Status::Seeding)]).await;
-    let had: Vec<u64> = files_on(&engine, downloading).await.iter().map(|f| f.1).collect();
-    assert_eq!(had, [FULL, FULL, 0], "the pieces it saved");
+    let had: Vec<Option<u64>> = files_on(&engine, downloading).await.iter().map(|f| f.1).collect();
+    assert_eq!(had, [Some(FULL), Some(FULL), Some(0)], "the pieces it saved");
     engine.stop().await;
 }
 

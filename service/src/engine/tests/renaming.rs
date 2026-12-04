@@ -65,7 +65,7 @@ async fn a_renamed_torrent_keeps_its_progress_running_paused_or_checked() {
         assert_eq!(t.location, at(downloads.join("Album (2024)")));
         assert_eq!(bytes_in(&downloads.join("Album (2024)")), before, "paused {paused}: every file, under the new name");
         assert!(!downloads.join("pack").exists(), "paused {paused}: nothing at the old name");
-        assert_eq!(t.content.unwrap().progress_bytes, (pieces * PIECE) as u64, "paused {paused}: everything it had");
+        assert_eq!(t.content.unwrap().progress_bytes, Some((pieces * PIECE) as u64), "paused {paused}: everything it had");
         assert_eq!(saved_pieces(dir.path(), &hash), pieces as u64);
         let read = reads.load(Ordering::SeqCst);
         assert!(read < pieces / 2, "paused {paused}: sampled, not checked in full ({pieces} pieces): {read} reads");
@@ -145,7 +145,7 @@ async fn a_torrent_of_one_file_has_its_file_renamed_and_keeps_it_after_a_restart
     let t = find(&engine, id).await;
     assert_eq!((t.name.as_deref(), t.original_name.as_deref()), (Some("renamed.bin"), Some("one.bin")));
     assert_eq!(t.location, at(downloads.join("renamed.bin")));
-    assert_eq!(t.content.unwrap().progress_bytes, (2 * PIECE) as u64);
+    assert_eq!(t.content.unwrap().progress_bytes, Some((2 * PIECE) as u64));
     assert!(!downloads.join("one.bin").exists(), "nothing made at the info's name");
     engine.stop().await;
 }
@@ -319,7 +319,7 @@ async fn a_crash_mid_rename_is_put_back_or_finished_at_the_start() {
         assert_eq!((t.name.as_deref(), t.location), (Some(name), at(downloads.join(name))), "once moved {once_moved}");
         assert_eq!(bytes_in(&downloads.join(name)), before, "once moved {once_moved}");
         assert!(!downloads.join(other).exists(), "once moved {once_moved}");
-        assert_eq!(t.content.unwrap().progress_bytes, 3 * FULL, "once moved {once_moved}");
+        assert_eq!(t.content.unwrap().progress_bytes, Some(3 * FULL), "once moved {once_moved}");
         match once_moved {
             false => assert!(super::stack(&engine).await.is_empty(), "put back: nothing to undo"),
             true => {
@@ -352,7 +352,7 @@ async fn a_restart_keeps_the_new_name() {
     wait_for(&engine, id, Status::Seeding).await;
     let t = find(&engine, id).await;
     assert_eq!((t.name.as_deref(), t.original_name.as_deref(), t.location), (Some("Kept"), Some("pack"), at(downloads.join("Kept"))));
-    assert_eq!(t.content.unwrap().progress_bytes, 3 * FULL);
+    assert_eq!(t.content.unwrap().progress_bytes, Some(3 * FULL));
     assert!(!downloads.join("pack").exists(), "nothing made at the info's name");
     assert_eq!(super::stack(&engine).await, [UndoAction::Rename], "still undoable");
     engine.stop().await;
@@ -453,7 +453,7 @@ async fn a_file_put_back_under_a_rename_is_counted_whichever_order_they_are_undo
         assert_eq!(bytes_in(&downloads.join("pack")), before, "rename_first {rename_first}: everything is back");
         wait_for(&engine, id, Status::Seeding).await;
         let counted = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect::<Vec<_>>();
-        assert_eq!(counted, [FULL, FULL, FULL], "rename_first {rename_first}: the file put back is counted");
+        assert_eq!(counted, [Some(FULL); 3], "rename_first {rename_first}: the file put back is counted");
         engine.stop().await;
     }
 }

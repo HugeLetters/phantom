@@ -521,6 +521,7 @@ struct Stash {
 
 /// What the model knows of a pack, as [`counting::counted`] decides from it.
 struct Facts {
+    stopped: bool,
     check: counting::Check,
     librqbit: counting::Held,
     files: Vec<counting::File>,
@@ -530,17 +531,14 @@ impl Pack {
     /// What it knows of the pack, for [`counting`] to decide what's shown had: its own facts, worked
     /// out as the model does, never what's counted.
     fn counting(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> Facts {
+        // Stopped, it shows no number (ADR 0015, rule 3); nor while nothing is known of what it has.
+        let stopped = self.unchecked || self.status().stopped().is_some();
         let check = match self.status() {
-            _ if self.unchecked => counting::Check::Cancelled,
             Status::Checking => counting::Check::UnderWay { checked: 0 },
             _ => counting::Check::Done,
         };
-        // Away, partly deleted too (#694, #724); out of librqbit since a restart or a Move.
-        let librqbit = match (self.unavailable, self.out) {
-            (true, _) => counting::Held::Away,
-            (false, true) => counting::Held::Out,
-            (false, false) => counting::Held::Holds,
-        };
+        // Out of librqbit since a restart or a Move.
+        let librqbit = if self.out { counting::Held::Out } else { counting::Held::Holds };
         // One whose files don't match: a file not its own.
         let theirs = |f: usize| matches!(self.status(), Status::FilesDontMatch) && self.dont_match.contains(&f);
         // The file at its path isn't the one noted. Away, nothing looks at its paths: those replaced as
@@ -572,7 +570,7 @@ impl Pack {
                 note: if differs(f) { counting::Note::Differs } else { counting::Note::Same },
             })
             .collect();
-        Facts { check, librqbit, files }
+        Facts { stopped, check, librqbit, files }
     }
 
     /// File `f` is let go of (rule 6): librqbit's handle is closed, none of its pieces are had, and its
@@ -1832,16 +1830,17 @@ impl Model {
                 Torrent::Magnet => Listed {
                     id,
                     status: Status::FetchingInfo,
-                    progress_bytes: 0,
+                    progress_bytes: None,
                     files: Vec::new(),
-                    unchecked_progress: Vec::new(),
+                    numbered: Vec::new(),
                     leaves: BTreeSet::new(),
                 },
                 Torrent::Pack(p) => {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
                     let facts = p.counting(disk, inodes);
-                    let check = facts.check;
-                    let counted = counting::counted(&counting::Torrent { check, librqbit: facts.librqbit, files: &facts.files });
+                    let torrent =
+                        counting::Torrent { stopped: facts.stopped, check: facts.check, librqbit: facts.librqbit, files: &facts.files };
+                    let counted = counting::counted(&torrent);
                     // How far a check has got isn't the model's to say (it passes none read).
                     let progress_bytes = counted.progress.bytes();
                     // Listed again as it was while its aborted Delete is undone: its details come once it's back.
@@ -1863,7 +1862,7 @@ impl Model {
                         status: p.status(),
                         progress_bytes,
                         files,
-                        unchecked_progress: if p.unchecked && !p.deleting { vec![0; FILES] } else { Vec::new() },
+                        numbered: if p.deleting { Vec::new() } else { vec![!facts.stopped; FILES] },
                         // Not while its files are away, its Delete waits (no details are listed), or a check is due, under way
                         // or cancelled: what each note names then is a race with the check no status shows (the SUT's side says the same).
                         leaves: if self.unavailable[p.pack] || p.checking || p.unchecked || p.deleting {
@@ -1964,12 +1963,13 @@ struct View {
 struct Listed {
     id: TorrentId,
     status: Status,
-    progress_bytes: u64,
+    /// None while it's stopped (ADR 0015, rule 3): never a number.
+    progress_bytes: Option<u64>,
     /// Each file's priority, whether it's marked missing, and whether it's on disk, by index.
     files: Vec<(Priority, bool, bool)>,
-    /// What the pane shows of each file's progress, of a torrent not checked: nothing is known of
-    /// any (whether it says Missing files or not); not compared of the others.
-    unchecked_progress: Vec<u64>,
+    /// Whether the pane shows a number for each file, by index: none of any while it's stopped (Q1 of
+    /// ADR 0015 step 6).
+    numbered: Vec<bool>,
     /// The files a Delete leaves where they are, as its last check (or a grant since) found them not
     /// its own (the record's `theirs`): compared so a step waits for a check no status shows, such as
     /// one a grant starts once the torrent runs again (#691). Not one whose note names the file at its
@@ -3114,9 +3114,6 @@ impl Sut {
     fn view(&self) -> View {
         let engine = self.engine();
         let listing = self.rt.block_on(engine.listing());
-        let unchecked: BTreeSet<TorrentId> = self.rt.block_on(
-            engine.inspect(|actor| actor.torrents.iter().filter(|(_, t)| t.lifecycle.phase.unchecked()).map(|(id, _)| *id).collect()),
-        );
         let theirs: BTreeMap<TorrentId, BTreeSet<usize>> = self.rt.block_on(engine.inspect(|actor| {
             actor
                 .torrents
@@ -3135,14 +3132,14 @@ impl Sut {
                     Ok(details) => details.files.iter().map(|f| (f.priority, f.missing, f.on_disk)).collect(),
                     Err(_) => Vec::new(),
                 };
-                let unchecked_progress = match &details {
-                    Ok(details) if unchecked.contains(&t.id) => details.files.iter().map(|f| f.progress_bytes).collect(),
-                    _ => Vec::new(),
+                let numbered = match &details {
+                    Ok(details) => details.files.iter().map(|f| f.progress_bytes.is_some()).collect(),
+                    Err(_) => Vec::new(),
                 };
                 // How far a check has got isn't the model's to say.
                 let progress = match t.status {
-                    Status::Checking => 0,
-                    _ => t.content.map_or(0, |c| c.progress_bytes),
+                    Status::Checking => Some(0),
+                    _ => t.content.and_then(|c| c.progress_bytes),
                 };
                 // The reason's path with the case's dir as `/`, and the pack's other destination as
                 // its own, as in the model.
@@ -3164,7 +3161,7 @@ impl Sut {
                     Status::Checking | Status::Unchecked => BTreeSet::new(),
                     _ => theirs.get(&t.id).map(|l| l.iter().copied().filter(gets).collect()).unwrap_or_default(),
                 };
-                Listed { id: t.id, status, progress_bytes: progress, files, unchecked_progress, leaves }
+                Listed { id: t.id, status, progress_bytes: progress, files, numbered, leaves }
             })
             .collect();
         let disk = std::array::from_fn(|k| std::array::from_fn(|f| on_disk(&self.file(k, f), &self.content(k, f))));

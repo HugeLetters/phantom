@@ -13,8 +13,8 @@
 //!   selected) spring toward their targets across frames ([ADR 0010]);
 //! - slots for blocks that take handlers (a button, a list row), the handlers attached around
 //!   what the theme draws;
-//! - a wider progress input than a fraction: P5 draws its bar by the torrent's status and by
-//!   selection.
+//! - selection as a progress input: P5 draws its bar by selection too (the torrent's stopped
+//!   status it has: [`super::Bar`]).
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-themes-override-building-blocks.md
 //! [ADR 0010]: ../../../docs/adr/0010-component-state-as-eased-amounts.md
@@ -24,10 +24,10 @@ use std::rc::Rc;
 use machine::Every;
 use rune::El;
 
-use super::{BandSide, Icon, Tone, Ui};
+use super::{BandSide, Bar, Icon, Tone, Ui};
 
-/// Draws a progress bar: `fraction` from 0.0 to 1.0.
-pub type ProgressBar = Rc<dyn Fn(&Ui, f32) -> El>;
+/// Draws a progress bar: a fraction, or a torrent stopped with no number and why ([`Bar`]).
+pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
 /// Draws a dot in the color of `tone`.
 pub type StatusDot = Rc<dyn Fn(&Ui, Tone) -> El>;
 /// Draws one tab, selected or not: the screen keys it and gives it its press.

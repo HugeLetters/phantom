@@ -132,30 +132,3 @@ async fn the_folders_watched_follow_the_torrents() {
     assert_eq!(watched().await, BTreeMap::new());
     engine.stop().await;
 }
-
-/// #740: a file deleted by hand and put back is judged by the check its return sets off, which
-/// notes it as the torrent's. The destination then goes before any size check looks again: what
-/// was had of the file is still shown, as that check read it, not hidden as a file replaced by hand.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_file_put_back_and_checked_is_counted_once_its_destination_goes_before_another_look() {
-    let dir = temp();
-    let (engine, id) = watched_pack(dir.path()).await;
-    let downloads = dir.path().join("downloads");
-    let c = downloads.join("pack/c.bin");
-    let own = std::fs::read(&c).unwrap();
-    let whole = find(&engine, id).await.content.unwrap().progress_bytes;
-    std::fs::remove_file(&c).unwrap();
-    wait_for(&engine, id, Status::MissingFiles).await;
-    // Whole as it lands: the watcher hears it once.
-    let aside = dir.path().join("c.bin");
-    std::fs::write(&aside, &own).unwrap();
-    std::fs::rename(&aside, &c).unwrap();
-    wait_for(&engine, id, Status::Seeding).await;
-    std::fs::rename(&downloads, dir.path().join("away")).unwrap();
-    // The watcher doesn't hear its own destination go: told so, as the regular size check would.
-    let pack = downloads.join("pack");
-    engine.inspect(move |a| a.heard(vec![pack])).await;
-    until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
-    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, whole, "c.bin as the check read it");
-    engine.stop().await;
-}

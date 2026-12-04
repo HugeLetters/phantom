@@ -57,7 +57,7 @@ fn a_remove_is_undone_across_a_restart_of_the_service() {
     until(|| back().torrents.iter().any(checked));
     let listed = back();
     let back = listed.torrents.iter().find(|t| t.id == added.id).expect("back under its id");
-    assert_eq!(back.content.map(|c| c.progress_bytes), Some(60_000), "with what it had");
+    assert_eq!(back.content.and_then(|c| c.progress_bytes), Some(60_000), "with what it had");
     assert!(listed.undo.is_empty());
 
     // Two more, removed with it in one request: one entry, one Undo for the three.

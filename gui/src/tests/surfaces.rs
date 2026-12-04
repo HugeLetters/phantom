@@ -203,7 +203,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         index,
         path: path.into(),
         size_bytes: MIB,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority: Priority::Normal,
         missing: false,
         mismatched: false,

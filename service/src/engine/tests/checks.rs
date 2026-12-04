@@ -44,7 +44,7 @@ async fn a_check_of_a_stopped_torrent_changes_nothing_on_disk() {
     for step in ["added", "checked"] {
         assert_eq!(as_it_is(&downloads.join("pack/a.bin")), before, "{step}: the short one as it was");
         assert!(!downloads.join("pack/b.bin").exists(), "{step}: nothing made");
-        assert_eq!(engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).sum::<u64>(), PIECE as u64);
+        assert_eq!(engine.details(id).await.unwrap().files.iter().filter_map(|f| f.progress_bytes).sum::<u64>(), PIECE as u64);
         engine.command(id, TorrentCommand::Check).await.unwrap();
         until(&engine, id, |s| *s == Status::Paused).await;
     }

@@ -102,7 +102,7 @@ fn tracks(n: usize) -> Vec<File> {
         index,
         path: format!("{index:02} Track.flac").into(),
         size_bytes: 10 * MIB,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority: Priority::Normal,
         missing: false,
         mismatched: false,
@@ -508,7 +508,7 @@ pub(super) fn tears(name: &str) -> MemoryService {
         index,
         path: format!("{index}.mkv").into(),
         size_bytes,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority,
         missing: false,
         mismatched: false,
@@ -642,7 +642,7 @@ fn the_path_line_says_why_it_needs_the_user() {
         (MemoryService::new().with_torrents(vec![failed(Status::Error { failure: TorrentFailure::DiskFull })]), Some("The disk is full")),
         (
             MemoryService::new().with_torrents(vec![TorrentInfo {
-                content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: 1 << 30 }),
+                content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: Some(1 << 30) }),
                 ..failed(Status::Done { reached: Some(proto::Reached::Ratio(ratio)) })
             }]),
             None,
@@ -933,7 +933,7 @@ fn the_info_tab_has_the_seeding_limit_and_the_original_name() {
     let ratio = proto::Ratio::new(200).unwrap();
     let done = TorrentInfo {
         status: Status::Done { reached: Some(proto::Reached::Ratio(ratio)) },
-        content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: 1 << 30 }),
+        content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: Some(1 << 30) }),
         uploaded_bytes: 2 << 30,
         original_name: Some("Big Buck Bunny (2008)".into()),
         ..torrent(1, "Bunny")

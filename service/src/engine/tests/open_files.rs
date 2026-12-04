@@ -137,8 +137,8 @@ async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!((was(), now()), (0, 1), "checked");
-    let had: Vec<u64> = files_on(&engine, id).await.into_iter().map(|f| f.1).collect();
-    assert_eq!(had, [FULL, 0, FULL]);
+    let had: Vec<Option<u64>> = files_on(&engine, id).await.into_iter().map(|f| f.1).collect();
+    assert_eq!(had, [None; 3], "stopped, Files don't match: no number");
     assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), theirs, "a check changes none of it");
     engine.stop().await;
 }

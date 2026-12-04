@@ -301,6 +301,16 @@ impl State {
         })
     }
 
+    /// Why it shows no progress number, while it's stopped (ADR 0015, rule 3): its Status's, or
+    /// Unchecked while nothing is known of what it has (a Move or Delete from Unchecked under way, or
+    /// partly deleted while Unchecked). None while it runs, checks or moves.
+    pub fn stopped(&self) -> Option<proto::Stopped> {
+        if self.phase.unchecked() {
+            return Some(proto::Stopped::Unchecked);
+        }
+        self.status(false).as_ref().and_then(Status::stopped)
+    }
+
     /// What each action would do to it now ([`answer`]).
     pub fn actions(&self) -> Actions {
         Actions::new(|action| answer(self, action))

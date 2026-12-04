@@ -62,7 +62,7 @@ async fn counted(engine: &Engine, id: u64) -> Vec<u64> {
 async fn had(engine: &Engine, id: u64) -> (Vec<u64>, Vec<u64>) {
     let details = engine.details(id).await.unwrap();
     let kept = engine.inspect(move |a| super::super::actor::progress(&a.torrents[&id])).await;
-    (details.files.iter().map(|f| f.progress_bytes).collect(), kept)
+    (details.files.iter().map(|f| f.progress_bytes.unwrap_or(0)).collect(), kept)
 }
 
 async fn wait_until(what: &str, mut met: impl AsyncFnMut() -> bool) {
@@ -118,7 +118,7 @@ fn a_piece_had_as_the_torrent_is_paused_is_counted() {
         assert_eq!(own, A + B - u64::from(PIECE_LENGTH), "librqbit's own count misses it: if not, ours needn't be made");
         wait_until("all of it is had", async || all_had(had(&engine, id).await)).await;
         let content = find(&engine, id).await.content.unwrap();
-        assert_eq!((content.progress_bytes, content.size_bytes), (A + B, A + B));
+        assert_eq!((content.progress_bytes, content.size_bytes), (Some(A + B), A + B));
         engine.stop().await;
     });
     runtime.shutdown_background();

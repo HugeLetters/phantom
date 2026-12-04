@@ -439,9 +439,9 @@ fn print_listing(torrents: &[TorrentInfo]) {
         "ID", "STATUS", "DONE", "SIZE", "DOWN", "UP", "PEERS", "ETA"
     );
     for t in torrents {
-        // Unknown until the torrent's info arrives.
+        // Unknown until the torrent's info arrives; no number while it's stopped.
         let (done, size) = match &t.content {
-            Some(c) => (format!("{:.1}%", c.progress() * 100.0), display::bytes(c.size_bytes)),
+            Some(c) => (percent(c.progress()), display::bytes(c.size_bytes)),
             None => ("-".into(), "-".into()),
         };
         println!(
@@ -463,11 +463,16 @@ fn print_listing(torrents: &[TorrentInfo]) {
     }
 }
 
+/// A fraction as a percentage, or "—" for a stopped torrent's, which has no number.
+fn percent(fraction: Option<f32>) -> String {
+    fraction.map_or_else(|| "—".into(), |f| format!("{:.1}%", f * 100.0))
+}
+
 fn print_files(details: &Details) {
     println!("{}", details.location.display());
     println!("{:>5}  {:>7}  {:>10}  {:<8}  PATH", "INDEX", "DONE", "SIZE", "PRIORITY");
     for f in &details.files {
-        let done = if f.missing { "missing".into() } else { format!("{:.1}%", f.progress() * 100.0) };
+        let done = if f.missing { "missing".into() } else { percent(f.progress()) };
         println!(
             "{:>5}  {:>7}  {:>10}  {:<8}  {}",
             f.index,

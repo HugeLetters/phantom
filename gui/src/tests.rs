@@ -353,7 +353,7 @@ pub(crate) fn torrent(id: TorrentId, name: &str) -> TorrentInfo {
         info_hash: format!("{id:040x}"),
         name: Some(name.into()),
         status: Status::Downloading,
-        content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: 0 }),
+        content: Some(Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: Some(0) }),
         uploaded_bytes: 0,
         download_bytes_per_sec: 1 << 20,
         upload_bytes_per_sec: 0,
@@ -373,7 +373,7 @@ fn with_an_album() -> MemoryService {
         index,
         path: path.into(),
         size_bytes: mib * MIB,
-        progress_bytes: 0,
+        progress_bytes: Some(0),
         priority: Priority::Normal,
         missing: false,
         mismatched: false,
@@ -483,7 +483,7 @@ fn a_submitted_magnet_fetches_info_then_downloads() {
     let t = &rt.state.torrents[0];
     assert_eq!(t.id, id, "the same torrent, once its info arrived");
     assert_eq!(t.status, Status::Downloading);
-    assert!(t.content.unwrap().progress_bytes > 0, "and it's downloading");
+    assert!(t.content.unwrap().progress_bytes > Some(0), "and it's downloading");
 }
 
 #[test]
@@ -558,7 +558,7 @@ fn a_torrent_paused_while_fetching_info_lands_paused_and_resumes() {
 
     wait(&mut rt, 3.0);
     assert_eq!(rt.state.torrents[0].status, Status::Paused, "its info arrived, and it didn't download");
-    assert_eq!(rt.state.torrents[0].content.unwrap().progress_bytes, 0);
+    assert_eq!(rt.state.torrents[0].content.unwrap().progress_bytes, Some(0));
     tap(&mut rt, &format!("rows/{id}/toggle"));
     assert_eq!(rt.state.torrents[0].status, Status::Downloading);
 }
@@ -567,7 +567,7 @@ fn a_torrent_paused_while_fetching_info_lands_paused_and_resumes() {
 fn a_complete_torrent_paused_is_done() {
     let mut seeding = torrent(0, "a");
     seeding.status = Status::Seeding;
-    seeding.content = seeding.content.map(|c| Content { progress_bytes: c.size_bytes, ..c });
+    seeding.content = seeding.content.map(|c| Content { progress_bytes: Some(c.size_bytes), ..c });
     let mut rt = app(MemoryService::new().with_torrents(vec![seeding]));
     tap(&mut rt, "rows/0/toggle");
     assert_eq!(rt.state.torrents[0].status, Status::Done { reached: None });
@@ -804,7 +804,7 @@ fn every_file_off_finishes_the_torrent() {
     let t = find_torrent(&rt, 1);
     assert_eq!((t.content.unwrap().size_bytes, t.content.unwrap().full_size_bytes), (0, 600 * MIB));
     assert_eq!(t.status, Status::Seeding, "nothing left to get");
-    assert_eq!(t.content.unwrap().progress(), 1.0);
+    assert_eq!(t.content.unwrap().progress(), Some(1.0));
 
     click_priority(&mut rt, 0);
     settle(&mut rt);
@@ -1124,7 +1124,7 @@ fn download_over_them_checks_the_torrent_and_downloads_its_files() {
 fn a_delete_leaves_the_persons_file_which_the_torrent_added_again_doesnt_match() {
     // Of the size the fake gives a torrent added from a file, so the same torrent is added again.
     let zero = TorrentInfo {
-        content: Some(Content { size_bytes: 700 * MIB, full_size_bytes: 700 * MIB, progress_bytes: 0 }),
+        content: Some(Content { size_bytes: 700 * MIB, full_size_bytes: 700 * MIB, progress_bytes: Some(0) }),
         ..torrent(0, "Zero")
     };
     let mut rt = app(MemoryService::new().with_torrents(vec![zero]).with_not_its_own(0, &[0]));
@@ -1196,7 +1196,7 @@ fn resuming_a_torrent_missing_files_checks_it_then_downloads_them_again() {
 fn check_checks_a_torrent_and_leaves_it_running_or_stopped() {
     let mut seeding = torrent(0, "a");
     seeding.status = Status::Seeding;
-    seeding.content = seeding.content.map(|c| Content { progress_bytes: c.size_bytes, ..c });
+    seeding.content = seeding.content.map(|c| Content { progress_bytes: Some(c.size_bytes), ..c });
     let mut rt = app(MemoryService::new().with_torrents(vec![seeding, torrent(1, "b")]));
     tap(&mut rt, "rows/0");
     settle(&mut rt);
@@ -1217,7 +1217,7 @@ fn check_checks_a_torrent_and_leaves_it_running_or_stopped() {
 fn cancel_check_is_offered_only_while_checking_and_leaves_the_torrent_not_checked_until_it_is_checked_again() {
     let mut seeding = torrent(0, "a");
     seeding.status = Status::Seeding;
-    seeding.content = seeding.content.map(|c| Content { progress_bytes: c.size_bytes, ..c });
+    seeding.content = seeding.content.map(|c| Content { progress_bytes: Some(c.size_bytes), ..c });
     let mut rt = app(MemoryService::new().with_torrents(vec![seeding]));
     tap(&mut rt, "rows/0");
     settle(&mut rt);
@@ -1232,7 +1232,7 @@ fn cancel_check_is_offered_only_while_checking_and_leaves_the_torrent_not_checke
     row_pick(&mut rt, 0, "Cancel check");
     wait(&mut rt, 1.5);
     let t = find_torrent(&rt, 0);
-    assert_eq!((&t.status, t.content.unwrap().progress_bytes), (&Status::Unchecked, 0), "no progress known, and it doesn't end as checked");
+    assert_eq!((&t.status, t.content.unwrap().progress_bytes), (&Status::Unchecked, None), "no number, and it doesn't end as checked");
     assert_eq!(client::display::status(&t.status), "Unchecked");
     assert!(!row_menu(&mut rt, 0).contains(&"Cancel check".to_owned()), "once it's not checked there's nothing to cancel");
     // Resume is a check, as from Missing files.
@@ -1575,7 +1575,7 @@ fn files_deleted_outside_phantom_stop_the_torrent_and_putting_them_back_checks_i
     tap(&mut rt, "rows/1");
     wait(&mut rt, 1.0);
     let before = find_torrent(&rt, 1).content.unwrap().progress_bytes;
-    assert!(before > 0, "it has downloaded some");
+    assert!(before > Some(0), "it has downloaded some");
 
     disk.change(DiskChange::FilesDeleted { id: 1, files: vec![0, 1] });
     settle(&mut rt);
@@ -2215,7 +2215,7 @@ fn an_undo_that_fails_takes_its_row_away_with_one_notice() {
 fn a_torrent_partly_deleted_while_unchecked_shows_no_progress() {
     let mut seeding = torrent(0, "a");
     seeding.status = Status::Seeding;
-    seeding.content = seeding.content.map(|c| Content { progress_bytes: c.size_bytes, ..c });
+    seeding.content = seeding.content.map(|c| Content { progress_bytes: Some(c.size_bytes), ..c });
     let mut rt = app(MemoryService::new().with_torrents(vec![seeding]).trash_partly("a"));
     tap(&mut rt, "rows/0");
     settle(&mut rt);
@@ -2227,7 +2227,7 @@ fn a_torrent_partly_deleted_while_unchecked_shows_no_progress() {
     settle(&mut rt);
     let t = find_torrent(&rt, 0);
     assert!(matches!(t.status, Status::Error { failure: proto::TorrentFailure::NotTrashed { .. } }), "partly deleted: {:?}", t.status);
-    assert_eq!(t.content.unwrap().progress_bytes, 0, "nothing known of its progress still");
+    assert_eq!(t.content.unwrap().progress_bytes, None, "no number still");
 }
 
 /// A Delete of several goes to every one; those the Trash refused show together, as one entry.
