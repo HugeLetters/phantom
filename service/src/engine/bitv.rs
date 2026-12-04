@@ -70,29 +70,6 @@ pub fn file_pieces(saved: &[u8], lens: &[u64], piece_length: u32) -> Vec<lifecyc
         .collect()
 }
 
-/// The bytes of each file of `lens` bytes that `pieces` (by file, as [`file_pieces`] tells) hold, laid
-/// end to end in pieces of `piece_length`: what [`file_progress`] counts of the same pieces.
-pub fn pieces_bytes(pieces: &[lifecycle::gate::Pieces], lens: &[u64], piece_length: u32) -> Vec<u64> {
-    let piece_length = u64::from(piece_length.max(1));
-    let mut start = 0;
-    lens.iter()
-        .enumerate()
-        .map(|(i, &len)| {
-            let end = start + len;
-            let bytes = pieces
-                .get(i)
-                .into_iter()
-                .flatten()
-                .map(|&p| u64::from(p))
-                .filter(|p| (start / piece_length..end.div_ceil(piece_length)).contains(p))
-                .map(|p| end.min((p + 1) * piece_length) - start.max(p * piece_length))
-                .sum();
-            start = end;
-            bytes
-        })
-        .collect()
-}
-
 /// Clears the pieces in `ranges` in the file at `path`, librqbit's or one kept aside, through a
 /// temporary file and a rename: a crash leaves it before or after, never half. None saved: nothing.
 pub fn clear(path: &Path, ranges: impl IntoIterator<Item = (u32, u32)>) -> std::io::Result<()> {
@@ -223,15 +200,6 @@ mod tests {
     fn clears_only_the_pieces_asked_and_those_past_the_end_are_none() {
         assert_eq!(cleared(vec![0xff, 0xff], [(1, 3), (9, 10), (20, 30)]), vec![0b1001_1111, 0b1011_1111]);
         assert_eq!(cleared(vec![0xff], []), vec![0xff]);
-    }
-
-    /// The bytes of the pieces a file holds are what `file_progress` counts of the same pieces.
-    #[test]
-    fn a_bar_of_pieces_is_the_bytes_they_hold_of_each_file() {
-        let lens = [15, 10, 0, 15];
-        for saved in [0b1111_0000u8, 0b0101_0000, 0b1010_0000, 0] {
-            assert_eq!(pieces_bytes(&file_pieces(&[saved], &lens, 10), &lens, 10), file_progress(&[saved], &lens, 10));
-        }
     }
 
     #[test]

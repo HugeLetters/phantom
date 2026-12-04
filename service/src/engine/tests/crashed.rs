@@ -98,7 +98,7 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
             engine
                 .inspect(move |a| {
                     let record = &mut a.torrents.get_mut(&id).unwrap().record;
-                    (record.had, record.had_pieces) = (vec![0; 3], Vec::new());
+                    record.had = vec![0; 3];
                     a.save();
                 })
                 .await;

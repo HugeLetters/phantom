@@ -4337,8 +4337,8 @@ async fn a_second_undo_while_the_first_is_held_takes_the_next_step_at_once() {
     let first = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, first, Status::Seeding).await;
     engine.command(first, TorrentCommand::Delete).await.unwrap();
-    let second = add(&engine, &downloads, torrent_file("other.bin"), true).await.unwrap().id;
-    std::fs::write(downloads.join("other.bin"), vec![0u8; PIECE]).unwrap();
+    // Its file made by the grant, so noted: a Delete leaves the file of a torrent never checked (ADR 0015).
+    let second = add_made(&engine, &downloads, torrent_file("other.bin"), true).await.unwrap().id;
     engine.command(second, TorrentCommand::Delete).await.unwrap();
     assert_eq!(engine.subscribe().borrow().snapshot.undo.len(), 2);
 
@@ -4381,10 +4381,10 @@ async fn a_slow_put_back_of_one_torrent_never_delays_anothers() {
     let _opens = OpensTrash(gate.clone());
     let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), gate.clone()).await;
     let downloads = dir.path().join("downloads");
-    let fast = add(&engine, &downloads, torrent_file("fast.bin"), true).await.unwrap().id;
-    let slow = add(&engine, &downloads, torrent_file("slow.bin"), true).await.unwrap().id;
-    for (id, name) in [(fast, "fast.bin"), (slow, "slow.bin")] {
-        std::fs::write(downloads.join(name), vec![0u8; PIECE]).unwrap();
+    // Their files made by the grant, so noted: a Delete leaves the file of a torrent never checked (ADR 0015).
+    let fast = add_made(&engine, &downloads, torrent_file("fast.bin"), true).await.unwrap().id;
+    let slow = add_made(&engine, &downloads, torrent_file("slow.bin"), true).await.unwrap().id;
+    for id in [fast, slow] {
         engine.command(id, TorrentCommand::Delete).await.unwrap();
     }
     super::trash::hold_under(&gate, &downloads.join("slow.bin"));
@@ -4412,8 +4412,8 @@ async fn a_stop_finishes_every_undo_under_way() {
     let first = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, first, Status::Seeding).await;
     engine.command(first, TorrentCommand::Delete).await.unwrap();
-    let second = add(&engine, &downloads, torrent_file("other.bin"), true).await.unwrap().id;
-    std::fs::write(downloads.join("other.bin"), vec![0u8; PIECE]).unwrap();
+    // Its file made by the grant, so noted: a Delete leaves the file of a torrent never checked (ADR 0015).
+    let second = add_made(&engine, &downloads, torrent_file("other.bin"), true).await.unwrap().id;
     engine.command(second, TorrentCommand::Delete).await.unwrap();
 
     super::trash::hold(&gate, true);

@@ -27,7 +27,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use lifecycle::gate::Pieces;
 use proto::{AbsolutePath, TorrentId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
@@ -128,22 +127,9 @@ pub struct Saved {
     /// What librqbit had of each file, by index, as its phase last changed, at the regular size check
     /// or as the service stopped:
     /// the first size check at the next start, before librqbit has it again, judges its files by it
-    /// where librqbit's saved pieces are gone (they go as it's taken out), and a check begun then
-    /// takes it for its bar (`before_check`). None: nothing is known.
+    /// where librqbit's saved pieces are gone (they go as it's taken out). None: nothing is known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub had: Vec<u64>,
-    /// Which pieces librqbit had, as `had` is kept: one bit each, as librqbit saves them
-    /// (`bitv`). The bar of a check that begins with the torrent out of librqbit, its saved pieces
-    /// gone (#374). Empty: none known.
-    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "hex")]
-    pub had_pieces: Vec<u8>,
-    /// The pieces librqbit had of each file, by index, as a check began (#374): a check must find
-    /// every one of them in a file, plus any more (a piece, of one it had none of), for it to be the
-    /// torrent's. Kept for a file till a check finds it the torrent's, across a crash or a cancel too;
-    /// never lowered by what a check read of a file that wasn't (`notes::bar`), nor by a let-go of a
-    /// file it shares a piece with ([`Record::let_go`], #723).
-    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "bar", with = "ranges")]
-    pub before_check: Vec<Pieces>,
     /// What Delete couldn't move to the Trash, while the torrent waits for it to be tried again
     /// ([`Phase::DeleteFailed`](lifecycle::Phase::DeleteFailed)): it comes back so at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -175,12 +161,6 @@ pub struct Saved {
     /// rest of the record, so it outlasts a restart, and kept with it for Undo.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<usize, Note>,
-    /// The files the last check found at their paths that aren't the torrent's (#374), by index, and any the
-    /// gate refused since: a Delete leaves them where they are, whatever comes meanwhile (a check under
-    /// way, a restart). The next check that ends says which are, again. A Move that leaves some where
-    /// they are drops them too (#607): they're no longer at the torrent's paths.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub theirs: BTreeSet<usize>,
 }
 
 /// A move under way, as the record keeps it.
@@ -218,54 +198,6 @@ pub struct Names {
     pub now: Option<String>,
 }
 
-/// Saved bits as they're kept: two hex digits a byte.
-mod hex {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
-
-    pub fn serialize<S: Serializer>(bits: &[u8], to: S) -> Result<S::Ok, S::Error> {
-        to.serialize_str(&bits.iter().map(|b| format!("{b:02x}")).collect::<String>())
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
-        let hex = String::deserialize(from)?;
-        hex.as_bytes()
-            .chunks(2)
-            .map(|two| std::str::from_utf8(two).ok().filter(|d| d.len() == 2).and_then(|d| u8::from_str_radix(d, 16).ok()))
-            .map(|byte| byte.ok_or_else(|| D::Error::custom(format!("not saved bits: {hex:?}"))))
-            .collect()
-    }
-}
-
-/// Each file's pieces as they're kept: runs of them, `[first, last]`.
-mod ranges {
-    use lifecycle::gate::Pieces;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S: Serializer>(files: &[Pieces], to: S) -> Result<S::Ok, S::Error> {
-        let runs: Vec<Vec<[u32; 2]>> = files
-            .iter()
-            .map(|pieces| {
-                let mut runs: Vec<[u32; 2]> = Vec::new();
-                for &p in pieces {
-                    match runs.last_mut() {
-                        Some(run) if run[1] + 1 == p => run[1] = p,
-                        _ => runs.push([p, p]),
-                    }
-                }
-                runs
-            })
-            .collect();
-        serde::Serialize::serialize(&runs, to)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Pieces>, D::Error> {
-        let runs = Vec::<Vec<[u32; 2]>>::deserialize(from)?;
-        // A damaged run (backwards, or longer than any torrent's pieces) holds none.
-        let fits = |[first, last]: &[u32; 2]| first <= last && last - first < 1 << 24;
-        Ok(runs.into_iter().map(|runs| runs.iter().filter(|r| fits(r)).flat_map(|&[first, last]| first..=last).collect()).collect())
-    }
-}
-
 fn is_holding(state: &letgo::State) -> bool {
     *state == letgo::State::Holding
 }
@@ -290,8 +222,6 @@ pub struct Record {
     pub unchecked: bool,
     pub round: lifecycle::seeding::Round,
     pub had: Vec<u64>,
-    pub had_pieces: Vec<u8>,
-    pub before_check: Vec<Pieces>,
     pub delete_failed: Vec<proto::Kept>,
     pub deleting: Vec<PathBuf>,
     pub trashed: Vec<Trashed>,
@@ -299,7 +229,6 @@ pub struct Record {
     pub letting_go: letgo::State,
     pub moving: Option<Moving>,
     pub notes: BTreeMap<usize, Note>,
-    pub theirs: BTreeSet<usize>,
 }
 
 /// The files a torrent gets (those Normal).
@@ -419,8 +348,6 @@ impl Record {
             unchecked,
             round,
             had,
-            had_pieces,
-            before_check,
             delete_failed,
             deleting,
             trashed,
@@ -428,7 +355,6 @@ impl Record {
             letting_go,
             moving,
             notes,
-            theirs,
         } = saved;
         let gets = match normal {
             Some(only) => Gets::Only(only),
@@ -447,8 +373,6 @@ impl Record {
             unchecked,
             round,
             had,
-            had_pieces,
-            before_check,
             delete_failed,
             deleting,
             trashed,
@@ -456,7 +380,6 @@ impl Record {
             letting_go,
             moving,
             notes,
-            theirs,
         }
     }
 
@@ -482,8 +405,6 @@ impl Record {
             unchecked: false,
             round: Default::default(),
             had: Vec::new(),
-            had_pieces: Vec::new(),
-            before_check: Vec::new(),
             delete_failed: Vec::new(),
             deleting: Vec::new(),
             trashed: Vec::new(),
@@ -491,7 +412,6 @@ impl Record {
             letting_go: letgo::State::Holding,
             moving: None,
             notes: BTreeMap::new(),
-            theirs: BTreeSet::new(),
         }
     }
 
@@ -511,8 +431,6 @@ impl Record {
             unchecked: self.unchecked,
             round: self.round,
             had: self.had.clone(),
-            had_pieces: self.had_pieces.clone(),
-            before_check: self.before_check.clone(),
             delete_failed: self.delete_failed.clone(),
             deleting: self.deleting.clone(),
             trashed: self.trashed.clone(),
@@ -520,32 +438,16 @@ impl Record {
             letting_go: self.letting_go.clone(),
             moving: self.moving.clone(),
             notes: self.notes.clone(),
-            theirs: self.theirs.clone(),
         }
     }
 
     /// Lets go of its files `pieces` (`letgo`), written ahead: their notes go, so each is got from
-    /// nothing, not missing, once it's Normal again (#374). The pieces they share with its other
-    /// files, of those `had` (as librqbit saves them, `bitv`), stay in those files' bar
-    /// (`before_check`): what was had of a file isn't lowered by a neighbour let go of, so a file put
-    /// at its path by hand must still hold them to be the torrent's (#723).
-    pub fn let_go(&mut self, pieces: letgo::Pieces, had: &[u8]) {
-        if let Some(info) = &self.info {
-            let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
-            let gone = |p: &u32| pieces.values().any(|(start, end)| (*start..*end).contains(p));
-            let kept: Vec<Pieces> = (super::bitv::file_pieces(had, &lens, info.piece_length).into_iter().enumerate())
-                .map(|(i, of)| match pieces.contains_key(&i) || info.files[i].padding {
-                    true => Pieces::new(),
-                    false => of.into_iter().filter(gone).collect(),
-                })
-                .collect();
-            if kept.iter().any(|k| !k.is_empty()) {
-                self.before_check = super::notes::bar(&self.before_check, &kept);
-            }
-        }
+    /// nothing, not missing, once it's Normal again (#374).
+    pub fn let_go(&mut self, pieces: letgo::Pieces) {
         self.notes.retain(|i, _| !pieces.contains_key(i));
         self.letting_go = letgo::decide(&self.letting_go, &letgo::Event::Found(pieces));
     }
+
     /// The files it gets (those Normal), by index; none known before its info.
     pub fn normal(&self) -> BTreeSet<usize> {
         match &self.gets {
@@ -1090,30 +992,6 @@ mod tests {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
     }
 
-    /// #723: a let-go keeps in each other file's bar the pieces it shares with those let go of, of
-    /// those had: what was had of a file isn't lowered by a neighbour's let-go.
-    #[test]
-    fn a_let_go_keeps_the_shared_pieces_had_in_its_neighbours_bar() {
-        let dir = tempfile::tempdir().unwrap();
-        let Loaded { mut store, .. } = load(dir.path());
-        let mut record = record(&mut store, &torrent(), Wants::Run);
-        // Pieces of 4 bytes: a.bin in 0 and 1, b.bin in 1 and 2, c.bin in 2 to 4.
-        let file = |len, pieces| FileOf { path: PathBuf::from("f"), len, padding: false, pieces };
-        record.info = Some(Info {
-            bytes: Arc::from(Vec::new()),
-            files: vec![file(6, 0..2), file(5, 1..3), file(7, 2..5)],
-            piece_length: 4,
-            name: None,
-        });
-        let c = letgo::Pieces::from([(2, (2, 5))]);
-        let mut had_all = record.clone();
-        had_all.let_go(c.clone(), &[0b1111_1000]);
-        assert_eq!(had_all.before_check, vec![Pieces::new(), [2].into(), Pieces::new()], "b.bin keeps piece 2");
-        let mut not_had = record.clone();
-        not_had.let_go(c, &[0b1101_1000]);
-        assert_eq!(not_had.before_check, Vec::<Pieces>::new(), "piece 2 wasn't had: no bar");
-    }
-
     #[test]
     fn a_saved_store_loads_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -1123,8 +1001,6 @@ mod tests {
         record.gets = Gets::Only([1].into());
         record.unchecked = true;
         record.had = vec![9, 3];
-        record.had_pieces = vec![0b1010_0000, 0x0f];
-        record.before_check = vec![[1, 3, 4, 5].into(), Pieces::new(), [9].into()];
         store.save([&record]).unwrap();
         let loaded = load(dir.path());
         assert_eq!(loaded.records, vec![record.clone()]);

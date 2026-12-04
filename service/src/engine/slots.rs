@@ -836,8 +836,8 @@ mod tests {
         assert!(made[&1].is(&Identity::at(&dir.path("b")).unwrap()), "noted Made: {made:?}");
     }
 
-    /// The third: an empty file with no note is written, and noted Made; one that isn't empty isn't,
-    /// nor is an empty one where the note names another file.
+    /// The third: an empty file with no note is written, and noted Made; one that isn't empty isn't
+    /// (an empty one where the note names another file counts as one with none).
     #[test]
     fn the_gate_writes_an_empty_file_with_no_note_and_nothing_else_unnoted() {
         let dir = Dir::new();
@@ -846,9 +846,9 @@ mod tests {
         assert_eq!(slots.grant(0, &unnoted(&dir, 8)), Err(Refused::Theirs), "8 bytes of the person's");
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [0; 8]);
         std::fs::File::options().write(true).open(dir.path("a")).unwrap().set_len(0).unwrap();
+        // A note naming another file counts as none (ADR 0015): an empty file is no one's yet.
         let elsewhere = Identity::at(&dir.path("a")).map(|a| Identity { ino: a.ino + 1, ..a });
-        assert_eq!(slots.grant(0, &Want { noted: elsewhere, ..unnoted(&dir, 8) }), Err(Refused::Theirs), "noted another");
-        slots.grant(0, &unnoted(&dir, 8)).unwrap();
+        slots.grant(0, &Want { noted: elsewhere, ..unnoted(&dir, 8) }).unwrap();
         assert!(write(&handle, 0, 1));
         assert_eq!(std::fs::read(dir.path("a")).unwrap().len(), 8, "grown to its length");
         assert!(slots.take_made().contains_key(&0), "noted Made");

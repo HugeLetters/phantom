@@ -952,6 +952,17 @@ impl World {
         if kind == Kind::Empty {
             self.theirs.last_mut().unwrap().allow = Allow::Yes;
         }
+        // The torrent's own bytes cut off after a piece are a half-downloaded file put back: its pieces
+        // match and the rest is zeros (not downloaded yet), so it's the torrent's to write (ADR 0015, rule 2).
+        if kind == Kind::Cut {
+            self.theirs.last_mut().unwrap().allow = Allow::Yes;
+        }
+        // The person's bytes after the cut may sit in a piece with a block of zeros (its neighbour's part,
+        // gone): not downloaded yet, whatever the file holds in it (ADR 0015, Q1's cost), so it's not told
+        // apart from a half file.
+        if kind == Kind::Filled {
+            self.theirs.last_mut().unwrap().allow = Allow::Unsaid;
+        }
     }
 
     async fn by(&mut self, by: By) {
@@ -2001,14 +2012,16 @@ async fn a_persons_one_piece_file_put_after_a_move_onto_a_longer_one_isnt_writte
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
 }
 
-/// #723, found by this test: a person's b.bin holding the torrent's own bytes but for the piece it
-/// shares with c.bin (cut short there, or the person's bytes after), put as c.bin is set Off while
-/// the torrent is whole. c.bin then goes and its pieces are let go of, the shared one too, and a
-/// longer file is put at its path. The restart's check of b.bin took it for the torrent's, as it held
-/// every piece then had of it, and the shared piece, downloaded again, was written into it.
+/// #723, found by this test: a person's b.bin holding the torrent's own bytes but cut short in the piece
+/// it shares with c.bin, put as c.bin is set Off while the torrent is whole. c.bin then goes and its
+/// pieces are let go of, the shared one too, and a longer file is put at its path. The restart's check
+/// of b.bin took it for the torrent's, as it held every piece then had of it, and the shared piece,
+/// downloaded again, was written into it. Now b.bin is the torrent's by what it holds (a half file). Not
+/// with the person's bytes after the cut (`Filled`): a piece with a block of zeros (c.bin's part, gone)
+/// isn't downloaded yet, whatever b.bin holds in it (ADR 0015, Q1's cost), so it's no longer told apart.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_file_put_as_its_neighbour_is_set_off_isnt_written_once_their_shared_piece_goes() {
-    let cases = [Cut, Filled].into_iter().flat_map(|kind| {
+    let cases = [Cut].into_iter().flat_map(|kind| {
         let steps = vec![
             Step::During(Do::Off { file: 2 }, By::Put { file: B, kind }),
             Step::By(By::TakeAway { file: 2 }),

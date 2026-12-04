@@ -281,9 +281,6 @@ struct Torrent {
     /// The files at their paths that are the person's, not the torrent's (#374): a check finds too
     /// little of each, and nothing writes into them, as the engine's gate.
     theirs: BTreeSet<usize>,
-    /// Those its last check found not its own, set Off too (`lifecycle::gate::Judged::theirs`): a
-    /// Delete leaves them, as the engine's record says.
-    found: BTreeSet<usize>,
     /// Why its destination can't be reached, while it can't.
     unavailable: Option<Unavailable>,
     /// Its seeding round, and the pretend librqbit's upload counter, which starts again with it.
@@ -694,16 +691,7 @@ impl MemoryService {
             let on_disk = BTreeMap::new();
             self.machines.insert(
                 t.id,
-                Torrent {
-                    state,
-                    librqbit,
-                    on_disk,
-                    theirs: BTreeSet::new(),
-                    found: BTreeSet::new(),
-                    unavailable,
-                    meter: Meter::default(),
-                    live_uploaded: 0,
-                },
+                Torrent { state, librqbit, on_disk, theirs: BTreeSet::new(), unavailable, meter: Meter::default(), live_uploaded: 0 },
             );
             let id = t.id;
             self.torrents.push(t);
@@ -738,9 +726,6 @@ impl MemoryService {
     pub fn with_not_its_own(mut self, id: TorrentId, indices: &[usize]) -> Self {
         self.change(DiskChange::FilesReplaced { id, files: indices.to_vec() });
         let judged = lifecycle::gate::judged(&self.read(id));
-        if let Some(m) = self.machines.get_mut(&id) {
-            m.found = judged.theirs;
-        }
         self.event(id, Event::Observed(Observation::DontMatch { files: judged.dont_match }));
         self.refresh(id);
         self
@@ -1264,11 +1249,9 @@ impl MemoryService {
                     Some(None) | None => lifecycle::gate::At::Nothing,
                 };
                 // The pretend disk has no pieces: a file had any of is had whole or not at all, as one
-                // piece standing for them all. The torrent's own holds every one; the person's none.
-                let had: lifecycle::gate::Pieces = if f.progress_bytes > 0 { [0].into() } else { Default::default() };
-                let have = if theirs { lifecycle::gate::Pieces::new() } else { had.clone() };
-                let read =
-                    lifecycle::gate::Read { gets: f.priority == Priority::Normal, missing: missing.contains(&f.index), at, bar: had, have };
+                // piece standing for them all. The torrent's own holds it; the person's holds other bytes.
+                let found = lifecycle::gate::Found { matches: !theirs && f.progress_bytes > 0, other: theirs };
+                let read = lifecycle::gate::Read { gets: f.priority == Priority::Normal, missing: missing.contains(&f.index), at, found };
                 (f.index, read)
             })
             .collect()
@@ -1466,11 +1449,8 @@ impl MemoryService {
         for id in ended {
             let have = self.files.get(&id).map(|files| files.iter().map(|f| f.progress_bytes).collect()).unwrap_or_default();
             self.event(id, Event::Observed(Observation::Idle { have }));
-            // As the engine's: what the check found too little of, at its path, isn't its own (#374).
+            // As the engine's: what the check found other bytes in, or no piece of, at its path, isn't its own (#374).
             let judged = lifecycle::gate::judged(&self.read(id));
-            if let Some(m) = self.machines.get_mut(&id) {
-                m.found = judged.theirs;
-            }
             self.event(id, Event::Observed(Observation::DontMatch { files: judged.dont_match }));
         }
 
@@ -1527,7 +1507,6 @@ impl MemoryService {
                 for f in files.iter_mut().filter(|f| theirs.contains(&f.index)) {
                     self.made += 1;
                     m.theirs.remove(&f.index);
-                    m.found.remove(&f.index);
                     m.on_disk.insert(f.index, Some(Stamp { len: 0, ..file_stamp(self.made, f) }));
                     f.progress_bytes = 0;
                 }
@@ -1644,8 +1623,9 @@ impl MemoryService {
     fn left_by_delete(&self, id: TorrentId) -> Vec<(PathBuf, Stamp)> {
         let destination = self.destinations.get(&id).cloned().unwrap_or_else(downloads);
         let (Some(m), Some(files)) = (self.machines.get(&id), self.files.get(&id)) else { return Vec::new() };
-        let noted: BTreeSet<usize> = m.on_disk.iter().filter(|(i, at)| at.is_some() && !m.theirs.contains(i)).map(|(i, _)| *i).collect();
-        let lifecycle::gate::Takes::Only(taken) = lifecycle::gate::takes(&m.state.phase, &m.found, &noted) else { return Vec::new() };
+        let present: BTreeSet<usize> = m.on_disk.iter().filter(|(_, at)| at.is_some()).map(|(i, _)| *i).collect();
+        let noted: BTreeSet<usize> = present.iter().copied().filter(|i| !m.theirs.contains(i)).collect();
+        let lifecycle::gate::Takes::Only(taken) = lifecycle::gate::takes(&m.state.phase, &present, &noted) else { return Vec::new() };
         let left = files.iter().filter(|f| !taken.contains(&f.index));
         left.filter_map(|f| Some((destination.join(&f.path), (*m.on_disk.get(&f.index)?)?))).collect()
     }
@@ -1686,7 +1666,6 @@ impl MemoryService {
             librqbit: Pretend::Stopped,
             on_disk: BTreeMap::new(),
             theirs: BTreeSet::new(),
-            found: BTreeSet::new(),
             unavailable: None,
             meter: Meter::default(),
             live_uploaded: 0,
@@ -1734,7 +1713,6 @@ impl MemoryService {
             librqbit: Pretend::Stopped,
             on_disk: BTreeMap::new(),
             theirs: BTreeSet::new(),
-            found: BTreeSet::new(),
             unavailable: None,
             meter: Meter::default(),
             live_uploaded: 0,

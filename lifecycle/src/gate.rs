@@ -1,4 +1,4 @@
-//! The gate's decisions (#374), over plain facts: which files a check's end finds the torrent's own
+//! The gate's decisions (#374, ADR 0015), over plain facts: which files a check's end finds the torrent's own
 //! and which not, which files Download over them takes, which a Delete or a Move takes, and which
 //! file at its path the grant lets librqbit write ([`grant`]). The engine reads the facts from its
 //! disk and its notes; the GUI's fake makes them up. Both decide the check's end, Download over them
@@ -13,6 +13,15 @@ use crate::disk::Noted;
 /// Pieces of a torrent, by their index in it.
 pub type Pieces = BTreeSet<u32>;
 
+/// What a check read of one file, from its own bytes only (ADR 0015, rule 2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Found {
+    /// A piece of it hashes, and isn't made of zeros alone: any file of zeros holds those.
+    pub matches: bool,
+    /// A piece of it that doesn't hash holds other bytes (or the file couldn't be read): someone's data.
+    pub other: bool,
+}
+
 /// What a check's end knows of one of a torrent's files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Read {
@@ -22,13 +31,8 @@ pub struct Read {
     pub missing: bool,
     /// What's at its path, as the check read it.
     pub at: At,
-    /// The bar the check must clear for it: the pieces of it that were had as the check began, never
-    /// lowered by a check that found the file not its own, nor by a let-go of a file it shares a piece
-    /// with (#723) ([`enough`]).
-    pub bar: Pieces,
-    /// What the check found of it: its pieces that hash, but those made of zero bytes alone, which
-    /// any file of zeros holds.
-    pub have: Pieces,
+    /// What the check found of it.
+    pub found: Found,
 }
 
 /// What's at a file's path as a check ends.
@@ -37,7 +41,7 @@ pub enum At {
     /// No file.
     Nothing,
     /// A file librqbit holds busy just now: which one isn't known, so it's judged by none of this
-    /// check (a new one must clear the bar).
+    /// check.
     Busy,
     /// The file the check read: what the note says of it, and whether it's empty.
     File { noted: Noted, empty: bool },
@@ -46,55 +50,34 @@ pub enum At {
 /// What a check's end found of a torrent's files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judged {
-    /// The torrent's own: noted (Matched, unless noted as it is), their bar met. One it gets that the
-    /// check found nothing at, with enough had of it, only meets its bar.
+    /// The torrent's own: noted (Matched, unless noted as it is).
     pub own: BTreeSet<usize>,
     /// Those it gets that aren't its own: it stops, Files don't match, and nothing writes into them.
     pub dont_match: BTreeSet<usize>,
-    /// Every file at its path that isn't its own, set Off or missing too: a Delete or a Move leaves
-    /// them.
-    pub theirs: BTreeSet<usize>,
 }
 
-/// Whether a check found enough of a file at its path for it to be the torrent's: the pieces `has` of
-/// it, where `had` were had as the check began. At least one piece where none was had, else every
-/// piece that was had, plus any more: a file missing one isn't the one that was, however many more
-/// of the torrent's bytes it holds (a damaged copy too, which Download over them replaces).
-pub(crate) fn enough(had: &Pieces, has: &Pieces) -> bool {
-    if had.is_empty() { !has.is_empty() } else { had.is_subset(has) }
-}
-
-/// What a check's end makes of each of a torrent's `files`, by index. A file busy is judged by none
-/// of it; an empty one with no note is no one's yet: the gate makes it the torrent's. One it gets
-/// that's missing still is never its own, and never stops it: it's Missing files. But a file at its
-/// path that the check read and found not its own is the person's, and a Delete or a Move leaves it
-/// (#607). One set Off isn't missing: what the check read of it is judged as any, so a Delete leaves
-/// it if it isn't the torrent's own, however it was missing as the check began.
+/// What a check's end makes of each of a torrent's `files`, by index, from what it reads now and
+/// nothing it remembers (ADR 0015). Of each file at its path, not busy, and not missing (one it gets
+/// that's missing is Missing files, never its own, and never stops it):
+///
+/// ```text
+/// own        = !found.other && (noted == Same || found.matches || empty)
+/// dont_match = gets && !own
+/// ```
+///
+/// Any other bytes make it the person's; zeros alone don't make it the torrent's, but an empty file is
+/// no one's yet, and one noted as the torrent's is. A note naming another file counts as none.
 pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
     let mut judged = Judged::default();
     for (&i, read) in files {
-        let found = enough(&read.bar, &read.have);
         if read.missing && read.gets {
-            if let At::File { noted, empty: false } = read.at
-                && noted != Noted::Same
-                && !found
-            {
-                judged.theirs.insert(i);
-            }
             continue;
         }
-        match read.at {
-            At::Busy => {}
-            At::Nothing if read.gets && found => drop(judged.own.insert(i)),
-            At::Nothing => {}
-            At::File { noted, .. } if noted == Noted::Same || found => drop(judged.own.insert(i)),
-            At::File { empty: true, .. } => {}
-            At::File { empty: false, .. } => {
-                judged.theirs.insert(i);
-                if read.gets {
-                    judged.dont_match.insert(i);
-                }
-            }
+        let At::File { noted, empty } = read.at else { continue };
+        if !read.found.other && (noted == Noted::Same || read.found.matches || empty) {
+            judged.own.insert(i);
+        } else if read.gets {
+            judged.dont_match.insert(i);
         }
     }
     judged
@@ -133,18 +116,18 @@ pub fn over(phase: &Phase, others: &BTreeMap<usize, (proto::Named, proto::Absolu
 /// Which of a torrent's files a Delete or a Move takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Takes {
-    /// Every one, its folder whole: none is known not to be its own (a file replaced by hand and never
-    /// checked goes with the rest, #374's decision).
+    /// Every one, its folder whole: every file at its path is noted, and none doesn't match.
     All,
-    /// Only these, its own: some aren't (its files don't match, or the last check found one not its
-    /// own), and the person's stay where they are.
+    /// Only these, its own: some file at its path isn't noted (the person's, or never checked), or its
+    /// files don't match. The rest stay where they are.
     Only(BTreeSet<usize>),
 }
 
-/// What a Delete or a Move takes of a torrent in `phase`, whose last check found `theirs` not its own,
-/// and whose notes name the files `noted` (by index) at their paths now.
-pub fn takes(phase: &Phase, theirs: &BTreeSet<usize>, noted: &BTreeSet<usize>) -> Takes {
-    if theirs.is_empty() && mismatched(phase).is_empty() { Takes::All } else { Takes::Only(noted.clone()) }
+/// What a Delete or a Move takes of a torrent in `phase`, whose files at their paths now are `present`
+/// (by index), and whose notes name the files `noted` at their paths now. All: every file at its path
+/// is noted, and none doesn't match. Else only the noted ones.
+pub fn takes(phase: &Phase, present: &BTreeSet<usize>, noted: &BTreeSet<usize>) -> Takes {
+    if present.is_subset(noted) && mismatched(phase).is_empty() { Takes::All } else { Takes::Only(noted.clone()) }
 }
 
 /// What the grant finds of one of a torrent's files at its path, as it opens it for librqbit to write
@@ -170,7 +153,7 @@ pub struct Opened {
 pub enum Grant {
     /// It's the torrent's own (made just now, or its note names it): opened for writing.
     Write,
-    /// Empty, no note naming any file there: no one's yet, so the torrent's once it writes it, noted
+    /// Empty, no note naming it: no one's yet, so the torrent's once it writes it, noted
     /// Made, and opened for writing.
     Adopt,
     /// Whole, and another file's too: nothing is to be written, so it stays read only.
@@ -195,7 +178,7 @@ pub fn grant(opened: &Opened) -> Grant {
     match noted {
         _ if made_now => Grant::Write,
         Noted::Same => Grant::Write,
-        Noted::None if len == 0 => Grant::Adopt,
+        Noted::None | Noted::Differs if len == 0 => Grant::Adopt,
         Noted::None | Noted::Differs => Grant::Theirs,
     }
 }
@@ -213,7 +196,7 @@ mod tests {
             ("its note names it", file(5, Noted::Same), Grant::Write),
             ("its note names it, whole", Opened { complete: true, ..file(10, Noted::Same) }, Grant::Write),
             ("empty, no note", file(0, Noted::None), Grant::Adopt),
-            ("empty, the note names another", file(0, Noted::Differs), Grant::Theirs),
+            ("empty, the note names another: it counts as none", file(0, Noted::Differs), Grant::Adopt),
             ("no note, not empty", file(5, Noted::None), Grant::Theirs),
             ("the note names another", file(5, Noted::Differs), Grant::Theirs),
             ("longer than the torrent's, noted", file(11, Noted::Same), Grant::TooLong),
@@ -226,95 +209,46 @@ mod tests {
         }
     }
 
-    fn read(gets: bool, at: At, bar: &[u32], have: &[u32]) -> Read {
-        Read { gets, missing: false, at, bar: pieces(bar), have: pieces(have) }
+    const MATCHES: Found = Found { matches: true, other: false };
+    const OTHER: Found = Found { matches: false, other: true };
+    const ZEROS: Found = Found { matches: false, other: false };
+
+    fn read(gets: bool, at: At, found: Found) -> Read {
+        Read { gets, missing: false, at, found }
     }
 
     const NOTED: At = At::File { noted: Noted::Same, empty: false };
     const UNNOTED: At = At::File { noted: Noted::None, empty: false };
+    const ANOTHERS: At = At::File { noted: Noted::Differs, empty: false };
+    const EMPTY: At = At::File { noted: Noted::None, empty: true };
 
-    /// A check's end, file by file: each kind of fact and what it makes of it.
+    /// A check's end, file by file: each fact (rule 2) and what it makes of the file.
     #[test]
-    fn a_checks_end_judges_each_file_by_its_note_and_its_bar() {
-        let cases: [(&str, Read, bool, bool, bool); 15] = [
-            ("noted, whatever it holds", read(true, NOTED, &[0, 1, 2], &[]), true, false, false),
-            ("one piece where none was had", read(true, UNNOTED, &[], &[0]), true, false, false),
-            ("nothing where none was had", read(true, UNNOTED, &[], &[]), false, true, true),
-            ("a piece that was had missing", read(true, UNNOTED, &[0, 1, 2], &[0, 1, 3]), false, true, true),
-            ("every piece that was had", read(true, UNNOTED, &[0, 1, 2], &[0, 1, 2]), true, false, false),
-            ("Off, not its own: left by a Delete, but it doesn't stop", read(false, UNNOTED, &[0, 1, 2], &[]), false, false, true),
-            ("empty, no note: no one's yet", read(true, At::File { noted: Noted::None, empty: true }, &[], &[]), false, false, false),
-            ("busy: judged by none of it", read(true, At::Busy, &[], &[0, 1, 2, 3, 4]), false, false, false),
-            ("nothing there, enough had: its bar is met", read(true, At::Nothing, &[], &[0]), true, false, false),
-            (
-                "missing, not its own: left by a Delete, but it stays missing",
-                Read { missing: true, ..read(true, UNNOTED, &[0, 1, 2], &[]) },
-                false,
-                false,
-                true,
-            ),
-            ("missing, noted: no one else's", Read { missing: true, ..read(true, NOTED, &[0, 1, 2], &[]) }, false, false, false),
-            (
-                "missing, enough of it: not its own yet, nor theirs",
-                Read { missing: true, ..read(true, UNNOTED, &[0, 1, 2], &[0, 1, 2]) },
-                false,
-                false,
-                false,
-            ),
-            ("missing, nothing at its path: no one's", Read { missing: true, ..read(true, At::Nothing, &[], &[]) }, false, false, false),
-            (
-                "missing, empty, no note: no one's yet",
-                Read { missing: true, ..read(true, At::File { noted: Noted::None, empty: true }, &[], &[]) },
-                false,
-                false,
-                false,
-            ),
-            ("missing, set Off: judged as any", Read { missing: true, ..read(false, UNNOTED, &[0, 1, 2], &[]) }, false, false, true),
+    fn a_checks_end_judges_each_file_by_what_it_reads_now() {
+        let missing = |read: Read| Read { missing: true, ..read };
+        let cases: [(&str, Read, bool, bool); 18] = [
+            ("noted, zeros: not downloaded yet", read(true, NOTED, ZEROS), true, false),
+            ("noted, a piece matches", read(true, NOTED, MATCHES), true, false),
+            ("noted, other bytes: edited in place", read(true, NOTED, OTHER), false, true),
+            ("noted, a piece matches and other bytes", read(true, NOTED, Found { matches: true, other: true }), false, true),
+            ("no note, a piece matches", read(true, UNNOTED, MATCHES), true, false),
+            ("no note, zeros (Z1: a blank image of the person's)", read(true, UNNOTED, ZEROS), false, true),
+            ("no note, other bytes", read(true, UNNOTED, OTHER), false, true),
+            ("no note, a piece matches and other bytes", read(true, UNNOTED, Found { matches: true, other: true }), false, true),
+            ("another file's note counts as none: zeros", read(true, ANOTHERS, ZEROS), false, true),
+            ("another file's note counts as none: a piece matches", read(true, ANOTHERS, MATCHES), true, false),
+            ("empty, no note: no one's yet, so the torrent's", read(true, EMPTY, ZEROS), true, false),
+            ("Off, not its own: it doesn't stop", read(false, UNNOTED, OTHER), false, false),
+            ("Off, zeros, no note: not its own, and doesn't stop", read(false, UNNOTED, ZEROS), false, false),
+            ("Off, a piece matches: noted, for when it's set Normal", read(false, UNNOTED, MATCHES), true, false),
+            ("busy: judged by none of it", read(true, At::Busy, OTHER), false, false),
+            ("nothing at its path: no verdict", read(true, At::Nothing, MATCHES), false, false),
+            ("missing, not its own: it stays missing", missing(read(true, UNNOTED, OTHER)), false, false),
+            ("missing, set Off: judged as any", missing(read(false, UNNOTED, MATCHES)), true, false),
         ];
-        for (says, read, own, dont_match, theirs) in cases {
+        for (says, read, own, dont_match) in cases {
             let judged = judged(&BTreeMap::from([(0, read)]));
-            assert_eq!(
-                (judged.own.contains(&0), judged.dont_match.contains(&0), judged.theirs.contains(&0)),
-                (own, dont_match, theirs),
-                "{says}"
-            );
-        }
-    }
-
-    fn pieces(of: &[u32]) -> Pieces {
-        of.iter().copied().collect()
-    }
-
-    /// The grant's fourth case (#374): a check that opened the file found a piece of one none was had
-    /// of, else every piece that was had of it, plus any more. Bytes don't count: a file holding more
-    /// of the torrent's bytes than were had, but not a piece that was, isn't the one that was.
-    #[test]
-    fn a_check_finds_enough_of_a_file_holding_every_piece_that_was_had() {
-        let cases: [(&str, &[u32], &[u32], bool); 6] = [
-            ("every piece had, and more", &[1, 3], &[1, 2, 3], true),
-            ("every piece had", &[1, 3], &[1, 3], true),
-            ("one had missing, as many found", &[1, 3], &[1, 2], false),
-            ("none of those had", &[1, 3], &[0, 2], false),
-            ("none had: a piece is enough", &[], &[2], true),
-            ("none had, none found", &[], &[], false),
-        ];
-        for (says, had, has, found) in cases {
-            assert_eq!(enough(&pieces(had), &pieces(has)), found, "{says}");
-        }
-    }
-
-    proptest::proptest! {
-        /// However many more pieces a check finds, it never finds enough of a file missing one that was
-        /// had of it.
-        #[test]
-        fn a_file_missing_a_piece_that_was_had_is_never_enough(
-            had in proptest::collection::btree_set(0u32..64, 1..16),
-            more in proptest::collection::btree_set(0u32..64, 0..64),
-            pick in proptest::arbitrary::any::<proptest::sample::Index>(),
-        ) {
-            let gone = *had.iter().nth(pick.index(had.len())).expect("had isn't empty");
-            let has: Pieces = had.union(&more).copied().filter(|p| *p != gone).collect();
-            proptest::prop_assert!(!enough(&had, &has), "{gone} had, not found in {has:?}");
+            assert_eq!((judged.own.contains(&0), judged.dont_match.contains(&0)), (own, dont_match), "{says}");
         }
     }
 
@@ -334,13 +268,16 @@ mod tests {
     }
 
     #[test]
-    fn what_a_delete_takes_follows_what_is_known_not_its_own() {
-        let noted = BTreeSet::from([1]);
-        assert_eq!(takes(&Phase::Ready, &BTreeSet::new(), &noted), Takes::All, "nothing known: all of it");
-        assert_eq!(takes(&Phase::Ready, &BTreeSet::from([0]), &noted), Takes::Only(noted.clone()), "the last check found one");
-        let dont_match = Phase::FilesDontMatch { files: BTreeSet::from([0]), gone: BTreeMap::new() };
-        assert_eq!(takes(&dont_match, &BTreeSet::new(), &noted), Takes::Only(noted.clone()));
+    fn what_a_delete_takes_follows_what_is_noted_at_its_paths() {
+        let set = |of: &[usize]| of.iter().copied().collect::<BTreeSet<usize>>();
+        let noted = set(&[1, 2]);
+        assert_eq!(takes(&Phase::Ready, &set(&[1, 2]), &noted), Takes::All, "every file there is noted");
+        assert_eq!(takes(&Phase::Ready, &set(&[1]), &noted), Takes::All, "a noted one gone: nothing of the person's");
+        assert_eq!(takes(&Phase::Ready, &set(&[0, 1, 2]), &noted), Takes::Only(noted.clone()), "one there isn't noted: the person's");
+        assert_eq!(takes(&Phase::Ready, &set(&[]), &set(&[])), Takes::All, "nothing there");
+        let dont_match = Phase::FilesDontMatch { files: set(&[0]), gone: BTreeMap::new() };
+        assert_eq!(takes(&dont_match, &set(&[1, 2]), &noted), Takes::Only(noted.clone()));
         let deleting = Phase::Deleting { was: Box::new(dont_match) };
-        assert_eq!(takes(&deleting, &BTreeSet::new(), &noted), Takes::Only(noted), "as it was");
+        assert_eq!(takes(&deleting, &set(&[1, 2]), &noted), Takes::Only(noted), "as it was");
     }
 }
