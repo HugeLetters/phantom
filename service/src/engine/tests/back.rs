@@ -48,8 +48,8 @@ async fn a_destination_back_with_every_file_as_noted_resumes_without_a_check() {
         settled(&engine).await;
         assert_eq!(find(&engine, id).await.status, status, "torrent {id}: resumed, no check");
     }
-    let had: Vec<u64> = files_on(&engine, downloading).await.iter().map(|f| f.1).collect();
-    assert_eq!(had, [FULL, FULL, 0], "the pieces it saved");
+    let had: Vec<Option<u64>> = files_on(&engine, downloading).await.iter().map(|f| f.1).collect();
+    assert_eq!(had, [Some(FULL), Some(FULL), Some(0)], "the pieces it saved");
     settled(&engine).await;
     assert_eq!(stashes(dir), 0, "the pieces kept aside go once it's back");
     engine.stop().await;
