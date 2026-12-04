@@ -719,8 +719,7 @@ async fn a_move_leaves_the_persons_file_put_where_one_went_missing() {
     assert!(std::fs::read(file(dir, "a.bin")).ok().as_ref() == Some(&theirs), "the person's file stays where it was");
     assert!(std::fs::read(elsewhere.join("pack/a.bin")).ok().as_ref() != Some(&theirs), "the person's didn't move");
     assert!(elsewhere.join("pack/b.bin").exists() && elsewhere.join("pack/c.bin").exists(), "its own moved");
-    until(&engine, id, |s| !matches!(s, Status::Checking | Status::CheckDue)).await;
-    assert_eq!(find(&engine, id).await.status, Status::Downloading, "a.bin to download there");
+    wait_for(&engine, id, Status::Downloading).await;
     let files = engine.details(id).await.unwrap().files;
     let a = files.iter().find(|f| f.path.ends_with("a.bin")).unwrap();
     assert_eq!(a.progress_bytes, Some(0), "none of a.bin had there");
