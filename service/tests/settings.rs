@@ -284,7 +284,7 @@ impl Case {
             let stopped = matches!(t.status, Status::Paused | Status::Done { .. });
             prop_assert!(running || stopped, "torrent {} is {:?}", t.id, t.status);
             prop_assert_eq!(running, added.running, "torrent {} as wanted: {:?}", t.id, t.status);
-            let progress = t.content.map_or(0, |c| c.progress_bytes);
+            let progress = t.content.and_then(|c| c.progress_bytes).unwrap_or(0);
             prop_assert!(progress >= added.progress, "torrent {}'s progress went down", t.id);
             added.progress = progress;
         }
