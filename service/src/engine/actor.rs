@@ -2344,13 +2344,16 @@ impl Actor {
         }
     }
 
-    /// What torrent `id` shows it has of each file is what librqbit saved of it, as it's about to be
-    /// added back with that: nothing, with nothing saved (it's checked in full then).
+    /// What torrent `id` shows it has of each file, and its record had, is what librqbit saved of it,
+    /// as it's about to be added back with that: nothing, with nothing saved (it's checked in full
+    /// then). Pieces it drops this way aren't librqbit writing ([`Torrent::writes`]): a file edited
+    /// after it isn't noted as the torrent's, and a start checks it (rule 10, #855).
     pub(super) fn polled_as_saved(&mut self, id: TorrentId) {
         let session = self.session_folder();
         let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some()) else { return };
         let had = saved_progress(&session, &torrent.record).unwrap_or_default();
-        let kept = Polled::kept(&torrent.record, had);
+        let kept = Polled::kept(&torrent.record, had.clone());
+        torrent.record.had = had;
         torrent.polled = Polled { finished: kept.finished, file_progress: kept.file_progress, ..std::mem::take(&mut torrent.polled) };
     }
 
