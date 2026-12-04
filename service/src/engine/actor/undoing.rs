@@ -540,7 +540,7 @@ impl Actor {
     }
 
     /// A Move to Trash's undo, once its files are back: each file asked about has the priority it had,
-    /// those Off first (but a file moved that didn't come back stays Off). The torrent's lifecycle is asked as for any priority change.
+    /// those Off first (but a file moved that isn't back keeps the priority it has now). The torrent's lifecycle is asked as for any priority change.
     async fn restore_priorities(
         &mut self,
         id: TorrentId,
@@ -549,7 +549,7 @@ impl Actor {
         back: &[Trashed],
     ) -> Result<(), Failure> {
         self.event(id, super::Event::Command(proto::Action::SetPriority)).await?;
-        // A file that was moved and didn't come back (emptied from the Trash) stays Off.
+        // A file that was moved and isn't back (it stayed in the Trash) keeps its priority.
         // (A file at an emptied one's path isn't it coming back: only what the put-back says is.)
         let came_back = |path: &PathBuf| moved.iter().all(|t| &t.from != path) || back.iter().any(|t| &t.from == path);
         let put_back: std::collections::BTreeSet<usize> =
@@ -724,18 +724,13 @@ impl Actor {
 }
 
 /// The priorities a Move to Trash's undo sets, in the order it sets them: those Off first, Normal
-/// last, so a failure between them never leaves a file Normal that the failed undo then moves back
-/// to the Trash (which would make the torrent Missing files). A file moved that didn't come back
-/// (`came_back` says) is left as it is: Off.
+/// last, so a failure between them leaves no file Normal that was Off. A file moved that isn't back
+/// (`came_back` says) keeps the priority it has now: Off, or Normal again since (ADR 0015, rule 9).
 fn restore_order(previous: &[(usize, Priority, PathBuf)], came_back: impl Fn(&PathBuf) -> bool) -> Vec<(Priority, Vec<usize>)> {
     [Priority::Off, Priority::Normal]
         .into_iter()
         .map(|priority| {
-            let files = previous
-                .iter()
-                .filter(|(_, p, path)| *p == priority && (priority == Priority::Off || came_back(path)))
-                .map(|(i, _, _)| *i)
-                .collect();
+            let files = previous.iter().filter(|(_, p, path)| *p == priority && came_back(path)).map(|(i, _, _)| *i).collect();
             (priority, files)
         })
         .filter(|(_, files): &(Priority, Vec<usize>)| !files.is_empty())
@@ -779,9 +774,9 @@ mod tests {
 
     proptest! {
         /// For any files and any that didn't come back: each file is set at most once, those Off before
-        /// those Normal, and a file that didn't come back is never set Normal.
+        /// those Normal, and a file that didn't come back is never set (it keeps the priority it has).
         #[test]
-        fn priorities_are_restored_off_first_and_never_normal_for_a_file_that_didnt_come_back(
+        fn priorities_are_restored_off_first_and_never_for_a_file_that_didnt_come_back(
             files in prop::collection::vec((any::<bool>(), any::<bool>()), 0..8),
         ) {
             let previous: Vec<(usize, Priority, PathBuf)> = files
@@ -797,9 +792,9 @@ mod tests {
             prop_assert!(!firsts.windows(2).any(|w| w[0] == Priority::Normal && w[1] == Priority::Off));
             for (p, f) in &set {
                 prop_assert_eq!(*p, previous[*f].1);
-                prop_assert!(*p == Priority::Off || files[*f].1, "a file that didn't come back is never set Normal");
+                prop_assert!(files[*f].1, "a file that didn't come back is never set");
             }
-            prop_assert_eq!(set.iter().filter(|(p, _)| *p == Priority::Off).count(), files.iter().filter(|(off, _)| *off).count());
+            prop_assert_eq!(set.len(), files.iter().filter(|(_, back)| *back).count());
         }
     }
 }
