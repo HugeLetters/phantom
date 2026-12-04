@@ -18,7 +18,7 @@ use tracing::warn;
 
 use ::undo::{StepPhase, What};
 
-use super::super::notes::{Identity, Note, Why};
+use super::super::notes::{Identity, Note};
 use super::super::store::{Info, Record, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
@@ -311,7 +311,7 @@ impl Actor {
             // Remove cut short before its torrent left the list): left alone, as an item is.
             Back::Gone { .. } if in_list.is_some_and(|t| t.id != entry.id) => return Err(CantUndo::InList),
             Back::Gone { saved, .. } => {
-                if in_list.is_none()
+                if !self.back_already(entry)
                     && let Some(why) = self.another_has(entry)
                 {
                     return Err(why);
@@ -404,12 +404,26 @@ impl Actor {
         Some(CantUndo::AnotherHasFiles { other: proto::Named { id: other, name }, path: absolute(clash), magnet })
     }
 
+    /// Whether `entry`, of a torrent that left, finds it in the list under its id, whole: brought back
+    /// before a crash cut its undo short, or a Remove cut short before it left. Its undo leaves it alone.
+    /// One partly deleted is a partial Delete's whose undo a crash cut short as it took it out.
+    fn back_already(&self, entry: &Entry) -> bool {
+        matches!(entry.back, Back::Gone { .. }) && self.torrents.get(&entry.id).is_some_and(|t| t.record.delete_failed.is_empty())
+    }
+
     /// A partial Delete's torrent, still in the list, is taken out first, so it comes back as any
-    /// other that left: with its record, now whole again.
+    /// other that left: with its record, now whole again. One whose undo a crash cut short as it took
+    /// it out, its entry rewritten already, is taken out now.
     async fn take_out_for_undo(&mut self, seq: u64, entry: &Entry) -> Result<(), Failure> {
-        let Back::InList { stash } = &entry.back else { return Ok(()) };
+        let stash = match &entry.back {
+            Back::InList { stash } => {
+                self.save_taking_out(seq, entry, stash)?;
+                stash
+            }
+            Back::Gone { source: Source::Stash(stash), .. } if self.torrents.contains_key(&entry.id) && !self.back_already(entry) => stash,
+            Back::Gone { .. } | Back::Files { .. } | Back::Renamed { .. } => return Ok(()),
+        };
         let pieces = self.pieces(entry.id);
-        self.save_taking_out(seq, entry, stash)?;
         self.take_off_list(entry.id).await?;
         self.wait_for_stash(stash, pieces).await;
         Ok(())
@@ -463,7 +477,7 @@ impl Actor {
         let back: Vec<Trashed> = put.into_iter().filter(|(_, item)| !matches!(item, ::undo::Item::Stays(_))).map(|(t, _)| t).collect();
         let checked = !entry.put_back.is_empty();
         let added = match &entry.back {
-            Back::Gone { .. } if self.torrents.contains_key(&entry.id) => Ok(()),
+            Back::Gone { .. } if self.back_already(&entry) => Ok(()),
             Back::Gone { saved, source } => self.add_back(entry.id, &entry.info_hash, saved.clone(), source.clone()).await,
             Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
             Back::Renamed { .. } => Err(anyhow!("a Rename's undo puts nothing back from the Trash").into()),

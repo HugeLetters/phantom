@@ -196,7 +196,7 @@ fn a_move_to_trash_says_how_many_files_moved() {
     assert_eq!(undone_listing(&undo(1), None).plain(), "Album");
     assert_eq!(undone_listing(&undo(1), Some(&named)).plain(), "Album\n01 Intro.flac", "the file is named too");
     assert_eq!(undone_line(&undo(2)), "2 files are back from the Trash");
-    let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() }, &[]);
+    let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() });
     assert_eq!(short, "Couldn't undo the Move to Trash");
     assert_eq!(why.plain(), "Album\nNot in the Trash any more\n/d/Album/a.flac");
 }
@@ -243,7 +243,7 @@ fn an_undo_refused_for_a_torrent_names_it() {
         "it was refused: Album's files are being checked: wait for the check to finish"
     );
     let undo = Undoable { seq: 1, action: UndoAction::Rename, torrents: album };
-    let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::FilesMissing), &[]);
+    let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::FilesMissing));
     assert_eq!(short, "Couldn't undo the Rename");
     assert!(list.plain().contains("It was refused: Album is missing some of its files: Check first"), "{}", list.plain());
 }
@@ -261,9 +261,9 @@ fn an_undo_of_several_says_how_many_are_back_and_which_one_isnt() {
     let named = |id: u64| proto::Named { id, name: format!("T{id}") };
     let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: (1..=3).map(named).collect() };
     assert_eq!(undone(&undo), "3 torrents are back");
-    assert_eq!(cant_undo(&undo, &CantUndo::NotKept, &[]).0, "Couldn't undo Delete of 3 torrents");
+    assert_eq!(cant_undo(&undo, &CantUndo::NotKept).0, "Couldn't undo Delete of 3 torrents");
     assert_eq!(
-        cant_undo_line(&undo, &CantUndo::NotKept, &[]),
+        cant_undo_line(&undo, &CantUndo::NotKept),
         ("Couldn't undo the Delete".into(), Listing::new("T1\nT2\nT3", "What Phantom kept of it can't be read"))
     );
     assert_eq!(undo_entry(&undo), "Undo Delete of 3 torrents", "Edit ▸ Undo names it so (#255)");

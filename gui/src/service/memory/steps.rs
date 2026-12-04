@@ -256,7 +256,7 @@ impl MemoryService {
                 for id in torrents {
                     self.step_answered(top.seq, id, Some((id, Failure::Refused(Refusal::Undone))));
                 }
-                self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new() })), 0.0));
+                self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })), 0.0));
             }
             // Running or done: answered once it's back, or why not.
             (_, asked) => drop(self.undo_replies.insert(top.seq, (done, asked))),
@@ -449,7 +449,7 @@ impl MemoryService {
         self.step_answered(seq, id, Some((id, Failure::Refused(Refusal::Undone))));
         let over = !self.undo.steps.contains_key(&seq);
         if over && let Some((done, Some(undo))) = self.undo_replies.remove(&seq) {
-            self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new() })), 0.0));
+            self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })), 0.0));
         }
     }
 

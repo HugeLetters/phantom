@@ -1383,13 +1383,13 @@ impl Sut {
         if let Some((pack, items, went)) = self.stash_lost.take() {
             assert!(answer.is_err(), "an undo whose stash is lost is refused");
             let unavailable = self.disk.lock().unwrap().unavailable[pack];
-            if let Err(super::Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::AddFailed { .. }, stranded, .. })) = &answer
+            // Nothing goes back to the Trash (ADR 0015): what was put back stays at its path.
+            if let Err(super::Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::AddFailed { .. }, .. })) = &answer
                 && !went
                 && !unavailable
             {
-                assert!(stranded.is_empty(), "nothing stranded once adding it again failed: {stranded:?}");
                 for item in &items {
-                    assert!(item.to.as_ref().is_some_and(|to| to.exists()) && !item.from.exists(), "back in the trash: {item:?}");
+                    assert!(item.from.exists(), "put back, and left there: {item:?}");
                 }
             }
         }

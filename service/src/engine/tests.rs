@@ -3865,7 +3865,7 @@ async fn an_entry_pushed_past_twenty_is_aged_even_when_an_undo_follows_at_once()
     assert_eq!(left.len(), 3, "{left:?}");
     assert_eq!((left[0].seq, &left[0].why), (first, &proto::Leave::Aged));
     assert_eq!(left[1].why, proto::Leave::Aged, "pushed out by the 22nd");
-    assert_eq!(left[2], proto::Left { seq: newest, why: proto::Leave::Undone { refused: Vec::new() } });
+    assert_eq!(left[2], proto::Left { seq: newest, why: proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() } });
     engine.stop().await;
 }
 
@@ -3971,7 +3971,7 @@ async fn a_partial_undo_of_a_selection_says_which_torrent_didnt_come_back_to_eve
     let refused: Vec<(u64, proto::CantUndo)> = undone.refused.iter().map(|r| (r.torrent.id, r.why.clone())).collect();
     assert_eq!(refused, [(a, proto::CantUndo::InList)], "the answer says which didn't, and why");
     let left = left(&engine);
-    let Some(proto::Left { seq: last, why: proto::Leave::Undone { refused } }) = left.last() else { panic!("{left:?}") };
+    let Some(proto::Left { seq: last, why: proto::Leave::Undone { refused, .. } }) = left.last() else { panic!("{left:?}") };
     assert_eq!(*last, seq);
     assert_eq!(refused, &undone.refused, "and so does the word every client reads");
     engine.stop().await;
@@ -3987,10 +3987,14 @@ async fn an_undo_that_finished_is_undone_in_the_snapshot_and_after_a_restart() {
     engine.command(id, TorrentCommand::Delete).await.unwrap();
     let seq = seqs(&engine)[0];
     engine.undo().await.unwrap();
-    assert_eq!(left(&engine), [proto::Left { seq, why: proto::Leave::Undone { refused: Vec::new() } }]);
+    assert_eq!(left(&engine), [proto::Left { seq, why: proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() } }]);
     engine.stop().await;
     let engine = self::engine(dir.path()).await;
-    assert_eq!(left(&engine), [proto::Left { seq, why: proto::Leave::Undone { refused: Vec::new() } }], "kept in undo.json");
+    assert_eq!(
+        left(&engine),
+        [proto::Left { seq, why: proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() } }],
+        "kept in undo.json"
+    );
     engine.stop().await;
 }
 
@@ -4750,9 +4754,6 @@ impl super::trash::Bin for Counting {
     }
     fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
         self.0.give_back(from, to)
-    }
-    fn return_to(&self, path: &Path, to: &Path) -> Result<(), String> {
-        self.0.return_to(path, to)
     }
     fn after_each(&self, item: &Path) {
         self.0.after_each(item)

@@ -430,7 +430,7 @@ impl Phantom {
                 }
                 // What of a selection didn't come back, whoever undid it: told once, as the service says.
                 for l in &left {
-                    if let Leave::Undone { refused } = &l.why {
+                    if let Leave::Undone { refused, .. } = &l.why {
                         for not in refused {
                             self.bar.tell(not_back_notice(not));
                         }

@@ -535,18 +535,18 @@ mod tests {
             let refused = Leave::Refused { why: proto::CantUndo::NotKept };
             [
                 vec![],
-                vec![l(1, Leave::Undone { refused: Vec::new() })],
-                vec![l(2, Leave::Undone { refused: Vec::new() })],
-                vec![l(1, Leave::Undone { refused: Vec::new() }), l(2, Leave::Undone { refused: Vec::new() })],
-                vec![l(3, Leave::Undone { refused: Vec::new() })],
+                vec![l(1, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
+                vec![l(2, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
+                vec![l(1, Leave::Undone { refused: Vec::new(), stayed: Vec::new() }), l(2, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
+                vec![l(3, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
                 vec![l(1, Leave::Absorbed { by: 3 })],
                 vec![l(2, Leave::Absorbed { by: 1 })],
-                vec![l(1, Leave::Absorbed { by: 3 }), l(3, Leave::Undone { refused: Vec::new() })],
+                vec![l(1, Leave::Absorbed { by: 3 }), l(3, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
                 vec![l(1, refused.clone())],
                 vec![l(1, Leave::Aged), l(2, Leave::Dropped)],
                 vec![l(2, refused), l(1, Leave::Aged), l(3, Leave::Dropped)],
-                (0..5).map(|n| l(n, Leave::Undone { refused: Vec::new() })).collect(),
-                vec![l(99, Leave::Undone { refused: Vec::new() })],
+                (0..5).map(|n| l(n, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })).collect(),
+                vec![l(99, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
             ]
             .map(|list| Event::Observed(Observed::Left(list)))
         },

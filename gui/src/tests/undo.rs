@@ -493,7 +493,6 @@ fn an_undo_of_a_torrent_added_again_says_already_in_the_list() {
         client::Failure::Refused(proto::Refusal::Undo {
             undo: Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 3, name: "Album".into() }] },
             why,
-            stranded: Vec::new(),
         })
     };
     let notice = crate::model::undo_notices(&Err(refused(proto::CantUndo::InList)), &Default::default()).pop().expect("a notice");
@@ -940,7 +939,7 @@ fn the_reason_an_undo_is_off_follows_where_its_entry_stands() {
     assert_eq!(one.off(&[], &said(vec![(1, Leave::Absorbed { by: 5 })])), Some(UndoOff::Newer));
     // Refused, with why.
     let refused = Leave::Refused { why: CantUndo::NotKept };
-    assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Refused(CantUndo::NotKept, Vec::new())));
+    assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Refused(CantUndo::NotKept)));
     // Its torrent moved (#24): dropped as the Move started, or refused once its undo, pressed while
     // the Move waited, came after it. Either way, moved since.
     assert_eq!(one.off(&[], &said(vec![(1, Leave::Moved)])), Some(UndoOff::Moved));
@@ -1240,7 +1239,7 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
     let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
     let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let seven = |seq| Some(Entry { seq, torrents: vec![7] });
-    assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2), refused: Vec::new() })), seven(2), "undone");
+    assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2), refused: Vec::new(), stayed: Vec::new() })), seven(2), "undone");
     assert_eq!(taken_entry(&Err(refused)), seven(3), "refused: gone too");
     assert_eq!(taken_entry(&Err(client::Failure::Refused(proto::Refusal::NothingToUndo))), None);
     assert_eq!(taken_entry(&Err(client::Failure::Error(anyhow::anyhow!("connection lost")))), None);

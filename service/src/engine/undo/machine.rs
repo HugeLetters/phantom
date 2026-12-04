@@ -106,7 +106,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     // Why entries left: one of each (#200).
     let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept };
     let why = [
-        proto::Leave::Undone { refused: Vec::new() },
+        proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() },
         refused,
         proto::Leave::Aged,
         proto::Leave::Absorbed { by: 3 },

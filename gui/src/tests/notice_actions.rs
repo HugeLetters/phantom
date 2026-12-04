@@ -663,7 +663,7 @@ fn every_notice_line() -> Vec<String> {
             let undo = proto::Undoable { seq: 1, action, torrents: named(torrents) };
             lines.push(d::undo::undone_line(&undo));
             let why = proto::CantUndo::Failed { detail: "x".into() };
-            lines.push(d::undo::cant_undo_line(&undo, &why, &[]).0);
+            lines.push(d::undo::cant_undo_line(&undo, &why).0);
         }
     }
     lines.extend([
