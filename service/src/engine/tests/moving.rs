@@ -549,7 +549,9 @@ async fn a_file_replaced_by_hand_is_left_where_it_is_by_a_move() {
     moved(&engine, id).await;
 
     assert_eq!(std::fs::read(&a).unwrap(), vec![1; PER_FILE * PIECE], "the person's file stays where it was");
-    assert!(!elsewhere.join("pack/a.bin").exists(), "it wasn't carried");
+    // Not carried: what's at its new path, if anything yet, is the torrent's download of it (#857).
+    let there = std::fs::read(elsewhere.join("pack/a.bin")).ok();
+    assert!(there.is_none_or(|b| b != vec![1; PER_FILE * PIECE]), "it wasn't carried");
     assert!(elsewhere.join("pack/b.bin").exists() && elsewhere.join("pack/c.bin").exists(), "the torrent's own were");
     engine.stop().await;
 }
