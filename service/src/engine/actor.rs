@@ -1731,19 +1731,6 @@ impl Actor {
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
             let torrent = &self.torrents[&id];
-            eprintln!(
-                "TRACE tick id={id} phase={:?} lib={} writes={} had={:?} prog={:?}",
-                torrent.lifecycle.phase,
-                match &torrent.lib {
-                    lib::Lib::In(_) => "In",
-                    lib::Lib::Resuming(_) => "Resuming",
-                    lib::Lib::Out => "Out",
-                    lib::Lib::Adding(_) => "Adding",
-                },
-                torrent.writes(),
-                torrent.record.had,
-                progress(torrent)
-            );
             if torrent.writes() {
                 changed |= self.refresh_notes(id, Notes::All);
             } else if notes::unsettled(&torrent.record.notes) {
