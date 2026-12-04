@@ -963,7 +963,8 @@ async fn until_actor(engine: &Engine, what: &str, want: impl Fn(&super::actor::A
             if engine.inspect(move |a| want(a)).await {
                 return;
             }
-            published.changed().await.expect("the engine runs");
+            // What a step's end changes isn't always published (no client waits on one a start ran).
+            let _ = tokio::time::timeout(Duration::from_millis(20), published.changed()).await;
         }
     })
     .await;
@@ -5945,6 +5946,7 @@ mod checks;
 mod counted;
 mod crashed;
 mod cut_add;
+mod delete_cut_short;
 mod deny;
 mod gone_as_added;
 mod late_save;

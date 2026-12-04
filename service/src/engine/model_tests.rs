@@ -1738,14 +1738,31 @@ impl Model {
         self.pending.iter().any(|w| w.id == id && w.aborted)
     }
 
-    /// Killed with Deletes waiting: the rest of each stays. At the next start, what of the
-    /// torrent's files is on disk is what it left; with none, it's deleted. What undoes one aborted
-    /// is returned: its undo goes on at the start, once librqbit has restored its torrents (#190).
+    /// Killed with Deletes waiting: at the next start each is finished (rule 10): the rest of its
+    /// files go to the Trash, and one undo covers all it moved. One aborted isn't: the rest stays, and
+    /// what undoes it is returned: its undo goes on at the start, once librqbit has restored its
+    /// torrents (#190).
     fn kill(&mut self) -> Vec<Undo> {
         self.held = false;
         (self.came, self.aborts) = (Vec::new(), Vec::new());
         let mut aborted = Vec::new();
-        for pending in std::mem::take(&mut self.pending) {
+        for mut pending in std::mem::take(&mut self.pending) {
+            if !pending.aborted {
+                while pending.done < pending.items.len() {
+                    self.take(&mut pending);
+                }
+                self.finish(pending);
+                continue;
+            }
+            // Undone before it moved anything: it's as it was, as when the gate opens (`release`).
+            if !pending.moved {
+                let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) else { unreachable!() };
+                p.deleting = false;
+                if !p.delete_failed {
+                    p.stash = None;
+                }
+                continue;
+            }
             // What it was taking that's still there: not the person's files it leaves (#374).
             let disk = self.disk[pending.pack];
             let left = pending.items.iter().any(|item| match item {
@@ -1760,10 +1777,8 @@ impl Model {
             if !left {
                 self.torrents.remove(&pending.id);
             }
-            match (pending.aborted, entry) {
-                (true, Some(entry)) => aborted.push(entry),
-                (true, None) => {}
-                (false, entry) => self.place(pending.id, entry),
+            if let Some(entry) = entry {
+                aborted.push(entry);
             }
         }
         aborted
@@ -3335,6 +3350,7 @@ impl Sut {
         }
         self.gate = Arc::default();
         self.start();
+        self.start_deletes_ended();
     }
 
     fn start(&mut self) {
@@ -3537,6 +3553,22 @@ impl Sut {
             if self.offered_off_gone().is_empty() || checks() >= start + 2 {
                 return;
             }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Waits for the Deletes a start finishes (rule 10) to end: no client waits on one, and its
+    /// torrent is off the list while it runs, as any Delete's is. The model finishes each at once.
+    fn start_deletes_ended(&self) {
+        let deadline = Instant::now() + SETTLE;
+        let deleting = || {
+            self.rt.block_on(
+                self.engine()
+                    .inspect(|actor| actor.torrents.values().any(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Deleting { .. }))),
+            )
+        };
+        while deleting() {
+            assert!(Instant::now() < deadline, "a Delete the start finishes didn't end in {SETTLE:?}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -4531,8 +4563,8 @@ fn a_delete_aborted_while_it_waits_is_undone_across_a_stop_or_a_crash() {
     }
 }
 
-/// #677: a Delete going file by file (a file of the person's beside them) cut short by a crash after
-/// its first, a.bin; the person writes their own a.bin there, Deletes again, and takes that Delete
+/// #677: a Delete going file by file (a file of the person's beside them) left partial, the trash
+/// refusing b.bin (a crash used to leave it so; now a start finishes it); the person writes their own a.bin there, Deletes again, and takes that Delete
 /// back while it runs. Its rollback puts back what both Deletes moved, newest first: the person's
 /// a.bin, then the first Delete's would go back over it, so it stays in the Trash. The torrent is
 /// checked and its a.bin doesn't match. The engine recorded one item per path, so it put the old
@@ -4543,10 +4575,10 @@ fn an_undo_of_a_delete_again_puts_back_the_file_written_by_hand_and_leaves_the_p
     replay(&[
         Add { pack: Some(1), paused: false },
         Add { pack: Some(0), paused: true },
-        HoldTrash,
         WriteMine { pack: 0 },
+        Refuse(Some((0, Some(1)))),
         Delete(1),
-        Kill,
+        Refuse(None),
         HoldTrash,
         Overwrite { pack: 0, file: 0 },
         Delete(1),
@@ -6220,5 +6252,38 @@ fn a_file_deleted_by_hand_is_missing_once_a_move_to_trash_of_another_is_undone()
         ReleaseTrash,
         TrashFiles { id: 0, files: vec![2] },
         Undo,
+    ]);
+}
+
+/// #849's Long run: a Delete of a torrent beside the person's own file, the trash refusing one of
+/// its files, cut short by a crash.
+#[test]
+fn a_delete_cut_short_the_trash_refusing_a_file_beside_the_persons_own() {
+    use Step::*;
+    for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {
+        replay(&[
+            WriteMine { pack: 1 },
+            Add { pack: None, paused: a },
+            Add { pack: Some(1), paused: b },
+            Refuse(Some((1, Some(0)))),
+            Burst(vec![HoldTrash, Delete(1)]),
+            Kill,
+        ]);
+    }
+}
+
+/// #849's Long run: a Delete undone before it moved anything, then a crash: it's as it was, not
+/// partly deleted.
+#[test]
+fn a_delete_undone_before_it_moved_anything_then_a_crash_leaves_the_torrent_as_it_was() {
+    use Step::*;
+    replay(&[
+        Add { pack: None, paused: false },
+        Add { pack: Some(1), paused: true },
+        Burst(vec![Edit { pack: 1, file: 0 }, Check(1)]),
+        Refuse(Some((1, Some(1)))),
+        Burst(vec![HoldTrash, Delete(1)]),
+        Undo,
+        Burst(vec![Edit { pack: 0, file: 0 }, Kill]),
     ]);
 }
