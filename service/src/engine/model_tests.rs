@@ -1542,7 +1542,8 @@ impl Model {
 
     /// Undo of a Move to Trash, file by file (rule 9): its torrent must still be the one listed, with
     /// its files as a priority can be set. The files it puts back or finds back have the priority
-    /// they had and their notes again; one that stays in the Trash keeps the priority it has now.
+    /// they had and their notes again, as does one that never moved; one that stays in the Trash keeps the
+    /// priority it has now.
     fn undo_files(&mut self, undo: &Undo, previous: &[(usize, bool, Option<usize>)]) -> Answer {
         let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
         if !listed || !undo.items.iter().any(|&n| self.in_trash_or_back(n)) {
@@ -1567,9 +1568,10 @@ impl Model {
             p.noted[f] = note;
         }
         for &(f, off, moved_as) in previous {
-            // Only a file it put back (or found back) has its priority again: any other keeps the one
-            // it has now (one the trash refused too).
-            if !moved_as.is_some_and(|n| back.contains(&n)) {
+            // A file it put back (or found back) has its priority again, and one that never moved
+            // (the Trash refused it, or the Move was cut short); one that stays in the Trash keeps
+            // the one it has now.
+            if !moved_as.is_none_or(|n| back.contains(&n)) {
                 continue;
             }
             p.off[f] = off;

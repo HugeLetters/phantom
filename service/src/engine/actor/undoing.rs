@@ -482,7 +482,7 @@ impl Actor {
             Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
             Back::Renamed { .. } => Err(anyhow!("a Rename's undo puts nothing back from the Trash").into()),
             Back::Files { previous, notes } => {
-                let restored = self.restore_priorities(entry.id, previous, &back).await;
+                let restored = self.restore_priorities(entry.id, previous, &entry.put_back, &back).await;
                 if restored.is_ok() {
                     self.noted_again(entry.id, previous, notes);
                 }
@@ -540,20 +540,25 @@ impl Actor {
     }
 
     /// A Move to Trash's undo, once its files are back: each file it put back (or found back) has the
-    /// priority it had, those Off first; any other keeps the priority it has now (ADR 0015, rule 9).
-    /// The torrent's lifecycle is asked as for any priority change.
+    /// priority it had, those Off first, and so does each file the Move never moved (`items` has none
+    /// for it: ⌘Z or a crash cut the Move short, or the Trash refused it). Any other, in the Trash
+    /// still or gone from it, keeps the priority it has now (ADR 0015, rule 9). The torrent's
+    /// lifecycle is asked as for any priority change.
     async fn restore_priorities(
         &mut self,
         id: TorrentId,
         previous: &[(usize, Priority, PathBuf)],
+        items: &[Trashed],
         back: &[Trashed],
     ) -> Result<(), Failure> {
         self.event(id, super::Event::Command(proto::Action::SetPriority)).await?;
-        // Only what the put-back says is back: a file at an emptied one's path isn't it coming back.
-        let came_back = |path: &PathBuf| back.iter().any(|t| path.starts_with(&t.from));
+        // What the put-back says is back, and what never moved: a file at an emptied one's path isn't
+        // it coming back.
+        let at_its_path =
+            |path: &PathBuf| back.iter().any(|t| path.starts_with(&t.from)) || !items.iter().any(|t| path.starts_with(&t.from));
         let put_back: std::collections::BTreeSet<usize> =
-            previous.iter().filter(|(_, _, path)| came_back(path)).map(|(i, _, _)| *i).collect();
-        for (priority, files) in restore_order(previous, came_back) {
+            previous.iter().filter(|(_, _, path)| at_its_path(path)).map(|(i, _, _)| *i).collect();
+        for (priority, files) in restore_order(previous, at_its_path) {
             self.set_priority_back(id, &files, priority, &put_back).await?;
         }
         self.size_check(id).await;

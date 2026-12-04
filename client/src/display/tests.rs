@@ -157,14 +157,14 @@ fn what_stayed_in_the_trash_is_said_with_its_path_on_a_line() {
     let taken = proto::InTrash { path: at("/d/A/a.flac"), why: proto::Stayed::Taken };
     let emptied = proto::InTrash { path: at("/d/A/b.flac"), why: proto::Stayed::Emptied };
     assert_eq!(undo::stayed(&taken), "/d/A/a.flac stayed in the Trash: something is already at its path.");
-    assert_eq!(undo::stayed(&emptied), "/d/A/b.flac isn't in the Trash any more, so it stays gone.");
+    assert_eq!(undo::stayed(&emptied), "/d/A/b.flac isn't in the Trash any more.");
     let lines = undo::stayed_lines(&[taken, emptied]);
     assert_eq!(
         lines,
         [
             Line::Muted("Stayed in the Trash: something is already at its path:".into()),
             Line::Path("/d/A/a.flac".into()),
-            Line::Muted("Not in the Trash any more, so it stays gone:".into()),
+            Line::Muted("Not in the Trash any more:".into()),
             Line::Path("/d/A/b.flac".into()),
         ]
     );

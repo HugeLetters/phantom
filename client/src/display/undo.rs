@@ -126,7 +126,7 @@ pub fn not_back(not: &proto::NotBack) -> (String, String) {
 pub fn stayed(item: &proto::InTrash) -> String {
     let path = item.path.display();
     match &item.why {
-        proto::Stayed::Emptied => format!("{path} isn't in the Trash any more, so it stays gone."),
+        proto::Stayed::Emptied => format!("{path} isn't in the Trash any more."),
         why => format!("{path} stayed in the Trash: {}.", stayed_why(why)),
     }
 }
@@ -146,7 +146,7 @@ pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
     let mut lines = Vec::new();
     let groups: [(&str, fn(&proto::Stayed) -> bool); 3] = [
         ("Stayed in the Trash: something is already at its path", |w| matches!(w, proto::Stayed::Taken | proto::Stayed::NotAFolder)),
-        ("Not in the Trash any more, so it stays gone", |w| matches!(w, proto::Stayed::Emptied)),
+        ("Not in the Trash any more", |w| matches!(w, proto::Stayed::Emptied)),
         ("Stayed in the Trash: it couldn't go back", |w| matches!(w, proto::Stayed::Failed { .. })),
     ];
     for (lead, of) in groups {

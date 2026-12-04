@@ -1860,11 +1860,11 @@ impl MemoryService {
                 f.progress_bytes = Some(*had);
             }
         }
-        // Each file it put back (or found back) has the priority it had; any other keeps the one it
-        // has now, as the engine's (`restore_order`, rule 9).
+        // Each file it put back (or found back) has the priority it had, and each that never moved;
+        // any other keeps the one it has now, as the engine's (`restore_order`, rule 9).
         for f in self.files.get_mut(&id).into_iter().flatten() {
             if let Some((_, priority)) = trashed.previous.iter().find(|(i, _)| *i == f.index)
-                && back.contains(&f.index)
+                && (back.contains(&f.index) || !trashed.moved.iter().any(|(i, _, _)| *i == f.index))
             {
                 f.priority = *priority;
             }

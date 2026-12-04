@@ -769,11 +769,9 @@ async fn trashing_files_sets_them_off_before_any_moves_and_holds_the_torrents_ot
         for name in ["a.bin", "b.bin", "c.bin"] {
             assert!(downloads.join("pack").join(name).exists(), "{files:?}: {name} is back");
         }
-        // Aborted, only the first file moved: a file it never moved keeps its priority, Off (rule 9;
-        // 4b's ⌘Z waits for a running Move to Trash instead).
-        let want: Vec<Priority> =
-            (0..3).map(|f| if aborted && files[1..].contains(&f) { Priority::Off } else { Priority::Normal }).collect();
-        assert_eq!(priorities().await, want, "{files:?}: the priority of each file put back is back");
+        // Aborted, only the first file moved: a file it never moved has its priority again too (rule 9).
+        let want = vec![Priority::Normal; 3];
+        assert_eq!(priorities().await, want, "{files:?}: the priority of each file is back");
         // Set Normal again by hand, for the next case.
         let off: Vec<usize> = (0..3).filter(|f| want[*f] == Priority::Off).collect();
         if !off.is_empty() {
@@ -4883,13 +4881,9 @@ async fn cmd_z_stops_a_running_delete_or_move_to_trash_after_the_item_in_flight(
         assert!(matches!(step.await, Err(Failure::Refused(proto::Refusal::Undone))), "delete: {delete}");
         undo.await.unwrap();
         assert_eq!(takes.load(std::sync::atomic::Ordering::SeqCst), 1, "delete: {delete}: only the item in flight was taken");
-        let mut want = start;
-        if !delete {
-            // Only the file it put back (a.bin, the first) has its priority again; the two it never
-            // moved keep theirs, Off (rule 9). 4b's ⌘Z waits for a running Move to Trash instead.
-            want.torrents[0].2 = vec![Priority::Normal, Priority::Off, Priority::Off];
-        }
-        settles_at(&engine, dir.path(), &want).await;
+        // The file it put back (a.bin, the first) and the two it never moved have their priority again
+        // (rule 9): the list is as it was.
+        settles_at(&engine, dir.path(), &start).await;
         engine.stop().await;
     }
 }
@@ -4959,8 +4953,8 @@ async fn a_restart_for_new_settings_runs_what_waits_on_a_lane() {
 
 /// S4 of #217's review: a Move to Trash cut short by a crash after its first file ends at the next
 /// start with what it moved, written ahead, which ⌘Z puts back; one an Undo had aborted is rolled
-/// back at start. Either way every file is back, and the one it put back has its priority again;
-/// the two it never moved keep theirs, Off (rule 9: only a file put back has its priority again).
+/// back at start. Either way every file is back, and so is the priority of each: the one it put back
+/// and the two it never moved (rule 9).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_to_trash_cut_short_by_a_crash_ends_with_what_it_moved_or_is_rolled_back() {
     for aborted in [false, true] {
@@ -4997,16 +4991,39 @@ async fn a_move_to_trash_cut_short_by_a_crash_ends_with_what_it_moved_or_is_roll
         }
         assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| pack.join(n).exists()));
         let priorities = priorities(&engine, id).await;
-        assert_eq!(priorities.iter().filter(|p| **p == Priority::Normal).count(), 1, "aborted: {aborted}: {priorities:?}");
+        assert_eq!(priorities, vec![Priority::Normal; 3], "aborted: {aborted}: every file has its priority again");
         assert_eq!(stack(&engine).await, []);
         engine.stop().await;
     }
 }
 
+/// ADR 0015, rule 9: ⌘Z restores the priority of a file the Move to Trash never moved, as of the
+/// one it put back: a crash cut the Move short after its first file, the two others stayed at their
+/// path, set Off.
+#[tokio::test(flavor = "multi_thread")]
+async fn cmd_z_restores_the_priority_of_a_file_the_move_to_trash_never_moved() {
+    let dir = temp();
+    let id = {
+        let (engine, gate, id) = gated_pack(dir.path()).await;
+        super::trash::hold(&gate, true);
+        let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }));
+        held_at_the_gate(&gate).await;
+        engine.inspect(|_| ()).await;
+        engine.kill().await;
+        super::trash::abandon(&gate);
+        let _ = trashing.await;
+        id
+    };
+    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+    assert_eq!(stack(&engine).await.len(), 1, "what it moved is on the stack");
+    engine.undo().await.unwrap();
+    assert_eq!(priorities(&engine, id).await, vec![Priority::Normal; 3], "the file it put back and the two it never moved");
+    engine.stop().await;
+}
+
 /// A Move to Trash of two torrents in one request (one step, a part each: #235), cut short by a crash
 /// with both parts under way, ends at the next start with what each moved: one entry, which one ⌘Z
-/// puts back whole, every file, and the priority of each it put back (one per torrent; the one it
-/// never moved keeps its own, Off).
+/// puts back whole, every file, and the priority of each (the one a torrent never moved too).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_selections_move_to_trash_cut_short_by_a_crash_ends_each_part_with_what_it_moved() {
     let dir = temp();
@@ -5046,7 +5063,7 @@ async fn a_selections_move_to_trash_cut_short_by_a_crash_ends_each_part_with_wha
     assert!(["d.bin", "e.bin"].iter().all(|n| b_pack.join(n).exists()));
     for id in [a, b] {
         let priorities = priorities(&engine, id).await;
-        assert_eq!(priorities.iter().filter(|p| **p == Priority::Off).count(), 1, "torrent {id}: {priorities:?}");
+        assert_eq!(priorities, vec![Priority::Normal; priorities.len()], "torrent {id}: every file has its priority again");
     }
     assert_eq!(super::tests::stack(&engine).await, []);
     engine.stop().await;
