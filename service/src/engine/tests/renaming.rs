@@ -242,7 +242,7 @@ async fn undo_renames_it_back_unless_something_is_at_the_old_name() {
                 assert_eq!(bytes_in(&downloads.join("New")), before);
                 assert_eq!(bytes_in(&downloads.join("pack")), BTreeMap::from([(PathBuf::from("mine.txt"), b"mine".to_vec())]));
                 let left = super::left(&engine);
-                let why = Leave::Refused { why: CantUndo::PathTaken { path }, stranded: Vec::new() };
+                let why = Leave::Refused { why: CantUndo::PathTaken { path } };
                 assert!(left.contains(&proto::Left { seq, why }), "{left:?}");
             }
         }

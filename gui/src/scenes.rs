@@ -559,8 +559,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             action: proto::UndoAction::Delete,
             torrents: vec![proto::Named { id: 9, name: "archlinux-2026.11.01-x86_64.iso".into() }],
         };
-        let refused =
-            client::Failure::Refused(proto::Refusal::Undo { undo, why: proto::CantUndo::NotInTrash { path }, stranded: Vec::new() });
+        let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why: proto::CantUndo::NotInTrash { path } });
         for notice in model::undo_notices(&Err(refused), &s.undos) {
             s.bar.tell(notice);
         }
@@ -579,7 +578,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
                 .expect("absolute"),
             magnet: Some("magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big%20Buck%20Bunny".into()),
         };
-        let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why, stranded: Vec::new() });
+        let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why });
         for notice in model::undo_notices(&Err(refused), &s.undos) {
             s.bar.tell(notice);
         }

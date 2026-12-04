@@ -337,13 +337,8 @@ pub(crate) fn refusal(refusal: &Refusal) -> String {
         }
         Refusal::NothingToUndo => "nothing to undo".into(),
         Refusal::Undone => "undone before it finished".into(),
-        Refusal::Undo { undo, why, stranded } => {
-            let said = format!(
-                "can't undo {} of {}: {}",
-                undo_action(undo.action),
-                undo_names(undo),
-                cant_undo_whole(why, stranded, &undo.torrents)
-            );
+        Refusal::Undo { undo, why } => {
+            let said = format!("can't undo {} of {}: {}", undo_action(undo.action), undo_names(undo), cant_undo_why(why, &undo.torrents));
             match why {
                 CantUndo::AnotherHasFiles { magnet: Some(link), .. } => format!("{said}. Its magnet link: {link}"),
                 _ => said,

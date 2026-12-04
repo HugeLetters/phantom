@@ -104,7 +104,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     state.lanes.insert(undoing.id, [5].into());
     state.last = 5;
     // Why entries left: one of each (#200).
-    let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept, stranded: Vec::new() };
+    let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept };
     let why = [
         proto::Leave::Undone { refused: Vec::new() },
         refused,

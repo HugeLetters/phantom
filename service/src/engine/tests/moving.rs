@@ -601,7 +601,7 @@ async fn an_undo_waiting_behind_a_move_of_its_torrent_is_refused_as_moved() {
             "into the parent {into_parent}: {refused:?}"
         );
         let left = super::left(&engine);
-        let why = proto::Leave::Refused { why: proto::CantUndo::Moved, stranded: Vec::new() };
+        let why = proto::Leave::Refused { why: proto::CantUndo::Moved };
         assert!(left.contains(&proto::Left { seq: trashed, why }), "into the parent {into_parent}: {left:?}");
         assert_eq!(find(&engine, id).await.location, Some(AbsolutePath::new(to.join("pack")).unwrap()));
         assert!(!movies.join("pack/a.bin").exists(), "into the parent {into_parent}: not put back");

@@ -3880,7 +3880,7 @@ async fn a_refused_undo_says_why_to_every_client_and_after_a_restart() {
     let seq = seqs(&engine)[0];
     std::fs::remove_dir_all(dir.path().join("trash")).unwrap();
     let (_, why) = cant_undo(engine.undo().await);
-    let refused = |why: &proto::CantUndo| proto::Left { seq, why: proto::Leave::Refused { why: why.clone(), stranded: Vec::new() } };
+    let refused = |why: &proto::CantUndo| proto::Left { seq, why: proto::Leave::Refused { why: why.clone() } };
     assert_eq!(left(&engine), [refused(&why)], "{why:?}");
     engine.stop().await;
 

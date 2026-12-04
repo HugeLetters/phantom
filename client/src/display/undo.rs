@@ -41,7 +41,7 @@ pub enum UndoOff {
     /// It was pushed off the stack by [`DEPTH`](proto::UNDO_DEPTH) newer ones.
     PastLimit,
     /// Its undo was refused, for this reason.
-    Refused(CantUndo, Vec<AbsolutePath>),
+    Refused(CantUndo),
     /// A Move to Trash whose torrent moved to another folder since (#24): its files stay in the
     /// Trash.
     Moved,
@@ -54,7 +54,7 @@ pub fn undo_off(why: &UndoOff, torrents: &[proto::Named]) -> String {
         UndoOff::PastLimit => {
             format!("Only the last {} Removes, Deletes, Moves to Trash and Renames can be undone", proto::UNDO_DEPTH)
         }
-        UndoOff::Refused(why, stranded) => couldnt_undo(&cant_undo_whole(why, stranded, torrents)),
+        UndoOff::Refused(why) => couldnt_undo(&cant_undo_why(why, torrents)),
         UndoOff::Moved => "Moved to another folder since".into(),
     }
 }
@@ -97,10 +97,9 @@ pub fn undone(undo: &Undoable) -> String {
     }
 }
 
-/// An undo that couldn't be done, as the CLI prints it: "Couldn't undo Delete of Album", and why,
-/// with what stayed out of the Trash, if anything did.
-pub(crate) fn cant_undo(undo: &Undoable, why: &CantUndo, stranded: &[AbsolutePath]) -> (String, String) {
-    let more = sentence(&cant_undo_whole(why, stranded, &undo.torrents));
+/// An undo that couldn't be done, as the CLI prints it: "Couldn't undo Delete of Album", and why.
+pub(crate) fn cant_undo(undo: &Undoable, why: &CantUndo) -> (String, String) {
+    let more = sentence(&cant_undo_why(why, &undo.torrents));
     (format!("Couldn't undo {} of {}", undo_action(undo.action), undo_names(undo)), with_magnet(more, why))
 }
 
@@ -118,8 +117,46 @@ pub(super) fn with_magnet(said: String, why: &CantUndo) -> String {
 pub fn not_back(not: &proto::NotBack) -> (String, String) {
     match &not.why {
         CantUndo::InList => (format!("{} is already in the list", not.torrent.name), String::new()),
-        why => cant_undo(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why, &not.stranded),
+        why => cant_undo(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why),
     }
+}
+
+/// A file or folder an undo didn't put back, as the CLI prints it (ADR 0015, rule 9): "/d/Album/a.flac
+/// stayed in the Trash: something is already at its path." One emptied from the Trash stays gone.
+pub fn stayed(item: &proto::InTrash) -> String {
+    let path = item.path.display();
+    match &item.why {
+        proto::Stayed::Emptied => format!("{path} isn't in the Trash any more, so it stays gone."),
+        why => format!("{path} stayed in the Trash: {}.", stayed_why(why)),
+    }
+}
+
+/// Why an item stayed in the Trash, as a sentence goes on after a colon.
+fn stayed_why(why: &proto::Stayed) -> String {
+    match why {
+        proto::Stayed::Taken | proto::Stayed::NotAFolder => "something is already at its path".into(),
+        proto::Stayed::Emptied => "it isn't there any more".into(),
+        proto::Stayed::Failed { detail } => format!("it couldn't go back ({})", without_os_code(detail)),
+    }
+}
+
+/// What an undo's list shows after the torrents that came back: each file or folder that stayed in
+/// the Trash, under why, a path a line.
+pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let groups: [(&str, fn(&proto::Stayed) -> bool); 3] = [
+        ("Stayed in the Trash: something is already at its path", |w| matches!(w, proto::Stayed::Taken | proto::Stayed::NotAFolder)),
+        ("Not in the Trash any more, so it stays gone", |w| matches!(w, proto::Stayed::Emptied)),
+        ("Stayed in the Trash: it couldn't go back", |w| matches!(w, proto::Stayed::Failed { .. })),
+    ];
+    for (lead, of) in groups {
+        let paths: Vec<Line> = stayed.iter().filter(|s| of(&s.why)).map(|s| Line::Path(s.path.display().to_string())).collect();
+        if !paths.is_empty() {
+            lines.push(Line::Muted(format!("{lead}:")));
+            lines.extend(paths);
+        }
+    }
+    lines
 }
 
 /// What an undo did, as the bar's line: "Back in the list", "Back, with its files", "3 torrents
@@ -158,8 +195,8 @@ pub(super) fn undo_names(undo: &Undoable) -> String {
 }
 
 /// An undo that couldn't be done, as a notice: "Couldn't undo the Delete" for the bar's line; the
-/// list has the torrents' names, then why, and what stayed out of the Trash, if anything did.
-pub fn cant_undo_line(undo: &Undoable, why: &CantUndo, stranded: &[AbsolutePath]) -> (String, Listing) {
+/// list has the torrents' names, then why.
+pub fn cant_undo_line(undo: &Undoable, why: &CantUndo) -> (String, Listing) {
     let names: Vec<String> = undo.torrents.iter().map(|t| t.name.clone()).collect();
     let reason = match why {
         // The other torrent's name is a line of its own, so the two names read apart (#371).
@@ -168,37 +205,7 @@ pub fn cant_undo_line(undo: &Undoable, why: &CantUndo, stranded: &[AbsolutePath]
         }
         why => cant_undo_reason(why, &undo.torrents).lines(),
     };
-    let listing = Listing::new(&names_listed(&names), "").then(reason);
-    // A crash cut it short with its drive away (#400): all it was putting back, a path a line.
-    let maybe = match why {
-        CantUndo::DestinationMaybeBack { reason, items } => std::iter::once(Line::Muted(maybe_back(reason, false)))
-            .chain(items.iter().map(|p| Line::Path(p.display().to_string())))
-            .collect(),
-        _ => Vec::new(),
-    };
-    let listing = listing.then(maybe);
-    let stranded = (!stranded.is_empty()).then(|| {
-        std::iter::once(Line::Muted("Still in place:".into())).chain(stranded.iter().map(|p| Line::Path(p.display().to_string()))).collect()
-    });
-    (format!("Couldn't undo the {}", undo_action(undo.action)), listing.then(stranded.unwrap_or_default()))
-}
-
-/// What leads into the items an undo a crash cut short may have put back on a destination now out
-/// of reach (#400): "Some of these may already be back on MyDisk:". A folder is named by its path in
-/// a sentence (`path`, the CLI's), else by its name, as a list holds no path inside a sentence: its
-/// path is the line above.
-pub(super) fn maybe_back(reason: &proto::Unavailable, path: bool) -> String {
-    use proto::Unavailable as U;
-    let place = match reason {
-        U::DriveNotConnected { name } => name.clone(),
-        U::FolderMissing { path: at } | U::NoPermission { path: at } | U::NotAFolder { path: at } | U::CantOpen { path: at } => {
-            match (path, at.file_name()) {
-                (false, Some(name)) => name.to_string_lossy().into_owned(),
-                _ => at.display().to_string(),
-            }
-        }
-    };
-    format!("Some of these may already be back on {place}:")
+    (format!("Couldn't undo the {}", undo_action(undo.action)), Listing::new(&names_listed(&names), "").then(reason))
 }
 
 /// What leads into the name of the torrent whose files clash with those of one an Undo would bring
@@ -212,7 +219,7 @@ pub(super) fn files_would_clash() -> &'static str {
 pub fn not_back_line(not: &proto::NotBack) -> (String, Listing) {
     match &not.why {
         CantUndo::InList => (already_in_list().into(), Listing::new(&not.torrent.name, "")),
-        why => cant_undo_line(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why, &not.stranded),
+        why => cant_undo_line(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why),
     }
 }
 
@@ -223,21 +230,8 @@ pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named]) -> Reason {
         CantUndo::NotInTrash { path } => Reason::at("Not in the Trash any more", path),
         CantUndo::PathTaken { path } => Reason::at("Something is already at", path),
         CantUndo::NotAFolder { path } => Reason::at("A link or a file is where a folder should be", path),
-        CantUndo::PutBackFailed { path, detail } => {
-            Reason::at(format!("Couldn't go back ({}), so everything stays in the Trash", without_os_code(detail)), path)
-        }
-        CantUndo::Destination { reason } | CantUndo::DestinationMaybeBack { reason, .. } => unavailable_reason(reason),
+        CantUndo::Destination { reason } => unavailable_reason(reason),
         other => Reason::new(sentence(&cant_undo_why(other, torrents))),
-    }
-}
-
-pub(super) fn cant_undo_whole(why: &CantUndo, stranded: &[AbsolutePath], torrents: &[proto::Named]) -> String {
-    match stranded {
-        [] => cant_undo_why(why, torrents),
-        paths => {
-            let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-            format!("{}. {} couldn't go back to the Trash: it's where it was", cant_undo_why(why, torrents), paths.join(", "))
-        }
     }
 }
 
@@ -258,21 +252,12 @@ pub(super) fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> String
         CantUndo::Busy => "it's being moved to another folder now".into(),
         CantUndo::NoDestination => "Phantom doesn't know where its files go".into(),
         CantUndo::NotKept => "what Phantom kept of it can't be read".into(),
-        CantUndo::AddFailed { detail } => format!("adding it again failed ({detail}), so its files went back to the Trash"),
-        CantUndo::PriorityFailed { detail } => {
-            format!("setting the priorities of its files again failed ({detail}), so they went back to the Trash")
-        }
+        CantUndo::AddFailed { detail } => format!("adding it again failed ({detail})"),
+        CantUndo::PriorityFailed { detail } => format!("setting the priorities of its files again failed ({detail})"),
         CantUndo::Destination { reason } => format!("its destination is unavailable. {}", unavailable(reason)),
-        CantUndo::DestinationMaybeBack { reason, items } => {
-            let items: Vec<String> = items.iter().map(|p| p.display().to_string()).collect();
-            format!("its destination is unavailable. {}. {} {}", unavailable(reason), maybe_back(reason, true), items.join(", "))
-        }
         CantUndo::Failed { detail } => format!("it failed ({detail})"),
         CantUndo::Error { error } => format!("it failed: {}", service_error(error).to_lowercase()),
         CantUndo::Refused { refusal: why } => format!("it was refused: {}", refused_of_undo(why, torrents)),
-        CantUndo::PutBackFailed { path, detail } => {
-            format!("{} couldn't go back ({detail}), so everything stays in the Trash", path.display())
-        }
     }
 }
 
