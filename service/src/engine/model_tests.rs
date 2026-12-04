@@ -334,7 +334,7 @@ struct Model {
     left_place: BTreeSet<usize>,
     /// The files put back from the Trash during the step under way, by pack and index: each is the file
     /// that went, not one made (an undo's, or a rollback's that the Trash's gate opening or a stop
-    /// lets finish).
+    /// lets finish); and those a Move put at the new place, carried or used as they are.
     put_back: BTreeSet<(usize, usize)>,
     /// The note the torrent had of each file a Move to Trash took, by item: its undo notes it again,
     /// put back as the file it was (#374).
@@ -1125,6 +1125,9 @@ impl Model {
         }
         self.elsewhere[pack] = !self.elsewhere[pack];
         self.folder[pack] = self.disk[pack].iter().any(|d| *d != OnDisk::Absent);
+        // What's at the new place is a file that was (carried, or used as it is), none made: a Sparse one
+        // there after a Relocate keeps its number (`open_files`).
+        self.put_back.extend((0..FILES).filter(|&f| self.disk[pack][f] != OnDisk::Absent).map(|f| (pack, f)));
         // What Delete moved to the Trash was at the old place's paths.
         self.moved.retain(|&(k, _)| k != pack);
         let (disk, inodes) = (self.disk[pack], self.inodes[pack]);
@@ -6512,6 +6515,19 @@ fn a_clash_answered_use_existing_or_replace() {
 fn a_folder_moved_in_finder_with_a_file_gone_then_the_torrent_moved_there_misses_only_that_file() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 0 }, Burst(vec![Relocate { pack: 0 }, Move(0)])]);
+}
+
+/// A file deleted and checked is downloaded from nothing (no note): moved, the folder moved back in
+/// Finder, then moved there again, the file made is used as it is, the same file its note names, and
+/// it goes on downloading (rule 10's compare; CI's long run, cc f6ff2e35).
+#[test]
+fn a_file_deleted_checked_moved_relocated_and_moved_again() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![DeleteFile { pack: 0, file: 0 }, Check(0), Move(0)]),
+        Burst(vec![Relocate { pack: 0 }, Move(0)]),
+    ]);
 }
 
 /// Step 5's 512-case run: a torrent at Files don't match (a file edited in place) and missing another,
