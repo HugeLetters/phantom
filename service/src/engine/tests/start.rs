@@ -140,6 +140,25 @@ async fn a_quit_mid_download_starts_at_once() {
     engine.stop().await;
 }
 
+/// On a file system with coarse times (two seconds, as FAT), a file written just before a quit can't
+/// be told from one written after it in the same tick: the stop waits until it can, and the start
+/// resumes at once, as on any other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_on_a_coarse_file_system_waits_out_its_tick_and_starts_at_once() {
+    let dir = temp();
+    let dir = dir.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_at(dir, &gate, Ticks::Usual).await;
+    let (downloading, seeding) = two(&engine, dir).await;
+    engine.inspect(|a| a.coarse = Some(Duration::from_secs(2))).await;
+    written(&dir.join("one/pack/c.bin"));
+    engine.stop().await;
+
+    let engine = started(dir, &gate, &[], &[(downloading, Status::Downloading), (seeding, Status::Seeding)]).await;
+    engine.stop().await;
+}
+
 /// A crash right after a write on a file system with coarse times: the note was kept within the tick,
 /// so its time isn't (a write in the same tick would leave it as it was), and the start checks it.
 #[tokio::test(flavor = "multi_thread")]

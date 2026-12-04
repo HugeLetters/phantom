@@ -1111,8 +1111,19 @@ impl Actor {
         // Its writes done, the notes of what it wrote keep each file as it is: the next start starts
         // each torrent nothing changed at once (rule 10).
         let mut refreshed = false;
-        for id in wrote {
+        for &id in &wrote {
             refreshed |= self.refresh_notes(id, Notes::All);
+        }
+        // On a file system with coarse times (HFS+, FAT), a file written within its tick isn't
+        // settled: a start would check its torrent. The stop waits the tick out (at most 2 s, and
+        // only then), and keeps it again.
+        let unsettled = wrote.iter().filter(|id| notes::unsettled(&self.torrents[*id].record.notes));
+        let tick = unsettled.map(|id| self.coarse.unwrap_or_else(|| files::tick(&self.torrents[id].record.destination))).max();
+        if let Some(tick) = tick.filter(|t| !t.is_zero()) {
+            tokio::time::sleep(tick.min(std::time::Duration::from_secs(2))).await;
+            for &id in &wrote {
+                refreshed |= self.refresh_notes(id, Notes::Unsettled);
+            }
         }
         if refreshed {
             self.save();
