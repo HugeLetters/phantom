@@ -171,6 +171,7 @@ async fn a_crash_after_a_let_go_starts_at_once_without_the_file() {
     let guard = super::super::files::Guard::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
     let engine = engine_guarded(dir.path(), guard, Default::default()).await;
     until(&engine, id, |s| *s == Status::Seeding).await;
+    until_let_go(&engine, id, 0).await;
     assert_eq!(librqbit_handle(&engine, id).await, Some(1), "added once, with its saved pieces: no check");
     assert_eq!(librqbit_progress(&engine, id).await, [0, 65536]);
     assert_eq!(saved_pieces(dir.path(), &hash), 4);
