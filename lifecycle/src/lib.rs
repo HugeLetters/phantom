@@ -842,10 +842,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         }
         (P::DestinationUnavailable { .. }, Observed(O::Files(disk))) => {
             let found = dont_match(&BTreeSet::new(), &BTreeMap::new(), disk);
-            phase(match found {
-                P::Ready if !disk.unchanged => check_due(),
-                found => found,
-            })
+            phase(if found == P::Ready && !disk.unchanged { check_due() } else { found })
         }
         (P::DestinationUnavailable { files, gone, .. }, Observed(O::DestinationGone { reason })) => phase(away(reason, files, gone)),
 
