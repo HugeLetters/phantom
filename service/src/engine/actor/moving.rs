@@ -780,7 +780,18 @@ impl Actor {
         // Moved, a note whose file isn't at its new path, with something else at its old one, was of
         // a file the person had replaced: left there (rule 7), it's downloaded at the new place. One
         // with nothing at its old path either is missing there, and keeps its note.
+        // The files it left where they were, the person's at the old place (rule 7: nothing of them
+        // staged, something at the old path, and not its own at the new one already, #517): never had
+        // at the new place, so downloaded there (#857), not missing.
+        let mut left = BTreeSet::new();
         if let Some(plan) = plan.as_ref().filter(|_| !restoring) {
+            for item in plan.items.iter().filter(|item| item.staged.is_none() && !item.kept) {
+                let here = paths.get(item.index).and_then(|p| Identity::at(p));
+                let own = torrent.record.notes.get(&item.index).zip(here).is_some_and(|(note, at)| note.file.is(&at));
+                if !own && std::fs::symlink_metadata(plan.from.join(&item.path)).is_ok() {
+                    left.insert(item.index);
+                }
+            }
             let old = |i: &usize| plan.items.iter().find(|item| item.index == *i).map(|item| plan.from.join(&item.path));
             torrent.record.notes.retain(|i, note| {
                 let here = paths.get(*i).and_then(|p| Identity::at(p)).is_some_and(|at| note.file.is(&at));
@@ -792,8 +803,9 @@ impl Actor {
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         // Added back as at a start (rule 10): with the pieces it had, unless a file of it isn't as its
         // note keeps it (one taken as it was there, one edited in place before it was carried, one put
-        // back at the old place meanwhile): then it's checked in full. None of a file taken as it was
-        // there is had till then: what librqbit said of it was of the torrent's own.
+        // back at the old place meanwhile), or it left one where it was: then it's checked in full. None
+        // of a file taken as it was there, or left, is had till then: what librqbit said of it was of
+        // the torrent's own, or of a file that's gone (replaced by hand before the Move, #857).
         let bitv = bitv::path(&session, &torrent.record.info_hash);
         if let Some(Moving { stash: Some(stash), .. }) = torrent.record.moving.take()
             && let Err(e) = stash.restore_pieces(&bitv)
@@ -801,10 +813,10 @@ impl Actor {
             warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
         }
         let gets = torrent.record.normal().into_iter().collect();
-        if notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths()) {
+        if !left.is_empty() || notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths()) {
             bitv::forget(&bitv);
         }
-        for &i in &adopted {
+        for &i in adopted.iter().chain(&left) {
             if let Some(p) = torrent.polled.file_progress.get_mut(i) {
                 *p = 0;
             }

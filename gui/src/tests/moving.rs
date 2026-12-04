@@ -1278,20 +1278,49 @@ fn the_reveal_buttons_take_tab_and_press_with_space_and_return() {
     );
 }
 
-/// A Move of a torrent whose file doesn't match takes only its own (#374, decided, through
-/// `lifecycle::gate` as the engine's): the person's file stays where it was, so at the new place
-/// it's missing, and Resume checks it and downloads it there.
+/// A Move with a file missing goes (rule 7): the rest is carried, and the missing one stays missing
+/// at the new place.
 #[test]
-fn a_move_of_a_torrent_whose_file_doesnt_match_leaves_it_and_is_missing_it_there() {
+fn a_move_with_a_file_missing_goes_and_it_stays_missing_there() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "A")]).with_missing(0, &[0]);
+    let mut rt = app(service);
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 0).status, Status::MissingFiles);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Volumes/Big")));
+    wait(&mut rt, 1.0);
+    let t = find_torrent(&rt, 0);
+    assert_eq!((&t.status, &t.location), (&Status::MissingFiles, &Some(to("/Volumes/Big/A"))));
+}
+
+/// A Move of an Unchecked torrent is refused until a Check (rule 5), and the notice says so; nothing
+/// moves.
+#[test]
+fn a_move_of_an_unchecked_torrent_is_refused_check_first() {
+    let mut a = torrent(0, "A");
+    a.status = Status::Unchecked;
+    let mut rt = app(MemoryService::new().with_torrents(vec![a]));
+    settle(&mut rt);
+    let was = find_torrent(&rt, 0).location.clone();
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Volumes/Big")));
+    wait(&mut rt, 1.0);
+    let t = find_torrent(&rt, 0);
+    assert_eq!((&t.status, &t.location), (&Status::Unchecked, &was), "nothing moved");
+    let shown = format!("{:?}", rt.state.bar.entries().last().expect("a notice"));
+    assert!(shown.contains("haven't been checked: Check first"), "{shown}");
+}
+
+/// A Move of a torrent whose file doesn't match takes only its own (rule 7): the person's file stays
+/// where it was, and the torrent is checked at the new place and downloads its own there.
+#[test]
+fn a_move_of_a_torrent_whose_file_doesnt_match_leaves_it_and_downloads_it_there() {
     let service = MemoryService::new().with_torrents(vec![torrent(0, "A")]).with_not_its_own(0, &[0]);
     let mut rt = app(service);
     settle(&mut rt);
     assert_eq!(find_torrent(&rt, 0).status, Status::FilesDontMatch);
     rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Volumes/Big")));
     wait(&mut rt, 1.0);
-    assert_eq!(find_torrent(&rt, 0).status, Status::MissingFiles, "the person's didn't come along");
+    assert_eq!(find_torrent(&rt, 0).status, Status::Checking, "checked at the new place");
     assert_eq!(find_torrent(&rt, 0).location, Some(to("/Volumes/Big/A")));
-    tap(&mut rt, "rows/0/toggle");
     wait(&mut rt, 1.5);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Downloading, "Resume checks it, and downloads it there");
+    assert_eq!(find_torrent(&rt, 0).status, Status::Downloading, "its own downloaded there");
 }
