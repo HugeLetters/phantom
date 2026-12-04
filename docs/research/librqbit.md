@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus two commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `fastresume-mismatch-full-check` (on `session-stop-waits`), rev
-`151c53fe3dbbb80e49d064c393bfb2ba1666d096`. The root `Cargo.toml`
+librqbit **9.1.0** plus three commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `torrent-file-atomic` (on `fastresume-mismatch-full-check`, on `session-stop-waits`), rev
+`269284803431aada3eb5b49204d1914eddb6d59a`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and two commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and three commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -30,8 +30,13 @@ it samples as a torrent resumes has the wrong hash (see *Fastresume* below). The
 piece then. Nothing upstream reports it yet; offering it there needs the user's OK. **Drop it** when
 upstream treats a mismatch as broken data.
 
+**`<info hash>.torrent` written whole or not at all** (#847, `26928480`): upstream truncates it in
+place, then writes it, so a stop aborting an add, or a crash, left it empty (see *The session and
+persistence* below). Not reported upstream; offering it there needs the user's OK. **Drop it** when
+upstream writes it atomically.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/151c53f/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/2692848/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -163,6 +168,12 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   deletes `session.json` at every start so librqbit restores nothing (`forget_librqbits_list` in
   `engine/mod.rs`) and adds each torrent from its record. A record missing its `.torrent` takes
   librqbit's copy from that folder (`engine/store.rs`). Only `engine/bitv.rs` knows the layout.
+- **Upstream writes `<info hash>.torrent` in place**: it opens it truncating, then writes, unsynced,
+  each a wait of its own. An add cut short between them (a stop aborts one under way) or a crash left
+  it empty, and the next start listed the torrent as an error, "its .torrent can't be read: eof"
+  (#847). The fork writes it as one blocking task through a synced temp file renamed into place, so
+  it's whole or not there (`write_atomically` in `session_persistence/json.rs`). The test:
+  `an_add_cut_short_anywhere_leaves_librqbits_torrent_whole_or_not_there` (`engine/tests/cut_add.rs`).
 - **`fastresume: true`** is what makes librqbit save and use the `.bitv` (`session.rs:443`, `:663`).
 - **A running session can't change its listener.** A new listening port or UPnP setting restarts the
   engine (`service/src/run.rs`, `Engine::stop_as` in `engine/mod.rs`). **Unverified** in the source.
@@ -221,6 +232,7 @@ Each is described above; this is the list to scan, with what removes it.
 | a late write through an old storage | `Slots` and the gate refuse it; `parts.rs` keeps it aside | not expected |
 | ids come from saved torrents | `preferred_id` from Phantom's ids | not expected |
 | a sampled piece that doesn't match is kept | the fork checks in full; a resume notes nothing | upstream treats a mismatch as broken |
+| `<info hash>.torrent` written in place, an add cut short leaves it empty | the fork writes it atomically | upstream does |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
@@ -229,6 +241,6 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765) isn't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765) and the in-place `.torrent` (#847) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.

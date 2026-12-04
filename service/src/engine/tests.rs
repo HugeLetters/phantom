@@ -5905,6 +5905,7 @@ mod changed_while_out;
 mod checks;
 mod counted;
 mod crashed;
+mod cut_add;
 mod deny;
 mod gone_as_added;
 mod late_save;
