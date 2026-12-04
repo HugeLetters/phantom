@@ -4407,6 +4407,22 @@ fn a_file_edited_after_a_let_go_then_a_crash_is_checked_at_the_start() {
     ]);
 }
 
+/// Rule 10 after an undo of a Delete: the undo adds the torrent back with the pieces it had, then a
+/// file of it is edited in place before the next tick, and the service restarts. Adding it back isn't
+/// librqbit writing: the edit isn't noted as the torrent's, and the start checks it (#859).
+#[test]
+fn a_file_edited_after_an_undone_delete_then_a_restart_is_checked_at_the_start() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: true },
+        Add { pack: Some(0), paused: false },
+        Burst(vec![HoldTrash, Delete(1)]),
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Burst(vec![Undo, TrashFiles { id: 1, files: vec![0] }]),
+        ReleaseTrash,
+        Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+    ]);
+}
 /// Rule 10 runs only for a torrent that's added: one Missing files at a start keeps what it had, though
 /// another file of it differs from its note (PR #845's Long runs).
 #[test]
