@@ -185,7 +185,21 @@ async fn a_file_edited_while_it_seeds_is_checked_at_the_next_start() {
     engine.stop().await;
 
     let engine = started(dir, &gate, &[seeding], &[]).await;
+    eprintln!(
+        "TRACE bytes at check {:?} bitv {:?}",
+        &std::fs::read(&path).unwrap()[PIECE..PIECE + 4],
+        std::fs::read_dir(dir.join("data/session")).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>()
+    );
     gate.hold(false);
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        eprintln!(
+            "TRACE {:?} {:?} {:?}",
+            find(&engine, seeding).await.status,
+            files_on(&engine, seeding).await,
+            &std::fs::read(&path).unwrap()[PIECE..PIECE + 4]
+        );
+    }
     wait_for(&engine, seeding, Status::FilesDontMatch).await;
     assert_eq!(std::fs::read(&path).unwrap()[PIECE..], [0xee; PIECE], "the person's edit");
     engine.stop().await;

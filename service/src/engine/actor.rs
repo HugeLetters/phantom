@@ -155,7 +155,7 @@ pub(super) enum Message {
     Inspect(Box<dyn FnOnce(&mut Actor) + Send>),
     /// Ends at once, as a crash would: nothing saved, nothing waited for.
     #[cfg(test)]
-    Kill(oneshot::Sender<()>),
+    Kill(oneshot::Sender<Vec<(String, u64)>>),
 }
 
 /// What the actor works with, besides what's kept across restarts.
@@ -706,11 +706,13 @@ impl Actor {
                     #[cfg(test)]
                     Some(Message::Kill(reply)) => {
                         self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+                        // What librqbit's last save of each holds, which the engine waits for.
+                        let held = self.pieces_kept();
                         self.session.stop().await;
                         // Gone before the answer, the records' connection with it, as a process
                         // that died closed it: the next start opens them at once (#643).
                         drop(self);
-                        let _ = reply.send(());
+                        let _ = reply.send(held);
                         return;
                     }
                     // Looks without changing anything, so publishes nothing.
@@ -1737,7 +1739,18 @@ impl Actor {
             return false;
         }
         let coarse = self.coarse;
-        keep_notes(self.torrents.get_mut(&id).expect("just found"), coarse)
+        let changed = keep_notes(self.torrents.get_mut(&id).expect("just found"), coarse);
+        eprintln!(
+            "TRACE refresh {id} changed {changed} {}",
+            std::backtrace::Backtrace::force_capture()
+                .to_string()
+                .lines()
+                .filter(|l| l.contains("engine::actor"))
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        );
+        changed
     }
 
     /// Watches the torrents with info for files going missing: each destination one level deep,
