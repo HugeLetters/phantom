@@ -624,7 +624,7 @@ impl Sut {
         let old = bytes_under(&self.here(pack).join(format!("pack{pack}")));
         let taken = self.rt.block_on(self.engine().inspect(move |a| {
             let t = &a.torrents[&id];
-            match lifecycle::gate::takes(&t.lifecycle.phase, &t.record.theirs, &super::actor::noted_now(&t.record)) {
+            match lifecycle::gate::takes(&t.lifecycle.phase, &super::actor::present_now(&t.record), &super::actor::noted_now(&t.record)) {
                 lifecycle::gate::Takes::All => None,
                 lifecycle::gate::Takes::Only(only) => Some(
                     t.record.paths().into_iter().enumerate().filter(|(i, _)| only.contains(i)).map(|(_, p)| p).collect::<BTreeSet<_>>(),

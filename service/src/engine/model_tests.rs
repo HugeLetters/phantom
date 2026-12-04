@@ -89,6 +89,51 @@ enum OnDisk {
     /// One librqbit created: of its length, but sparse (the cases run on APFS), so it takes no
     /// space yet.
     Sparse,
+    /// Piece 0 the torrent's, piece 1 zeros: a download put back half done (ADR 0015).
+    Half,
+    /// Piece 0 the torrent's, piece 1 other bytes.
+    Junk,
+    /// Zeros of its length, written (a blank file of the person's): allocated, unlike `Sparse`.
+    Zeros,
+    /// Nothing in it (0 bytes).
+    Empty,
+}
+
+impl OnDisk {
+    /// What a check reads of the bytes (ADR 0015, rule 2): whether a piece matches, whether another holds
+    /// other bytes, and whether the file is empty. The torrent's pieces hold a byte other than zero.
+    fn read(self) -> (bool, bool, bool) {
+        match self {
+            OnDisk::Valid | OnDisk::Half => (true, false, false),
+            OnDisk::Junk => (true, true, false),
+            OnDisk::Other => (false, true, false),
+            OnDisk::Sparse | OnDisk::Zeros | OnDisk::Absent => (false, false, false),
+            OnDisk::Empty => (false, false, true),
+        }
+    }
+
+    /// What librqbit has of a file with these bytes once it checked it.
+    fn held(self) -> Held {
+        match self {
+            OnDisk::Valid => Held::Whole,
+            OnDisk::Half | OnDisk::Junk => Held::Half,
+            OnDisk::Other | OnDisk::Sparse | OnDisk::Zeros | OnDisk::Empty | OnDisk::Absent => Held::No,
+        }
+    }
+}
+
+/// What librqbit has of a file: its pieces are two, the first the torrent's own where `Half`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Held {
+    No,
+    Half,
+    Whole,
+}
+
+impl Held {
+    fn any(self) -> bool {
+        self != Held::No
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +173,18 @@ enum Step {
     },
     /// Other bytes of the same size, written by hand.
     Overwrite {
+        pack: usize,
+        file: usize,
+    },
+    /// A file written back by hand with `what` in it: a half downloaded one (`Half`), the torrent's first
+    /// piece and other bytes (`Junk`), zeros (`Zeros`), or nothing (`Empty`) (ADR 0015).
+    Put {
+        pack: usize,
+        file: usize,
+        what: OnDisk,
+    },
+    /// The file's second piece rewritten in place, other bytes: the same file, so its note still names it.
+    Edit {
         pack: usize,
         file: usize,
     },
@@ -333,7 +390,7 @@ struct Pack {
     running: bool,
     off: [bool; FILES],
     /// Whether librqbit has the file: what its last check found.
-    have: [bool; FILES],
+    have: [Held; FILES],
     /// The files found missing; it's Missing files while there are any.
     missing: BTreeSet<usize>,
     /// Files whose bytes can't be read now (their destination went while they were missing, or a
@@ -386,16 +443,10 @@ struct Pack {
     /// last look that reached them, which the engine's `Torrent::replaced` keeps while it's away. One
     /// deleted before it went isn't among them (#734), one deleted since still is (#707).
     went_replaced: [bool; FILES],
-    /// The bar a check must clear for each file (the record's `before_check`): it had the file as a
-    /// check began, and no check since found it its own. While a check is under way or was cancelled,
-    /// a file with a bar that isn't there is missing: a Move or a Rename is refused (ADR 0014).
-    bar: [bool; FILES],
-    /// The files at their paths that aren't its own (#374): its last check found none of each, and no
-    /// note names it. Its files don't match while there are any; nothing writes into them.
-    theirs: BTreeSet<usize>,
-    /// Those its last check found not its own (the record's `theirs`): a Delete leaves them where they
-    /// are, whatever came since (a check under way, a restart), till a check ends.
-    left: BTreeSet<usize>,
+    /// The files at their paths that aren't its own (#374): the last check read other bytes in each, or a
+    /// piece of none and no note names it (ADR 0015, rule 2). Its files don't match while there are any;
+    /// nothing writes into them.
+    dont_match: BTreeSet<usize>,
     /// The check due or under way is the person's, by Check or by Resume: one it finds gone that a
     /// note names is got from nothing. Any other keeps the note, and the file is Missing files: a file
     /// that went is a surprise (#757, #688's decision, ADR 0014).
@@ -451,7 +502,7 @@ impl Made {
 #[derive(Debug, Clone, Copy)]
 struct Stash {
     /// What librqbit had of each file.
-    have: [bool; FILES],
+    have: [Held; FILES],
     /// Its files as they were.
     kept: Kept,
     /// A check was under way: librqbit saved nothing of what it found, so the Undo checks it in
@@ -482,7 +533,7 @@ impl Pack {
             (false, false) => counting::Held::Holds,
         };
         // One whose files don't match: a file not its own.
-        let theirs = |f: usize| matches!(self.status(), Status::FilesDontMatch) && self.theirs.contains(&f);
+        let theirs = |f: usize| matches!(self.status(), Status::FilesDontMatch) && self.dont_match.contains(&f);
         // The file at its path isn't the one noted. Away, nothing looks at its paths: those replaced as
         // it went stay so, deleted since or not (#707, #734). While its Delete waits, it's listed as it
         // was (#706). Only those it gets are size-checked, as the engine's (`Torrent::replaced`).
@@ -496,7 +547,11 @@ impl Pack {
         let files = (0..FILES)
             .map(|f| counting::File {
                 size: FULL,
-                had: if self.have[f] { FULL } else { 0 },
+                had: match self.have[f] {
+                    Held::No => 0,
+                    Held::Half => FULL / 2,
+                    Held::Whole => FULL,
+                },
                 wanted: if self.off[f] { Priority::Off } else { Priority::Normal },
                 at: match () {
                     () if self.missing.contains(&f) => counting::At::Missing,
@@ -513,15 +568,15 @@ impl Pack {
 
     /// File `f` is let go of: librqbit's handle is closed, and none of its pieces are had.
     fn lets_go(&mut self, f: usize) {
-        self.letting_go |= self.have[f];
-        self.have[f] = false;
+        self.letting_go |= self.have[f].any();
+        self.have[f] = Held::No;
         self.open[f] = None;
         self.granted[f] = false;
         self.noted[f] = Note::None;
     }
 
     fn complete(&self) -> bool {
-        (0..FILES).all(|f| self.off[f] || self.have[f])
+        (0..FILES).all(|f| self.off[f] || self.have[f] == Held::Whole)
     }
 
     /// What it still needs on its disk: while it's wanted running and its destination can be
@@ -529,7 +584,7 @@ impl Pack {
     /// of them; `None` when that's nothing. Checks don't change it.
     fn needs(&self, disk: &[OnDisk; FILES]) -> Option<u64> {
         let getting = (0..FILES).filter(|&f| !self.off[f]);
-        let left = getting.filter(|&f| matches!(disk[f], OnDisk::Absent | OnDisk::Sparse)).count() as u64 * FULL;
+        let left = getting.filter(|&f| matches!(disk[f], OnDisk::Absent | OnDisk::Sparse | OnDisk::Empty)).count() as u64 * FULL;
         (self.running && !self.unavailable && !self.deleting && !self.delete_failed && left > 0).then_some(left)
     }
 
@@ -548,7 +603,7 @@ impl Pack {
             return Status::Unchecked;
         }
         // Not one Unchecked, which says nothing of its files: Missing files, if any are gone.
-        if !self.theirs.is_empty() && !self.unchecked {
+        if !self.dont_match.is_empty() && !self.unchecked {
             return Status::FilesDontMatch;
         }
         match (self.missing.is_empty(), self.running, self.complete()) {
@@ -572,14 +627,12 @@ impl Pack {
         if self.asked {
             self.forget_absent(disk);
         }
-        self.theirs.clear();
+        self.dont_match.clear();
         self.reopens = true;
         self.out = false;
         self.letting_go = false;
         self.unchecked = false;
         self.uncounted.extend(std::mem::take(&mut self.missing));
-        // What it had as it began is the bar, kept till a check finds the file its own.
-        (0..FILES).filter(|&f| self.have[f]).for_each(|f| self.bar[f] = true);
         if held {
             self.checking = true;
             return;
@@ -594,43 +647,39 @@ impl Pack {
         let asked = std::mem::take(&mut self.asked);
         self.uncounted.clear();
         self.have = read(disk);
-        // What it read of the files it gets is noted, those noted as they are, or it found whole (the
-        // model's files are whole or nothing: enough of each, #374); one it found none at isn't. One
-        // there it found none of, no note naming it, isn't its own.
-        let noted = self.noted;
-        for f in (0..FILES).filter(|&f| !self.off[f]) {
-            let own = self.have[f] || self.noted[f] == Note::Of(inodes[f]);
-            let there = disk[f] != OnDisk::Absent;
-            // One gone keeps its note, but by the person's check: it's Missing files (#757, #688).
-            self.noted[f] = match (there && own, there || asked) {
-                (true, _) => Note::Read,
-                (false, true) => Note::None,
-                (false, false) => self.noted[f],
-            };
-            if there && !own {
-                self.theirs.insert(f);
-            }
-        }
-        // A file set Off that it read and found whole is noted too: it's the torrent's once it's set
-        // Normal again. One it found none of keeps the note it had.
-        for f in (0..FILES).filter(|&f| self.off[f] && disk[f] != OnDisk::Absent && self.have[f]) {
-            self.noted[f] = Note::Read;
-        }
-        // Those it took for its own have met the bar; the others keep it for the next check.
-        (0..FILES).filter(|&f| self.noted[f] == Note::Read).for_each(|f| self.bar[f] = false);
-        let have = self.have;
-        self.left_by(disk, inodes, &have, &noted);
+        self.judge(disk, inodes, asked);
     }
 
-    /// Those its check just read are left by a Delete or a Move: the files it found not its own, and
-    /// those set Off that it read and that aren't either (none of each found, no note naming it as it
-    /// began, `noted`), which stop nothing (#607). What decides is what the check found, not whether
-    /// an Off came before it ended (#374).
-    fn left_by(&mut self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], have: &[bool; FILES], noted: &[Note; FILES]) {
-        self.left.clone_from(&self.theirs);
-        let theirs = |f: usize| disk[f] != OnDisk::Absent && !have[f] && noted[f] != Note::Of(inodes[f]);
-        let read: Vec<usize> = (0..FILES).filter(|&f| self.off[f] && theirs(f)).collect();
-        self.left.extend(read);
+    /// What a check that reads `disk` makes of each file at its path, by rule 2 of ADR 0015 written out
+    /// (not a call to `gate::judged`): one with other bytes is the person's; else it's the torrent's if
+    /// its note names it, a piece of it matches, or it's empty (zeros alone make none a file's own). Each
+    /// the torrent's is noted as read; one it gets that isn't stops it, and nothing names it. One set
+    /// Off is judged as any and loses its note if it isn't the torrent's. One gone keeps its note, but by
+    /// the person's check (`asked`): it's Missing files (#757, #688).
+    fn judge(&mut self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], asked: bool) {
+        let noted = self.noted;
+        self.dont_match.clear();
+        for f in 0..FILES {
+            if disk[f] == OnDisk::Absent {
+                if !self.off[f] && asked {
+                    self.noted[f] = Note::None;
+                }
+                continue;
+            }
+            let (matches, other, empty) = disk[f].read();
+            let own = !other && (noted[f] == Note::Of(inodes[f]) || matches || empty);
+            self.noted[f] = if own { Note::Read } else { Note::None };
+            if !own && !self.off[f] {
+                self.dont_match.insert(f);
+            }
+        }
+    }
+
+    /// The files at their paths that no note names: a Delete or a Move leaves them where they are
+    /// (rule 8, `gate::takes`): the person's, or not read by a check yet.
+    fn leaves(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> BTreeSet<usize> {
+        let noted = |f: usize| matches!(self.noted[f], Note::Read) || self.noted[f] == Note::Of(inodes[f]);
+        (0..FILES).filter(|&f| disk[f] != OnDisk::Absent && !noted(f)).collect()
     }
 
     /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
@@ -656,6 +705,11 @@ impl Pack {
         let mut made = Vec::new();
         for (f, on_disk) in disk.iter_mut().enumerate().filter(|(f, _)| !self.off[*f]) {
             self.granted[f] = true;
+            // An empty file the torrent got is given its length as librqbit's check ends (it's still the
+            // file noted): it takes no space yet, as one made.
+            if *on_disk == OnDisk::Empty {
+                *on_disk = OnDisk::Sparse;
+            }
             if *on_disk == OnDisk::Absent {
                 *on_disk = OnDisk::Sparse;
                 // Made with its folders, if a Move to Trash took them (#212).
@@ -714,14 +768,18 @@ impl Pack {
     /// which the engine makes first, whatever it's doing (a check due, under way or cancelled too:
     /// ADR 0014).
     fn missing_a_file(&self, disk: &[OnDisk; FILES]) -> bool {
-        let unknown = self.checking || self.unchecked;
-        !self.missing.is_empty()
-            || (0..FILES).any(|f| self.gone(disk, f) || (unknown && !self.off[f] && disk[f] == OnDisk::Absent && self.bar[f]))
+        // While a check is under way librqbit says nothing of what it has, and no bar says it for it (ADR
+        // 0015): a file is missing only if a note names it. Unchecked, what it last had still counts.
+        let gone = |f: usize| match self.checking {
+            true => !self.off[f] && disk[f] == OnDisk::Absent && self.noted[f] != Note::None,
+            false => self.gone(disk, f),
+        };
+        !self.missing.is_empty() || (0..FILES).any(gone)
     }
 
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.
     fn gone(&self, disk: &[OnDisk; FILES], f: usize) -> bool {
-        !self.off[f] && disk[f] == OnDisk::Absent && (self.have[f] || self.noted[f] != Note::None)
+        !self.off[f] && disk[f] == OnDisk::Absent && (self.have[f].any() || self.noted[f] != Note::None)
     }
 
     /// The engine's size check: a file it gets that's gone makes it Missing files; once a file is at
@@ -733,7 +791,7 @@ impl Pack {
         }
         // Those not its own stay so while they're there (#374); one gone, or set Off, is judged as any.
         let off = self.off;
-        self.theirs.retain(|&f| !off[f] && disk[f] != OnDisk::Absent);
+        self.dont_match.retain(|&f| !off[f] && disk[f] != OnDisk::Absent);
         // One never had nor noted isn't missing: it's made as it's let run (#374, #385).
         let gone: Vec<usize> = (0..FILES).filter(|&f| self.gone(disk, f)).collect();
         if self.missing.is_empty() {
@@ -742,7 +800,7 @@ impl Pack {
         }
         self.missing.extend(gone);
         // Its files don't match while any isn't its own: those back aren't checked till then.
-        if self.missing.iter().any(|&f| disk[f] == OnDisk::Absent) || !self.theirs.is_empty() {
+        if self.missing.iter().any(|&f| disk[f] == OnDisk::Absent) || !self.dont_match.is_empty() {
             return;
         }
         self.check(disk, folder, inodes, held);
@@ -791,7 +849,7 @@ impl Model {
                     pack,
                     running: !paused,
                     off: [false; FILES],
-                    have: [false; FILES],
+                    have: [Held::No; FILES],
                     missing: BTreeSet::new(),
                     uncounted: BTreeSet::new(),
                     unavailable: false,
@@ -809,9 +867,7 @@ impl Model {
                     noted: [Note::None; FILES],
                     had_unknown: false,
                     went_replaced: [false; FILES],
-                    bar: [false; FILES],
-                    theirs: BTreeSet::new(),
-                    left: BTreeSet::new(),
+                    dont_match: BTreeSet::new(),
                     asked: false,
                     cut_short: false,
                 };
@@ -891,7 +947,7 @@ impl Model {
                 // Missing files, files that don't match, or Unchecked, are checked first; as is one a file
                 // replaced by hand while it was stopped, which its start's grant finds isn't the file it read
                 // (#374, #438).
-                if missing || !p.theirs.is_empty() || p.unchecked {
+                if missing || !p.dont_match.is_empty() || p.unchecked {
                     p.asked = true;
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
@@ -916,7 +972,7 @@ impl Model {
                     }
                     // Not its own, set Off: it doesn't get it, so that file no longer stops it (the
                     // engine's next size check); a Delete still leaves it where it is (`left`).
-                    p.theirs.remove(file);
+                    p.dont_match.remove(file);
                 } else {
                     // Asked for again after a Move to Trash took it: made afresh.
                     self.moved.remove(&(pack, *file));
@@ -924,7 +980,7 @@ impl Model {
                     // Missing files, which is for a file it gets that vanished. What librqbit had of it,
                     // or has open with none had, is let go of (#402, #699).
                     if disk[pack][*file] == OnDisk::Absent && !p.unavailable && !p.missing.contains(file) {
-                        if p.have[*file] || p.granted[*file] || p.open[*file].is_some() {
+                        if p.have[*file].any() || p.granted[*file] || p.open[*file].is_some() {
                             p.lets_go(*file);
                         }
                         p.noted[*file] = Note::None;
@@ -967,7 +1023,7 @@ impl Model {
         if p.refuses_a_move(&self.disk[p.pack]) {
             return Answer::Err;
         }
-        let (pack, off) = (p.pack, p.off);
+        let pack = p.pack;
         self.elsewhere[pack] = !self.elsewhere[pack];
         self.folder[pack] = self.disk[pack].iter().any(|d| *d != OnDisk::Absent);
         // Out of librqbit and back, as at a restart: it trusts the pieces it saved while it can read
@@ -978,9 +1034,13 @@ impl Model {
         let disk = self.disk[pack];
         let inodes = self.inodes[pack];
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
-        let replaced: [bool; FILES] = std::array::from_fn(|f| disk[f] != OnDisk::Absent && p.open[f] != Some(inodes[f]));
+        // A torrent added again in this step opens the files at their paths, which `open_files` records once
+        // the step settles.
+        let open: [Option<u32>; FILES] =
+            std::array::from_fn(|f| if p.reopens { (disk[f] != OnDisk::Absent).then_some(inodes[f]) } else { p.open[f] });
+        let replaced: [bool; FILES] = std::array::from_fn(|f| disk[f] != OnDisk::Absent && open[f] != Some(inodes[f]));
         // Replaced by hand while librqbit had it open: not one it never opened, nor one closed since.
-        let by_hand: [bool; FILES] = std::array::from_fn(|f| replaced[f] && p.open[f].is_some());
+        let by_hand: [bool; FILES] = std::array::from_fn(|f| replaced[f] && open[f].is_some());
         p.open = [None; FILES];
         p.reopens = p.missing.is_empty() && !p.unchecked;
         p.out = true;
@@ -990,29 +1050,15 @@ impl Model {
         if p.unchecked {
             // Not checked, as nothing is added back while it's Unchecked: it learns nothing of the
             // files, and has none of one replaced by hand (#689).
-            (0..FILES).filter(|&f| by_hand[f]).for_each(|f| p.have[f] = false);
-        } else if (0..FILES).any(|f| p.have[f] && !read[f]) || replaced.contains(&true) {
+            (0..FILES).filter(|&f| by_hand[f]).for_each(|f| p.have[f] = Held::No);
+        } else if (0..FILES).any(|f| read[f] < p.have[f]) || replaced.contains(&true) {
             p.have = read;
         }
         // Checked in full for it, which notes what it reads as any check does (`checked`): one there
         // it found none of, no note naming it, isn't its own (a file replaced by hand with other bytes:
         // ADR 0014, Files don't match). Not one Unchecked, which isn't checked.
         if replaced.contains(&true) && !p.unchecked {
-            p.theirs.clear();
-            for f in (0..FILES).filter(|&f| !off[f] && disk[f] != OnDisk::Absent) {
-                let own = p.have[f] || p.noted[f] == Note::Of(inodes[f]);
-                p.noted[f] = if own { Note::Read } else { Note::None };
-                if !own {
-                    p.theirs.insert(f);
-                }
-            }
-            // One set Off that it read and found whole too, as any check (`checked`): it's the
-            // torrent's once it's set Normal again (#708).
-            for f in (0..FILES).filter(|&f| off[f] && disk[f] != OnDisk::Absent && p.have[f]) {
-                p.noted[f] = Note::Read;
-            }
-            let (have, noted) = (p.have, p.noted);
-            p.left_by(&disk, &inodes, &have, &noted);
+            p.judge(&disk, &inodes, false);
         }
         Answer::Ok
     }
@@ -1022,7 +1068,9 @@ impl Model {
     /// torrent known to have files not its own: its Move leaves those where they are (#374), which
     /// the model's one disk per pack can't follow (`tests/deny.rs` has a Move, a Rename and a crash).
     fn movable(&self, pack: usize) -> bool {
-        let known = self.pack_torrent_ref(pack).is_none_or(|p| p.theirs.is_empty() && p.left.is_empty());
+        let known = self
+            .pack_torrent_ref(pack)
+            .is_none_or(|p| p.dont_match.is_empty() && p.leaves(&self.disk[pack], &self.inodes[pack]).is_empty());
         let clean = !self.mine[pack] && !self.litter[pack] && known;
         let unstacked = self.in_trash.iter().all(|t| t.pack != pack)
             && self.undo.iter().all(|u| !matches!(&u.back, Torrent::Pack(b) if b.pack == pack));
@@ -1052,9 +1100,9 @@ impl Model {
         // What ran before it on the lane has started.
         self.grant_running();
         // A folder that isn't there (every file moved to the Trash by a Move to Trash took it) has nothing to go.
-        // Its last check found files not its own: only those noted its own go, each, never the folder (#374).
+        // Some file at its path isn't noted: only those noted go, each, never the folder (#374, rule 8).
         let theirs = self.torrents.get(&id).and_then(|t| match t {
-            Torrent::Pack(p) if !p.left.is_empty() => Some(p.noted),
+            Torrent::Pack(p) if !p.leaves(&self.disk[pack], &self.inodes[pack]).is_empty() => Some(p.noted),
             _ => None,
         });
         let items: Vec<Item> = if !self.folder[pack] {
@@ -1166,7 +1214,7 @@ impl Model {
             && p.running
             && !p.delete_failed
             && p.missing.is_empty()
-            && p.theirs.is_empty()
+            && p.dont_match.is_empty()
             && !p.unchecked
             && !p.letting_go
             && (0..FILES).any(|f| !p.off[f] && self.disk[p.pack][f] != OnDisk::Absent && p.open[f] != Some(self.inodes[p.pack][f]))
@@ -1407,13 +1455,13 @@ impl Model {
                 let was_unavailable = std::mem::take(&mut p.unavailable);
                 if p.delete_failed {
                     // Its storage touches nothing: librqbit has nothing of it, as after a restart.
-                    p.have = [false; FILES];
+                    p.have = [Held::No; FILES];
                 } else {
                     // As at a restart: what librqbit saved holds unless a file it had is made again,
                     // and only while every file is as it was when it was kept aside.
                     // Its folder and priorities known, as an add again's, it makes only the files
                     // it gets that aren't there (#67, #158).
-                    let made_again = (0..FILES).any(|f| p.have[f] && disk[f] == OnDisk::Absent);
+                    let made_again = (0..FILES).any(|f| p.have[f].any() && disk[f] == OnDisk::Absent);
                     let changed = undo.kept.is_some_and(|kept| kept != std::array::from_fn(|f| (disk[f], writes[f])));
                     self.moved.retain(|(k, _)| *k != p.pack);
                     // Unchecked, as at a restart: it comes back so, whatever librqbit samples; but
@@ -1646,7 +1694,7 @@ impl Model {
             // Those known missing as it went are judged as a size check judges them (#464).
             // So is a file it had or noted that isn't there (#385).
             if std::mem::take(&mut p.had_unknown) {
-                (0..FILES).filter(|&f| disk[f] == OnDisk::Absent).for_each(|f| p.have[f] = false);
+                (0..FILES).filter(|&f| disk[f] == OnDisk::Absent).for_each(|f| p.have[f] = Held::No);
             }
             if p.delete_failed {
             } else if p.missing.is_empty() && !(0..FILES).any(|f| p.gone(disk, f)) {
@@ -1677,7 +1725,7 @@ impl Model {
             // it's checked.
             if p.delete_failed {
                 p.reopens = false;
-                p.have = [false; FILES];
+                p.have = [Held::No; FILES];
                 continue;
             }
             // Away: none is counted till it's back and checked, but what it had of the files it gets is
@@ -1685,7 +1733,7 @@ impl Model {
             if p.unavailable {
                 p.reopens = false;
                 let off = p.off;
-                p.have = std::array::from_fn(|f| p.have[f] && !off[f]);
+                p.have = std::array::from_fn(|f| if off[f] { Held::No } else { p.have[f] });
                 p.uncounted = (0..FILES).collect();
                 continue;
             }
@@ -1695,7 +1743,7 @@ impl Model {
             // it shows none (#689).
             let disk = self.disk[p.pack];
             if p.unchecked {
-                p.have = [false; FILES];
+                p.have = [Held::No; FILES];
             }
             if !p.unchecked {
                 let gone: Vec<usize> = (0..FILES).filter(|&f| p.gone(&disk, f)).collect();
@@ -1716,9 +1764,9 @@ impl Model {
                 // back, which notes what it reads (#393). One not checked isn't added: nothing is known
                 // of what it has, the destination gone or not.
                 let replaced = p.differs(&self.disk[p.pack], &self.inodes[p.pack]);
-                let checked = (replaced && !p.unchecked) || (0..FILES).any(|f| p.have[f] && !read[f]);
+                let checked = (replaced && !p.unchecked) || (0..FILES).any(|f| read[f] < p.have[f]);
                 // Its files that weren't its own are found again by the check, if there's one (#374).
-                p.theirs.clear();
+                p.dont_match.clear();
                 // Not of a file missing: it isn't added, and what it had of it is the next check's bar (#767).
                 if checked {
                     let missing = &p.missing;
@@ -1728,18 +1776,9 @@ impl Model {
                 // its own, and every note stays, that of a file replaced by hand (#663) and that of a missing
                 // one (#701), which only an add drops: it's missing again at the next start.
                 if replaced && p.missing.is_empty() && !p.unchecked {
-                    // Of what it reads, only what's noted as it is, or whole, is its own (#374).
-                    let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
-                    for f in (0..FILES).filter(|&f| !p.off[f]) {
-                        let own = read[f] || p.noted[f] == Note::Of(inodes[f]);
-                        let there = disk[f] != OnDisk::Absent && !p.missing.contains(&f);
-                        p.noted[f] = if there && own { Note::Read } else { Note::None };
-                        if there && !own {
-                            p.theirs.insert(f);
-                        }
-                    }
-                    let noted = p.noted;
-                    p.left_by(disk, inodes, &read, &noted);
+                    // Of what it reads, rule 2 of ADR 0015 judges each file (#374).
+                    let (disk, inodes) = (self.disk[p.pack], self.inodes[p.pack]);
+                    p.judge(&disk, &inodes, false);
                 }
             }
         }
@@ -1803,8 +1842,6 @@ impl Model {
                             })
                             .collect(),
                     };
-                    // A Delete takes a file its note names at its path, whatever the last check found there.
-                    let noted_now = |f: usize| (disk[f] != OnDisk::Absent && p.noted[f] == Note::Read) || p.noted[f] == Note::Of(inodes[f]);
                     let off_had = match offers(&p.status()) && !files.is_empty() {
                         true => counted.off_had(&counting::Torrent { check, librqbit: facts.librqbit, files: &facts.files }),
                         false => Vec::new(),
@@ -1816,7 +1853,13 @@ impl Model {
                         files,
                         unchecked_progress: if p.unchecked && !p.deleting { vec![0; FILES] } else { Vec::new() },
                         off_had,
-                        leaves: p.left.iter().copied().filter(|&f| !noted_now(f)).collect(),
+                        // Not while its files are away, its Delete waits (no details are listed), or a check is due, under way
+                        // or cancelled: what each note names then is a race with the check no status shows (the SUT's side says the same).
+                        leaves: if self.unavailable[p.pack] || p.checking || p.unchecked || p.deleting {
+                            BTreeSet::new()
+                        } else {
+                            p.leaves(disk, inodes).into_iter().filter(|&f| !p.off[f]).collect()
+                        },
                     }
                 }
             })
@@ -1858,8 +1901,8 @@ impl Model {
 }
 
 /// What librqbit reads of a pack's files: each at its path, as `disk` says; nothing in the Trash.
-fn read(disk: &[OnDisk; FILES]) -> [bool; FILES] {
-    std::array::from_fn(|f| disk[f] == OnDisk::Valid)
+fn read(disk: &[OnDisk; FILES]) -> [Held; FILES] {
+    std::array::from_fn(|f| disk[f].held())
 }
 
 /// The pack as it was before its first Delete: nothing of it in the trash.
@@ -2002,13 +2045,22 @@ impl ReferenceStateMachine for EngineModel {
             (3, (id.clone(), file.clone(), priority).prop_map(|(id, file, priority)| Step::SetPriority { id, file, priority }).boxed()),
             (
                 3,
-                (id, proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 1..=FILES))
+                (id.clone(), proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 1..=FILES))
                     .prop_map(|(id, files)| Step::TrashFiles { id, files })
                     .boxed(),
             ),
             (3, (pack.clone(), file.clone()).prop_map(|(pack, file)| Step::DeleteFile { pack, file }).boxed()),
             (3, (pack.clone(), file.clone()).prop_map(|(pack, file)| Step::PutBack { pack, file }).boxed()),
-            (1, (pack.clone(), file).prop_map(|(pack, file)| Step::Overwrite { pack, file }).boxed()),
+            (1, (pack.clone(), file.clone()).prop_map(|(pack, file)| Step::Overwrite { pack, file }).boxed()),
+            (
+                3,
+                (pack.clone(), file.clone(), prop_oneof![Just(OnDisk::Half), Just(OnDisk::Junk), Just(OnDisk::Zeros), Just(OnDisk::Empty)])
+                    .prop_map(|(pack, file, what)| Step::Put { pack, file, what })
+                    .boxed(),
+            ),
+            // An edit in place is told by nothing but a check: what librqbit trusts of the file until one is its
+            // own to say (a Move, a Delete's undo, a restart each trust the pieces saved). So it comes with its
+            // check (ADR 0015's scenario: a noted file edited in place, then Check).
             (1, pack.clone().prop_map(|pack| Step::DestinationGone { pack }).boxed()),
             (2, pack.clone().prop_map(|pack| Step::DestinationBack { pack }).boxed()),
             (1, Just(Step::Restart).boxed()),
@@ -2064,6 +2116,17 @@ impl ReferenceStateMachine for EngineModel {
             steps.push((4, proptest::sample::select(whole).prop_map(|pack| Step::WriteMine { pack }).boxed()));
         }
         // Into a held trash, one Delete or several, each of its own torrent (#190).
+        // The check is of the torrent whose pack is edited: one of another pack says nothing of it.
+        let editable: Vec<(TorrentId, usize)> =
+            packs.iter().filter(|(_, p)| !p.deleting && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
+        if !editable.is_empty() {
+            steps.push((
+                2,
+                (proptest::sample::select(editable), 0..FILES)
+                    .prop_map(|((id, pack), file)| Step::Burst(vec![Step::Edit { pack, file }, Step::Check(id)]))
+                    .boxed(),
+            ));
+        }
         let listed_packs: Vec<TorrentId> = packs.iter().filter(|(_, p)| !p.deleting).map(|(id, _)| *id).collect();
         if model.held && !listed_packs.is_empty() {
             steps.push((10, proptest::sample::select(listed_packs.clone()).prop_map(Step::Delete).boxed()));
@@ -2091,8 +2154,19 @@ impl ReferenceStateMachine for EngineModel {
         // missing, and the Move must still not go on without it (ADR 0014, #633). Often with a file
         // deleted by hand just before, so the torrent is missing it, and sometimes another put back
         // first, so the check is of a file put back while one is still gone.
-        let movable: Vec<(TorrentId, usize)> =
-            packs.iter().filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable).map(|(id, p)| (*id, p.pack)).collect();
+        let movable: Vec<(TorrentId, usize)> = packs
+            .iter()
+            // Not one with a file the torrent doesn't own: a Move leaves it where it is, which the model's
+            // one disk per pack can't follow (`movable`).
+            .filter(|(_, p)| {
+                !p.deleting
+                    && !p.delete_failed
+                    && !p.unavailable
+                    && p.dont_match.is_empty()
+                    && p.leaves(&model.disk[p.pack], &model.inodes[p.pack]).is_empty()
+            })
+            .map(|(id, p)| (*id, p.pack))
+            .collect();
         if !movable.is_empty() && !model.checks_held && model.pending.is_empty() {
             let then_move = (proptest::sample::select(movable), proptest::option::of(0..FILES), any::<bool>(), 0..6usize).prop_map(
                 |((id, pack), file, put_back, how)| {
@@ -2296,6 +2370,8 @@ impl ReferenceStateMachine for EngineModel {
             Step::DeleteFile { .. }
             | Step::PutBack { .. }
             | Step::Overwrite { .. }
+            | Step::Put { .. }
+            | Step::Edit { .. }
             | Step::DestinationBack { .. }
             | Step::Restart
             | Step::Kill
@@ -2310,6 +2386,8 @@ impl ReferenceStateMachine for EngineModel {
             Step::DeleteFile { pack, .. }
             | Step::PutBack { pack, .. }
             | Step::Overwrite { pack, .. }
+            | Step::Put { pack, .. }
+            | Step::Edit { pack, .. }
             | Step::DestinationGone { pack }
             | Step::DestinationBack { pack }
             | Step::WriteMine { pack }
@@ -2373,6 +2451,17 @@ impl ReferenceStateMachine for EngineModel {
             // A file can be deleted while its destination is away: it's absent when it's back (#385).
             Step::DeleteFile { .. } => true,
             Step::PutBack { pack, .. } | Step::Overwrite { pack, .. } => !model.unavailable[*pack],
+            // An empty file where the torrent had the file or noted it is a file that went, which the size
+            // check calls Missing files: only where it had and noted nothing.
+            Step::Put { pack, file, what } => {
+                !model.unavailable[*pack]
+                    && (*what != OnDisk::Empty
+                        || model.pack_torrent_ref(*pack).is_none_or(|p| !p.have[*file].any() && p.noted[*file] == Note::None))
+            }
+            // Only a file the torrent's first piece is in is edited in place: the others have no piece to keep.
+            Step::Edit { pack, file } => {
+                !model.unavailable[*pack] && matches!(model.disk[*pack][*file], OnDisk::Valid | OnDisk::Half | OnDisk::Junk)
+            }
             Step::DestinationGone { pack } => !model.unavailable[*pack],
             Step::WriteMine { pack } => !model.unavailable[*pack] && !model.mine[*pack],
             Step::WriteLitter { pack } => !model.unavailable[*pack] && !model.litter[*pack],
@@ -2474,6 +2563,20 @@ impl ReferenceStateMachine for EngineModel {
                     model.disk[*pack][*file] = OnDisk::Other;
                     model.new_inode(*pack, *file);
                     model.folder[*pack] = true;
+                    Answer::None
+                }
+                Step::Put { pack, file, what } => {
+                    model.writes[*pack][*file] += 1;
+                    model.moved.remove(&(*pack, *file));
+                    model.disk[*pack][*file] = *what;
+                    model.new_inode(*pack, *file);
+                    model.folder[*pack] = true;
+                    Answer::None
+                }
+                // The same file, so a note naming it still does.
+                Step::Edit { pack, file } => {
+                    model.writes[*pack][*file] += 1;
+                    model.disk[*pack][*file] = OnDisk::Junk;
                     Answer::None
                 }
                 Step::DestinationGone { pack } => {
@@ -2646,7 +2749,7 @@ impl Model {
                 && !p.unavailable
                 && !p.delete_failed
                 && !p.deleting
-                && p.theirs.is_empty()
+                && p.dont_match.is_empty()
                 && !busy.contains(id);
             // Added back with its saved pieces, but a file it gets isn't the one noted: checked in full
             // instead (#393).
@@ -2667,7 +2770,7 @@ impl Model {
                 p.granted = [false; FILES];
                 p.open = std::array::from_fn(|f| match disk[f] {
                     OnDisk::Absent => None,
-                    OnDisk::Valid | OnDisk::Other | OnDisk::Sparse => Some(self.inodes[p.pack][f]),
+                    _ => Some(self.inodes[p.pack][f]),
                 });
             }
             for f in p.missing.iter().copied().filter(|&f| disk[f] == OnDisk::Absent) {
@@ -2722,8 +2825,7 @@ impl Model {
             }
             for f in theirs {
                 p.granted[f] = false;
-                p.theirs.insert(f);
-                p.left.insert(f);
+                p.dont_match.insert(f);
             }
         }
     }
@@ -2741,11 +2843,11 @@ impl Model {
                 && !p.deleting
                 && !p.unchecked
                 && !p.checking
-                && p.theirs.is_empty()
+                && p.dont_match.is_empty()
                 && !busy.contains(id)
             {
                 for f in 0..FILES {
-                    if p.off[f] && p.have[f] && self.disk[p.pack][f] == OnDisk::Absent {
+                    if p.off[f] && p.have[f].any() && self.disk[p.pack][f] == OnDisk::Absent {
                         p.lets_go(f);
                     }
                 }
@@ -2799,7 +2901,7 @@ fn restorable(model: &Model) -> bool {
         // so it never finds one Off changed by hand (#244's long run).
         Torrent::Pack(p) if p.deleting && aborted(id) => p.stash.is_none_or(|stash| {
             let off_and_gone = |f: usize| p.off[f] && stash.kept[f].0 == OnDisk::Absent;
-            (0..FILES).filter(|&f| !p.missing.contains(&f) && !off_and_gone(f)).all(|f| p.have[f] == (stash.kept[f].0 == OnDisk::Valid))
+            (0..FILES).filter(|&f| !p.missing.contains(&f) && !off_and_gone(f)).all(|f| p.have[f] == stash.kept[f].0.held())
         }),
         Torrent::Pack(p) if p.delete_failed || p.deleting || p.unchecked => true,
         // One with a file at its path that isn't the one noted is checked in full at the start (#393).
@@ -2807,7 +2909,7 @@ fn restorable(model: &Model) -> bool {
             let disk = &model.disk[p.pack];
             let off_and_gone = |f: usize| p.off[f] && disk[f] == OnDisk::Absent;
             (p.missing.is_empty() && p.differs(disk, &model.inodes[p.pack]))
-                || (0..FILES).filter(|&f| !p.missing.contains(&f) && !off_and_gone(f)).all(|f| p.have[f] == (disk[f] == OnDisk::Valid))
+                || (0..FILES).filter(|&f| !p.missing.contains(&f) && !off_and_gone(f)).all(|f| p.have[f] == disk[f].held())
         }
     })
 }
@@ -2972,7 +3074,10 @@ impl Sut {
             actor
                 .torrents
                 .iter()
-                .map(|(id, t)| (*id, t.record.theirs.difference(&crate::engine::actor::noted_now(&t.record)).copied().collect()))
+                .map(|(id, t)| {
+                    let (there, noted) = (crate::engine::actor::present_now(&t.record), crate::engine::actor::noted_now(&t.record));
+                    (*id, there.difference(&noted).copied().collect())
+                })
                 .collect()
         }));
         let torrents = listing
@@ -3011,7 +3116,13 @@ impl Sut {
                     }
                     _ => Vec::new(),
                 };
-                let leaves = theirs.get(&t.id).cloned().unwrap_or_default();
+                // Of the files it gets: the note of one set Off goes as it's let go of, and comes back with its
+                // file from the Trash, which the model doesn't follow.
+                let gets = |f: &usize| files.get(*f).is_some_and(|(priority, ..)| *priority == Priority::Normal);
+                let leaves: BTreeSet<usize> = match status {
+                    Status::Checking | Status::Unchecked => BTreeSet::new(),
+                    _ => theirs.get(&t.id).map(|l| l.iter().copied().filter(gets).collect()).unwrap_or_default(),
+                };
                 Listed { id: t.id, status, progress_bytes: progress, files, unchecked_progress, off_had, leaves }
             })
             .collect();
@@ -3154,11 +3265,28 @@ fn content(pack: usize, name: &str) -> Vec<u8> {
 }
 
 fn on_disk(path: &Path, valid: &[u8]) -> OnDisk {
-    match std::fs::read(path) {
-        Ok(bytes) if bytes == valid => OnDisk::Valid,
-        Ok(_) if super::space::allocated(path) < valid.len() as u64 => OnDisk::Sparse,
-        Ok(_) => OnDisk::Other,
-        Err(_) => OnDisk::Absent,
+    let Ok(bytes) = std::fs::read(path) else { return OnDisk::Absent };
+    let zeros = |bytes: &[u8]| bytes.iter().all(|b| *b == 0);
+    match () {
+        () if bytes == valid => OnDisk::Valid,
+        () if bytes.is_empty() => OnDisk::Empty,
+        () if zeros(&bytes) && super::space::allocated(path) < valid.len() as u64 => OnDisk::Sparse,
+        () if zeros(&bytes) => OnDisk::Zeros,
+        () if bytes.len() == valid.len() && bytes[..PIECE] == valid[..PIECE] && zeros(&bytes[PIECE..]) => OnDisk::Half,
+        () if bytes.len() == valid.len() && bytes[..PIECE] == valid[..PIECE] => OnDisk::Junk,
+        () => OnDisk::Other,
+    }
+}
+
+/// What a `Put` writes into a file of `valid` bytes: piece 0 the torrent's, then piece 1 zeros (`Half`) or other bytes
+/// (`Junk`), or zeros throughout, or nothing.
+fn put_bytes(what: OnDisk, valid: &[u8]) -> Vec<u8> {
+    match what {
+        OnDisk::Half => [&valid[..PIECE], &vec![0; PIECE][..]].concat(),
+        OnDisk::Junk => [&valid[..PIECE], &vec![0xa5; PIECE][..]].concat(),
+        OnDisk::Zeros => vec![0; valid.len()],
+        OnDisk::Empty => Vec::new(),
+        OnDisk::Valid | OnDisk::Absent | OnDisk::Other | OnDisk::Sparse => unreachable!("not put: {what:?}"),
     }
 }
 
@@ -3292,6 +3420,16 @@ impl StateMachineTest for EngineModel {
             }
             Step::Overwrite { pack, file } => {
                 write(sut.dir.path(), &sut.file(*pack, *file), &vec![0xee; FULL as usize]);
+                Answer::None
+            }
+            Step::Put { pack, file, what } => {
+                write(sut.dir.path(), &sut.file(*pack, *file), &put_bytes(*what, &sut.content(*pack, *file)));
+                Answer::None
+            }
+            Step::Edit { pack, file } => {
+                use std::os::unix::fs::FileExt;
+                let file = std::fs::OpenOptions::new().write(true).open(sut.file(*pack, *file)).unwrap();
+                file.write_all_at(&vec![0xa5; PIECE], PIECE as u64).unwrap();
                 Answer::None
             }
             Step::DestinationGone { pack } => {
@@ -3437,6 +3575,8 @@ impl StateMachineTest for EngineModel {
             Step::DeleteFile { .. }
                 | Step::PutBack { .. }
                 | Step::Overwrite { .. }
+                | Step::Put { .. }
+                | Step::Edit { .. }
                 | Step::DestinationGone { .. }
                 | Step::DestinationBack { .. }
         ) {
@@ -3464,7 +3604,7 @@ impl StateMachineTest for EngineModel {
                 // Out of librqbit only away or not checked, missing files since a start (it isn't added
                 // until it's checked or Ready again), its files not matching once it was out (a Move:
                 // out until it's checked, `machine/librqbit.rs`), or as a check takes it out to add it again.
-                let may_be_out = out || !p.missing.is_empty() || !p.theirs.is_empty() || p.checking;
+                let may_be_out = out || !p.missing.is_empty() || !p.dont_match.is_empty() || p.checking;
                 match librqbit {
                     Some(_) if out => panic!("torrent {id} is {:?}, yet in librqbit after {step:?}", p.status()),
                     Some((gets, false)) => assert_eq!(gets, normal, "torrent {id}: the files librqbit gets after {step:?}"),
@@ -4304,17 +4444,6 @@ fn the_undo_of_a_move_to_trash_takes_the_old_copy_over_a_new_download() {
     replay(&[Add { pack: Some(0), paused: false }, TrashFiles { id: 0, files: vec![0, 1, 2] }, normal(2), Undo]);
 }
 
-/// #280, found by a 256-case run: a file overwritten by hand and another deleted, then a Move. Its
-/// pieces of the overwritten file were of the one librqbit had open, so they don't come back with
-/// it; nor are they shown while Missing files keeps it out of librqbit, till it's checked.
-#[test]
-fn a_file_overwritten_by_hand_isnt_had_once_its_torrent_moves_missing_another() {
-    use Step::*;
-    for (pack, paused) in [(0, false), (1, true)] {
-        replay(&[Add { pack: Some(pack), paused }, Overwrite { pack, file: 0 }, DeleteFile { pack, file: 1 }, Move(0)]);
-    }
-}
-
 /// #268: a file overwritten by hand, then sent to the Trash with Move to Trash, isn't had after a
 /// restart: its pieces were of the file librqbit had open, which isn't the one that went. The
 /// model's rows hide it (a file Off in the Trash shows nothing), so the librqbit-level replay is
@@ -4596,20 +4725,6 @@ fn a_move_to_trash_checks_a_running_torrent_with_a_file_put_back_by_hand() {
     ]);
 }
 
-/// #467, found by a 256-case run: the model was wrong. A file set Off and deleted by hand is let go
-/// of; put back by hand, it isn't the one librqbit had open, so a Move checks the torrent in full,
-/// which finds it whole: librqbit has it, Off. Missing another file, the Move is refused (ADR 0014):
-/// nothing moves.
-#[test]
-fn a_move_checks_in_full_a_file_set_off_and_put_back_by_hand() {
-    use Step::*;
-    let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
-    let (gone, back) = (DeleteFile { pack: 0, file: 0 }, PutBack { pack: 0, file: 0 });
-    replay(&[Add { pack: Some(0), paused: false }, off.clone(), gone.clone(), back.clone(), Move(0)]);
-    replay(&[Add { pack: Some(0), paused: true }, off, gone, Restart, back, Move(0)]);
-    replay(&[Add { pack: Some(0), paused: false }, PutBack { pack: 0, file: 0 }, DeleteFile { pack: 0, file: 1 }, Move(0)]);
-}
-
 /// Found by a 256-case run (gate PR 6, #511): the model was wrong. An Unchecked torrent isn't added to
 /// librqbit at a start, so a file at its path that isn't the one noted doesn't have it checked then:
 /// nothing is known of what it has, and once its destination goes it shows none, as on master.
@@ -4641,15 +4756,55 @@ fn an_unchecked_torrent_restarted_or_moved_shows_nothing_had_once_away() {
     replay(&[add.clone(), Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]), Restart, gone.clone()]);
     replay(&[add.clone(), cancelled(), Restart, gone.clone()]);
     replay(&[add, cancelled(), Move(0), Move(0), gone]);
-    replay(&[
-        HoldChecks,
-        Add { pack: Some(0), paused: false },
-        CancelCheck(0),
-        ReleaseChecks,
-        Move(0),
-        Move(0),
-        DestinationGone { pack: 0 },
-    ]);
+}
+
+/// ADR 0015, rule 2, one scenario each: what a Check makes of a file put at its path, by what it holds. The
+/// files are two pieces (the tests' pieces are one block, so a piece of other bytes is every block of it).
+mod three_kinds {
+    use super::*;
+    use Step::*;
+
+    /// Piece 0 the torrent's, piece 1 zeros: a download put back half done is its own, noted, and counted by
+    /// the piece it has (it downloads the rest as peers come).
+    #[test]
+    fn a_half_file_put_back_is_the_torrents() {
+        replay(&[Add { pack: Some(0), paused: false }, Put { pack: 0, file: 0, what: OnDisk::Half }, Check(0)]);
+    }
+
+    /// A noted file edited in place (the same file, so its note still names it) is the person's now: Files
+    /// don't match, and nothing is written into it.
+    #[test]
+    fn a_noted_file_edited_in_place_doesnt_match() {
+        replay(&[Add { pack: Some(0), paused: false }, Edit { pack: 0, file: 0 }, Check(0)]);
+    }
+
+    /// A blank file of zeros with no note (Z1): Files don't match, though no piece of it is other bytes.
+    #[test]
+    fn a_blank_file_of_zeros_with_no_note_doesnt_match() {
+        replay(&[Add { pack: Some(0), paused: false }, Put { pack: 0, file: 0, what: OnDisk::Zeros }, Check(0)]);
+    }
+
+    /// An empty file is no one's yet: the torrent's to download into. Put where the torrent had nothing and
+    /// noted nothing: one put where it had the file whole is a file that went, Missing files (the size
+    /// check's), which the generator leaves out.
+    #[test]
+    fn an_empty_file_is_downloaded_into() {
+        replay(&[Put { pack: 0, file: 0, what: OnDisk::Empty }, Add { pack: Some(0), paused: false }, Check(0)]);
+    }
+
+    /// A matching piece beside other bytes: Files don't match, and nothing is written into it.
+    #[test]
+    fn a_matching_piece_beside_other_bytes_doesnt_match() {
+        replay(&[Add { pack: Some(0), paused: false }, Put { pack: 0, file: 0, what: OnDisk::Junk }, Check(0)]);
+    }
+
+    /// The same files, first put where none was noted (the torrent is added over them, Resume checks it).
+    #[test]
+    fn each_kind_put_before_a_torrent_is_added() {
+        for what in [OnDisk::Half, OnDisk::Zeros, OnDisk::Empty, OnDisk::Junk] {
+            replay(&[Put { pack: 1, file: 2, what }, Add { pack: Some(1), paused: false }]);
+        }
+    }
 }
 
 /// Found by a 256-case run (#374, gate PR 6): a Delete queued behind an undo of a Delete, as the undo's
@@ -4731,25 +4886,6 @@ fn a_file_put_back_while_off_and_checked_is_the_torrents_once_set_normal() {
         Check(0),
         SetPriority { id: 0, file: 2, priority: Priority::Normal },
     ]);
-}
-
-/// Found by a Linux suite run for gate PR 6: a file replaced by hand goes with a Move, whose torrent
-/// is added back with no pieces saved, so librqbit checks it all by itself; its lifecycle hears so at
-/// once, not at the next poll, which a small torrent's check can be over by, and the file the check
-/// reads whole is the torrent's.
-#[test]
-fn a_file_replaced_by_hand_before_a_move_is_checked_and_the_torrents() {
-    use Step::*;
-    replay(&[Add { pack: Some(1), paused: false }, PutBack { pack: 1, file: 0 }, Move(0)]);
-}
-
-/// Found by a 256-case run for gate PR 6: the model was wrong. A file replaced by hand with other
-/// bytes goes with a Move (#374), and the check in full after it finds none of it: its files don't
-/// match (ADR 0014), rather than it downloading over the person's file.
-#[test]
-fn a_file_overwritten_by_hand_before_a_move_doesnt_match_after_it() {
-    use Step::*;
-    replay(&[Add { pack: Some(0), paused: false }, Overwrite { pack: 0, file: 0 }, Move(0)]);
 }
 
 /// Found by a 256-case run for gate PR 6: the model was wrong. A file Phantom made, which a Delete then
@@ -5193,22 +5329,6 @@ fn a_file_put_back_by_hand_and_deleted_while_its_destination_is_gone_isnt_counte
     replay(&start().into_iter().chain([DestinationBack { pack: 1 }]).collect::<Vec<_>>());
 }
 
-/// #708: a file put back by hand, set Off, then a Move. The Move's check in full finds every piece
-/// that was had of it, so it's noted as any Off file a check reads whole (`checked`, the gate's
-/// `judged`), and set Normal again it's the torrent's: it seeds. The model's Move noted only the
-/// files it gets, so it found the file at its path no note names, and said Files don't match.
-#[test]
-fn a_file_put_back_by_hand_set_off_and_moved_is_the_torrents_once_set_normal_again() {
-    use Step::*;
-    replay(&[
-        Add { pack: Some(0), paused: false },
-        PutBack { pack: 0, file: 2 },
-        SetPriority { id: 0, file: 2, priority: Priority::Off },
-        Move(0),
-        SetPriority { id: 0, file: 2, priority: Priority::Normal },
-    ]);
-}
-
 /// #706, found by PR #700's long runs: a file deleted by hand, a crash, another put back by hand while
 /// the torrent is out of librqbit, then its Delete held at the Trash and undone. While the undo waits,
 /// the torrent is listed again as it was: the file put back still isn't counted, as no check has read
@@ -5320,29 +5440,6 @@ fn a_move_after_a_check_cancelled_while_a_file_is_missing_is_refused() {
     ]);
 }
 
-/// As above, with the check under way, held at the checks' gate: refused too, waiting for the check.
-#[test]
-fn a_move_during_a_check_of_a_torrent_missing_a_file_is_refused() {
-    use Step::*;
-    replay(&[Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 0 }, HoldChecks, Check(0), Move(0), ReleaseChecks]);
-}
-
-/// A check of a file put back while another is still gone: the Move is refused for that one.
-#[test]
-fn a_move_during_a_check_of_a_file_put_back_while_another_is_missing_is_refused() {
-    use Step::*;
-    replay(&[
-        Add { pack: Some(0), paused: false },
-        DeleteFile { pack: 0, file: 0 },
-        DeleteFile { pack: 0, file: 1 },
-        PutBack { pack: 0, file: 1 },
-        HoldChecks,
-        Check(0),
-        Move(0),
-        ReleaseChecks,
-    ]);
-}
-
 /// #633's Long runs: a check of a torrent missing a file, cancelled, then a restart. Unchecked stays
 /// Unchecked across it, whatever files went: the engine keeps it so, and only a check says what's
 /// there. The model made it Missing files at the start, as it did when a cancelled check left the
@@ -5376,19 +5473,6 @@ fn a_delete_file_by_file_that_leaves_the_folder_empty_takes_it_too() {
         Add { pack: Some(1), paused: false },
         TrashFiles { id: 2, files: vec![1] },
         Selection { delete: true, ids: vec![1, 2] },
-    ]);
-}
-
-/// A Check finds a file deleted by hand and gets it from nothing; it's moved, deleted again, and a
-/// check of it is cancelled: the bar the first check left (what was had of it as it began, met by no
-/// check since) says it's missing, and the Move is refused (ADR 0014). The model had no bar.
-#[test]
-fn a_move_after_a_cancelled_check_is_refused_for_a_file_below_an_earlier_checks_bar() {
-    use Step::*;
-    replay(&[
-        Add { pack: Some(0), paused: false },
-        Burst(vec![DeleteFile { pack: 0, file: 2 }, Check(0), Move(0)]),
-        Burst(vec![DeleteFile { pack: 0, file: 2 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
     ]);
 }
 
@@ -5694,22 +5778,6 @@ fn a_file_gone_before_a_cancelled_check_and_a_refused_move_is_missing_once_its_d
     ]);
 }
 
-/// #767: a file deleted by hand, the destination gone and back (Missing files, not added to
-/// librqbit), then the person's Check, cancelled. What was had of the file is still the bar, so it's
-/// missing, and the Move is refused (ADR 0014).
-#[test]
-fn a_move_after_a_cancelled_check_of_a_torrent_back_missing_a_file_is_refused() {
-    use Step::*;
-    replay(&[
-        Add { pack: Some(0), paused: true },
-        DeleteFile { pack: 0, file: 0 },
-        DestinationGone { pack: 0 },
-        EmptyTrash,
-        DestinationBack { pack: 0 },
-        Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
-    ]);
-}
-
 /// #767's second case: as above, with a crash in place of the destination going.
 #[test]
 fn a_move_after_a_cancelled_check_of_a_torrent_restarted_missing_a_file_is_refused() {
@@ -5732,22 +5800,6 @@ fn a_move_after_a_cancelled_check_of_a_torrent_restarted_missing_a_file_beside_a
         DeleteFile { pack: 0, file: 0 },
         Kill,
         Burst(vec![HoldChecks, Check(1), CancelCheck(1), ReleaseChecks, Move(1)]),
-    ]);
-}
-
-/// #767's family, found replaying #773's cause-2 seeds: a crash while the destination is away. Back
-/// Missing files, the torrent isn't added to librqbit, and what it had of the gone file is still the
-/// bar of the next check.
-#[test]
-fn a_move_after_a_cancelled_check_of_a_torrent_restarted_away_missing_a_file_is_refused() {
-    use Step::*;
-    replay(&[
-        Add { pack: Some(0), paused: true },
-        DeleteFile { pack: 0, file: 0 },
-        DestinationGone { pack: 0 },
-        Kill,
-        DestinationBack { pack: 0 },
-        Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
     ]);
 }
 

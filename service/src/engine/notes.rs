@@ -27,7 +27,6 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lifecycle::disk::Noted;
-use lifecycle::gate::Pieces;
 use serde::{Deserialize, Serialize};
 
 /// Which file at a torrent's path is its own, and why.
@@ -120,27 +119,6 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
     }
 }
 
-/// The bar a check must clear for each file, by index, as it begins: the pieces of it had now, `had`,
-/// and every one of the bar a check left it (`kept`), which a file that wasn't the torrent's keeps:
-/// what a check read of the person's file doesn't lower it.
-pub fn bar(kept: &[Pieces], had: &[Pieces]) -> Vec<Pieces> {
-    let none = Pieces::new();
-    (0..kept.len().max(had.len())).map(|i| kept.get(i).unwrap_or(&none) | had.get(i).unwrap_or(&none)).collect()
-}
-
-/// The check that ended took the files `own` (by index) for the torrent's: their bar is met, and goes.
-/// None left, there's no bar.
-pub fn met(bar: &mut Vec<Pieces>, own: &BTreeSet<usize>) {
-    for i in own {
-        if let Some(b) = bar.get_mut(*i) {
-            b.clear();
-        }
-    }
-    if bar.iter().all(Pieces::is_empty) {
-        bar.clear();
-    }
-}
-
 /// `notes` with the files Phantom made, `made` (by index), noted Made.
 pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
     for (i, file) in made {
@@ -187,25 +165,6 @@ mod tests {
         assert!(!notes.contains_key(&3), "read, not kept: missing again");
         checked(&mut notes, &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::from([0]));
         assert!(!notes.contains_key(&0), "none there as it was checked");
-    }
-
-    /// A file that wasn't the torrent's keeps the bar it had: the pieces a check read of the person's
-    /// file don't lower it for the next check, and those had since join it. One taken for the
-    /// torrent's has met it.
-    #[test]
-    fn the_bar_is_kept_for_a_file_that_wasnt_the_torrents() {
-        let set = |of: &[u32]| of.iter().copied().collect::<Pieces>();
-        let mut kept = bar(&[], &[set(&[1, 3]), set(&[4, 5])]);
-        assert_eq!(kept, [set(&[1, 3]), set(&[4, 5])]);
-        met(&mut kept, &BTreeSet::from([1]));
-        assert_eq!(kept, [set(&[1, 3]), set(&[])], "file 0 wasn't its own");
-        assert_eq!(
-            bar(&kept, &[set(&[1, 2]), set(&[5])]),
-            [set(&[1, 2, 3]), set(&[5])],
-            "a check that read pieces 1 and 2 of the person's file"
-        );
-        met(&mut kept, &BTreeSet::from([0, 1]));
-        assert!(kept.is_empty(), "every one met it");
     }
 
     #[test]

@@ -283,9 +283,10 @@ async fn the_rest_of_a_returned_torrent_is_checked_in_full_once_the_file_is_set_
     side_by_side(WIDTH, STARTED, |started| async move {
         let own: Vec<u8> = (0..2 * PIECE).map(|n| (n * 7 + 31) as u8).collect();
         let (dir, engine, id, _) = back_with(&longer(&own), started).await;
-        // A piece of another file differs, its size the same.
+        // A piece of another file isn't downloaded yet (zeros), its size the same: other bytes would stop it
+        // (ADR 0015, rule 2).
         let mut a = std::fs::read(file(dir.path(), "a.bin")).unwrap();
-        a[0] ^= 1;
+        a[..PIECE].fill(0);
         std::fs::write(file(dir.path(), "a.bin"), &a).unwrap();
         let b = index_of(&engine, id, "b.bin").await;
         engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();

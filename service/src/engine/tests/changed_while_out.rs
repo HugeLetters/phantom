@@ -2,15 +2,15 @@
 //! same file at its path, the same size. librqbit, resuming the torrent at the next start, hashes the
 //! first piece it saved of each file, and one that doesn't match makes it check every piece (the
 //! fork's `validate_fastresume`, #765). Upstream librqbit kept the pieces it saved and seeded the
-//! changed bytes as the torrent's. The file is still the one noted, so it's the torrent's own (ADR
-//! 0014): it gets the torrent's bytes again.
+//! changed bytes as the torrent's. The file is still the one noted, but it holds other bytes now (ADR
+//! 0015, rule 2): Files don't match, and nothing is written into it.
 
 use super::*;
 
 const PIECE: usize = 16384;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_file_changed_in_place_while_out_makes_librqbit_check_in_full_and_get_it_again() {
+async fn a_file_changed_in_place_while_out_makes_librqbit_check_in_full_and_stops_at_files_dont_match() {
     use std::os::unix::fs::{FileExt, MetadataExt};
     let dir = temp();
     let dir = dir.path();
@@ -40,16 +40,10 @@ async fn a_file_changed_in_place_while_out_makes_librqbit_check_in_full_and_get_
     sampled(&engine, id).await;
     settled(&engine).await;
     assert_ne!(std::fs::metadata(&saved).unwrap().ino(), saved_was, "librqbit trusted the pieces it saved: no check in full");
-    let noted = engine.inspect(move |a| a.torrents[&id].record.notes.get(&file).map(|n| n.file)).await;
-    assert!(noted.is_some_and(|n| n.is(&super::super::notes::Identity::at(&path).unwrap())), "the file noted is still its own");
-    wait_for(&engine, id, Status::Seeding).await;
-    for _ in 0..1000 {
-        if std::fs::read(&path).unwrap() == b {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(std::fs::read(&path).unwrap() == b, "Seeding, with bytes that aren't the torrent's");
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let noted = engine.inspect(move |a| a.torrents[&id].record.notes.contains_key(&file)).await;
+    assert!(!noted, "no longer noted as the torrent's");
+    assert_eq!(std::fs::read(&path).unwrap()[..2 * PIECE], [0xee; 2 * PIECE], "its bytes as the person's edit left them");
     assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), a);
     engine.stop().await;
 }

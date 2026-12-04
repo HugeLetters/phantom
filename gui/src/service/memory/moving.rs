@@ -307,7 +307,6 @@ impl MemoryService {
                     // Every file it leaves is no longer at the torrent's paths, found or not on disk (#607).
                     for i in &mover.leaves {
                         m.theirs.remove(i);
-                        m.found.remove(i);
                     }
                 }
                 self.destinations.insert(id, mover.to.to_path_buf());
@@ -343,8 +342,9 @@ impl MemoryService {
     /// wouldn't take (`lifecycle::gate::takes`), whether or not they're on disk.
     fn leaves_of_move(&self, id: TorrentId) -> BTreeSet<usize> {
         let (Some(m), Some(files)) = (self.machines.get(&id), self.files.get(&id)) else { return BTreeSet::new() };
-        let noted: BTreeSet<usize> = m.on_disk.iter().filter(|(i, at)| at.is_some() && !m.theirs.contains(i)).map(|(i, _)| *i).collect();
-        let lifecycle::gate::Takes::Only(taken) = lifecycle::gate::takes(&m.state.phase, &m.found, &noted) else { return BTreeSet::new() };
+        let present: BTreeSet<usize> = m.on_disk.iter().filter(|(_, at)| at.is_some()).map(|(i, _)| *i).collect();
+        let noted: BTreeSet<usize> = present.iter().copied().filter(|i| !m.theirs.contains(i)).collect();
+        let lifecycle::gate::Takes::Only(taken) = lifecycle::gate::takes(&m.state.phase, &present, &noted) else { return BTreeSet::new() };
         files.iter().map(|f| f.index).filter(|i| !taken.contains(i)).collect()
     }
 

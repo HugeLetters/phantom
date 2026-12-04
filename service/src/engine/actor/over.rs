@@ -91,7 +91,6 @@ impl Actor {
         for (i, file) in made {
             if let Some(file) = file {
                 torrent.record.notes.insert(i, Note { file, why: Why::Chosen });
-                torrent.record.theirs.remove(&i);
             }
         }
         let name = torrent.name().unwrap_or_else(|| format!("torrent {id}"));

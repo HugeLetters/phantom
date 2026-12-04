@@ -72,25 +72,41 @@ struct Torrent {
     changes: RwLock<()>,
     /// Its open files, which every storage of it has a handle of.
     slots: Arc<Slots>,
-    /// The pieces its storage found a byte other than zero in since it was last opened.
+    /// What its storage kept of what it read and wrote since it was last opened.
     shown: Mutex<Shown>,
 }
 
-/// The pieces of a torrent its storage read or wrote a byte other than zero in, since it was opened
-/// (#374): a check reads every piece through it, so as the check ends these are the pieces that hold
-/// more than zeros. A piece of zeros alone proves nothing of whose a file is: any file of zeros
-/// holds it. One bit per piece, most significant first, as librqbit saves the pieces it has.
+/// What a torrent's storage keeps of what it reads and writes (#374, ADR 0015).
 #[derive(Default)]
 struct Shown {
     piece_length: u64,
+    /// How many pieces the torrent has.
+    pieces: u64,
     /// Where each file starts in the torrent, by index.
     starts: Vec<u64>,
-    bits: Vec<u8>,
     /// The pieces, by file, whose bytes of it were read from what's kept aside, the file holding other
-    /// bytes there or none (#621): a check didn't find those in the file, whatever they hash to.
+    /// bytes there or none (#621): a check didn't find those in the file, whatever they hash to. One bit
+    /// per piece, most significant first, as librqbit saves the pieces it has.
     lent: BTreeMap<usize, Vec<u8>>,
     /// What each file's own bytes held, as read (ADR 0015).
     marks: Marks,
+}
+
+impl Shown {
+    /// Marks the pieces `[from, to)` of file `file` is in as read from what's kept aside.
+    fn lent(&mut self, file: usize, from: u64, to: u64) {
+        let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
+        if from >= to {
+            return;
+        }
+        let bytes = self.pieces.div_ceil(8) as usize;
+        let bits = self.lent.entry(file).or_insert_with(|| vec![0; bytes]);
+        for piece in (start + from) / length..=(start + to - 1) / length {
+            if let Some(byte) = bits.get_mut((piece / 8) as usize) {
+                *byte |= 0x80 >> (piece % 8);
+            }
+        }
+    }
 }
 
 /// librqbit's write unit: it writes a piece in chunks of this size, and hashes it once all are in.
@@ -197,7 +213,6 @@ impl Marks {
     }
 
     /// Whether file `file`'s own bytes in `piece` hold a byte other than zero.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn holds(&self, file: usize, piece: u64) -> bool {
         self.of(file, piece).is_some_and(|mut blocks| blocks.any(|b| b))
     }
@@ -206,7 +221,6 @@ impl Marks {
     /// each file that has bytes in it read them (ADR 0015, Q1: a block of zeros, or past a file's end, is
     /// not downloaded yet). So a piece shared with a file that's absent, zero, cut short or of no marks (a
     /// padding file) is never filled, whatever this file holds.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn filled(&self, file: usize, piece: u64) -> bool {
         let (from, to) = (piece * self.piece_length, ((piece + 1) * self.piece_length).min(self.total));
         if self.piece_length == 0 || from >= to || self.of(file, piece).is_none() {
@@ -221,42 +235,8 @@ impl Marks {
     }
 
     /// Whether a read of file `file` failed other than at its end.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_unreadable(&self, file: usize) -> bool {
         self.files.get(file).is_some_and(|own| own.unreadable)
-    }
-}
-
-impl Shown {
-    /// Marks the pieces `[from, to)` of file `file` is in as read from what's kept aside.
-    fn lent(&mut self, file: usize, from: u64, to: u64) {
-        let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
-        if from >= to {
-            return;
-        }
-        let bits = self.lent.entry(file).or_insert_with(|| vec![0; self.bits.len()]);
-        for piece in (start + from) / length..=(start + to - 1) / length {
-            if let Some(byte) = bits.get_mut((piece / 8) as usize) {
-                *byte |= 0x80 >> (piece % 8);
-            }
-        }
-    }
-
-    /// Marks the pieces `buf`, at `offset` in file `file`, has a byte other than zero in.
-    fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
-        let (Some(&start), Some(length)) = (self.starts.get(file), std::num::NonZeroU64::new(self.piece_length)) else { return };
-        let (at, length) = (start + offset, length.get());
-        let mut done = 0;
-        while done < buf.len() {
-            let piece = (at + done as u64) / length;
-            let upto = (((piece + 1) * length - at) as usize).min(buf.len());
-            if buf[done..upto].iter().any(|b| *b != 0)
-                && let Some(byte) = self.bits.get_mut((piece / 8) as usize)
-            {
-                *byte |= 0x80 >> (piece % 8);
-            }
-            done = upto;
-        }
     }
 }
 
@@ -439,13 +419,6 @@ impl Trashed {
         self.torrent(info_hash).slots.in_use(f);
     }
 
-    /// The pieces of torrent `info_hash` its storage found a byte other than zero in since it was last
-    /// opened, one bit each, most significant first (`bitv`'s layout); none known: none.
-    pub fn shown(&self, info_hash: &str) -> Vec<u8> {
-        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Vec::new() };
-        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).bits.clone()
-    }
-
     /// The pieces, by file, whose bytes of it its storage read from what's kept aside since it was
     /// last opened, the file holding other bytes there or none: one bit each, as [`Trashed::shown`]. A
     /// check didn't find them in the file (#621).
@@ -456,7 +429,6 @@ impl Trashed {
 
     /// What its storage read of each file of torrent `info_hash`'s own bytes since it was last opened
     /// (ADR 0015); none known: none.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn marks(&self, info_hash: &str) -> Marks {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Marks::default() };
         torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.clone()
@@ -623,14 +595,6 @@ impl Files {
         // librqbit writes 0 bytes into the file before a chunk: that makes nothing (#376).
         if bufs.iter().all(|buf| buf.is_empty()) {
             return Ok(());
-        }
-        {
-            let mut shown = self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mut at = offset;
-            for buf in bufs {
-                shown.saw(index, at, buf);
-                at += buf.len() as u64;
-            }
         }
         let _changing = self.torrent.changes.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         #[cfg(test)]
@@ -845,12 +809,12 @@ impl TorrentStorage for Files {
         }
         self.lens = Arc::new(metadata.file_infos.iter().map(|info| info.len).collect());
         // What it reads from now on: what a check finds.
-        let pieces = metadata.info.lengths().total_pieces();
+        let pieces = u64::from(metadata.info.lengths().total_pieces());
         let piece_length = u64::from(metadata.info.lengths().default_piece_length());
         *self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Shown {
             piece_length,
             starts: metadata.file_infos.iter().map(|info| info.offset_in_torrent).collect(),
-            bits: vec![0; pieces.div_ceil(8) as usize],
+            pieces,
             lent: BTreeMap::new(),
             marks: Marks::new(piece_length, metadata.file_infos.iter().map(|info| (info.offset_in_torrent, info.len))),
         };
@@ -890,7 +854,6 @@ impl TorrentStorage for Files {
                 Opened::HandedOn => bail!("file {file} was handed on"),
             }?;
             let mut shown = self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            shown.saw(file, offset, buf);
             lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
             Ok(())
         })
@@ -985,19 +948,6 @@ mod tests {
     use proto::KeptWhy;
 
     use super::*;
-
-    /// Of what's read, only the pieces with a byte other than zero are marked: each piece a read
-    /// covers is judged by its own part, across a piece's end and in a file further in.
-    #[test]
-    fn only_the_pieces_read_with_a_byte_other_than_zero_are_marked() {
-        let mut shown = Shown { piece_length: 4, starts: vec![0, 6], bits: vec![0; 1], lent: BTreeMap::new(), marks: Marks::default() };
-        shown.saw(0, 0, &[0, 0, 0, 0, 0, 7]);
-        assert_eq!(shown.bits, [0b0100_0000], "piece 0 zeros, piece 1 not");
-        shown.saw(1, 2, &[1]);
-        assert_eq!(shown.bits, [0b0110_0000], "byte 2 of the second file is the torrent's byte 8: piece 2");
-        shown.saw(1, 0, &[0, 0]);
-        assert_eq!(shown.bits, [0b0110_0000], "zeros mark nothing");
-    }
 
     /// Keeping parts in `dir`, as the engine does in its data dir.
     fn kept(dir: &Path) -> Trashed {
@@ -1109,7 +1059,7 @@ mod tests {
         let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
         files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         *trashed.torrent("t").shown.lock().unwrap() =
-            Shown { piece_length: 16, starts: vec![0], bits: vec![0; 1], lent: BTreeMap::new(), marks: Marks::default() };
+            Shown { piece_length: 16, pieces: 7, starts: vec![0], lent: BTreeMap::new(), marks: Marks::default() };
         files.pwrite_all(0, 16, &[2; 8]).unwrap();
         files.pwrite_all(0, 48, &[1; 8]).unwrap();
         files.pwrite_all(0, 96, &[3; 8]).unwrap();
@@ -1146,7 +1096,7 @@ mod tests {
         *trashed.torrent("t").shown.lock().unwrap() = Shown {
             piece_length,
             starts: starts.iter().map(|(s, _)| *s).collect(),
-            bits: vec![0; pieces.div_ceil(8) as usize],
+            pieces,
             lent: BTreeMap::new(),
             marks: Marks::new(piece_length, starts.into_iter()),
         };
@@ -1229,7 +1179,6 @@ mod tests {
         let mut buf = vec![0; 2 * BLOCK as usize];
         files.pread_exact(0, 0, &mut buf).unwrap();
         assert!(buf.iter().all(|b| *b == 7), "what's kept, over the file");
-        assert_eq!(trashed.shown("t"), [0b1000_0000], "seen as it's read, with it over, as before");
         assert_eq!(trashed.lent("t"), BTreeMap::from([(0, vec![0b1000_0000])]), "lent: the file holds none of it");
         assert!(!trashed.marks("t").holds(0, 0), "the file's own are zeros");
     }

@@ -529,16 +529,13 @@ async fn a_magnet_naming_phantoms_own_folders_is_refused_before_any_file_is_made
     seeder.stop().await;
 }
 
-/// The third review's should-fix 5 on #264: a file replaced by hand (another file at its path, not
-/// the one librqbit has open) isn't moved with librqbit's pieces of the one it had: the moved
-/// torrent is checked in full, every piece read, and has what the file there holds, none of the
-/// replaced file's pieces.
+/// A file replaced by hand (another file at its path, not the one librqbit has open) is the person's: no
+/// note names it, so a Move leaves it where it is (rules 1 and 7, ADR 0015) and carries the torrent's
+/// own, which aren't read again.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_replaced_by_hand_is_checked_in_full_once_moved() {
-    let pieces = 3 * PER_FILE;
+async fn a_file_replaced_by_hand_is_left_where_it_is_by_a_move() {
     let dir = temp();
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let engine = engine_counting(dir.path(), reads.clone()).await;
+    let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), many_pieces(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     let a = dir.path().join("downloads/pack/a.bin");
@@ -547,26 +544,13 @@ async fn a_file_replaced_by_hand_is_checked_in_full_once_moved() {
     std::fs::rename(&anew, &a).unwrap();
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
-    reads.store(0, Ordering::SeqCst);
 
     engine.command(id, move_to(&elsewhere)).await.unwrap();
     moved(&engine, id).await;
 
-    let full = eventually(10, || reads.load(Ordering::SeqCst) >= pieces).await;
-    assert!(full, "checked in full: {} reads of {pieces} pieces", reads.load(Ordering::SeqCst));
-    until(&engine, id, |s| *s != Status::Checking).await;
-    // The listing follows the check's end a poll later.
-    let has = (2 * PER_FILE * PIECE) as u64;
-    let mut progress = 0;
-    for _ in 0..50 {
-        progress = find(&engine, id).await.content.unwrap().progress_bytes;
-        if progress == has {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(progress, has, "the two files it has, not the replaced one");
-    assert_eq!(std::fs::read(elsewhere.join("pack/a.bin")).unwrap(), vec![1; PER_FILE * PIECE], "the file there, moved");
+    assert_eq!(std::fs::read(&a).unwrap(), vec![1; PER_FILE * PIECE], "the person's file stays where it was");
+    assert!(!elsewhere.join("pack/a.bin").exists(), "it wasn't carried");
+    assert!(elsewhere.join("pack/b.bin").exists() && elsewhere.join("pack/c.bin").exists(), "the torrent's own were");
     engine.stop().await;
 }
 

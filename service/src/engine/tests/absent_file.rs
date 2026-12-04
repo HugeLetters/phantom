@@ -120,9 +120,10 @@ async fn resume_downloads_the_absent_file_and_checks_the_rest_in_full() {
         wait_for(&engine, id, Status::Seeding).await;
         let (engine, added) = away_and_back(dir, engine, id, started, |pack| {
             std::fs::remove_file(pack.join("b.bin")).unwrap();
-            // Another piece differs, its size the same.
+            // Another piece isn't downloaded yet (zeros), its size the same: other bytes would stop it
+            // (ADR 0015, rule 2).
             let mut a = whole(1);
-            a[0] ^= 1;
+            a[..PIECE].fill(0);
             std::fs::write(pack.join("a.bin"), a).unwrap();
         })
         .await;
