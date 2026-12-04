@@ -74,25 +74,51 @@ async fn a_renamed_torrent_keeps_its_progress_running_paused_or_checked() {
     }
 }
 
-/// A torrent renamed while librqbit checks it: the check is taken out with it, and done again
-/// under the new name, where it finds everything.
+/// A torrent whose files are noted (complete, seeding), checked by the person and renamed while the
+/// check is under way: the Rename is handled while the check is held, so it lands mid-Check (never
+/// after it ends, whatever the disk). The check is taken out with it and done again under the new
+/// name: every file is carried, nothing is left at the old name, and the torrent isn't Missing
+/// files (ADR 0015: its files are noted, so they're the torrent's, not a person's). #843.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_renamed_while_it_is_checked_is_checked_again_under_its_new_name() {
     let dir = temp();
-    let (engine, gate, _opens) = super::checking_engine(dir.path()).await;
-    let id = super::checking_torrent(&engine, dir.path()).await;
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = super::Opens(gate.clone());
+    let engine = super::engine_gated(dir.path(), &gate).await;
     let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, super::complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let before = bytes_in(&downloads.join("pack"));
+    assert_eq!(before.len(), 3, "every file, noted by the first check");
 
+    // The person starts a Check, held at the gate: it stays under way until the test opens it.
+    gate.hold(true);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    until_waiting(&gate).await;
+
+    // The Rename is sent, then the actor is made to handle everything sent before the gate opens.
     let renamed = engine.sent(id, rename("Checked")).await;
+    engine.inspect(|_| ()).await;
+    assert!(gate.is_held() && gate.waiting(), "the Rename landed while the Check was held");
+
     gate.hold(false);
     renamed.await.unwrap();
     moved(&engine, id).await;
     until(&engine, id, |s| !matches!(s, Status::Checking)).await;
     let t = find(&engine, id).await;
     assert_eq!(t.location, at(downloads.join("Checked")));
-    assert!(downloads.join("Checked/a.bin").exists() && !downloads.join("pack").exists());
+    assert_eq!(bytes_in(&downloads.join("Checked")), before, "every file, under the new name");
+    assert!(!downloads.join("pack").exists(), "nothing at the old name");
     assert!(!matches!(t.status, Status::Error { .. } | Status::MissingFiles), "{:?}", t.status);
     engine.stop().await;
+}
+
+/// Returns once something waits at `gate`: the check's first read.
+async fn until_waiting(gate: &super::super::files::Gate) {
+    while !gate.waiting() {
+        tokio::task::yield_now().await;
+    }
 }
 
 /// A torrent of one file: its file is renamed, the extension too if the name says so, and after
