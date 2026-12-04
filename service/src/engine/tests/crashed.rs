@@ -444,11 +444,12 @@ async fn moved_missing(then: MovedThen) {
         MovedThen::MovedAgain => {
             let again = dir.join("again");
             std::fs::create_dir_all(&again).unwrap();
-            // Refused while b.bin is missing (ADR 0014): nothing moves.
-            let why = refusal(engine.command(id, super::moving::move_to(&again)).await).1;
-            assert_eq!(why, TorrentRefusal::FilesMissing);
-            assert!(!again.join("pack").exists(), "nothing moved");
+            // File by file (rule 7): b.bin is missing, nothing to carry; the a.bin it used, which its
+            // check found the person's, is left where it is.
+            engine.command(id, super::moving::move_to(&again)).await.unwrap();
+            assert!(!again.join("pack/a.bin").exists() && !again.join("pack/b.bin").exists(), "nothing of the person's carried");
             assert_eq!(std::fs::read(elsewhere.join("a.bin")).unwrap(), other(), "the a.bin it used stays");
+            return engine.stop().await;
         }
         MovedThen::OwnBack => {
             std::fs::rename(&own, &there).unwrap();
@@ -495,11 +496,11 @@ async fn a_move_that_uses_a_file_there_is_still_missing_another() {
     side_by_side(WIDTH, thens, moved_missing).await;
 }
 
-/// #404, ADR 0014: a Move while `b.bin` is missing, nothing at its path, is refused before anything
-/// moves (a Check first says what's there): it stays Missing files where it is, and the file at
-/// `a.bin`'s new path is untouched.
+/// #404, rule 7: a Move while `b.bin` is missing goes file by file. The person's file at `a.bin`'s
+/// new path is the clash dialog's: unanswered, nothing moves. With nothing there, `a.bin` is carried
+/// and `b.bin` stays missing at the new place.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_while_a_file_is_missing_is_refused_and_nothing_moves() {
+async fn a_move_while_a_file_is_missing_carries_the_rest() {
     let dir = temp();
     let dir = dir.path();
     let engine = engine(dir).await;
@@ -511,10 +512,15 @@ async fn a_move_while_a_file_is_missing_is_refused_and_nothing_moves() {
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::write(elsewhere.join("a.bin"), other()).unwrap();
     let to = AbsolutePath::new(dir.join("elsewhere")).unwrap();
-    let refused = refusal(engine.command(id, TorrentCommand::Move { to, clash: None, name: None }).await).1;
-    assert_eq!(refused, TorrentRefusal::FilesMissing);
+    let refused = refusal(engine.command(id, TorrentCommand::Move { to: to.clone(), clash: None, name: None }).await).1;
+    assert!(matches!(refused, TorrentRefusal::Clash { .. }), "{refused:?}");
     assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
     assert_eq!(std::fs::read(elsewhere.join("a.bin")).unwrap(), other(), "the file at the new path as it was");
     assert!(file(dir, "a.bin").exists(), "a.bin where it was");
+    std::fs::remove_file(elsewhere.join("a.bin")).unwrap();
+    engine.command(id, TorrentCommand::Move { to, clash: None, name: None }).await.unwrap();
+    assert!(elsewhere.join("a.bin").exists() && !file(dir, "a.bin").exists(), "a.bin carried");
+    assert!(!elsewhere.join("b.bin").exists(), "b.bin missing there");
+    wait_for(&engine, id, Status::MissingFiles).await;
     engine.stop().await;
 }

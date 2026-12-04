@@ -481,6 +481,8 @@ impl Actor {
         // one that can't be written doesn't move.
         let had = self.pieces(id);
         let stash = self.stash_of(id);
+        #[cfg(test)]
+        self.planned_leaves.insert(id, plan.items.iter().filter(|i| i.source.is_none()).map(|i| i.index).collect());
         let torrent = self.torrents.get_mut(&id).expect("just found");
         torrent.record.moving = Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, names });
         if let Err(e) = self.save_move() {

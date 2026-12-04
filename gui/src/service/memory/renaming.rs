@@ -131,11 +131,10 @@ mod tests {
 
     use super::*;
 
-    /// As the engine's (ADR 0014): a Rename while a file it gets is gone from disk is refused,
-    /// whatever its phase, so during a check too ("wait for the check to finish"), and it keeps its
-    /// name. A Rename's undo renames it back through the same `rename`, so it's refused so too.
+    /// As the engine's (rule 7): a Rename while a file it gets is gone from disk goes, file by file,
+    /// during a check too: the missing one stays missing under the new name.
     #[test]
-    fn a_rename_while_a_file_is_missing_is_refused() {
+    fn a_rename_while_a_file_is_missing_goes() {
         let checking = TorrentInfo {
             id: 0,
             info_hash: format!("{:040x}", 0),
@@ -165,7 +164,7 @@ mod tests {
             .with_torrents(vec![checking])
             .with_files(0, vec![file(0, "a.flac"), file(1, "b.flac")])
             .with_missing(0, &[1]);
-        assert_eq!(fake.rename(0, "Disc"), Err(TorrentRefusal::BeingChecked));
-        assert_eq!(fake.disk_name(0).as_deref(), Some("Album"), "it keeps its name");
+        assert_eq!(fake.rename(0, "Disc"), Ok(Some("Album".into())));
+        assert_eq!(fake.disk_name(0).as_deref(), Some("Disc"), "renamed");
     }
 }

@@ -880,9 +880,9 @@ async fn a_move_of_a_torrent_whose_files_dont_match_leaves_the_persons_file() {
 }
 
 /// A Rename (a Move within its destination under a new name) of a torrent whose files don't match
-/// takes only its own too: the person's file stays at the old name, where they put it, and it's
-/// missing at the new one. Its undo, a Rename back, is refused while files are missing (ADR 0014:
-/// Check first): nothing moves, and the person's file is as it was.
+/// takes only its own too (rule 7): the person's file stays at the old name, where they put it, and
+/// it's checked under the new one. Its undo, a Rename back, finds the person's file at the old name:
+/// refused "path taken" (Q2 of ADR 0015's step 5), nothing moves, and the person's file is as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rename_of_a_torrent_whose_files_dont_match_leaves_the_persons_file_at_the_old_name() {
     let dir = temp();
@@ -892,12 +892,10 @@ async fn a_rename_of_a_torrent_whose_files_dont_match_leaves_the_persons_file_at
     super::moving::moved(&engine, id).await;
     assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), theirs, "the person's stays at the old name");
     assert!(std::fs::read(downloads.join("renamed/b.bin")).unwrap() == b, "its own renamed");
-    assert!(!downloads.join("renamed/a.bin").exists());
-    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    until(&engine, id, |s| !matches!(s, Status::Checking | Status::Moving { .. })).await;
     let refused = engine.undo().await.unwrap_err();
     let Failure::Refused(proto::Refusal::Undo { why, .. }) = refused else { panic!("{refused:?}") };
-    let files_missing = proto::Refusal::Torrent { id, why: proto::TorrentRefusal::FilesMissing };
-    assert_eq!(why, proto::CantUndo::Refused { refusal: Box::new(files_missing) });
+    assert!(matches!(why, proto::CantUndo::PathTaken { .. }), "{why:?}");
     assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), theirs, "the person's as it was");
     assert!(std::fs::read(downloads.join("renamed/b.bin")).unwrap() == b, "nothing moved");
     engine.stop().await;

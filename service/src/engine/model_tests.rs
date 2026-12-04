@@ -800,34 +800,10 @@ impl Pack {
         matches!(self.status(), Status::Seeding | Status::Downloading) && !self.deleting && !self.delete_failed
     }
 
-    /// Whether a Move of it is refused, by the engine's ladder (`lifecycle::moving::ladder`) over
-    /// what the model knows: into the pack's other destination, with nothing at its paths there
-    /// (`movable`), so only for a file it gets that's missing. Nothing moves.
-    fn refuses_a_move(&self, disk: &[OnDisk; FILES]) -> bool {
-        use lifecycle::moving::ladder::{Asked, AtDestination, Files, Folder, To};
-        let asked = Asked {
-            files: match self.missing_a_file(disk) {
-                true => Files::Missing { checking: self.checking },
-                false => Files::Present,
-            },
-            to: To::Folder(Folder::Elsewhere),
-            name: None,
-            at_destination: AtDestination { anothers: None, found: Ok(Vec::new()), answer: None },
-        };
-        lifecycle::moving::ladder(&asked).is_err()
-    }
-
-    /// Whether a file it gets is missing: one it knows of, or one gone since the last size check,
-    /// which the engine makes first, whatever it's doing (a check due, under way or cancelled too:
-    /// ADR 0014).
-    fn missing_a_file(&self, disk: &[OnDisk; FILES]) -> bool {
-        // While a check is under way librqbit says nothing of what it has, and no bar says it for it (ADR
-        // 0015): a file is missing only if a note names it. Unchecked, what it last had still counts.
-        let gone = |f: usize| match self.checking {
-            true => !self.off[f] && disk[f] == OnDisk::Absent && self.noted[f] != Note::None,
-            false => self.gone(disk, f),
-        };
-        !self.missing.is_empty() || (0..FILES).any(gone)
+    /// Whether a Move of it is refused: while it's Unchecked (rule 5). A file missing, or the
+    /// person's, never refuses it (rule 7). Nothing moves.
+    fn refuses_a_move(&self, _disk: &[OnDisk; FILES]) -> bool {
+        self.unchecked
     }
 
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.

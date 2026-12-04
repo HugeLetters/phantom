@@ -613,15 +613,12 @@ impl World {
         self.temp.path()
     }
 
-    /// The files of torrent `id`, by index, a Move of it now leaves where they are, by the engine's
-    /// own rule (`lifecycle::gate::takes`): none while nothing is known not to be its own.
-    /// The files torrent `id`'s last Move or Rename leaves where they were: those the gate didn't take
-    /// as it was planned, by its phase and notes then, not as it was pressed, as a check under way may
-    /// note more first (#664). Every file, if none was planned.
+    /// The files torrent `id`'s last Move or Rename leaves where they were: those its plan carried
+    /// nothing of (rule 7), as it was planned, not as it was pressed, as a check under way may note
+    /// more first (#664). Every file, if none was planned.
     async fn left_by_move(&self, id: u64) -> BTreeSet<usize> {
-        match self.engine().inspect(move |a| a.planned_takes.get(&id).cloned()).await {
-            Some(lifecycle::gate::Takes::All) => BTreeSet::new(),
-            Some(lifecycle::gate::Takes::Only(own)) => (0..NAMES.len()).filter(|i| !own.contains(i)).collect(),
+        match self.engine().inspect(move |a| a.planned_leaves.get(&id).cloned()).await {
+            Some(left) => left,
             None => (0..NAMES.len()).collect(),
         }
     }
@@ -1103,7 +1100,7 @@ impl World {
         }
         let moved = match (what, self.id) {
             (Do::Move { .. } | Do::Rename, Some(id)) => {
-                self.engine().inspect(move |a| a.planned_takes.remove(&id)).await;
+                self.engine().inspect(move |a| a.planned_leaves.remove(&id)).await;
                 Some(id)
             }
             _ => None,
