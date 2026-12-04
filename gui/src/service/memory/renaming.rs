@@ -18,7 +18,7 @@ use super::MemoryService;
 
 impl MemoryService {
     /// Something is at `path` on the pretend disk: a Rename to it, or back to it, is refused.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "headless"))]
     pub fn taken_on_disk(mut self, path: impl Into<PathBuf>) -> Self {
         self.taken_on_disk.insert(path.into());
         self
