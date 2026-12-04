@@ -19,9 +19,10 @@ fn a_subscriber_gets_a_snapshot_at_once_then_one_per_change_with_what_it_watches
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
 
     let mut snapshots = Client::open().unwrap().subscribe(Vec::new()).unwrap();
-    // A stream that stops sending fails the test rather than hanging it.
-    snapshots.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    // The first once the engine has started, which waits on the disk (#746): nextest's timeout
+    // guards that. From then on a stream that stops sending fails the test rather than hanging it.
     let first = snapshots.receive().unwrap();
+    snapshots.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     assert!(first.torrents.is_empty(), "at once, before any change: {first:?}");
 
     // A torrent of one file made here, stopped, with a tracker nobody runs.
