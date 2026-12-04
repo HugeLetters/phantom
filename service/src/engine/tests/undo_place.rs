@@ -192,8 +192,8 @@ async fn another_torrent_added_while_the_files_go_back_waits_for_the_undo() {
         wait_for(&engine, a, Status::Seeding).await;
         settled(&engine).await;
         let listed: Vec<u64> = engine.listing().await.iter().map(|t| t.id).collect();
-        eprintln!("PROBE crash {crash}: {listed:?}");
-        assert!(listed.contains(&a), "crash: {crash}");
+        // The add that waited is in the list beside it; across a crash it's forgotten.
+        assert_eq!(listed, if crash { vec![a] } else { vec![a, b] }, "crash: {crash}");
         assert_eq!(top(&engine).await, None, "crash: {crash}: over");
         assert_eq!(pack_bytes(dir.path()), ours, "crash: {crash}");
         engine.stop().await;
@@ -323,7 +323,7 @@ async fn an_add_into_the_place_waits_while_the_files_go_back() {
     wait_for(&engine, a, Status::Seeding).await;
     until(&engine, b, |s| !matches!(s, Status::FetchingInfo | Status::Checking)).await;
     settled(&engine).await;
-    eprintln!("PROBE b: {:?}", find(&engine, b).await.status);
+    assert_eq!(find(&engine, b).await.status, Status::FilesDontMatch, "a.bin isn't its own");
     assert_eq!(bytes_in(&place), ours, "A's files, as they were");
     engine.stop().await;
 }

@@ -769,7 +769,16 @@ async fn trashing_files_sets_them_off_before_any_moves_and_holds_the_torrents_ot
         for name in ["a.bin", "b.bin", "c.bin"] {
             assert!(downloads.join("pack").join(name).exists(), "{files:?}: {name} is back");
         }
-        assert_eq!(priorities().await, [Priority::Normal; 3], "{files:?}: each file's priority is back");
+        // Aborted, only the first file moved: a file it never moved keeps its priority, Off (rule 9;
+        // 4b's ⌘Z waits for a running Move to Trash instead).
+        let want: Vec<Priority> =
+            (0..3).map(|f| if aborted && files[1..].contains(&f) { Priority::Off } else { Priority::Normal }).collect();
+        assert_eq!(priorities().await, want, "{files:?}: the priority of each file put back is back");
+        // Set Normal again by hand, for the next case.
+        let off: Vec<usize> = (0..3).filter(|f| want[*f] == Priority::Off).collect();
+        if !off.is_empty() {
+            engine.command(id, TorrentCommand::SetPriority { files: off, priority: Priority::Normal }).await.unwrap();
+        }
         assert_eq!(top(&engine).await, None);
     }
     engine.stop().await;
@@ -1612,6 +1621,7 @@ async fn a_deletes_undo_is_checked_and_a_removes_is_not() {
         engine.command(id, if delete { TorrentCommand::Delete } else { TorrentCommand::Remove }).await.unwrap();
         gate.hold(true);
         let undoing = tokio::spawn(engine.undo_later());
+        until_actor(&engine, "back in the list", move |a| a.torrents.contains_key(&id)).await;
         let want = if delete { Status::Checking } else { Status::Seeding };
         until(&engine, id, |s| *s == want).await;
         gate.hold(false);
