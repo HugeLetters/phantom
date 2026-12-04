@@ -230,7 +230,8 @@ every!(Observation {
         moving::Event::Placed { adopted: [0].into() },
         moving::Event::Failed(NotMoved::DiskFull),
         moving::Event::Blocked(NotMoved::Cancelled),
-        moving::Event::Ended,
+        moving::Event::Ended { unchanged: false },
+        moving::Event::Ended { unchanged: true },
     ]
     .map(Observation::Move),
     Observation::DontMatch { .. } => [Observation::DontMatch { files: [1].into() }, Observation::DontMatch { files: [0, 1].into() }],

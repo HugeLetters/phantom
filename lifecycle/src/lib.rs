@@ -582,7 +582,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         }
         (P::Moving { to, stage, was }, Observed(O::Move(event))) => match moving::decide(stage, event) {
             Some(stage) => phase(P::Moving { to: to.clone(), stage, was: was.clone() }),
-            None => phase(moved(was, stage)),
+            None => phase(moved(was, stage, matches!(event, moving::Event::Ended { unchanged: true }))),
         },
         // Where its files come from goes: they stay there, and what was copied goes.
         (
@@ -868,8 +868,10 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
 /// already in the new destination (Use existing) is checked there, and so is one whose files didn't
 /// match or that broke: the person's files stayed at the old place, and what's at the new one is a
 /// check's to say. Files missing stay missing at the new place (the size check that follows says
-/// where).
-fn moved(was: &Phase, stage: &moving::Stage) -> Phase {
+/// where), unless where it is now is `unchanged` (rule 10's compare): then it's Ready, and the size
+/// check that follows finds missing only those not there (#517: a folder moved in Finder, then the
+/// torrent moved to it, isn't checked).
+fn moved(was: &Phase, stage: &moving::Stage, unchanged: bool) -> Phase {
     let (finished, adopted) = match stage {
         moving::Stage::RemovingOld { adopted } => (true, !adopted.is_empty()),
         moving::Stage::TakingOut | moving::Stage::Copying { .. } | moving::Stage::Restoring { .. } => (false, false),
@@ -878,6 +880,7 @@ fn moved(was: &Phase, stage: &moving::Stage) -> Phase {
         Phase::CheckDue | Phase::Checking => check_due(),
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
+        Phase::FilesDontMatch { files, .. } if files.is_empty() && unchanged && !adopted => Phase::Ready,
         was if !adopted => was.clone(),
         // A move a crash cut short, finished at a start with its destination out of reach: checked once
         // it's back.
@@ -1492,7 +1495,8 @@ mod tests {
             Row {
                 says: "moving, its move's news goes by the move's own stages; once it's over the torrent is as it was, but a check \
                        under way is due again; moved, one that took files already there is checked (but one away, checked once \
-                       it's back), and so is one whose files didn't match or that broke (rule 7: the person's stayed behind)",
+                       it's back), and so is one whose files didn't match or that broke (rule 7: the person's stayed behind); \
+                       one missing files whose new place is as its notes keep it is Ready, for the size check to say (#517)",
                 when: |s, e| moving(&s.phase) && matches!(observed(e), Some(Observation::Move(_))),
                 then: |s, e, r| {
                     let (Phase::Moving { to, stage, was }, Some(Observation::Move(event))) = (&s.phase, observed(e)) else {
@@ -1509,6 +1513,13 @@ mod tests {
                                 Phase::Checking | Phase::CheckDue => check_due(),
                                 Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
                                 Phase::Error { .. } if finished => check_due(),
+                                Phase::FilesDontMatch { files, .. }
+                                    if files.is_empty()
+                                        && adopted.is_empty()
+                                        && matches!(event, moving::Event::Ended { unchanged: true }) =>
+                                {
+                                    Phase::Ready
+                                }
                                 was if adopted.is_empty() => was.clone(),
                                 was @ Phase::DestinationUnavailable { .. } => was.clone(),
                                 _ => check_due(),
@@ -1619,8 +1630,9 @@ mod tests {
                     match (&s.phase, &n.phase) {
                         (Phase::Moving { .. }, Phase::Moving { .. }) => true,
                         (Phase::Moving { was, .. }, back) => {
-                            observed(e) == Some(&Observation::Move(moving::Event::Ended))
+                            matches!(observed(e), Some(Observation::Move(moving::Event::Ended { .. })))
                                 && (*back == **was
+                                    || matches!((&**was, back), (Phase::FilesDontMatch { files, .. }, Phase::Ready) if files.is_empty())
                                     || matches!(back, Phase::CheckDue)
                                     || match (&**was, back) {
                                         (Phase::FilesDontMatch { gone: was, .. }, Phase::FilesDontMatch { gone, .. }) => {

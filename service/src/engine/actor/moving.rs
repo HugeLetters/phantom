@@ -798,9 +798,6 @@ impl Actor {
                 here || old(i).is_none_or(|old| std::fs::symlink_metadata(old).is_err())
             });
         }
-        let before = torrent.lifecycle.phase.clone();
-        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended)).expect("never refused");
-        super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         // Added back as at a start (rule 10): with the pieces it had, unless a file of it isn't as its
         // note keeps it (one taken as it was there, one edited in place before it was carried, one put
         // back at the old place meanwhile), or it left one where it was: then it's checked in full. None
@@ -813,9 +810,16 @@ impl Actor {
             warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
         }
         let gets = torrent.record.normal().into_iter().collect();
-        if !left.is_empty() || notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths()) {
+        let checks = !left.is_empty() || notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths());
+        if checks {
             bitv::forget(&bitv);
         }
+        // Where it is now is as its notes keep it, with its pieces at hand: a missing file found
+        // there as noted isn't missing (#517), so the size check below doesn't make it a Check.
+        let unchanged = !checks && bitv.exists();
+        let before = torrent.lifecycle.phase.clone();
+        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { unchanged })).expect("never refused");
+        super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         for &i in adopted.iter().chain(&left) {
             if let Some(p) = torrent.polled.file_progress.get_mut(i) {
                 *p = 0;
