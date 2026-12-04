@@ -328,10 +328,10 @@ pub(super) struct Actor {
     /// A test's hold on moves: the gate their copies wait at, and copying on the same drive.
     #[cfg(test)]
     pub(super) move_hold: moving::Hold,
-    /// What the gate said each torrent's last Move or Rename takes, as it was planned (from its
-    /// phase and notes then, not from the plan). The oracle's to read.
+    /// The files each torrent's last Move or Rename planned to carry nothing of (rule 7: missing,
+    /// the person's, or its own at the new path already). The oracle's to read.
     #[cfg(test)]
-    pub(super) planned_takes: BTreeMap<TorrentId, gate::Takes>,
+    pub(super) planned_leaves: BTreeMap<TorrentId, BTreeSet<usize>>,
 }
 
 /// Why the engine stops: the service stops, or the engine starts again with new settings (the
@@ -482,7 +482,7 @@ impl Actor {
             // destination, else its files go back where they were.
             let phase = match (&record.moving, phase) {
                 (Some(m), phase) if phase != Phase::Deleted => match AbsolutePath::new(m.plan.to.clone()) {
-                    Ok(to) => Phase::Moving { to, stage: moving::at_start(&record, m), was: Box::new(phase) },
+                    Ok(to) => Phase::Moving { to, stage: moving::at_start(m), was: Box::new(phase) },
                     Err(_) => phase,
                 },
                 (_, phase) => phase,
@@ -631,7 +631,7 @@ impl Actor {
             #[cfg(test)]
             move_hold: Default::default(),
             #[cfg(test)]
-            planned_takes: BTreeMap::new(),
+            planned_leaves: BTreeMap::new(),
         };
         let mut actor = actor;
         actor.save();

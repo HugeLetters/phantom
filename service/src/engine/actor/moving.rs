@@ -13,15 +13,21 @@
 //! with a name), each file landing at its path under it: an action on the undo stack, whose part
 //! runs until it's renamed or back as it was, and whose undo is a rename back. The record names
 //! the new name from where it names the new destination on (`Moving::names`), so a start after a
-//! crash finishes or puts back a rename as it does a move. Refused before anything moves when
-//! anything at all is at the new name (never merged into a folder there), or another torrent in
-//! the list keeps its files there.
+//! crash finishes or puts back a rename as it does a move. At a new name that's taken, the
+//! torrent's own files there are used as they are (#517) and anything else at its files' paths is
+//! the clash dialog's, as for a Move (they share the ladder); refused before anything moves when
+//! another torrent in the list keeps its files there.
+//!
+//! A Move or a Rename goes file by file (rule 7, [`Actor::kinds`]): the torrent's own file is carried,
+//! a missing one stays missing at the new place, the person's is left where it is, and its own at
+//! the new path already (moved there in Finder, #517) is used as it is. Anything else at a new path
+//! is the clash dialog's. Refused while it's Unchecked (rule 5).
 //!
 //! Once it's over the torrent is size-checked where its files are now, then added back to librqbit
 //! with the pieces it had, which librqbit samples as at a start: no full check. Unless a file of it
-//! wasn't the one librqbit had open (replaced by hand), or was taken as it was in the new destination
-//! (Use existing): then it's checked in full. Refused while files of it are missing (ADR 0014): a
-//! Check first says what's there.
+//! isn't as its note keeps it (rule 10's compare, [`notes::start_checks`]): one taken as it was in
+//! the new destination (Use existing), or one edited in place before it was carried. Then it's
+//! checked in full.
 //!
 //! Each write-ahead save that the move relies on must land: one that fails before the take-out
 //! refuses the move, one that fails as the files are staged fails it, restored, and one that fails
@@ -48,7 +54,7 @@ use tracing::warn;
 
 use super::super::files;
 use super::super::moving::{self, Restored, Stop};
-use super::super::notes::Identity;
+use super::super::notes::{self, Identity};
 use super::super::store::{Moving, Names};
 use super::super::undo::{Back, Entry};
 use super::super::{Failure, bitv};
@@ -56,14 +62,12 @@ use super::steps::Over;
 use super::{Actor, Event, Observation, Phase, lib};
 
 /// A move under way, the actor's side: the step whose part it is (none for one a restart
-/// finishes), the task running of it, what stops its copy, and the files librqbit had open that
-/// weren't the ones at their paths as it began (replaced by hand).
+/// finishes), the task running of it, and what stops its copy.
 #[derive(Default)]
 pub(in super::super) struct Mover {
     step: Option<StepOf>,
     task: Option<Task>,
     stop: Arc<AtomicBool>,
-    replaced: BTreeSet<usize>,
 }
 
 /// The step a move is the part of, which ends with it: a Move's (#24), a Rename's (#331: an action
@@ -120,12 +124,6 @@ pub(in super::super) struct Hold {
 }
 
 impl Actor {
-    /// The files torrent `id`'s move leaves where they are, the person's ([`left_by`]).
-    fn left_by_move(&self, id: TorrentId) -> std::collections::BTreeMap<usize, lifecycle::disk::Gone> {
-        let Some(t) = self.torrents.get(&id) else { return Default::default() };
-        t.record.moving.as_ref().map(|m| left_by(&t.record, &m.plan)).unwrap_or_default()
-    }
-
     /// Move step `seq` of torrent `id` into `to`: its step runs until the move is over, and its
     /// client hears how it went then. Refused, or moving nowhere, it's over at once.
     pub(super) async fn start_move(&mut self, seq: u64, id: TorrentId, to: AbsolutePath, clash: Option<Answered>, name: Option<FileName>) {
@@ -212,7 +210,7 @@ impl Actor {
     }
 
     /// Starts renaming torrent `id` to `name` (#331), decided on it as it is now: whether it
-    /// moves. Nothing is ever merged into what's at the new name: anything there refuses it.
+    /// moves. What's at the new name is decided file by file, as for a Move.
     async fn begin_rename(&mut self, id: TorrentId, name: String) -> Result<bool, Failure> {
         let refused = |why| Failure::torrent(id, why);
         if !self.torrents.contains_key(&id) {
@@ -273,13 +271,34 @@ impl Actor {
         })
     }
 
-    /// Whether a file torrent `id` gets isn't there as it must be, by its files on disk and its notes,
-    /// whatever its phase says (ADR 0014): a Move or a Rename is refused then (until ADR 0015's step 5).
-    fn missing(&self, id: TorrentId) -> bool {
-        let Some(torrent) = self.torrents.get(&id) else { return false };
-        let expected = super::expected(torrent);
-        let shared = torrent.record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
-        files::disk_of(&expected, &torrent.record.notes, &shared).files.values().any(files::Found::is_missing)
+    /// What each of `files` of `record` (by index, with its path inside its destination) is at the old
+    /// place (rule 7), by its note alone (rule 1: which file): the file its note names at its path is
+    /// its own; noted, with nothing at its path, it's missing; anything else is the person's (no note
+    /// names it), or nothing it ever had. And at its new path in `to`, under `name` (`at`, as
+    /// [`moving::found_in`] found it): whether that's the file its note names (#517).
+    fn kinds(
+        record: &super::Record,
+        files: &[(usize, PathBuf)],
+        to: &std::path::Path,
+        name: Option<&str>,
+        at: Vec<Option<proto::Found>>,
+    ) -> Vec<ladder::File> {
+        files
+            .iter()
+            .zip(at)
+            .map(|((i, path), at_target)| {
+                let note = record.notes.get(i);
+                let old = record.destination.join(path);
+                let kind = match (note, Identity::at(&old)) {
+                    (Some(note), Some(at)) if note.file.is(&at) => ladder::Kind::Own,
+                    (Some(_), None) if std::fs::symlink_metadata(&old).is_err() => ladder::Kind::Missing,
+                    _ => ladder::Kind::Persons,
+                };
+                let new = to.join(moving::new_path(path, name));
+                let own_at_target = at_target.is_some() && note.zip(Identity::at(&new)).is_some_and(|(note, at)| note.file.is(&at));
+                ladder::File { kind, at_target, own_at_target }
+            })
+            .collect()
     }
 
     /// Torrent `id`'s plan for a move into `to`, decided on it as it is now: whether it moves,
@@ -331,20 +350,11 @@ impl Actor {
         let news: Vec<(usize, PathBuf)> = files.iter().map(|(i, path)| (*i, moving::new_path(path, name))).collect();
         let anothers = moving::anothers(to, &news, self.others_files(id)).map(|(path, _)| absolute(path)).transpose()?;
         let found = match moving::found_in(to, name, &files) {
-            Ok(found) => Ok(found),
+            Ok(at) => Ok(Self::kinds(record, &files, to, name, at)),
             Err(path) => Err(absolute(path)?),
         };
-        let phase = &torrent.lifecycle.phase;
-        let asked = ladder::Asked {
-            files: match self.missing(id) {
-                true => ladder::Files::Missing { checking: phase.being_checked() },
-                false => ladder::Files::Present,
-            },
-            to: into,
-            name: at_name,
-            at_destination: ladder::AtDestination { anothers, found, answer: clash },
-        };
-        let taken = match stages::ladder(&asked) {
+        let asked = ladder::Asked { to: into, name: at_name, at_destination: ladder::AtDestination { anothers, found, answer: clash } };
+        let found = match stages::ladder(&asked) {
             Ok(Go::Moves) => asked.at_destination.found.unwrap_or_default(),
             Ok(Go::Nothing) => return Ok(None),
             Err(refused) => {
@@ -357,13 +367,8 @@ impl Actor {
         let renames = moving::same_volume(&record.destination, to);
         #[cfg(test)]
         let renames = renames && !self.move_hold.copies;
-        // Its files don't match, or the last check found some not its own: only its own move (#374).
-        let leaves = match lifecycle::gate::takes(phase, &super::present_now(record), &super::noted_now(record)) {
-            lifecycle::gate::Takes::All => BTreeSet::new(),
-            lifecycle::gate::Takes::Only(own) => files.iter().map(|(i, _)| *i).filter(|i| !own.contains(i)).collect(),
-        };
         let choice = clash.map(|answer| answer.choice);
-        Ok(Some(moving::plan(&record.destination, to, name, &record.info_hash, &files, &leaves, &taken, choice, renames)))
+        Ok(Some(moving::plan(&record.destination, to, name, &record.info_hash, &files, &found, choice, renames)))
     }
     /// Where every torrent in the list but `id` has its files: at their paths, and for one moving,
     /// in its old destination, its staging folder and its new one too; and those being added, or
@@ -476,16 +481,10 @@ impl Actor {
         // one that can't be written doesn't move.
         let had = self.pieces(id);
         let stash = self.stash_of(id);
-        // librqbit trusts the pieces it saved of a file it can read, whatever its bytes: those of a
-        // file replaced by hand were of the one it had open, which doesn't move.
-        let replaced = self.guard.trashed().replaced(&record.info_hash);
         #[cfg(test)]
-        let takes = lifecycle::gate::takes(&self.torrents[&id].lifecycle.phase, &super::present_now(record), &super::noted_now(record));
-        #[cfg(test)]
-        self.planned_takes.insert(id, takes);
+        self.planned_leaves.insert(id, plan.items.iter().filter(|i| i.source.is_none()).map(|i| i.index).collect());
         let torrent = self.torrents.get_mut(&id).expect("just found");
-        torrent.record.moving =
-            Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, replaced: !replaced.is_empty(), names });
+        torrent.record.moving = Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, names });
         if let Err(e) = self.save_move() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.moving = None;
@@ -500,7 +499,7 @@ impl Actor {
             crashed.store(true, Ordering::SeqCst);
             return Ok(true);
         }
-        self.moves.insert(id, Mover { replaced, ..Mover::default() });
+        self.moves.insert(id, Mover::default());
         // Undo can't put files of it back from the Trash any more: they'd go to the old destination.
         // Renamed where it is, they can, once the Rename is undone (an undo above them on the stack).
         if elsewhere {
@@ -620,7 +619,7 @@ impl Actor {
         );
         let event = match ended {
             Moved::Staged(Ok(staged)) if placing => match self.placed(id, |plan| plan.staged_as(&staged), true) {
-                Ok(adopted) => stages::Event::Placed { adopted, left: self.left_by_move(id) },
+                Ok(adopted) => stages::Event::Placed { adopted },
                 Err(e) => {
                     self.placed(id, |plan| plan.staged_as(&[]), false).ok();
                     stages::Event::Failed(NotMoved::Failed { detail: format!("couldn't save where it goes: {e:#}") })
@@ -653,10 +652,7 @@ impl Actor {
                 }
                 stages::Event::Blocked(why)
             }
-            Moved::Restored(Restored { warnings, replaced }) => {
-                if let Some(moving) = self.torrents.get_mut(&id).and_then(|t| t.record.moving.as_mut()) {
-                    moving.replaced |= replaced;
-                }
+            Moved::Restored(Restored { warnings }) => {
                 for warning in warnings {
                     warn!(id, warning, "a move going back left something behind");
                 }
@@ -756,15 +752,10 @@ impl Actor {
             Stage::TakingOut | Stage::Copying { .. } | Stage::Restoring { .. } => BTreeSet::new(),
         };
         // Its notes follow its files to where they are now (#374): a copy is another file, the
-        // torrent's as the one it was made from. Not one replaced by hand, nor one taken as it was
-        // there: it's checked in full, which notes what it reads. One not there keeps its note: it's
-        // missing there. A note follows only the file it names (by inode: one path is on one disk):
-        // another the move carried, one put at its path while it was missing, which no grant looked
-        // at, keeps the note it had, so it isn't the torrent's. Nor does it follow to a file put at
-        // its path while it moved (#813): only to the one the move left there, its source put back,
-        // or what was staged of it, landed.
-        // After a restart only the record says any was replaced, not which: none is the torrent's then.
-        let all = torrent.record.moving.as_ref().is_some_and(|m| m.replaced) && mover.replaced.is_empty();
+        // torrent's as the one it was made from. Not one taken as it was there (Use existing): it's
+        // checked in full, which notes what it reads. A note follows only the file it names (by
+        // inode: one path is on one disk), and not to a file put at its path while it moved (#813):
+        // only to the one the move left there, its source put back, or what was staged of it, landed.
         let paths = torrent.record.paths();
         let restoring = matches!(stage, Stage::Restoring { .. });
         // Each file's source, and the file the move put at its path: the source back, or what was staged.
@@ -777,7 +768,7 @@ impl Actor {
                 m.plan.items.iter().filter_map(|item| Some((item.index, (item.source?.0, put(item))))).collect()
             })
             .unwrap_or_default();
-        torrent.record.notes.retain(|i, _| !all && !adopted.contains(i) && !mover.replaced.contains(i));
+        torrent.record.notes.retain(|i, _| !adopted.contains(i));
         for (i, note) in torrent.record.notes.iter_mut() {
             let Some((source, put)) = sources.get(i) else { continue };
             let at = paths.get(*i).and_then(|p| Identity::at(p));
@@ -786,36 +777,53 @@ impl Actor {
                 note.file = at;
             }
         }
+        // Moved, a note whose file isn't at its new path, with something else at its old one, was of
+        // a file the person had replaced: left there (rule 7), it's downloaded at the new place. One
+        // with nothing at its old path either is missing there, and keeps its note.
+        // The files it left where they were, the person's at the old place (rule 7: nothing of them
+        // staged, something at the old path, and not its own at the new one already, #517): never had
+        // at the new place, so downloaded there (#857), not missing.
+        let mut left = BTreeSet::new();
+        if let Some(plan) = plan.as_ref().filter(|_| !restoring) {
+            for item in plan.items.iter().filter(|item| item.staged.is_none() && !item.kept) {
+                let here = paths.get(item.index).and_then(|p| Identity::at(p));
+                let own = torrent.record.notes.get(&item.index).zip(here).is_some_and(|(note, at)| note.file.is(&at));
+                if !own && std::fs::symlink_metadata(plan.from.join(&item.path)).is_ok() {
+                    left.insert(item.index);
+                }
+            }
+            let old = |i: &usize| plan.items.iter().find(|item| item.index == *i).map(|item| plan.from.join(&item.path));
+            torrent.record.notes.retain(|i, note| {
+                let here = paths.get(*i).and_then(|p| Identity::at(p)).is_some_and(|at| note.file.is(&at));
+                here || old(i).is_none_or(|old| std::fs::symlink_metadata(old).is_err())
+            });
+        }
+        // Added back as at a start (rule 10): with the pieces it had, unless a file of it isn't as its
+        // note keeps it (one taken as it was there, one edited in place before it was carried, one put
+        // back at the old place meanwhile), or it left one where it was: then it's checked in full. None
+        // of a file taken as it was there, or left, is had till then: what librqbit said of it was of
+        // the torrent's own, or of a file that's gone (replaced by hand before the Move, #857).
+        let bitv = bitv::path(&session, &torrent.record.info_hash);
+        if let Some(Moving { stash: Some(stash), .. }) = torrent.record.moving.take()
+            && let Err(e) = stash.restore_pieces(&bitv)
+        {
+            warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
+        }
+        let gets = torrent.record.normal().into_iter().collect();
+        let checks = !left.is_empty() || notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths());
+        if checks {
+            bitv::forget(&bitv);
+        }
+        // Where it is now is as its notes keep it, with its pieces at hand: a missing file found
+        // there as noted isn't missing (#517), so the size check below doesn't make it a Check.
+        let unchanged = !checks && bitv.exists();
         let before = torrent.lifecycle.phase.clone();
-        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended)).expect("never refused");
+        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { unchanged })).expect("never refused");
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
-        match torrent.record.moving.take() {
-            // Checked in full once librqbit has it again. None of a file taken as it was there is had
-            // till then: what librqbit said of it was of the torrent's own.
-            Some(_) if !adopted.is_empty() => {
-                bitv::forget(&bitv::path(&session, &torrent.record.info_hash));
-                for &i in adopted.iter().chain(&mover.replaced) {
-                    if let Some(p) = torrent.polled.file_progress.get_mut(i) {
-                        *p = 0;
-                    }
-                }
+        for &i in adopted.iter().chain(&left) {
+            if let Some(p) = torrent.polled.file_progress.get_mut(i) {
+                *p = 0;
             }
-            // Checked in full once librqbit has it again. Till then (Missing files keeps it out),
-            // none of a file replaced by hand is had: what librqbit said of it was of the one it had
-            // open.
-            Some(moving) if moving.replaced => {
-                for &i in &mover.replaced {
-                    if let Some(p) = torrent.polled.file_progress.get_mut(i) {
-                        *p = 0;
-                    }
-                }
-            }
-            Some(Moving { stash: Some(stash), .. }) => {
-                if let Err(e) = stash.restore_pieces(&bitv::path(&session, &torrent.record.info_hash)) {
-                    warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
-                }
-            }
-            Some(_) | None => {}
         }
         torrent.keep_had();
         self.save();
@@ -932,13 +940,6 @@ fn renamed(t: &super::Torrent, was: String) -> Entry {
 
 /// Each of its files (not BEP 47's padding, never written) by index, with its path inside its
 /// destination: its own folder's, under the name it has on disk, then the file's in it.
-/// The files `plan`, a move of `record`'s, leaves where they are, the person's: missing at the new
-/// place.
-fn left_by(record: &super::Record, plan: &moving::Plan) -> std::collections::BTreeMap<usize, lifecycle::disk::Gone> {
-    let lens: Vec<u64> = record.info.as_ref().map(|i| i.files.iter().map(|f| f.len).collect()).unwrap_or_default();
-    plan.left(|i| lens.get(i).copied().unwrap_or(0))
-}
-
 pub(super) fn inside(record: &super::Record) -> Vec<(usize, PathBuf)> {
     let Some(info) = &record.info else { return Vec::new() };
     let paths = record.paths();
@@ -948,9 +949,9 @@ pub(super) fn inside(record: &super::Record) -> Vec<(usize, PathBuf)> {
 
 /// A start finds torrents a crash left moving: the stage each is at, from its record's move. One
 /// past the point where the record names the new destination is finished; any other goes back.
-pub(in super::super) fn at_start(record: &super::Record, moving: &Moving) -> Stage {
+pub(in super::super) fn at_start(moving: &Moving) -> Stage {
     match moving.placed {
-        true => Stage::RemovingOld { adopted: moving.plan.adopted(), left: left_by(record, &moving.plan) },
+        true => Stage::RemovingOld { adopted: moving.plan.adopted() },
         false => Stage::Restoring { why: NotMoved::Interrupted },
     }
 }

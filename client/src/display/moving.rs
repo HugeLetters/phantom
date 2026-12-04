@@ -124,8 +124,6 @@ pub fn not_moved(why: &NotMoved) -> String {
         NotMoved::Unavailable { reason } => unavailable(reason),
         NotMoved::DiskFull => "The new destination's disk is full".into(),
         NotMoved::CopyGone { path } => format!("{} went from the new destination while it was copied", path.display()),
-        NotMoved::SourceGone { path } => format!("{} went from where it was while it moved", path.display()),
-        NotMoved::SourceReplaced { path } => format!("{} was replaced while it moved", path.display()),
         NotMoved::NotAFolder { path } => format!("Something at {} is in the way", path.display()),
         NotMoved::Taken { path } => format!("Something was put at {} while it moved", path.display()),
         NotMoved::Cancelled => "Cancelled".into(),
@@ -139,8 +137,6 @@ pub(crate) fn not_moved_reason(why: &NotMoved) -> Reason {
     match why {
         NotMoved::Unavailable { reason } => unavailable_reason(reason),
         NotMoved::CopyGone { path } => Reason::at("Gone from the new destination while it was copied", path),
-        NotMoved::SourceGone { path } => Reason::at("Gone from where it was while it moved", path),
-        NotMoved::SourceReplaced { path } => Reason::at("Replaced while it moved", path),
         NotMoved::NotAFolder { path } => Reason::at("Something is in the way at", path),
         NotMoved::Taken { path } => Reason::at("Something was put there while it moved", path),
         other => Reason::new(not_moved(other)),

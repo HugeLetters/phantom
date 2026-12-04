@@ -362,7 +362,7 @@ async fn shown_had(engine: &Engine, id: u64) -> std::collections::BTreeMap<Strin
     files.into_iter().map(|f| (f.path.to_string_lossy().into_owned(), f.progress_bytes)).collect()
 }
 
-/// How the engine goes on from a Move that adopts `a.bin`, `b.bin` still missing.
+/// How the engine goes on from a Move that adopts `a.bin`, the person's `b.bin` left behind.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum MovedThen {
     /// To another drive: every inode changes.
@@ -373,17 +373,13 @@ enum MovedThen {
     CrashInIt,
     /// Moved again, nothing there.
     MovedAgain,
-    /// The torrent's own file, which a person took away, put back.
-    OwnBack,
-    /// `b.bin` set Off: nothing is missing.
-    SetOff,
 }
 
-/// #406: `b.bin` went, and a person's file is put at its path, which the check its arrival set off
-/// finds not its own (its files don't match), as a Move uses another file at `a.bin`'s new one. The
-/// Move leaves the person's file where it was (#607), and it's as it was there, whatever comes; at the
-/// new place `b.bin` is missing: Missing files, with nothing of `a.bin` had till it's checked (once
-/// it is, a.bin isn't its own either: its files don't match, #374).
+/// #406, rule 7: `b.bin` went, and a person's file is put at its path, which the check its arrival
+/// set off finds not its own (its files don't match), as a Move uses another file at `a.bin`'s new
+/// one (Use Existing). The Move leaves the person's `b.bin` where it was (#607), and it's as it was
+/// there, whatever comes; at the new place the torrent's own `b.bin` is to download, and `a.bin` is
+/// checked: not its own either, its files don't match (#374), with nothing of it had.
 async fn moved_missing(then: MovedThen) {
     let dir = temp();
     let dir = dir.path();
@@ -417,16 +413,11 @@ async fn moved_missing(then: MovedThen) {
     }
     super::moving::moved(&engine, id).await;
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}: the person's file left where it was");
-    judged(&engine, id).await;
-    // Copied, it's checked there, but with b.bin missing there that check judges nothing: Missing files
-    // as the others, till Resume's check finds the file it took as a.bin not its own (#374).
-    let mut stopped = Status::MissingFiles;
-    wait_for(&engine, id, stopped.clone()).await;
     let there = elsewhere.join("b.bin");
-    assert!(!there.exists(), "{then:?}: the person's file didn't move");
-    if then != MovedThen::Copied {
-        assert_eq!(shown_had(&engine, id).await["a.bin"], None, "stopped: no number");
-    }
+    assert!(std::fs::read(&there).ok() != Some(other()), "{then:?}: the person's file didn't move");
+    judged(&engine, id).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(shown_had(&engine, id).await["a.bin"], None, "{then:?}: stopped, no number");
     match then {
         MovedThen::Copied | MovedThen::CrashInIt => {}
         MovedThen::Restart | MovedThen::Crash => {
@@ -437,69 +428,43 @@ async fn moved_missing(then: MovedThen) {
             }
             drop(engine);
             engine = super::engine(dir).await;
-            // Nothing of b.bin's being missing is kept (ADR 0014): the start checks the file it took as
-            // a.bin, which isn't its own.
-            stopped = Status::FilesDontMatch;
         }
         MovedThen::MovedAgain => {
             let again = dir.join("again");
             std::fs::create_dir_all(&again).unwrap();
-            // Refused while b.bin is missing (ADR 0014): nothing moves.
-            let why = refusal(engine.command(id, super::moving::move_to(&again)).await).1;
-            assert_eq!(why, TorrentRefusal::FilesMissing);
-            assert!(!again.join("pack").exists(), "nothing moved");
+            // File by file (rule 7): the a.bin it used, which its check found the person's, is left
+            // where it is; its own c.bin is carried.
+            engine.command(id, super::moving::move_to(&again)).await.unwrap();
+            assert!(!again.join("pack/a.bin").exists(), "nothing of the person's carried");
+            assert!(again.join("pack/c.bin").exists(), "its own carried");
             assert_eq!(std::fs::read(elsewhere.join("a.bin")).unwrap(), other(), "the a.bin it used stays");
-        }
-        MovedThen::OwnBack => {
-            std::fs::rename(&own, &there).unwrap();
-            until(&engine, id, |s| !matches!(s, Status::MissingFiles | Status::Checking)).await;
-            let had = shown_had(&engine, id).await;
-            assert_eq!((had["a.bin"], had["b.bin"], had["c.bin"]), (None, None, None), "stopped: no number");
-            assert_eq!(std::fs::read(&b).unwrap(), other());
-            return engine.stop().await;
-        }
-        MovedThen::SetOff => {
-            let index = index_of(&engine, id, "b.bin").await;
-            engine.command(id, TorrentCommand::SetPriority { files: vec![index], priority: Priority::Off }).await.unwrap();
-            until(&engine, id, |s| !matches!(s, Status::MissingFiles | Status::Checking)).await;
-            judged(&engine, id).await;
-            until(&engine, id, |s| !matches!(s, Status::MissingFiles | Status::Checking)).await;
-            assert_eq!(shown_had(&engine, id).await["a.bin"], None, "checked, nothing of it matched: stopped, no number");
             assert_eq!(std::fs::read(&b).unwrap(), other());
             return engine.stop().await;
         }
     }
     judged(&engine, id).await;
-    wait_for(&engine, id, stopped).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     assert_eq!(shown_had(&engine, id).await["a.bin"], None, "{then:?}");
-    assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}");
-    // Resume downloads only what's gone: the file it took as a.bin is the person's, nothing of which
-    // matched (#374). Its files don't match, and neither of the person's is written.
+    // Resume checks again: the file it took as a.bin is the person's, nothing of which matched
+    // (#374). Its files don't match, and neither of the person's is written.
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
     assert_eq!(std::fs::read(&b).unwrap(), other(), "{then:?}: as it was put there");
+    assert_eq!(std::fs::read(elsewhere.join("a.bin")).unwrap(), other(), "{then:?}: as it was put there");
     engine.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_that_uses_a_file_there_is_still_missing_another() {
-    let thens = [
-        MovedThen::Copied,
-        MovedThen::Restart,
-        MovedThen::Crash,
-        MovedThen::CrashInIt,
-        MovedThen::MovedAgain,
-        MovedThen::OwnBack,
-        MovedThen::SetOff,
-    ];
+async fn a_move_that_uses_a_file_there_leaves_the_persons_where_it_was() {
+    let thens = [MovedThen::Copied, MovedThen::Restart, MovedThen::Crash, MovedThen::CrashInIt, MovedThen::MovedAgain];
     side_by_side(WIDTH, thens, moved_missing).await;
 }
 
-/// #404, ADR 0014: a Move while `b.bin` is missing, nothing at its path, is refused before anything
-/// moves (a Check first says what's there): it stays Missing files where it is, and the file at
-/// `a.bin`'s new path is untouched.
+/// #404, rule 7: a Move while `b.bin` is missing goes file by file. The person's file at `a.bin`'s
+/// new path is the clash dialog's: unanswered, nothing moves. With nothing there, `a.bin` is carried
+/// and `b.bin` stays missing at the new place.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_while_a_file_is_missing_is_refused_and_nothing_moves() {
+async fn a_move_while_a_file_is_missing_carries_the_rest() {
     let dir = temp();
     let dir = dir.path();
     let engine = engine(dir).await;
@@ -511,10 +476,15 @@ async fn a_move_while_a_file_is_missing_is_refused_and_nothing_moves() {
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::write(elsewhere.join("a.bin"), other()).unwrap();
     let to = AbsolutePath::new(dir.join("elsewhere")).unwrap();
-    let refused = refusal(engine.command(id, TorrentCommand::Move { to, clash: None, name: None }).await).1;
-    assert_eq!(refused, TorrentRefusal::FilesMissing);
+    let refused = refusal(engine.command(id, TorrentCommand::Move { to: to.clone(), clash: None, name: None }).await).1;
+    assert!(matches!(refused, TorrentRefusal::Clash { .. }), "{refused:?}");
     assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
     assert_eq!(std::fs::read(elsewhere.join("a.bin")).unwrap(), other(), "the file at the new path as it was");
     assert!(file(dir, "a.bin").exists(), "a.bin where it was");
+    std::fs::remove_file(elsewhere.join("a.bin")).unwrap();
+    engine.command(id, TorrentCommand::Move { to, clash: None, name: None }).await.unwrap();
+    assert!(elsewhere.join("a.bin").exists() && !file(dir, "a.bin").exists(), "a.bin carried");
+    assert!(!elsewhere.join("b.bin").exists(), "b.bin missing there");
+    wait_for(&engine, id, Status::MissingFiles).await;
     engine.stop().await;
 }

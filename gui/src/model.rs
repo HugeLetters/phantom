@@ -1028,6 +1028,10 @@ fn command_then(
                             why: proto::TorrentRefusal::NameTaken { path } | proto::TorrentRefusal::NameOfAnother { path, .. },
                             ..
                         }) => Some(NoticeAction::reveal(path)),
+                        // The person's file at one of its paths under the new name (rule 7): shown where it is.
+                        client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { files }, .. }) => {
+                            files.first().map(|found| NoticeAction::reveal(&found.path))
+                        }
                         _ => None,
                     };
                     std::iter::once(retry::rename(s, *id)).chain(way).collect()

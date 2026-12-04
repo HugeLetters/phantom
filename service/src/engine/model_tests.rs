@@ -41,12 +41,13 @@
 //! are held (see `preconditions`).
 //!
 //! Move (#24): a pack's torrent moves between the pack's destination and its other one,
-//! `elsewhere<pack>`, its files with it (renamed: both are on the case's drive), and is back in
-//! librqbit there with what it had, nothing checked, unless a file at its path isn't the one librqbit
-//! had open (written there by hand): then it's checked in full. One missing a file it gets, or with one put back and
-//! not checked yet, is refused (ADR 0014: Check first), and nothing moves. Its files are then in exactly one destination: nothing of the torrent's, and nothing
-//! the move staged, is left in the other. A pack moves only while nothing of the person's is in its
-//! folder and nothing of it is in the trash or on the stack, so the model's one disk per pack holds.
+//! `elsewhere<pack>`, file by file (rule 7): its own carried (renamed: both are on the case's drive), a
+//! missing one still missing there, the person's left where it is and downloaded at the new place, its
+//! own already at a new path (a folder moved in Finder, #517) used as it is, anything else there a clash
+//! (refused: no answer is given). It's back in librqbit there as at a start (rule 10). Refused while
+//! Unchecked (rule 5). The model keeps both places' files (`disk`, `away`), swapped by a Move; no file
+//! of the person's is ever moved by one. A pack moves only while nothing but files is in its folder and
+//! nothing of it is in the trash or on the stack.
 //!
 //! 16 cases per `cargo test`; `PROPTEST_CASES=256 cargo test -p service model` runs more.
 //! Failing sequences, shrunk, are saved to `service/proptest-regressions/` and run first after.
@@ -183,6 +184,17 @@ enum Step {
         file: usize,
         what: OnDisk,
     },
+    /// A file of the person's written by hand at the pack's other place, where a Move would put the
+    /// torrent's: a copy of the torrent's (`Valid`) or other bytes (`Other`).
+    PutAway {
+        pack: usize,
+        file: usize,
+        what: OnDisk,
+    },
+    /// The pack's folder moved in Finder to its other place (#517): the same files, gone from its paths.
+    Relocate {
+        pack: usize,
+    },
     /// The file's second piece rewritten in place, other bytes: the same file, so its note still names it.
     Edit {
         pack: usize,
@@ -238,6 +250,12 @@ enum Step {
     },
     /// Moves the torrent to its pack's other destination.
     Move(TorrentId),
+    /// The same Move, sent with `choice` for whatever's at its new paths that isn't the torrent's own,
+    /// as `Clashes` finds it just before: the clash dialog answered (rule 7).
+    MoveAnswered {
+        id: TorrentId,
+        choice: proto::Clash,
+    },
     /// ⌘Z, held at the trash's gate once its first item is back, and the service killed then: the
     /// undo is cut short, and its entry is back on the stack (ADR 0015, rule 9).
     UndoCutShort,
@@ -293,6 +311,11 @@ struct Model {
     /// Each pack's destination is its other one, `elsewhere<pack>`: where its torrent moved, and
     /// where its files are, and where an add of it goes.
     elsewhere: [bool; PACKS],
+    /// What's at each pack's file paths at its other place, and which file each is: the person's put
+    /// there, what a Move left where it was, or a folder moved in Finder (rule 7, #517). A Move swaps
+    /// them with `disk` and `inodes`.
+    away: [[OnDisk; FILES]; PACKS],
+    away_inodes: [[u32; FILES]; PACKS],
     /// Which file is at each path: a number of its own each, given as it's made.
     inodes: [[u32; FILES]; PACKS],
     /// How many times each file (by number) was written, by hand or by Phantom: what stands for its
@@ -306,9 +329,12 @@ struct Model {
     /// is the one that went (`folder_back`, during the step).
     folder_ids: [u32; PACKS],
     folder_back: [bool; PACKS],
+    /// The items a Move's Use Existing took to the Trash from the place it left: Finder's Put Back
+    /// would put them there, which the model's one place per pack in `disk` can't follow.
+    left_place: BTreeSet<usize>,
     /// The files put back from the Trash during the step under way, by pack and index: each is the file
     /// that went, not one made (an undo's, or a rollback's that the Trash's gate opening or a stop
-    /// lets finish).
+    /// lets finish); and those a Move put at the new place, carried or used as they are.
     put_back: BTreeSet<(usize, usize)>,
     /// The note the torrent had of each file a Move to Trash took, by item: its undo notes it again,
     /// put back as the file it was (#374).
@@ -800,34 +826,10 @@ impl Pack {
         matches!(self.status(), Status::Seeding | Status::Downloading) && !self.deleting && !self.delete_failed
     }
 
-    /// Whether a Move of it is refused, by the engine's ladder (`lifecycle::moving::ladder`) over
-    /// what the model knows: into the pack's other destination, with nothing at its paths there
-    /// (`movable`), so only for a file it gets that's missing. Nothing moves.
-    fn refuses_a_move(&self, disk: &[OnDisk; FILES]) -> bool {
-        use lifecycle::moving::ladder::{Asked, AtDestination, Files, Folder, To};
-        let asked = Asked {
-            files: match self.missing_a_file(disk) {
-                true => Files::Missing { checking: self.checking },
-                false => Files::Present,
-            },
-            to: To::Folder(Folder::Elsewhere),
-            name: None,
-            at_destination: AtDestination { anothers: None, found: Ok(Vec::new()), answer: None },
-        };
-        lifecycle::moving::ladder(&asked).is_err()
-    }
-
-    /// Whether a file it gets is missing: one it knows of, or one gone since the last size check,
-    /// which the engine makes first, whatever it's doing (a check due, under way or cancelled too:
-    /// ADR 0014).
-    fn missing_a_file(&self, disk: &[OnDisk; FILES]) -> bool {
-        // While a check is under way librqbit says nothing of what it has, and no bar says it for it (ADR
-        // 0015): a file is missing only if a note names it. Unchecked, what it last had still counts.
-        let gone = |f: usize| match self.checking {
-            true => !self.off[f] && disk[f] == OnDisk::Absent && self.noted[f] != Note::None,
-            false => self.gone(disk, f),
-        };
-        !self.missing.is_empty() || (0..FILES).any(gone)
+    /// Whether a Move of it is refused: while it's Unchecked (rule 5). A file missing, or the
+    /// person's, never refuses it (rule 7). Nothing moves.
+    fn refuses_a_move(&self, _disk: &[OnDisk; FILES]) -> bool {
+        self.unchecked
     }
 
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.
@@ -1064,72 +1066,132 @@ impl Model {
         Answer::Ok
     }
 
-    /// A Move of torrent `id` to its pack's other destination: refused without info, while it's
-    /// deleted or partly, or its destination is unavailable. Its files go with it, those on disk;
-    /// one it gets that isn't is missing there, and it says so.
-    fn move_torrent(&mut self, id: TorrentId) -> Answer {
+    /// A Move of torrent `id` to its pack's other place: refused without info, while it's deleted or
+    /// partly, its destination is unavailable, or it's Unchecked (rule 5). Rule 7's table (step 5's
+    /// sketch, §3) written out file by file, from its notes and what's at each path (not a call to
+    /// `kinds`): its own at the old place is carried (renamed: one drive); a missing one has nothing
+    /// to carry and stays missing; the person's stays where it is, and is downloaded at the new place,
+    /// never had (#857). Its own at a new path (#517) is used as it is. Anything else at a new path is
+    /// a clash, which a Move with no answer is refused for: nothing moves. Answered Replace, what's
+    /// there goes to the Trash and the row's first column applies; Use Existing, it's taken as it is
+    /// (no note, nothing had), the torrent's own at the old place goes to the Trash, the person's
+    /// there stays, and the torrent is checked at the new place.
+    fn move_torrent(&mut self, id: TorrentId, answer: Option<&proto::Clash>) -> Answer {
         let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { return Answer::Err };
-        if p.deleting || p.delete_failed || p.unavailable {
-            return Answer::Err;
-        }
-        if p.refuses_a_move(&self.disk[p.pack]) {
+        if p.deleting || p.delete_failed || p.unavailable || p.refuses_a_move(&self.disk[p.pack]) {
             return Answer::Err;
         }
         let pack = p.pack;
+        let (old, old_inodes, at, at_inodes) = (self.disk[pack], self.inodes[pack], self.away[pack], self.away_inodes[pack]);
+        let names = |f: usize, inode: u32| matches!(p.noted[f], Note::Read) || p.noted[f].names(inode);
+        let own_at_target = |f: usize| at[f] != OnDisk::Absent && names(f, at_inodes[f]);
+        let clash: [bool; FILES] = std::array::from_fn(|f| at[f] != OnDisk::Absent && !own_at_target(f));
+        let (replace, use_existing) = (answer == Some(&proto::Clash::Replace), answer == Some(&proto::Clash::UseExisting));
+        if clash.iter().any(|c| *c) && answer.is_none() {
+            return Answer::Err;
+        }
+        let own_old: [bool; FILES] = std::array::from_fn(|f| old[f] != OnDisk::Absent && names(f, old_inodes[f]));
+        let taken: [bool; FILES] = std::array::from_fn(|f| clash[f] && use_existing);
+        let carried: [bool; FILES] = std::array::from_fn(|f| own_old[f] && !taken[f]);
+        // The person's at the old place, and not its own at the new one: left where it is.
+        let left: Vec<usize> = (0..FILES).filter(|&f| !own_old[f] && old[f] != OnDisk::Absent && !own_at_target(f) && !taken[f]).collect();
+        let folder = self.folder_ids[pack];
+        let trash = |model: &mut Self, f: usize, on_disk: OnDisk, inode: u32| {
+            let n = model.next_item;
+            model.next_item += 1;
+            model.in_trash.push(Trashed { n, pack, item: Item::File(f), files: vec![(f, on_disk)], litter: false });
+            model.went.insert(n, Went { pack, item: Item::File(f), files: vec![(f, inode)], folder });
+            n
+        };
+        for f in 0..FILES {
+            // Replace: what's there goes to the Trash first. Use Existing: the torrent's own at the old
+            // place does, once the one there is taken.
+            let at_f = if clash[f] && replace {
+                trash(self, f, at[f], at_inodes[f]);
+                (OnDisk::Absent, 0)
+            } else {
+                (at[f], at_inodes[f])
+            };
+            let old_f = if taken[f] && own_old[f] {
+                let n = trash(self, f, old[f], old_inodes[f]);
+                self.left_place.insert(n);
+                (OnDisk::Absent, 0)
+            } else {
+                (old[f], old_inodes[f])
+            };
+            let (to, stays) = if carried[f] { (old_f, (OnDisk::Absent, 0)) } else { (at_f, old_f) };
+            (self.disk[pack][f], self.inodes[pack][f]) = to;
+            (self.away[pack][f], self.away_inodes[pack][f]) = stays;
+        }
         self.elsewhere[pack] = !self.elsewhere[pack];
         self.folder[pack] = self.disk[pack].iter().any(|d| *d != OnDisk::Absent);
-        // Out of librqbit and back, as at a restart: it trusts the pieces it saved while it can read
-        // each file it says it has, and checks them all once it can't (a file set Off and deleted by
-        // hand, which it read through the file it had open until then).
-        // A file at its path that isn't the one librqbit had open (replaced by hand; one set Off too)
-        // makes it checked in full (#467).
-        let disk = self.disk[pack];
-        let inodes = self.inodes[pack];
+        // What's at the new place is a file that was (carried, or used as it is), none made: a Sparse one
+        // there after a Relocate keeps its number (`open_files`).
+        self.put_back.extend((0..FILES).filter(|&f| self.disk[pack][f] != OnDisk::Absent).map(|f| (pack, f)));
+        // What Delete moved to the Trash was at the old place's paths.
+        self.moved.retain(|&(k, _)| k != pack);
+        let (disk, inodes) = (self.disk[pack], self.inodes[pack]);
+        let stamps = &self.stamps;
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
-        // A torrent added again in this step opens the files at their paths, which `open_files` records once
-        // the step settles.
-        let open: [Option<u32>; FILES] =
-            std::array::from_fn(|f| if p.reopens { (disk[f] != OnDisk::Absent).then_some(inodes[f]) } else { p.open[f] });
-        let replaced: [bool; FILES] = std::array::from_fn(|f| disk[f] != OnDisk::Absent && open[f] != Some(inodes[f]));
-        // Replaced by hand while librqbit had it open: not one it never opened, nor one closed since.
-        let by_hand: [bool; FILES] = std::array::from_fn(|f| replaced[f] && open[f].is_some());
-        p.open = [None; FILES];
-        p.reopens = p.missing.is_empty() && !p.unchecked;
-        p.out = true;
-        // A file replaced by hand isn't the torrent's any more: its note goes (#374).
-        (0..FILES).filter(|&f| replaced[f]).for_each(|f| p.noted[f] = Note::None);
-        let read = read(&disk);
-        if p.unchecked {
-            // Not checked, as nothing is added back while it's Unchecked: it learns nothing of the
-            // files, and has none of one replaced by hand (#689).
-            (0..FILES).filter(|&f| by_hand[f]).for_each(|f| p.have[f] = Held::No);
-        } else if (0..FILES).any(|f| read[f] < p.have[f]) || replaced.contains(&true) {
-            p.have = read;
+        for f in left.iter().copied().chain((0..FILES).filter(|&f| taken[f])) {
+            p.noted[f] = Note::None;
+            p.have[f] = Held::No;
         }
-        // Checked in full for it, which notes what it reads as any check does (`checked`): one there
-        // it found none of, no note naming it, isn't its own (a file replaced by hand with other bytes:
-        // ADR 0014, Files don't match). Not one Unchecked, which isn't checked.
-        if replaced.contains(&true) && !p.unchecked {
+        // One whose files didn't match is checked at the new place: the person's stayed at the old one
+        // (`lifecycle::moved`); so is one that took a file there (Use Existing).
+        let due = !p.dont_match.is_empty() || taken.iter().any(|t| *t);
+        p.dont_match.clear();
+        p.open = [None; FILES];
+        p.out = true;
+        // Where it is now as its notes keep it (rule 10's compare, as at a start): a missing file found
+        // there as noted isn't missing (#517); one not there still is.
+        if !due && left.is_empty() && !p.differs_at_start(&disk, &inodes, stamps) {
+            p.missing = p.missing.iter().copied().filter(|&f| p.gone(&disk, f)).collect();
+        }
+        // Missing a file, it isn't added back: the size check that follows says where it is.
+        let missing = !p.missing.is_empty() || (0..FILES).any(|f| p.gone(&disk, f));
+        p.reopens = !missing;
+        // Added back as at a start (rule 10): checked in full if a file isn't as its note keeps it (one
+        // edited in place, carried), or it left one; else with the pieces it had.
+        if !missing && (due || !left.is_empty() || p.differs_at_start(&disk, &inodes, stamps)) {
+            p.have = read(&disk);
             p.judge(&disk, &inodes, false);
         }
         Answer::Ok
     }
 
-    /// Whether pack `pack` can move as the model has it: nothing of the person's in its folder,
-    /// nothing of it in the trash nor on the stack, and nothing at its missing files' paths (if any). Nor a
-    /// torrent known to have files not its own: its Move leaves those where they are (#374), which
-    /// the model's one disk per pack can't follow (`tests/deny.rs` has a Move, a Rename and a crash).
-    fn movable(&self, pack: usize) -> bool {
-        let known = self
-            .pack_torrent_ref(pack)
-            .is_none_or(|p| p.dont_match.is_empty() && p.leaves(&self.disk[pack], &self.inodes[pack]).is_empty());
-        let clean = !self.mine[pack] && !self.litter[pack] && known;
-        let unstacked = self.in_trash.iter().all(|t| t.pack != pack)
-            && self.undo.iter().all(|u| !matches!(&u.back, Torrent::Pack(b) if b.pack == pack));
-        let missing = self.pack_torrent_ref(pack).is_none_or(|p| p.missing.iter().all(|&f| self.disk[pack][f] == OnDisk::Absent));
-        clean && unstacked && missing
+    /// The person's files at pack `pack`'s paths, at either place (`true`: `elsewhere<pack>`), by file
+    /// and number: those no note of its torrent names.
+    fn persons(&self, pack: usize) -> Vec<(bool, usize, u32)> {
+        let noted = self.pack_torrent_ref(pack).map(|p| p.noted);
+        let theirs = |f: usize, inode: u32| noted.is_none_or(|n| !(matches!(n[f], Note::Read) || n[f].names(inode)));
+        let mut found = Vec::new();
+        for f in 0..FILES {
+            if self.disk[pack][f] != OnDisk::Absent && theirs(f, self.inodes[pack][f]) {
+                found.push((self.elsewhere[pack], f, self.inodes[pack][f]));
+            }
+            if self.away[pack][f] != OnDisk::Absent && theirs(f, self.away_inodes[pack][f]) {
+                found.push((!self.elsewhere[pack], f, self.away_inodes[pack][f]));
+            }
+        }
+        found
     }
 
+    /// The file at pack `pack`'s path of `f` at a place (`true`: `elsewhere<pack>`), by number.
+    fn at_place(&self, pack: usize, place: bool, f: usize) -> Option<u32> {
+        let (disk, inodes) = if place == self.elsewhere[pack] { (&self.disk, &self.inodes) } else { (&self.away, &self.away_inodes) };
+        (disk[pack][f] != OnDisk::Absent).then_some(inodes[pack][f])
+    }
+
+    /// Whether pack `pack` can move as the model has it: nothing of the person's beside its files in its
+    /// folder (`mine.txt`, litter), and nothing of it in the trash nor on the stack. Its files, whoever's
+    /// and wherever, are rule 7's.
+    fn movable(&self, pack: usize) -> bool {
+        let clean = !self.mine[pack] && !self.litter[pack];
+        let unstacked = self.in_trash.iter().all(|t| t.pack != pack)
+            && self.undo.iter().all(|u| !matches!(&u.back, Torrent::Pack(b) if b.pack == pack));
+        clean && unstacked
+    }
     /// A Remove (or, `delete`, a Delete) of each of `ids` in one press: each as on its own, every part
     /// on the stack one entry. Answered with how each went.
     fn selection(&mut self, delete: bool, ids: &[TorrentId]) -> Answer {
@@ -2032,9 +2094,9 @@ impl Model {
             }
         }
         let undo = undo.into_iter().map(|(_, u)| u).collect();
-        // Nothing of a pack is left in its other destination, nor staged by a move in either.
-        let left = [false; PACKS];
-        View { torrents, needs, disk: self.disk, trashed, folder: self.folder, mine: self.mine, litter: self.litter, undo, left }
+        // Nothing of a pack is staged by a move in either place.
+        let (away, staged) = (self.away, [false; PACKS]);
+        View { torrents, needs, disk: self.disk, trashed, folder: self.folder, mine: self.mine, litter: self.litter, undo, away, staged }
     }
 }
 
@@ -2082,9 +2144,10 @@ struct View {
     litter: [bool; PACKS],
     /// The undo stack, oldest first: running steps and done ones.
     undo: Vec<proto::Undoable>,
-    /// Something of each pack is in its other destination (its folder), or staged by a move in
-    /// either: never, outside a move.
-    left: [bool; PACKS],
+    /// What's at each pack's file paths at its other place.
+    away: [[OnDisk; FILES]; PACKS],
+    /// Something of each pack is staged by a move in either place: never, outside a move.
+    staged: [bool; PACKS],
 }
 
 #[derive(Debug, PartialEq)]
@@ -2138,12 +2201,15 @@ impl ReferenceStateMachine for EngineModel {
             mine: [false; PACKS],
             litter: [false; PACKS],
             elsewhere: [false; PACKS],
+            away: [[OnDisk::Absent; FILES]; PACKS],
+            away_inodes: [[0; FILES]; PACKS],
             inodes: [[0; FILES]; PACKS],
             stamps: BTreeMap::new(),
             made: Made::default(),
             went: BTreeMap::new(),
             folder_ids: [0; PACKS],
             folder_back: [false; PACKS],
+            left_place: BTreeSet::new(),
             put_back: BTreeSet::new(),
             trashed_notes: BTreeMap::new(),
         })
@@ -2189,6 +2255,13 @@ impl ReferenceStateMachine for EngineModel {
                     .prop_map(|(pack, file, what)| Step::Put { pack, file, what })
                     .boxed(),
             ),
+            (
+                1,
+                (pack.clone(), file.clone(), prop_oneof![Just(OnDisk::Valid), Just(OnDisk::Other)])
+                    .prop_map(|(pack, file, what)| Step::PutAway { pack, file, what })
+                    .boxed(),
+            ),
+            (1, pack.clone().prop_map(|pack| Step::Relocate { pack }).boxed()),
             // An edit in place is told by nothing but a check: what librqbit trusts of the file until one is its
             // own to say (a Move, a Delete's undo, a restart each trust the pieces saved). So it comes with its
             // check (ADR 0015's scenario: a noted file edited in place, then Check).
@@ -2340,19 +2413,35 @@ impl ReferenceStateMachine for EngineModel {
         // first, so the check is of a file put back while one is still gone.
         let movable: Vec<(TorrentId, usize)> = packs
             .iter()
-            // Not one with a file the torrent doesn't own: a Move leaves it where it is, which the model's
-            // one disk per pack can't follow (`movable`).
-            .filter(|(_, p)| {
-                !p.deleting
-                    && !p.delete_failed
-                    && !p.unavailable
-                    && p.dont_match.is_empty()
-                    && p.leaves(&model.disk[p.pack], &model.inodes[p.pack]).is_empty()
-            })
+            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable && model.movable(p.pack))
             .map(|(id, p)| (*id, p.pack))
             .collect();
+        // #517: the folder moved in Finder, then the torrent moved there. Sometimes a file of the person's
+        // put at the old place between, which is then left where it is.
         if !movable.is_empty() && !model.checks_held && model.pending.is_empty() {
-            let then_move = (proptest::sample::select(movable), proptest::option::of(0..FILES), any::<bool>(), 0..6usize).prop_map(
+            let relocate = (proptest::sample::select(movable.clone()), proptest::option::of(0..FILES)).prop_map(|((id, pack), file)| {
+                let put = file.map(|file| Step::Put { pack, file, what: OnDisk::Junk });
+                Step::Burst([vec![Step::Relocate { pack }], put.into_iter().collect(), vec![Step::Move(id)]].concat())
+            });
+            steps.push((3, relocate.boxed()));
+        }
+        // The clash dialog answered: a file of the person's put at the new place first, or not (then
+        // the answer has nothing to answer, or whatever earlier steps put there).
+        if !movable.is_empty() && !model.checks_held && model.pending.is_empty() {
+            let answered = (
+                proptest::sample::select(movable.clone()),
+                proptest::option::of((0..FILES, prop_oneof![Just(OnDisk::Valid), Just(OnDisk::Other)])),
+                any::<bool>(),
+            )
+                .prop_map(|((id, pack), put, replace)| {
+                    let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
+                    let put = put.map(|(file, what)| Step::PutAway { pack, file, what });
+                    Step::Burst(put.into_iter().chain([Step::MoveAnswered { id, choice }]).collect())
+                });
+            steps.push((3, answered.boxed()));
+        }
+        if !movable.is_empty() && !model.checks_held && model.pending.is_empty() {
+            let then_move = (proptest::sample::select(movable), proptest::option::of(0..FILES), any::<bool>(), 0..8usize).prop_map(
                 |((id, pack), file, put_back, how)| {
                     let begin = if how % 2 == 0 { Step::Check(id) } else { Step::Resume(id) };
                     let mut burst: Vec<Step> = Vec::new();
@@ -2366,6 +2455,8 @@ impl ReferenceStateMachine for EngineModel {
                     burst.extend(match how / 2 {
                         0 => vec![begin, Step::Move(id)],
                         1 => vec![Step::HoldChecks, begin, Step::CancelCheck(id), Step::ReleaseChecks, Step::Move(id)],
+                        // Missing files, moved: the missing one stays missing at the new place (rule 7).
+                        3 => vec![Step::Move(id)],
                         _ => vec![Step::HoldChecks, begin, Step::Move(id), Step::ReleaseChecks],
                     });
                     Step::Burst(burst)
@@ -2578,6 +2669,7 @@ impl ReferenceStateMachine for EngineModel {
             | Step::DestinationBack { pack }
             | Step::WriteMine { pack }
             | Step::WriteLitter { pack }
+            | Step::Relocate { pack }
                 if touches(*pack) =>
             {
                 false
@@ -2594,6 +2686,7 @@ impl ReferenceStateMachine for EngineModel {
             | Step::SetPriority { id, .. }
             | Step::TrashFiles { id, .. }
             | Step::Move(id)
+            | Step::MoveAnswered { id, .. }
                 if model.putting_back(*id) =>
             {
                 true
@@ -2626,7 +2719,7 @@ impl ReferenceStateMachine for EngineModel {
                         Some(f) => model.disk[*pack][*f] == OnDisk::Absent,
                         None => !model.folder[*pack],
                     }
-                    && model.in_trash.iter().any(|t| t.pack == *pack && t.item == item)
+                    && model.in_trash.iter().any(|t| t.pack == *pack && t.item == item && !model.left_place.contains(&t.n))
             }
             // Nothing waits (the trash's gate, a rollback), and the pack is one the model's single disk
             // per pack can follow (`movable`). With checks held, only one refused: the model can't follow
@@ -2638,6 +2731,19 @@ impl ReferenceStateMachine for EngineModel {
                         Some(Torrent::Pack(p)) if model.checks_held => p.refuses_a_move(&model.disk[p.pack]),
                         Some(Torrent::Pack(p)) => model.movable(p.pack),
                         Some(Torrent::Magnet) | None => !model.checks_held,
+                    }
+            }
+            // As a Move, and not with checks held, nor missing a file: Use Existing checks it at the new
+            // place, which the model follows only with every file there.
+            Step::MoveAnswered { id, .. } => {
+                !model.held
+                    && model.pending.is_empty()
+                    && !model.checks_held
+                    && match model.torrents.get(id) {
+                        Some(Torrent::Pack(p)) => {
+                            model.movable(p.pack) && p.missing.is_empty() && (0..FILES).all(|f| !p.gone(&model.disk[p.pack], f))
+                        }
+                        Some(Torrent::Magnet) | None => true,
                     }
             }
             Step::EmptyTrash => !model.held && model.pending.is_empty(),
@@ -2661,6 +2767,16 @@ impl ReferenceStateMachine for EngineModel {
                 !model.unavailable[*pack] && matches!(model.disk[*pack][*file], OnDisk::Valid | OnDisk::Half | OnDisk::Junk)
             }
             Step::DestinationGone { pack } => !model.unavailable[*pack],
+            // The folder whole, of the torrent's files alone, onto nothing at the other place, while nothing
+            // reads it (a check held) and nothing of it is in the Trash or on the stack.
+            Step::Relocate { pack } => {
+                !model.unavailable[*pack]
+                    && !model.held
+                    && !model.checks_held
+                    && model.folder[*pack]
+                    && model.movable(*pack)
+                    && model.away[*pack].iter().all(|d| *d == OnDisk::Absent)
+            }
             Step::WriteMine { pack } => !model.unavailable[*pack] && !model.mine[*pack],
             Step::WriteLitter { pack } => !model.unavailable[*pack] && !model.litter[*pack],
             Step::DestinationBack { pack } => model.unavailable[*pack],
@@ -2712,7 +2828,8 @@ impl ReferenceStateMachine for EngineModel {
             | Step::Delete(id)
             | Step::SetPriority { id, .. }
             | Step::TrashFiles { id, .. }
-            | Step::Move(id) => model.putting_back(*id),
+            | Step::Move(id)
+            | Step::MoveAnswered { id, .. } => model.putting_back(*id),
             _ => false,
         };
         model.answer = if put_back {
@@ -2819,6 +2936,20 @@ impl ReferenceStateMachine for EngineModel {
                     (model.mine[*pack], model.folder[*pack]) = (true, true);
                     Answer::None
                 }
+                Step::PutAway { pack, file, what } => {
+                    model.away[*pack][*file] = *what;
+                    model.away_inodes[*pack][*file] = model.made.other();
+                    Answer::None
+                }
+                Step::Relocate { pack } => {
+                    let k = *pack;
+                    (0..FILES).filter(|&f| model.disk[k][f] != OnDisk::Absent).for_each(|f| model.writes[k][f] += 1);
+                    (model.away[k], model.away_inodes[k]) = (model.disk[k], model.inodes[k]);
+                    model.disk[k] = [OnDisk::Absent; FILES];
+                    model.folder[k] = false;
+                    model.moved.retain(|&(p, _)| p != k);
+                    Answer::None
+                }
                 Step::HoldTrash => {
                     model.held = true;
                     Answer::None
@@ -2850,11 +2981,50 @@ impl ReferenceStateMachine for EngineModel {
                 // As the file (or folder) that went, not one written: nothing changes it.
                 Step::PutBackByHand { pack, file } => {
                     let item = file.map_or(Item::Folder, Item::File);
-                    let n = model.in_trash.iter().rev().find(|t| t.pack == *pack && t.item == item).expect("one in the trash").n;
+                    let n = model
+                        .in_trash
+                        .iter()
+                        .rev()
+                        .find(|t| t.pack == *pack && t.item == item && !model.left_place.contains(&t.n))
+                        .expect("one in the trash")
+                        .n;
                     assert_eq!(model.put_back_item(n), Did::PutBack, "Finder puts it back where its path is free");
                     Answer::None
                 }
-                Step::Move(id) => model.move_torrent(*id),
+                Step::Move(id) => {
+                    let pack = match model.torrents.get(id) {
+                        Some(Torrent::Pack(p)) => Some(p.pack),
+                        Some(Torrent::Magnet) | None => None,
+                    };
+                    let theirs = pack.map(|k| model.persons(k)).unwrap_or_default();
+                    let answer = model.move_torrent(*id, None);
+                    // What Phantom promises of a Move (rule 7): no file of the person's is moved, written or
+                    // trashed, at either place, but by a clash's answer.
+                    for (place, f, inode) in theirs {
+                        let k = pack.unwrap();
+                        assert_eq!(model.at_place(k, place, f), Some(inode), "the person's file {f} of pack {k} moved by {step:?}");
+                    }
+                    answer
+                }
+                Step::MoveAnswered { id, choice } => {
+                    let pack = match model.torrents.get(id) {
+                        Some(Torrent::Pack(p)) => Some(p.pack),
+                        Some(Torrent::Magnet) | None => None,
+                    };
+                    let theirs = pack.map(|k| model.persons(k)).unwrap_or_default();
+                    let target = pack.map(|k| !model.elsewhere[k]);
+                    let answer = model.move_torrent(*id, Some(choice));
+                    // The same promise, but for what Replace sends to the Trash: the person's at the new
+                    // paths, as they answered. Use Existing moves nothing of theirs.
+                    for (place, f, inode) in theirs {
+                        let k = pack.unwrap();
+                        if answer == Answer::Ok && *choice == proto::Clash::Replace && Some(place) == target {
+                            continue;
+                        }
+                        assert_eq!(model.at_place(k, place, f), Some(inode), "the person's file {f} of pack {k} moved by {step:?}");
+                    }
+                    answer
+                }
                 // Nothing of the torrents changes: none reads what's in the Trash (ADR 0014).
                 Step::EmptyTrash => {
                     model.in_trash.clear();
@@ -3457,7 +3627,10 @@ impl Sut {
             mine: std::array::from_fn(|k| in_folder(k, "mine.txt")),
             litter: std::array::from_fn(|k| in_folder(k, ".DS_Store")),
             undo: engine.subscribe().borrow().snapshot.undo.iter().map(|u| proto::Undoable { seq: 0, ..u.clone() }).collect(),
-            left: std::array::from_fn(|k| {
+            away: std::array::from_fn(|k| {
+                std::array::from_fn(|f| on_disk(&self.other(k).join(format!("pack{k}")).join(self.names[k][f]), &self.content(k, f)))
+            }),
+            staged: std::array::from_fn(|k| {
                 let staged = |root: PathBuf| {
                     std::fs::read_dir(root)
                         .into_iter()
@@ -3465,7 +3638,7 @@ impl Sut {
                         .flatten()
                         .any(|e| e.file_name().to_string_lossy().starts_with(".phantom-moving"))
                 };
-                self.other(k).join(format!("pack{k}")).exists() || staged(self.here(k)) || staged(self.other(k))
+                staged(self.here(k)) || staged(self.other(k))
             }),
         }
     }
@@ -3810,6 +3983,22 @@ impl StateMachineTest for EngineModel {
                 sut.elsewhere = model.elsewhere;
                 answer
             }
+            Step::MoveAnswered { id, choice } => {
+                let pack = sut.rt.block_on(engine.listing()).iter().find(|t| t.id == *id).and_then(|t| t.name.clone());
+                let pack = pack.and_then(|n| n.trim_start_matches("pack").parse::<usize>().ok());
+                let to = AbsolutePath::new(match pack {
+                    Some(k) => sut.other(k),
+                    None => elsewhere(sut.dir.path(), 0),
+                })
+                .unwrap();
+                // What the dialog was shown: the files there as `Clashes` finds them now.
+                let found = sut.rt.block_on(engine.clashes(vec![*id], to.clone())).unwrap_or_default();
+                let found = found.into_iter().find(|c| c.id == *id).map(|c| c.files).unwrap_or_default();
+                let clash = Some(proto::Answered { choice: *choice, found });
+                let answer = ok(sut.call(engine.command(*id, TorrentCommand::Move { to, clash, name: None })));
+                sut.elsewhere = model.elsewhere;
+                answer
+            }
             Step::Refuse(refusing) => {
                 // Refused wherever the destination is: a locked file stays locked as a drive is
                 // disconnected and connected again (#207), and as its torrent moves.
@@ -3825,6 +4014,23 @@ impl StateMachineTest for EngineModel {
             }
             Step::WriteMine { pack } => {
                 write(sut.dir.path(), &sut.file(*pack, 0).with_file_name("mine.txt"), b"mine");
+                Answer::None
+            }
+            Step::PutAway { pack, file, what } => {
+                let bytes = match what {
+                    OnDisk::Valid => sut.content(*pack, *file),
+                    _ => vec![0xee; FULL as usize],
+                };
+                write(sut.dir.path(), &sut.other(*pack).join(format!("pack{pack}")).join(sut.names[*pack][*file]), &bytes);
+                Answer::None
+            }
+            Step::Relocate { pack } => {
+                let to = sut.other(*pack).join(format!("pack{pack}"));
+                if to.exists() {
+                    std::fs::remove_dir(&to).unwrap();
+                }
+                std::fs::create_dir_all(sut.other(*pack)).unwrap();
+                std::fs::rename(sut.here(*pack).join(format!("pack{pack}")), to).unwrap();
                 Answer::None
             }
             Step::HoldTrash => {
@@ -3953,6 +4159,7 @@ impl StateMachineTest for EngineModel {
                 | Step::DestinationGone { .. }
                 | Step::DestinationBack { .. }
                 | Step::PutBackByHand { .. }
+                | Step::Relocate { .. }
         ) {
             sut.size_check_from_now(model.checks_held);
         }
@@ -6285,5 +6492,54 @@ fn a_delete_undone_before_it_moved_anything_then_a_crash_leaves_the_torrent_as_i
         Burst(vec![HoldTrash, Delete(1)]),
         Undo,
         Burst(vec![Edit { pack: 0, file: 0 }, Kill]),
+    ]);
+}
+
+/// Rule 7's clash dialog answered: the person's file at the new place, Use Existing takes it as it is
+/// and checks the torrent there (other bytes: Files don't match; a copy of the torrent's: it seeds),
+/// the torrent's own at the old place going to the Trash; Replace sends theirs to the Trash and carries
+/// the torrent's own.
+#[test]
+fn a_clash_answered_use_existing_or_replace() {
+    use Step::*;
+    for what in [OnDisk::Other, OnDisk::Valid] {
+        for choice in [proto::Clash::UseExisting, proto::Clash::Replace] {
+            replay(&[Add { pack: Some(0), paused: false }, PutAway { pack: 0, file: 0, what }, Move(0), MoveAnswered { id: 0, choice }]);
+        }
+    }
+}
+
+/// #517 with a file deleted before: the folder moved in Finder, then the torrent moved there, misses
+/// only the file that's gone.
+#[test]
+fn a_folder_moved_in_finder_with_a_file_gone_then_the_torrent_moved_there_misses_only_that_file() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 0 }, Burst(vec![Relocate { pack: 0 }, Move(0)])]);
+}
+
+/// A file deleted and checked is downloaded from nothing (no note): moved, the folder moved back in
+/// Finder, then moved there again, the file made is used as it is, the same file its note names, and
+/// it goes on downloading (rule 10's compare; CI's long run, cc f6ff2e35).
+#[test]
+fn a_file_deleted_checked_moved_relocated_and_moved_again() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![DeleteFile { pack: 0, file: 0 }, Check(0), Move(0)]),
+        Burst(vec![Relocate { pack: 0 }, Move(0)]),
+    ]);
+}
+
+/// Step 5's 512-case run: a torrent at Files don't match (a file edited in place) and missing another,
+/// moved: the edited one is left where it was, and nothing is made at the new place while the other is
+/// missing (#795), so it's Missing files there, unchecked.
+#[test]
+fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 0 }, Restart]),
+        Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
+        Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
     ]);
 }

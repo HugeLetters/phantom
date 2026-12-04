@@ -27,14 +27,18 @@ fn plan(
     answer: Option<&Answered>,
     renames: bool,
 ) -> Result<Plan, Refused> {
-    let taken = found_in(to, name, files).map_err(Refused::NotAFolder)?;
-    match lifecycle::moving::ladder::clash(&taken, answer) {
+    use lifecycle::moving::ladder::{File, Kind};
+    let at = found_in(to, name, files).map_err(Refused::NotAFolder)?;
+    let kind = |i: &usize| if leaves.contains(i) { Kind::Persons } else { Kind::Own };
+    let found: Vec<File> =
+        files.iter().zip(at).map(|((i, _), at_target)| File { kind: kind(i), at_target, own_at_target: false }).collect();
+    match lifecycle::moving::ladder::clash(&found, answer) {
         Ok(()) => {}
         Err(proto::TorrentRefusal::Clash { files }) => return Err(Refused::Clash(files)),
         Err(proto::TorrentRefusal::ClashChanged { path }) => return Err(Refused::Changed(path.to_path_buf())),
         Err(other) => panic!("not a clash's: {other:?}"),
     }
-    Ok(super::plan(from, to, name, hash, files, leaves, &taken, answer.map(|a| a.choice), renames))
+    Ok(super::plan(from, to, name, hash, files, &found, answer.map(|a| a.choice), renames))
 }
 /// What the person does to a move's files after the stage's `k`th chunk (or file, renamed).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -240,10 +244,14 @@ cases::proptest! {
         let staged = stage(&plan, |_, _| {}, &stop, &between);
         let destroyed = destroyed.into_inner();
         let stopped = stop.load(Ordering::SeqCst);
-        // A file it moves gone before its turn: the move never goes on without it (ADR 0014).
-        let gone_moving = c.gone.is_some_and(|n| !kept(n));
-        if gone_moving {
-            prop_assert!(staged.is_err(), "a source gone, staged all the same: {staged:?}");
+        // A file it moves gone before its turn isn't staged, and the move goes on without it (rule 7:
+        // missing at the new place).
+        let gone_moving = c.gone.filter(|n| !kept(*n));
+        if let Some(n) = gone_moving
+            && !stopped
+            && c.during.is_none()
+        {
+            prop_assert!(matches!(&staged, Ok(found) if found.iter().all(|(i, _)| *i != n)), "a source gone: {staged:?}");
         } else if deleted_staged.get() && !stopped && !source_gone.get() {
             prop_assert!(matches!(staged, Err(Stop::Failed(NotMoved::CopyGone { .. }))), "a staged file deleted: {staged:?}");
         }
@@ -269,23 +277,21 @@ cases::proptest! {
                     std::fs::write(from.join(path(n)), b"mine").unwrap();
                     old_taken = Some(n);
                 }
-                // A move under a new name makes its top folder itself (#331): one made meanwhile blocks it.
-                let makes_top = c.name
-                    && plan.items.iter().all(|i| !i.kept && i.replaces.is_none())
-                    && plan.items.iter().any(|i| i.staged.is_some() && i.renamed.as_ref().is_some_and(|r| r.components().count() > 1));
+                // Replace sends what it found at a new path to the Trash even when nothing lands there.
+                let clears = |n: usize| c.theirs == Some(n) && c.clash == Some(Clash::Replace);
                 match c.appears {
                     Some(Appears::File(n)) => {
                         let at = to.join(new_path(n));
                         let _ = std::fs::remove_file(&at);
                         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
                         std::fs::write(&at, b"appeared").unwrap();
-                        blocks = plan.items[n].staged.is_some() || plan.items[n].kept || makes_top;
+                        blocks = plan.items[n].staged.is_some() || plan.items[n].kept || clears(n);
                     }
                     Some(Appears::Link) if meta(&to.join(new_path(1)).parent().unwrap()).is_none() => {
                         let sub = to.join(new_path(1)).parent().unwrap().to_owned();
                         std::fs::create_dir_all(sub.parent().unwrap()).unwrap();
                         std::os::unix::fs::symlink(&elsewhere, sub).unwrap();
-                        blocks = plan.items[1].staged.is_some() || makes_top;
+                        blocks = plan.items[1].staged.is_some() || clears(1);
                     }
                     Some(Appears::Link) | None => {}
                 }
@@ -343,7 +349,7 @@ cases::proptest! {
         }
         if let Some(n) = c.theirs {
             let at = to.join(new_path(n));
-            let replaced = moved && c.clash == Some(Clash::Replace) && plan.items[n].staged.is_some();
+            let replaced = moved && c.clash == Some(Clash::Replace);
             let over = appeared == Some(Appears::File(n));
             match (replaced, over) {
                 (_, true) => {}
@@ -498,7 +504,7 @@ fn what_cant_go_back_to_its_old_path_goes_to_the_trash() {
     let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, true);
     staged(&mut plan);
     std::fs::write(plan.from.join("t/a.bin"), b"mine").unwrap();
-    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored { warnings: Vec::new(), replaced: true });
+    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
     assert_eq!(std::fs::read(plan.from.join("t/a.bin")).unwrap(), b"mine", "the person's, untouched");
     assert_eq!(all_bytes(&trash_dir), [bytes(0)], "the torrent's, in the Trash");
     assert!(holds(&plan.from.join("t/c.bin"), &bytes(2)), "the rest, back");
@@ -558,7 +564,7 @@ fn a_landing_taken_back_leaves_every_original_and_what_replace_was_chosen_for() 
 /// (ADR 0014: a surprise takes it back). Renamed into staging, a move going back would send the
 /// person's file to the Trash, as a copy whose original is gone.
 #[test]
-fn a_file_put_in_place_of_an_original_before_its_turn_fails_the_move_and_stays_where_it_is() {
+fn a_file_put_in_place_of_an_original_before_its_turn_is_left_where_it_is() {
     for renames in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let (plan, trash, trash_dir) = set_up(dir.path(), None, None, renames);
@@ -568,8 +574,10 @@ fn a_file_put_in_place_of_an_original_before_its_turn_fails_the_move_and_stays_w
         std::fs::write(plan.from.join("t/mine"), &mine).unwrap();
         std::fs::rename(plan.from.join("t/mine"), &old).unwrap();
         let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| true);
-        assert!(matches!(staged, Err(Stop::Failed(NotMoved::SourceReplaced { .. }))), "renames {renames}: {staged:?}");
-        assert_eq!(restore(&plan, &trash, &Progress::default()), Restored { warnings: Vec::new(), replaced: true }, "renames {renames}");
+        // The person's now (rule 7): not carried, and nothing rolls back.
+        let staged = staged.unwrap_or_else(|e| panic!("renames {renames}: {e:?}"));
+        assert!(staged.iter().all(|(i, _)| plan.items.iter().find(|it| it.index == *i).is_some_and(|it| plan.from.join(&it.path) != old)));
+        assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default(), "renames {renames}");
         assert_eq!(std::fs::read(&old).unwrap(), mine, "renames {renames}: the person's, where they put it");
         assert!(all_bytes(&trash_dir).is_empty(), "renames {renames}: nothing in the Trash");
     }

@@ -26,11 +26,9 @@
 //! Whether a Move or a Rename starts at all is [`ladder`](mod@ladder)'s to say, from facts the engine reads on
 //! disk and the GUI's fake on its pretend one (#526): one copy of its refusals and their order.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use proto::NotMoved;
-
-use crate::disk::Gone;
 
 pub mod ladder;
 pub use ladder::ladder;
@@ -45,9 +43,8 @@ pub enum Stage {
     Copying { done: u64, total: u64 },
     /// All of them are there and the record names the new destination: they take their places, and
     /// what's left of them in the old one goes. `adopted`: the files, by index, it took that were
-    /// there already (Use existing): checked before anything of them counts. `left`: the files, by
-    /// index, it left where they were, the person's (#374): missing at the new place.
-    RemovingOld { adopted: BTreeSet<usize>, left: BTreeMap<usize, Gone> },
+    /// there already (Use existing): checked before anything of them counts.
+    RemovingOld { adopted: BTreeSet<usize> },
     /// It didn't move, for `why`: what was renamed goes back, what was copied goes.
     Restoring { why: NotMoved },
 }
@@ -57,16 +54,17 @@ pub enum Stage {
 pub enum Event {
     /// The copy copied `done` of `total` bytes so far.
     Copied { done: u64, total: u64 },
-    /// Every file it takes is in the new destination, and the record says so; it left `left` where
-    /// they were.
-    Placed { adopted: BTreeSet<usize>, left: BTreeMap<usize, Gone> },
+    /// Every file it takes is in the new destination, and the record says so.
+    Placed { adopted: BTreeSet<usize> },
     /// It can't go on, for this reason.
     Failed(NotMoved),
     /// A file couldn't take its place, for this reason: those that had are staged again, and the
     /// record names the old destination again.
     Blocked(NotMoved),
-    /// Moved and the old removed, or what was copied removed.
-    Ended,
+    /// Moved and the old removed, or what was copied removed. `unchanged`: the files where it is now
+    /// are as their notes keep them (rule 10's compare, as at a start), with its pieces at hand; a
+    /// missing file found there, as noted, isn't missing any more (#517). In memory only.
+    Ended { unchanged: bool },
 }
 
 /// What the actor runs of it now.
@@ -108,17 +106,15 @@ pub(crate) fn decide(stage: &Stage, event: &Event) -> Option<Stage> {
     let stays = || Some(stage.clone());
     match (stage, event) {
         (S::TakingOut | S::Copying { .. }, E::Copied { done, total }) => Some(S::Copying { done: *done, total: *total }),
-        (S::TakingOut | S::Copying { .. }, E::Placed { adopted, left }) => {
-            Some(S::RemovingOld { adopted: adopted.clone(), left: left.clone() })
-        }
+        (S::TakingOut | S::Copying { .. }, E::Placed { adopted }) => Some(S::RemovingOld { adopted: adopted.clone() }),
         (S::TakingOut | S::Copying { .. }, E::Failed(why)) => Some(S::Restoring { why: why.clone() }),
         // Not moved yet, nor stopped: nothing ends but by being placed or failing.
-        (S::TakingOut | S::Copying { .. }, E::Ended | E::Blocked(_)) => stays(),
+        (S::TakingOut | S::Copying { .. }, E::Ended { .. } | E::Blocked(_)) => stays(),
         (S::RemovingOld { .. }, E::Blocked(why)) => Some(S::Restoring { why: why.clone() }),
         // Past the point of no return, or going back already: only the end ends it.
         (S::RemovingOld { .. }, E::Copied { .. } | E::Placed { .. } | E::Failed(_)) => stays(),
         (S::Restoring { .. }, E::Copied { .. } | E::Placed { .. } | E::Failed(_) | E::Blocked(_)) => stays(),
-        (S::RemovingOld { .. } | S::Restoring { .. }, E::Ended) => None,
+        (S::RemovingOld { .. } | S::Restoring { .. }, E::Ended { .. }) => None,
     }
 }
 
@@ -169,16 +165,16 @@ mod tests {
     every!(Stage {
         Stage::TakingOut => [Stage::TakingOut],
         Stage::Copying { .. } => [Stage::Copying { done: 0, total: 0 }, Stage::Copying { done: 3, total: 10 }],
-        Stage::RemovingOld { .. } => [[].into(), [0].into()].map(|adopted| Stage::RemovingOld { adopted, left: BTreeMap::new() }),
+        Stage::RemovingOld { .. } => [[].into(), [0].into()].map(|adopted| Stage::RemovingOld { adopted }),
         Stage::Restoring { .. } => [Stage::Restoring { why: NotMoved::DiskFull }, Stage::Restoring { why: NotMoved::Cancelled }],
     });
 
     every!(Event {
         Event::Copied { .. } => [Event::Copied { done: 5, total: 10 }],
-        Event::Placed { .. } => [[].into(), [0].into()].map(|adopted| Event::Placed { adopted, left: BTreeMap::new() }),
+        Event::Placed { .. } => [[].into(), [0].into()].map(|adopted| Event::Placed { adopted }),
         Event::Failed(_) => [Event::Failed(NotMoved::Interrupted)],
         Event::Blocked(_) => [Event::Blocked(NotMoved::Cancelled)],
-        Event::Ended => [Event::Ended],
+        Event::Ended { .. } => [false, true].map(|unchanged| Event::Ended { unchanged }),
     });
 
     every!(Task {
@@ -205,15 +201,15 @@ mod tests {
                 then: |_, e, n| {
                     *n == Some(match e {
                         Event::Copied { done, total } => Stage::Copying { done: *done, total: *total },
-                        Event::Placed { adopted, left } => Stage::RemovingOld { adopted: adopted.clone(), left: left.clone() },
+                        Event::Placed { adopted } => Stage::RemovingOld { adopted: adopted.clone() },
                         Event::Failed(why) => Stage::Restoring { why: why.clone() },
-                        Event::Ended | Event::Blocked(_) => unreachable!(),
+                        Event::Ended { .. } | Event::Blocked(_) => unreachable!(),
                     })
                 },
             },
             Row {
                 says: "before its files are placed, nothing ends it but being placed or failing",
-                when: |s, e| copying(s) && matches!(e, Event::Ended | Event::Blocked(_)),
+                when: |s, e| copying(s) && matches!(e, Event::Ended { .. } | Event::Blocked(_)),
                 then: |s, _, n| n.as_ref() == Some(s),
             },
             Row {
@@ -223,12 +219,14 @@ mod tests {
             },
             Row {
                 says: "removing the old or restoring, news of the copy is stale, and so is the other way's",
-                when: |s, e| !copying(s) && !matches!(e, Event::Ended) && !matches!((s, e), (Stage::RemovingOld { .. }, Event::Blocked(_))),
+                when: |s, e| {
+                    !copying(s) && !matches!(e, Event::Ended { .. }) && !matches!((s, e), (Stage::RemovingOld { .. }, Event::Blocked(_)))
+                },
                 then: |s, _, n| n.as_ref() == Some(s),
             },
             Row {
                 says: "removing the old or restoring, its end ends the move",
-                when: |s, e| !copying(s) && matches!(e, Event::Ended),
+                when: |s, e| !copying(s) && matches!(e, Event::Ended { .. }),
                 then: |_, _, n| n.is_none(),
             },
         ];

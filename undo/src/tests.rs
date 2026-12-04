@@ -1425,8 +1425,9 @@ fn a_file_trash_is_undone_only_where_trashing_files_would_do_something() {
 }
 
 /// A Rename's undo refused as a Rename is says why in Undo's words, one row per refusal (and per
-/// reason a Rename isn't done): a name taken, the torrent busy, its destination away; the rest as the
-/// refusal itself.
+/// reason a Rename isn't done): a name or a path taken (the person's file at one of its paths: an
+/// undo asks nothing, Q2 of ADR 0015's step 5), the torrent busy, its destination away; the rest as
+/// the refusal itself.
 #[test]
 fn a_renames_undo_refused_says_why_in_undos_words() {
     use proto::{Action, Kept, KeptWhy, Named, NotMoved, TorrentRefusal as R, Unavailable};
@@ -1440,7 +1441,8 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::NameTaken { path: path("/to/t") }, Some(taken.clone())),
         (R::NameOfAnother { path: path("/to/t"), other: "o".into() }, Some(taken.clone())),
         (R::AnothersFiles { path: path("/to/t") }, Some(taken.clone())),
-        (not_renamed(NotMoved::Taken { path: path("/to/t") }), Some(taken)),
+        (not_renamed(NotMoved::Taken { path: path("/to/t") }), Some(taken.clone())),
+        (R::Clash { files: vec![found] }, Some(taken)),
         (R::NotInList, Some(CantUndo::NotInList)),
         (R::Deleting, Some(CantUndo::Deleting)),
         (R::PartlyDeleted, Some(CantUndo::Deleting)),
@@ -1463,12 +1465,10 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::NoFile { index: 0 }, None),
         (R::NotTrashed { name: "t".into(), kept: kept.clone() }, None),
         (R::FilesNotTrashed { name: "t".into(), kept }, None),
-        (R::Clash { files: vec![found] }, None),
         (R::IntoItself, None),
         (R::AlreadyThere, None),
         (R::NotMoved { name: "t".into(), why: NotMoved::DiskFull }, None),
-        (R::FilesMissing, None),
-        (R::BeingChecked, None),
+        (R::Unchecked, None),
         (R::OnlyCase, None),
         (R::OnlyNormalization, None),
         (R::ClashChanged { path: path("/to/t") }, None),
@@ -1499,17 +1499,16 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::IntoItself => 19,
             R::AlreadyThere => 20,
             R::NotMoved { .. } => 21,
-            R::FilesMissing => 22,
-            R::BeingChecked => 23,
-            R::NameTaken { .. } => 24,
-            R::NameOfAnother { .. } => 25,
-            R::OnlyCase => 26,
-            R::OnlyNormalization => 27,
-            R::NotRenamed { .. } => 28,
+            R::Unchecked => 22,
+            R::NameTaken { .. } => 23,
+            R::NameOfAnother { .. } => 24,
+            R::OnlyCase => 25,
+            R::OnlyNormalization => 26,
+            R::NotRenamed { .. } => 27,
         }
     }
     let kinds: BTreeSet<u8> = rows.iter().map(|(why, _)| kind(why)).collect();
-    assert_eq!(kinds, (0..=28).collect(), "a row for every refusal");
+    assert_eq!(kinds, (0..=27).collect(), "a row for every refusal");
     for (why, want) in rows {
         let want = want.unwrap_or_else(|| CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id: 7, why: why.clone() }) });
         assert_eq!(rename_undo_refused(7, why.clone()), want, "{why:?}");

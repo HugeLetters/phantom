@@ -18,7 +18,7 @@ use super::MemoryService;
 
 impl MemoryService {
     /// Something is at `path` on the pretend disk: a Rename to it, or back to it, is refused.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "headless"))]
     pub fn taken_on_disk(mut self, path: impl Into<PathBuf>) -> Self {
         self.taken_on_disk.insert(path.into());
         self
@@ -42,11 +42,21 @@ impl MemoryService {
         let anothers = AbsolutePath::new(destination.clone())
             .ok()
             .and_then(|folder| self.anothers(id, &folder, Some(name)).map(|_| AbsolutePath::new(folder.join(name)).expect("absolute")));
+        let at_name = if was == name { AtName::Own } else { self.at_name(id, &destination, name) };
+        // Something at the new name: as the engine finds it at its first file's path there, a clash
+        // (Q2 of ADR 0015's step 5). The fake has no inodes: never its own (#517).
+        let found = match &at_name {
+            AtName::Taken(path) => vec![proto::Found { path: path.clone(), dev: 1, ino: id, len: 0, secs: 0, nanos: 0 }],
+            AtName::Own | AtName::Free | AtName::Itself { .. } | AtName::Anothers { .. } => Vec::new(),
+        };
+        let mut files = self.files_at(id, &[]);
+        if let (Some(first), Some(at)) = (files.first_mut(), found.into_iter().next()) {
+            first.at_target = Some(at);
+        }
         let asked = ladder::Asked {
-            files: self.files_of(id),
             to: ladder::To::Own,
-            name: Some(if was == name { AtName::Own } else { self.at_name(id, &destination, name) }),
-            at_destination: ladder::AtDestination { anothers, found: Ok(Vec::new()), answer: None },
+            name: Some(at_name),
+            at_destination: ladder::AtDestination { anothers, found: Ok(files), answer: None },
         };
         match stages::ladder(&asked) {
             Ok(Go::Moves) => {}
@@ -60,17 +70,6 @@ impl MemoryService {
         }
         self.take_name(id, name);
         Ok(Some(was))
-    }
-
-    /// Whether a file torrent `id` gets is gone from the pretend disk, whatever its phase says
-    /// (ADR 0014): a Move or a Rename is refused then, as the engine's.
-    pub(super) fn files_of(&self, id: TorrentId) -> ladder::Files {
-        let Some(m) = self.machines.get(&id) else { return ladder::Files::Present };
-        let gets = self.files.get(&id).into_iter().flatten().filter(|f| f.priority == proto::Priority::Normal);
-        match gets.into_iter().any(|f| m.on_disk.get(&f.index) == Some(&None)) {
-            true => ladder::Files::Missing { checking: m.state.phase.being_checked() },
-            false => ladder::Files::Present,
-        }
     }
 
     /// What's at the name `name` in `folder` for torrent `id`, as the engine finds it for a Rename
@@ -132,11 +131,10 @@ mod tests {
 
     use super::*;
 
-    /// As the engine's (ADR 0014): a Rename while a file it gets is gone from disk is refused,
-    /// whatever its phase, so during a check too ("wait for the check to finish"), and it keeps its
-    /// name. A Rename's undo renames it back through the same `rename`, so it's refused so too.
+    /// As the engine's (rule 7): a Rename while a file it gets is gone from disk goes, file by file,
+    /// during a check too: the missing one stays missing under the new name.
     #[test]
-    fn a_rename_while_a_file_is_missing_is_refused() {
+    fn a_rename_while_a_file_is_missing_goes() {
         let checking = TorrentInfo {
             id: 0,
             info_hash: format!("{:040x}", 0),
@@ -166,7 +164,7 @@ mod tests {
             .with_torrents(vec![checking])
             .with_files(0, vec![file(0, "a.flac"), file(1, "b.flac")])
             .with_missing(0, &[1]);
-        assert_eq!(fake.rename(0, "Disc"), Err(TorrentRefusal::BeingChecked));
-        assert_eq!(fake.disk_name(0).as_deref(), Some("Album"), "it keeps its name");
+        assert_eq!(fake.rename(0, "Disc"), Ok(Some("Album".into())));
+        assert_eq!(fake.disk_name(0).as_deref(), Some("Disc"), "renamed");
     }
 }

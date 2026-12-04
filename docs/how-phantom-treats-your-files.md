@@ -89,8 +89,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
       written after the last note when it crashed) gets a Check
     - **every other torrent** starts at once
 
-    Only two steps are crash-specific: a Move cut short is rolled back, and a Delete cut short is
-    finished. Its undo is on the stack.
+    Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
+    is in place, and a Delete cut short is finished. Its undo is on the stack.
 
 ## What goes from today's model
 

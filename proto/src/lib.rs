@@ -135,8 +135,10 @@ pub enum TorrentCommand {
     /// it was. Refused with [`TorrentRefusal::Clash`] when something is at a path one of its files
     /// would take there and `clash` doesn't say what to do with it, with
     /// [`TorrentRefusal::ClashChanged`] when what's there isn't what `clash` was answered for, and
-    /// with [`Refusal::Destination`] when `to` can't be reached. Under `name` there, if it's given
-    /// one (#270): refused with [`TorrentRefusal::NameTaken`] when anything is at `to/name`, and
+    /// with [`Refusal::Destination`] when `to` can't be reached. File by file (rule 7): a missing file
+    /// stays missing there, the person's is left where it is, and the torrent's own at its new path is
+    /// used as it is (#517). Refused with [`TorrentRefusal::Unchecked`] until a Check. Under `name`
+    /// there, if it's given one (#270): a folder already there is merged into, as `to` is; refused
     /// with [`TorrentRefusal::NameOfAnother`] when that's another listed torrent's place.
     Move {
         to: AbsolutePath,
@@ -147,10 +149,10 @@ pub enum TorrentCommand {
     },
     /// Give it a new name on disk (#331): a torrent of one file's file, a torrent of several's own
     /// folder (the files in it keep theirs), renamed where it is, as a Move on the same drive.
-    /// Answered once it's renamed. On the undo stack: an `Undo` renames it back. Refused with
-    /// [`TorrentRefusal::NameTaken`] when something is at the new name, and with
-    /// [`TorrentRefusal::NameOfAnother`] when it's another listed torrent's. Its own name does
-    /// nothing.
+    /// Answered once it's renamed. On the undo stack: an `Undo` renames it back. What's at the new
+    /// name is decided as for a Move: a folder there is merged into, and something at one of its
+    /// files' paths is a [`TorrentRefusal::Clash`]. Refused with [`TorrentRefusal::NameOfAnother`]
+    /// when it's another listed torrent's. Its own name does nothing.
     Rename { name: FileName },
     /// Take a Move that waits its turn behind another's out of the queue (#270): it never starts,
     /// and its torrent stays where it is. Refused with [`TorrentRefusal::NotWaitingToMove`]
@@ -453,7 +455,7 @@ pub struct MoveOf {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clash: Option<Answered>,
     /// The name it takes there, its own folder's or its one file's (a clash's Rename…, #270): as a
-    /// Rename's, refused with [`TorrentRefusal::NameTaken`] when anything is at it at its turn.
+    /// Rename's, decided at its turn: a folder there is merged into, a file at one of its paths is a clash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<FileName>,
 }
@@ -956,12 +958,9 @@ pub enum TorrentRefusal {
         name: String,
         why: NotMoved,
     },
-    /// A Move or a Rename while some of its files are missing (ADR 0014): nothing moves. A Check
-    /// first says what's there.
-    FilesMissing,
-    /// A Move or a Rename while its files are being checked and some are missing: nothing moves. The
-    /// check's end says what's there.
-    BeingChecked,
+    /// A Move or a Rename while it's Unchecked (rule 5): nothing is known of which files are its own
+    /// until a Check, so nothing moves.
+    Unchecked,
     /// A Rename (#331): something is at `path`, the new name in its destination, already: nothing
     /// goes over it.
     NameTaken {
@@ -1007,11 +1006,6 @@ pub enum NotMoved {
     DiskFull,
     /// A file copied into the new destination is gone from there: deleted by hand, say.
     CopyGone { path: AbsolutePath },
-    /// A file of it went from where it was while it moved (ADR 0014: a surprise takes the move back).
-    SourceGone { path: AbsolutePath },
-    /// Something else is where a file of it was (put there by hand, say) while it moved: the move goes
-    /// back, as for one gone, and the thing at the path stays.
-    SourceReplaced { path: AbsolutePath },
     /// Something on the way to `path` in the new destination is a symbolic link or a file, not a
     /// real folder: nothing is moved through it.
     NotAFolder { path: AbsolutePath },
