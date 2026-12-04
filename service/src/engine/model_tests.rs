@@ -3795,6 +3795,24 @@ fn a_rechecked_torrents_file_edited_then_a_restart_is_checked_at_the_start() {
     replay(&[Add { pack: Some(1), paused: false }, Check(0), Burst(vec![Edit { pack: 1, file: 1 }, Restart])]);
 }
 
+/// Rule 10 after a let-go (rule 6): a file set Off and gone is let go of, then another file of the
+/// seeding torrent is edited in place and the service crashes. The let-go leaves librqbit with fewer
+/// pieces than the record had, which isn't librqbit writing: the edit isn't noted as the torrent's,
+/// and the start checks it (#855).
+#[test]
+fn a_file_edited_after_a_let_go_then_a_crash_is_checked_at_the_start() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        SetPriority { id: 0, file: 0, priority: Priority::Normal },
+        HoldTrash,
+        WriteMine { pack: 1 },
+        DeleteFile { pack: 1, file: 1 },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        Burst(vec![Edit { pack: 1, file: 2 }, Kill]),
+    ]);
+}
+
 /// Rule 10 runs only for a torrent that's added: one Missing files at a start keeps what it had, though
 /// another file of it differs from its note (PR #845's Long runs).
 #[test]
