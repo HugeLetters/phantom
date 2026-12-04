@@ -36,6 +36,29 @@ pub struct Stamp {
     pub modified: Option<SystemTime>,
 }
 
+/// What Phantom's note of a torrent's file keeps of it besides which file it is: its size, and when it
+/// last changed, once that's settled (`None`: written too recently for the file system's clock to
+/// tell a later write in the same tick). Rule 10 of how Phantom treats your files compares them at
+/// a start.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Kept {
+    pub len: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<SystemTime>,
+}
+
+/// Rule 10, for a file at its path as a torrent starts (`now`), by what its note says of it
+/// (`noted`) and keeps (`kept`): whether it makes the start a Check. Only the noted file, of the
+/// size and modified time noted, doesn't. A time not settled, or none kept (an older build's note),
+/// is a Check: wrong only toward one. Times are compared for equality, never order, so a clock set
+/// back can't make a file seem older.
+pub fn differs_at_start(noted: Noted, kept: Option<Kept>, now: &Stamp) -> bool {
+    match noted {
+        Noted::None | Noted::Differs => true,
+        Noted::Same => kept.is_none_or(|k| k.len != now.len || k.modified.is_none() || k.modified != now.modified),
+    }
+}
+
 /// What Phantom's note of a torrent's file (which file is the torrent's, #374) says of what's at its
 /// path now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +157,8 @@ impl Gone {
 
 #[cfg(test)]
 mod tests {
+    use std::time::UNIX_EPOCH;
+
     use super::*;
 
     const SIZE: u64 = 100;
@@ -190,6 +215,23 @@ mod tests {
         assert!(linked(PROGRESS, 0).doesnt_match() && !linked(PROGRESS, 0).is_missing(), "it's there, only not the torrent's");
         assert!(!linked(SIZE, 0).is_missing() && !linked(SIZE, 0).doesnt_match());
         assert!(!linked(PROGRESS, SIZE - PROGRESS).is_missing(), "but for what it shares, which only the other files complete");
+    }
+
+    /// Rule 10: only the noted file, its size and settled time as noted, starts without a Check.
+    #[test]
+    fn a_start_checks_a_file_unless_its_note_kept_it_as_it_is() {
+        let at = |s| Some(UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let now = Stamp { inode: 1, len: 10, modified: at(5) };
+        let kept = |len, modified| Some(Kept { len, modified });
+        assert!(!differs_at_start(Noted::Same, kept(10, at(5)), &now));
+        assert!(differs_at_start(Noted::Same, kept(10, at(6)), &now), "written since");
+        assert!(differs_at_start(Noted::Same, kept(10, at(4)), &now), "a time put back");
+        assert!(differs_at_start(Noted::Same, kept(9, at(5)), &now), "another size");
+        assert!(differs_at_start(Noted::Same, kept(10, None), &now), "noted within its file system's tick");
+        assert!(differs_at_start(Noted::Same, None, &now), "an older build's note");
+        assert!(differs_at_start(Noted::Same, kept(10, at(5)), &Stamp { modified: None, ..now }), "no time now");
+        assert!(differs_at_start(Noted::Differs, kept(10, at(5)), &now), "another file");
+        assert!(differs_at_start(Noted::None, kept(10, at(5)), &now), "no note");
     }
 
     /// Nothing at its path: missing once some of it was had or a file of it was noted, or when

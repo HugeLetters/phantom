@@ -5918,6 +5918,7 @@ mod open_files;
 mod oracle;
 mod pausing;
 mod renaming;
+mod start;
 mod undo_place;
 mod watching;
 

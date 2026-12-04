@@ -95,6 +95,22 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
     Some(Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() })
 }
 
+/// How coarse the modified times of the file system `path` is on are: a write within this of the
+/// last can leave a file's time as it was (`notes::seen`). APFS, ext4, tmpfs, Btrfs and XFS keep
+/// nanoseconds; HFS+ keeps seconds; FAT keeps two, and exFAT's finer field isn't relied on; any other,
+/// or one that can't be reached, two.
+pub fn tick(path: &Path) -> Duration {
+    tick_of(crate::platform::fs_kind(path).as_deref())
+}
+
+fn tick_of(kind: Option<&str>) -> Duration {
+    match kind {
+        Some("apfs" | "ext4" | "tmpfs" | "btrfs" | "xfs") => Duration::ZERO,
+        Some("hfs") => Duration::from_secs(1),
+        Some(_) | None => Duration::from_secs(2),
+    }
+}
+
 /// A folder torrents can go into: reachable when it was parsed (the protocol already makes it
 /// absolute). Only [`Destination::parse`] makes one, so nothing that takes it checks again; its
 /// destination going away later is what the actor watches for.
@@ -892,6 +908,20 @@ mod tests {
 
     fn expected(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Expected {
         Expected { index: 0, path, size_bytes, progress_bytes }
+    }
+
+    /// A file system's tick by its kind: none where times keep nanoseconds, else its own, or two seconds.
+    #[test]
+    fn a_file_systems_tick_by_its_kind() {
+        for fine in ["apfs", "ext4", "tmpfs", "btrfs", "xfs"] {
+            assert_eq!(tick_of(Some(fine)), Duration::ZERO, "{fine}");
+        }
+        assert_eq!(tick_of(Some("hfs")), Duration::from_secs(1));
+        for coarse in [Some("msdos"), Some("exfat"), Some("smbfs"), None] {
+            assert_eq!(tick_of(coarse), Duration::from_secs(2), "{coarse:?}");
+        }
+        // The cases' own temp dirs: APFS on a Mac, ext4 or Btrfs on Linux.
+        assert_eq!(tick(&std::env::temp_dir()), Duration::ZERO);
     }
 
     fn found(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Found {

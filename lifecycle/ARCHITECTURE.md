@@ -38,7 +38,7 @@ A torrent's lifecycle, the engine's and the GUI's fake's: what's wanted, its pha
 
 ## What a size check finds (`disk`)
 
-What a size check finds as plain data (`disk`).
+What a size check finds as plain data (`disk`), and rule 10's compare at a start (`differs_at_start`): only the file a note names, of the size and settled modified time it keeps (`Kept`), starts its torrent without a Check. The engine reads both from disk; the fake makes them up.
 
 ## The gate (`gate`)
 

@@ -10,23 +10,28 @@
 //!   empty one with none (gate PR 6, closed by default).
 //! - A file let go of (set Off and gone from its path, or moved to the Trash), or set Normal while it
 //!   isn't there, has no note any more: it's downloaded from nothing, not missing.
-//! - A torrent added back with the pieces librqbit saved (at a start, a let-go, an undo, a move) is
-//!   checked in full instead if a file it gets is at its path that isn't the one noted
-//!   ([`differs`]): librqbit's own look at a few pieces passes a file replaced by hand (#393).
+//! - A note keeps its file's size and modified time too ([`Kept`], ADR 0015), read from the file
+//!   itself ([`seen`]), with what the torrent has: as it's noted, and again ([`refresh`]) wherever
+//!   librqbit may have written into it since (the actor's `writes`). A time within the file
+//!   system's tick (`files::tick`) isn't kept: a write in the same tick would leave it as it was.
+//! - At a start (rule 10), a torrent with a file at its path that isn't as its note keeps it is checked
+//!   in full ([`start_checks`]); every other one resumes from the pieces librqbit saved. A note's time is
+//!   never newer than the data (it's read from the file), so a crash after a write it didn't see
+//!   makes a Check, never a resume from pieces not on disk.
+//! - A torrent added back with its saved pieces as Phantom runs (a let-go, an undo, a move) is checked
+//!   in full instead if a file it gets is at its path that isn't the one noted ([`differs`]):
+//!   librqbit's own look at a few pieces passes a file replaced by hand (#393).
 //! - A size check tells the machine what the note says of each file ([`Noted`]): one noted that
 //!   isn't there is missing, whatever was had of it (#385).
-//!
-//! A note says which file, not what's in it: nothing is noted as Phantom writes, so a crash leaves
-//! notes as they were, and the pieces librqbit saved are trusted as at any start.
 //!
 //! [`Saved::notes`]: super::store::Saved::notes
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lifecycle::disk::Noted;
+use lifecycle::disk::{Kept, Noted, Stamp, differs_at_start};
 use serde::{Deserialize, Serialize};
 
 /// Which file at a torrent's path is its own, and why.
@@ -34,6 +39,9 @@ use serde::{Deserialize, Serialize};
 pub struct Note {
     pub file: Identity,
     pub why: Why,
+    /// Its size and modified time as last seen with what the torrent has; none until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Kept>,
 }
 
 /// Which file it is: its disk and inode, and when it was made where the file system says.
@@ -94,6 +102,61 @@ pub fn noted(note: Option<&Note>, at: Option<&Identity>) -> Noted {
     }
 }
 
+/// What a note keeps of the file `meta` tells of, seen at `now` on a file system whose times tick
+/// by `tick`: its modified time only once `tick` has passed since it (git's "racy clean"), so no
+/// later write can share it. A time ahead of `now` (a clock set back) isn't kept either.
+pub fn seen(meta: &std::fs::Metadata, now: SystemTime, tick: Duration) -> Kept {
+    let modified = meta.modified().ok().filter(|m| now.duration_since(*m).is_ok_and(|since| since >= tick));
+    Kept { len: meta.len(), modified }
+}
+
+/// Keeps anew what `notes` keep of their files, those of `which` (by index) at their paths
+/// (`paths`, by index) that are still the file noted, seen at `now` (see [`seen`]). Whether any
+/// changed.
+pub fn refresh(
+    notes: &mut BTreeMap<usize, Note>,
+    which: impl Fn(usize) -> bool,
+    paths: &[PathBuf],
+    now: SystemTime,
+    tick: Duration,
+) -> bool {
+    let mut changed = false;
+    for (&i, note) in notes.iter_mut().filter(|(i, _)| which(**i)) {
+        let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
+            continue;
+        };
+        if !note.file.is(&Identity::of(&meta)) {
+            continue;
+        }
+        let kept = Some(seen(&meta, now, tick));
+        changed |= note.kept != kept;
+        note.kept = kept;
+    }
+    changed
+}
+
+/// Whether a note keeps a time within its file system's tick: refreshed until it settles.
+pub fn unsettled(notes: &BTreeMap<usize, Note>) -> bool {
+    notes.values().any(|n| n.kept.is_none_or(|k| k.modified.is_none()))
+}
+
+/// Rule 10 at a start: whether a file of the torrent is at its path that makes it a Check
+/// ([`differs_at_start`]): one noted (whether it gets it or not), or one it gets (`gets`), each with
+/// its path (`paths`, by index). Reads no bytes. One not there doesn't count: it's made as the
+/// torrent starts, or missing.
+pub fn start_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
+    let files: BTreeSet<usize> = notes.keys().chain(gets).copied().collect();
+    files.into_iter().any(|i| {
+        let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
+            return false;
+        };
+        let at = Identity::of(&meta);
+        let now = Stamp { inode: at.ino, len: meta.len(), modified: meta.modified().ok() };
+        let note = notes.get(&i);
+        differs_at_start(noted(note, Some(&at)), note.and_then(|n| n.kept), &now)
+    })
+}
+
 /// Whether a file of `files` (by index, with its path) is at its path that `notes` doesn't name:
 /// another than the one noted, or one where none was. A torrent added back with its saved pieces is
 /// checked in full then. One not there doesn't count: it's made as the torrent starts, or missing.
@@ -111,7 +174,7 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
             continue;
         }
         if !notes.get(&i).is_some_and(|n| n.file.is(file)) {
-            notes.insert(i, Note { file: *file, why: Why::Matched });
+            notes.insert(i, Note { file: *file, why: Why::Matched, kept: None });
         }
     }
     for i in absent {
@@ -122,7 +185,7 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
 /// `notes` with the files Phantom made, `made` (by index), noted Made.
 pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
     for (i, file) in made {
-        notes.insert(i, Note { file, why: Why::Made });
+        notes.insert(i, Note { file, why: Why::Made, kept: None });
     }
 }
 
@@ -146,7 +209,7 @@ mod tests {
 
     #[test]
     fn what_a_note_says_of_a_path() {
-        let note = Note { file: id(5, Some(10)), why: Why::Made };
+        let note = Note { file: id(5, Some(10)), why: Why::Made, kept: None };
         assert_eq!(noted(None, Some(&id(5, Some(10)))), Noted::None);
         assert_eq!(noted(None, None), Noted::None);
         assert_eq!(noted(Some(&note), Some(&id(5, Some(10)))), Noted::Same);
@@ -156,20 +219,61 @@ mod tests {
 
     #[test]
     fn a_check_notes_what_it_kept_and_keeps_made_as_made() {
-        let mut notes = BTreeMap::from([(0, Note { file: id(1, None), why: Why::Made }), (1, Note { file: id(2, None), why: Why::Made })]);
+        let mut notes = BTreeMap::from([
+            (0, Note { file: id(1, None), why: Why::Made, kept: None }),
+            (1, Note { file: id(2, None), why: Why::Made, kept: None }),
+        ]);
         let read = BTreeMap::from([(0, id(1, None)), (1, id(9, None)), (2, id(3, None)), (3, id(4, None))]);
         checked(&mut notes, &read, &BTreeSet::from([0, 1, 2]), &BTreeSet::new());
         assert_eq!(notes[&0].why, Why::Made, "the file Phantom made, read");
-        assert_eq!(notes[&1], Note { file: id(9, None), why: Why::Matched }, "another file there now, read");
+        assert_eq!(notes[&1], Note { file: id(9, None), why: Why::Matched, kept: None }, "another file there now, read");
         assert_eq!(notes[&2].why, Why::Matched);
         assert!(!notes.contains_key(&3), "read, not kept: missing again");
         checked(&mut notes, &BTreeMap::new(), &BTreeSet::new(), &BTreeSet::from([0]));
         assert!(!notes.contains_key(&0), "none there as it was checked");
     }
 
+    /// A time is kept only once the file system's tick has passed since it, and never one ahead.
+    #[test]
+    fn a_note_keeps_a_time_once_its_tick_has_passed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        std::fs::write(&path, b"abc").unwrap();
+        let meta = std::fs::metadata(&path).unwrap();
+        let mtime = meta.modified().unwrap();
+        let tick = std::time::Duration::from_secs(2);
+        assert_eq!(seen(&meta, mtime, std::time::Duration::ZERO), Kept { len: 3, modified: Some(mtime) }, "APFS: at once");
+        assert_eq!(seen(&meta, mtime + tick / 2, tick), Kept { len: 3, modified: None }, "within the tick");
+        assert_eq!(seen(&meta, mtime + tick, tick).modified, Some(mtime));
+        assert_eq!(seen(&meta, mtime - tick, std::time::Duration::ZERO).modified, None, "a clock set back");
+    }
+
+    /// A start checks a torrent with a file not as its note keeps it, or one it gets with no note, and
+    /// only those at their paths.
+    #[test]
+    fn a_start_checks_only_a_file_not_as_noted() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<PathBuf> = ["a", "b"].iter().map(|n| dir.path().join(n)).collect();
+        std::fs::write(&paths[0], b"abc").unwrap();
+        let file = Identity::at(&paths[0]).unwrap();
+        let mut notes = BTreeMap::from([(0, Note { file, why: Why::Made, kept: None })]);
+        let gets = BTreeSet::from([0, 1]);
+        assert!(start_checks(&notes, &gets, &paths), "nothing kept yet");
+        let now = SystemTime::now() + std::time::Duration::from_secs(1);
+        assert!(refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO));
+        assert!(!start_checks(&notes, &gets, &paths), "b isn't there: made as it starts");
+        assert!(!refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO), "as it was");
+        std::fs::OpenOptions::new().append(true).open(&paths[0]).unwrap().set_len(4).unwrap();
+        assert!(start_checks(&notes, &gets, &paths), "written since");
+        refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO);
+        std::fs::write(&paths[1], b"theirs").unwrap();
+        assert!(start_checks(&notes, &gets, &paths), "one it gets, with no note");
+        assert!(!start_checks(&notes, &BTreeSet::from([0]), &paths), "one set Off with no note isn't compared");
+    }
+
     #[test]
     fn a_note_round_trips() {
-        let note = Note { file: id(5, Some(10)), why: Why::Matched };
+        let note = Note { file: id(5, Some(10)), why: Why::Matched, kept: None };
         let json = serde_json::to_string(&note).unwrap();
         assert_eq!(serde_json::from_str::<Note>(&json).unwrap(), note);
     }

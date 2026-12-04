@@ -52,6 +52,29 @@ pub fn disk(folder: &Path) -> Option<Fs> {
     Some(Fs { mount, fsid: [fsid as i32, (fsid >> 32) as i32], free_bytes: (fs.f_bavail as u64).saturating_mul(fs.f_frsize as u64) })
 }
 
+/// The kind of file system `path` is on, named as macOS's `statfs` would (`ext4` for ext2–4 alike,
+/// which share a magic number), from Linux's `statfs` magic number; `None` when it can't be reached,
+/// or one not named here.
+pub fn fs_kind(path: &Path) -> Option<String> {
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
+    if unsafe { libc::statfs(path.as_ptr(), &mut fs) } != 0 {
+        return None;
+    }
+    let name = match fs.f_type as u64 {
+        0xEF53 => "ext4",
+        0x0102_1994 => "tmpfs",
+        0x9123_683E => "btrfs",
+        0x5846_5342 => "xfs",
+        0x4d44 => "msdos",
+        0x2011_BAB0 => "exfat",
+        0x482b | 0x4244 => "hfs",
+        _ => return None,
+    };
+    Some(name.to_owned())
+}
+
 /// Nothing the volume says of itself: a disk's free space is `statvfs`'s and its name its mount's.
 pub fn volume(_folder: &Path) -> (Option<u64>, Option<String>) {
     (None, None)

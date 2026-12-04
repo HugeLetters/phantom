@@ -317,6 +317,9 @@ pub(super) struct Actor {
     /// Killed by the test: it handles nothing more.
     #[cfg(test)]
     killed: bool,
+    /// How coarse the modified times of every destination are, for a test of a coarse file system;
+    /// `None`: as each file system says ([`files::tick`]).
+    pub(super) coarse: Option<std::time::Duration>,
     /// Each move under way (`moving.rs`), by torrent, and the tasks moving their files.
     moves: BTreeMap<TorrentId, moving::Mover>,
     move_tasks: JoinSet<(TorrentId, moving::Moved)>,
@@ -621,6 +624,7 @@ impl Actor {
             on_noted: None,
             #[cfg(test)]
             killed: false,
+            coarse: None,
             moves: BTreeMap::new(),
             move_tasks: JoinSet::new(),
             copied,
@@ -1084,6 +1088,8 @@ impl Actor {
             }
         }
         let mut running = Vec::new();
+        // Those librqbit may have written since their notes were kept: kept again once it's stopped.
+        let wrote: Vec<TorrentId> = self.torrents.iter().filter(|(_, t)| t.writes()).map(|(id, _)| *id).collect();
         for torrent in self.torrents.values_mut() {
             torrent.keep_had();
             torrent.record.round = torrent.meter.round;
@@ -1102,6 +1108,26 @@ impl Actor {
         }
         let held = self.pieces_kept();
         self.session.stop().await;
+        // Its writes done, the notes of what it wrote keep each file as it is: the next start starts
+        // each torrent nothing changed at once (rule 10).
+        let mut refreshed = false;
+        for &id in &wrote {
+            refreshed |= self.refresh_notes(id, Notes::All);
+        }
+        // On a file system with coarse times (HFS+, FAT), a file written within its tick isn't
+        // settled: a start would check its torrent. The stop waits the tick out (at most 2 s, and
+        // only then), and keeps it again.
+        let unsettled = wrote.iter().filter(|id| notes::unsettled(&self.torrents[*id].record.notes));
+        let tick = unsettled.map(|id| self.coarse.unwrap_or_else(|| files::tick(&self.torrents[id].record.destination))).max();
+        if let Some(tick) = tick.filter(|t| !t.is_zero()) {
+            tokio::time::sleep(tick.min(std::time::Duration::from_secs(2))).await;
+            for &id in &wrote {
+                refreshed |= self.refresh_notes(id, Notes::Unsettled);
+            }
+        }
+        if refreshed {
+            self.save();
+        }
         let carried = self.steps.carry();
         self.save_undo();
         (held, carried)
@@ -1209,6 +1235,8 @@ impl Actor {
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
                     let found = found(&session, &torrent.record, self.guard.trashed());
                     let theirs = note_checked(torrent, self.guard.trashed(), &found, added.asked);
+                    // What it read is noted as it is now (rule 10).
+                    keep_notes(torrent, self.coarse, Notes::All);
                     #[cfg(test)]
                     if let Some(noted) = self.on_noted.take() {
                         noted();
@@ -1309,7 +1337,14 @@ impl Actor {
                         }
                     }
                 }
-                (lib::Do::Stop, Some(handle)) => self.session.pause(&handle).await?,
+                (lib::Do::Stop, Some(handle)) => {
+                    let wrote = torrent.writes();
+                    self.session.pause(&handle).await?;
+                    // What it wrote is done: its notes keep its files as they are (rule 10).
+                    if wrote && self.refresh_notes(id, Notes::All) {
+                        self.save();
+                    }
+                }
                 (lib::Do::Priorities, Some(handle)) => {
                     // A file it's to get as it runs is let write first.
                     if handle.live().is_some() && !self.grant(id, &handle, &self.torrents[&id].record.normal()).await? {
@@ -1603,7 +1638,12 @@ impl Actor {
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
+        let wrote = self.torrents[&id].writes();
         self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
+        // What it wrote is done: its notes keep its files as they are (rule 10).
+        if wrote && self.refresh_notes(id, Notes::All) {
+            self.save();
+        }
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.lib = lib::Lib::Out;
             // Nothing reads its files now: which were replaced by hand is what a stat of each finds as
@@ -1654,14 +1694,22 @@ impl Actor {
         self.seeding
     }
 
-    /// Keeps each torrent's seeding round in the store, and what librqbit has of one it holds Ready
-    /// ([`Torrent::keep_had`]): kept only as its phase changed, a crash brought back fewer pieces
-    /// than were had, and a check's bar with them, so a person's file put since was taken for one
-    /// where none was had (#764, #768). In any other phase what it has is kept as the phase changes
-    /// only: away or missing a file, what librqbit last said isn't what's had (#366).
+    /// Keeps each torrent's seeding round in the store, and the notes of the files librqbit may have
+    /// written since ([`Torrent::writes`]), or noted within their file system's tick, with what it has
+    /// of one it holds Ready ([`Torrent::keep_had`]): a crash then checks only a torrent written after
+    /// this (rule 10). In any other phase what it has is kept as the phase changes only: away or
+    /// missing a file, what librqbit last said isn't what's had (#366).
     fn keep_regularly(&mut self) {
         let mut changed = false;
-        for torrent in self.torrents.values_mut() {
+        let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
+        for id in ids {
+            let torrent = &self.torrents[&id];
+            if torrent.writes() {
+                changed |= self.refresh_notes(id, Notes::All);
+            } else if notes::unsettled(&torrent.record.notes) {
+                changed |= self.refresh_notes(id, Notes::Unsettled);
+            }
+            let torrent = self.torrents.get_mut(&id).expect("just listed");
             if torrent.record.round != torrent.meter.round {
                 torrent.record.round = torrent.meter.round;
                 changed = true;
@@ -1675,6 +1723,18 @@ impl Actor {
         if changed {
             self.save();
         }
+    }
+
+    /// Keeps anew what the notes of torrent `id` keep of their files: size and modified time, as
+    /// they are now ([`notes::refresh`]); with `Notes::Unsettled`, only those whose time isn't kept yet.
+    /// Whether any changed; saved by the caller.
+    pub(super) fn refresh_notes(&mut self, id: TorrentId, which: Notes) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        if torrent.record.notes.is_empty() || files::unavailable(&torrent.record.destination).is_some() {
+            return false;
+        }
+        let coarse = self.coarse;
+        keep_notes(self.torrents.get_mut(&id).expect("just found"), coarse, which)
     }
 
     /// Watches the torrents with info for files going missing: each destination one level deep,
@@ -1781,6 +1841,7 @@ impl Actor {
             return;
         }
         notes::made(&mut torrent.record.notes, made);
+        self.refresh_notes(id, Notes::All);
         self.save();
     }
 
@@ -2388,6 +2449,16 @@ impl Torrent {
         saved
     }
 
+    /// Whether librqbit may have written into its files since their notes were last kept: it runs it,
+    /// and it's either incomplete, or has more than its record says it had at the last keep (it
+    /// completed since). One seeding as it was isn't: a file edited meanwhile isn't taken for the
+    /// torrent's, and a start checks it (rule 10).
+    pub(super) fn writes(&self) -> bool {
+        let Some(handle) = self.lib.torrent() else { return false };
+        let stats = handle.stats();
+        handle.live().is_some() && (!stats.finished || stats.file_progress != self.record.had)
+    }
+
     /// Puts what librqbit has of each file in its record, in bytes, if it says. Saved as it's learnt, not
     /// only at a stop, as taking it out of librqbit drops the pieces it saved (#370).
     pub(super) fn keep_had(&mut self) {
@@ -2399,6 +2470,50 @@ impl Torrent {
         };
         self.record.had = had;
     }
+}
+
+/// Rule 10 at a start, before librqbit's session does (so nothing it restores or saves late reads the
+/// pieces first): each torrent with a file at its path that isn't as its note keeps it
+/// ([`notes::start_checks`]) has the pieces librqbit saved forgotten, so it's checked in full as it's
+/// added; every other one resumes from them. Reads no bytes. Not one whose crash-specific step comes
+/// first (a Move rolled back, a Delete), nor one Unchecked or partly deleted (not added till a Check),
+/// nor one away (`unavailable`, by info hash), nor one without its .torrent.
+pub(super) fn checks_at_start(records: &[Record], session: &Path, unavailable: &BTreeMap<String, Unavailable>) {
+    for record in records {
+        if record.info.is_none()
+            || record.moving.is_some()
+            || !record.deleting.is_empty()
+            || !record.delete_failed.is_empty()
+            || record.unchecked
+            || unavailable.contains_key(&record.info_hash)
+        {
+            continue;
+        }
+        let gets = record.normal().into_iter().collect();
+        if notes::start_checks(&record.notes, &gets, &record.paths()) {
+            bitv::forget(&bitv::path(session, &record.info_hash));
+        }
+    }
+}
+
+/// Which of a torrent's notes are kept anew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Notes {
+    All,
+    /// Those whose time isn't kept yet (within its file system's tick): the rest as they were, so a file
+    /// edited since isn't taken for the torrent's.
+    Unsettled,
+}
+
+/// Keeps anew what `torrent`'s notes keep of their files, `which` ([`notes::refresh`]), on a file
+/// system whose times are as coarse as [`files::tick`] says, or `coarse` (a test's). Whether any changed.
+fn keep_notes(torrent: &mut Torrent, coarse: Option<std::time::Duration>, which: Notes) -> bool {
+    let tick = coarse.unwrap_or_else(|| files::tick(&torrent.record.destination));
+    let paths = torrent.record.paths();
+    let unsettled: BTreeSet<usize> =
+        torrent.record.notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i).collect();
+    let which = |i: usize| which == Notes::All || unsettled.contains(&i);
+    notes::refresh(&mut torrent.record.notes, which, &paths, std::time::SystemTime::now(), tick)
 }
 
 /// Notes the files a check of `torrent` just read, as it ends, from its storage in `trashed`, as

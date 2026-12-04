@@ -61,6 +61,20 @@ pub fn disk(folder: &Path) -> Option<Fs> {
     Some(Fs { mount, fsid, free_bytes: fs.f_bavail * u64::from(fs.f_bsize) })
 }
 
+/// The kind of file system `path` is on, as `statfs` names it (`apfs`, `hfs`, `msdos`, `exfat`…), or
+/// `None` when it can't be reached.
+pub fn fs_kind(path: &Path) -> Option<String> {
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
+    if unsafe { libc::statfs(path.as_ptr(), &mut fs) } != 0 {
+        return None;
+    }
+    // SAFETY: statfs fills `f_fstypename` with a NUL-terminated name.
+    let name = unsafe { CStr::from_ptr(fs.f_fstypename.as_ptr()) };
+    Some(name.to_string_lossy().into_owned())
+}
+
 /// What the volume `folder` is on says of itself, as Finder shows it: its free space with purgeable space counted
 /// (`NSURLVolumeAvailableCapacityForImportantUsageKey`) and its name (`NSURLVolumeLocalizedNameKey`),
 /// each `None` when the volume gives none. A call into Foundation, which may block like `statfs`.

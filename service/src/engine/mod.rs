@@ -247,6 +247,7 @@ impl Engine {
         // Trash while the service was stopped (#276), unless an undo puts it back (#826).
         actor::letgo::clear_at_start(&mut records, &session_folder, &undo);
         let unavailable = unavailable_at_start(&records);
+        actor::checks_at_start(&records, &session_folder, &unavailable);
         let session = Session::new_with_opts(
             download_dir.clone(),
             SessionOptions {

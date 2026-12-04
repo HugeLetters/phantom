@@ -69,9 +69,11 @@ plus any more, whatever their bytes add up to; a piece
 made of zero bytes alone counts for nothing, as any file of zeros holds it, nor does one read from
 what Phantom kept aside of the file where the file itself holds other bytes or none (past its
 end)), or the person chose
-**Download over them**. It names the file (its disk, inode and when it was made), not what's in it. A torrent's
-file noted and gone is missing, whatever was had of it; one at its path that isn't the noted file
-makes the torrent checked in full before it resumes from the pieces librqbit saved. A file moved
+**Download over them**. It names the file (its disk, inode and when it was made), not what's in it,
+and keeps its size and modified time as last seen with what the torrent has (a time within its file
+system's tick isn't kept). A torrent's file noted and gone is missing, whatever was had of it; one at
+its path that isn't the noted file makes the torrent checked in full before it resumes from the
+pieces librqbit saved, and at a start so does one not of the size and time its note keeps (rule 10). A file moved
 to the Trash, or set Off and gone, has none.
 _Avoid_: mark, stamp (a size check's), fingerprint
 
