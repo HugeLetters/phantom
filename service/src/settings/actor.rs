@@ -2,9 +2,9 @@
 //! ([`rules::State`]: the settings and their changes) and what the engine was last told. Clients'
 //! changes and undos are messages to it ([`SettingsActor`]), taken one at a time in the order
 //! they came, each answered once it's carried out: saved, told to the engine and, for a new port
-//! or UPnP, the engine started again. A restart asks it to start the next engine, from inside the
-//! change it's carrying out, so the port that start decides is its own too. Everyone else reads
-//! the settings it last published.
+//! or UPnP, the engine started again. It starts every engine: the first, as the service starts,
+//! and a restart's, from inside the change it's carrying out, so the port that start decides is
+//! its own too. Everyone else reads the settings it last published.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -90,7 +90,7 @@ impl SettingsActor {
         answer.await.unwrap_or(Err(Refusal::Stopping.into()))
     }
 
-    /// The next engine, for a restart the actor asked for: it's waiting for this.
+    /// The next engine: the first, or a restart's, which the actor asked for and waits for.
     pub async fn start(&self, carried: engine::Carried) -> Result<Running> {
         let (reply, started) = oneshot::channel();
         let _ = self.starts.send(Start { carried, reply });
@@ -116,11 +116,25 @@ pub struct Core {
 }
 
 impl Core {
-    /// Takes each message in turn until the service is gone. It holds the service only while it
-    /// carries one out, and lets go before answering, so nothing outlives the service.
+    /// Takes each message in turn until the service is gone, and starts the first engine when
+    /// asked. It holds the service only while it carries one out, and lets go before answering, so
+    /// nothing outlives the service.
     pub async fn run(mut self, service: Weak<impl Effects>) {
-        while let Some(message) = self.mailbox.recv().await {
+        loop {
+            let next = tokio::select! {
+                biased;
+                Some(start) = self.asked.recv() => Err(start),
+                message = self.mailbox.recv() => Ok(message),
+            };
             let Some(service) = service.upgrade() else { return };
+            let message = match next {
+                Ok(Some(message)) => message,
+                Ok(None) => return,
+                Err(start) => {
+                    self.start(&*service, start).await;
+                    continue;
+                }
+            };
             match message {
                 Message::Set { setting, by, reply } => {
                     let answer = self.set(&*service, setting, by).await;
@@ -162,7 +176,7 @@ impl Core {
     async fn apply(&mut self, service: &impl Effects, after: rules::State) -> Result<proto::SettingSet, Failure> {
         // Refused before anything is saved, as when the service is stopping: what's saved is what's
         // applied. Let go before a restart, which waits for every holder of the engine.
-        let running = service.engine().await?;
+        let running = self.engine(service).await?;
         super::save(&after.settings, &self.dir)?;
         let before = std::mem::replace(&mut self.state.settings, after.settings.clone());
         let before = rules::State { settings: before, changes: self.state.changes.clone() };
@@ -188,22 +202,26 @@ impl Core {
         if restarts {
             self.restart(service).await?;
         }
-        Ok(proto::SettingSet { settings: service.client_settings(&*service.engine().await?), change, at })
+        Ok(proto::SettingSet { settings: service.client_settings(&*self.engine(service).await?), change, at })
     }
 
-    /// Has `main`'s loop restart the engine, and starts the next one when it asks; refused, as
-    /// once the service is stopping, it never asks.
-    async fn restart(&mut self, service: &impl Effects) -> Result<(), Failure> {
-        let gone = service.ask_restart();
-        let asked = tokio::select! {
-            biased;
-            asked = self.asked.recv() => asked,
-            () = gone => None,
-        };
-        let Some(Start { carried, reply }) = asked else { return Err(Refusal::Stopping.into()) };
+    /// The engine, to carry a change out on, once it's up. A change that came while the service
+    /// started waits for the first engine, which only this actor starts: so it starts it meanwhile.
+    async fn engine(&mut self, service: &impl Effects) -> Result<Arc<Running>, Refusal> {
+        loop {
+            let start = tokio::select! {
+                biased;
+                Some(start) = self.asked.recv() => start,
+                running = service.engine() => return running,
+            };
+            self.start(service, start).await;
+        }
+    }
+
+    /// Starts the engine asked for, as the settings are now; the port that start decides is kept
+    /// (saved, published) only once it's started. Why it didn't start, if it didn't.
+    async fn start(&mut self, service: &impl Effects, Start { carried, reply }: Start) -> Option<String> {
         let mut settings = self.state.settings.clone();
-        info!(port = ?settings.listen_port, upnp = settings.upnp, "restarting the engine with new settings");
-        // The start decides the port, kept (saved, published) only once it's started.
         let started = service.start(&mut settings, carried).await;
         let failed = started.as_ref().err().map(|e| format!("{e:#}"));
         if started.is_ok() {
@@ -215,8 +233,23 @@ impl Core {
             self.published();
         }
         let _ = reply.send(started);
+        failed
+    }
+
+    /// Has `main`'s loop restart the engine, and starts the next one when it asks; refused, as
+    /// once the service is stopping, it never asks.
+    async fn restart(&mut self, service: &impl Effects) -> Result<(), Failure> {
+        let gone = service.ask_restart();
+        let asked = tokio::select! {
+            biased;
+            asked = self.asked.recv() => asked,
+            () = gone => None,
+        };
+        let Some(start) = asked else { return Err(Refusal::Stopping.into()) };
+        let settings = &self.state.settings;
+        info!(port = ?settings.listen_port, upnp = settings.upnp, "restarting the engine with new settings");
         // A failed restart is answered before it stops the service: its error comes first.
-        match failed {
+        match self.start(service, start).await {
             Some(detail) => Err(ServiceError::NotRestarted { detail }.into()),
             None => Ok(()),
         }

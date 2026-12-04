@@ -47,8 +47,9 @@ pub(crate) struct Service {
     configured: watch::Sender<u64>,
     /// The settings reset when `settings.json` was read, reported with the settings.
     reset: Vec<String>,
-    /// Where the torrents' database was kept aside at the first start, reported to every client of this run.
-    records_set_aside: Option<std::path::PathBuf>,
+    /// Where the torrents' database was kept aside at the first start, reported to every client of
+    /// this run: set once that start is over.
+    records_set_aside: std::sync::OnceLock<Option<PathBuf>>,
     /// To `main`'s loop, which owns the lifetime.
     events: mpsc::UnboundedSender<Event>,
     /// The lifetime, as `main`'s loop last decided it.
@@ -182,8 +183,8 @@ impl Service {
         stopping.engine.commands(ids.to_vec(), proto::TorrentCommand::CancelMove).await.ok()
     }
 
-    /// Stops the engine and has the settings' actor start it with the settings as they are now,
-    /// and keep the port it picks. In-flight requests on the old engine finish first: they're short, as an add
+    /// Stops the engine, if one runs (none yet at the service's start), and has the settings'
+    /// actor start it with the settings as they are now, and keep the port it picks. In-flight requests on the old engine finish first: they're short, as an add
     /// fetches its .torrent before it takes the engine.
     async fn restart(&self) -> bool {
         let old = self.running.send_replace(None);
@@ -205,12 +206,13 @@ impl Service {
         // The settings' actor starts it, from the change it's carrying out: it waits for this.
         match self.settings.start(carried).await {
             Ok(running) => {
+                let _ = self.records_set_aside.set(running.engine.records_set_aside().map(Into::into));
                 self.running.send_replace(Some(Arc::new(running)));
                 self.configured.send_modify(|at| *at += 1);
                 true
             }
             Err(e) => {
-                warn!(error = %format!("{e:#}"), "the engine didn't start again: stopping");
+                warn!(error = %format!("{e:#}"), "the engine didn't start: stopping");
                 false
             }
         }
@@ -253,36 +255,34 @@ pub async fn main() -> Result<()> {
     let exe = std::env::current_exe()?;
     let build_id = tokio::task::spawn_blocking(move || proto::files::exe_id(&exe)).await??;
 
-    let Decoded { value: mut settings, reset } = settings::load(&dir)?;
-    let loaded = settings.listen_port;
-    let running = Running::start(&dir, &mut settings, Default::default()).await?;
-    if settings.listen_port != loaded {
-        settings::keep_port(&settings, &dir);
-    }
-    let records_set_aside = running.engine.records_set_aside().map(Into::into);
+    let Decoded { value: settings, reset } = settings::load(&dir)?;
     let awake = awake::KeepAwake::start(settings.keep_awake);
 
     // Before the socket is bound: a client may tell the service to quit (SIGTERM) as soon as it's
     // on the socket, and a signal before these would end it unhandled, without its stop.
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
+    // Before the engine starts, which waits on the disk (the records' commits, each flushed to
+    // it): a client that started this service is answered at once, and its requests wait for
+    // the engine as they do while it restarts (#746).
     let socket = proto::files::socket_path();
     let _ = fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;
     info!(socket = %socket.display(), pid = std::process::id(), "service listening");
 
     let (events, mut inbox) = mpsc::unbounded_channel();
+    // Restarting, with no engine yet: the loop starts the first one as it does every other.
     state = lifetime::decide(&state, &observed(Observed::Ready)).expect("observed");
     let (lifetime, published) = watch::channel(state.clone());
     let (settings, actor) = SettingsActor::new(rules::State::new(settings, started_at()), dir.clone());
     let service = Arc::new(Service {
-        running: watch::channel(Some(Arc::new(running))).0,
+        running: watch::channel(None).0,
         stopping: watch::channel(None).0,
         dir,
         settings,
         configured: watch::channel(started_at()).0,
         reset,
-        records_set_aside,
+        records_set_aside: std::sync::OnceLock::new(),
         events,
         lifetime: published,
         build_id,
@@ -627,7 +627,8 @@ async fn stream_snapshots(
     // What it last sent: (epoch, version, watching, settings at). `None`: send whatever is latest.
     let mut sent = None;
     loop {
-        let mut snapshot = published.borrow_and_update().for_client(&watching, &service.reset, service.records_set_aside.as_deref());
+        let mut snapshot =
+            published.borrow_and_update().for_client(&watching, &service.reset, service.records_set_aside.get().and_then(Option::as_deref));
         configured.mark_unchanged();
         snapshot.settings = service.configured_now();
         // Not one it has: e.g. woken by another client connecting.
@@ -756,7 +757,7 @@ impl Service {
             speed_limits: settings.speed_limits,
             seeding: settings.seeding,
             reset: self.reset.clone(),
-            records_set_aside: self.records_set_aside.clone(),
+            records_set_aside: self.records_set_aside.get().cloned().flatten(),
         }
     }
 
@@ -799,7 +800,7 @@ mod set_tests {
             settings,
             configured: watch::channel(1).0,
             reset: Vec::new(),
-            records_set_aside: None,
+            records_set_aside: std::sync::OnceLock::new(),
             events,
             lifetime,
             build_id: String::new(),
@@ -856,7 +857,7 @@ mod set_tests {
             settings,
             configured: watch::channel(1).0,
             reset: Vec::new(),
-            records_set_aside: None,
+            records_set_aside: std::sync::OnceLock::new(),
             events,
             lifetime: published,
             build_id: String::new(),

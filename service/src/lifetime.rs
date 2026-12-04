@@ -5,7 +5,7 @@
 //! when a restart it asked for won't ask for its engine ([`restart_gone`]).
 //!
 //! ```text
-//! Starting --lock held--> Exiting      Starting --ready--> Idle
+//! Starting --lock held--> Exiting      Starting --ready--> Restarting (the first engine)
 //! Idle <--first opened / last closed--> Serving
 //! Idle, Serving --Restart--> Restarting --engine restarted--> Idle, Serving (or Stopping, asked to)
 //! Restarting --restart failed--> Stopping
@@ -22,7 +22,7 @@ const IDLE_GRACE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
-    /// Taking the data dir's lock, starting the engine, binding the socket.
+    /// Taking the data dir's lock, binding the socket.
     Starting,
     /// No client since `since`.
     Idle {
@@ -32,8 +32,8 @@ pub enum State {
     Serving {
         clients: usize,
     },
-    /// Stopping the engine and starting it again with new settings, `clients` connections open
-    /// meanwhile. Requests that need the engine wait for it; the others are answered. `stop`: a
+    /// Starting the engine: the first, once the socket is bound, or again with new settings,
+    /// stopping the one that runs first. `clients` connections open meanwhile. Requests that need the engine wait for it; the others are answered. `stop`: a
     /// shutdown came meanwhile, so the service stops once the engine is back.
     Restarting {
         clients: usize,
@@ -76,7 +76,8 @@ pub enum Needs {
 pub enum Observed {
     /// Another service holds the data dir's lock.
     LockHeld,
-    /// The lock is taken, the engine started and the socket bound.
+    /// The lock is taken and the socket bound: the first engine starts, as a restart's does, so a
+    /// client is answered while it waits on the disk (#746).
     Ready,
     Opened,
     Closed,
@@ -157,7 +158,7 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
     use State::*;
     match (state, what) {
         (Starting, LockHeld) => Exiting,
-        (Starting, Ready) => Idle { since: at },
+        (Starting, Ready) => Restarting { clients: 0, stop: false },
         (Starting, Opened | Closed | Tick | EngineStopped | EngineRestarted { .. }) => Starting,
         (Idle { .. }, Opened) => Serving { clients: 1 },
         (Idle { since }, Tick) if at >= *since + IDLE_GRACE => Stopping,
@@ -314,11 +315,10 @@ mod tests {
                 then: |s, _, out| out.as_ref() == Ok(&if *s == State::Starting { State::Exiting } else { s.clone() }),
             },
             Row {
-                says: "ready ends starting, idle since then; nothing else notices",
+                says: "ready ends starting: the first engine starts, as a restart's, no client yet; nothing else notices",
                 when: |_, e| observed(e, |o| matches!(o, Observed::Ready)),
-                then: |s, e, out| {
-                    let at = what(e).unwrap().1;
-                    out.as_ref() == Ok(&if *s == State::Starting { State::Idle { since: at } } else { s.clone() })
+                then: |s, _, out| {
+                    out.as_ref() == Ok(&if *s == State::Starting { State::Restarting { clients: 0, stop: false } } else { s.clone() })
                 },
             },
             Row {
