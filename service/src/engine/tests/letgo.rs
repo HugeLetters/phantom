@@ -1,11 +1,10 @@
-//! Letting go of a file: one a Move to Trash took (ADR 0014), or one set Off and gone from its path
-//! (#276), is closed, and its torrent taken out of librqbit and added back without its pieces, its
-//! row as it was. Every Trash here is the test's own folder.
+//! Letting go of a file set Off and gone from its path (rule 6): one a Move to Trash took, or one
+//! deleted or moved away by hand (#276). Its torrent is taken out of librqbit and added back without
+//! its pieces, its row as it was. Every Trash here is the test's own folder.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::actor::letgo::CrashAt;
-use super::super::machine::letgo;
 use super::super::machine::librqbit::Lib;
 use super::super::trashed::open_on;
 use super::*;
@@ -31,13 +30,13 @@ pub(super) fn saved_pieces(dir: &Path, hash: &str) -> u64 {
     super::super::bitv::pieces(&std::fs::read(super::super::bitv::path(&dir.join("data/session"), hash)).unwrap_or_default())
 }
 
-/// Whether the engine is done letting go of torrent `id`'s files: nothing to let go of in its record,
-/// and librqbit has it, past resuming.
+/// Whether the engine is done letting go of torrent `id`'s files: nothing to let go of, no let-go
+/// under way in its record, and librqbit has it, past resuming.
 async fn let_go(engine: &Engine, id: u64) -> bool {
     engine
         .inspect(move |a| {
             let Some(t) = a.torrents.get(&id) else { return false };
-            t.record.letting_go == letgo::State::Holding && matches!(t.lib, Lib::In(_))
+            !t.record.letting_go && matches!(t.lib, Lib::In(_)) && a.off_gone(id).is_empty()
         })
         .await
 }
@@ -97,8 +96,8 @@ async fn until_let_go(engine: &Engine, id: u64, file: usize) {
     panic!("torrent {id} never let go: {:?}", progress(engine, id).await);
 }
 
-/// An engine in `dir` with a torrent Seeding, whose first file a Move to Trash took and the Trash
-/// then lost, killed at `at` as it lets go of it: the torrent's id and info hash.
+/// An engine in `dir` with a torrent Seeding, whose first file a Move to Trash took, killed at `at` as
+/// it lets go of it: the torrent's id and info hash.
 async fn crashed_letting_go(dir: &Path, at: CrashAt) -> (u64, String) {
     let engine = engine(dir).await;
     let source = valid_pack(dir).await;
@@ -108,8 +107,8 @@ async fn crashed_letting_go(dir: &Path, at: CrashAt) -> (u64, String) {
     let crashed = Arc::new(AtomicBool::new(false));
     let flag = crashed.clone();
     engine.inspect(move |a| a.crash_letting_go = Some((at, flag))).await;
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
-    std::fs::remove_file(in_trash(dir, &name(&engine, id, 0).await)).unwrap();
+    // Answered or not: the crash comes before its step ends.
+    let _trashing = engine.sent(id, TorrentCommand::TrashFiles { files: vec![0] }).await;
     for _ in 0..1000 {
         if crashed.load(Ordering::SeqCst) {
             break;
@@ -120,110 +119,80 @@ async fn crashed_letting_go(dir: &Path, at: CrashAt) -> (u64, String) {
     (id, hash)
 }
 
-/// A crash once the file is closed, as the torrent is taken out of librqbit, or once it's out
-/// before it's added back: the next start finishes the let-go before it adds the torrent. What
-/// librqbit saved of its pieces, if it still had it, is cleared of the emptied file's; taken out,
-/// they're put back from what was kept, without them. Either way it's listed under its id from the
-/// first snapshot, with the other file whole, nothing is left to let go of, and what was kept aside
-/// goes.
+/// Rule 6: a crash cuts the let-go short once its flag is saved, once the torrent is out of librqbit,
+/// or once it's back but the flag isn't cleared yet. The next start checks it in full (held here at
+/// the full checks' gate: Checking), clears the flag, and it seeds again with the other file only:
+/// the file in the Trash isn't offered, and nothing is left kept aside.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_let_go_a_crash_cuts_short_is_finished_at_the_next_start() {
-    for at in [CrashAt::Closing, CrashAt::TakingOut, CrashAt::AddingBack] {
+async fn a_let_go_a_crash_cuts_short_is_checked_at_the_next_start() {
+    side_by_side(3, [CrashAt::Flagged, CrashAt::TakenOut, CrashAt::AddedBack], |at| async move {
         let dir = temp();
         let (id, hash) = crashed_letting_go(dir.path(), at).await;
-        // Which way it's finished: librqbit still has its pieces saved, or it's out.
-        let saved = super::super::bitv::path(&dir.path().join("data/session"), &hash).exists();
-        assert_eq!(saved, at != CrashAt::AddingBack, "{at:?}");
-        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let engine = engine_counting(dir.path(), reads.clone()).await;
-        assert_ne!(find(&engine, id).await.status, Status::FetchingInfo, "{at:?}: listed as it was from the start");
-        // Before it handles anything, nothing is left to let go of.
-        let left = engine.inspect(move |a| a.torrents.get(&id).map(|t| t.record.letting_go.clone())).await;
-        assert_eq!(left, Some(letgo::State::Holding), "{at:?}: finished as it starts");
-        until_let_go(&engine, id, 0).await;
-        until_added_back(&engine, id).await;
+        let data = dir.path().join("data");
+        let flagged = super::super::store::Store::load(&data, &data.join("session")).unwrap().records;
+        assert!(flagged.iter().any(|r| r.id == id && r.letting_go), "{at:?}: the flag is saved");
+        let gate = Arc::new(super::super::files::Gate::default());
+        let _opens = Opens(gate.clone());
+        gate.hold(true);
+        let guard = super::super::files::Guard::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
+        let engine = engine_guarded(dir.path(), guard, Default::default()).await;
+        wait_for(&engine, id, Status::Checking).await;
+        let flag = engine.inspect(move |a| a.torrents[&id].record.letting_go).await;
+        assert!(!flag, "{at:?}: cleared as it starts");
+        gate.hold(false);
         until(&engine, id, |s| *s == Status::Seeding).await;
-        assert_eq!(saved_pieces(dir.path(), &hash), 4, "{at:?}: the other file's only");
-        for _ in 0..100 {
-            if progress(&engine, id).await == [0, 65536] {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        assert_eq!(librqbit_progress(&engine, id).await, [0, 65536], "{at:?}: none of the file in the Trash had");
         assert_eq!(progress(&engine, id).await, [0, 65536], "{at:?}");
+        assert_eq!(saved_pieces(dir.path(), &hash), 4, "{at:?}: the other file's only");
         let stashes = std::fs::read_dir(dir.path().join("data/undo")).map_or(0, |d| d.flatten().filter(|e| e.path().is_dir()).count());
         assert_eq!(stashes, 0, "{at:?}: nothing kept aside any more");
-        assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 1 }], "{at:?}: the move is still undoable");
-        // librqbit trusted what it saved, sampling a few of the other file's 4 pieces: it didn't find
-        // one of the emptied file's it can't read, and check the torrent (6 reads at least).
-        let reads = reads.load(Ordering::SeqCst);
-        assert!((1..=4).contains(&reads), "{at:?}: {reads} reads");
         engine.stop().await;
-    }
+    })
+    .await;
 }
 
-/// A torrent a crash took out of librqbit to let go of a file, whose destination isn't connected at
-/// the next start, isn't lost: it's listed from the start, Destination unavailable, out of librqbit
-/// as any torrent whose destination is away. Once its folder is back it's checked, and has the
-/// other file whole. One that can't be added back at all (librqbit can't read what it saved of its
-/// pieces) is listed as an error, its record and what was kept kept, for Resume or Check to try
-/// again.
+/// Rule 6: a let-go that ran to its end, then a crash: the next start resumes the torrent at once
+/// from what librqbit saved, which has none of the file's pieces, and offers none of it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_torrent_a_crash_took_out_isnt_lost_when_it_cant_be_added_back_at_the_next_start() {
+async fn a_crash_after_a_let_go_starts_at_once_without_the_file() {
     let dir = temp();
-    let (id, _) = crashed_letting_go(dir.path(), CrashAt::AddingBack).await;
-    let (downloads, away) = (dir.path().join("downloads"), dir.path().join("downloads-away"));
-    std::fs::rename(&downloads, &away).unwrap();
     let engine = engine(dir.path()).await;
-    assert!(matches!(find(&engine, id).await.status, Status::DestinationUnavailable { .. }), "listed from the start");
-    until_let_go_of_record(&engine, id).await;
-    assert!(matches!(find(&engine, id).await.status, Status::DestinationUnavailable { .. }));
-    std::fs::rename(&away, &downloads).unwrap();
-    until(&engine, id, |s| *s == Status::Seeding).await;
-    for _ in 0..100 {
-        if progress(&engine, id).await == [0, 65536] {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(progress(&engine, id).await, [0, 65536]);
-    assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 1 }]);
-    engine.stop().await;
+    let source = valid_pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let hash = find(&engine, id).await.info_hash;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
+    until_let_go(&engine, id, 0).await;
+    engine.kill().await;
     drop(engine);
-
-    // What librqbit saves of it unreadable: listed as an error, nothing lost.
-    let dir = temp();
-    let (id, hash) = crashed_letting_go(dir.path(), CrashAt::AddingBack).await;
-    std::fs::create_dir_all(super::super::bitv::path(&dir.path().join("data/session"), &hash)).unwrap();
-    let engine = super::engine(dir.path()).await;
-    until(&engine, id, |s| matches!(s, Status::Error { .. })).await;
-    let kept = engine.inspect(move |a| a.torrents.get(&id).map(|t| t.record.letting_go.clone())).await;
-    let Some(letgo::State::Stashed { stash, .. }) = kept else { panic!("its record kept: {kept:?}") };
-    assert!(stash.dir.is_dir(), "what was kept of it kept");
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    gate.hold(true);
+    let guard = super::super::files::Guard::default().holding_full_checks(gate.clone(), dir.path().join("data/session"));
+    let engine = engine_guarded(dir.path(), guard, Default::default()).await;
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    assert_eq!(librqbit_handle(&engine, id).await, Some(1), "added once, with its saved pieces: no check");
+    assert_eq!(librqbit_progress(&engine, id).await, [0, 65536]);
+    assert_eq!(saved_pieces(dir.path(), &hash), 4);
     engine.stop().await;
 }
 
-/// Waits up to 10 seconds for [`let_go`]: librqbit is done sampling the pieces it saved of torrent
-/// `id`. Its row is its record's until then.
-async fn until_added_back(engine: &Engine, id: u64) {
-    for _ in 0..1000 {
-        if let_go(engine, id).await {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("torrent {id} never added back");
-}
-
-/// Waits up to 10 seconds for torrent `id`'s record to have nothing left to let go of.
-async fn until_let_go_of_record(engine: &Engine, id: u64) {
-    for _ in 0..1000 {
-        if engine.inspect(move |a| a.torrents.get(&id).is_some_and(|t| t.record.letting_go == letgo::State::Holding)).await {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("torrent {id} never let go");
+/// Rule 6: a let-go whose pieces can't be put back once the torrent is out (a test's fault) adds it
+/// back to check in full, not as an error: it seeds the other file, and none of the gone one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_let_go_that_cant_put_back_the_pieces_checks_the_torrent() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let source = valid_pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.inspect(|a| a.fail_letting_go = true).await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
+    until_let_go(&engine, id, 0).await;
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    assert_eq!(librqbit_progress(&engine, id).await, [0, 65536]);
+    assert!(!engine.inspect(|a| a.fail_letting_go).await, "the fault was met");
+    engine.stop().await;
 }
 
 /// S1 of #223 still holds once a file is let go of: the torrent's peers drop once, as it's taken out
@@ -284,7 +253,7 @@ async fn peers_connect_again_once_a_file_moved_to_the_trash_is_let_go_of_and_get
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
     // Let go of, as far as the engine goes: closed, nothing left in its record. What follows is the
     // peer's.
-    let holding = || engine.inspect(move |a| a.torrents.get(&id).is_some_and(|t| t.record.letting_go == letgo::State::Holding));
+    let holding = || let_go(&engine, id);
     for _ in 0..1000 {
         if open() == 0 && holding().await {
             break;
@@ -311,11 +280,12 @@ async fn peers_connect_again_once_a_file_moved_to_the_trash_is_let_go_of_and_get
     leecher.stop().await;
 }
 
-/// A file emptied from the Trash while a step runs on its torrent's lane (another Move to Trash,
-/// held after its move) is closed at once, and the torrent is taken out of librqbit only once the
-/// step is over.
+/// Rule 6: a file set Off and deleted by hand while a step runs on its torrent's lane (a Move to Trash
+/// of the other file, held as it moves) isn't let go of then: nothing is recorded, and the torrent
+/// stays in librqbit through the size checks. The step lets go of both before it ends, and is
+/// answered once that's over.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_emptied_while_a_step_runs_on_its_lane_is_closed_and_let_go_of_once_the_step_is_over() {
+async fn a_file_gone_while_a_step_runs_on_its_lane_is_let_go_of_as_the_step_ends() {
     let dir = temp();
     let trash = super::super::trash::Gate::default();
     let _opens = OpensTrash(trash.clone());
@@ -323,30 +293,23 @@ async fn a_file_emptied_while_a_step_runs_on_its_lane_is_closed_and_let_go_of_on
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
-    let item = in_trash(dir.path(), &name(&engine, id, 0).await);
-    let open = open_on(&item);
+    engine.command(id, TorrentCommand::SetPriority { files: vec![0], priority: Priority::Off }).await.unwrap();
     let before = librqbit_handle(&engine, id).await;
     super::super::trash::hold(&trash, true);
     let moving = engine.sent(id, TorrentCommand::TrashFiles { files: vec![1] }).await;
     held_at_the_gate(&trash).await;
-    std::fs::remove_file(&item).unwrap();
-    for _ in 0..1000 {
-        if open() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(open(), 0, "closed while the step runs");
-    // A let-go is taken at the size checks.
+    std::fs::remove_file(dir.path().join("downloads/pack").join(name(&engine, id, 0).await)).unwrap();
     for _ in 0..3 {
         size_checks(&engine, 1).await;
         assert_eq!(librqbit_handle(&engine, id).await, before, "not taken out of librqbit while a step runs on its lane");
+        assert!(!engine.inspect(move |a| a.torrents[&id].record.letting_go).await, "nothing recorded");
     }
+    assert_eq!(progress(&engine, id).await[0], 0, "shown none of it at once");
     super::super::trash::hold(&trash, false);
     moving.await.unwrap();
+    assert_ne!(librqbit_handle(&engine, id).await, before, "taken out and added back before the step's answer");
     until_let_go(&engine, id, 0).await;
-    assert_ne!(librqbit_handle(&engine, id).await, before, "taken out and added back once it's over");
+    assert_eq!(librqbit_progress(&engine, id).await, [0, 0], "neither had");
     engine.stop().await;
 }
 
@@ -391,68 +354,6 @@ async fn a_torrent_added_back_with_pieces_librqbit_cant_trust_shows_its_check() 
     until(&engine, id, |s| *s != Status::Checking).await;
     until_let_go(&engine, id, 0).await;
     assert_eq!(progress(&engine, id).await, [0, 0], "the check found neither");
-    engine.stop().await;
-}
-
-/// An engine in `dir` started after a crash took a torrent out of librqbit as it let go of its first
-/// file, whose add-back then fails (a folder where librqbit's saved pieces go): the torrent, an
-/// error, kept aside; the engine; and the torrent's other file, still at its path.
-async fn kept_in_error(dir: &Path, reads: Arc<std::sync::atomic::AtomicUsize>) -> (u64, Engine, PathBuf) {
-    let (id, hash) = crashed_letting_go(dir, CrashAt::AddingBack).await;
-    std::fs::create_dir_all(super::super::bitv::path(&dir.join("data/session"), &hash)).unwrap();
-    let engine = engine_counting(dir, reads).await;
-    until(&engine, id, |s| matches!(s, Status::Error { .. })).await;
-    let pack = dir.join("downloads/pack");
-    let other = ["a.bin", "b.bin"].iter().map(|n| pack.join(n)).find(|p| p.exists()).expect("the other file");
-    // The trouble goes, for what follows.
-    std::fs::remove_dir(super::super::bitv::path(&dir.join("data/session"), &hash)).unwrap();
-    (id, engine, other)
-}
-
-/// A Delete of a torrent whose add-back failed after a crash moves its files to the Trash as any
-/// Delete does, from what was kept of it, and ⌘Z brings it all back: the file, and the torrent with
-/// the pieces it had, unchecked (a few read, as librqbit samples them).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_delete_of_a_torrent_whose_add_back_failed_moves_its_files_and_is_undone() {
-    let dir = temp();
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let (id, engine, other) = kept_in_error(dir.path(), reads.clone()).await;
-    engine.command(id, TorrentCommand::Delete).await.unwrap();
-    assert!(!other.exists(), "moved");
-    // Its folder whole, as it holds nothing else.
-    in_trash(dir.path(), "pack");
-    assert!(!engine.listing().await.iter().any(|t| t.id == id), "off the list");
-    assert_eq!(stack(&engine).await.last(), Some(&proto::UndoAction::Delete));
-    reads.store(0, Ordering::SeqCst);
-    engine.undo().await.unwrap();
-    assert!(other.exists(), "back at its path");
-    until_added_back(&engine, id).await;
-    until(&engine, id, |s| *s == Status::Seeding).await;
-    assert_eq!(progress(&engine, id).await, [0, 65536]);
-    let read = reads.load(Ordering::SeqCst);
-    assert!((1..=4).contains(&read), "back with the pieces it had, not checked: {read} reads");
-    until_let_go_of_record(&engine, id).await;
-    engine.stop().await;
-}
-
-/// A Remove of a torrent whose add-back failed after a crash is undone from what was kept of it,
-/// not its magnet: it's back with the pieces it had, nothing downloaded again, unchecked.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_remove_of_a_torrent_whose_add_back_failed_is_undone_from_what_was_kept() {
-    let dir = temp();
-    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let (id, engine, other) = kept_in_error(dir.path(), reads.clone()).await;
-    engine.command(id, TorrentCommand::Remove).await.unwrap();
-    assert!(!engine.listing().await.iter().any(|t| t.id == id), "off the list");
-    assert!(other.exists(), "its files stay");
-    reads.store(0, Ordering::SeqCst);
-    engine.undo().await.unwrap();
-    until_added_back(&engine, id).await;
-    until(&engine, id, |s| *s == Status::Seeding).await;
-    assert_eq!(progress(&engine, id).await, [0, 65536]);
-    let read = reads.load(Ordering::SeqCst);
-    assert!((1..=4).contains(&read), "back with the pieces it had, not checked: {read} reads");
-    until_let_go_of_record(&engine, id).await;
     engine.stop().await;
 }
 
@@ -583,12 +484,7 @@ async fn a_file_set_off_then_moved_away_by_hand_is_let_go_of() {
             false => std::fs::rename(&path, finders.join("a.bin")).unwrap(),
             true => std::fs::remove_file(&path).unwrap(),
         }
-        for _ in 0..1000 {
-            if engine.inspect(move |a| a.torrents[&id].record.letting_go != letgo::State::Holding).await {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        size_checks(&engine, 1).await;
         assert_eq!(progress(&engine, id).await, [0, 65536], "found gone, its row shows none of it at once");
         assert_eq!(librqbit_has(&engine, id).await[0], 65536, "librqbit lets go once the gate opens");
         engine.inspect(|a| a.letting_go_held = false).await;
@@ -606,27 +502,27 @@ async fn a_file_set_off_then_moved_away_by_hand_is_let_go_of() {
     }
 }
 
-/// #276 review: a file set Off and deleted while the service was stopped is let go of at the start,
-/// before librqbit is given the pieces it saved, not at the first size check: with that an hour
-/// away, librqbit has none of the file, and what it saved doesn't either.
+/// Rule 10: a file set Off and deleted while the service was stopped is still noted, so the start
+/// checks the torrent in full, before librqbit is given the pieces it saved: it then has none of the
+/// file, and saves none, with no size check needed (one an hour away).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_set_off_and_deleted_while_the_service_was_stopped_is_let_go_of_at_the_start() {
+async fn a_file_set_off_and_deleted_while_the_service_was_stopped_is_checked_at_the_start() {
     let dir = temp();
     let source = valid_pack(dir.path()).await;
-    let (id, hash, path) = {
+    let (id, path) = {
         let engine = engine(dir.path()).await;
         let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
         wait_for(&engine, id, Status::Seeding).await;
-        let hash = find(&engine, id).await.info_hash;
         engine.command(id, TorrentCommand::SetPriority { files: vec![0], priority: Priority::Off }).await.unwrap();
         let path = dir.path().join("downloads/pack").join(name(&engine, id, 0).await);
         engine.stop().await;
-        (id, hash, path)
+        (id, path)
     };
     std::fs::remove_file(&path).unwrap();
     let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
-    assert_eq!(saved_pieces(dir.path(), &hash), 4, "the other file's pieces only, before any size check");
     assert_eq!(librqbit_has_once_added(&engine, id).await[0], 0, "librqbit has none of the file it was added with");
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    assert_eq!(librqbit_progress(&engine, id).await, [0, 65536], "librqbit has none of the file");
     assert_eq!(progress(&engine, id).await, [0, 65536]);
     engine.stop().await;
 }

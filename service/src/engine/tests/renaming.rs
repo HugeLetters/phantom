@@ -426,7 +426,7 @@ async fn a_file_put_back_under_a_rename_is_counted_whichever_order_they_are_undo
                 // The trashed file let go of first: librqbit has the torrent back without its pieces.
                 let let_go = move |a: &mut super::super::actor::Actor| {
                     let t = &a.torrents[&id];
-                    t.record.letting_go == super::super::machine::letgo::State::Holding
+                    !t.record.letting_go
                         // No progress listed yet while librqbit is still starting it.
                         && t.lib.torrent().is_some_and(|h| h.stats().file_progress.get(file) == Some(&0))
                 };

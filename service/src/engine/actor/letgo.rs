@@ -135,7 +135,7 @@ impl Actor {
     /// moved away by hand, or to the Trash), with a piece librqbit has wholly inside them. A piece
     /// shared with a neighbour doesn't count: one the torrent gets downloads it again after a let-go.
     /// Read each time, never stored. None of one librqbit doesn't hold, or whose destination is away.
-    pub(super) fn off_gone(&self, id: TorrentId) -> BTreeSet<usize> {
+    pub(in super::super) fn off_gone(&self, id: TorrentId) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeSet::new() };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return BTreeSet::new() };
         if files::unavailable(&torrent.record.destination).is_some() {

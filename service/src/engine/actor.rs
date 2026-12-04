@@ -65,8 +65,8 @@ use tracing::{debug, warn};
 use super::bitv;
 use super::files::{self, Expected, Guard, Watcher};
 use super::held::Held;
-use super::machine::librqbit::{self as lib, Librqbit};
 use super::machine::add;
+use super::machine::librqbit::{self as lib, Librqbit};
 use super::notes;
 use super::slots::{Granting, Refused};
 use super::snapshot::{Published, Snapshot};
@@ -2513,8 +2513,15 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, found:
     let noted_there = |i: usize| {
         paths.get(i).is_some_and(|p| notes::noted(record.notes.get(&i), notes::Identity::at(p).as_ref()) == lifecycle::disk::Noted::Same)
     };
-    let absent: BTreeSet<usize> =
+    let mut absent: BTreeSet<usize> =
         identities.iter().filter(|(i, at)| asked && at.is_none() && normal.contains(i) && !noted_there(**i)).map(|(i, _)| *i).collect();
+    // One set Off that's gone from its path loses its note by any check (rule 6): no file there
+    // answers to it, and the check leaves none of its pieces, so no let-go would drop it, and rule 10
+    // would check the torrent at every start.
+    if files::unavailable(&record.destination).is_none() {
+        let gone = |i: usize| paths.get(i).is_some_and(|p| std::fs::symlink_metadata(p).is_err());
+        absent.extend(record.notes.keys().copied().filter(|i| !normal.contains(i) && gone(*i)));
+    }
     notes::checked(&mut torrent.record.notes, &read(true), &judged.own, &absent);
     // A file set Off that it read and found its own is noted too, so it's the torrent's once it's set
     // Normal again (one put back by hand meanwhile, say). One it found not its own loses its note

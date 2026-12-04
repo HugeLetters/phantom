@@ -134,6 +134,11 @@ impl Actor {
         // Closed as they went: their pieces are let go of before the step ends, the lane its own.
         self.size_check(id).await;
         self.let_go_of(id, Some(seq)).await;
+        // Killed as a crash: nothing more is carried out, as nothing would be.
+        #[cfg(test)]
+        if self.killed {
+            return;
+        }
         let aborted = self.steps.machine().steps.get(&seq).is_some_and(|s| s.phase == ::undo::StepPhase::Aborting);
         let name = self.torrents.get(&id).map(name_of);
         let over = match (name.clone(), self.torrents.get(&id).map(|t| t.record.info_hash.clone()), running) {
