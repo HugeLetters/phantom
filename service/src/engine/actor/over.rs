@@ -90,7 +90,7 @@ impl Actor {
         let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
         for (i, file) in made {
             if let Some(file) = file {
-                torrent.record.notes.insert(i, Note { file, why: Why::Chosen });
+                torrent.record.notes.insert(i, Note { file, why: Why::Chosen, kept: None });
             }
         }
         let name = torrent.name().unwrap_or_else(|| format!("torrent {id}"));
