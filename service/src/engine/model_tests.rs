@@ -2207,7 +2207,7 @@ impl ReferenceStateMachine for EngineModel {
         // Undo, more often once there's something to undo; and one a crash cuts short.
         steps.push((if model.undo.is_empty() { 1 } else { 5 }, Just(Step::Undo).boxed()));
         if !model.undo.is_empty() {
-            steps.push((3, Just(Step::UndoCutShort).boxed()));
+            steps.push((6, Just(Step::UndoCutShort).boxed()));
         }
         // What's at the path of an item in the trash: Finder's Put Back (the item at its path already),
         // or a file written there by hand (FillPath: something else at its path).
@@ -2230,6 +2230,18 @@ impl ReferenceStateMachine for EngineModel {
                 });
                 steps.push((3, fill.boxed()));
             }
+            // And ⌘Z right after, or a crash cutting it short, so each of rule 9's rows is reached.
+            let then = prop_oneof![Just(Step::Undo), Just(Step::UndoCutShort)];
+            let paired = (proptest::sample::select(at_paths), any::<bool>(), then).prop_map(|((pack, file), by_hand, then)| {
+                let first = match (file, by_hand) {
+                    (Some(file), false) => Step::Overwrite { pack, file },
+                    // Another folder at a folder item's path: the undo merges into it.
+                    (None, false) => Step::Overwrite { pack, file: 0 },
+                    (file, true) => Step::PutBackByHand { pack, file },
+                };
+                Step::Burst(vec![first, then])
+            });
+            steps.push((10, paired.boxed()));
         }
         // The rarer states, reached more often: a Delete into a held trash, a stop or a crash
         // while one waits, and a partial Delete's drive going and coming back.
