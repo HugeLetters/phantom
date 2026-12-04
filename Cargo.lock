@@ -2902,7 +2902,7 @@ dependencies = [
 [[package]]
 name = "librqbit"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -2965,7 +2965,7 @@ dependencies = [
 [[package]]
 name = "librqbit-bencode"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -2981,7 +2981,7 @@ dependencies = [
 [[package]]
 name = "librqbit-buffers"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "bytes",
  "librqbit-clone-to-owned",
@@ -2992,7 +2992,7 @@ dependencies = [
 [[package]]
 name = "librqbit-clone-to-owned"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "bytes",
 ]
@@ -3000,7 +3000,7 @@ dependencies = [
 [[package]]
 name = "librqbit-core"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3029,7 +3029,7 @@ dependencies = [
 [[package]]
 name = "librqbit-dht"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "backon",
@@ -3076,7 +3076,7 @@ dependencies = [
 [[package]]
 name = "librqbit-lsd"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "atoi",
@@ -3095,7 +3095,7 @@ dependencies = [
 [[package]]
 name = "librqbit-peer-protocol"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "bitvec",
@@ -3115,7 +3115,7 @@ dependencies = [
 [[package]]
 name = "librqbit-sha1-wrapper"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "assert_cfg",
  "aws-lc-rs",
@@ -3125,7 +3125,7 @@ dependencies = [
 [[package]]
 name = "librqbit-tracker-comms"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3153,7 +3153,7 @@ dependencies = [
 [[package]]
 name = "librqbit-upnp"
 version = "9.1.0"
-source = "git+https://github.com/HugeLetters/rqbit?rev=151c53fe3dbbb80e49d064c393bfb2ba1666d096#151c53fe3dbbb80e49d064c393bfb2ba1666d096"
+source = "git+https://github.com/HugeLetters/rqbit?rev=269284803431aada3eb5b49204d1914eddb6d59a#269284803431aada3eb5b49204d1914eddb6d59a"
 dependencies = [
  "anyhow",
  "bstr",
