@@ -65,8 +65,8 @@ use tracing::{debug, warn};
 use super::bitv;
 use super::files::{self, Expected, Guard, Watcher};
 use super::held::Held;
+use super::machine::add;
 use super::machine::librqbit::{self as lib, Librqbit};
-use super::machine::{self, add};
 use super::notes;
 use super::slots::{Granting, Refused};
 use super::snapshot::{Published, Snapshot};
@@ -303,10 +303,13 @@ pub(super) struct Actor {
     /// Where a test kills it while it lets go of a file; `.1` says it did.
     #[cfg(test)]
     pub(super) crash_letting_go: Option<(letgo::CrashAt, Arc<std::sync::atomic::AtomicBool>)>,
-    /// A test's gate on letting go: while it's held, what's to be let go of is written ahead and
-    /// waits, the torrent left in librqbit as it is, until the test opens it.
+    /// A test's gate on letting go: while it's held, nothing is let go of, the torrent left in
+    /// librqbit as it is, until the test opens it.
     #[cfg(test)]
     pub(super) letting_go_held: bool,
+    /// A test's fault: the next let-go fails to put back the pieces it kept aside.
+    #[cfg(test)]
+    pub(super) fail_letting_go: bool,
     /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,
     /// and its torrent isn't started, until the test opens it ([`Actor::release_noting`]).
     #[cfg(test)]
@@ -619,6 +622,8 @@ impl Actor {
             #[cfg(test)]
             letting_go_held: false,
             #[cfg(test)]
+            fail_letting_go: false,
+            #[cfg(test)]
             noting_held: false,
             #[cfg(test)]
             on_noted: None,
@@ -763,8 +768,6 @@ impl Actor {
                     self.watch_folders();
                     self.size_check_all().await;
                     self.keep_regularly();
-                    // A file let go of is, once its torrent can be taken out.
-                    self.let_go().await;
                     #[cfg(test)]
                     if self.killed {
                         return;
@@ -798,21 +801,13 @@ impl Actor {
             *last = wanted;
             changed
         });
-        // With the files each misses (deleted by hand while it's stopped in librqbit), and those it
-        // lets go of, which the probe closes if they're gone for good.
+        // With the files each misses (deleted by hand while it's stopped in librqbit), which the probe
+        // closes if they're gone for good.
         let probed: letgo::Wanted = self
             .torrents
             .values()
             .filter(|t| t.lib.torrent().is_some())
-            .map(|t| {
-                let letting: Vec<usize> = match &t.record.letting_go {
-                    machine::letgo::State::Gone { pieces } | machine::letgo::State::Stashed { pieces, .. } => {
-                        pieces.keys().copied().collect()
-                    }
-                    machine::letgo::State::Holding => Vec::new(),
-                };
-                (t.record.info_hash.clone(), missing(&t.lifecycle.phase).into_iter().chain(letting).collect())
-            })
+            .map(|t| (t.record.info_hash.clone(), missing(&t.lifecycle.phase)))
             .collect();
         self.gone_probes.send_if_modified(|last| {
             let changed = *last != probed;
@@ -1301,18 +1296,9 @@ impl Actor {
                 (lib::Do::Resume, _) => self.add_to_librqbit(id, false).await?,
                 (lib::Do::Check, _) => self.add_to_librqbit(id, true).await?,
                 (lib::Do::TakeOut, _) => self.take_out(id).await?,
-                // Not while it has pieces to let go of (#234): librqbit would offer some it can't read,
-                // and drop each peer that asks. It starts once it's added back without them.
-                (lib::Do::Start, Some(_)) if matches!(torrent.record.letting_go, machine::letgo::State::Gone { .. }) => return Ok(()),
-                // Nor is a file to let go of, set Normal again, handed to it as it runs (#402): one in use
-                // isn't closed yet, and would be downloaded into where it went. Added back, it gets it.
-                (lib::Do::Priorities, Some(handle))
-                    if handle.live().is_some()
-                        && matches!(&torrent.record.letting_go, machine::letgo::State::Gone { pieces }
-                            if pieces.keys().any(|i| torrent.record.gets(*i))) =>
-                {
-                    return Ok(());
-                }
+                // Not while it has pieces to let go of (#234, rule 6): librqbit would offer some it can't
+                // read, and drop each peer that asks. It starts once it's added back without them.
+                (lib::Do::Start, Some(_)) if !self.off_gone(id).is_empty() => return Ok(()),
                 // Nor with a file there of a size it can't have (#374), nor is such a file handed to it
                 // as it runs: it would be downloaded into until the next size check, which judges the
                 // files the same way and makes it Missing files, or, put right by then, carries this out.
@@ -1434,7 +1420,7 @@ impl Actor {
         match lib::reconcile(&t.lifecycle, &t.lib, &t.record.normal()) {
             _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
             Some(lib::Do::Resume) => to_run,
-            Some(lib::Do::Start) => !matches!(t.record.letting_go, machine::letgo::State::Gone { .. }) && !self.any_impossible(id),
+            Some(lib::Do::Start) => self.off_gone(id).is_empty() && !self.any_impossible(id),
             Some(lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop | lib::Do::Priorities) | None => false,
         }
     }
@@ -1537,15 +1523,6 @@ impl Actor {
         if asked && gone.iter().any(|i| record.notes.contains_key(i)) && files::unavailable(&record.destination).is_none() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.notes.retain(|i, _| !gone.contains(i));
-            self.save();
-        }
-        let record = &self.torrents[&id].record;
-        // A check finds what's on disk: nothing is left to let go of (#234), a file gone for good
-        // having none of its pieces once it's checked. So does librqbit's own, with nothing saved: one
-        // put back at its path is read there, as the undo of a Remove that came before the let-go
-        // ended does (#622).
-        if (checks || !saved.exists()) && matches!(record.letting_go, machine::letgo::State::Gone { .. }) {
-            self.torrents.get_mut(&id).expect("just found").record.letting_go = machine::letgo::State::Holding;
             self.save();
         }
         let record = &self.torrents[&id].record;
@@ -1789,7 +1766,8 @@ impl Actor {
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
         }
-        self.off_gone(id);
+        // A file set Off found gone is let go of now, if the torrent is free (rule 6).
+        self.let_go_of(id, None).await;
     }
 
     /// Which of the torrent's files are at their paths now, every one, set Off or not: for what
@@ -2160,7 +2138,6 @@ impl Actor {
         // whose files librqbit makes again.
         let (hash, kept) = (torrent.record.info_hash.clone(), torrent.record.stash.is_some());
         // Kept aside for Undo while it's whole: once, before its first Delete, with the pieces it has.
-        self.finish_letting_go(id).await;
         let stash = if kept { None } else { self.stash_of(id) };
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.record.deleting = goes.files.clone();
@@ -2328,71 +2305,41 @@ impl Actor {
             .map(|(i, _)| i)
             .collect();
         let torrent = self.torrents.get_mut(&id).expect("just found");
-        // A file missing, set Off: librqbit would offer its pieces once the torrent runs, and can't
-        // read them once the file is closed. It's let go of, written ahead, before it starts again.
-        let set_off = |i: &usize| priority == Priority::Off && indices.contains(i) && !back.contains(i);
-        let gone: machine::letgo::Pieces = match &torrent.record.info {
-            Some(info) => missing(&torrent.lifecycle.phase)
-                .into_iter()
-                .filter(set_off)
-                .filter_map(|i| Some((i, info.files.get(i)?.pieces.clone())))
-                .map(|(i, r)| (i, (r.start, r.end)))
-                .collect(),
-            None => Default::default(),
-        };
+        let was_off: BTreeSet<usize> = indices.iter().copied().filter(|i| !torrent.record.gets(*i)).collect();
         torrent.record.gets = Gets::Only(normal);
-        if !gone.is_empty() {
-            torrent.record.let_go(gone);
-        }
-        if priority == Priority::Normal {
-            self.normal_again(id, indices, back);
-        }
+        let checks = priority == Priority::Normal && self.normal_again(id, &was_off, back);
         self.save();
+        // Rule 6: a file set Normal again that isn't at its path checks the torrent, which downloads
+        // what's missing.
+        if checks && let Err(e) = self.event(id, Event::Command(proto::Action::Check)).await {
+            warn!(id, error = ?e, "couldn't check the torrent once a file gone was set Normal again");
+        }
         self.carry_out(id).await
     }
 
-    /// Torrent `id`'s files `indices`, set Normal, that aren't at their paths (#276): each is
-    /// downloaded from nothing, not Missing files, which is for a file it gets that vanished.
-    /// librqbit's pieces of each are let go of, as they're of a file that's elsewhere or gone. So is
-    /// one it has open with none had
-    /// (#402), or it would be downloaded into where it went, not at its path. Each is made at its path
-    /// as the torrent is let run (its grant, #374), and the size check doesn't find it missing
-    /// meanwhile, none of it had. Not one just put `back` by an undo, nor one missing already: that
-    /// one vanished while it was Normal.
-    fn normal_again(&mut self, id: TorrentId, indices: &[usize], back: &BTreeSet<usize>) {
-        let Some(torrent) = self.torrents.get(&id) else { return };
-        let Some(info) = &torrent.record.info else { return };
+    /// Torrent `id`'s files `was_off`, set Normal again from Off, that aren't at their paths (#276):
+    /// each is downloaded from nothing, not Missing files, which is for a file it gets that vanished,
+    /// so its note goes (#374). Not one just put `back` by an undo, nor one missing already: that one
+    /// vanished while it was Normal. Whether there's any: the torrent is checked then (rule 6).
+    fn normal_again(&mut self, id: TorrentId, was_off: &BTreeSet<usize>, back: &BTreeSet<usize>) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        let Some(info) = &torrent.record.info else { return false };
         if files::unavailable(&torrent.record.destination).is_some() {
-            return;
+            return false;
         }
-        let (paths, have, missing) = (torrent.record.paths(), progress(torrent), missing(&torrent.lifecycle.phase));
-        let again: Vec<usize> = indices
+        let (paths, missing) = (torrent.record.paths(), missing(&torrent.lifecycle.phase));
+        let again: Vec<usize> = was_off
             .iter()
             .copied()
             .filter(|i| !back.contains(i) && !missing.contains(i) && info.files.get(*i).is_some_and(|f| !f.padding))
             .filter(|i| paths.get(*i).is_some_and(|p| files::stamp(p).is_none()))
             .collect();
         if again.is_empty() {
-            return;
+            return false;
         }
-        // Nor is a file noted of it there any more: got from nothing, not missing (#374).
         self.torrents.get_mut(&id).expect("just found").record.notes.retain(|i, _| !again.contains(i));
-        let Some(torrent) = self.torrents.get(&id) else { return };
-        let Some(info) = &torrent.record.info else { return };
-        let hash = torrent.record.info_hash.clone();
-        let open = self.guard.trashed().open(&hash);
-        let gone: machine::letgo::Pieces = again
-            .iter()
-            .filter(|i| open.contains(i) || have.get(**i).is_some_and(|had| *had > 0))
-            .map(|&i| (i, (info.files[i].pieces.start, info.files[i].pieces.end)))
-            .collect();
-        if !gone.is_empty() {
-            let closing = gone.keys().copied().collect();
-            let torrent = self.torrents.get_mut(&id).expect("just found");
-            torrent.record.let_go(gone);
-            self.guard.trashed().let_go(&hash, &closing);
-        }
         self.size_check_files(id, None);
+        true
     }
 
     /// Torrent `id` as it is, its files' priorities as `priorities` says where it has them, its
@@ -2478,8 +2425,14 @@ impl Torrent {
 /// added; every other one resumes from them. Reads no bytes. Not one whose crash-specific step comes
 /// first (a Move rolled back, a Delete), nor one Unchecked or partly deleted (not added till a Check),
 /// nor one away (`unavailable`, by info hash), nor one without its .torrent.
-pub(super) fn checks_at_start(records: &[Record], session: &Path, unavailable: &BTreeMap<String, Unavailable>) {
+///
+/// One whose let-go a crash cut short (rule 6, its `letting_go` flag) is checked in full whatever else
+/// holds, and its flag cleared: what librqbit saved may have the pieces of a file that's gone.
+pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailable: &BTreeMap<String, Unavailable>) {
     for record in records {
+        if std::mem::take(&mut record.letting_go) {
+            bitv::forget(&bitv::path(session, &record.info_hash));
+        }
         if record.info.is_none()
             || record.moving.is_some()
             || !record.deleting.is_empty()
@@ -2560,8 +2513,15 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, found:
     let noted_there = |i: usize| {
         paths.get(i).is_some_and(|p| notes::noted(record.notes.get(&i), notes::Identity::at(p).as_ref()) == lifecycle::disk::Noted::Same)
     };
-    let absent: BTreeSet<usize> =
+    let mut absent: BTreeSet<usize> =
         identities.iter().filter(|(i, at)| asked && at.is_none() && normal.contains(i) && !noted_there(**i)).map(|(i, _)| *i).collect();
+    // One set Off that's gone from its path loses its note by any check (rule 6): no file there
+    // answers to it, and the check leaves none of its pieces, so no let-go would drop it, and rule 10
+    // would check the torrent at every start.
+    if files::unavailable(&record.destination).is_none() {
+        let gone = |i: usize| paths.get(i).is_some_and(|p| std::fs::symlink_metadata(p).is_err());
+        absent.extend(record.notes.keys().copied().filter(|i| !normal.contains(i) && gone(*i)));
+    }
     notes::checked(&mut torrent.record.notes, &read(true), &judged.own, &absent);
     // A file set Off that it read and found its own is noted too, so it's the torrent's once it's set
     // Normal again (one put back by hand meanwhile, say). One it found not its own loses its note
@@ -2793,7 +2753,7 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
 /// one commands waiting for it will leave it in, #190), its own lifecycle telling a check under way.
 fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Shown {
     let phase = &t.lifecycle.phase;
-    let (missing, theirs, letting) = (missing(phase), gate::mismatched(phase), t.record.letting_go.files());
+    let (missing, theirs) = (missing(phase), gate::mismatched(phase));
     let check = match lifecycle.status(t.polled.finished) {
         _ if lifecycle.phase.unchecked() => counting::Check::Cancelled,
         Some(Status::Checking) if t.lifecycle.status(t.polled.finished) == Some(Status::Checking) => {
@@ -2815,8 +2775,9 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
         () if missing.contains(&i) => counting::At::Missing,
         () if theirs.contains(&i) => counting::At::NotItsOwn,
         () if t.polled.uncounted.contains(&i) => counting::At::Unreadable,
-        // Its pieces go once it's added back, whatever librqbit says till then.
-        () if letting.contains(&i) => counting::At::LetGo,
+        // Set Off and not at its path: its pieces go once it's let go of, whatever librqbit says till
+        // then (rule 6). Not one away, whose paths nothing looks at.
+        () if !t.record.gets(i) && !t.there.contains(&i) && librqbit != counting::Held::Away => counting::At::LetGo,
         () => counting::At::Present,
     };
     let facts: Vec<counting::File> = files
@@ -2837,17 +2798,16 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
 }
 
 /// The torrent's files (as [`files`]) with `had` of each, by index, as counted with nothing else
-/// known of them: none of one let go of.
+/// known of them.
 fn had_of(record: &Record, had: &[u64]) -> Vec<File> {
     let mut files = files(record, had, &BTreeSet::new());
-    let letting = record.letting_go.files();
     let facts: Vec<counting::File> = files
         .iter()
         .map(|f| counting::File {
             size: f.size_bytes,
             had: f.progress_bytes,
             wanted: f.priority,
-            at: if letting.contains(&f.index) { counting::At::LetGo } else { counting::At::Present },
+            at: counting::At::Present,
             note: counting::Note::Same,
         })
         .collect();

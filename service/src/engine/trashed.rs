@@ -4,7 +4,7 @@
 //! - A Move to Trash [takes](Trashed::take) each file with librqbit's changes to the torrent's files
 //!   held still around it, and closes it as it goes: librqbit's storage has nothing of it open once
 //!   it's in the Trash, so nothing reads it, writes it or seeds it from there, and whatever was kept
-//!   aside of it goes. The actor then lets go of its pieces (`machine::letgo`). Its undo puts it
+//!   aside of it goes. The actor then lets go of its pieces (`actor/letgo.rs`). Its undo puts it
 //!   back and checks the torrent, which reads it at its path.
 //! - A file deleted by hand while librqbit has it open is [closed](Trashed::close_deleted) off the actor, so
 //!   its space is freed (#244).
@@ -353,18 +353,6 @@ impl Trashed {
         replaced
     }
 
-    /// The files librqbit's storage of torrent `info_hash` has open, by index, wherever they are now;
-    /// one being opened or closed now counts. Only what's in memory, so the actor may ask.
-    pub fn open(&self, info_hash: &str) -> BTreeSet<usize> {
-        let mut open = BTreeSet::new();
-        self.torrent(info_hash).slots.each(|index, _, file| {
-            if file.try_read().map_or(true, |opened| matches!(&*opened, Opened::Open(_) | Opened::Closed(Some(_)))) {
-                open.insert(index);
-            }
-        });
-        open
-    }
-
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
     /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't, by index. On a
     /// blocking task, never the actor's.
@@ -372,11 +360,9 @@ impl Trashed {
         granting.grant(&self.torrent(info_hash).slots, files)
     }
 
-    /// A probe of torrent `info_hash` off the actor: closes the files `closable` (those missing, or
-    /// let go of) that are gone for good (deleted by hand while librqbit has them open: no name left
+    /// A probe of torrent `info_hash` off the actor: closes the files `closable` (those missing) that are gone for good (deleted by hand while librqbit has them open: no name left
     /// anywhere), so their space is freed at once; one moved elsewhere has its space still, and stays
-    /// open. Probes each (`fstat`), so never on the actor; waits for nothing, as [`Trashed::let_go`]:
-    /// one librqbit is reading or opening now is left for the next probe. Which of them it closed.
+    /// open. Probes each (`fstat`), so never on the actor; waits for nothing: one librqbit is reading or opening now is left for the next probe. Which of them it closed.
     pub fn close_deleted(&self, info_hash: &str, closable: &BTreeSet<usize>) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeSet::new() };
         let mut closed = BTreeSet::new();
@@ -438,32 +424,6 @@ impl Trashed {
     #[cfg(test)]
     pub fn writing(&self, info_hash: &str, f: impl FnOnce()) {
         self.torrent(info_hash).slots.writing(f);
-    }
-
-    /// Closes the files `files` (by index) of torrent `info_hash`, let go of (set Off and gone from
-    /// their paths), so librqbit reads none of them any more, and the torrent is to be added back
-    /// without their pieces. Touches no disk. Waits for nothing: one librqbit is reading or opening
-    /// now is left open, for the next probe to find again. Which of them it closed.
-    pub fn let_go(&self, info_hash: &str, files: &BTreeSet<usize>) -> BTreeSet<usize> {
-        let torrent = self.torrent(info_hash);
-        let mut closed = BTreeSet::new();
-        torrent.slots.each(|index, _, file| {
-            if !files.contains(&index) {
-                return;
-            }
-            // Swapped under the slot's own lock, which every read and write of it holds: the next
-            // one finds it not there (and a write makes it again at its path, as for any file set
-            // Off that isn't there).
-            if let Ok(mut opened) = file.try_write()
-                && matches!(*opened, Opened::Open(_) | Opened::Closed(Some(_)))
-            {
-                *opened = Opened::Closed(None);
-                closed.insert(index);
-            }
-        });
-        // Its pieces are let go of: nothing kept of it is read or written in any more.
-        closed.iter().for_each(|index| torrent.slots.parts().forget(*index));
-        closed
     }
 
     /// librqbit's storage of torrent `info_hash`'s files, laid out as `layout`, in `destination`.

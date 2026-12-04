@@ -5,10 +5,11 @@
 //! moment its command came, and its torrent's other commands wait on its lane. What moved is one
 //! entry that puts the files back and each file's priority as it was ([`Back::Files`]).
 //!
-//! Each file is closed as it moves (`Trashed::take`), and its pieces are let go of once the move
-//! ends (`letgo.rs`, ADR 0014): nothing reads or seeds it from the Trash. Each item is written ahead
-//! into the step as it moves, as a Delete's are: a crash in between ends the step with what it
-//! moved, which Undo puts back, and the next start lets go of what moved (`letgo::clear_at_start`).
+//! Each file is closed as it moves (`Trashed::take`), and its pieces are let go of before the step
+//! ends (`letgo.rs`, rule 6): nothing reads or seeds it from the Trash, and an undo of it waits for
+//! that. Each item is written ahead into the step as it moves, as a Delete's are: a crash in between
+//! ends the step with what it moved, which Undo puts back, and the next start checks the torrent
+//! (rule 10: a file set Off and noted is gone).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -130,10 +131,14 @@ impl Actor {
         let Ended { id, carried: trash::Carried { moved, kept } } = ended;
         let Some(Pending { seq, previous, notes, .. }) = self.file_trashes.remove(&id) else { return };
         let running = self.action_part(seq, id).cloned();
-        // Closed as they went: their pieces are let go of, written ahead before the step ends.
-        let gone: BTreeSet<usize> =
-            previous.iter().filter(|(_, _, path)| moved.iter().any(|t| &t.from == path)).map(|(i, _, _)| *i).collect();
-        self.let_go_of_trashed(id, &gone);
+        // Closed as they went: their pieces are let go of before the step ends, the lane its own.
+        self.size_check(id).await;
+        self.let_go_of(id, Some(seq)).await;
+        // Killed as a crash: nothing more is carried out, as nothing would be.
+        #[cfg(test)]
+        if self.killed {
+            return;
+        }
         let aborted = self.steps.machine().steps.get(&seq).is_some_and(|s| s.phase == ::undo::StepPhase::Aborting);
         let name = self.torrents.get(&id).map(name_of);
         let over = match (name.clone(), self.torrents.get(&id).map(|t| t.record.info_hash.clone()), running) {

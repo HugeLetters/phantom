@@ -142,13 +142,11 @@ async fn a_dangling_link_in_place_of_a_torrents_folder_has_nothing_made_where_it
     engine.stop().await;
 }
 
-/// An Off file with a link at its path, sharing a piece with a wanted file: the piece's write
-/// can't go through the link, so the torrent is in Error (Resume tries again, as for a folder at
-/// the path), and what the link points to stays as it was (bytes and modification time). The
-/// Error comes when the piece's writes, kept aside again at each poll, pass the file's cap
-/// (4 × its length + 64 KiB). The torrent is one piece, nearly all of it b.bin, so that is 5
-/// polls, not the 14 of pieces of 16 KiB with b.bin 40 KiB (#604): on a loaded runner that
-/// took past any wait (at the real 500 ms poll, 9 s).
+/// An Off file with a link at its path, sharing its only piece with a wanted file: the piece's write
+/// can't go through the link, so its part is kept aside, and what the link points to stays as it was
+/// (bytes and modification time). The torrent seeds the wanted file. Its piece is shared, so it isn't
+/// let go of (rule 6): before ADR 0015 step 3 it was, at every size check, and the piece's writes, kept
+/// aside again each time, passed the file's cap and ended in Error.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     let dir = temp();
@@ -179,15 +177,15 @@ async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     std::fs::remove_file(file(dir.path(), "b.bin")).unwrap();
     std::os::unix::fs::symlink(&target, file(dir.path(), "b.bin")).unwrap();
 
-    for resume in ["Resume", "Resume again"] {
-        engine.command(id, TorrentCommand::Resume).await.unwrap();
-        until(&engine, id, |s| matches!(s, Status::Error { .. })).await;
-        // A write that must not happen is nothing to wait on: what the engine does by itself
-        // meanwhile has its turn.
-        super::settled(&engine).await;
-        assert!(matches!(find(&engine, id).await.status, Status::Error { .. }), "{resume}: still Error");
-        assert_eq!(as_it_is(&target), was, "{resume}: the file the link points to, as it was");
-        still_a_link(dir.path(), &target);
-    }
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    let added = engine.inspect(move |a| a.torrents[&id].added).await;
+    // A write that must not happen is nothing to wait on: what the engine does by itself
+    // meanwhile has its turn.
+    super::settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding, "still Seeding");
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].added).await, added, "not let go of: its piece is shared");
+    assert_eq!(as_it_is(&target), was, "the file the link points to, as it was");
+    still_a_link(dir.path(), &target);
     engine.stop().await;
 }

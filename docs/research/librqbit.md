@@ -142,10 +142,16 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   `store::forget_librqbits` removes it when a torrent leaves the list (`engine/store.rs`, #334, #336).
 - **Taking a torrent out clears its saved pieces**, so adding it back checks it in full. *Phantom* uses
   that on purpose for a torrent that must be checked, and keeps the `.bitv` aside when it must come
-  back with its pieces (Move, Undo, let-go: `engine/moving.rs`, `engine/letgo.rs`).
+  back with its pieces (Move, Undo, let-go: `engine/moving.rs`, `engine/actor/letgo.rs`).
 - **librqbit can't withdraw a piece it has.** To let go of a file's pieces (a file moved to the Trash,
   or deleted while Off), Phantom clears their bits in the saved `.bitv` and adds the torrent back
-  (`engine/actor/letgo.rs`, `bitv::cleared`, #234, #276).
+  (`engine/actor/letgo.rs`, `bitv::clear`, #234, #276). A piece shared with a neighbour counts toward
+  both files' `file_progress`: only a piece wholly inside the gone file (more than
+  `Info::shared_bytes`) makes a let-go due, or a neighbour downloading the shared piece again would
+  bring the let-go back at every size check.
+- **librqbit's sample of the pieces it saved catches a gone file.** Added back with pieces of a file
+  it can't read, the fork's sample fails and checks every piece: a let-go that kept a gone file's
+  pieces ends the same, one Check later. Tests tell the two apart by counting reads.
 
 ## The session and persistence
 

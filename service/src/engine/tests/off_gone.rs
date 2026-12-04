@@ -181,8 +181,8 @@ async fn in_the_trash_set_normal_off_and_normal_again() {
     }
 }
 
-/// Set Normal while librqbit has the file it moved away with in use, so it can't be closed at once:
-/// nothing is downloaded into it before the torrent is added back.
+/// Set Normal while librqbit has the file it moved away with in use: the torrent is checked (rule 6),
+/// which waits for librqbit to let go of the file, and nothing is downloaded into it, only at its path.
 #[tokio::test(flavor = "multi_thread")]
 async fn moved_by_hand_in_use_as_its_set_normal_while_running() {
     let dir = temp();
@@ -205,11 +205,10 @@ async fn moved_by_hand_in_use_as_its_set_normal_while_running() {
         })
     });
     held.recv().unwrap();
-    set(&engine, id, file, Priority::Normal).await;
-    // What the engine does meanwhile by itself: nothing gets the file while it's in use.
-    settled(&engine).await;
+    let normal = engine.sent(id, TorrentCommand::SetPriority { files: vec![file], priority: Priority::Normal }).await;
     release.send(()).unwrap();
     using.join().unwrap();
+    normal.await.unwrap();
     assert!(std::fs::read(&theirs).unwrap() == before, "downloaded into the file that was moved away");
     engine.inspect(|a| a.letting_go_held = false).await;
     for _ in 0..1000 {
@@ -223,10 +222,10 @@ async fn moved_by_hand_in_use_as_its_set_normal_while_running() {
     engine.stop().await;
 }
 
-/// With nothing of it open (gone before the service started), set Normal, it's downloaded with the
-/// torrent left in librqbit.
+/// With nothing of it open (gone before the service started), set Normal: the torrent is checked
+/// (rule 6), taken out of librqbit and added again once, and the file is downloaded at its path.
 #[tokio::test(flavor = "multi_thread")]
-async fn gone_before_a_start_set_normal_isnt_taken_out() {
+async fn gone_before_a_start_set_normal_is_checked_and_downloaded() {
     let dir = temp();
     let dir = dir.path();
     let (_seeder, mut engine, id, file, b) = stopped_pack(dir).await;
@@ -247,6 +246,6 @@ async fn gone_before_a_start_set_normal_isnt_taken_out() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(std::fs::read(&path).unwrap() == b);
-    assert_eq!(engine.inspect(move |a| a.torrents[&id].added).await, added);
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].added).await, added + 1, "added again once, for the check");
     engine.stop().await;
 }

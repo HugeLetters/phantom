@@ -111,13 +111,6 @@ pub struct Counted {
     pub progress: Shown,
 }
 
-impl Counted {
-    /// Whether each file set Off is shown had whole, in order: what librqbit offers of them.
-    pub fn off_had(&self, t: &Torrent) -> Vec<bool> {
-        t.files.iter().zip(&self.files).filter(|(f, _)| f.wanted == Priority::Off).map(|(f, &b)| b == f.size).collect()
-    }
-}
-
 /// How much of `t`'s files is shown had, and its bar.
 pub fn counted(t: &Torrent) -> Counted {
     let files: Vec<u64> = t.files.iter().map(|f| file(t, f)).collect();
@@ -273,21 +266,5 @@ mod tests {
             },
         ];
         table(one, &rows, &[]);
-    }
-
-    #[test]
-    fn off_had_tells_each_file_set_off_shown_whole() {
-        let f = |had, wanted, at| File { size: SIZE, had, wanted, at, note: Note::Same };
-        let files = [
-            f(SIZE, Priority::Normal, At::Present),
-            f(SIZE, Priority::Off, At::Present),
-            f(30, Priority::Normal, At::Present),
-            f(SIZE, Priority::Off, At::LetGo),
-            f(30, Priority::Off, At::Present),
-        ];
-        let t = Torrent { check: Check::Done, librqbit: Held::Holds, files: &files };
-        let c = counted(&t);
-        assert_eq!((c.files.as_slice(), c.progress), (&[SIZE, SIZE, 30, 0, 30][..], Shown::Bytes(SIZE + 30)));
-        assert_eq!(c.off_had(&t), [true, false, false]);
     }
 }

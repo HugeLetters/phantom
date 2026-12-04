@@ -142,13 +142,14 @@ pub fn unsettled(notes: &BTreeMap<usize, Note>) -> bool {
 
 /// Rule 10 at a start: whether a file of the torrent is at its path that makes it a Check
 /// ([`differs_at_start`]): one noted (whether it gets it or not), or one it gets (`gets`), each with
-/// its path (`paths`, by index). Reads no bytes. One not there doesn't count: it's made as the
-/// torrent starts, or missing.
+/// its path (`paths`, by index). Reads no bytes. One it gets that isn't there doesn't count: it's made
+/// as the torrent starts, or missing. One set Off and noted that isn't there does: deleted while
+/// Phantom was off, or before its let-go (rule 6), librqbit may have saved its pieces.
 pub fn start_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
     let files: BTreeSet<usize> = notes.keys().chain(gets).copied().collect();
     files.into_iter().any(|i| {
         let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
-            return false;
+            return !gets.contains(&i) && notes.contains_key(&i);
         };
         let at = Identity::of(&meta);
         let now = Stamp { inode: at.ino, len: meta.len(), modified: meta.modified().ok() };
@@ -269,6 +270,9 @@ mod tests {
         std::fs::write(&paths[1], b"theirs").unwrap();
         assert!(start_checks(&notes, &gets, &paths), "one it gets, with no note");
         assert!(!start_checks(&notes, &BTreeSet::from([0]), &paths), "one set Off with no note isn't compared");
+        std::fs::remove_file(&paths[0]).unwrap();
+        assert!(!start_checks(&notes, &BTreeSet::from([0]), &paths), "one it gets, gone: missing, not a check");
+        assert!(start_checks(&notes, &BTreeSet::new(), &paths), "one set Off and noted, gone (rule 6)");
     }
 
     #[test]

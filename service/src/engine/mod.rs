@@ -242,12 +242,8 @@ impl Engine {
         let guard = guard.keeping_parts_in(parts::dir(&data_dir));
         // What's kept aside of a torrent neither listed nor on the stack goes.
         guard.trashed().keep_parts_of(&undo, &records.iter().map(|r| r.info_hash.clone()).collect());
-        // A let-go a crash cut short: its pieces cleared in what librqbit saved, before the torrent
-        // is added again with them; so is a file set Off that was deleted, moved away or moved to the
-        // Trash while the service was stopped (#276), unless an undo puts it back (#826).
-        actor::letgo::clear_at_start(&mut records, &session_folder, &undo);
         let unavailable = unavailable_at_start(&records);
-        actor::checks_at_start(&records, &session_folder, &unavailable);
+        actor::checks_at_start(&mut records, &session_folder, &unavailable);
         let session = Session::new_with_opts(
             download_dir.clone(),
             SessionOptions {

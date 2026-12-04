@@ -6142,11 +6142,11 @@ async fn a_step_held_during_the_sampling_runs_once_its_destination_goes() {
     engine.stop().await;
 }
 
-/// #244's second re-check (M1): a file deleted by hand and set Off is to be let go of; put back by
-/// hand and checked before the next probe, the check finds it whole, so nothing is let go of: it
-/// keeps its pieces, and the torrent isn't taken out and added back again.
+/// #244's second re-check (M1): a file deleted by hand and set Off; put back by hand and checked before
+/// the next size check, the check finds it whole, so nothing is let go of: it keeps its pieces, and
+/// the torrent isn't taken out and added back again.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_check_clears_the_let_go_of_a_missing_file_set_off_and_put_back() {
+async fn a_missing_file_set_off_and_put_back_before_a_check_keeps_its_pieces() {
     let dir = temp();
     let every = Duration::from_secs(1);
     let engine = engine_size_checking_every(dir.path(), every).await;
@@ -6160,13 +6160,9 @@ async fn a_check_clears_the_let_go_of_a_missing_file_set_off_and_put_back() {
     // Right after a size check, so the next probe comes only after the check below starts.
     size_checks(&engine, 1).await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
-    let letting = engine.inspect(move |a| a.torrents[&id].record.letting_go.clone()).await;
-    assert!(matches!(letting, super::machine::letgo::State::Gone { .. }), "to be let go of: {letting:?}");
     std::fs::write(&path, &bytes).unwrap();
     engine.command(id, TorrentCommand::Check).await.unwrap();
     until(&engine, id, |s| *s != Status::Checking).await;
-    let letting = engine.inspect(move |a| a.torrents[&id].record.letting_go.clone()).await;
-    assert_eq!(letting, super::machine::letgo::State::Holding, "the check found what's on disk");
     let added = librqbit_torrent(&engine, id).await;
     size_checks(&engine, 3).await;
     assert_eq!(engine.details(id).await.unwrap().files[b].progress_bytes, 2 * PIECE as u64, "it keeps its pieces");

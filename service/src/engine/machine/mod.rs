@@ -4,5 +4,4 @@
 //! [ADR 0006]: ../../../docs/adr/0006-torrent-lifecycle-as-an-actor.md
 
 pub mod add;
-pub mod letgo;
 pub mod librqbit;
