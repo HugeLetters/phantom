@@ -471,8 +471,10 @@ pub fn stage(
             return Err(Stop::Stopped);
         }
         let (old, at) = (plan.old(item), plan.staged(item));
-        // Gone since, or something at its path that isn't the file the plan found: not carried.
+        // Gone since, or something at its path that isn't the file the plan found: not carried. Unless
+        // the old place itself went (its drive): the move goes back, Destination unavailable (#606).
         if reached(&plan.from, &item.path).is_none_or(|m| Ino::of(&m) != source) {
+            gone_away(plan)?;
             continue;
         }
         make_folders(&plan.staging, item.at_new(), &mut Vec::new()).map_err(Stop::Failed)?;
@@ -485,7 +487,10 @@ pub fn stage(
             match copy(&old, &at, &mut count, stop, between) {
                 Ok(()) => {}
                 // Deleted by hand as its copy starts: missing at the new place.
-                Err(Copy::Gone) => continue,
+                Err(Copy::Gone) => {
+                    gone_away(plan)?;
+                    continue;
+                }
                 Err(Copy::Stopped) => return Err(Stop::Stopped),
                 Err(Copy::Read(e)) => return Err(Stop::Failed(NotMoved::Failed { detail: e.to_string() })),
                 Err(Copy::Create(e) | Copy::Write(e)) => return Err(fail(&e, &plan.new(item))),
@@ -515,6 +520,13 @@ pub fn stage(
         sync_dir(dir).map_err(|e| fail(&e, dir))?;
     }
     Ok(found)
+}
+
+/// Whether the old destination of `plan` itself is out of reach (its drive gone): a file gone from it
+/// then isn't missing, and the move fails for that reason.
+fn gone_away(plan: &Plan) -> Result<(), Stop> {
+    let reason = AbsolutePath::new(&plan.from).ok().and_then(|from| super::files::unavailable(&from));
+    reason.map_or(Ok(()), |reason| Err(Stop::Failed(NotMoved::Unavailable { reason })))
 }
 
 enum Copy {
