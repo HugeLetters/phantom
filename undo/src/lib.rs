@@ -22,9 +22,10 @@
 //! The actor does the file moves and reports them, part by part: [`Observed::Moved`] (written
 //! ahead), then [`Observed::Finished`] or [`Observed::Failed`]. [`next`] says which parts to start
 //! now, and which steps to abort. A stop drops what waits but the undos ([`Observed::Stopping`]);
-//! the next start drops it too, after a crash, and the steps that were running are carried out
-//! again from their log ([`Observed::Restarted`]). (A crash itself is no event: the machine goes
-//! with the process.)
+//! the next start drops it too, after a crash, and the actions that were running are ended from
+//! their log ([`Observed::Restarted`]). An undo a crash cut short isn't resumed (ADR 0015): its
+//! action is back on the stack, and ⌘Z runs it again, which is safe item by item ([`item`]). (A
+//! crash itself is no event: the machine goes with the process.)
 //!
 //! | Step | Event | Becomes |
 //! |---|---|---|
@@ -41,14 +42,14 @@
 //! | an action's part running or aborting | Finished(e), Failed | that part over, with `e` (Failed: none) |
 //! | an action running, every part over | | committed with what its parts hold, in its place on the stack, without the parts of older entries they absorb (an entry left with none: absorbed); none: gone (left: dropped) |
 //! | an action aborting, every part over | | rolled back: its undo, of what its parts hold, running in its place, under its seq, without the parts of older entries they absorb; none: gone (left: undone) |
-//! | an undo's part running | Finished, Refused(why), Failed | that part over: back, refused for `why`, failed; out of its torrent's lane, so what's next there runs (#468) |
-//! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235), else refused for the first part's `why`, else dropped |
+//! | an undo's part running | Finished, Back(stayed), Refused(why), Failed | that part over: back (but what stayed in the Trash), refused for `why`, failed; out of its torrent's lane, so what's next there runs (#468) |
+//! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235, and what stayed in the Trash), else refused for the first part's `why`, else dropped |
 //! | a command running | Finished, Failed | over |
 //! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Refused) | Moved, Finished, Failed, Refused | as it was |
 //! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) | without that part; left with none, off the stack (left: moved) |
 //! | any | Stopping | the actions and commands queued gone |
 //! | any | Restarting | no command that runs alone joins its lane any more; one queued there leaves it |
-//! | any | Restarted | the actions and commands queued, and the commands running, gone; commands that run alone join their lanes again |
+//! | any | Restarted | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone, its action back on the stack at its seq with the parts not over (past [`DEPTH`] the oldest off it); commands that run alone join their lanes again |
 //!
 //! After each, a command that runs alone (a Move, #270) joins its lane at its turn: once every
 //! older one has ended (the Moves of a selection go one after another, in order), and not while an
@@ -68,7 +69,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use proto::{AbsolutePath, CantUndo, Leave, Left, TorrentCommand, TorrentId};
+use proto::{CantUndo, Leave, Left, TorrentCommand, TorrentId};
 use serde::{Deserialize, Serialize};
 
 pub mod view;
@@ -138,8 +139,11 @@ impl<T, O> Part<T, O> {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Undid {
-    /// Its torrent, or its files, are back.
-    Back,
+    /// Its torrent, or its files, are back, but `stayed`.
+    Back {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stayed: Vec<proto::InTrash>,
+    },
     /// Refused: that torrent, what it undid of it, and why.
     Refused { not: proto::NotBack },
     /// It couldn't, for no reason of the undo's own.
@@ -358,7 +362,7 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
             // One a ⌘Z took off the stack is undone; one that changed nothing, there was none to undo.
             (StepPhase::Aborting, true) => {
                 self.leave(seq);
-                self.left(seq, Leave::Undone { refused: Vec::new() });
+                self.left(seq, Leave::Undone { refused: Vec::new(), stayed: Vec::new() });
             }
             (StepPhase::Queued | StepPhase::Running, true) => {
                 self.leave(seq);
@@ -432,25 +436,106 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
     /// (for the first one's reason), or dropped.
     fn conclude_undo(&mut self, seq: u64) {
         let Some(What::Undo { of, parts }) = self.steps.get(&seq).map(|s| &s.what) else { return };
-        let (mut back, mut refused) = (false, Vec::new());
+        let (mut back, mut refused, mut stayed) = (false, Vec::new(), Vec::new());
         for part in parts.values() {
             match part {
                 Part::Doing(_) => return,
-                Part::Over(Undid::Back) => back = true,
+                Part::Over(Undid::Back { stayed: s }) => {
+                    back = true;
+                    stayed.extend(s.iter().cloned());
+                }
                 Part::Over(Undid::Refused { not }) => refused.push(not.clone()),
                 Part::Over(Undid::Failed) => {}
             }
         }
         let why = match (back, refused.first()) {
-            (true, _) => Leave::Undone { refused },
-            (false, Some(first)) => {
-                Leave::Refused { why: first.why.clone(), stranded: refused.iter().flat_map(|r| r.stranded.iter().cloned()).collect() }
-            }
+            (true, _) => Leave::Undone { refused, stayed },
+            (false, Some(first)) => Leave::Refused { why: first.why.clone() },
             (false, None) => Leave::Dropped,
         };
         let of = *of;
         self.leave(seq);
         self.left(of, why);
+    }
+}
+
+impl<R, E: Clone, C> State<R, E, C> {
+    /// Every undo step, queued or running, leaves its lanes, and its action is back on the stack at
+    /// its seq with the parts not over, as committed; past [`DEPTH`] the oldest are aged.
+    fn restack_undos(&mut self) {
+        let undos: Vec<(u64, u64, BTreeMap<TorrentId, E>)> = self
+            .steps
+            .iter()
+            .filter_map(|(seq, s)| match &s.what {
+                What::Undo { of, parts } => Some((*seq, *of, parts.iter().filter_map(|(t, p)| Some((*t, p.doing()?.clone()))).collect())),
+                What::Action(_) | What::Command(_) => None,
+            })
+            .collect();
+        for (seq, of, done) in undos {
+            self.leave(seq);
+            if done.is_empty() || self.stack.iter().any(|p| p.seq == of) {
+                continue;
+            }
+            let at = self.stack.partition_point(|p| p.seq < of);
+            self.stack.insert(at, Pressed { seq: of, torrents: done.keys().copied().collect(), done: Some(done) });
+        }
+        let over = self.stack.len().saturating_sub(DEPTH);
+        let aged: Vec<u64> = self.stack.drain(..over).map(|p| p.seq).collect();
+        for seq in aged {
+            self.left(seq, Leave::Aged);
+        }
+    }
+}
+
+/// What's where an item an undo puts back went in the Trash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InTrash {
+    /// The item that went, as it went.
+    AsItWent,
+    /// Nothing, or something else: emptied from the Trash, or taken out of it by hand.
+    Gone,
+}
+
+/// What's at the path an item an undo puts back had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtPath {
+    /// Nothing.
+    Free,
+    /// The item that went: put back already (a run cut short by a crash, or Finder's Put Back).
+    Same,
+    /// Something else: a file of the person's, or Phantom's new download there.
+    Other,
+    /// A real folder that isn't the item, at a folder item's path: what's in the item merges into it.
+    Folder,
+    /// A folder on its way there is a symbolic link or a file.
+    NotAFolder,
+}
+
+/// What an undo does with one item (ADR 0015, rule 9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    /// Moved back from the Trash to its path.
+    PutBack,
+    /// Already at its path: nothing moves.
+    LeftAlone,
+    /// A folder whose path holds another: each of its files and folders is an item of its own,
+    /// into that folder.
+    Merge,
+    /// Not put back, for this reason.
+    Stays(proto::Stayed),
+}
+
+/// What an undo does with an item (rule 9), from what's where it went in the Trash and at its
+/// path: the engine's and the fake's. Never anything over what's at its path.
+pub fn item(trash: InTrash, path: AtPath) -> Item {
+    use proto::Stayed;
+    match (trash, path) {
+        (InTrash::AsItWent, AtPath::Free) => Item::PutBack,
+        (InTrash::AsItWent | InTrash::Gone, AtPath::Same) => Item::LeftAlone,
+        (InTrash::AsItWent, AtPath::Folder) => Item::Merge,
+        (InTrash::AsItWent, AtPath::Other) => Item::Stays(Stayed::Taken),
+        (InTrash::AsItWent, AtPath::NotAFolder) => Item::Stays(Stayed::NotAFolder),
+        (InTrash::Gone, AtPath::Free | AtPath::Other | AtPath::Folder | AtPath::NotAFolder) => Item::Stays(Stayed::Emptied),
     }
 }
 
@@ -498,8 +583,11 @@ pub enum Observed<R, E, C> {
     /// Step `seq`'s part on torrent `t` couldn't: an action's that changed nothing, an undo's (its
     /// action is gone from the stack all the same), a command refused.
     Failed(u64, TorrentId),
+    /// Undo step `seq`'s part on `torrent` was carried out, but what `stayed` in the Trash, each
+    /// item as [`item`] said (`Finished` is one where nothing stayed).
+    Back { seq: u64, torrent: TorrentId, stayed: Vec<proto::InTrash> },
     /// Undo step `seq`'s part on `torrent` was refused, for `why`.
-    Refused { seq: u64, torrent: TorrentId, why: CantUndo, stranded: Vec<AbsolutePath> },
+    Refused { seq: u64, torrent: TorrentId, why: CantUndo },
     /// Torrent `t`'s files start moving to another destination (#24): what would put files of it
     /// back from the Trash would put them in the old one, so it leaves the stack.
     Moving(TorrentId),
@@ -509,8 +597,9 @@ pub enum Observed<R, E, C> {
     /// so no command that runs alone starts; one queued on its lane at its turn leaves it, so what
     /// waited behind it there runs. They wait, still, for the engine to start again.
     Restarting,
-    /// The engine starts again, after a stop or a crash: what waited is gone but the undos (nobody
-    /// waits for it any more), and the steps that were running are carried out again.
+    /// The engine starts again, after a stop or a crash: what waited is gone (nobody waits for it
+    /// any more); an undo, queued or cut short, is back on the stack as its action, for ⌘Z to run
+    /// again; the actions that were running are ended from their log.
     Restarted,
 }
 
@@ -519,7 +608,10 @@ impl<R, E, C> Observed<R, E, C> {
     fn part(&self) -> Option<(u64, TorrentId, bool)> {
         match self {
             Observed::Moved(seq, t, _) => Some((*seq, *t, false)),
-            Observed::Finished(seq, t, _) | Observed::Failed(seq, t) | Observed::Refused { seq, torrent: t, .. } => Some((*seq, *t, true)),
+            Observed::Finished(seq, t, _)
+            | Observed::Failed(seq, t)
+            | Observed::Back { seq, torrent: t, .. }
+            | Observed::Refused { seq, torrent: t, .. } => Some((*seq, *t, true)),
             Observed::Arrived { .. } | Observed::Moving(_) | Observed::Stopping | Observed::Restarting | Observed::Restarted => None,
         }
     }
@@ -572,7 +664,7 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
     match (event, target) {
         (Event::Command(Command::Refuse(why)), _) if state.top().is_some_and(|p| p.done.is_some()) => {
             let top = next.stack.pop().expect("a top, committed");
-            next.left(top.seq, Leave::Refused { why: why.clone(), stranded: Vec::new() });
+            next.left(top.seq, Leave::Refused { why: why.clone() });
         }
         (Event::Command(Command::Undo | Command::Refuse(_)), _) => {
             let top = next.stack.pop().ok_or(Refusal::Nothing)?;
@@ -586,7 +678,7 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                 }
                 (None, Some(StepPhase::Queued)) => {
                     next.leave(top.seq);
-                    next.left(top.seq, Leave::Undone { refused: Vec::new() });
+                    next.left(top.seq, Leave::Undone { refused: Vec::new(), stayed: Vec::new() });
                 }
                 (None, Some(StepPhase::Running | StepPhase::Aborting)) => {
                     if let Some(step) = next.steps.get_mut(&top.seq) {
@@ -632,13 +724,18 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
         }
         (Event::Observed(Observed::Finished(seq, t, entry)), Some(What::Action(_))) => next.action_part_over(*seq, *t, entry.clone()),
         (Event::Observed(Observed::Failed(seq, t)), Some(What::Action(_))) => next.action_part_over(*seq, *t, None),
-        (Event::Observed(Observed::Finished(seq, t, _)), Some(What::Undo { .. })) => next.undo_part_over(*seq, *t, Undid::Back),
+        (Event::Observed(Observed::Finished(seq, t, _)), Some(What::Undo { .. })) => {
+            next.undo_part_over(*seq, *t, Undid::Back { stayed: Vec::new() })
+        }
+        (Event::Observed(Observed::Back { seq, torrent, stayed }), Some(What::Undo { .. })) => {
+            next.undo_part_over(*seq, *torrent, Undid::Back { stayed: stayed.clone() })
+        }
         (Event::Observed(Observed::Failed(seq, t)), Some(What::Undo { .. })) => next.undo_part_over(*seq, *t, Undid::Failed),
-        (Event::Observed(Observed::Refused { seq, torrent, why, stranded }), Some(What::Undo { parts, .. })) => {
+        (Event::Observed(Observed::Refused { seq, torrent, why }), Some(What::Undo { parts, .. })) => {
             let undid = match parts.get(torrent).and_then(Part::doing) {
                 Some(entry) => {
                     let (action, named) = entry.named();
-                    Undid::Refused { not: proto::NotBack { torrent: named, action, why: why.clone(), stranded: stranded.clone() } }
+                    Undid::Refused { not: proto::NotBack { torrent: named, action, why: why.clone() } }
                 }
                 None => Undid::Failed,
             };
@@ -646,8 +743,8 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
         }
         (Event::Observed(Observed::Finished(seq, ..) | Observed::Failed(seq, _)), Some(What::Command(_))) => next.leave(*seq),
         (Event::Observed(Observed::Moved(..)), Some(What::Undo { .. } | What::Command(_)) | None)
-        | (Event::Observed(Observed::Finished(..) | Observed::Failed(..) | Observed::Refused { .. }), None)
-        | (Event::Observed(Observed::Refused { .. }), Some(What::Action(_) | What::Command(_))) => {}
+        | (Event::Observed(Observed::Finished(..) | Observed::Failed(..) | Observed::Back { .. } | Observed::Refused { .. }), None)
+        | (Event::Observed(Observed::Back { .. } | Observed::Refused { .. }), Some(What::Action(_) | What::Command(_))) => {}
         (Event::Observed(Observed::Moving(t)), _) => {
             let mut moved = Vec::new();
             for p in next.stack.iter_mut() {
@@ -681,6 +778,11 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
         (Event::Observed(observed @ (Observed::Stopping | Observed::Restarted)), _) => {
             let restart = matches!(observed, Observed::Restarted);
             next.restarting &= !restart;
+            // An undo a crash cut short isn't resumed (ADR 0015): its action is back on the stack, at
+            // its place, with the parts it hadn't finished, for a ⌘Z to run again.
+            if restart {
+                next.restack_undos();
+            }
             let gone: Vec<u64> = state
                 .steps
                 .iter()
@@ -720,14 +822,14 @@ pub fn undone(
     action: proto::UndoAction,
     back: Vec<proto::Named>,
     refused: Vec<proto::NotBack>,
+    stayed: Vec<proto::InTrash>,
 ) -> Result<proto::Undone, proto::Refusal> {
     if !back.is_empty() {
-        return Ok(proto::Undone { undo: proto::Undoable { seq, action, torrents: back }, refused });
+        return Ok(proto::Undone { undo: proto::Undoable { seq, action, torrents: back }, refused, stayed });
     }
     let why = refused.first().map_or(CantUndo::Failed { detail: "nothing came back".into() }, |r| r.why.clone());
-    let stranded = refused.iter().flat_map(|r| r.stranded.iter().cloned()).collect();
     let undo = proto::Undoable { seq, action, torrents: refused.into_iter().map(|r| r.torrent).collect() };
-    Err(proto::Refusal::Undo { undo, why, stranded })
+    Err(proto::Refusal::Undo { undo, why })
 }
 
 /// What a Rename's undo of torrent `id` says when it's refused as a Rename is, for `why` (the ladder

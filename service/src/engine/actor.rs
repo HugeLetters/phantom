@@ -266,17 +266,15 @@ pub(super) struct Actor {
     /// Undo's machine: the undo stack and each torrent's lane of steps, and the clients waiting on
     /// them (`steps.rs`, `undoing.rs`).
     pub(super) steps: steps::Steps,
-    /// Each undo putting files back, by step: what's back, or the path that failed and why.
+    /// Each undo putting files back, by step: what it did with each item.
     putting_back: JoinSet<(u64, TorrentId, PutBack)>,
-    /// The undos cut short by a crash, by step: what of them is no longer in the Trash is back.
-    resumed: BTreeSet<(u64, TorrentId)>,
     /// The steps held, by step and torrent, while librqbit reads the pieces it saved of their torrent
     /// ([`lib::Lib::Resuming`]): started once it's done (`steps.rs`).
     held: BTreeSet<(u64, TorrentId)>,
     /// The undos' parts whose files are back but whose torrent, to run, hasn't started yet
     /// ([`Actor::start_put_off`], #468's review), by step and torrent: over once it starts (or is no
     /// longer to), so no command overtakes the start meanwhile ([`Actor::end_started`]).
-    starting: BTreeMap<(u64, TorrentId), proto::Undoable>,
+    starting: BTreeMap<(u64, TorrentId), (proto::Undoable, Vec<proto::InTrash>)>,
     /// A stop has begun: an undo's part ends as its files are back, whatever its start.
     ending: bool,
     /// How many of the next grants find a file busy, as on a loaded machine, for tests.
@@ -349,9 +347,8 @@ pub(super) enum Ending {
 /// A torrent's librqbit side, with librqbit's own torrent and the task of its first add.
 pub(super) type Lib = lib::Lib<Held, JoinHandle<()>>;
 
-/// How an undo's put-back went: what's back, or the path that failed and why, with what went back
-/// and couldn't return.
-type PutBack = Result<Vec<Trashed>, (trash::PutBackError, Vec<PathBuf>)>;
+/// How an undo's put-back went: what it did with each item ([`trash::put_back`]).
+type PutBack = Vec<(Trashed, ::undo::Item)>;
 
 /// A Delete under way: its step, and what stops it after the item in flight.
 struct Deleting {
@@ -601,7 +598,6 @@ impl Actor {
             seeding,
             steps: steps::Steps::new(undo),
             putting_back: JoinSet::new(),
-            resumed: BTreeSet::new(),
             held: BTreeSet::new(),
             starting: BTreeMap::new(),
             ending: false,
@@ -640,8 +636,6 @@ impl Actor {
             planned_takes: BTreeMap::new(),
         };
         let mut actor = actor;
-        // Before anything is added: an undo a crash cut short may have some of its files back.
-        actor.reserve_resumed();
         actor.save();
         actor.save_undo();
         // librqbit restores nothing: each torrent that belongs there is added now, once its files
@@ -662,11 +656,9 @@ impl Actor {
     }
 
     pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Message>) {
-        // What waited for a step is gone with its client; what ran is carried out again.
+        // What waited for a step is gone with its client; an undo a crash cut short is back on the
+        // stack, for ⌘Z to run again (ADR 0015); the actions it cut short are ended below.
         self.report(steps::Fact::Restarted);
-        // The undos a crash cut short, before ending what it cut short makes rollbacks: those start
-        // afresh, checked and taken out as any undo is.
-        self.resume_undos();
         // A Delete interrupted with nothing left to trash is done; one with something left waits.
         // Either way, what it moved can be undone.
         let deleted: Vec<TorrentId> =
@@ -682,10 +674,9 @@ impl Actor {
                 warn!(id, error = ?e, "failed to finish an interrupted Delete");
             }
         }
-        // The other steps the crash cut short end with what they did; a Remove is finished; and
-        // each undo under way resumes.
+        // The other steps the crash cut short end with what they did. A Remove whose entry was kept
+        // before its torrent left the list stays in the list: its undo leaves it alone (ADR 0015).
         self.end_cut_short();
-        self.finish_removes().await;
         self.run_steps().await;
         // Those wanted running start.
         self.poll_librqbit().await;

@@ -75,6 +75,7 @@ struct Tally {
     action: Option<UndoAction>,
     back: Vec<Named>,
     refused: Vec<NotBack>,
+    stayed: Vec<proto::InTrash>,
     /// A part's failure, as it was: an undo of one torrent is answered with it.
     failed: Option<Failure>,
 }
@@ -99,8 +100,10 @@ pub(super) enum Fact {
 pub(super) enum Over {
     Finished(Option<undo::Entry>),
     Failed,
+    /// An undo carried out, but what stayed in the Trash (ADR 0015).
+    Back(Vec<proto::InTrash>),
     /// An undo refused, for this reason (#200).
-    Refused(proto::CantUndo, Vec<proto::AbsolutePath>),
+    Refused(proto::CantUndo),
 }
 
 /// A step's part over ([`Steps::end`]), whose client is still to hear how it went: whether an Undo
@@ -121,7 +124,8 @@ pub(super) struct Ended {
 /// How a step's part went, for its client: a command's or an action's, or an undo's.
 pub(super) enum Outcome {
     Done(Result<(), Failure>),
-    Undone(Result<Undoable, Failure>),
+    /// What came back, and what of it stayed in the Trash.
+    Undone(Result<(Undoable, Vec<proto::InTrash>), Failure>),
 }
 
 /// An answer to hand a client, once what it did is published.
@@ -252,7 +256,8 @@ impl Steps {
         let observed = match over {
             Over::Finished(entry) => Observed::Finished(seq, id, entry),
             Over::Failed => Observed::Failed(seq, id),
-            Over::Refused(why, stranded) => Observed::Refused { seq, torrent: id, why, stranded },
+            Over::Back(stayed) => Observed::Back { seq, torrent: id, stayed },
+            Over::Refused(why) => Observed::Refused { seq, torrent: id, why },
         };
         self.decide(::undo::Event::Observed(observed));
         ended.last = self.machine.steps.get(&seq).map(|s| std::mem::discriminant(&s.what)) != kind;
@@ -281,7 +286,7 @@ impl Steps {
                     && !rolling_back
                     && let Some((reply, Some(undo))) = self.undo_replies.remove(&seq)
                 {
-                    answers.push(Answer::Undo(reply, Ok(Undone { undo, refused: Vec::new() })));
+                    answers.push(Answer::Undo(reply, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })));
                 }
                 answers
             }
@@ -290,14 +295,15 @@ impl Steps {
                 let tally = self.tallies.entry(of).or_default();
                 let (action, named) = ended.named.unwrap_or_else(|| (UndoAction::Remove, Named { id, name: format!("torrent {id}") }));
                 match answer {
-                    Ok(undo) => {
+                    Ok((undo, stayed)) => {
                         tally.action.get_or_insert(undo.action);
                         tally.back.extend(undo.torrents);
+                        tally.stayed.extend(stayed);
                     }
                     Err(failure) => {
-                        let (why, stranded) = failure.cant_undo();
+                        let why = failure.cant_undo();
                         tally.action.get_or_insert(action);
-                        tally.refused.push(NotBack { torrent: named, action, why, stranded });
+                        tally.refused.push(NotBack { torrent: named, action, why });
                         // Of one torrent, answered with its failure as it was.
                         tally.failed = Some(failure);
                     }
@@ -315,7 +321,7 @@ impl Steps {
                     // Of one torrent, its failure as it was.
                     (true, Some(failed), [_]) => Err(failed),
                     (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                        ::undo::undone(of, action, tally.back, tally.refused).map_err(Failure::Refused)
+                        ::undo::undone(of, action, tally.back, tally.refused, tally.stayed).map_err(Failure::Refused)
                     }
                 };
                 match reply {
@@ -343,7 +349,7 @@ impl Steps {
             (Some(torrents), Some(undo)) => {
                 let mut answers: Vec<Answer> =
                     torrents.into_iter().flat_map(|id| self.answered(top.seq, id, Err(proto::Refusal::Undone.into()))).collect();
-                answers.push(Answer::Undo(reply, Ok(Undone { undo, refused: Vec::new() })));
+                answers.push(Answer::Undo(reply, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })));
                 answers
             }
             // Running or done: the Undo's client hears once it's back, or why not.
@@ -361,7 +367,7 @@ impl Steps {
             return self.undo(reply);
         };
         self.decide(::undo::Event::Command(Command::Refuse(why.clone())));
-        vec![Answer::Undo(reply, Err(proto::Refusal::Undo { undo, why, stranded: Vec::new() }.into()))]
+        vec![Answer::Undo(reply, Err(proto::Refusal::Undo { undo, why }.into()))]
     }
 
     /// What the actor starts or aborts now; it carries it out from then on.

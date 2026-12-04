@@ -76,47 +76,10 @@ async fn a_file_overwritten_while_stopped_is_checked_at_the_start() {
     .await;
 }
 
-/// The new copy of a trashed file set Normal again is Phantom's by its note, which outlasts a
-/// restart: ⌘Z after one, with the torrent paused (so nothing is granted), still sends the new
-/// copy to the Trash and puts the old one back.
+/// A file a person put where a trashed one was, before a restart: after it, the undo leaves that
+/// file alone, the old copy stays in the Trash, and the undo says so (rule 9).
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_tells_the_new_copy_after_a_restart() {
-    let temp = temp();
-    let dir = temp.path();
-    let engine = engine(dir).await;
-    let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    let b = index_of(&engine, id, "b.bin").await;
-    let path = file(dir, "b.bin");
-    let old = std::fs::read(&path).unwrap();
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
-    engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Normal }).await.unwrap();
-    until(&engine, id, |s| *s == Status::Downloading).await;
-    assert!(eventually(10, || path.exists()).await, "made again at its path");
-    for _ in 0..1000 {
-        if notes(&engine, id).await.get(&b).is_some_and(|n| n.why == super::super::notes::Why::Made) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(notes(&engine, id).await[&b].why, super::super::notes::Why::Made);
-    engine.command(id, TorrentCommand::Pause).await.unwrap();
-    engine.stop().await;
-    let engine = super::engine(dir).await;
-    until(&engine, id, |s| *s == Status::Paused).await;
-    engine.undo().await.unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), old, "the old copy is back");
-    let trashed: Vec<PathBuf> = std::fs::read_dir(dir.join("trash")).unwrap().flatten().map(|e| e.path()).collect();
-    assert_eq!(trashed.len(), 1, "the new copy is in the Trash: {trashed:?}");
-    until(&engine, id, |s| *s != Status::Checking).await;
-    assert_eq!(engine.details(id).await.unwrap().files[b].progress_bytes, Some(2 * PIECE as u64), "checked: the old copy is whole");
-    engine.stop().await;
-}
-
-/// A file a person put where a trashed one was, after a restart: not Phantom's by any note, so the
-/// undo is refused and the file stays.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_refuses_a_persons_file_after_a_restart() {
+async fn the_undo_of_a_move_to_trash_leaves_a_persons_file_after_a_restart() {
     let temp = temp();
     let dir = temp.path();
     let engine = engine(dir).await;
@@ -129,7 +92,8 @@ async fn the_undo_of_a_move_to_trash_refuses_a_persons_file_after_a_restart() {
     std::fs::write(&path, b"mine").unwrap();
     let engine = super::engine(dir).await;
     wait_for(&engine, id, Status::Seeding).await;
-    assert!(engine.undo().await.is_err(), "refused");
+    let undone = engine.undo().await.expect("answered");
+    assert_eq!(undone.stayed.iter().map(|s| s.why.clone()).collect::<Vec<_>>(), [proto::Stayed::Taken]);
     assert_eq!(std::fs::read(&path).unwrap(), b"mine", "the person's file stays");
     engine.stop().await;
 }

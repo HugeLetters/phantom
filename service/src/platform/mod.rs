@@ -10,7 +10,6 @@
 //! | [`volume`]: what a volume says of itself, its name and free space (`engine/space.rs`) | Foundation's, as Finder shows them | none: `statvfs`'s free space, the mount's name |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
-//! | [`retrashed`]: an item an undo put back, returned to the Trash | nothing to do | its `.trashinfo` written again ([`freedesktop`]) |
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
 //! | [`full_fsync`]: a folder flushed to the drive itself | `F_FULLFSYNC` | none: `fsync` is |
 //! | [`normalized`]: a name as the drive compares it | Unicode composed (NFC) | as it is |

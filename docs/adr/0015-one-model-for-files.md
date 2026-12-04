@@ -53,9 +53,12 @@ the stack. A Delete cut short by a crash is finished at start, and its undo is o
 *Replaces ADR 0014's "an undo or Delete cut short leaves what happened, shown as Missing files or
 Error", and ADR 0008's resumed undo.*
 
-**⌘Z for Move to Trash stays, with fixed rules:** setting the file Normal again, or a Move or Rename
-of the torrent, drops it. Priorities are restored. Undos run newest first. ⌘Z waits for a Move to
-Trash still running. A crash while it ran drops it. *Replaces ADR 0014's "Undo after re-downloading a
+**⌘Z for Move to Trash stays, with fixed rules:** a Move or Rename of the torrent drops it.
+Priorities are restored for the files it puts back and for any the Move never moved (cut short, or
+refused by the Trash; amended 2026-12-04); a file that stays in the Trash keeps the priority it has. Undos run newest first. ⌘Z waits for a Move to Trash still running. A crash
+while it ran drops it. Setting the file Normal again doesn't drop it (amended 2026-12-04): the undo
+goes file by file, so Phantom's new download at the file's path is something else there, and the old
+copy stays in the Trash; a free path gets it back. *Replaces ADR 0014's "Undo after re-downloading a
 trashed file is allowed" (Phantom's new copy to the Trash first).*
 
 **Every start follows one rule.** Each file's note gains its modified time, saved with what the

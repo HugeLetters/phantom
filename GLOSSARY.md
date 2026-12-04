@@ -230,20 +230,23 @@ old place and status, and starts once its files are back; meanwhile its commands
 in menus, not in the palette, refused by `phantom`), and they work as soon as it's back, even
 while the undo still puts back another torrent of the same selection. Of a Move to Trash: the files come back from the
 Trash to where they were (those still there: one emptied from the Trash stays Off) and each file
-asked about has the priority it had, then the torrent is checked. A new copy Phantom made at its path
-since (one set Normal and downloaded again) goes to the Trash first; anything else there refuses
-the undo, and the old copy stays in the Trash. Of a Remove or Delete: the torrent comes back as
+asked about has the priority it had, then the torrent is checked. Of a Remove or Delete: the torrent comes back as
 it was, with its id, its destination, its priorities and what it had downloaded, and a Delete's
 files come back from the Trash to where they were; of a selection's, every torrent in it, each on
 its own. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
 first, and an older file whose path is taken by then (the person's, written there and moved by the
-second) stays in the Trash. Of a Rename: it's renamed back, as a Rename is (never
+second) stays in the Trash. Every undo goes item by item: one in the Trash is put back, one already at
+its path (put back by hand, or before a crash) is left alone, and one whose path holds something
+else (Phantom's own new download there too) stays in the Trash, as does one emptied from it, and the
+undo says so; a folder whose path holds another folder goes back into it file by file. Then the
+torrent is checked (a Remove's isn't, as nothing was put back). Cut short by a crash, an undo is back
+on the stack, and ⌘Z runs it again. Of a Rename: it's renamed back, as a Rename is (never
 over something at its old name, nor while it moves to another folder, nor while files of it are
 missing: "Check first"). The last
 20 Removes, Deletes, Moves to Trash and Renames can be undone, last first; Pause, Resume, a priority, Add
 and Check aren't undone, and there's no redo. Refused, with why, when
-it can't be done now (the Trash was emptied, something is where a file goes back, the drive isn't
-connected, the torrent was added again); a refused undo is gone, the next one is under it.
+it can't be done now (nothing of it is in the Trash any more, the drive isn't connected, the torrent
+was added again); a refused undo is gone, the next one is under it.
 _Avoid_: revert, restore, put back (for the action)
 
 **Settings change**:
@@ -339,7 +342,7 @@ refused while it misses that file under the new name ("Check first"); once a Che
 isn't missing, while the person's file is at the old name (the old name is taken).
 The list, search and sort go by the new name; its details show its info's own as **Original
 name**. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
-start.
+start; its undo, cut short, is on the stack again, and run again by ⌘Z.
 _Avoid_: move (for a rename), retitle
 
 **Command**:

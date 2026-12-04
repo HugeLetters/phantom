@@ -108,7 +108,7 @@ fn the_line_of_a_look_preset_undo_names_no_preset() {
 fn a_failed_undo_has_one_wording() {
     assert_eq!(undo_failed(), "Couldn't undo the change");
     let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![proto::Named { id: 3, name: "Album".into() }] };
-    assert_eq!(cant_undo_line(&undo, &CantUndo::NotInList, &[]).0, "Couldn't undo the Delete");
+    assert_eq!(cant_undo_line(&undo, &CantUndo::NotInList).0, "Couldn't undo the Delete");
 }
 
 /// A reason is words, and a path on a line of its own, never inside the sentence (rules 1 and 3).
@@ -132,13 +132,11 @@ fn a_reason_keeps_its_path_out_of_its_words() {
     assert_eq!(refused_why(&TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() }).text, "The drive has no Trash");
 }
 
-/// What the stranded files of a refused Delete's undo are listed as: names, the reason, then
-/// "Still in place:" and a path a line.
 #[test]
 fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
     let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![proto::Named { id: 1, name: "Album".into() }] };
     let why = CantUndo::AnotherHasFiles { other: proto::Named { id: 2, name: "Album".into() }, path: at("/d/Album/a.flac"), magnet: None };
-    let (short, list) = cant_undo_line(&undo, &why, &[]);
+    let (short, list) = cant_undo_line(&undo, &why);
     assert_eq!(short, "Couldn't undo the Remove");
     assert_eq!(
         list.lines().cloned().collect::<Vec<_>>(),
@@ -149,55 +147,27 @@ fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
             Line::Path("/d/Album/a.flac".into()),
         ]
     );
-    assert_eq!(cant_undo(&undo, &why, &[]).1, "Its files would clash with another torrent's, Album, at /d/Album/a.flac");
+    assert_eq!(cant_undo(&undo, &why).1, "Its files would clash with another torrent's, Album, at /d/Album/a.flac");
 }
 
-/// #400: an undo a crash cut short with its drive away names all it was putting back as maybe
-/// back there: in the list a path a line, under the drive's name; in the CLI in its sentence.
+/// What stayed in the Trash of an undo (rule 9): the CLI's sentence, and in the list a path a
+/// line under why, never a path inside a sentence.
 #[test]
-fn a_resumed_undo_refused_with_its_drive_away_names_what_may_be_back() {
-    let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![proto::Named { id: 1, name: "A".into() }] };
-    let why = CantUndo::DestinationMaybeBack {
-        reason: proto::Unavailable::DriveNotConnected { name: "MyDisk".into() },
-        items: vec![at("/Volumes/MyDisk/A"), at("/Volumes/MyDisk/A.nfo")],
-    };
-    let (_, list) = cant_undo_line(&undo, &why, &[]);
+fn what_stayed_in_the_trash_is_said_with_its_path_on_a_line() {
+    let taken = proto::InTrash { path: at("/d/A/a.flac"), why: proto::Stayed::Taken };
+    let emptied = proto::InTrash { path: at("/d/A/b.flac"), why: proto::Stayed::Emptied };
+    assert_eq!(undo::stayed(&taken), "/d/A/a.flac stayed in the Trash: something is already at its path.");
+    assert_eq!(undo::stayed(&emptied), "/d/A/b.flac isn't in the Trash any more.");
+    let lines = undo::stayed_lines(&[taken, emptied]);
     assert_eq!(
-        list.lines().cloned().collect::<Vec<_>>(),
+        lines,
         [
-            Line::Name("A".into()),
-            Line::Muted("Drive MyDisk isn't connected".into()),
-            Line::Muted("Some of these may already be back on MyDisk:".into()),
-            Line::Path("/Volumes/MyDisk/A".into()),
-            Line::Path("/Volumes/MyDisk/A.nfo".into()),
+            Line::Muted("Stayed in the Trash: something is already at its path:".into()),
+            Line::Path("/d/A/a.flac".into()),
+            Line::Muted("Not in the Trash any more:".into()),
+            Line::Path("/d/A/b.flac".into()),
         ]
     );
-    assert_eq!(
-        cant_undo(&undo, &why, &[]).1,
-        "Its destination is unavailable. Drive MyDisk isn't connected. Some of these may already be back on MyDisk: /Volumes/MyDisk/A, /Volumes/MyDisk/A.nfo"
-    );
-    let folder = CantUndo::DestinationMaybeBack {
-        reason: proto::Unavailable::FolderMissing { path: at("/Volumes/MyDisk/Films") },
-        items: vec![at("/Volumes/MyDisk/Films/A")],
-    };
-    assert!(
-        cant_undo(&undo, &folder, &[]).1.ends_with("Some of these may already be back on /Volumes/MyDisk/Films: /Volumes/MyDisk/Films/A")
-    );
-}
-#[test]
-fn a_refused_undos_stranded_paths_are_listed_each_on_a_line() {
-    let undo = Undoable {
-        seq: 1,
-        action: UndoAction::Delete,
-        torrents: vec![proto::Named { id: 1, name: "A".into() }, proto::Named { id: 2, name: "B".into() }],
-    };
-    let why = CantUndo::PutBackFailed { path: at("/d/B"), detail: "Operation not permitted".into() };
-    let (_, list) = cant_undo_line(&undo, &why, &[at("/d/A")]);
-    assert_eq!(list.lines().last(), Some(&Line::Path("/d/A".into())));
-    let plain = list.plain();
-    assert!(plain.contains("Still in place:") && plain.starts_with("A\nB\n"), "{plain}");
-    assert!(list.lines().filter(|l| matches!(l, Line::Path(_))).count() == 2, "both paths on lines of their own: {plain}");
-    assert!(list.lines().all(|l| matches!(l, Line::Path(_)) || !l.text().contains('/')), "no path inside a sentence: {plain}");
 }
 
 /// An add of a magnet link names the link's `dn=` name, else the link as a line of its own; a
@@ -226,7 +196,7 @@ fn a_move_to_trash_says_how_many_files_moved() {
     assert_eq!(undone_listing(&undo(1), None).plain(), "Album");
     assert_eq!(undone_listing(&undo(1), Some(&named)).plain(), "Album\n01 Intro.flac", "the file is named too");
     assert_eq!(undone_line(&undo(2)), "2 files are back from the Trash");
-    let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() }, &[]);
+    let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() });
     assert_eq!(short, "Couldn't undo the Move to Trash");
     assert_eq!(why.plain(), "Album\nNot in the Trash any more\n/d/Album/a.flac");
 }
@@ -273,7 +243,7 @@ fn an_undo_refused_for_a_torrent_names_it() {
         "it was refused: Album's files are being checked: wait for the check to finish"
     );
     let undo = Undoable { seq: 1, action: UndoAction::Rename, torrents: album };
-    let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::FilesMissing), &[]);
+    let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::FilesMissing));
     assert_eq!(short, "Couldn't undo the Rename");
     assert!(list.plain().contains("It was refused: Album is missing some of its files: Check first"), "{}", list.plain());
 }
@@ -281,7 +251,7 @@ fn an_undo_refused_for_a_torrent_names_it() {
 #[test]
 fn an_undo_of_a_torrent_in_the_list_again_says_so_as_the_app_does() {
     let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![proto::Named { id: 3, name: "X".into() }] };
-    let refused = Refusal::Undo { undo, why: CantUndo::InList, stranded: Vec::new() };
+    let refused = Refusal::Undo { undo, why: CantUndo::InList };
     assert_eq!(refusal(&refused), "can't undo Remove of X: already in the list");
 }
 
@@ -291,13 +261,13 @@ fn an_undo_of_several_says_how_many_are_back_and_which_one_isnt() {
     let named = |id: u64| proto::Named { id, name: format!("T{id}") };
     let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: (1..=3).map(named).collect() };
     assert_eq!(undone(&undo), "3 torrents are back");
-    assert_eq!(cant_undo(&undo, &CantUndo::NotKept, &[]).0, "Couldn't undo Delete of 3 torrents");
+    assert_eq!(cant_undo(&undo, &CantUndo::NotKept).0, "Couldn't undo Delete of 3 torrents");
     assert_eq!(
-        cant_undo_line(&undo, &CantUndo::NotKept, &[]),
+        cant_undo_line(&undo, &CantUndo::NotKept),
         ("Couldn't undo the Delete".into(), Listing::new("T1\nT2\nT3", "What Phantom kept of it can't be read"))
     );
     assert_eq!(undo_entry(&undo), "Undo Delete of 3 torrents", "Edit ▸ Undo names it so (#255)");
-    let not = proto::NotBack { torrent: named(2), action: UndoAction::Delete, why: CantUndo::NotKept, stranded: Vec::new() };
+    let not = proto::NotBack { torrent: named(2), action: UndoAction::Delete, why: CantUndo::NotKept };
     assert_eq!(not_back(&not), ("Couldn't undo Delete of T2".into(), "What Phantom kept of it can't be read".into()));
     let again = proto::NotBack { why: CantUndo::InList, ..not };
     assert_eq!(not_back(&again), ("T2 is already in the list".into(), String::new()), "nothing touched: nothing more to say");

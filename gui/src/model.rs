@@ -430,7 +430,7 @@ impl Phantom {
                 }
                 // What of a selection didn't come back, whoever undid it: told once, as the service says.
                 for l in &left {
-                    if let Leave::Undone { refused } = &l.why {
+                    if let Leave::Undone { refused, .. } = &l.why {
                         for not in refused {
                             self.bar.tell(not_back_notice(not));
                         }
@@ -919,22 +919,17 @@ pub(crate) fn taken_entry(answer: &Result<proto::Undone, client::Failure>) -> Op
 /// so its notice comes back saying why. (The service says it too, if it refused; the same word
 /// is taken once.)
 pub(crate) fn refused_asked(s: &mut Phantom, mut seqs: Vec<u64>, failure: &client::Failure) {
-    let (why, stranded) = match failure {
-        client::Failure::Refused(proto::Refusal::Undo { undo, why, stranded }) => {
+    let why = match failure {
+        client::Failure::Refused(proto::Refusal::Undo { undo, why }) => {
             seqs.push(undo.seq);
-            (why.clone(), stranded.clone())
+            why.clone()
         }
-        client::Failure::Refused(proto::Refusal::NothingToUndo) => {
-            (proto::CantUndo::Failed { detail: "there is nothing to undo".into() }, Vec::new())
-        }
-        other => (proto::CantUndo::Failed { detail: display::sentence(&format!("{other:#}")).to_lowercase() }, Vec::new()),
+        client::Failure::Refused(proto::Refusal::NothingToUndo) => proto::CantUndo::Failed { detail: "there is nothing to undo".into() },
+        other => proto::CantUndo::Failed { detail: display::sentence(&format!("{other:#}")).to_lowercase() },
     };
     seqs.sort();
     seqs.dedup();
-    let left: Vec<proto::Left> = seqs
-        .into_iter()
-        .map(|seq| proto::Left { seq, why: proto::Leave::Refused { why: why.clone(), stranded: stranded.clone() } })
-        .collect();
+    let left: Vec<proto::Left> = seqs.into_iter().map(|seq| proto::Left { seq, why: proto::Leave::Refused { why: why.clone() } }).collect();
     let new = s.undos.observe(&left);
     s.bar.left(new);
 }
@@ -944,25 +939,14 @@ pub(crate) fn refused_asked(s: &mut Phantom, mut seqs: Vec<u64>, failure: &clien
 pub(crate) fn not_back_notice(not: &proto::NotBack) -> Notice {
     match display::undo::not_back_line(not) {
         (short, list) if matches!(not.why, proto::CantUndo::InList) => Notice::new(short).brief().nothing_done().with_listing(list),
-        (short, list) => cant_undo(short, list, &not.why, &not.stranded, Some(&not.torrent.name)),
+        (short, list) => cant_undo(short, list, &not.why, Some(&not.torrent.name)),
     }
 }
 
 /// An undo that couldn't be done: an error, as every "Couldn't undo" is, with Reveal in Finder for
-/// the files it left in place, else for what's in its way, while that's on disk.
-fn cant_undo(
-    short: String,
-    list: crate::notice::Listing,
-    why: &proto::CantUndo,
-    stranded: &[proto::AbsolutePath],
-    name: Option<&str>,
-) -> Notice {
-    let path = match (stranded.first(), why) {
-        (Some(path), _) => Some(std::path::PathBuf::from(path.display().to_string())),
-        // Its drive is away (#400): nothing of it to reveal.
-        (None, proto::CantUndo::DestinationMaybeBack { .. }) => None,
-        (None, _) => display::undo::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from),
-    };
+/// what's in its way, while that's on disk.
+fn cant_undo(short: String, list: crate::notice::Listing, why: &proto::CantUndo, name: Option<&str>) -> Notice {
+    let path = display::undo::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from);
     let mut actions: Vec<NoticeAction> = path.iter().map(|p| NoticeAction::reveal(p)).collect();
     // Another torrent has its files (#371): the refused one stays off the list and its step is
     // dropped, so its link, kept in the refusal, is how to add it again.
@@ -979,11 +963,12 @@ pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Und
     let did = |undo: &proto::Undoable| undos.did(undo.seq);
     match undone {
         // What didn't come back the snapshot told already, as it comes first (`Leave::Undone`).
-        Ok(undone) => vec![
-            Notice::new(display::undo::undone_line(&undone.undo))
-                .brief()
-                .with_listing(display::undo::undone_listing(&undone.undo, did(&undone.undo))),
-        ],
+        // What stayed in the Trash (rule 9) is listed after, a path a line; then it stays till read.
+        Ok(undone) => {
+            let list = display::undo::undone_listing(&undone.undo, did(&undone.undo)).then(display::undo::stayed_lines(&undone.stayed));
+            let notice = Notice::new(display::undo::undone_line(&undone.undo)).with_listing(list);
+            vec![if undone.stayed.is_empty() { notice.brief() } else { notice }]
+        }
         Err(client::Failure::Refused(proto::Refusal::NothingToUndo)) => Vec::new(),
         // Added again by hand: nothing to bring back, and nothing touched.
         Err(client::Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::InList, undo, .. })) => {
@@ -994,13 +979,13 @@ pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Und
                     .with_listing(display::undo::undone_listing(undo, None)),
             ]
         }
-        Err(client::Failure::Refused(proto::Refusal::Undo { undo, why, stranded })) => {
-            let (short, list) = display::undo::cant_undo_line(undo, why, stranded);
+        Err(client::Failure::Refused(proto::Refusal::Undo { undo, why })) => {
+            let (short, list) = display::undo::cant_undo_line(undo, why);
             let name = match &undo.torrents[..] {
                 [one] => Some(one.name.as_str()),
                 _ => None,
             };
-            vec![cant_undo(short, list, why, stranded, name)]
+            vec![cant_undo(short, list, why, name)]
         }
         Err(e) => vec![Notice::error(display::undo::undo_failed()).with_text(display::sentence(&format!("{e:#}")))],
     }
@@ -1220,7 +1205,7 @@ impl Happened {
             None => Some(match undos.why(self.seq) {
                 // Its torrent moved while its undo waited behind the Move (#24): as one the Move dropped.
                 Some(Leave::Refused { why: proto::CantUndo::Moved, .. }) | Some(Leave::Moved) => UndoOff::Moved,
-                Some(Leave::Refused { why, stranded }) => UndoOff::Refused(why.clone(), stranded.clone()),
+                Some(Leave::Refused { why }) => UndoOff::Refused(why.clone()),
                 Some(Leave::Absorbed { .. }) => UndoOff::Newer,
                 // Pushed off the stack, or undone (its notice leaves with it): the stack moved on.
                 // (No word yet: an undo of it under way elsewhere, which took its notice out of the list.)

@@ -234,6 +234,9 @@ fn main() -> Result<()> {
         Command::Undo => {
             let undone = client.undo()?;
             println!("{}", display::undone(&undone.undo));
+            for item in &undone.stayed {
+                eprintln!("{}", display::undo::stayed(item));
+            }
             for not in &undone.refused {
                 match display::not_back(not) {
                     (short, why) if why.is_empty() => eprintln!("{short}"),

@@ -70,10 +70,15 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    The torrent is checked afterwards. An undo cut short by a crash isn't resumed: it stays on the
    stack, and ⌘Z runs it again.
 
+   An item emptied from the Trash stays gone, and the rest comes back. A folder whose path holds
+   another folder now goes back file by file into it.
+
    **⌘Z for single files moved to the Trash:**
-   - **you set that file Normal again:** the undo is dropped, and a notice says why
+   - **you set that file Normal again:** Phantom's new download at its path is something else
+     there, so the old copy stays in the Trash
    - **the torrent is moved or renamed:** dropped
-   - **priorities changed:** the undo restores the ones it remembered
+   - **priorities changed:** the undo restores the ones it remembered, also for a file the Move
+     never moved; one that stays in the Trash keeps the priority it has
    - **more files trashed, or the torrent deleted:** undos run newest first
    - **still running:** ⌘Z waits for it to finish
    - **a crash while it ran:** dropped. The files stay in the Trash, set Off.

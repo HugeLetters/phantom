@@ -38,21 +38,20 @@ pub(super) struct Tally {
     action: Option<UndoAction>,
     back: Vec<Named>,
     refused: Vec<NotBack>,
+    stayed: Vec<proto::InTrash>,
     /// A part's failure, as it was: an undo of one torrent is answered with it, as the engine's.
     failed: Option<Failure>,
 }
 
 /// Why an undo that ended so couldn't be done, as the engine says it: its own refusal's reason, or
 /// else the failure itself.
-fn cant_undo(failure: &Failure) -> (proto::CantUndo, Vec<proto::AbsolutePath>) {
+fn cant_undo(failure: &Failure) -> proto::CantUndo {
     match failure {
-        Failure::Refused(Refusal::Undo { why, stranded, .. }) => (why.clone(), stranded.clone()),
-        Failure::Failed(proto::ServiceError::Internal { detail }) => (proto::CantUndo::Failed { detail: detail.clone() }, Vec::new()),
-        Failure::Failed(error) => (proto::CantUndo::Error { error: error.clone() }, Vec::new()),
-        Failure::Refused(refusal) => (proto::CantUndo::Refused { refusal: Box::new(refusal.clone()) }, Vec::new()),
-        Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_) => {
-            (proto::CantUndo::Failed { detail: format!("{failure:#}") }, Vec::new())
-        }
+        Failure::Refused(Refusal::Undo { why, .. }) => why.clone(),
+        Failure::Failed(proto::ServiceError::Internal { detail }) => proto::CantUndo::Failed { detail: detail.clone() },
+        Failure::Failed(error) => proto::CantUndo::Error { error: error.clone() },
+        Failure::Refused(refusal) => proto::CantUndo::Refused { refusal: Box::new(refusal.clone()) },
+        Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_) => proto::CantUndo::Failed { detail: format!("{failure:#}") },
     }
 }
 
@@ -246,7 +245,7 @@ impl MemoryService {
             let why = proto::CantUndo::Busy;
             self.undo = undo::decide(&self.undo, &undo::Event::Command(undo::Command::Refuse(why.clone()))).expect("on the stack");
             self.changed = true;
-            return self.ready.push((answer(done, Err(Failure::Refused(Refusal::Undo { undo, why, stranded: Vec::new() }))), 0.0));
+            return self.ready.push((answer(done, Err(Failure::Refused(Refusal::Undo { undo, why }))), 0.0));
         }
         let queued = self.undo.steps.get(&top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.undo = undo::decide(&self.undo, &undo::Event::Command(undo::Command::Undo)).expect("something on the stack");
@@ -257,7 +256,7 @@ impl MemoryService {
                 for id in torrents {
                     self.step_answered(top.seq, id, Some((id, Failure::Refused(Refusal::Undone))));
                 }
-                self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new() })), 0.0));
+                self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })), 0.0));
             }
             // Running or done: answered once it's back, or why not.
             (_, asked) => drop(self.undo_replies.insert(top.seq, (done, asked))),
@@ -390,23 +389,21 @@ impl MemoryService {
                 let undone = self.undone(&entry, of);
                 // Failed for no reason of Undo's: still refused, with the failure as its reason, as the engine's.
                 self.decide(match &undone {
-                    Ok(_) => Observed::Finished(seq, id, None),
-                    Err(failure) => {
-                        let (why, stranded) = cant_undo(failure);
-                        Observed::Refused { seq, torrent: id, why, stranded }
-                    }
+                    Ok((_, stayed)) => Observed::Back { seq, torrent: id, stayed: stayed.clone() },
+                    Err(failure) => Observed::Refused { seq, torrent: id, why: cant_undo(failure) },
                 });
                 let tally = self.tallies.entry(of).or_default();
                 let named = Named { id, name: entry.info.display_name().to_owned() };
                 match undone {
-                    Ok(undo) => {
+                    Ok((undo, stayed)) => {
                         tally.action.get_or_insert(undo.action);
                         tally.back.extend(undo.torrents);
+                        tally.stayed.extend(stayed);
                     }
                     Err(failure) => {
-                        let (why, stranded) = cant_undo(&failure);
+                        let why = cant_undo(&failure);
                         tally.action.get_or_insert(entry.action);
-                        tally.refused.push(NotBack { torrent: named, action: entry.action, why, stranded });
+                        tally.refused.push(NotBack { torrent: named, action: entry.action, why });
                         tally.failed = Some(failure);
                     }
                 }
@@ -426,7 +423,7 @@ impl MemoryService {
             // Of one torrent, its failure as it was.
             (true, Some(failed), [_]) => Err(failed),
             (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                undo::undone(of, tally.action.unwrap_or(action), tally.back, tally.refused).map_err(Failure::Refused)
+                undo::undone(of, tally.action.unwrap_or(action), tally.back, tally.refused, tally.stayed).map_err(Failure::Refused)
             }
         };
         if let Some((done, _)) = self.undo_replies.remove(&of) {
@@ -452,7 +449,7 @@ impl MemoryService {
         self.step_answered(seq, id, Some((id, Failure::Refused(Refusal::Undone))));
         let over = !self.undo.steps.contains_key(&seq);
         if over && let Some((done, Some(undo))) = self.undo_replies.remove(&seq) {
-            self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new() })), 0.0));
+            self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })), 0.0));
         }
     }
 

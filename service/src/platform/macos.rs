@@ -123,10 +123,6 @@ fn to_trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
 /// An item at `_in_trash` was put back out of the Trash: Finder keeps nothing else of it.
 pub fn untrashed(_in_trash: &Path) {}
 
-/// What an undo that can't finish put back from `_original` went back to the Trash at `_in_trash`:
-/// Finder lists what's there as it is.
-pub fn retrashed(_original: &Path, _in_trash: &Path) {}
-
 /// Renames `from` to `to` only if nothing is at `to` (`renamex_np` with `RENAME_EXCL`): the check
 /// and the move are one step.
 pub fn rename_excl(from: &CStr, to: &CStr) -> std::io::Result<()> {

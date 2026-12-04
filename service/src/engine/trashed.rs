@@ -291,28 +291,6 @@ impl Trashed {
         })
     }
 
-    /// Runs `put_back` (an undo of a Move to Trash putting its files back, its own new copies `copies`
-    /// (by index) going to the Trash first) with librqbit's changes to torrent `info_hash`'s files
-    /// held still, then closes each of `copies` that's no longer at its path: nothing of librqbit's
-    /// reaches a copy in the Trash. On a blocking task, never the actor's.
-    pub fn putting_back<T>(&self, info_hash: &str, copies: &BTreeSet<usize>, put_back: impl FnOnce() -> T) -> T {
-        let torrent = self.torrent(info_hash);
-        let _held = torrent.changes.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let put = put_back();
-        let mut gone = BTreeSet::new();
-        torrent.slots.each(|index, path, file| {
-            let opened = file.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if copies.contains(&index)
-                && let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened
-                && moved(path, f)
-            {
-                gone.insert(index);
-            }
-        });
-        torrent.close(&gone);
-        put
-    }
-
     /// What's kept aside of each torrent neither in `listed` (by info hash) nor named by the undo
     /// stack `stack` goes: nothing can bring it back with its pieces. At a start, before any torrent
     /// is added to librqbit; then whenever the stack changes.

@@ -532,21 +532,21 @@ mod tests {
         Event::Observed(Observed::Passed(_)) => [0.0, 2.9, 5.0, 5.1, 8.0, 8.1, 59.9, 60.0, 63.0, 100.0].map(|t| Event::Observed(Observed::Passed(t))),
         Event::Observed(Observed::Left(_)) => {
             let l = |seq: u64, why: Leave| Left { seq, why };
-            let refused = Leave::Refused { why: proto::CantUndo::NotKept, stranded: Vec::new() };
+            let refused = Leave::Refused { why: proto::CantUndo::NotKept };
             [
                 vec![],
-                vec![l(1, Leave::Undone { refused: Vec::new() })],
-                vec![l(2, Leave::Undone { refused: Vec::new() })],
-                vec![l(1, Leave::Undone { refused: Vec::new() }), l(2, Leave::Undone { refused: Vec::new() })],
-                vec![l(3, Leave::Undone { refused: Vec::new() })],
+                vec![l(1, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
+                vec![l(2, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
+                vec![l(1, Leave::Undone { refused: Vec::new(), stayed: Vec::new() }), l(2, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
+                vec![l(3, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
                 vec![l(1, Leave::Absorbed { by: 3 })],
                 vec![l(2, Leave::Absorbed { by: 1 })],
-                vec![l(1, Leave::Absorbed { by: 3 }), l(3, Leave::Undone { refused: Vec::new() })],
+                vec![l(1, Leave::Absorbed { by: 3 }), l(3, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
                 vec![l(1, refused.clone())],
                 vec![l(1, Leave::Aged), l(2, Leave::Dropped)],
                 vec![l(2, refused), l(1, Leave::Aged), l(3, Leave::Dropped)],
-                (0..5).map(|n| l(n, Leave::Undone { refused: Vec::new() })).collect(),
-                vec![l(99, Leave::Undone { refused: Vec::new() })],
+                (0..5).map(|n| l(n, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })).collect(),
+                vec![l(99, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
             ]
             .map(|list| Event::Observed(Observed::Left(list)))
         },
@@ -950,7 +950,7 @@ mod tests {
         let pressed = step(&told, Event::Command(Command::Undoing(vec![1, 2])));
         let refilled = step(&pressed, Event::Command(Command::Tell(plain("b"))));
         assert_eq!(refilled.len(), MAX_TOLD, "the list is full again, the undone notice out of it");
-        let refused = Leave::Refused { why: proto::CantUndo::NotKept, stranded: Vec::new() };
+        let refused = Leave::Refused { why: proto::CantUndo::NotKept };
         let back = step(&refilled, Event::Observed(Observed::Left(vec![Left { seq: 1, why: refused }])));
         let shorts: Vec<&str> = back.entries.iter().map(|e| e.notice.short.as_str()).collect();
         assert_eq!(back.len(), MAX_TOLD);
@@ -970,7 +970,7 @@ mod tests {
         let told = step(&pressed, Event::Command(Command::Tell(plain("new"))));
         let told = step(&told, Event::Command(Command::Tell(plain("new"))));
         assert_eq!(told.entries[0].notice.short, "t2", "told normally, the cap took the oldest, t0");
-        let refused = Leave::Refused { why: proto::CantUndo::NotKept, stranded: Vec::new() };
+        let refused = Leave::Refused { why: proto::CantUndo::NotKept };
         let back = step(&told, Event::Observed(Observed::Left(vec![Left { seq: 1, why: refused }])));
         assert_eq!(back.len(), MAX_TOLD);
         assert_eq!(back.entries[0].notice.short, "r1", "the refused notice is back, the oldest");

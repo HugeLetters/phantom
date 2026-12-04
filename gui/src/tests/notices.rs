@@ -1029,14 +1029,19 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
     use proto::{AbsolutePath, CantUndo, Named, NotBack, UndoAction};
     let path = |p: &str| AbsolutePath::new(p).unwrap();
     let sintel = Named { id: 2, name: "Sintel".into() };
-    let not = |why, stranded| NotBack { torrent: sintel.clone(), action: UndoAction::Delete, why, stranded };
+    let not = |why| NotBack { torrent: sintel.clone(), action: UndoAction::Delete, why };
+    let stayed = proto::Undone {
+        undo: proto::Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![sintel.clone()] },
+        refused: Vec::new(),
+        stayed: vec![
+            proto::InTrash { path: path("/d/Sintel/a.mkv"), why: proto::Stayed::Taken },
+            proto::InTrash { path: path("/d/Sintel/b.srt"), why: proto::Stayed::Failed { detail: "Operation not permitted".into() } },
+        ],
+    };
     let notices = [
-        crate::model::not_back_notice(&not(CantUndo::PathTaken { path: path("/d/Sintel") }, vec![])),
-        crate::model::not_back_notice(&not(CantUndo::NotInTrash { path: path("/Users/me/.Trash/Sintel") }, vec![])),
-        crate::model::not_back_notice(&not(
-            CantUndo::PutBackFailed { path: path("/d/Sintel"), detail: "Operation not permitted".into() },
-            vec![path("/d/Big Buck Bunny")],
-        )),
+        crate::model::not_back_notice(&not(CantUndo::PathTaken { path: path("/d/Sintel") })),
+        crate::model::not_back_notice(&not(CantUndo::NotInTrash { path: path("/Users/me/.Trash/Sintel") })),
+        crate::model::undo_notices(&Ok(stayed), &Default::default()).remove(0),
         Notice::records_set_aside(std::path::Path::new("/Users/me/Library/Application Support/Phantom/records.invalid.db")),
         Notice::error("Can't open the file")
             .with_listing(client::display::app::show_failed_listing(std::path::Path::new(PART), "it isn't on disk")),
@@ -1103,35 +1108,8 @@ fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
     }
 }
 
-/// #400: an undo a crash cut short, refused with its destination out of reach, lists every item it
-/// was putting back as maybe back there, a path a line as what's still in place is, and offers no
-/// Reveal: the drive is away.
-#[test]
-fn a_resumed_undo_refused_with_its_drive_away_lists_what_may_be_back() {
-    use proto::{AbsolutePath, CantUndo, Named, NotBack, Unavailable, UndoAction};
-    let path = |p: &str| AbsolutePath::new(p).unwrap();
-    let not = |reason| NotBack {
-        torrent: Named { id: 2, name: "Sintel".into() },
-        action: UndoAction::Delete,
-        why: CantUndo::DestinationMaybeBack { reason, items: vec![path("/Volumes/MyDisk/Sintel"), path("/Volumes/MyDisk/Sintel.nfo")] },
-        stranded: vec![],
-    };
-    let drive = crate::model::not_back_notice(&not(Unavailable::DriveNotConnected { name: "MyDisk".into() }));
-    assert_eq!(drive.short, "Couldn't undo the Delete");
-    assert_eq!(
-        drive.more.as_ref().unwrap().plain(),
-        "Sintel\nDrive MyDisk isn't connected\nSome of these may already be back on MyDisk:\n/Volumes/MyDisk/Sintel\n/Volumes/MyDisk/Sintel.nfo"
-    );
-    assert!(drive.actions.is_empty(), "no Reveal: the drive is away");
-    let folder = crate::model::not_back_notice(&not(Unavailable::FolderMissing { path: path("/Volumes/MyDisk/Films") }));
-    assert_eq!(
-        folder.more.as_ref().unwrap().plain(),
-        "Sintel\nFolder doesn't exist\n/Volumes/MyDisk/Films\nSome of these may already be back on Films:\n/Volumes/MyDisk/Sintel\n/Volumes/MyDisk/Sintel.nfo"
-    );
-    assert!(folder.actions.is_empty(), "no Reveal of the folder that isn't there");
-}
-/// Rule 4: a notice whose path is on disk offers Reveal in Finder (the torrent list kept aside, files
-/// a refused Delete's undo left); one whose path isn't, doesn't. A failed Open of a
+/// Rule 4: a notice whose path is on disk offers Reveal in Finder (the torrent list kept aside,
+/// what's in the way of a refused undo); one whose path isn't, doesn't. A failed Open of a
 /// file that isn't there offers its folder.
 #[test]
 fn a_notice_whose_path_is_on_disk_offers_reveal() {
@@ -1141,8 +1119,7 @@ fn a_notice_whose_path_is_on_disk_offers_reveal() {
         let not = NotBack {
             torrent: Named { id: 2, name: "Sintel".into() },
             action: UndoAction::Delete,
-            why: CantUndo::PutBackFailed { path: AbsolutePath::new("/d/Sintel").unwrap(), detail: "Operation not permitted".into() },
-            stranded: vec![AbsolutePath::new("/d/Big Buck Bunny").unwrap()],
+            why: CantUndo::PathTaken { path: AbsolutePath::new("/d/Big Buck Bunny").unwrap() },
         };
         rt.update(|s, _| {
             s.bar.tell(crate::model::not_back_notice(&not));
@@ -1156,7 +1133,7 @@ fn a_notice_whose_path_is_on_disk_offers_reveal() {
     for id in &ids {
         assert!(list_of(&mut rt, *id).ends_with(REVEAL), "Reveal in Finder while it's there");
     }
-    // What the first reveals is the stranded file, not the one that failed.
+    // What the first reveals is what's in the way.
     let shown = Disk::default();
     rt.state.finder = Box::new(shown.clone());
     super::generated::show_notice(&mut rt, ids[0]);
@@ -1215,18 +1192,15 @@ fn couldnt_undo_is_an_error_for_torrents_and_settings_alike() {
         torrent: Named { id: 2, name: "Sintel".into() },
         action: UndoAction::Delete,
         why: CantUndo::NotKept,
-        stranded: vec![],
     });
     let (_, list) = client::display::undo::cant_undo_line(
         &proto::Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 2, name: "Sintel".into() }] },
         &CantUndo::NotInList,
-        &[],
     );
     let refused = crate::model::undo_notices(
         &Err(client::Failure::Refused(proto::Refusal::Undo {
             undo: proto::Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 2, name: "Sintel".into() }] },
             why: CantUndo::NotInList,
-            stranded: vec![],
         })),
         &Default::default(),
     );
@@ -1270,7 +1244,6 @@ fn already_in_the_list_wears_a_neutral_mark_not_a_check() {
         torrent: proto::Named { id: 2, name: "Sintel".into() },
         action: proto::UndoAction::Remove,
         why: proto::CantUndo::InList,
-        stranded: vec![],
     };
     assert_eq!(mark(&crate::model::not_back_notice(&again)), (Icon::Info, Tone::Muted), "an undo that found it back");
     let added = proto::Added { id: 1, name: Some("Album".into()), already_existed: true };

@@ -559,8 +559,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             action: proto::UndoAction::Delete,
             torrents: vec![proto::Named { id: 9, name: "archlinux-2026.11.01-x86_64.iso".into() }],
         };
-        let refused =
-            client::Failure::Refused(proto::Refusal::Undo { undo, why: proto::CantUndo::NotInTrash { path }, stranded: Vec::new() });
+        let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why: proto::CantUndo::NotInTrash { path } });
         for notice in model::undo_notices(&Err(refused), &s.undos) {
             s.bar.tell(notice);
         }
@@ -579,11 +578,16 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
                 .expect("absolute"),
             magnet: Some("magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big%20Buck%20Bunny".into()),
         };
-        let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why, stranded: Vec::new() });
+        let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why });
         for notice in model::undo_notices(&Err(refused), &s.undos) {
             s.bar.tell(notice);
         }
     }),
+    // An undo's answer (ADR 0015, rule 9): everything back, one file that stayed in the Trash because
+    // something is at its path, one that isn't in the Trash any more.
+    ("undone", |s| undone(s, None)),
+    ("undone-taken", |s| undone(s, Some(proto::Stayed::Taken))),
+    ("undone-emptied", |s| undone(s, Some(proto::Stayed::Emptied))),
     // Adds take 1 s, a .torrent URL 3 s, as from a busy service; the magnet named Nobody fails.
     ("adds", |s| s.service = Box::new(slow_adds())),
     ("no-default", |s| s.service = Box::new(slow_adds().with_default_destination(None))),
@@ -1367,5 +1371,25 @@ fn stand_in_dark(s: &mut SettingsWindow) {
     if let Some(theme) = theme::find("stand-in") {
         let look = theme::ThemeLook { theme, settings: theme::setting::Values::defaults(theme.settings()) };
         s.looks.borrow_mut().set(preset::Appearance::Dark, look);
+    }
+}
+
+/// The notice of an undo of a Delete of Big Buck Bunny, with its trailer file `stayed` if it did.
+fn undone(s: &mut Phantom, stayed: Option<proto::Stayed>) {
+    s.service = Box::new(demo_service());
+    let undo = proto::Undoable {
+        seq: 1,
+        action: proto::UndoAction::Delete,
+        torrents: vec![proto::Named { id: 9, name: "Big Buck Bunny (2008)".into() }],
+    };
+    let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008)/Big_Buck_Bunny_trailer.mp4").expect("absolute");
+    let has_stayed = stayed.is_some();
+    let stayed = stayed.into_iter().map(|why| proto::InTrash { path: path.clone(), why }).collect();
+    for notice in model::undo_notices(&Ok(proto::Undone { undo, refused: Vec::new(), stayed }), &s.undos) {
+        s.bar.tell(notice);
+    }
+    // The list of what stayed is in the popover.
+    if has_stayed {
+        s.bar.press();
     }
 }

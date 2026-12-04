@@ -50,7 +50,6 @@ pub fn samples(n: usize) -> Vec<Entry> {
             let back = match i % 3 {
                 _ if i % 7 == 4 => Back::Files {
                     previous: vec![(0, proto::Priority::Normal, "/d/0".into()), (1, proto::Priority::Off, "/d/1".into())],
-                    replacing: Vec::new(),
                     notes: Default::default(),
                 },
                 2 => Back::InList { stash },
@@ -105,9 +104,9 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     state.lanes.insert(undoing.id, [5].into());
     state.last = 5;
     // Why entries left: one of each (#200).
-    let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept, stranded: Vec::new() };
+    let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept };
     let why = [
-        proto::Leave::Undone { refused: Vec::new() },
+        proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() },
         refused,
         proto::Leave::Aged,
         proto::Leave::Absorbed { by: 3 },

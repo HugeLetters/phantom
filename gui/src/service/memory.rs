@@ -1753,7 +1753,7 @@ impl MemoryService {
     }
 
     /// Carries out the undo of action `of`, `left`: the torrent back as it was before it left, under its id.
-    fn undone(&mut self, left: &Left, of: u64) -> Result<Undoable, Failure> {
+    fn undone(&mut self, left: &Left, of: u64) -> Result<(Undoable, Vec<proto::InTrash>), Failure> {
         self.changed = true;
         if let (Some(trashed), UndoAction::Delete) = (&left.trashed, left.action) {
             return self.partial_delete_back(left, trashed, of);
@@ -1766,24 +1766,24 @@ impl MemoryService {
             let id = left.info.id;
             let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
             let renamed = if same { self.rename(id, was) } else { Err(TorrentRefusal::NotInList) };
-            return renamed.map(|_| left.undoable(of)).map_err(|why| {
+            return renamed.map(|_| (left.undoable(of), Vec::new())).map_err(|why| {
                 let why = ::undo::rename_undo_refused(id, why);
-                Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() })
+                Failure::Refused(Refusal::Undo { undo: left.undoable(of), why })
             });
         }
         if self.torrents.iter().any(|t| t.info_hash == left.info.info_hash) {
-            return Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why: proto::CantUndo::InList, stranded: Vec::new() }));
+            return Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why: proto::CantUndo::InList }));
         }
         // Another torrent has its files now (#371): the engine's rule, with the place the fake knows.
         if let Some((other, path)) = self.another_has(left) {
             let (other, magnet) = (proto::Named { id: other.id, name: other.display_name().to_owned() }, client::magnet_link(&left.info));
             let why = proto::CantUndo::AnotherHasFiles { other, path: AbsolutePath::new(path).expect("absolute"), magnet: Some(magnet) };
-            return Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() }));
+            return Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why }));
         }
         if self.undo_refusing.contains(left.info.display_name()) {
             let path = AbsolutePath::new(downloads().join(left.info.display_name())).expect("absolute");
             let why = proto::CantUndo::NotInTrash { path };
-            return Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() }));
+            return Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why }));
         }
         let Left { info, files, machine, destination, timing, .. } = left.clone();
         let id = info.id;
@@ -1796,32 +1796,76 @@ impl MemoryService {
         self.size_check(id);
         self.refresh(id);
         self.changed = true;
-        Ok(left.undoable(of))
+        Ok((left.undoable(of), Vec::new()))
+    }
+
+    /// Each file `moved` puts back of torrent `id`, as the engine's put-back does (`undo::item`,
+    /// rule 9): the fake's Trash is never emptied, so each is where it went; at its path, nothing
+    /// (put back), the same file (left alone) or another (it stays in the Trash). What came back,
+    /// by index, and what stayed.
+    fn items_back(
+        &mut self,
+        id: TorrentId,
+        moved: &[(usize, Stamp, u64)],
+        on_disk: &mut BTreeMap<usize, Option<Stamp>>,
+    ) -> (Vec<usize>, Vec<proto::InTrash>) {
+        let (mut back, mut stayed) = (Vec::new(), Vec::new());
+        for (index, stamp, _) in moved.iter().rev() {
+            let at = match on_disk.get(index).copied().flatten() {
+                None => undo::AtPath::Free,
+                // The file that went, by its inode, whatever was written into it since.
+                Some(s) if s.inode == stamp.inode => undo::AtPath::Same,
+                Some(_) => undo::AtPath::Other,
+            };
+            match undo::item(undo::InTrash::AsItWent, at) {
+                undo::Item::PutBack => {
+                    on_disk.insert(*index, Some(*stamp));
+                    back.push(*index);
+                }
+                undo::Item::LeftAlone | undo::Item::Merge => back.push(*index),
+                undo::Item::Stays(why) => {
+                    let name = self
+                        .files
+                        .get(&id)
+                        .and_then(|fs| fs.iter().find(|f| f.index == *index))
+                        .map(|f| f.path.clone())
+                        .unwrap_or_default();
+                    stayed.push(proto::InTrash { path: AbsolutePath::new(downloads().join(name)).expect("absolute"), why });
+                }
+            }
+        }
+        (back, stayed)
     }
 
     /// Undo of a Move to Trash: only for a torrent still in the list that moving files to the Trash would do
     /// something to now; its files are back where they were, each has the priority it had, and the
     /// torrent is checked (ADR 0014), which finds what it had of them.
-    fn files_back(&mut self, left: &Left, trashed: &FilesTrashed, of: u64) -> Result<Undoable, Failure> {
+    fn files_back(&mut self, left: &Left, trashed: &FilesTrashed, of: u64) -> Result<(Undoable, Vec<proto::InTrash>), Failure> {
         let id = left.info.id;
-        let refuse = |why| Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() }));
+        let refuse = |why| Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why }));
         let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
         let Some(machine) = self.machines.get(&id).filter(|_| same) else { return refuse(proto::CantUndo::NotInList) };
         if let Err(why) = ::undo::files_back(Some(&machine.state)) {
             return refuse(why);
         }
-        // A new copy at the path of one, set Normal and downloaded since (#276), goes to the Trash,
-        // and the old one takes its place: the check finds what librqbit had of it.
+        // Item by item (rule 9): a new copy at the path of one, set Normal and downloaded since, is
+        // something else there, and the old one stays in the Trash.
+        let mut on_disk = self.machines.get(&id).map(|m| m.on_disk.clone()).unwrap_or_default();
+        let (back, stayed) = self.items_back(id, &trashed.moved, &mut on_disk);
         if let Some(m) = self.machines.get_mut(&id) {
-            for (index, stamp, had) in &trashed.moved {
-                m.on_disk.insert(*index, Some(*stamp));
-                if let Some(f) = self.files.get_mut(&id).and_then(|fs| fs.iter_mut().find(|f| f.index == *index)) {
-                    f.progress_bytes = Some(*had);
-                }
+            m.on_disk = on_disk;
+        }
+        for (index, _, had) in trashed.moved.iter().filter(|(i, _, _)| back.contains(i)) {
+            if let Some(f) = self.files.get_mut(&id).and_then(|fs| fs.iter_mut().find(|f| f.index == *index)) {
+                f.progress_bytes = Some(*had);
             }
         }
+        // Each file it put back (or found back) has the priority it had, and each that never moved;
+        // any other keeps the one it has now, as the engine's (`restore_order`, rule 9).
         for f in self.files.get_mut(&id).into_iter().flatten() {
-            if let Some((_, priority)) = trashed.previous.iter().find(|(i, _)| *i == f.index) {
+            if let Some((_, priority)) = trashed.previous.iter().find(|(i, _)| *i == f.index)
+                && (back.contains(&f.index) || !trashed.moved.iter().any(|(i, _, _)| *i == f.index))
+            {
                 f.priority = *priority;
             }
         }
@@ -1832,26 +1876,27 @@ impl MemoryService {
         }
         self.refresh(id);
         self.changed = true;
-        Ok(left.undoable(of))
+        Ok((left.undoable(of), stayed))
     }
 
     /// The undo of a partly done Delete: its torrent never left the list, and goes back to what it was
     /// before, with the file that moved where it was.
-    fn partial_delete_back(&mut self, left: &Left, trashed: &FilesTrashed, of: u64) -> Result<Undoable, Failure> {
+    fn partial_delete_back(&mut self, left: &Left, trashed: &FilesTrashed, of: u64) -> Result<(Undoable, Vec<proto::InTrash>), Failure> {
         let id = left.info.id;
-        let refuse = |why| Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why, stranded: Vec::new() }));
+        let refuse = |why| Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why }));
         if !self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash) {
             return refuse(proto::CantUndo::NotInList);
         }
+        // Item by item (rule 9), into what's on disk now.
         let mut machine = left.machine.clone();
-        for (index, stamp, _) in &trashed.moved {
-            machine.on_disk.insert(*index, Some(*stamp));
-        }
+        let mut on_disk = self.machines.get(&id).map_or_else(|| machine.on_disk.clone(), |m| m.on_disk.clone());
+        let (_, stayed) = self.items_back(id, &trashed.moved, &mut on_disk);
+        machine.on_disk = on_disk;
         self.machines.insert(id, machine);
         self.size_check(id);
         self.refresh(id);
         self.changed = true;
-        Ok(left.undoable(of))
+        Ok((left.undoable(of), stayed))
     }
 
     fn forget(&mut self, ids: &[TorrentId]) {

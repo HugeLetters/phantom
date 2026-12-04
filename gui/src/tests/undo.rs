@@ -493,7 +493,6 @@ fn an_undo_of_a_torrent_added_again_says_already_in_the_list() {
         client::Failure::Refused(proto::Refusal::Undo {
             undo: Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![Named { id: 3, name: "Album".into() }] },
             why,
-            stranded: Vec::new(),
         })
     };
     let notice = crate::model::undo_notices(&Err(refused(proto::CantUndo::InList)), &Default::default()).pop().expect("a notice");
@@ -939,12 +938,12 @@ fn the_reason_an_undo_is_off_follows_where_its_entry_stands() {
     // Taken by a newer Delete: that one comes first.
     assert_eq!(one.off(&[], &said(vec![(1, Leave::Absorbed { by: 5 })])), Some(UndoOff::Newer));
     // Refused, with why.
-    let refused = Leave::Refused { why: CantUndo::NotKept, stranded: Vec::new() };
-    assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Refused(CantUndo::NotKept, Vec::new())));
+    let refused = Leave::Refused { why: CantUndo::NotKept };
+    assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Refused(CantUndo::NotKept)));
     // Its torrent moved (#24): dropped as the Move started, or refused once its undo, pressed while
     // the Move waited, came after it. Either way, moved since.
     assert_eq!(one.off(&[], &said(vec![(1, Leave::Moved)])), Some(UndoOff::Moved));
-    let refused = Leave::Refused { why: CantUndo::Moved, stranded: Vec::new() };
+    let refused = Leave::Refused { why: CantUndo::Moved };
     assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Moved));
     // A newer entry above it.
     assert_eq!(one.off(&[entry(1), entry(2)], &Undos::default()), Some(UndoOff::Newer));
@@ -1085,7 +1084,7 @@ fn a_failure_notice_of_two_partial_deletes_goes_with_their_one_undo() {
 fn an_undo_that_failed_without_a_refusal_says_it_failed_not_past_the_last_twenty() {
     use crate::model::{Happened, undone::Undos};
     use proto::{CantUndo, Leave, Left};
-    let failed = Leave::Refused { why: CantUndo::Failed { detail: "the list couldn't be changed".into() }, stranded: Vec::new() };
+    let failed = Leave::Refused { why: CantUndo::Failed { detail: "the list couldn't be changed".into() } };
     let mut undos = Undos::default();
     undos.observe(&[Left { seq: 1, why: failed }]);
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
@@ -1100,7 +1099,7 @@ fn the_reason_an_undo_is_off_names_the_torrent_a_refusal_is_about() {
     use proto::{CantUndo, Leave, Left, Refusal, TorrentRefusal};
     let why = CantUndo::Refused { refusal: Box::new(Refusal::Torrent { id: 7, why: TorrentRefusal::FilesMissing }) };
     let mut undos = Undos::default();
-    undos.observe(&[Left { seq: 1, why: Leave::Refused { why, stranded: Vec::new() } }]);
+    undos.observe(&[Left { seq: 1, why: Leave::Refused { why } }]);
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
     let album = [proto::Named { id: 7, name: "Album".into() }];
     assert_eq!(
@@ -1238,10 +1237,9 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
     use crate::model::taken_entry;
     let undo = |seq| Undoable { seq, action: UndoAction::Delete, torrents: vec![Named { id: 7, name: "Seven".into() }] };
     let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
-    let refused =
-        client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path }, stranded: Vec::new() });
+    let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let seven = |seq| Some(Entry { seq, torrents: vec![7] });
-    assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2), refused: Vec::new() })), seven(2), "undone");
+    assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2), refused: Vec::new(), stayed: Vec::new() })), seven(2), "undone");
     assert_eq!(taken_entry(&Err(refused)), seven(3), "refused: gone too");
     assert_eq!(taken_entry(&Err(client::Failure::Refused(proto::Refusal::NothingToUndo))), None);
     assert_eq!(taken_entry(&Err(client::Failure::Error(anyhow::anyhow!("connection lost")))), None);
@@ -1252,8 +1250,7 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
         ..State::default()
     };
     let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
-    let refused =
-        client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path }, stranded: Vec::new() });
+    let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let state = decide(&state, &Event::Observed(Observed::ActionAnswered { asked: 3, took: taken_entry(&Err(refused)) })).unwrap();
     let state = decide(&state, &Event::Command(Command::Press)).unwrap();
     assert_eq!(state.list[1], port.with(Press::Taken), "the port, the newest left");

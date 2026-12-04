@@ -238,6 +238,15 @@ enum Step {
     },
     /// Moves the torrent to its pack's other destination.
     Move(TorrentId),
+    /// ⌘Z, held at the trash's gate once its first item is back, and the service killed then: the
+    /// undo is cut short, and its entry is back on the stack (ADR 0015, rule 9).
+    UndoCutShort,
+    /// Finder's Put Back, by hand: the newest item in the trash of the pack's file (`None`: its
+    /// folder) goes back to its path, which is free, as the file (or folder) that went.
+    PutBackByHand {
+        pack: usize,
+        file: Option<usize>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -291,8 +300,12 @@ struct Model {
     stamps: BTreeMap<u32, u32>,
     /// The numbers given, and which of them are files Phantom made.
     made: Made,
-    /// The number of each file a Move to Trash took, by item.
-    trashed_inodes: BTreeMap<usize, u32>,
+    /// What each item took, kept after it leaves the trash, by item.
+    went: BTreeMap<usize, Went>,
+    /// The number of each pack's folder (`Made`'s), given as it's made: one put back from the trash
+    /// is the one that went (`folder_back`, during the step).
+    folder_ids: [u32; PACKS],
+    folder_back: [bool; PACKS],
     /// The files put back from the Trash during the step under way, by pack and index: each is the file
     /// that went, not one made (an undo's, or a rollback's that the Trash's gate opening or a stop
     /// lets finish).
@@ -311,6 +324,34 @@ struct Trashed {
     item: Item,
     files: Vec<(usize, OnDisk)>,
     litter: bool,
+}
+
+/// What an item took: which files (by number, `Model::inodes`) and, a folder item, which folder. An
+/// undo knows the item at its path again by them (rule 9's "already at its path").
+#[derive(Debug, Clone)]
+struct Went {
+    pack: usize,
+    item: Item,
+    files: Vec<(usize, u32)>,
+    folder: u32,
+}
+
+/// What an undo did with an item (ADR 0015, rule 9).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Did {
+    PutBack,
+    LeftAlone,
+    /// A folder item merged into the folder at its path, file by file: whether any moved.
+    Merged(bool),
+    Stays,
+}
+
+/// How an undo brings its torrent back.
+enum Comes {
+    /// Added again, as this.
+    Add(Torrent),
+    /// In the list under its id already: back before a crash cut its undo short.
+    LeftAlone,
 }
 
 /// What undoes a Remove or a Delete: the torrent `id` as it comes back, after the items numbered
@@ -477,33 +518,23 @@ impl Note {
     }
 }
 
-/// The numbers given to the files at the packs' paths (`Model::inodes`), each its own, and those of
-/// the files Phantom made. A note naming one of those says Made, a check reading it again keeps it so,
-/// and a note restored with a file put back from the Trash is the one it had (ADR 0014,
-/// `engine::notes`): the model's `Note::Of` with a number in `by_phantom` is the engine's Made.
+/// The numbers given to the files and folders at the packs' paths (`Model::inodes`,
+/// `Model::folder_ids`), each its own.
 #[derive(Debug, Clone, Default)]
 struct Made {
     last: u32,
-    by_phantom: BTreeSet<u32>,
 }
 
 impl Made {
     /// A number for a file Phantom makes.
     fn one(&mut self) -> u32 {
-        let n = self.other();
-        self.by_phantom.insert(n);
-        n
+        self.other()
     }
 
     /// A number for any other file: put there by hand, or librqbit's.
     fn other(&mut self) -> u32 {
         self.last += 1;
         self.last
-    }
-
-    /// Whether Phantom made file `n`.
-    fn by_phantom(&self, n: u32) -> bool {
-        self.by_phantom.contains(&n)
     }
 }
 
@@ -1192,6 +1223,8 @@ impl Model {
         self.next_item += 1;
         let litter = item == Item::Folder && self.litter[pack];
         self.in_trash.push(Trashed { n, pack, item, files: files.iter().map(|&f| (f, self.disk[pack][f])).collect(), litter });
+        let inodes = files.iter().map(|&f| (f, self.inodes[pack][f])).collect();
+        self.went.insert(n, Went { pack, item, files: inodes, folder: self.folder_ids[pack] });
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) {
             p.trashed.push(n);
         }
@@ -1346,7 +1379,7 @@ impl Model {
             let n = self.next_item;
             self.next_item += 1;
             self.in_trash.push(Trashed { n, pack, item: Item::File(f), files: vec![(f, self.disk[pack][f])], litter: false });
-            self.trashed_inodes.insert(n, self.inodes[pack][f]);
+            self.went.insert(n, Went { pack, item: Item::File(f), files: vec![(f, self.inodes[pack][f])], folder: self.folder_ids[pack] });
             if let Some(Torrent::Pack(p)) = self.torrents.get(&id) {
                 self.trashed_notes.insert(n, p.noted[f]);
             }
@@ -1406,7 +1439,8 @@ impl Model {
         self.undo_entry(undo)
     }
 
-    /// `undo` reversed, or refused as nothing moves.
+    /// `undo` carried out, file by file (ADR 0015, rule 9), or refused as nothing of it is in the
+    /// Trash or back, or as it can't bring its torrent back. Running it again does only what's left.
     fn undo_entry(&mut self, undo: Undo) -> Answer {
         if let Some(previous) = &undo.files {
             return self.undo_files(&undo, previous);
@@ -1420,45 +1454,44 @@ impl Model {
             (Torrent::Pack(p), Some(k)) => p.pack == k,
             _ => false,
         });
-        // One still in the list comes back with its record as it is now: a Pause since its
-        // Delete holds, as the newest thing asked of it.
-        let (fits, now) = match (undo.in_list, listed) {
-            (false, None) => (true, None),
-            (true, Some((&id, Torrent::Pack(p)))) => (id == undo.id && p.delete_failed, Some(Torrent::Pack(before_delete(p)))),
-            _ => (false, None),
+        let comes = match (undo.in_list, listed) {
+            (false, None) => Some(Comes::Add(undo.back.clone())),
+            // A partial Delete's, still in the list, is taken out first, and comes back with its record
+            // as it is now: a Pause since its Delete holds, as the newest thing asked of it.
+            (true, Some((&id, Torrent::Pack(p)))) if id == undo.id && p.delete_failed => Some(Comes::Add(Torrent::Pack(before_delete(p)))),
+            // Its entry rewritten as it was taken out, then a crash before it left: taken out now.
+            (false, Some((&id, Torrent::Pack(p)))) if id == undo.id && p.delete_failed => Some(Comes::Add(undo.back.clone())),
+            // In the list under its id, whole: back before a crash cut its undo short, left alone.
+            (false, Some((&id, _))) if id == undo.id => Some(Comes::LeftAlone),
+            // Another torrent with its hash, or a partial Delete's gone from the list.
+            _ => None,
         };
-        let items: Option<Vec<Trashed>> = undo.items.iter().map(|n| self.in_trash.iter().find(|t| t.n == *n).cloned()).collect();
-        let free = |t: &Trashed| match t.item {
-            Item::Folder => !self.folder[t.pack],
-            Item::File(f) => self.disk[t.pack][f] == OnDisk::Absent,
-        };
-        let Some(items) = items.filter(|items| fits && items.iter().all(free) && pack.is_none_or(|k| !self.unavailable[k])) else {
-            return Answer::Err;
-        };
-        // Newest first: an older item at a path a newer one put back holds stays in the Trash, as
-        // nothing goes back over a file (#677: the person's, written where a partial Delete moved
-        // one, then moved by the Delete again).
-        let mut stays = Vec::new();
-        for t in items.iter().rev() {
-            if t.files.iter().any(|&(f, _)| self.disk[t.pack][f] != OnDisk::Absent) {
-                stays.push(t.n);
-                continue;
-            }
-            for &(f, on_disk) in &t.files {
-                self.disk[t.pack][f] = on_disk;
-                self.put_back.insert((t.pack, f));
-                self.moved.remove(&(t.pack, f));
-            }
-            self.folder[t.pack] = true;
-            if t.litter {
-                self.litter[t.pack] = true;
-            }
+        let available = pack.is_none_or(|k| !self.unavailable[k]);
+        // Refused only when nothing is in the Trash nor back (Q1).
+        let any = undo.items.is_empty() || undo.items.iter().any(|&n| self.in_trash_or_back(n));
+        let Some(comes) = comes.filter(|_| available && any) else { return Answer::Err };
+        if matches!(comes, Comes::Add(_)) {
+            self.torrents.remove(&undo.id);
         }
-        self.in_trash.retain(|t| !undo.items.contains(&t.n) || stays.contains(&t.n));
+        for &n in undo.items.iter().rev() {
+            self.put_back_item(n);
+        }
+        // Every undo with items is checked afterwards (rule 9, Q4); a Remove's follows the start's rule.
+        let checked = !undo.items.is_empty();
         let held = self.checks_held;
-        let back = match now.unwrap_or(undo.back) {
-            Torrent::Magnet => Torrent::Magnet,
-            Torrent::Pack(mut p) => {
+        let back = match comes {
+            Comes::LeftAlone => {
+                if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&undo.id)
+                    && checked
+                    && !p.unchecked
+                {
+                    p.asked = false;
+                    p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held);
+                }
+                return Answer::Ok;
+            }
+            Comes::Add(Torrent::Magnet) => Torrent::Magnet,
+            Comes::Add(Torrent::Pack(mut p)) => {
                 let writes = self.writes[p.pack];
                 let disk = &mut self.disk[p.pack];
                 // A check under way when it went is over: it's checked again in full, not as one asked for.
@@ -1469,6 +1502,13 @@ impl Model {
                 // files: an undo isn't the person's check, and a file that went is a surprise (#757,
                 // #688's decision). It was made again as it started (#374).
                 p.granted = [false; FILES];
+                // A note holds only of the file it names: one whose path holds another file now (an item
+                // that stayed in the Trash) goes; one whose file is gone stays (ADR 0015).
+                for f in 0..FILES {
+                    if disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i, _) if i != self.inodes[p.pack][f]) {
+                        p.noted[f] = Note::None;
+                    }
+                }
                 // The destination is available now (else the Undo was refused above): one removed
                 // while it was gone is added again with it back, and runs if it was running (#202).
                 let was_unavailable = std::mem::take(&mut p.unavailable);
@@ -1489,7 +1529,7 @@ impl Model {
                     p.missing.clear();
                     // A file it gets that isn't the one noted is checked in full, as at a restart (#393, #374).
                     let differs = p.differs(disk, &self.inodes[p.pack]);
-                    if checking || was_unavailable || ((made_again || changed || differs) && !p.unchecked) {
+                    if checking || was_unavailable || ((checked || made_again || changed || differs) && !p.unchecked) {
                         p.check(disk, &mut self.folder[p.pack], &self.inodes[p.pack], held);
                     }
                 }
@@ -1500,75 +1540,38 @@ impl Model {
         Answer::Ok
     }
 
-    /// Undo of a Move to Trash: its torrent must still be the one listed, with its files as a priority
-    /// can be set; each file goes back where it was, nothing is put over anything, and the files
-    /// asked about have the priority they had.
+    /// Undo of a Move to Trash, file by file (rule 9): its torrent must still be the one listed, with
+    /// its files as a priority can be set. The files it puts back or finds back have the priority
+    /// they had and their notes again, as does one that never moved; one that stays in the Trash keeps the
+    /// priority it has now.
     fn undo_files(&mut self, undo: &Undo, previous: &[(usize, bool, Option<usize>)]) -> Answer {
         let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
-        // What's still in the trash goes back; refused only when none is.
-        let items: Vec<Trashed> = undo.items.iter().filter_map(|n| self.in_trash.iter().find(|t| t.n == *n).cloned()).collect();
-        // The torrent's own new copies of them (#276): files made at their paths since, its note naming
-        // each (ADR 0014: Phantom made it), whatever their priority now: one set Off again is still
-        // Phantom's (#755). Anything else there, the person's put back by hand say, refuses the undo:
-        // one a check read since and found whole too, which its note names as matched, not made (#806).
-        let noted = match self.torrents.get(&undo.id) {
-            Some(Torrent::Pack(p)) => p.noted,
-            _ => [Note::None; FILES],
-        };
-        let copies: Vec<(usize, usize)> = items
-            .iter()
-            .flat_map(|t| t.files.iter().map(move |(f, _)| (t.pack, *f)))
-            .filter(|&(k, f)| {
-                self.disk[k][f] != OnDisk::Absent && noted[f].names(self.inodes[k][f]) && self.made.by_phantom(self.inodes[k][f])
-            })
-            .collect();
-        // Free but for those: a folder of only them and litter goes once they're in the Trash.
-        let free = |t: &Trashed| match t.item {
-            Item::Folder => {
-                !self.folder[t.pack]
-                    || (!self.mine[t.pack] && (0..FILES).all(|f| self.disk[t.pack][f] == OnDisk::Absent || copies.contains(&(t.pack, f))))
-            }
-            Item::File(f) => self.disk[t.pack][f] == OnDisk::Absent || copies.contains(&(t.pack, f)),
-        };
-        if !listed || items.is_empty() || !items.iter().all(free) {
+        if !listed || !undo.items.iter().any(|&n| self.in_trash_or_back(n)) {
             return Answer::Err;
         }
-        // They go to the Trash first, never erased, and the old ones take their place.
-        for &(k, f) in &copies {
-            let n = self.next_item;
-            self.next_item += 1;
-            self.in_trash.push(Trashed { n, pack: k, item: Item::File(f), files: vec![(f, self.disk[k][f])], litter: false });
-            self.disk[k][f] = OnDisk::Absent;
-        }
-        for k in copies.iter().map(|&(k, _)| k).collect::<BTreeSet<_>>() {
-            if self.folder[k] && !self.mine[k] && self.disk[k].iter().all(|d| *d == OnDisk::Absent) {
-                (self.folder[k], self.litter[k]) = (false, false);
+        let mut back = BTreeSet::new();
+        for &n in undo.items.iter().rev() {
+            if self.put_back_item(n) != Did::Stays {
+                back.insert(n);
             }
         }
-        let mut renoted = Vec::new();
-        for t in items.iter().rev() {
-            for &(f, on_disk) in &t.files {
-                self.disk[t.pack][f] = on_disk;
-                self.put_back.insert((t.pack, f));
-                self.moved.remove(&(t.pack, f));
-                if let Some(&inode) = self.trashed_inodes.get(&t.n) {
-                    self.inodes[t.pack][f] = inode;
-                    // Back as the file it was: noted again as it was (#374).
-                    if let Some(&note) = self.trashed_notes.get(&t.n).filter(|n| n.names(inode)) {
-                        renoted.push((f, note));
-                    }
-                }
-            }
-            self.folder[t.pack] = true;
-        }
-        self.in_trash.retain(|t| !undo.items.contains(&t.n));
+        // Back as the file it was: noted again as it was (#374).
+        let renoted: Vec<(usize, Note)> = back
+            .iter()
+            .filter_map(|n| {
+                let (f, inode) = self.went[n].files[0];
+                self.trashed_notes.get(n).filter(|note| note.names(inode)).map(|note| (f, *note))
+            })
+            .collect();
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&undo.id) else { unreachable!() };
         for (f, note) in renoted {
             p.noted[f] = note;
         }
         for &(f, off, moved_as) in previous {
-            // A file that was moved and didn't come back stays Off.
-            if moved_as.is_some_and(|n| !undo.items.contains(&n) || !items.iter().any(|t| t.n == n)) {
+            // A file it put back (or found back) has its priority again, and one that never moved
+            // (the Trash refused it, or the Move was cut short); one that stays in the Trash keeps
+            // the one it has now.
+            if !moved_as.is_none_or(|n| back.contains(&n)) {
                 continue;
             }
             p.off[f] = off;
@@ -1580,9 +1583,119 @@ impl Model {
         // Unchecked, of which nothing is known either way.
         if !p.unchecked {
             let pack = p.pack;
+            p.asked = false;
             p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
         }
         Answer::Ok
+    }
+
+    /// Whether item `n` is in the Trash as it went, or at its path already.
+    fn in_trash_or_back(&self, n: usize) -> bool {
+        self.in_trash.iter().any(|t| t.n == n) || self.at_its_path(n)
+    }
+
+    /// Whether what item `n` took is at its path: the file, or the folder, that went.
+    fn at_its_path(&self, n: usize) -> bool {
+        let went = &self.went[&n];
+        let k = went.pack;
+        match went.item {
+            Item::File(f) => self.disk[k][f] != OnDisk::Absent && self.inodes[k][f] == went.files[0].1,
+            Item::Folder => self.folder[k] && self.folder_ids[k] == went.folder,
+        }
+    }
+
+    /// What an undo does with item `n` (rule 9), written out, and done: in the Trash with its path
+    /// free, put back; at its path already, left alone; a folder whose path holds another, merged
+    /// into it file by file; else it stays (another file at its path, or it's gone from the Trash).
+    /// Never anything over what's at a path.
+    fn put_back_item(&mut self, n: usize) -> Did {
+        if self.at_its_path(n) {
+            return Did::LeftAlone;
+        }
+        let went = self.went[&n].clone();
+        let k = went.pack;
+        let Some(at) = self.in_trash.iter().position(|t| t.n == n) else { return Did::Stays };
+        let inode = |f: usize| went.files.iter().find(|(g, _)| *g == f).expect("a file it took").1;
+        match went.item {
+            Item::File(f) if self.disk[k][f] == OnDisk::Absent => {
+                let t = self.in_trash.remove(at);
+                self.restore(k, f, t.files[0].1, inode(f));
+                self.folder[k] = true;
+                Did::PutBack
+            }
+            Item::File(_) => Did::Stays,
+            Item::Folder if !self.folder[k] => {
+                let t = self.in_trash.remove(at);
+                for &(f, on_disk) in &t.files {
+                    self.restore(k, f, on_disk, inode(f));
+                }
+                (self.folder[k], self.folder_back[k], self.folder_ids[k]) = (true, true, went.folder);
+                self.litter[k] |= t.litter;
+                Did::PutBack
+            }
+            Item::Folder => {
+                let mut moved = false;
+                let files = std::mem::take(&mut self.in_trash[at].files);
+                for (f, on_disk) in files {
+                    if self.disk[k][f] == OnDisk::Absent {
+                        self.restore(k, f, on_disk, inode(f));
+                        moved = true;
+                    } else {
+                        self.in_trash[at].files.push((f, on_disk));
+                    }
+                }
+                if self.in_trash[at].litter && !self.litter[k] {
+                    (self.in_trash[at].litter, self.litter[k]) = (false, true);
+                }
+                Did::Merged(moved)
+            }
+        }
+    }
+
+    /// File `f` of pack `k` put back from the Trash: `on_disk`, the file `inode` that went. The
+    /// oracle: never over a file.
+    fn restore(&mut self, k: usize, f: usize, on_disk: OnDisk, inode: u32) {
+        assert_eq!(self.disk[k][f], OnDisk::Absent, "an undo put file {f} of pack {k} back over one");
+        self.disk[k][f] = on_disk;
+        self.inodes[k][f] = inode;
+        self.put_back.insert((k, f));
+        self.moved.remove(&(k, f));
+    }
+
+    /// ⌘Z, held at the trash's gate once its first item is back, then killed: a partial Delete's
+    /// torrent is out of the list (its entry rewritten so, the engine's `save_taking_out`), the items
+    /// before it are done, and the entry is back on top of the stack. Whether it gets there: one
+    /// refused, a selection's (its parts side by side), or one with nothing to move waits nowhere.
+    fn undo_cut_short(&mut self) -> bool {
+        let Some(top) = self.undo.last().cloned() else { return false };
+        if top.running || self.undo.iter().rev().nth(1).is_some_and(|u| u.press == top.press) {
+            return false;
+        }
+        if self.clone().undo_entry(top.clone()) == Answer::Err {
+            return false;
+        }
+        let mut undo = self.undo.pop().expect("just found");
+        if undo.files.is_none()
+            && let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id)
+            && p.delete_failed
+        {
+            (undo.back, undo.in_list) = (Torrent::Pack(before_delete(p)), false);
+            self.torrents.remove(&undo.id);
+        }
+        let mut waits = false;
+        for &n in undo.items.iter().rev() {
+            match self.put_back_item(n) {
+                Did::PutBack => {
+                    waits = true;
+                    break;
+                }
+                // Cut short within a merge: not the model's to follow.
+                Did::Merged(true) => return false,
+                Did::Merged(false) | Did::LeftAlone | Did::Stays => {}
+            }
+        }
+        self.undo.push(undo);
+        waits
     }
 
     /// The gate opens: each Delete waiting goes on to its end; one aborted stops after the item in
@@ -2013,7 +2126,9 @@ impl ReferenceStateMachine for EngineModel {
             inodes: [[0; FILES]; PACKS],
             stamps: BTreeMap::new(),
             made: Made::default(),
-            trashed_inodes: BTreeMap::new(),
+            went: BTreeMap::new(),
+            folder_ids: [0; PACKS],
+            folder_back: [false; PACKS],
             put_back: BTreeSet::new(),
             trashed_notes: BTreeMap::new(),
         })
@@ -2091,8 +2206,45 @@ impl ReferenceStateMachine for EngineModel {
         if !in_trash.is_empty() {
             steps.push((2, proptest::sample::select(in_trash).prop_map(|(pack, file)| Step::EmptyOne { pack, file }).boxed()));
         }
-        // Undo, more often once there's something to undo.
+        // Undo, more often once there's something to undo; and one a crash cuts short.
         steps.push((if model.undo.is_empty() { 1 } else { 5 }, Just(Step::Undo).boxed()));
+        if !model.undo.is_empty() {
+            steps.push((6, Just(Step::UndoCutShort).boxed()));
+        }
+        // What's at the path of an item in the trash: Finder's Put Back (the item at its path already),
+        // or a file written there by hand (FillPath: something else at its path).
+        let at_paths: Vec<(usize, Option<usize>)> = model
+            .in_trash
+            .iter()
+            .map(|t| match t.item {
+                Item::File(f) => (t.pack, Some(f)),
+                Item::Folder => (t.pack, None),
+            })
+            .collect();
+        if !at_paths.is_empty() {
+            let by_hand = proptest::sample::select(at_paths.clone()).prop_map(|(pack, file)| Step::PutBackByHand { pack, file });
+            steps.push((3, by_hand.boxed()));
+            let files: Vec<(usize, usize)> = at_paths.iter().filter_map(|&(k, f)| Some((k, f?))).collect();
+            if !files.is_empty() {
+                let fill = (proptest::sample::select(files), any::<bool>()).prop_map(|((pack, file), valid)| match valid {
+                    true => Step::PutBack { pack, file },
+                    false => Step::Overwrite { pack, file },
+                });
+                steps.push((3, fill.boxed()));
+            }
+            // And ⌘Z right after, or a crash cutting it short, so each of rule 9's rows is reached.
+            let then = prop_oneof![Just(Step::Undo), Just(Step::UndoCutShort)];
+            let paired = (proptest::sample::select(at_paths), any::<bool>(), then).prop_map(|((pack, file), by_hand, then)| {
+                let first = match (file, by_hand) {
+                    (Some(file), false) => Step::Overwrite { pack, file },
+                    // Another folder at a folder item's path: the undo merges into it.
+                    (None, false) => Step::Overwrite { pack, file: 0 },
+                    (file, true) => Step::PutBackByHand { pack, file },
+                };
+                Step::Burst(vec![first, then])
+            });
+            steps.push((10, paired.boxed()));
+        }
         // The rarer states, reached more often: a Delete into a held trash, a stop or a crash
         // while one waits, and a partial Delete's drive going and coming back.
         let packs: Vec<(TorrentId, &Pack)> = model
@@ -2392,7 +2544,9 @@ impl ReferenceStateMachine for EngineModel {
             | Step::DestinationBack { .. }
             | Step::Restart
             | Step::Kill
-                if checking || (model.checks_held && matches!(step, Step::Restart | Step::Kill)) =>
+            | Step::UndoCutShort
+            | Step::PutBackByHand { .. }
+                if checking || (model.checks_held && matches!(step, Step::Restart | Step::Kill | Step::UndoCutShort)) =>
             {
                 false
             }
@@ -2447,6 +2601,18 @@ impl ReferenceStateMachine for EngineModel {
                     && ids.iter().collect::<BTreeSet<_>>().len() == ids.len()
             }
             Step::Undo => !model.held && model.pending.is_empty() && !model.checks_held,
+            Step::UndoCutShort => !model.held && model.pending.is_empty() && restorable(model) && model.clone().undo_cut_short(),
+            Step::PutBackByHand { pack, file } => {
+                let item = file.map_or(Item::Folder, Item::File);
+                !model.held
+                    && model.pending.is_empty()
+                    && !model.unavailable[*pack]
+                    && match file {
+                        Some(f) => model.disk[*pack][*f] == OnDisk::Absent,
+                        None => !model.folder[*pack],
+                    }
+                    && model.in_trash.iter().any(|t| t.pack == *pack && t.item == item)
+            }
             // Nothing waits (the trash's gate, a rollback), and the pack is one the model's single disk
             // per pack can follow (`movable`). With checks held, only one refused: the model can't follow
             // a Move racing a check, but one refused before anything moves races nothing (ADR 0014).
@@ -2494,6 +2660,7 @@ impl ReferenceStateMachine for EngineModel {
     fn apply(mut model: Model, step: &Step) -> Model {
         model.trail.clear();
         let disk_before = model.disk;
+        let (folders_before, inodes_before) = (model.folder, model.inodes);
         if let Step::Burst(steps) = step {
             let mut trail = Vec::new();
             for step in steps {
@@ -2656,6 +2823,22 @@ impl ReferenceStateMachine for EngineModel {
                     Answer::None
                 }
                 Step::Undo => model.undo(),
+                Step::UndoCutShort => {
+                    assert!(model.undo_cut_short(), "an undo cut short only where it waits at the gate");
+                    let aborted = model.kill();
+                    model.restart();
+                    for entry in aborted {
+                        model.undo_entry(entry);
+                    }
+                    Answer::None
+                }
+                // As the file (or folder) that went, not one written: nothing changes it.
+                Step::PutBackByHand { pack, file } => {
+                    let item = file.map_or(Item::Folder, Item::File);
+                    let n = model.in_trash.iter().rev().find(|t| t.pack == *pack && t.item == item).expect("one in the trash").n;
+                    assert_eq!(model.put_back_item(n), Did::PutBack, "Finder puts it back where its path is free");
+                    Answer::None
+                }
                 Step::Move(id) => model.move_torrent(*id),
                 // Nothing of the torrents changes: none reads what's in the Trash (ADR 0014).
                 Step::EmptyTrash => {
@@ -2668,6 +2851,26 @@ impl ReferenceStateMachine for EngineModel {
                 }
             }
         };
+        // A folder made during the step is another than any before, but one put back from the Trash.
+        for k in 0..PACKS {
+            if model.folder[k] && !folders_before[k] && !model.folder_back[k] {
+                model.folder_ids[k] = model.made.other();
+            }
+        }
+        model.folder_back = [false; PACKS];
+        // What Phantom promises of an undo: it never moves a file at a path it didn't take from the
+        // Trash (rule 9). (A rollback, of a Delete ⌘Z aborted, is the Delete's.)
+        if matches!(step, Step::Undo | Step::UndoCutShort) && model.answer != Answer::Pending {
+            for (k, f) in (0..PACKS).flat_map(|k| (0..FILES).map(move |f| (k, f))) {
+                if disk_before[k][f] != OnDisk::Absent && !rolled_back.contains(&(k, f)) {
+                    assert_eq!(
+                        (model.disk[k][f] != OnDisk::Absent, model.inodes[k][f]),
+                        (true, inodes_before[k][f]),
+                        "file {f} of pack {k} moved by {step:?}"
+                    );
+                }
+            }
+        }
         // Each entry a step put on the stack is a press of its own; a selection's parts are one.
         let selection = matches!(step, Step::Selection { .. });
         let mut press = None;
@@ -3074,6 +3277,66 @@ impl Sut {
         content(pack, self.names[pack][file])
     }
 
+    /// Each file at a pack's paths (the torrent's, the person's, Finder's litter), by its device
+    /// and inode.
+    fn files_at_paths(&self) -> BTreeMap<PathBuf, (u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        let mut files = BTreeMap::new();
+        for pack in 0..PACKS {
+            let folder = self.file(pack, 0).parent().unwrap().to_path_buf();
+            let names = self.names[pack].iter().copied().chain(["mine.txt", ".DS_Store"]);
+            for path in names.map(|n| folder.join(n)) {
+                if let Ok(m) = std::fs::symlink_metadata(&path) {
+                    files.insert(path, (m.dev(), m.ino()));
+                }
+            }
+        }
+        files
+    }
+
+    /// Finder's Put Back: the newest item in the trash of the pack's `file` (none: its folder) goes
+    /// back to its path, its folder made if it went.
+    fn put_back_by_hand(&self, pack: usize, file: Option<usize>) {
+        let (in_pack, name) = ([format!("destination{pack}"), format!("elsewhere{pack}")], file.map(|f| self.names[pack][f]));
+        let mut items: Vec<(usize, PathBuf)> = Vec::new();
+        for entry in std::fs::read_dir(self.dir.path().join("trash")).into_iter().flatten().flatten() {
+            let shown = entry.file_name().to_string_lossy().into_owned();
+            let parts: Vec<&str> = shown.split('%').collect();
+            let at = parts.iter().position(|p| in_pack.iter().any(|k| k == p));
+            let ours = match (at, name) {
+                (Some(at), Some(name)) => parts.len() == at + 3 && parts[at + 2] == name,
+                (Some(at), None) => parts.len() == at + 2,
+                (None, _) => false,
+            };
+            if ours {
+                items.push((parts[0].parse().unwrap(), entry.path()));
+            }
+        }
+        let (_, from) = items.into_iter().max_by_key(|(n, _)| *n).expect("one in the trash");
+        let to = match file {
+            Some(f) => self.file(pack, f),
+            None => self.file(pack, 0).parent().unwrap().to_path_buf(),
+        };
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::rename(from, to).unwrap();
+    }
+
+    /// Killed: the actor ends first, so what was under way is never heard; then what it hasn't
+    /// taken stays. A gate of its own for the next start.
+    fn kill(&mut self) {
+        self.rt.block_on(self.engine().kill());
+        self.engine = None;
+        super::trash::abandon(&self.gate);
+        for waiting in std::mem::take(&mut self.pending) {
+            let _ = self.rt.block_on(waiting);
+        }
+        for waiting in std::mem::take(&mut self.undos) {
+            let _ = self.rt.block_on(waiting);
+        }
+        self.gate = Arc::default();
+        self.start();
+    }
+
     fn start(&mut self) {
         let config = EngineConfig {
             data_dir: self.dir.path().join("data"),
@@ -3417,6 +3680,11 @@ impl StateMachineTest for EngineModel {
             Step::Check(id) => Some((*id, needs_of(&engine.subscribe().borrow().snapshot, *id), sut.most_needed(*id))),
             _ => None,
         };
+        // The oracle: no undo moves a file at a path it didn't take from the Trash (rule 9).
+        let files_before = match step {
+            Step::Undo | Step::UndoCutShort if model.answer != Answer::Pending => Some(sut.files_at_paths()),
+            _ => None,
+        };
         let answer = match &step {
             Step::Add { pack, paused } => {
                 let (source, destination) = match pack {
@@ -3610,20 +3878,32 @@ impl StateMachineTest for EngineModel {
             // model has them once a step settles: a crash then is as likely after one as before.
             Step::Kill => {
                 sut.size_check_from_now(model.checks_held);
-                sut.rt.block_on(engine.kill());
-                sut.engine = None;
-                super::trash::abandon(&sut.gate);
-                for waiting in std::mem::take(&mut sut.pending) {
-                    let _ = sut.rt.block_on(waiting);
+                sut.kill();
+                Answer::None
+            }
+            Step::UndoCutShort => {
+                super::trash::hold(&sut.gate, true);
+                let later = sut.rt.block_on(engine.undo_sent());
+                sut.undos.push(sut.rt.spawn(later));
+                let start = Instant::now();
+                while !super::trash::waiting(&sut.gate) {
+                    assert!(start.elapsed() < SETTLE, "the undo never got to the trash's gate");
+                    std::thread::sleep(Duration::from_millis(5));
                 }
-                for waiting in std::mem::take(&mut sut.undos) {
-                    let _ = sut.rt.block_on(waiting);
-                }
-                sut.gate = Arc::default();
-                sut.start();
+                sut.kill();
+                Answer::None
+            }
+            Step::PutBackByHand { pack, file } => {
+                sut.put_back_by_hand(*pack, *file);
                 Answer::None
             }
         };
+        if let Some(before) = files_before {
+            let after = sut.files_at_paths();
+            for (path, file) in before {
+                assert_eq!(after.get(&path), Some(&file), "{} moved by {step:?}", path.display());
+            }
+        }
         assert_eq!(answer, model.answer, "the answer to {step:?}");
         sut.published_is_current();
         // An answer's effect is in what clients read next: which torrents there are, at once.
@@ -3640,6 +3920,7 @@ impl StateMachineTest for EngineModel {
                 | Step::Edit { .. }
                 | Step::DestinationGone { .. }
                 | Step::DestinationBack { .. }
+                | Step::PutBackByHand { .. }
         ) {
             sut.size_check_from_now(model.checks_held);
         }
@@ -4548,11 +4829,12 @@ fn a_missing_file_set_off_while_checks_are_held_is_let_go_of() {
     ]);
 }
 
-/// #276: a file moved to the Trash and set Normal again is made at its path and downloaded there;
-/// its Move to Trash's undo sends that new copy to the Trash, puts the old one back, and checks the
-/// torrent. Set Off before the move, or every file moved (the folder taken, made again).
+/// ADR 0015's Q3: a file moved to the Trash and set Normal again is made at its path and downloaded
+/// there; its Move to Trash's undo leaves that new download alone (something else at its path), the
+/// old copy stays in the Trash, the file keeps its priority now, and the torrent is checked. Set Off
+/// before the move, or every file moved (the folder taken, made again).
 #[test]
-fn the_undo_of_a_move_to_trash_takes_the_old_copy_over_a_new_download() {
+fn the_undo_of_a_move_to_trash_leaves_a_new_download_and_the_old_copy_in_the_trash() {
     use Step::*;
     let normal = |file| SetPriority { id: 0, file, priority: Priority::Normal };
     replay(&[Add { pack: Some(0), paused: false }, TrashFiles { id: 0, files: vec![1] }, normal(1), Undo]);

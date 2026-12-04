@@ -442,14 +442,8 @@ pub enum Refusal {
     /// The command was taken back by an Undo before it ended (#190): what it did so far is put
     /// back, and the Undo is answered for that.
     Undone,
-    /// `undo` can't be undone, for `why`: it's dropped from the stack. Nothing it moved stays moved,
-    /// but `stranded`: what went back from the Trash and couldn't return.
-    Undo {
-        undo: Undoable,
-        why: CantUndo,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        stranded: Vec<AbsolutePath>,
-    },
+    /// `undo` can't be undone, for `why`: it's dropped from the stack, and nothing of it moved.
+    Undo { undo: Undoable, why: CantUndo },
 }
 
 /// A torrent of a selection's Move, and what to do with the files it finds in the new destination.
@@ -530,25 +524,47 @@ pub struct Named {
 }
 
 /// What an `Undo` undid: the entry, with the torrents that came back in `undo`, and those of it
-/// that couldn't, each with why (an undo of several torrents brings back each on its own). One
-/// whose torrents none came back is refused instead ([`Refusal::Undo`]).
+/// that couldn't, each with why (an undo of several torrents brings back each on its own), and the
+/// files or folders of those back that stayed in the Trash ([`InTrash`]). One whose torrents none
+/// came back is refused instead ([`Refusal::Undo`]).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Undone {
     pub undo: Undoable,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<NotBack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stayed: Vec<InTrash>,
 }
 
-/// A torrent of an undo that didn't come back, and why: what moved for it is back in the Trash,
-/// but `stranded`. `action` is what it undid of that torrent (of a Delete's selection, a torrent
-/// without info was removed).
+/// A torrent of an undo that didn't come back, and why: nothing of it moved. `action` is what it
+/// undid of that torrent (of a Delete's selection, a torrent without info was removed).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct NotBack {
     pub torrent: Named,
     pub action: UndoAction,
     pub why: CantUndo,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stranded: Vec<AbsolutePath>,
+}
+
+/// A file or folder an undo didn't put back (ADR 0015, rule 9): `path` is the one it had, and
+/// `why` why it's where it went.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct InTrash {
+    pub path: AbsolutePath,
+    pub why: Stayed,
+}
+
+/// Why an item an undo would put back stayed in the Trash, or gone from it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Stayed {
+    /// Something else is at its path: it stays in the Trash.
+    Taken,
+    /// It's gone from the Trash (emptied, or taken out by hand) and isn't at its path: it stays gone.
+    Emptied,
+    /// A folder on its way back is a symbolic link or a file: it stays in the Trash.
+    NotAFolder,
+    /// Moving it back failed: `detail` is the system's text. It stays in the Trash.
+    Failed { detail: String },
 }
 
 /// The actions Undo can undo.
@@ -565,9 +581,9 @@ pub enum UndoAction {
     Rename,
 }
 
-/// Why an Undo can't be carried out. Each is found before anything moves, and the put-back checks
-/// them again before each item: what had moved is then back in the Trash, as after
-/// [`CantUndo::PutBackFailed`] and [`CantUndo::AddFailed`].
+/// Why an Undo can't be carried out, found before anything moves (but [`CantUndo::AddFailed`] and
+/// [`CantUndo::PriorityFailed`]): it's dropped from the stack. An item that can't go back doesn't
+/// refuse it: it stays in the Trash, and the undo says so ([`InTrash`]).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CantUndo {
@@ -605,16 +621,11 @@ pub enum CantUndo {
     AddFailed { detail: String },
     /// The torrent's destination can't be reached.
     Destination { reason: Unavailable },
-    /// The torrent's destination can't be reached by an undo a crash cut short (#400): any of
-    /// `items`, all it was putting back, may be back there already, as nothing records which went.
-    DestinationMaybeBack { reason: Unavailable, items: Vec<AbsolutePath> },
     /// A Move to Trash's files were back, but setting their priorities again failed: `detail` is why.
     PriorityFailed { detail: String },
     /// The undo failed for a reason that isn't one of the above (the service couldn't finish it, say):
     /// `detail` is why. Nothing is known to have been left half done beyond what the others say.
     Failed { detail: String },
-    /// Moving it back from the Trash failed: `detail` is the system's text.
-    PutBackFailed { path: AbsolutePath, detail: String },
     /// The service failed it, for this reason, which clients word as any other.
     Error { error: ServiceError },
     /// The service refused what the undo asked of it, for this reason.
@@ -1233,12 +1244,15 @@ impl Left {
 pub enum Leave {
     /// Its undo finished: what it did is undone (a partly emptied Trash's too). Of a selection,
     /// `refused` are its torrents that didn't come back, each with why (#235); the rest did.
+    /// `stayed`: what of those back stayed in the Trash.
     Undone {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         refused: Vec<NotBack>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stayed: Vec<InTrash>,
     },
     /// Its undo was refused, whoever asked: nothing was undone, and the entry is dropped.
-    Refused { why: CantUndo, stranded: Vec<AbsolutePath> },
+    Refused { why: CantUndo },
     /// Newer ones pushed it past the last 20.
     Aged,
     /// A newer Delete of the same torrent took its place (`by` is that entry): undoing that one

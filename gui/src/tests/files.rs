@@ -363,9 +363,11 @@ fn move_to_trash_of_a_mixed_selection_moves_only_the_files_on_disk() {
 
 /// #276, the user's steps: a file downloaded, set Off, then moved to the Trash shows none of it,
 /// and its menu offers no Move to Trash (nor Open). Set Normal again, it's downloaded from nothing,
-/// not Missing files. ⌘Z puts the old copy back, with what it had, and the torrent is checked.
+/// not Missing files. ⌘Z goes file by file (ADR 0015, Q3): the new download at its path is
+/// something else there, so the old copy stays in the Trash, and the undo says so; the priority it
+/// remembered, Off, is restored.
 #[test]
-fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_it_back() {
+fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_leaves_the_new_download() {
     let service = album([true, false, false], [true; 3], None);
     let probe = service.probe();
     let mut rt = selected(service, 0, 1);
@@ -397,7 +399,11 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_it_back() 
         settle(&mut rt);
     }
     let back = file(&rt);
-    assert_eq!((back.priority, back.on_disk, back.progress_bytes), (Priority::Off, true, Some(10 * MIB)), "the old copy is back");
+    assert_eq!((back.priority, back.on_disk), (Priority::Normal, true), "it keeps the priority it has now: {back:?}");
+    assert_ne!(back.progress_bytes, Some(10 * MIB), "the new download stays, not the old copy: {back:?}");
+    let told = rt.state.bar.newest().expect("told");
+    let listed = told.more.as_ref().expect("a list").plain();
+    assert!(listed.contains("Stayed in the Trash: something is already at its path:"), "{listed}");
     assert!(probe.commands().iter().all(|(_, c)| !matches!(c, TorrentCommand::Check)), "the service checks it itself");
 }
 
