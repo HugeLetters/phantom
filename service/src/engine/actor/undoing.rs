@@ -643,7 +643,7 @@ impl Actor {
         Ok(())
     }
 
-    /// The actions a crash cut short, found at start, other than Deletes (`run` ends those): a Move to
+    /// The actions a crash cut short, found at start, other than a Delete `run` finishes: a Move to
     /// Trash ends with what it moved, as written ahead; any other changed nothing yet and goes.
     pub(super) fn end_cut_short(&mut self) {
         let running: Vec<(u64, undo::Running, bool)> = self
@@ -689,6 +689,9 @@ impl Actor {
                     let ended = self.end(seq, r.id, over);
                     self.steps.unanswered(ended);
                 }
+                // Finished at start, by its step (`run`): the torrent is Deleting again.
+                (UndoAction::Delete, _)
+                    if self.torrents.get(&r.id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. })) => {}
                 (UndoAction::TrashFiles { .. } | UndoAction::Remove | UndoAction::Delete, _) => {
                     let ended = self.end(seq, r.id, Over::Failed);
                     self.steps.unanswered(ended);

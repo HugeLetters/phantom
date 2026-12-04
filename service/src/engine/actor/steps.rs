@@ -737,7 +737,7 @@ impl Actor {
             What::Action(parts) => match parts.get(&id) {
                 Some(Part::Doing(running)) => match running.action {
                     UndoAction::Remove => self.start_remove(id, seq).await,
-                    UndoAction::Delete => self.delete(id, seq).await,
+                    UndoAction::Delete => self.delete(id, Some(seq)).await,
                     UndoAction::TrashFiles { .. } => self.trash_files(id, seq, running.asked.clone()).await,
                     UndoAction::Rename => match running.renaming.as_ref().map(|r| r.to.clone()) {
                         Some(name) => self.start_rename(id, name, super::moving::StepOf::Rename(seq)).await,
@@ -856,7 +856,7 @@ impl Actor {
             let ended = self.end(seq, id, Over::Finished(None));
             self.answer_step(ended, Outcome::Done(Ok(())));
         }
-        let deletes = self.deletes.values().filter(|d| d.seq == seq).map(|d| &d.stop);
+        let deletes = self.deletes.values().filter(|d| d.seq == Some(seq)).map(|d| &d.stop);
         for stop in deletes.chain(self.file_trashes.values().filter(|f| f.seq == seq).map(|f| &f.stop)) {
             stop.store(true, std::sync::atomic::Ordering::SeqCst);
         }

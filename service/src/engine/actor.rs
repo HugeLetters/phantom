@@ -287,8 +287,6 @@ pub(super) struct Actor {
     /// A test's hook, run as a Move to Trash has polled its torrent, before it sets the files Off.
     #[cfg(test)]
     pub(super) before_off: Option<Box<dyn FnMut(&mut Actor) + Send + Sync>>,
-    /// The Deletes a crash cut short, found at start: `run` ends them.
-    interrupted_deletes: Vec<TorrentId>,
     /// Adds of a torrent something runs on (an undo bringing it back, its Delete), until it's over.
     pub(super) adds_waiting: Vec<(Prepared, bool, oneshot::Sender<Result<Added, Failure>>)>,
     /// Where a test kills it: as the last of torrents `.0` to be taken off the list is, before its
@@ -352,7 +350,8 @@ type PutBack = Vec<(Trashed, ::undo::Item)>;
 
 /// A Delete under way: its step, and what stops it after the item in flight.
 struct Deleting {
-    seq: u64,
+    /// None: one a start finishes whose step ended already.
+    seq: Option<u64>,
     stop: Arc<AtomicBool>,
 }
 
@@ -438,25 +437,19 @@ impl Actor {
             seeding,
             undo,
         } = setup;
-        let mut ended = Vec::new();
         let mut torrents = BTreeMap::new();
         for mut record in records {
             let id = record.id;
             let away = unavailable.remove(&record.info_hash);
-            // A Delete the service stopped in the middle of (a crash: a stop waits for it): what
-            // of the torrent's files is still on disk is what it left; nothing, and it's done.
-            // With its drive away there's no telling: all of it.
+            // A Delete the service stopped in the middle of (a crash: a stop waits for it) is finished
+            // at start (rule 10): it's Deleting again, and `run` goes on with it. With its drive away
+            // it can't be: it waits, partly deleted, for a Delete again (Q4).
             let interrupted = !record.deleting.is_empty();
-            if interrupted {
-                let left = std::mem::take(&mut record.deleting)
+            if interrupted && away.is_some() {
+                record.delete_failed = std::mem::take(&mut record.deleting)
                     .into_iter()
-                    .filter(|path| away.is_some() || std::fs::symlink_metadata(path).is_ok())
-                    .map(|path| Kept { path: AbsolutePath::new(path).expect("saved absolute"), why: KeptWhy::Interrupted });
-                record.delete_failed = left.collect();
-                // What it moved, as far as it was recorded, can be undone: `run` puts it on the stack.
-                if !record.trashed.is_empty() {
-                    ended.push(id);
-                }
+                    .map(|path| Kept { path: AbsolutePath::new(path).expect("saved absolute"), why: KeptWhy::Interrupted })
+                    .collect();
             }
             let unchecked = record.unchecked;
             // A Delete that ended with all of it gone but not off the list yet: a crash came between.
@@ -465,7 +458,7 @@ impl Actor {
             // their paths is the gate's to judge, by its notes (ADR 0014).
             let phase = match away {
                 // `run` takes it off the list.
-                _ if (interrupted || done) && record.delete_failed.is_empty() => Phase::Deleted,
+                _ if done => Phase::Deleted,
                 // Its files partly in the Trash on purpose, wherever its drive is.
                 away if !record.delete_failed.is_empty() => Phase::DeleteFailed { kept: record.delete_failed.clone(), away, unchecked },
                 Some(reason) => Phase::DestinationUnavailable { reason, files: BTreeSet::new(), gone: BTreeMap::new() },
@@ -480,6 +473,11 @@ impl Actor {
                 }
                 Some(_) | None => phase,
             };
+            // A Delete a crash cut short, its drive there: as it was before it, Deleting again.
+            let phase = match phase {
+                phase if !record.deleting.is_empty() && phase != Phase::Deleted => Phase::Deleting { was: Box::new(phase) },
+                phase => phase,
+            };
             // A move a crash cut short: finished past the point where the record names the new
             // destination, else its files go back where they were.
             let phase = match (&record.moving, phase) {
@@ -492,9 +490,10 @@ impl Actor {
             // librqbit's saved pieces outlast a crash, and say more than the record of one downloading
             // since; they go as it's taken out, the record's doesn't (#370).
             let had = saved_progress(&super::session_folder(&data_dir), &record).unwrap_or_else(|| record.had.clone());
-            // Away, or partly in the Trash: nothing is known of what it has until it's checked.
+            // Away, or partly in the Trash (a Delete cut short too, which the start finishes): nothing is
+            // known of what it has until it's checked.
             let polled = match phase {
-                Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { .. } => Polled::default(),
+                Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { .. } | Phase::Deleting { .. } => Polled::default(),
                 _ => Polled::kept(&record, had),
             };
             let mut torrent = Torrent {
@@ -607,7 +606,6 @@ impl Actor {
             before_off: None,
             #[cfg(test)]
             pause_once_back: None,
-            interrupted_deletes: ended,
             adds_waiting: Vec::new(),
             #[cfg(test)]
             crash_before_forgetting: None,
@@ -659,12 +657,10 @@ impl Actor {
         // What waited for a step is gone with its client; an undo a crash cut short is back on the
         // stack, for ⌘Z to run again (ADR 0015); the actions it cut short are ended below.
         self.report(steps::Fact::Restarted);
-        // A Delete interrupted with nothing left to trash is done; one with something left waits.
-        // Either way, what it moved can be undone.
+        // A Delete that all went of, with only its torrent still listed, is ended; what it moved can be undone.
         let deleted: Vec<TorrentId> =
             self.torrents.iter().filter(|(_, t)| t.lifecycle.phase == Phase::Deleted).map(|(id, _)| *id).collect();
-        let interrupted = std::mem::take(&mut self.interrupted_deletes);
-        for id in deleted.iter().chain(interrupted.iter().filter(|id| !deleted.contains(id))) {
+        for id in &deleted {
             let seq = self.running_step(*id, proto::UndoAction::Delete);
             let (ended, finished) = self.delete_ended(*id, true, seq).await;
             if let Some(ended) = ended {
@@ -673,6 +669,19 @@ impl Actor {
             if let Err(e) = finished {
                 warn!(id, error = ?e, "failed to finish an interrupted Delete");
             }
+        }
+        // A Delete the crash cut short is finished (rule 10): its step runs it again with the rest of
+        // what's under way; with no step (it ended, its torrent not yet off the list) it runs on its own.
+        let cut_short: Vec<TorrentId> = self
+            .torrents
+            .iter()
+            .filter(|(id, t)| {
+                matches!(t.lifecycle.phase, Phase::Deleting { .. }) && self.running_step(**id, proto::UndoAction::Delete).is_none()
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in cut_short {
+            self.delete(id, None).await;
         }
         // The other steps the crash cut short end with what they did. A Remove whose entry was kept
         // before its torrent left the list stays in the list: its undo leaves it alone (ADR 0015).
@@ -2093,7 +2102,10 @@ impl Actor {
     /// once all went is it taken out of librqbit. It's [`Phase::Deleting`] meanwhile, stopped, and
     /// not listed; the trashing runs on a blocking task, which comes back to [`Actor::trashed`]; the
     /// client's answer waits for it, nothing else does. One without info has no files: it's removed.
-    async fn delete(&mut self, id: TorrentId, seq: u64) {
+    ///
+    /// One a crash cut short (it's already Deleting) is run again at start, on what's still at its
+    /// paths; with no `seq` its step already ended.
+    pub(super) async fn delete(&mut self, id: TorrentId, seq: Option<u64>) {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
         self.size_check(id).await;
@@ -2108,13 +2120,24 @@ impl Actor {
             }
             (goes, _) => (goes, false),
         };
-        if let Err(e) = self.event(id, Event::Command(proto::Action::Delete)).await {
-            return self.step_ended(seq, id, steps::Over::Failed, Err(e));
+        let again = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. }));
+        if !again && let Err(e) = self.event(id, Event::Command(proto::Action::Delete)).await {
+            if let Some(seq) = seq {
+                self.step_ended(seq, id, steps::Over::Failed, Err(e));
+            }
+            return;
         }
         let (Some(goes), Some(torrent)) = (goes, self.torrents.get(&id).filter(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. })))
         else {
+            let Some(seq) = seq else { return };
             let (ended, removed) = self.remove(id, proto::UndoAction::Delete, seq).await;
             return self.answer_step(ended, steps::Outcome::Done(removed.map_err(Failure::from)));
+        };
+        // What a crash cut short moved before counts as moved by this run: its torrent isn't as it was,
+        // and one undo covers all (one partly deleted before already has its entry).
+        let earlier = match &torrent.lifecycle.phase {
+            Phase::Deleting { was } if !matches!(**was, Phase::DeleteFailed { .. }) => torrent.record.trashed.len(),
+            _ => 0,
         };
         // Written ahead: a crash from here on comes back as what's left of it, never as a torrent
         // whose files librqbit makes again.
@@ -2144,7 +2167,7 @@ impl Actor {
                     false => trash::plan(&goes.location, &goes.files, goes.single),
                 };
                 let carried = trash::carry_out_until(&plan, &trash, |moved| drop(went.send((id, moved.clone()))), &stop);
-                (carried, plan.items.len())
+                (carried, plan.items.len() + earlier)
             }));
             let failed = |path: &PathBuf| (path.clone(), KeptWhy::Failed { detail: "trashing stopped".into() });
             let (carried, planned) = carried.unwrap_or_else(|_| {
@@ -2170,11 +2193,11 @@ impl Actor {
             .map(|(path, why)| Kept { path: AbsolutePath::new(path).expect("librqbit's paths are absolute"), why })
             .collect();
         let (ended, answer) = match self.event(id, Event::Observed(Observation::Trashed { kept: kept.clone(), moved })).await {
-            Err(e) => (self.end(seq, id, steps::Over::Failed), Err(e)),
+            Err(e) => (seq.map(|seq| self.end(seq, id, steps::Over::Failed)), Err(e)),
             // Its step ends there, written ahead of its record going.
             Ok(()) => {
-                let (ended, taken_off) = self.delete_ended(id, moved, Some(seq)).await;
-                let ended = ended.expect("a Delete with a step ends it");
+                let (ended, taken_off) = self.delete_ended(id, moved, seq).await;
+                assert!(ended.is_some() == seq.is_some(), "a Delete with a step ends it");
                 let answer = match (taken_off, self.torrents.get(&id)) {
                     (Err(e), _) => Err(e),
                     (Ok(()), None) => Ok(()),
@@ -2186,7 +2209,11 @@ impl Actor {
                 (ended, answer)
             }
         };
-        self.answer_step(ended, steps::Outcome::Done(answer));
+        match (ended, answer) {
+            (Some(ended), answer) => self.answer_step(ended, steps::Outcome::Done(answer)),
+            (None, Err(e)) => warn!(id, error = ?e, "failed to finish a Delete a start ran again"),
+            (None, Ok(())) => {}
+        }
     }
 
     /// Takes the torrent off the list and out of librqbit, keeping its files. One fetching info
