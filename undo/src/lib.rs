@@ -22,9 +22,10 @@
 //! The actor does the file moves and reports them, part by part: [`Observed::Moved`] (written
 //! ahead), then [`Observed::Finished`] or [`Observed::Failed`]. [`next`] says which parts to start
 //! now, and which steps to abort. A stop drops what waits but the undos ([`Observed::Stopping`]);
-//! the next start drops it too, after a crash, and the steps that were running are carried out
-//! again from their log ([`Observed::Restarted`]). (A crash itself is no event: the machine goes
-//! with the process.)
+//! the next start drops it too, after a crash, and the actions that were running are ended from
+//! their log ([`Observed::Restarted`]). An undo a crash cut short isn't resumed (ADR 0015): its
+//! action is back on the stack, and ⌘Z runs it again, which is safe item by item ([`item`]). (A
+//! crash itself is no event: the machine goes with the process.)
 //!
 //! | Step | Event | Becomes |
 //! |---|---|---|
@@ -41,14 +42,14 @@
 //! | an action's part running or aborting | Finished(e), Failed | that part over, with `e` (Failed: none) |
 //! | an action running, every part over | | committed with what its parts hold, in its place on the stack, without the parts of older entries they absorb (an entry left with none: absorbed); none: gone (left: dropped) |
 //! | an action aborting, every part over | | rolled back: its undo, of what its parts hold, running in its place, under its seq, without the parts of older entries they absorb; none: gone (left: undone) |
-//! | an undo's part running | Finished, Refused(why), Failed | that part over: back, refused for `why`, failed; out of its torrent's lane, so what's next there runs (#468) |
-//! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235), else refused for the first part's `why`, else dropped |
+//! | an undo's part running | Finished, Back(stayed), Refused(why), Failed | that part over: back (but what stayed in the Trash), refused for `why`, failed; out of its torrent's lane, so what's next there runs (#468) |
+//! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235, and what stayed in the Trash), else refused for the first part's `why`, else dropped |
 //! | a command running | Finished, Failed | over |
 //! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Refused) | Moved, Finished, Failed, Refused | as it was |
 //! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) | without that part; left with none, off the stack (left: moved) |
 //! | any | Stopping | the actions and commands queued gone |
 //! | any | Restarting | no command that runs alone joins its lane any more; one queued there leaves it |
-//! | any | Restarted | the actions and commands queued, and the commands running, gone; commands that run alone join their lanes again |
+//! | any | Restarted | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone, its action back on the stack at its seq with the parts not over (past [`DEPTH`] the oldest off it); commands that run alone join their lanes again |
 //!
 //! After each, a command that runs alone (a Move, #270) joins its lane at its turn: once every
 //! older one has ended (the Moves of a selection go one after another, in order), and not while an
@@ -68,7 +69,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use proto::{AbsolutePath, CantUndo, Leave, Left, TorrentCommand, TorrentId};
+use proto::{CantUndo, Leave, Left, TorrentCommand, TorrentId};
 use serde::{Deserialize, Serialize};
 
 pub mod view;
@@ -361,7 +362,7 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
             // One a ⌘Z took off the stack is undone; one that changed nothing, there was none to undo.
             (StepPhase::Aborting, true) => {
                 self.leave(seq);
-                self.left(seq, Leave::Undone { refused: Vec::new() });
+                self.left(seq, Leave::Undone { refused: Vec::new(), stayed: Vec::new() });
             }
             (StepPhase::Queued | StepPhase::Running, true) => {
                 self.leave(seq);
@@ -466,9 +467,7 @@ impl<R, E: Clone, C> State<R, E, C> {
             .steps
             .iter()
             .filter_map(|(seq, s)| match &s.what {
-                What::Undo { of, parts } => {
-                    Some((*seq, *of, parts.iter().filter_map(|(t, p)| Some((*t, p.doing()?.clone()))).collect()))
-                }
+                What::Undo { of, parts } => Some((*seq, *of, parts.iter().filter_map(|(t, p)| Some((*t, p.doing()?.clone()))).collect())),
                 What::Action(_) | What::Command(_) => None,
             })
             .collect();
@@ -598,8 +597,9 @@ pub enum Observed<R, E, C> {
     /// so no command that runs alone starts; one queued on its lane at its turn leaves it, so what
     /// waited behind it there runs. They wait, still, for the engine to start again.
     Restarting,
-    /// The engine starts again, after a stop or a crash: what waited is gone but the undos (nobody
-    /// waits for it any more), and the steps that were running are carried out again.
+    /// The engine starts again, after a stop or a crash: what waited is gone (nobody waits for it
+    /// any more); an undo, queued or cut short, is back on the stack as its action, for ⌘Z to run
+    /// again; the actions that were running are ended from their log.
     Restarted,
 }
 
@@ -678,7 +678,7 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                 }
                 (None, Some(StepPhase::Queued)) => {
                     next.leave(top.seq);
-                    next.left(top.seq, Leave::Undone { refused: Vec::new() });
+                    next.left(top.seq, Leave::Undone { refused: Vec::new(), stayed: Vec::new() });
                 }
                 (None, Some(StepPhase::Running | StepPhase::Aborting)) => {
                     if let Some(step) = next.steps.get_mut(&top.seq) {
