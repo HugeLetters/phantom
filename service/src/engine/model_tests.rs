@@ -3991,7 +3991,7 @@ impl StateMachineTest for EngineModel {
                 // What the dialog was shown: the files there as `Clashes` finds them now.
                 let found = sut.rt.block_on(engine.clashes(vec![*id], to.clone())).unwrap_or_default();
                 let found = found.into_iter().find(|c| c.id == *id).map(|c| c.files).unwrap_or_default();
-                let clash = Some(proto::Answered { choice: choice.clone(), found });
+                let clash = Some(proto::Answered { choice: *choice, found });
                 let answer = ok(sut.call(engine.command(*id, TorrentCommand::Move { to, clash, name: None })));
                 sut.elsewhere = model.elsewhere;
                 answer
