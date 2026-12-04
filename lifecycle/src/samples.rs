@@ -51,19 +51,14 @@ pub fn elsewhere() -> AbsolutePath {
 }
 
 /// The person's file a move left where it was (#374): missing at the new place, none of it had.
-fn left() -> Gone {
-    Gone { path: "/y/a".into(), size_bytes: 10, progress_bytes: 0 }
-}
-
 /// A move at each stage.
 pub fn stages() -> Vec<Stage> {
     vec![
         Stage::TakingOut,
         Stage::Copying { done: 3, total: 10 },
-        Stage::RemovingOld { adopted: [].into(), left: BTreeMap::new() },
-        Stage::RemovingOld { adopted: [0].into(), left: BTreeMap::new() },
-        Stage::RemovingOld { adopted: [1].into(), left: BTreeMap::new() },
-        Stage::RemovingOld { adopted: [].into(), left: [(0, left())].into() },
+        Stage::RemovingOld { adopted: [].into() },
+        Stage::RemovingOld { adopted: [0].into() },
+        Stage::RemovingOld { adopted: [1].into() },
         Stage::Restoring { why: NotMoved::Cancelled },
     ]
 }
@@ -231,9 +226,8 @@ every!(Observation {
     Observation::MoveStarted { .. } => [Observation::MoveStarted { to: elsewhere() }],
     Observation::Move(_) => [
         moving::Event::Copied { done: 5, total: 10 },
-        moving::Event::Placed { adopted: [].into(), left: BTreeMap::new() },
-        moving::Event::Placed { adopted: [0].into(), left: BTreeMap::new() },
-        moving::Event::Placed { adopted: [].into(), left: [(0, left())].into() },
+        moving::Event::Placed { adopted: [].into() },
+        moving::Event::Placed { adopted: [0].into() },
         moving::Event::Failed(NotMoved::DiskFull),
         moving::Event::Blocked(NotMoved::Cancelled),
         moving::Event::Ended,

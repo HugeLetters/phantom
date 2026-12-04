@@ -180,10 +180,6 @@ pub struct Moving {
     /// old. Each move's own: a new one starts without it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub landed: bool,
-    /// A file of it wasn't the one librqbit had open as it was taken out (replaced by hand): its
-    /// pieces don't come back with it, and it's checked in full once it's added again.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub replaced: bool,
     /// The name it has on disk before and after, when the move gives it a new one (a Rename,
     /// #331): the record's `on_disk` is `now` from where `destination` names the new one, `was`
     /// before (none: its info's).

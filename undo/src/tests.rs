@@ -1467,8 +1467,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::IntoItself, None),
         (R::AlreadyThere, None),
         (R::NotMoved { name: "t".into(), why: NotMoved::DiskFull }, None),
-        (R::FilesMissing, None),
-        (R::BeingChecked, None),
+        (R::Unchecked, None),
         (R::OnlyCase, None),
         (R::OnlyNormalization, None),
         (R::ClashChanged { path: path("/to/t") }, None),
@@ -1499,17 +1498,16 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::IntoItself => 19,
             R::AlreadyThere => 20,
             R::NotMoved { .. } => 21,
-            R::FilesMissing => 22,
-            R::BeingChecked => 23,
-            R::NameTaken { .. } => 24,
-            R::NameOfAnother { .. } => 25,
-            R::OnlyCase => 26,
-            R::OnlyNormalization => 27,
-            R::NotRenamed { .. } => 28,
+            R::Unchecked => 22,
+            R::NameTaken { .. } => 23,
+            R::NameOfAnother { .. } => 24,
+            R::OnlyCase => 25,
+            R::OnlyNormalization => 26,
+            R::NotRenamed { .. } => 27,
         }
     }
     let kinds: BTreeSet<u8> = rows.iter().map(|(why, _)| kind(why)).collect();
-    assert_eq!(kinds, (0..=28).collect(), "a row for every refusal");
+    assert_eq!(kinds, (0..=27).collect(), "a row for every refusal");
     for (why, want) in rows {
         let want = want.unwrap_or_else(|| CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id: 7, why: why.clone() }) });
         assert_eq!(rename_undo_refused(7, why.clone()), want, "{why:?}");

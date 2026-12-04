@@ -5,15 +5,35 @@ use proto::{AbsolutePath, Answered, Found, NotMoved, Unavailable};
 
 use crate::Refusal;
 
-/// Whether a torrent's files are on disk, as a Move or a Rename of it finds them.
+/// What's at a file's path in the old place, as a Move or a Rename finds it (rule 7): what its note
+/// says of it (rule 1, which file: its identity alone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Files {
-    /// Every file it gets is on disk as it must be.
-    Present,
-    /// A file it gets isn't, by the size check made just before (ADR 0014), whatever its phase
-    /// says. `checking`: a check of it is due or under way
-    /// ([`Phase::being_checked`](crate::Phase::being_checked)), whose end says what's there.
-    Missing { checking: bool },
+pub enum Kind {
+    /// The file its note names: carried.
+    Own,
+    /// Noted, and nothing is at its path: nothing to carry. It stays missing at the new place.
+    Missing,
+    /// No note names what's there (the person's), or nothing is there and it never had it: left
+    /// where it is, and downloaded at the new place.
+    Persons,
+}
+
+/// One of the torrent's files as a Move or a Rename finds it: at the old place, and at its path in
+/// the new one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct File {
+    pub kind: Kind,
+    /// The file at its new path, if one is there.
+    pub at_target: Option<Found>,
+    /// That file is the one its note names (moved there in Finder, #517): used as it is.
+    pub own_at_target: bool,
+}
+
+impl File {
+    /// What's at its new path that isn't the torrent's own: the clash dialog's to ask about.
+    pub fn clashing(&self) -> Option<&Found> {
+        self.at_target.as_ref().filter(|_| !self.own_at_target)
+    }
 }
 
 /// Where a Move or a Rename takes a torrent's files.
@@ -48,7 +68,9 @@ pub enum AtName {
     /// The torrent itself, on a drive that doesn't tell the two names apart: they differ only in
     /// case, or (`alike`, the same once normalized) only in Unicode form.
     Itself { alike: bool },
-    /// Something else is at it, `path`, on disk.
+    /// Something else is at it, `path`, on disk: what's at each of its files' paths there is
+    /// decided file by file, as for a Move into a folder (Q2 of ADR 0015's step 5): its own used as
+    /// they are (#517), anything else the clash dialog's.
     Taken(AbsolutePath),
     /// It's `path`, where another listed torrent, `other`, keeps its files.
     Anothers { path: AbsolutePath, other: String },
@@ -59,9 +81,9 @@ pub enum AtName {
 pub struct AtDestination<'a> {
     /// A path one of its files would take where another listed torrent has a file (#270).
     pub anothers: Option<AbsolutePath>,
-    /// The files at its paths already, or the path where something other than a folder is on the
-    /// way to one of them (or other than a file is at one).
-    pub found: Result<Vec<Found>, AbsolutePath>,
+    /// Every one of its files, as found at the old place and at its new path; or the path where
+    /// something other than a folder is on the way to one of them (or other than a file is at one).
+    pub found: Result<Vec<File>, AbsolutePath>,
     /// What the person answered about a clash, with the files they were shown.
     pub answer: Option<&'a Answered>,
 }
@@ -71,8 +93,6 @@ pub struct AtDestination<'a> {
 /// every caller.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Asked<'a> {
-    /// Whether its files are on disk.
-    pub files: Files,
     /// Where it goes.
     pub to: To,
     /// What's at the name it's given there; `None` for a Move under the name it has.
@@ -122,18 +142,12 @@ impl Refused {
 }
 
 /// Whether a Move or a Rename `asked` starts: the first of its refusals that holds, in this order,
-/// else whether its files move. Not while a file it gets is missing (ADR 0014): during a check its
-/// end says what's there, else Check first. A Move into a folder that can't be reached, the one
-/// it's in, or one inside its own; then what's at its new name (a Rename to its own does nothing);
+/// else whether its files move, file by file (rule 7: a missing one, or the person's, never refuses
+/// it). A Move into a folder that can't be reached, the one it's in, or one inside its own; then what's at its new name (a Rename to its own does nothing);
 /// another torrent's files at its new paths (#270); something not a folder on the way; and last,
-/// files at its new paths that no answer covers ([`clash`]).
+/// files at its new paths that aren't its own and that no answer covers ([`clash`]).
 pub fn ladder(asked: &Asked) -> Result<Go, Refused> {
     let no = |why| Err(Refused::Torrent(why));
-    match asked.files {
-        Files::Missing { checking: true } => return no(Refusal::BeingChecked),
-        Files::Missing { checking: false } => return no(Refusal::FilesMissing),
-        Files::Present => {}
-    }
     match &asked.to {
         To::Folder(Folder::Unreachable(reason)) => return Err(Refused::Destination(reason.clone())),
         To::Folder(Folder::Same) => return no(Refusal::AlreadyThere),
@@ -144,9 +158,8 @@ pub fn ladder(asked: &Asked) -> Result<Go, Refused> {
         Some(AtName::Own) => return Ok(Go::Nothing),
         Some(AtName::Itself { alike: true }) => return no(Refusal::OnlyNormalization),
         Some(AtName::Itself { alike: false }) => return no(Refusal::OnlyCase),
-        Some(AtName::Taken(path)) => return no(Refusal::NameTaken { path: path.clone() }),
         Some(AtName::Anothers { path, other }) => return no(Refusal::NameOfAnother { path: path.clone(), other: other.clone() }),
-        Some(AtName::Free) | None => {}
+        Some(AtName::Free | AtName::Taken(_)) | None => {}
     }
     let at = &asked.at_destination;
     if let Some(path) = &at.anothers {
@@ -156,11 +169,13 @@ pub fn ladder(asked: &Asked) -> Result<Go, Refused> {
     clash(found, at.answer).map_err(Refused::Torrent)?;
     Ok(Go::Moves)
 }
-/// Whether the files `found` at a move's new paths let it go, with `answer` about them: none, or
-/// all of them answered for as they were then (#270). Anything else there, or one of them changed,
-/// refuses it, whatever the choice: nothing goes to the Trash, or is taken as the torrent's, that the
-/// person wasn't asked about. One of them gone since is no clash any more.
-pub fn clash(found: &[Found], answer: Option<&Answered>) -> Result<(), Refusal> {
+/// Whether the files at a move's new paths let it go, with `answer` about them: the torrent's own
+/// there are used as they are (#517); of the rest, none, or all of them answered for as they were
+/// then (#270). Anything else there, or one of them changed, refuses it, whatever the choice: nothing
+/// goes to the Trash, or is taken as the torrent's, that the person wasn't asked about. One of them
+/// gone since is no clash any more.
+pub fn clash(files: &[File], answer: Option<&Answered>) -> Result<(), Refusal> {
+    let found: Vec<Found> = files.iter().filter_map(File::clashing).cloned().collect();
     match answer {
         None if found.is_empty() => Ok(()),
         None => Err(Refusal::Clash { files: found.to_vec() }),
@@ -186,17 +201,11 @@ mod tests {
         let reason = Unavailable::FolderMissing { path: path("/to") };
         let no = |why| Err(Refused::Torrent(why));
         let mut a = Asked {
-            files: Files::Missing { checking: true },
             to: To::Folder(Folder::Unreachable(reason.clone())),
             name: Some(AtName::Itself { alike: true }),
             at_destination: AtDestination { anothers: Some(path("/to/t/a")), found: Err(path("/to/t")), answer: None },
         };
         let mut rows: Vec<(&str, Asked, Result<Go, Refused>)> = Vec::new();
-        rows.push(("a file missing during a check: wait for it", a.clone(), no(Refusal::BeingChecked)));
-        a.files = Files::Missing { checking: false };
-        rows.push(("a file missing: Check first", a.clone(), no(Refusal::FilesMissing)));
-        rows.push(("a Rename with a file missing too", Asked { to: To::Own, ..a.clone() }, no(Refusal::FilesMissing)));
-        a.files = Files::Present;
         rows.push(("into a folder that can't be reached", a.clone(), Err(Refused::Destination(reason))));
         a.to = To::Folder(Folder::Same);
         rows.push(("into the folder it's in", a.clone(), no(Refusal::AlreadyThere)));
@@ -206,8 +215,6 @@ mod tests {
         rows.push(("its own name in another Unicode form", a.clone(), no(Refusal::OnlyNormalization)));
         a.name = Some(AtName::Itself { alike: false });
         rows.push(("its own name in another case", a.clone(), no(Refusal::OnlyCase)));
-        a.name = Some(AtName::Taken(path("/to/t")));
-        rows.push(("something at the name", a.clone(), no(Refusal::NameTaken { path: path("/to/t") })));
         a.name = Some(AtName::Anothers { path: path("/to/t"), other: "o".into() });
         rows.push(("another torrent's place", a.clone(), no(Refusal::NameOfAnother { path: path("/to/t"), other: "o".into() })));
         rows.push((
@@ -215,17 +222,34 @@ mod tests {
             Asked { to: To::Own, name: Some(AtName::Own), ..a.clone() },
             Ok(Go::Nothing),
         ));
+        a.name = Some(AtName::Taken(path("/to/t")));
+        rows.push((
+            "another torrent's file at a new path, something at the name",
+            a.clone(),
+            no(Refusal::AnothersFiles { path: path("/to/t/a") }),
+        ));
         a.name = Some(AtName::Free);
         rows.push(("another torrent's file at a new path", a.clone(), no(Refusal::AnothersFiles { path: path("/to/t/a") })));
         a.at_destination.anothers = None;
         rows.push(("not a folder on the way", a.clone(), Err(Refused::NotAFolder(path("/to/t")))));
-        a.at_destination.found = Ok(vec![found.clone()]);
+        let at = |kind, own| File { kind, at_target: Some(found.clone()), own_at_target: own };
+        a.at_destination.found = Ok(vec![at(Kind::Own, false), File { kind: Kind::Missing, at_target: None, own_at_target: false }]);
         rows.push(("files at its new paths, unanswered", a.clone(), no(Refusal::Clash { files: vec![found.clone()] })));
+        a.at_destination.found = Ok(vec![at(Kind::Persons, false)]);
+        rows.push((
+            "the person's at the old place, something at the new path",
+            a.clone(),
+            no(Refusal::Clash { files: vec![found.clone()] }),
+        ));
         fn answering<'a>(a: &Asked<'a>, answer: &'a Answered) -> Asked<'a> {
             Asked { at_destination: AtDestination { answer: Some(answer), ..a.at_destination.clone() }, ..a.clone() }
         }
         rows.push(("answered for other files", answering(&a, &other), no(Refusal::ClashChanged { path: found.path.clone() })));
         rows.push(("answered for those files", answering(&a, &answered), Ok(Go::Moves)));
+        a.at_destination.found = Ok(vec![at(Kind::Missing, true), at(Kind::Persons, true)]);
+        rows.push(("its own at its new paths (#517): used as they are", a.clone(), Ok(Go::Moves)));
+        a.at_destination.found = Ok(vec![File { kind: Kind::Missing, at_target: None, own_at_target: false }]);
+        rows.push(("a file missing: nothing to carry, no refusal (rule 7)", a.clone(), Ok(Go::Moves)));
         a.at_destination.found = Ok(Vec::new());
         rows.push(("nothing there", a.clone(), Ok(Go::Moves)));
         rows.push(("one answered for gone since", answering(&a, &answered), Ok(Go::Moves)));

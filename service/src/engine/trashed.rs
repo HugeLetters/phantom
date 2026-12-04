@@ -308,29 +308,6 @@ impl Trashed {
         }
     }
 
-    /// The files librqbit's storage of torrent `info_hash` has open that aren't the ones at their
-    /// paths any more (replaced, moved or deleted by hand, or put there where none was), by index: librqbit's pieces of them are
-    /// of the files it has open, not of what's there. One being read or written now counts, as
-    /// nothing can tell. Each is probed on disk (`fstat`, `stat`).
-    pub fn replaced(&self, info_hash: &str) -> BTreeSet<usize> {
-        let mut replaced = BTreeSet::new();
-        self.torrent(info_hash).slots.each(|index, path, file| {
-            let moved = match file.try_read() {
-                Ok(opened) => match &*opened {
-                    Opened::Open(file) | Opened::Closed(Some(file)) => moved(path, file),
-                    // None was there as it was opened: one there now is another.
-                    Opened::Closed(None) => path.is_some_and(|p| std::fs::symlink_metadata(p).is_ok()),
-                    Opened::HandedOn => false,
-                },
-                Err(_) => true,
-            };
-            if moved {
-                replaced.insert(index);
-            }
-        });
-        replaced
-    }
-
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
     /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't, by index. On a
     /// blocking task, never the actor's.
@@ -637,19 +614,6 @@ impl Files {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
             Err(e) => Err(e).with_context(|| format!("opening {path:?}")),
         }
-    }
-}
-
-/// Whether `file`, opened at `path`, is no longer what's there: moved (to the Trash, say), or
-/// gone. A symbolic link at the path isn't followed (#267): it's never the torrent's file, even one
-/// to the file it has open. librqbit's storage doesn't look: the open handle serves its own file
-/// until the size check finds it gone, and `init` opens what's there again.
-fn moved(path: Option<&Path>, file: &std::fs::File) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let Some(path) = path else { return false };
-    match (file.metadata(), std::fs::symlink_metadata(path)) {
-        (Ok(open), Ok(there)) => (open.dev(), open.ino()) != (there.dev(), there.ino()),
-        _ => true,
     }
 }
 
@@ -1247,7 +1211,7 @@ mod tests {
 
     /// A symbolic link at a torrent file's path is never the file (#267): opening it fails, to make
     /// it as well, so nothing is made where a dangling one points; and it isn't where the file was
-    /// opened, even a link to that file, so a write fails rather than go through it.
+    /// opened.
     #[test]
     fn a_link_at_a_files_path_is_never_the_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -1261,12 +1225,6 @@ mod tests {
             assert!(open(&dangling, create).is_err_and(|e| is_link(&e)), "create {create}: a dangling link");
         }
         assert!(std::fs::symlink_metadata(&nowhere).is_err(), "nothing made where the dangling one points");
-
-        // librqbit's storage, the file it has open being the one the link points to.
-        let trashed = kept(dir.path());
-        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
-        files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open(&real, false).unwrap()))]);
-        assert_eq!(trashed.replaced("t"), BTreeSet::from([0]), "not the file at its path");
     }
 
     /// S2 of #217's fifth review: a panic while a Move to Trash holds the torrent's files still (the

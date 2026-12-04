@@ -1097,14 +1097,14 @@ fn an_undo_that_failed_without_a_refusal_says_it_failed_not_past_the_last_twenty
 fn the_reason_an_undo_is_off_names_the_torrent_a_refusal_is_about() {
     use crate::model::{Happened, undone::Undos};
     use proto::{CantUndo, Leave, Left, Refusal, TorrentRefusal};
-    let why = CantUndo::Refused { refusal: Box::new(Refusal::Torrent { id: 7, why: TorrentRefusal::FilesMissing }) };
+    let why = CantUndo::Refused { refusal: Box::new(Refusal::Torrent { id: 7, why: TorrentRefusal::Unchecked }) };
     let mut undos = Undos::default();
     undos.observe(&[Left { seq: 1, why: Leave::Refused { why } }]);
     let off = Happened { seq: 1 }.off(&[], &undos).expect("off");
     let album = [proto::Named { id: 7, name: "Album".into() }];
     assert_eq!(
         display::undo::undo_off(&off, &album),
-        "Couldn't be undone: it was refused: Album is missing some of its files: Check first"
+        "Couldn't be undone: it was refused: Album's files haven't been checked: Check first"
     );
 }
 

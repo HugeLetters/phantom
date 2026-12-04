@@ -11,7 +11,8 @@
 //! [`inside`]). [`stage`] moves them into the move's own folder in the new destination
 //! (`.phantom-moving-<hash>`), each renamed (on the same drive) or copied in chunks, a chunk of
 //! zeros left a hole, with what's copied told after each chunk and a stop heard between them; one
-//! gone from the old destination meanwhile stays out of the move. Then the actor writes ahead the
+//! gone from the old destination meanwhile, or replaced there, stays out of the move (rule 7: missing
+//! at the new place, or the person's, left). Then the actor writes ahead the
 //! new destination and what's staged of each file, and [`land`] puts each in its place, checked
 //! again just before it takes it (nothing there that wasn't when the plan was made, no link on the
 //! way). Once all have landed the actor writes that ahead too (the record's `landed`: from then on
@@ -31,6 +32,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use lifecycle::moving::ladder::{File, Kind};
 use proto::{AbsolutePath, Clash, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
 
@@ -101,16 +103,13 @@ pub struct Item {
     /// existing): its own copy in the old destination goes to the Trash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
-    /// Its file in the old destination as the plan found it, and its length: what moves. None: it
-    /// wasn't there, or it's left there.
+    /// Its file in the old destination as the plan found it, the torrent's own, and its length: what
+    /// moves. None: nothing of it moves (rule 7: missing, the person's, left where it is, or its own
+    /// at its new path already, #517).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<(Ino, u64)>,
-    /// Left where it is, the person's file, not the torrent's own (#374, `lifecycle::gate::takes`):
-    /// nothing of it moves, and it's missing at the new place.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub left: bool,
-    /// What was at its path in the new destination as the plan found it: Replace sends that to the
-    /// Trash, and Use existing takes it, as it was then, and nothing else.
+    /// What was at its path in the new destination as the plan found it, not the torrent's own:
+    /// Replace sends that to the Trash, and Use existing takes it, as it was then, and nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<Seen>,
     /// What's staged of it, written ahead once all are: what lands at its new path. A staged file
@@ -132,9 +131,6 @@ pub enum Stop {
 pub struct Restored {
     /// What can't be done, told.
     pub warnings: Vec<String>,
-    /// Something not the torrent's own file is at one of its paths in the old destination (the
-    /// person put it there meanwhile): its pieces there aren't the ones librqbit had.
-    pub replaced: bool,
 }
 
 impl Plan {
@@ -160,13 +156,6 @@ impl Plan {
     /// before anything of them counts.
     pub fn adopted(&self) -> BTreeSet<usize> {
         self.items.iter().filter(|i| i.kept).map(|i| i.index).collect()
-    }
-
-    /// The files it leaves where they are, the person's, by index, each as it's missing at its new
-    /// path, `len` bytes long (by index), none of it had.
-    pub fn left(&self, len: impl Fn(usize) -> u64) -> BTreeMap<usize, lifecycle::disk::Gone> {
-        let gone = |i: &Item| lifecycle::disk::Gone { path: self.new(i), size_bytes: len(i.index), progress_bytes: 0 };
-        self.items.iter().filter(|i| i.left).map(|i| (i.index, gone(i))).collect()
     }
 
     /// Records what [`stage`] staged of each file.
@@ -268,11 +257,12 @@ fn found(path: &Path, m: &std::fs::Metadata) -> Option<Found> {
     Some(Found { path, dev: m.dev(), ino: m.ino(), len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() })
 }
 
-/// The files at the paths torrent `files` (each by index, with its path inside its destination)
-/// would take in `to`, under `name` there if it's given one: what a clash is about
-/// ([`lifecycle::moving::ladder::clash`]). Or the path where something other than a real folder is on the
-/// way to one of them, or other than a file is at one: nothing goes through it, nor over it.
-pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Result<Vec<Found>, PathBuf> {
+/// What's at the path each of torrent `files` (each by index, with its path inside its
+/// destination) would take in `to`, under `name` there if it's given one, in their order: a file, or
+/// nothing. What a clash is about ([`lifecycle::moving::ladder::clash`]). Or the path where something
+/// other than a real folder is on the way to one of them, or other than a file is at one: nothing
+/// goes through it, nor over it.
+pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Result<Vec<Option<Found>>, PathBuf> {
     let mut taken = Vec::new();
     for (_, path) in files {
         let path = &new_path(path, name);
@@ -284,8 +274,8 @@ pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Re
             }
         }
         match meta(&new) {
-            None => {}
-            Some(m) if m.file_type().is_file() => taken.extend(found(&new, &m)),
+            None => taken.push(None),
+            Some(m) if m.file_type().is_file() => taken.push(found(&new, &m)),
             Some(_) => return Err(new),
         }
     }
@@ -295,9 +285,10 @@ pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Re
 /// The move of torrent `hash`'s `files` (each by index, with its path inside its destination) from
 /// the destination `from` into `to`, under `name` there if it's given one (its own folder's, or its
 /// one file's: a Rename, #331, moves it into its own destination so), once
-/// [`lifecycle::moving::ladder`] let it go: `taken`, the files found at their paths there
-/// ([`found_in`]), are replaced or taken as `choice` says. Those of `leaves` (by index), the
-/// person's files, stay where they are.
+/// [`lifecycle::moving::ladder`] let it go, each as `found` says (in the same order), file by file
+/// (rule 7): its own at the old place is carried; a missing one or the person's, nothing; its own at
+/// the new path already (#517) is used as it is. Anything else at a new path is replaced or taken as
+/// `choice` says: taken (Use existing), its own copy at the old place goes to the Trash.
 #[allow(clippy::too_many_arguments, reason = "each is a fact the plan is made of; the engine's lints are #586's")]
 pub fn plan(
     from: &Path,
@@ -305,29 +296,22 @@ pub fn plan(
     name: Option<&str>,
     hash: &str,
     files: &[(usize, PathBuf)],
-    leaves: &BTreeSet<usize>,
-    taken: &[Found],
+    found: &[File],
     choice: Option<Clash>,
     renames: bool,
 ) -> Plan {
     let source = |path: &Path| reached(from, path).map(|m| (Ino::of(&m), m.len()));
     let new_path = |path: &Path| new_path(path, name);
-    let items = files.iter().map(|(index, path)| {
+    let items = files.iter().zip(found).map(|((index, path), file)| {
         let renamed = Some(new_path(path)).filter(|new| new != path);
-        let new = to.join(renamed.as_deref().unwrap_or(path));
-        let at_new = taken.iter().find(|f| *f.path == new).map(|f| Seen {
-            ino: Ino { dev: f.dev, ino: f.ino },
-            len: f.len,
-            secs: f.secs,
-            nanos: f.nanos,
-        });
+        let at_new = file.clashing().map(|f| Seen { ino: Ino { dev: f.dev, ino: f.ino }, len: f.len, secs: f.secs, nanos: f.nanos });
+        let carried = file.kind == Kind::Own && !file.own_at_target;
         Item {
             index: *index,
             path: path.clone(),
             renamed,
-            kept: choice == Some(Clash::UseExisting) && at_new.is_some() && !leaves.contains(index),
-            source: source(path).filter(|_| !leaves.contains(index)),
-            left: leaves.contains(index),
+            kept: choice == Some(Clash::UseExisting) && at_new.is_some(),
+            source: source(path).filter(|_| carried),
             replaces: at_new,
             staged: None,
         }
@@ -460,10 +444,11 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 /// Moves each file of `plan` not kept into its staging folder, telling `copied` how many bytes of
 /// how many it copied so far after each chunk (none for a rename), and waiting in `between` (a
 /// test's gate) after each. Once `stop` is set it stops after the chunk in flight. Each is renamed
-/// if the plan renames and that works, else copied. A file not in the old destination as the plan
-/// found it (gone, or replaced, by hand), or gone as its copy starts, fails it: a surprise takes the
-/// move back (ADR 0014). Each staged file is then looked at again (one gone from there, deleted by
-/// hand, fails it) and its folders flushed to the drive. What's staged of each, by index.
+/// if the plan renames and that works, else copied. Each is read again at its turn (rule 7): one not
+/// in the old destination as the plan found it, or gone as its copy starts, isn't staged: gone, it's
+/// missing at the new place; replaced, it's the person's, left where it is. Each staged file is then
+/// looked at again (one gone from there, deleted by hand, fails it) and its folders flushed to the
+/// drive. What's staged of each, by index.
 pub fn stage(
     plan: &Plan,
     mut copied: impl FnMut(u64, u64),
@@ -486,12 +471,9 @@ pub fn stage(
             return Err(Stop::Stopped);
         }
         let (old, at) = (plan.old(item), plan.staged(item));
+        // Gone since, or something at its path that isn't the file the plan found: not carried.
         if reached(&plan.from, &item.path).is_none_or(|m| Ino::of(&m) != source) {
-            // Something at its path that isn't the file the plan found: the person's, say.
-            let replaced = meta(&old).is_some();
-            return Err(Stop::Failed(at_path(&old, |path| {
-                if replaced { NotMoved::SourceReplaced { path } } else { NotMoved::SourceGone { path } }
-            })));
+            continue;
         }
         make_folders(&plan.staging, item.at_new(), &mut Vec::new()).map_err(Stop::Failed)?;
         let renamed = plan.renames && trash::rename_free(&old, &at).is_ok();
@@ -502,8 +484,8 @@ pub fn stage(
             };
             match copy(&old, &at, &mut count, stop, between) {
                 Ok(()) => {}
-                // Deleted by hand as its copy starts: the move goes back.
-                Err(Copy::Gone) => return Err(Stop::Failed(at_path(&old, |path| NotMoved::SourceGone { path }))),
+                // Deleted by hand as its copy starts: missing at the new place.
+                Err(Copy::Gone) => continue,
                 Err(Copy::Stopped) => return Err(Stop::Stopped),
                 Err(Copy::Read(e)) => return Err(Stop::Failed(NotMoved::Failed { detail: e.to_string() })),
                 Err(Copy::Create(e) | Copy::Write(e)) => return Err(fail(&e, &plan.new(item))),
@@ -574,6 +556,11 @@ fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, 
         }
     }
     super::trashed::grow(&dst, at).map_err(Copy::Write)?;
+    // The copy keeps the original's modified time: its note, which follows it, still tells an edit
+    // (rule 10's compare, as the torrent is added back).
+    if let Ok(modified) = src.metadata().and_then(|m| m.modified()) {
+        dst.set_modified(modified).map_err(Copy::Write)?;
+    }
     dst.sync_all().map_err(Copy::Write)
 }
 
@@ -601,10 +588,17 @@ pub struct Landed {
 /// there, as a crash.
 pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&Path) -> bool) -> Result<Landed, NotMoved> {
     let mut landed = Landed::default();
-    let mut blocked = make_top_folder(plan, &mut landed.made).err();
+    let mut blocked = None;
     for item in plan.items.iter().filter(|i| !i.kept && blocked.is_none()) {
         progress.made();
-        let Some(staged) = item.staged else { continue };
+        let Some(staged) = item.staged else {
+            // Nothing of it carried (rule 7): Replace still sends what was at its new path to the Trash.
+            if let Err(why) = clear(plan, item, trash, &mut landed.trashed) {
+                blocked = Some(why);
+                break;
+            }
+            continue;
+        };
         match place(plan, item, staged, trash, &mut landed.made, &mut landed.trashed) {
             Ok(()) => landed.items.push(item.index),
             Err(why) => {
@@ -635,40 +629,6 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
     let Some(why) = blocked else { return Ok(landed) };
     unland(plan, trash, progress, &landed);
     Err(why)
-}
-
-/// A move under a new name (#331) makes the torrent's new top folder itself, unless the person chose
-/// what to do with files already at their paths (a clash): one a person made there since the plan
-/// found nothing at it is never merged into (`Taken`). One already there is the
-/// run's own only if it's empty (a crash cut short just after it was made) or holds a file this plan
-/// already landed (a start landing a move a crash cut short).
-fn make_top_folder(plan: &Plan, made: &mut Vec<PathBuf>) -> Result<(), NotMoved> {
-    let renamed = |i: &&Item| !i.kept && i.staged.is_some() && i.renamed.is_some();
-    if plan.items.iter().any(|i| i.kept || i.replaces.is_some()) {
-        return Ok(());
-    }
-    let Some(top) =
-        plan.items.iter().find(renamed).and_then(|i| i.at_new().components().next().filter(|_| i.at_new().components().count() > 1))
-    else {
-        return Ok(());
-    };
-    let top = plan.to.join(top);
-    match std::fs::create_dir(&top) {
-        Ok(()) => {
-            made.push(top);
-            Ok(())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            let ours = meta(&top).is_some_and(|m| m.file_type().is_dir())
-                && (plan.items.iter().filter(renamed).any(|i| i.staged.is_some() && ino(&plan.new(i)) == i.staged)
-                    || std::fs::read_dir(&top).is_ok_and(|mut d| d.next().is_none()));
-            match ours {
-                true => Ok(()),
-                false => Err(at_path(&top, |path| NotMoved::Taken { path })),
-            }
-        }
-        Err(e) => Err(not_moved(&e, &plan.to, &top)),
-    }
 }
 
 /// Takes back what [`land`] did (`landed`): the files it put in place go back into staging, last
@@ -791,6 +751,25 @@ fn place(
     rename_excl(&at, &new).map_err(|e| not_moved(&e, &plan.to, &new))
 }
 
+/// Sends what Replace chose at `item`'s new path to the Trash, for a file of which nothing is carried:
+/// only the file the plan found there, as it was. Something else there blocks it, as in [`place`].
+fn clear(plan: &Plan, item: &Item, trash: &Trash, trashed: &mut Vec<(PathBuf, Option<PathBuf>)>) -> Result<(), NotMoved> {
+    let Some(seen) = item.replaces else { return Ok(()) };
+    let new = plan.new(item);
+    match meta(&new) {
+        None => Ok(()),
+        Some(m) if seen.is(&m) => match trash.take(&new) {
+            Ok(to) => {
+                tracing::info!(path = %new.display(), to = ?to, "Replace sent the file at a new path to the Trash");
+                trashed.push((new, to));
+                Ok(())
+            }
+            Err(why) => Err(NotMoved::Failed { detail: format!("{}: {why:?}", new.display()) }),
+        },
+        Some(_) => Err(at_path(&new, |path| NotMoved::Taken { path })),
+    }
+}
+
 /// Renames `from` to `to` only if nothing is at `to`, as an error the system gives.
 fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
@@ -856,11 +835,6 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Restored {
             }
         }
     }
-    restored.replaced = plan
-        .items
-        .iter()
-        .filter(|i| !i.kept)
-        .any(|i| i.source.is_some_and(|(source, _)| meta(&plan.old(i)).is_some_and(|m| Ino::of(&m) != source)));
     remove_empty(&plan.staging);
     restored
 }

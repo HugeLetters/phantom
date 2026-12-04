@@ -956,12 +956,9 @@ pub enum TorrentRefusal {
         name: String,
         why: NotMoved,
     },
-    /// A Move or a Rename while some of its files are missing (ADR 0014): nothing moves. A Check
-    /// first says what's there.
-    FilesMissing,
-    /// A Move or a Rename while its files are being checked and some are missing: nothing moves. The
-    /// check's end says what's there.
-    BeingChecked,
+    /// A Move or a Rename while it's Unchecked (rule 5): nothing is known of which files are its own
+    /// until a Check, so nothing moves.
+    Unchecked,
     /// A Rename (#331): something is at `path`, the new name in its destination, already: nothing
     /// goes over it.
     NameTaken {
@@ -1007,11 +1004,6 @@ pub enum NotMoved {
     DiskFull,
     /// A file copied into the new destination is gone from there: deleted by hand, say.
     CopyGone { path: AbsolutePath },
-    /// A file of it went from where it was while it moved (ADR 0014: a surprise takes the move back).
-    SourceGone { path: AbsolutePath },
-    /// Something else is where a file of it was (put there by hand, say) while it moved: the move goes
-    /// back, as for one gone, and the thing at the path stays.
-    SourceReplaced { path: AbsolutePath },
     /// Something on the way to `path` in the new destination is a symbolic link or a file, not a
     /// real folder: nothing is moved through it.
     NotAFolder { path: AbsolutePath },

@@ -235,17 +235,13 @@ fn an_undo_refused_for_a_torrent_names_it() {
     let album = vec![proto::Named { id: 7, name: "Album".into() }];
     let missing = |why| CantUndo::Refused { refusal: Box::new(Refusal::Torrent { id: 7, why }) };
     assert_eq!(
-        cant_undo_why(&missing(TorrentRefusal::FilesMissing), &album),
-        "it was refused: Album is missing some of its files: Check first"
-    );
-    assert_eq!(
-        cant_undo_why(&missing(TorrentRefusal::BeingChecked), &album),
-        "it was refused: Album's files are being checked: wait for the check to finish"
+        cant_undo_why(&missing(TorrentRefusal::Unchecked), &album),
+        "it was refused: Album's files haven't been checked: Check first"
     );
     let undo = Undoable { seq: 1, action: UndoAction::Rename, torrents: album };
-    let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::FilesMissing));
+    let (short, list) = cant_undo_line(&undo, &missing(TorrentRefusal::Unchecked));
     assert_eq!(short, "Couldn't undo the Rename");
-    assert!(list.plain().contains("It was refused: Album is missing some of its files: Check first"), "{}", list.plain());
+    assert!(list.plain().contains("It was refused: Album's files haven't been checked: Check first"), "{}", list.plain());
 }
 
 #[test]

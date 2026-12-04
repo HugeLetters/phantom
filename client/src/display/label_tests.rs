@@ -136,8 +136,7 @@ fn every_answer_off() -> Vec<proto::Answer> {
         TorrentRefusal::IntoItself,
         TorrentRefusal::AlreadyThere,
         TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull },
-        TorrentRefusal::FilesMissing,
-        TorrentRefusal::BeingChecked,
+        TorrentRefusal::Unchecked,
         TorrentRefusal::NameTaken { path: path() },
         TorrentRefusal::NameOfAnother { path: path(), other: "Theirs".into() },
         TorrentRefusal::OnlyCase,
@@ -170,8 +169,7 @@ fn every_answer_off() -> Vec<proto::Answer> {
             | TorrentRefusal::IntoItself
             | TorrentRefusal::AlreadyThere
             | TorrentRefusal::NotMoved { .. }
-            | TorrentRefusal::FilesMissing
-            | TorrentRefusal::BeingChecked
+            | TorrentRefusal::Unchecked
             | TorrentRefusal::NameTaken { .. }
             | TorrentRefusal::NameOfAnother { .. }
             | TorrentRefusal::OnlyCase
