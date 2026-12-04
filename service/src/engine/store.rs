@@ -33,7 +33,6 @@ use tracing::warn;
 
 use lifecycle::Wants;
 
-use super::machine::letgo;
 use super::notes::Note;
 use super::trash::Trashed;
 use super::undo::Stash;
@@ -149,10 +148,11 @@ pub struct Saved {
     /// it was whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stash: Option<Stash>,
-    /// Letting go of its files gone from their paths (ADR 0014, #276, [`letgo`]): each step written ahead, so
-    /// a start finishes one a crash cut short.
-    #[serde(default, skip_serializing_if = "is_holding")]
-    pub letting_go: letgo::State,
+    /// Letting go of its files set Off and gone from their paths (rule 6, `actor/letgo.rs`): set before
+    /// the torrent leaves librqbit, cleared once it's back without their pieces. A start that finds it
+    /// set checks the torrent in full.
+    #[serde(default, rename = "let_go", skip_serializing_if = "std::ops::Not::not")]
+    pub letting_go: bool,
     /// Its files moving to a new destination (#24), written ahead of each step: a start finishes
     /// one past the point where `destination` names the new one, and restores one before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -198,10 +198,6 @@ pub struct Names {
     pub now: Option<String>,
 }
 
-fn is_holding(state: &letgo::State) -> bool {
-    *state == letgo::State::Holding
-}
-
 /// A torrent's record: what Phantom knows of it, which librqbit gets it from. Which files were missing
 /// isn't kept: a start finds them again, and what's at their paths is the gate's to judge (ADR 0014).
 #[derive(Debug, Clone, PartialEq)]
@@ -226,7 +222,7 @@ pub struct Record {
     pub deleting: Vec<PathBuf>,
     pub trashed: Vec<Trashed>,
     pub stash: Option<Stash>,
-    pub letting_go: letgo::State,
+    pub letting_go: bool,
     pub moving: Option<Moving>,
     pub notes: BTreeMap<usize, Note>,
 }
@@ -409,7 +405,7 @@ impl Record {
             deleting: Vec::new(),
             trashed: Vec::new(),
             stash: None,
-            letting_go: letgo::State::Holding,
+            letting_go: false,
             moving: None,
             notes: BTreeMap::new(),
         }
@@ -435,17 +431,18 @@ impl Record {
             deleting: self.deleting.clone(),
             trashed: self.trashed.clone(),
             stash: self.stash.clone(),
-            letting_go: self.letting_go.clone(),
+            letting_go: self.letting_go,
             moving: self.moving.clone(),
             notes: self.notes.clone(),
         }
     }
 
-    /// Lets go of its files `pieces` (`letgo`), written ahead: their notes go, so each is got from
-    /// nothing, not missing, once it's Normal again (#374).
-    pub fn let_go(&mut self, pieces: letgo::Pieces) {
-        self.notes.retain(|i, _| !pieces.contains_key(i));
-        self.letting_go = letgo::decide(&self.letting_go, &letgo::Event::Found(pieces));
+    /// Starts letting go of its files `files` (by index, rule 6): the flag is set, and their notes go,
+    /// as no file at their paths answers to them any more; each is got from nothing, not missing, once
+    /// it's Normal again (#374).
+    pub fn let_go(&mut self, files: &BTreeSet<usize>) {
+        self.notes.retain(|i, _| !files.contains(i));
+        self.letting_go = true;
     }
 
     /// The files it gets (those Normal), by index; none known before its info.

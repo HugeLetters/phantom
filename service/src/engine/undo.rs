@@ -28,7 +28,6 @@ use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction,
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use super::machine::letgo;
 use super::notes::Note;
 use super::store::{Record, Saved};
 use super::trash::{Identity, Trashed, identity};
@@ -420,16 +419,12 @@ fn entries(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterat
 }
 
 /// Removes the stashes in `undo/` that nothing names any more: not `state`, nor any of `records`
-/// (an undo's, or a let-go's, #234).
+/// (an undo's, or a move's). A let-go's is never named: it's gone once the let-go ends.
 pub fn tidy<'a>(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>, records: impl Iterator<Item = &'a Record>) {
     let mut named: BTreeSet<&Path> = entries(state).flat_map(Entry::stashes).collect();
     for saved in records {
-        let letting_go = match &saved.letting_go {
-            letgo::State::Stashed { stash, .. } => Some(stash),
-            letgo::State::Holding | letgo::State::Gone { .. } => None,
-        };
         let moving = saved.moving.as_ref().and_then(|m| m.stash.as_ref());
-        named.extend(saved.stash.iter().chain(letting_go).chain(moving).map(|s| s.dir.as_path()));
+        named.extend(saved.stash.iter().chain(moving).map(|s| s.dir.as_path()));
     }
     for entry in std::fs::read_dir(dir.join(STASHES)).into_iter().flatten().flatten() {
         if !named.contains(entry.path().as_path())

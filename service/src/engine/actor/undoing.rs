@@ -16,7 +16,6 @@ use tracing::warn;
 
 use ::undo::{StepPhase, What};
 
-use super::super::machine::letgo;
 use super::super::notes::{Identity, Note, Why};
 use super::super::store::{Info, Record, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
@@ -118,7 +117,6 @@ impl Actor {
         // librqbit stops writing first, so the files are kept aside as they'll stay, with the
         // pieces it has.
         self.stop_writing(id).await;
-        self.finish_letting_go(id).await;
         let listed = self.action_part(seq, id).and_then(|r| r.listed.clone());
         let entry = self.removal(id).map(|entry| Entry { action, listed, ..entry });
         // Written ahead: what brings it back is kept before its record goes.
@@ -663,12 +661,7 @@ impl Actor {
     /// Adds torrent `id` again under its id, with its record, from `source`: from a stash, with the
     /// pieces it had (librqbit only samples them) while its files are as they were kept, then run as
     /// it's wanted. Failing to add it, it's not back: the list is as it was.
-    async fn add_back(&mut self, id: TorrentId, hash: &str, mut saved: Saved, source: Source) -> Result<(), Failure> {
-        // Kept aside by a let-go when it was removed or deleted: what it comes back from was copied
-        // without those pieces, so nothing's left to let go of.
-        if matches!(saved.letting_go, letgo::State::Stashed { .. }) {
-            saved.letting_go = letgo::State::Holding;
-        }
+    async fn add_back(&mut self, id: TorrentId, hash: &str, saved: Saved, source: Source) -> Result<(), Failure> {
         self.store.ids_above(id);
         let stash = match source {
             Source::Magnet(link) => {
