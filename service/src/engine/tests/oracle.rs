@@ -2165,3 +2165,19 @@ async fn a_persons_cut_file_put_before_a_crash_isnt_grown_once_the_drive_is_back
     ];
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
 }
+
+/// #857: the person's copy of file 0, equal to the torrent's own, put before the torrent ever had
+/// it, then a Move. No note names the copy, so it's the person's (rule 1): left where it is (rule 7),
+/// and the torrent's own is downloaded at the new place, which completes with no press. Then the
+/// person renames nothing back (`RenameFolderBack` with nothing renamed): it stays complete.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_then_the_folder_renamed_back() {
+    let steps = vec![
+        Step::By(By::Put { file: 0, kind: Kind::Equal }),
+        Step::PeerOpens,
+        Step::Settle,
+        Step::Do(Do::Move { replace: false }),
+        Step::By(By::RenameFolderBack),
+    ];
+    World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, true).await;
+}
