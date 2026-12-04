@@ -5353,8 +5353,9 @@ async fn a_file_back_from_the_trash_is_the_torrents_again() {
     engine.stop().await;
 }
 
-/// A file a Move to Trash took and then set Normal again is the torrent's again: downloaded from
-/// nothing at its path (#276), not Missing files, nor kept in memory as one in the Trash.
+/// A file a Move to Trash took and then set Normal again is the torrent's again: downloaded at its
+/// path (#276), not Missing files, nor kept in memory as one in the Trash. Before that, the piece it
+/// shares with the other file is got again, which makes a stub of it there (#852).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_in_the_trash_set_normal_again_is_got_again_at_its_path() {
     let dir = temp();
@@ -5371,7 +5372,16 @@ async fn a_file_in_the_trash_set_normal_again_is_got_again_at_its_path() {
     let first = dir.path().join("downloads/pack").join(files[0].path.file_name().unwrap());
     let before = std::fs::read(&first).unwrap();
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
-    assert!(!first.exists());
+    let trashed: Vec<PathBuf> = std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(trashed.iter().map(|p| std::fs::read(p).unwrap()).collect::<Vec<_>>(), [before.clone()], "in the Trash as it went");
+    // The let-go forgot the piece it shares with the second file, which is got again: its part of
+    // it makes a stub at the first's path (#852), holding none of the first's own piece.
+    let started = std::time::Instant::now();
+    while !std::fs::read(&first).is_ok_and(|b| b.len() == before.len() && b[16384..] == before[16384..]) {
+        assert!(started.elapsed() < Duration::from_secs(10), "the shared piece is got again");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(std::fs::read(&first).unwrap()[..16384].iter().all(|b| *b == 0), "none of its own piece is got");
     engine.command(id, TorrentCommand::SetPriority { files: vec![0], priority: Priority::Normal }).await.unwrap();
     assert_ne!(find(&engine, id).await.status, Status::MissingFiles);
     for _ in 0..500 {
