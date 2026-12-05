@@ -163,8 +163,8 @@ impl Actor {
             // storage of it touches nothing.
             Phase::FetchingInfo
             | Phase::FetchFailed { .. }
-            | Phase::CheckDue
-            | Phase::Checking
+            | Phase::CheckDue { .. }
+            | Phase::Checking { .. }
             | Phase::Unchecked
             | Phase::FilesDontMatch { .. }
             | Phase::DestinationUnavailable { .. }

@@ -179,8 +179,8 @@ pub fn mismatched(phase: &Phase) -> BTreeSet<usize> {
         Phase::Deleting { was } | Phase::Moving { was, .. } => mismatched(was),
         Phase::FetchingInfo
         | Phase::FetchFailed { .. }
-        | Phase::CheckDue
-        | Phase::Checking
+        | Phase::CheckDue { .. }
+        | Phase::Checking { .. }
         | Phase::Ready
         | Phase::Unchecked
         | Phase::DestinationUnavailable { .. }

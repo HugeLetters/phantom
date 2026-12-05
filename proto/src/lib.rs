@@ -976,6 +976,10 @@ pub enum TorrentRefusal {
     /// A Move or a Rename while it's Unchecked (rule 5): nothing is known of which files are its own
     /// until a Check, so nothing moves.
     Unchecked,
+    /// A Move or a Rename while a check that started from Unchecked runs, the person's first or
+    /// Phantom's own (after an undo, a crash): the files it would carry are the check's to say. Not
+    /// queued; asked again once it's done.
+    Checking,
     /// A Rename: `path`, the new name in its destination, is where another torrent in the list,
     /// `other`, keeps its files.
     NameOfAnother {

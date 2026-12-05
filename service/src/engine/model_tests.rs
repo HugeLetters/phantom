@@ -503,6 +503,8 @@ struct Pack {
     checking: bool,
     /// Its check was cancelled: it's Unchecked until it's checked again.
     unchecked: bool,
+    /// Where its check under way comes from, which a Cancel check puts back (rule 5).
+    was: Was,
     /// What its first Delete kept for Undo.
     stash: Option<Stash>,
     /// The numbers of the items its Deletes moved to the trash.
@@ -551,6 +553,18 @@ struct Pack {
     /// had isn't the model's to say till a check reads it. One that comes back Missing files isn't
     /// checked at the start (#757).
     cut_short: bool,
+}
+
+/// Where a check comes from (rule 5, written out, not `lifecycle::check_from`): the person's Check or
+/// Resume keeps what it was; every check Phantom starts itself, or librqbit does, is from Unchecked.
+#[derive(Debug, Clone, Default, PartialEq)]
+enum Was {
+    #[default]
+    Unchecked,
+    /// Ready: a Cancel check adds it back with the pieces it had.
+    Ready,
+    /// Missing files, or files that don't match: those again.
+    Stopped { missing: BTreeSet<usize>, dont_match: BTreeSet<usize> },
 }
 
 /// Phantom's note of a file, as the model has it.
@@ -719,6 +733,8 @@ impl Pack {
         if self.asked {
             self.forget_absent(disk);
         }
+        // Phantom's own, unless the person's Check or Resume says otherwise (`asked_from`).
+        self.was = Was::Unchecked;
         self.dont_match.clear();
         self.reopens = true;
         self.out = false;
@@ -807,11 +823,33 @@ impl Pack {
         self.uncounted.clear();
     }
 
-    /// Cancel check: a check under way ends, its work lost. Unchecked until it's checked again.
-    fn cancel(&mut self) {
+    /// Where the person's Check or Resume of it now comes from (rule 5).
+    fn asked_from(&self) -> Was {
+        match () {
+            () if self.unchecked => Was::Unchecked,
+            () if self.missing.is_empty() && self.dont_match.is_empty() => Was::Ready,
+            () => Was::Stopped { missing: self.missing.clone(), dont_match: self.dont_match.clone() },
+        }
+    }
+
+    /// Cancel check: a check under way ends, its work lost, and it's as it was before (rule 5): Unchecked
+    /// from a check Phantom started; Ready with the pieces it had, added back with them (a file at its path
+    /// that isn't the one noted makes that a check in full, #393); or missing the same files, or with the
+    /// same files not its own, out of librqbit.
+    fn cancel(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], held: bool) {
         self.asked = false;
-        if std::mem::take(&mut self.checking) {
-            self.unchecked = true;
+        if !std::mem::take(&mut self.checking) {
+            return;
+        }
+        match std::mem::take(&mut self.was) {
+            Was::Ready if self.differs(disk, inodes) => self.check(disk, folder, inodes, held),
+            Was::Ready => self.uncounted.clear(),
+            Was::Stopped { missing, dont_match } => {
+                self.missing = missing;
+                self.dont_match = dont_match;
+                self.out = true;
+            }
+            Was::Unchecked => self.unchecked = true,
         }
     }
 
@@ -866,7 +904,7 @@ impl Pack {
     /// Whether a Move of it is refused: while it's Unchecked (rule 5). A file missing, or the
     /// person's, never refuses it (rule 7). Nothing moves.
     fn refuses_a_move(&self, _disk: &[OnDisk; FILES]) -> bool {
-        self.unchecked
+        self.unchecked || (self.checking && self.was == Was::Unchecked)
     }
 
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.
@@ -949,6 +987,7 @@ impl Model {
                     deleting: false,
                     checking: false,
                     unchecked: false,
+                    was: Was::Unchecked,
                     stash: None,
                     trashed: Vec::new(),
                     open: [None; FILES],
@@ -1033,7 +1072,7 @@ impl Model {
             Step::Resume(_) if matches!(p.status(), Status::FilesDontMatch) => return Answer::Err,
             // Only a check under way is cancelled.
             Step::CancelCheck(_) if !p.checking => return Answer::Err,
-            Step::CancelCheck(_) => p.cancel(),
+            Step::CancelCheck(_) => p.cancel(&mut disk[pack], &mut folder[pack], &inodes[pack], held),
             Step::Pause(_) => p.running = false,
             Step::Resume(_) => {
                 let started = !p.running && !p.checking;
@@ -1043,7 +1082,9 @@ impl Model {
                 // (#374, #438).
                 if missing || !p.dont_match.is_empty() || p.unchecked {
                     p.asked = true;
+                    let was = p.asked_from();
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
+                    p.was = was;
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
@@ -1052,7 +1093,9 @@ impl Model {
             Step::Check(_) if p.checking => {}
             Step::Check(_) => {
                 p.asked = true;
+                let was = p.asked_from();
                 p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
+                p.was = was;
             }
             Step::SetPriority { file, priority, .. } => {
                 let live = matches!(p.status(), Status::Seeding | Status::Downloading);
@@ -6348,9 +6391,110 @@ fn a_move_after_a_restart_while_a_file_is_missing_is_refused() {
     replay(&[Add { pack: None, paused: false }, Add { pack: Some(1), paused: false }, DeleteFile { pack: 1, file: 0 }, Restart, Move(1)]);
 }
 
-/// #633's review: a Check of a torrent missing a file forgets which it was missing, and a Cancel
-/// check leaves it Unchecked with nothing it knows missing. A Move then still mustn't go on without
-/// the file (#404's class).
+/// #773 causes 1 and 2, every case with a Cancel check whose steps the issue lists: the engine
+/// counted what was had of a file, or made it again, after a Check cancelled to Unchecked, when the
+/// model said Missing files. Rule 5 puts back what the person's Check came from, so both agree.
+#[test]
+fn the_cancelled_check_cases_of_773_put_back_what_was_before() {
+    use Step::*;
+    let cancelled = |pack: usize, file: Option<usize>, id: TorrentId| {
+        let gone = file.map(|file| DeleteFile { pack, file });
+        Burst(gone.into_iter().chain([HoldChecks, Check(id), CancelCheck(id), ReleaseChecks, Move(id)]).collect())
+    };
+    let cases: [(&str, Vec<Step>); 8] = [
+        (
+            "976b260f",
+            vec![
+                Add { pack: Some(0), paused: true },
+                cancelled(0, Some(0), 0),
+                Burst(vec![HoldTrash, Delete(0)]),
+                Undo,
+                ReleaseTrash,
+                DestinationGone { pack: 0 },
+            ],
+        ),
+        (
+            "7b0ea183",
+            vec![
+                Add { pack: Some(1), paused: false },
+                cancelled(1, Some(0), 0),
+                Burst(vec![HoldTrash, Delete(0)]),
+                Undo,
+                ReleaseTrash,
+                DestinationGone { pack: 1 },
+            ],
+        ),
+        (
+            "8e32d9d2",
+            vec![
+                Add { pack: Some(1), paused: true },
+                cancelled(1, Some(0), 0),
+                HoldChecks,
+                Burst(vec![HoldTrash, Delete(0)]),
+                ReleaseChecks,
+                Undo,
+                ReleaseTrash,
+                DestinationGone { pack: 1 },
+            ],
+        ),
+        (
+            "dcd5272b",
+            vec![
+                Add { pack: Some(1), paused: true },
+                cancelled(1, Some(0), 0),
+                Add { pack: None, paused: false },
+                Selection { delete: false, ids: vec![0, 1] },
+                Undo,
+                DestinationGone { pack: 1 },
+            ],
+        ),
+        ("288cda70", vec![Add { pack: Some(0), paused: false }, cancelled(0, Some(0), 0), Delete(0), Undo, DestinationGone { pack: 0 }]),
+        (
+            "d4effe44",
+            vec![
+                Add { pack: Some(0), paused: false },
+                Burst(vec![
+                    DeleteFile { pack: 0, file: 0 },
+                    DeleteFile { pack: 0, file: 1 },
+                    PutBack { pack: 0, file: 1 },
+                    HoldChecks,
+                    Resume(0),
+                    CancelCheck(0),
+                    ReleaseChecks,
+                    Move(0),
+                ]),
+                Delete(0),
+                Undo,
+                Kill,
+            ],
+        ),
+        (
+            "#688",
+            vec![Add { pack: Some(1), paused: false }, cancelled(1, Some(0), 0), DestinationGone { pack: 1 }, DestinationBack { pack: 1 }],
+        ),
+        (
+            "113fb020",
+            vec![
+                DeleteFile { pack: 1, file: 0 },
+                Add { pack: Some(1), paused: false },
+                HoldTrash,
+                Delete(0),
+                Undo,
+                ReleaseTrash,
+                cancelled(1, None, 0),
+                Move(0),
+                Check(0),
+            ],
+        ),
+    ];
+    for (seen, steps) in cases {
+        eprintln!("#773 {seen}");
+        replay(&steps);
+    }
+}
+
+/// #633's review: a Check of a torrent missing a file, cancelled, puts back Missing files (rule 5),
+/// and a Move then goes file by file: the missing one stays missing at the new place (rule 7).
 #[test]
 fn a_move_after_a_check_cancelled_while_a_file_is_missing_is_refused() {
     use Step::*;

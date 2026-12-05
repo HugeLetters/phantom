@@ -78,8 +78,14 @@ pub fn clear(path: &Path, ranges: impl IntoIterator<Item = (u32, u32)>) -> std::
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
+    put(path, &cleared(saved, ranges))
+}
+
+/// Saves `saved` as the pieces file at `path`, through a temporary file and a rename: a crash leaves
+/// it before or after, never half, and a late save into the file that was there lands in that one.
+pub fn put(path: &Path, saved: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("bitv.tmp");
-    std::fs::write(&tmp, cleared(saved, ranges))?;
+    std::fs::write(&tmp, saved)?;
     std::fs::rename(tmp, path)
 }
 

@@ -623,10 +623,9 @@ async fn a_move_while_unchecked_is_refused_and_nothing_moves() {
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = super::Opens(gate.clone());
     let engine = super::engine_gated(dir.path(), &gate).await;
-    let id = add(&engine, &dir.path().join("downloads"), super::valid_pack(dir.path()).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
+    // Its first check is Phantom's own: cancelled, it's Unchecked (rule 5).
     gate.hold(true);
-    engine.command(id, TorrentCommand::Check).await.unwrap();
+    let id = add(&engine, &dir.path().join("downloads"), super::valid_pack(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Checking).await;
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);
@@ -642,26 +641,61 @@ async fn a_move_while_unchecked_is_refused_and_nothing_moves() {
     assert_eq!(find(&engine, id).await.status, Status::Unchecked);
     engine.stop().await;
 }
-/// Should-fix 2 of #264's seventh review: a ⌘Z pressed while a Move waits its turn takes the
-/// torrent's Move to Trash, whose undo waits behind the Move (lanes keep the order the steps came
-/// in). At its turn the torrent has moved: the undo is refused, as moved to another folder since,
-/// and its file stays in the Trash. So too into the folder that holds the old one, where the file's
-/// old path is still inside the new destination. The Move waits behind a second Move to Trash under
-/// way, which the first ⌘Z aborts (a Move asked during a put-back is refused: #468).
+/// Rule 5, #843: the check after an undo is Phantom's, from Unchecked, so a Move or a Rename during it is
+/// refused at once, as Checking, never queued behind it. The check is held at its gate, so the Move provably
+/// lands during it; once it ends, the Move goes through.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_undo_waiting_behind_a_move_of_its_torrent_is_refused_as_moved() {
+async fn a_move_during_an_undos_check_is_refused_as_checking() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let engine = engine_gated(dir.path(), &gate).await;
+    let _opens = Opens(gate.clone());
+    let movies = dir.path().join("downloads/Movies");
+    let id = add(&engine, &movies, complete_torrent_in(dir.path(), "downloads/Movies", 0).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let a = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![a] }).await.unwrap();
+    gate.hold(true);
+    engine.undo().await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    let to = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&to).unwrap();
+    let before = bytes_in(&movies);
+    assert_eq!(refusal(engine.command(id, move_to(&to)).await), (id, TorrentRefusal::Checking));
+    assert_eq!(
+        refusal(engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("Renamed").unwrap() }).await),
+        (id, TorrentRefusal::Checking)
+    );
+    assert_eq!(bytes_in(&movies), before, "nothing moved");
+    gate.hold(false);
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, move_to(&to)).await.expect("moved once the check is done");
+    moved(&engine, id).await;
+    engine.stop().await;
+}
+
+/// Should-fix 2 of #264's seventh review, as rule 5 has it now (#843): a Move waits its turn behind a second
+/// Move to Trash under way, which the first ⌘Z aborts, and a second ⌘Z, for the torrent's first Move to
+/// Trash, waits behind the Move. The rollback's check is Phantom's, from Unchecked, so the Move, at its
+/// turn, lands during it (held at its gate) and is refused as Checking: it never starts, so the torrent
+/// hasn't moved and the second ⌘Z puts the file back. So too into the folder that holds the old one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_waiting_behind_an_aborted_move_to_trash_is_refused_for_the_undos_check() {
     for into_parent in [false, true] {
         let dir = temp();
         let gate = super::super::trash::Gate::default();
-        let engine = engine_with(dir.path(), Duration::from_millis(20), Default::default(), gate.clone()).await;
+        let checks = Arc::new(super::super::files::Gate::default());
+        let trash = super::super::trash::into(dir.path().join("trash"), Default::default(), gate.clone());
+        let guard = super::super::files::Guard::default().with_gate(super::super::files::At::Read, checks.clone());
+        let engine = engine_guarded_with(dir.path(), guard, trash).await;
         let _opens = OpensTrash(gate.clone());
+        let _checks_open = Opens(checks.clone());
         let movies = dir.path().join("downloads/Movies");
         let id = add(&engine, &movies, complete_torrent_in(dir.path(), "downloads/Movies", 0).await, false).await.unwrap().id;
         wait_for(&engine, id, Status::Seeding).await;
         let a_bin = std::fs::read(movies.join("pack/a.bin")).unwrap();
         let (a, b) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
         engine.command(id, TorrentCommand::TrashFiles { files: vec![a] }).await.unwrap();
-        let trashed = super::seqs(&engine)[0];
         // The second Move to Trash holds the lane, at the Trash's gate; the Move waits behind it.
         super::super::trash::hold(&gate, true);
         let second = engine.sent(id, TorrentCommand::TrashFiles { files: vec![b] }).await;
@@ -670,7 +704,8 @@ async fn an_undo_waiting_behind_a_move_of_its_torrent_is_refused_as_moved() {
         std::fs::create_dir_all(&to).unwrap();
         let moving = engine.sent(id, move_to(&to)).await;
         on_its_lane(&engine, id, 2).await;
-        // ⌘Z aborts the second, rolled back in its place; ⌘Z again takes the first, behind the Move.
+        // ⌘Z aborts the second, rolled back in its place; ⌘Z again takes the first, behind the Move. The
+        // check after the rollback is held, so the Move lands during it.
         let first_undo = engine.undo_sent().await;
         engine.inspect(|_| ()).await;
         let second_undo = tokio::spawn(engine.undo_later());
@@ -678,76 +713,24 @@ async fn an_undo_waiting_behind_a_move_of_its_torrent_is_refused_as_moved() {
         // The rollback first on the lane: its commands are refused as being put back.
         let paused = engine.command(id, TorrentCommand::Pause).await;
         assert_eq!(refusal(paused), (id, TorrentRefusal::BeingPutBack), "into the parent {into_parent}");
+        checks.hold(true);
         super::super::trash::hold(&gate, false);
 
         assert!(matches!(second.await, Err(Failure::Refused(proto::Refusal::Undone))), "into the parent {into_parent}");
         first_undo.await.expect("the second Move to Trash undone");
-        moving.await.expect("moved");
-        let refused = second_undo.await.unwrap();
+        let moved = moving.await;
         assert!(
-            matches!(&refused, Err(Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::Moved, .. }))),
-            "into the parent {into_parent}: {refused:?}"
+            matches!(&moved, Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::Checking, .. }))),
+            "into the parent {into_parent}: {moved:?}"
         );
-        let left = super::left(&engine);
-        let why = proto::Leave::Refused { why: proto::CantUndo::Moved };
-        assert!(left.contains(&proto::Left { seq: trashed, why }), "into the parent {into_parent}: {left:?}");
-        assert_eq!(find(&engine, id).await.location, Some(AbsolutePath::new(to.join("pack")).unwrap()));
-        assert!(!movies.join("pack/a.bin").exists(), "into the parent {into_parent}: not put back");
-        assert!(!to.join("pack/a.bin").exists(), "into the parent {into_parent}: not moved");
-        let in_trash: Vec<Vec<u8>> = bytes_in(&dir.path().join("trash")).into_values().collect();
-        assert_eq!(in_trash, [a_bin], "into the parent {into_parent}: still in the Trash");
+        checks.hold(false);
+        second_undo.await.unwrap().expect("the first Move to Trash undone: nothing moved");
+        wait_for(&engine, id, Status::Seeding).await;
+        assert_eq!(find(&engine, id).await.location, Some(AbsolutePath::new(movies.join("pack")).unwrap()));
+        assert_eq!(std::fs::read(movies.join("pack/a.bin")).unwrap(), a_bin, "into the parent {into_parent}: put back");
+        assert!(into_parent || bytes_in(&to).is_empty(), "nothing moved");
         engine.stop().await;
     }
-}
-
-/// #468's review: an undo of a Move to Trash waiting behind a Move of its torrent (⌘Z taken while
-/// the Move waited its turn on the lane). The Move will leave the undo refused as moved, so while it
-/// runs the torrent's commands are refused as the Move's (Moving), listed so, not as being put back
-/// for the whole Move. Once the Move is over and the undo refused, they work again.
-#[tokio::test(flavor = "multi_thread")]
-async fn commands_while_an_undo_waits_behind_a_move_of_its_torrent_are_refused_as_moving() {
-    let dir = temp();
-    let gate = super::super::trash::Gate::default();
-    let engine = engine_with(dir.path(), Duration::from_millis(20), Default::default(), gate.clone()).await;
-    let _opens = OpensTrash(gate.clone());
-    let movies = dir.path().join("downloads/Movies");
-    let id = add(&engine, &movies, complete_torrent_in(dir.path(), "downloads/Movies", 0).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    let (a, b) = (index_of(&engine, id, "a.bin").await, index_of(&engine, id, "b.bin").await);
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![a] }).await.unwrap();
-    // A second Move to Trash holds the lane at the Trash's gate; the Move waits behind it.
-    super::super::trash::hold(&gate, true);
-    let second = engine.sent(id, TorrentCommand::TrashFiles { files: vec![b] }).await;
-    held_at_the_gate(&gate).await;
-    let to = dir.path().join("elsewhere");
-    std::fs::create_dir_all(&to).unwrap();
-    holding(&engine, true, Some(gate.clone())).await;
-    let moving = engine.sent(id, move_to(&to)).await;
-    on_its_lane(&engine, id, 2).await;
-    // ⌘Z aborts the second; ⌘Z again takes the first, behind the Move.
-    let first_undo = engine.undo_sent().await;
-    engine.inspect(|_| ()).await;
-    let undo = tokio::spawn(engine.undo_later());
-    on_its_lane(&engine, id, 3).await;
-    // The rollback goes; the Move's copy is held after its first chunk.
-    super::super::trash::hold_under(&gate, &to);
-    assert!(matches!(second.await, Err(Failure::Refused(proto::Refusal::Undone))));
-    first_undo.await.expect("the second Move to Trash undone");
-    until(&engine, id, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-    on_its_lane(&engine, id, 2).await;
-    let shown = find(&engine, id).await;
-    assert_eq!(shown.actions.get(Action::Pause), &proto::Answer::Refused { why: TorrentRefusal::Moving }, "listed as the Move's");
-    assert_eq!(refusal(engine.command(id, TorrentCommand::Pause).await), (id, TorrentRefusal::Moving));
-    let priority = TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off };
-    assert_eq!(refusal(engine.command(id, priority).await), (id, TorrentRefusal::Moving));
-    super::super::trash::hold(&gate, false);
-    moving.await.expect("moved");
-    let refused = undo.await.unwrap();
-    assert!(matches!(&refused, Err(Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::Moved, .. }))), "{refused:?}");
-    moved(&engine, id).await;
-    holding(&engine, false, None).await;
-    engine.command(id, TorrentCommand::Pause).await.expect("free again");
-    engine.stop().await;
 }
 
 /// Waits until `n` steps are on torrent `id`'s lane.

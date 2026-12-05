@@ -88,7 +88,7 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
         Lib::Resuming(_) => matches!(s.phase, P::DestinationUnavailable { .. } | P::Moving { .. }).then_some(Do::TakeOut),
         Lib::Out => match &s.phase {
             // A check is entered by adding it, with nothing saved.
-            P::CheckDue | P::Checking => Some(Do::Check),
+            P::CheckDue { .. } | P::Checking { .. } => Some(Do::Check),
             // Back with what it had.
             P::Ready => Some(Do::Resume),
             // Out until it's checked, or for good: never added, an error until Resume or Check, its
@@ -119,8 +119,8 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
                 (
                     P::FetchingInfo
                     | P::FetchFailed { .. }
-                    | P::CheckDue
-                    | P::Checking
+                    | P::CheckDue { .. }
+                    | P::Checking { .. }
                     | P::Ready
                     | P::FilesDontMatch { .. }
                     | P::Error { .. }
@@ -218,7 +218,7 @@ mod tests {
                 then: |s, _, todo| {
                     *todo
                         == match &s.phase {
-                            Phase::CheckDue | Phase::Checking => Some(Do::Check),
+                            Phase::CheckDue { .. } | Phase::Checking { .. } => Some(Do::Check),
                             Phase::Ready => Some(Do::Resume),
                             _ => None,
                         }

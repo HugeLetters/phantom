@@ -372,19 +372,24 @@ async fn an_absent_zero_length_file_is_judged_alike_with_the_drive_there_and_as_
     assert_eq!(seen, [(false, Status::MissingFiles), (true, Status::MissingFiles)], "there / back");
 }
 
-/// Not checked (a check cancelled) when the drive goes, and a file absent when it's back: Missing
-/// files, as for any torrent.
+/// Not checked (a check Phantom started, cancelled) when the drive goes, and a file absent when it's
+/// back: Missing files, as for any torrent.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unchecked_torrent_with_a_file_absent_as_its_destination_is_back_is_missing_files() {
     let temp = temp();
     let dir = temp.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
-    let engine = engine_gated(dir, &gate).await;
+    let mut engine = engine_gated(dir, &gate).await;
     let id = add(&engine, &dir.join("downloads"), valid_pack(dir).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
+    // The person's Check, cut short by a crash: the start checks it in full, Phantom's own check (rule 10),
+    // and that one cancelled leaves it Unchecked (rule 5), its files noted by the first.
     gate.hold(true);
     engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    engine.kill().await;
+    engine = engine_gated(dir, &gate).await;
     wait_for(&engine, id, Status::Checking).await;
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);

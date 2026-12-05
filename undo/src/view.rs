@@ -133,8 +133,8 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
                     {
                         // A check due is under way as soon as it runs: the adapter hands it to
                         // librqbit then. So it can be cancelled, as it shows.
-                        if next.phase == lifecycle::Phase::CheckDue {
-                            next.phase = lifecycle::Phase::Checking;
+                        if let lifecycle::Phase::CheckDue { was } = next.phase {
+                            next.phase = lifecycle::Phase::Checking { was };
                         }
                         shown.state = Some(next);
                     }

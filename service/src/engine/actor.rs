@@ -404,6 +404,10 @@ pub(super) struct Torrent {
     /// aside (as for a let-go): put back if its files are as noted once the destination is back, and
     /// gone as soon as it leaves Destination unavailable. Never stored: a start finds none.
     pub(super) aside: Option<Stash>,
+    /// The pieces librqbit had of it as the person's Check of it Ready took it out, for a Cancel check
+    /// to put back (rule 5). Memory only: a crash during the Check leaves nothing saved, and the next
+    /// start checks it in full (rule 10). Gone once its phase is past that Check.
+    pub(super) before_check: Option<Vec<u8>>,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
@@ -513,6 +517,7 @@ impl Actor {
                 unnoted: None,
                 asked: false,
                 aside: None,
+                before_check: None,
                 record,
                 #[cfg(test)]
                 added: 0,
@@ -1194,8 +1199,8 @@ impl Actor {
                 Phase::Deleted => torrent.record.unchecked,
                 Phase::FetchingInfo
                 | Phase::FetchFailed { .. }
-                | Phase::CheckDue
-                | Phase::Checking
+                | Phase::CheckDue { .. }
+                | Phase::Checking { .. }
                 | Phase::Ready
                 | Phase::FilesDontMatch { .. }
                 | Phase::DestinationUnavailable { .. }
@@ -1231,7 +1236,11 @@ impl Actor {
                 }
                 let _ = std::fs::remove_dir_all(&aside.dir);
             }
-            let checks = |p: &Phase| matches!(p, Phase::CheckDue | Phase::Checking);
+            let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
+            // The pieces kept for a Cancel check are the Check's from Ready alone.
+            if !matches!(&torrent.lifecycle.phase, Phase::CheckDue { was } | Phase::Checking { was } if **was == Phase::Ready) {
+                torrent.before_check = None;
+            }
             // The person's Check or Resume: its check gets a file that went from nothing (#757). Asked
             // of none that isn't due any more.
             if checks(&torrent.lifecycle.phase) && !checks(&before) {
@@ -1635,6 +1644,11 @@ impl Actor {
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
         let wrote = self.torrents[&id].written();
+        // Out for the person's Check of it Ready: the pieces it has, for a Cancel check to put back.
+        let before_check = match &self.torrents[&id].lifecycle.phase {
+            Phase::CheckDue { was } if **was == Phase::Ready => handle.pieces(),
+            _ => None,
+        };
         // Out because its destination is away: its pieces are kept aside, as librqbit has them, for
         // when it's back and its files are as noted (rule 10). librqbit's last save lands in the stash,
         // which shares the file.
@@ -1661,6 +1675,9 @@ impl Actor {
         }
         if let Some(torrent) = self.torrents.get_mut(&id) {
             torrent.lib = lib::Lib::Out;
+            if before_check.is_some() {
+                torrent.before_check = before_check;
+            }
             // Nothing reads its files now: which were replaced by hand is what a stat of each finds as
             // it goes, not what the last size check did (#724).
             if files::unavailable(&torrent.record.destination).is_none() {
@@ -1932,6 +1949,9 @@ impl Actor {
         // poll or once the watcher notices.
         self.poll_torrent(id).await;
         self.size_check(id).await;
+        if command == TorrentCommand::CancelCheck {
+            self.cancel_check(id).await?;
+        }
         self.event(id, Event::Command(command.action())).await?;
         if matches!(command, TorrentCommand::Check) {
             // The user asked: what's free is read afresh at the next probe.
@@ -1958,6 +1978,32 @@ impl Actor {
         // So the answer's effect shows in the next listing: e.g. every file Off is Seeding.
         if self.torrents.contains_key(&id) {
             self.poll_torrent(id).await;
+        }
+        Ok(())
+    }
+
+    /// Ends torrent `id`'s check under way for a Cancel check, before its lifecycle decides it: taken out
+    /// of librqbit, which ends the check, nothing it read is noted, and one the person checked from Ready
+    /// gets back the pieces it had then, so it's added back with them, resuming (rule 5). Taken out
+    /// first, as Ready beside librqbit still checking reads as librqbit checking by itself.
+    async fn cancel_check(&mut self, id: TorrentId) -> Result<(), Failure> {
+        let Some(Phase::Checking { was }) = self.torrents.get(&id).map(|t| &t.lifecycle.phase) else { return Ok(()) };
+        let ready = **was == Phase::Ready;
+        self.take_out(id).await?;
+        let session = self.session_folder();
+        let Some(torrent) = self.torrents.get_mut(&id) else { return Ok(()) };
+        torrent.unnoted = None;
+        let (Some(had), true) = (torrent.before_check.take(), ready) else { return Ok(()) };
+        let saved = bitv::path(&session, &torrent.record.info_hash);
+        if let Err(e) = bitv::put(&saved, &had) {
+            warn!(id, error = %e, "couldn't put back the pieces it had before its check: checked in full");
+            return Ok(());
+        }
+        // Its row shows what it had until librqbit trusts the pieces again.
+        if let Some(info) = &torrent.record.info {
+            let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
+            let kept = Polled::kept(&torrent.record, bitv::file_progress(&had, &lens, info.piece_length));
+            (torrent.polled.file_progress, torrent.polled.finished) = (kept.file_progress, kept.finished);
         }
         Ok(())
     }
@@ -2090,6 +2136,7 @@ impl Actor {
             unnoted: Some(Unnoted::new()),
             asked: false,
             aside: None,
+            before_check: None,
             record,
             #[cfg(test)]
             added: 0,
@@ -2513,7 +2560,7 @@ impl Torrent {
     /// only at a stop, as taking it out of librqbit drops the pieces it saved (#370).
     pub(super) fn keep_had(&mut self) {
         let had = match &self.lifecycle.phase {
-            Phase::CheckDue | Phase::Checking => Vec::new(),
+            Phase::CheckDue { .. } | Phase::Checking { .. } => Vec::new(),
             phase if phase.unchecked() => Vec::new(),
             // librqbit says nothing while it checks, nor the last poll of one away at a start.
             _ => Some(progress(self)).filter(|p| !p.is_empty()).unwrap_or_else(|| self.record.had.clone()),
@@ -2853,9 +2900,9 @@ fn missing(phase: &Phase) -> BTreeSet<usize> {
 /// are added as it's set aside, kept while a check is yet to end, forgotten once none is.
 pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, next: &Phase) {
     match next {
-        Phase::CheckDue | Phase::DeleteFailed { .. } | Phase::DestinationUnavailable { .. } => uncounted.extend(missing(before)),
+        Phase::CheckDue { .. } | Phase::DeleteFailed { .. } | Phase::DestinationUnavailable { .. } => uncounted.extend(missing(before)),
         // An Error is no check's end: a file's bytes are as unreadable as they were.
-        Phase::Checking | Phase::Unchecked | Phase::Deleting { .. } | Phase::Moving { .. } | Phase::Error { .. } => {}
+        Phase::Checking { .. } | Phase::Unchecked | Phase::Deleting { .. } | Phase::Moving { .. } | Phase::Error { .. } => {}
         _ => uncounted.clear(),
     }
 }
@@ -3176,8 +3223,9 @@ mod uncounted_tests {
             gone: Default::default(),
         };
         let mut uncounted = BTreeSet::new();
-        let mut steps = vec![(Phase::missing(gone), Phase::CheckDue)];
-        steps.push((steps[0].1.clone(), Phase::Checking));
+        let was = || Box::new(Phase::Unchecked);
+        let mut steps = vec![(Phase::missing(gone), Phase::CheckDue { was: was() })];
+        steps.push((steps[0].1.clone(), Phase::Checking { was: was() }));
         steps.push((steps[1].1.clone(), error.clone()));
         steps.push((error, away));
         for (before, next) in &steps {
