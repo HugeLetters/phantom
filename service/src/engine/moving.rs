@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lifecycle::disk::Noted;
-use lifecycle::gate::{self, Act, Linked, May, Status, There};
+use lifecycle::gate::{self, Act, May, Status, There};
 use lifecycle::moving::ladder::{File, Kind};
 use proto::{AbsolutePath, Clash, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
@@ -739,27 +739,23 @@ fn place(
     trashed: &mut Vec<(PathBuf, Option<PathBuf>)>,
 ) -> Result<(), NotMoved> {
     let (at, new) = (plan.staged(item), plan.new(item));
-    // What's at its new path, as the gate's PlaceOver rows read it: the staged file itself is its own,
-    // and its other names are told (a Move judges no size).
+    // What's at its new path, as the gate's PlaceOver rows read it: the staged file itself is its own
+    // once its staged name is gone (the rename landed); while that name is here, another name of it is
+    // the person's (#863). A Move judges no size.
     let there = |m: Option<&std::fs::Metadata>| {
+        let staged_here = ino(&at) == Some(staged);
         let note = if m.is_some_and(|m| Ino::of(m) == staged) { Noted::Same } else { Noted::None };
         let at = match m {
             None => There::Nothing,
-            Some(m) if m.file_type().is_file() => {
-                let linked = if m.nlink() > 1 { Linked::Incomplete } else { Linked::No };
-                There::File { empty: m.len() == 0, too_long: false, linked }
-            }
+            Some(m) if m.file_type().is_file() => There::FILE,
             Some(_) => There::NotFile,
         };
         let chose = m.is_some_and(|m| item.replaces.is_some_and(|s| s.is(m)));
-        gate::may(Act::PlaceOver, &gate::File { note, at, gone: false }, chose)
+        gate::may(Act::PlaceOver { staged_here }, &gate::File { note, at, gone: false }, chose)
     };
-    // Landed already: a start landing a move a crash cut short. Or Replace onto a hard link of
-    // its own file, renamed: the staged name is one more name of the file there, and goes.
+    // Landed already: a start landing a move a crash cut short, its staged name gone. A name at the
+    // path that is the staged file while its staged name is still here is the person's (#863): taken.
     if there(meta(&new).as_ref()) == May::Deny(Status::AsIs) {
-        if ino(&at) == Some(staged) {
-            let _ = std::fs::remove_file(&at);
-        }
         return Ok(());
     }
     if ino(&at) != Some(staged) {

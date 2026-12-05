@@ -282,8 +282,9 @@ pub enum Act {
     /// Carry it from the old place to the new one (a Move, rule 7).
     Carry,
     /// Put a Move's copy at its new path, over what's there (rule 7). `asked`: the person chose
-    /// Replace for the file there, as it is.
-    PlaceOver,
+    /// Replace for the file there, as it is. `staged_here`: the copy's staged name is still there: a name
+    /// at the path that is the same file is then the person's (#863), not Phantom's rename landed.
+    PlaceOver { staged_here: bool },
     /// Send it to the Trash with its torrent (a Delete, rule 8).
     TrashOrRemove,
     /// Keep anew what its note keeps of it (rule 10). `written`: librqbit wrote into it since its note
@@ -403,10 +404,10 @@ pub fn may(act: Act, file: &File, asked: bool) -> May {
         (Carry, N::Same, T::File { .. }) => Allow,                                      // rule 7: its own is carried
         (Carry, N::Differs, T::Nothing) => Deny(S::MissingFiles),                       // rule 7: missing, nothing to carry
         (Carry, _, _) => Deny(S::AsIs),                                                 // rule 7: the person's stays where it is
-        (PlaceOver, N::Same, _) => Deny(S::AsIs),                                       // rule 7: its own copy is there already (landed, or a hard link of it, #264)
-        (PlaceOver, _, T::Nothing) => Allow,                                            // rule 7: the path is free
-        (PlaceOver, _, T::File { .. } | T::NotFile) if asked => Allow,                  // rule 7: Replace chose it: to the Trash first
-        (PlaceOver, _, T::File { .. } | T::NotFile) => Deny(S::Taken),                  // rule 1: put there since, it's the person's
+        (PlaceOver { staged_here: false }, N::Same, _) => Deny(S::AsIs),               // rule 7: its own copy is there already (its rename landed, a crash cut the rest short)
+        (PlaceOver { .. }, _, T::Nothing) => Allow,                                     // rule 7: the path is free
+        (PlaceOver { .. }, _, T::File { .. } | T::NotFile) if asked => Allow,           // rule 7: Replace chose it: to the Trash first
+        (PlaceOver { .. }, _, T::File { .. } | T::NotFile) => Deny(S::Taken),           // rule 1, 7: put there since, it's the person's (also a hard link of the staged copy, its name still here, #863)
         (TrashOrRemove, N::Same, T::File { .. }) => Allow,                              // rule 8: only the torrent's own goes
         (TrashOrRemove, _, _) => Deny(S::AsIs),                                         // rule 8: the person's stays
         (Vouch { written: true }, N::Same, T::File { .. }) => Allow,                    // rule 10: as librqbit left it (#859)
@@ -510,7 +511,7 @@ mod tests {
         let sized = |empty, too_long, linked| T::File { empty, too_long, linked };
         let plain = sized(false, false, L::No);
         let empty = sized(true, false, L::No);
-        let rows: [(&str, Act, File, bool, May); 35] = [
+        let rows: [(&str, Act, File, bool, May); 36] = [
             (
                 "write, a whole hard link, a noted file gone",
                 Write,
@@ -542,10 +543,23 @@ mod tests {
             ("carry the person's", Carry, file(N::Differs, T::FILE), false, Deny(S::AsIs)),
             ("carry, no note, nothing there", Carry, file(N::None, T::Nothing), false, Deny(S::AsIs)),
             ("carry, a folder there", Carry, file(N::Differs, T::NotFile), false, Deny(S::AsIs)),
-            ("place over its own copy (#264)", PlaceOver, file(N::Same, T::FILE), true, Deny(S::AsIs)),
-            ("place, the path free", PlaceOver, file(N::None, T::Nothing), false, Allow),
-            ("place over what Replace chose", PlaceOver, file(N::None, T::FILE), true, Allow),
-            ("place over one put there since", PlaceOver, file(N::None, T::FILE), false, Deny(S::Taken)),
+            (
+                "place over its own copy, its staged name gone: landed",
+                PlaceOver { staged_here: false },
+                file(N::Same, T::FILE),
+                true,
+                Deny(S::AsIs),
+            ),
+            (
+                "place over the staged file's other name, its staged name still here (#863)",
+                PlaceOver { staged_here: true },
+                file(N::Same, T::FILE),
+                false,
+                Deny(S::Taken),
+            ),
+            ("place, the path free", PlaceOver { staged_here: true }, file(N::None, T::Nothing), false, Allow),
+            ("place over what Replace chose", PlaceOver { staged_here: true }, file(N::None, T::FILE), true, Allow),
+            ("place over one put there since", PlaceOver { staged_here: true }, file(N::None, T::FILE), false, Deny(S::Taken)),
             ("trash its own", TrashOrRemove, file(N::Same, T::FILE), false, Allow),
             ("trash the person's", TrashOrRemove, file(N::Differs, T::FILE), false, Deny(S::AsIs)),
             ("trash, nothing there", TrashOrRemove, file(N::Same, T::Nothing), false, Deny(S::AsIs)),
