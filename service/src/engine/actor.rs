@@ -2370,6 +2370,10 @@ impl Actor {
         shown_had(torrent, &torrent.lifecycle, &mut files);
         let location = record.location().context("a torrent with info has a location")?;
         let location = AbsolutePath::new(location).map_err(|p| anyhow!("torrent {id} is at a relative path: {}", p.display()))?;
+        // Clients number the files without padding (`Info::lib_index` undoes it): the last thing done.
+        for (shown, f) in files.iter_mut().enumerate() {
+            f.index = shown;
+        }
         Ok(Details { id, files, location })
     }
 

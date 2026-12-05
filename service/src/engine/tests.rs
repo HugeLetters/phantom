@@ -5934,6 +5934,7 @@ mod notes;
 mod off_gone;
 mod open_files;
 mod oracle;
+mod padded;
 mod pausing;
 mod renaming;
 mod start;

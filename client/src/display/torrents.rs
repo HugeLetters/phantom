@@ -178,6 +178,7 @@ pub fn service_error(error: &ServiceError) -> String {
         ServiceError::InvalidMagnet => "not a valid magnet link".into(),
         ServiceError::NoV1InfoHash => "the magnet link has no BitTorrent v1 info hash".into(),
         ServiceError::InvalidTorrentFile { detail } => format!("not a valid .torrent file: {detail}"),
+        ServiceError::TorrentV2Only => "BitTorrent v2 only torrents are not supported yet.".into(),
         ServiceError::AddAgainFailed { id, detail } => format!("torrent {id} failed to add it again: {detail}"),
         ServiceError::NotRestarted { detail } => format!("the torrents didn't start again with the new settings: {detail}"),
         ServiceError::Internal { detail } => detail.clone(),

@@ -418,6 +418,9 @@ pub enum ServiceError {
     NoV1InfoHash,
     /// An add's .torrent file isn't one librqbit can read.
     InvalidTorrentFile { detail: String },
+    /// An add's .torrent file is BitTorrent v2 only (BEP 52: `meta version` 2, no `pieces`), which
+    /// the service can't run yet.
+    TorrentV2Only,
     /// Adding torrent `id` to librqbit again, as a check does, failed after taking it out.
     AddAgainFailed { id: TorrentId, detail: String },
     /// A setting that restarts the torrents was applied, and they didn't start again.
@@ -1622,7 +1625,8 @@ pub struct Details {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct File {
-    /// Names the file in `SetPriority`; stays the same for the torrent's whole life.
+    /// Names the file in `SetPriority` and `TrashFiles`; stays the same for the torrent's whole life.
+    /// Counts from 0 over the files shown: BEP 47 padding, which is never shown, takes no number.
     pub index: usize,
     /// Inside the torrent, e.g. `disc 1/track 01.flac`.
     pub path: PathBuf,

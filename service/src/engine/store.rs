@@ -289,6 +289,11 @@ impl Info {
         Ok(Self { bytes: bytes.into(), files, piece_length: info.lengths().default_piece_length(), name })
     }
 
+    /// librqbit's index of the file clients number `shown`: they count the files without padding.
+    pub fn lib_index(&self, shown: usize) -> Option<usize> {
+        self.files.iter().enumerate().filter(|(_, f)| !f.padding).map(|(i, _)| i).nth(shown)
+    }
+
     pub fn single(&self) -> bool {
         self.files.len() == 1
     }

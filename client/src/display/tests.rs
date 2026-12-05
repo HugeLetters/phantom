@@ -325,6 +325,7 @@ fn a_service_error_has_the_words_the_service_used_to_write() {
     assert_eq!(says(ServiceError::InvalidMagnet), "not a valid magnet link");
     assert_eq!(says(ServiceError::NoV1InfoHash), "the magnet link has no BitTorrent v1 info hash");
     assert_eq!(says(ServiceError::InvalidTorrentFile { detail: "eof".into() }), "not a valid .torrent file: eof");
+    assert_eq!(says(ServiceError::TorrentV2Only), "BitTorrent v2 only torrents are not supported yet.");
     assert_eq!(says(ServiceError::AddAgainFailed { id: 3, detail: "x".into() }), "torrent 3 failed to add it again: x");
     assert_eq!(
         says(ServiceError::NotRestarted { detail: "no room".into() }),
