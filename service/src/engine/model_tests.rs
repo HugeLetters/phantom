@@ -1237,6 +1237,15 @@ impl Model {
         // One whose files didn't match is checked at the new place: the person's stayed at the old one
         // (`lifecycle::moved`); so is one that took a file there (Use Existing).
         let due = !p.dont_match.is_empty() || taken.iter().any(|t| *t);
+        // Checked there, a missing one no note names was the person's (#900): never the torrent's own copy,
+        // so never had at the new place (rule 3, as #857): downloaded there, not missing.
+        if due {
+            for f in (0..FILES).filter(|&f| p.noted[f] == Note::None) {
+                if p.missing.remove(&f) {
+                    p.have[f] = Held::No;
+                }
+            }
+        }
         p.dont_match.clear();
         p.open = [None; FILES];
         p.out = true;
@@ -6990,6 +6999,21 @@ fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_pla
         Add { pack: Some(0), paused: false },
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 1 }, DeleteFile { pack: 0, file: 2 }, PutBack { pack: 0, file: 2 }, Resume(0), Move(0)]),
+    ]);
+}
+
+/// #900, from Long runs (cc 471143e6): a torrent at Files don't match (two files edited, the person's)
+/// has one of them deleted, then is moved. The Move leaves the other behind (rule 7) and checks the
+/// torrent at the new place. The deleted one was the person's, never the torrent's own copy: never had
+/// at the new place, it's downloaded there (rule 3, as #857), not missing. #795 is of its own files.
+#[test]
+fn a_move_from_files_dont_match_downloads_the_persons_gone_file() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Edit { pack: 1, file: 0 }, Check(0)]),
+        Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
+        Burst(vec![DeleteFile { pack: 1, file: 0 }, Move(0)]),
     ]);
 }
 
