@@ -1008,6 +1008,12 @@ impl Sut {
                             .count(),
                     )
                 }));
+                // With nothing of the press to undo, the top is whatever an earlier press left (another torrent's
+                // entry), never the press's own.
+                let top = match top {
+                    Some(t) if undoes.is_empty() && !t.iter().any(|id| ids.contains(id)) => None,
+                    top => top,
+                };
                 let want = if undoes.is_empty() { (None, 0) } else { (Some(undoes.clone()), 1) };
                 assert_eq!(
                     (top, entries),
@@ -2133,11 +2139,7 @@ fn a_crashed_remove_after_another_remove_leaves_no_entry_for_the_torrent_still_l
 /// #773 (cause 5), from Long runs (cc 2a84ce0f): a Delete of a paused torrent cut short by a crash.
 #[test]
 fn a_crashed_delete_of_a_paused_torrent() {
-    run(&[
-        Add { pack: 1, paused: true },
-        Arrive { pack: 1 },
-        CrashAsRemoved { pack: 1, delete: true, both: false, held: false },
-    ]);
+    run(&[Add { pack: 1, paused: true }, Arrive { pack: 1 }, CrashAsRemoved { pack: 1, delete: true, both: false, held: false }]);
 }
 
 /// #773 (entry 6): the pack's destination goes as the librqbit put-back of a Move cancelled by a
