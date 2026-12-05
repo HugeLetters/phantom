@@ -1571,6 +1571,13 @@ impl Model {
         if undo.running {
             let pending = self.pending.iter_mut().find(|p| p.id == undo.id).expect("a running step waits at the gate");
             pending.aborted = true;
+            // A Move to Trash's files show the priorities its undo gives them back at once, as
+            // clients see a step's effect; it goes on meanwhile (ADR 0015).
+            if let (Some(run), Some(Torrent::Pack(p))) = (&pending.trash, self.torrents.get_mut(&undo.id)) {
+                for &(f, off) in &run.previous {
+                    p.off[f] = off;
+                }
+            }
             self.aborts.push(undo.id);
             return Answer::Pending;
         }
@@ -1857,6 +1864,7 @@ impl Model {
                     self.trash_next(id, pack, &mut run);
                 }
                 let (answer, entry) = self.trashed_files(id, pack, run);
+                eprintln!("TALLY mtt released aborted={}", pending.aborted);
                 match pending.aborted {
                     true => {
                         deletes.push((came.iter().position(|c| *c == id), Answer::Err));
@@ -1906,8 +1914,15 @@ impl Model {
         for mut pending in std::mem::take(&mut self.pending) {
             // A Move to Trash cut short is dropped (ADR 0015): what went stays in the trash, and the
             // files it set Off stay so; the start judges the torrent (rule 10).
-            if pending.trash.is_some() {
+            if let Some(run) = &pending.trash {
+                eprintln!("TALLY mtt killed aborted={}", pending.aborted);
                 self.undo.retain(|u| !(u.running && u.id == pending.id));
+                // Off as saved before the first file went, whatever a ⌘Z showed meanwhile.
+                if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) {
+                    for &(f, _) in &run.previous {
+                        p.off[f] = true;
+                    }
+                }
                 continue;
             }
             if !pending.aborted {
