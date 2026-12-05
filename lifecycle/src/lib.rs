@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use proto::{AbsolutePath, Action, Actions, Answer, Kept, NotMoved, Reached, Status, TorrentFailure, Unavailable, Why};
 use serde::{Deserialize, Serialize};
 
-use disk::{Disk, Gone};
+use disk::{Disk, Found, Gone};
 
 /// Run or stop: set by Pause and Resume (and the add), and by a seeding limit reached while it
 /// seeds (#123), and by nothing else.
@@ -860,8 +860,9 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // would take what's at their paths for its own (#464). Files known not its own as it went and
         // still there outrank a file gone (rule 3, #884): Files don't match, missing that one too. With
         // neither, the files that didn't match are judged afresh: a check finds them again. A file it
-        // had or noted that isn't there, or one of a size it can't have, is Missing files, as with the
-        // destination there (#374, #385). One never had nor noted is made as it starts.
+        // had or noted that isn't there is Missing files, and one of a size it can't have doesn't
+        // match, as with the destination there (#374, #385, #903). One never had nor noted is made as
+        // it starts.
         (P::DestinationUnavailable { files, gone, .. }, Observed(O::Files(disk))) => {
             let known = !gone.is_empty() || (!files.is_empty() && disk.files.values().any(|f| f.is_missing()));
             let none = BTreeSet::new();
@@ -1011,11 +1012,14 @@ fn missing_files(gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
 
 /// What a size check of `disk` makes of a torrent whose `files` aren't its own and that's missing `gone`
 /// (both empty: of one Ready): those still at their paths still aren't its own (a check says otherwise,
-/// not a size check), and a hard link where an incomplete file goes joins them; one gone from its path,
-/// or set Off, leaves them, and is judged as any file is. The rest is [`missing_files`]'s.
+/// not a size check), and a file that can't be its own as it was joins them: a hard link where an
+/// incomplete file goes, or one of a size it can't have, also at a missing one's path (rules 2, 3,
+/// #903); one gone from its path, or set Off, leaves them, and is judged as any file is. The rest is
+/// [`missing_files`]'s.
 fn dont_match(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
     let there = |i: &usize| disk.files.get(i).is_some_and(|f| f.at.is_some());
-    let linked = disk.files.iter().filter(|(_, f)| f.doesnt_match()).map(|(&i, _)| i);
+    let unfit = |i: &usize, f: &Found| f.at.is_some() && gone.get(i).is_some_and(|g| !g.fits(f));
+    let linked = disk.files.iter().filter(|(i, f)| f.doesnt_match() || unfit(i, f)).map(|(&i, _)| i);
     let files: BTreeSet<usize> = files.iter().copied().filter(there).chain(linked).collect();
     let rest = Disk {
         files: disk.files.iter().filter(|(i, _)| !files.contains(i)).map(|(&i, f)| (i, f.clone())).collect(),
@@ -1248,12 +1252,22 @@ mod tests {
 
     /// What a size check of `disk` makes of a torrent whose `files` aren't its own, missing `gone`,
     /// stated from the rule, not from `dont_match`: those still at their paths still aren't its own,
-    /// nor is a hard link to an incomplete one; of the rest, those missing and still got stay missing,
+    /// nor is a hard link to an incomplete one, nor a file of a size it can't have, by what librqbit
+    /// has of it or had before it went (#903); of the rest, those missing and still got stay missing,
     /// and others found missing join them, whatever is at the paths of those missing: nothing is
     /// checked while a file doesn't match (with none, the rule for Missing files, [`after_size_check`]).
     fn judged_now(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
-        let still: BTreeSet<usize> =
-            disk.files.iter().filter(|(i, f)| (files.contains(i) && f.at.is_some()) || f.doesnt_match()).map(|(i, _)| *i).collect();
+        let sized = |i: &usize, f: &Found| {
+            let len = f.at.map(|at| at.len);
+            let had = gone.get(i).map_or(f.file.progress_bytes, |g| g.progress_bytes.max(f.file.progress_bytes));
+            len.is_some_and(|len| len > f.file.size_bytes || len < had)
+        };
+        let still: BTreeSet<usize> = disk
+            .files
+            .iter()
+            .filter(|(i, f)| (files.contains(i) && f.at.is_some()) || f.doesnt_match() || sized(i, f))
+            .map(|(i, _)| *i)
+            .collect();
         if still.is_empty() {
             return after_size_check(gone, disk);
         }
@@ -1488,7 +1502,7 @@ mod tests {
                 says: "a size check: files gone make it Missing files, set Off or not judged yet are dropped or judged, all back resumes if none differs from its note, else is checked; \
                        a check catches them itself, and Unchecked stays so; the destination back judges the files known missing \
                        as it went as Missing files does (#464), and files known not its own still there outrank one gone (rule 3, #884), else it resumes if none differs from its note and is checked if one does, unless a file it had or noted isn't there, \
-                       or one there is of a size it can't have: Missing files (#385); files that don't match still don't while they're there (#374)",
+                       Missing files (#385); files that don't match still don't while they're there (#374), and one there of a size it can't have joins them (#903)",
                 when: |s, e| active(&s.phase) && !partly(&s.phase) && matches!(observed(e), Some(Observation::Files(_))),
                 then: |s, e, r| {
                     let Some(Observation::Files(disk)) = observed(e) else { unreachable!() };

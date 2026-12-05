@@ -323,12 +323,11 @@ pub(super) enum Refused {
     /// Another file is at its path than the one the check read (or none, or one where none was): the
     /// check is due again.
     Changed,
-    /// What's at its path can't be the torrent's: longer than its, or something other than a file. Or
-    /// a file it gets that a note names is gone, so none is written (#864). A size check finds it
-    /// Missing files.
+    /// Something other than a file is at its path, or a file it gets that a note names is gone, so
+    /// none is written (#864). A size check finds it Missing files.
     NotItsOwn,
-    /// The file at its path isn't the torrent's own (#374): no note names it and it isn't empty, or it's
-    /// a hard link while incomplete. Its files don't match.
+    /// The file at its path isn't the torrent's own (#374): no note names it and it isn't empty, it's
+    /// longer than the torrent's (#903), or it's a hard link while incomplete. Its files don't match.
     Theirs,
     /// It couldn't be opened, made or written into.
     Failed(String),
@@ -828,7 +827,7 @@ mod tests {
         let put = |d: &Dir| std::fs::write(d.path("b"), [5; 8]).unwrap();
         assert_eq!(refused(&put, 1, false).0, Err(Refused::Changed), "one put where none was");
         let longer = |d: &Dir| std::fs::OpenOptions::new().append(true).open(d.path("a")).unwrap().write_all_at(&[9], 8).unwrap();
-        assert_eq!(refused(&longer, 0, false).0, Err(Refused::NotItsOwn), "longer");
+        assert_eq!(refused(&longer, 0, false).0, Err(Refused::Theirs), "longer (#903)");
         let linked = |d: &Dir| std::fs::hard_link(d.path("a"), d.path("other")).unwrap();
         assert_eq!(refused(&linked, 0, false), (Err(Refused::Theirs), Some(vec![0; 8])), "a hard link, incomplete");
         assert_eq!(refused(&linked, 0, true), (Ok(()), Some(vec![0; 8])), "complete: read only, not refused");

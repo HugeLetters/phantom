@@ -2171,8 +2171,9 @@ async fn a_file_deleted_outside_phantom_stops_the_torrent_as_missing_files() {
     engine.stop().await;
 }
 
+/// A file cut short is there, of a size it can't have: its files don't match, never missing (#903).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_of_a_size_it_cannot_have_is_missing_too() {
+async fn a_file_cut_short_doesnt_match() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
@@ -2181,8 +2182,9 @@ async fn a_file_of_a_size_it_cannot_have_is_missing_too() {
     assert_eq!(find(&engine, id).await.status, Status::Done { reached: None });
 
     std::fs::File::options().write(true).open(file(dir.path(), "c.bin")).unwrap().set_len(10).unwrap();
-    wait_for(&engine, id, Status::MissingFiles).await;
-    assert_eq!(files_on(&engine, id).await[2], ("c.bin".into(), None, true), "cut short");
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let c = engine.details(id).await.unwrap().files.into_iter().find(|f| f.path.ends_with("c.bin")).unwrap();
+    assert!(!c.missing && c.mismatched, "cut short: there, not its own");
     engine.stop().await;
 }
 

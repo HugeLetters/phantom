@@ -105,27 +105,18 @@ impl Found {
         Self { file, at, links: 1, taken: false, noted: Noted::None, shared: 0 }
     }
 
-    /// It isn't on disk as it must be: nothing is at its path though some of it was had or Phantom
-    /// noted a file there (one never had nor noted is made as the torrent starts, #374, #385),
-    /// something other than a file is, or a file it can't be.
+    /// It isn't on disk as it must be (rule 3): nothing is at its path though some of it was had or
+    /// Phantom noted a file there (one never had nor noted is made as the torrent starts, #374, #385),
+    /// or something other than a file is. A file there is never missing, whatever its size (#903).
     pub fn is_missing(&self) -> bool {
-        self.taken
-            || (self.at.is_none() && (self.file.progress_bytes > 0 || self.noted != Noted::None))
-            || (self.is_impossible() && !self.doesnt_match())
+        self.taken || (self.at.is_none() && (self.file.progress_bytes > 0 || self.noted != Noted::None))
     }
 
-    /// A file of a size it can have is there, but it's another file's too while the torrent hasn't
-    /// all of it (a hard link): read, never written, so it isn't the torrent's to finish (#374).
-    pub(crate) fn doesnt_match(&self) -> bool {
-        self.at.is_some_and(|at| at.len <= self.file.size_bytes && at.len >= self.file.progress_bytes)
-            && self.links > 1
-            && !self.whole_but_shared()
-    }
-
-    /// A file is there that can't be the torrent's: longer than the torrent's, shorter than what was
-    /// had of it, or another file's too while it's incomplete (written, the other would change). It
-    /// isn't the torrent's file as it was, whatever a check finds in it, and nothing writes into it.
-    pub(crate) fn is_impossible(&self) -> bool {
+    /// A file is there that can't be the torrent's as it was (rule 2, #903): of another size than it
+    /// can have (longer than the torrent's, or shorter than what was had of it), or another file's too
+    /// while it's incomplete (a hard link: written, the other would change, #374). Its files don't
+    /// match, whatever a check finds in it, and nothing writes into it.
+    pub fn doesnt_match(&self) -> bool {
         self.at.is_some_and(|at| {
             at.len > self.file.size_bytes || at.len < self.file.progress_bytes || (self.links > 1 && !self.whole_but_shared())
         })
@@ -138,10 +129,10 @@ impl Found {
 }
 
 impl Disk {
-    /// Whether a file there [is of a size it can't have](Found::is_impossible): nothing may be
-    /// written into it, so the torrent isn't run, nor checked unasked (#374).
-    pub fn any_impossible(&self) -> bool {
-        self.files.values().any(Found::is_impossible)
+    /// Whether a file there [can't be the torrent's as it was](Found::doesnt_match): nothing may be
+    /// written into it, so the torrent isn't run, nor checked unasked (#374, #903).
+    pub fn any_doesnt_match(&self) -> bool {
+        self.files.values().any(Found::doesnt_match)
     }
 }
 
@@ -155,7 +146,7 @@ impl Gone {
     /// Whether `found`, at its path now, is a file it can be: not missing, nor longer than the
     /// torrent's, nor shorter than what librqbit had of it before it went (what it has now can be
     /// nothing: out of librqbit, nothing is known). Only such a file is checked: nothing writes into
-    /// one that can't be it (#374).
+    /// one that can't be it (#374), and a file there that isn't one doesn't match (#903).
     pub(crate) fn fits(&self, found: &Found) -> bool {
         found.at.is_some_and(|at| at.len <= self.size_bytes && at.len >= self.progress_bytes) && !found.is_missing()
     }
@@ -180,11 +171,12 @@ mod tests {
         Found::of(file, Some(stamp(NOW, len)))
     }
 
-    /// A file holding exactly what's counted has every counted byte: one byte less has lost some.
+    /// A file holding exactly what's counted has every counted byte: one byte less has lost some, so
+    /// it isn't the torrent's as it was. It's there all the same: it doesn't match, never missing (#903).
     #[test]
-    fn a_file_as_long_as_its_progress_is_on_disk_and_one_byte_shorter_is_missing() {
-        assert!(!found(PROGRESS).is_missing());
-        assert!(found(PROGRESS - 1).is_missing());
+    fn a_file_as_long_as_its_progress_is_on_disk_and_one_byte_shorter_doesnt_match() {
+        assert!(!found(PROGRESS).is_missing() && !found(PROGRESS).doesnt_match());
+        assert!(!found(PROGRESS - 1).is_missing() && found(PROGRESS - 1).doesnt_match());
     }
 
     /// A file put where one went fits it while it holds what was had of it, and isn't longer than the
@@ -199,17 +191,18 @@ mod tests {
         assert!(!gone.fits(&Found { at: None, ..now(SIZE) }), "nothing there");
     }
 
-    /// A file as long as its torrent is the torrent's: one byte longer is not as it was.
+    /// A file as long as its torrent is the torrent's: one byte longer is not as it was, and doesn't
+    /// match (#903).
     #[test]
-    fn a_file_as_long_as_its_torrent_is_on_disk_and_one_byte_longer_is_missing() {
-        assert!(!found(SIZE).is_missing());
-        assert!(found(SIZE + 1).is_missing());
+    fn a_file_as_long_as_its_torrent_is_on_disk_and_one_byte_longer_doesnt_match() {
+        assert!(!found(SIZE).is_missing() && !found(SIZE).doesnt_match());
+        assert!(!found(SIZE + 1).is_missing() && found(SIZE + 1).doesnt_match());
     }
 
     /// A hard link to another file: while incomplete it can't be the torrent's (writing it would write
     /// the other), complete it can (only read).
     #[test]
-    fn a_hard_link_is_impossible_until_complete() {
+    fn a_hard_link_doesnt_match_until_complete() {
         let linked = |progress, shared| Found {
             links: 2,
             noted: Noted::Same,
@@ -217,10 +210,9 @@ mod tests {
             file: Expected { progress_bytes: progress, ..found(SIZE).file },
             ..found(SIZE)
         };
-        assert!(linked(PROGRESS, 0).is_impossible());
         assert!(linked(PROGRESS, 0).doesnt_match() && !linked(PROGRESS, 0).is_missing(), "it's there, only not the torrent's");
         assert!(!linked(SIZE, 0).is_missing() && !linked(SIZE, 0).doesnt_match());
-        assert!(!linked(PROGRESS, SIZE - PROGRESS).is_missing(), "but for what it shares, which only the other files complete");
+        assert!(!linked(PROGRESS, SIZE - PROGRESS).doesnt_match(), "but for what it shares, which only the other files complete");
     }
 
     /// Rule 10: only the noted file, its size and settled time as noted, starts without a Check.

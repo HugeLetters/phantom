@@ -1,8 +1,10 @@
 //! Replace (#374): a torrent whose files don't match moves each file at its paths that
 //! isn't its own to the Trash (the same trashing a Move to Trash does, closing the file as it goes:
-//! nothing reaches it there, and nothing is erased), makes it again, empty, noted Chosen, then is
-//! checked: it downloads them from nothing. Not a step on Undo's stack: Finder's Put Back brings a
-//! file back, and the torrent's files don't match again.
+//! nothing reaches it there, and nothing is erased), makes it again, noted Chosen, then is
+//! checked. The file made again holds the pieces of the person's that still hash as the torrent
+//! says, copied from it before it's let go of (`reuse`, #903), and holes elsewhere: the check marks
+//! those pieces, and only the rest is downloaded. Not a step on Undo's stack: Finder's Put Back
+//! brings a file back, and the torrent's files don't match again.
 //!
 //! It's a step of its torrent's lane (`steps.rs`): the trashing and the making run on a blocking
 //! task, never the actor's, and the client's answer waits for it ([`Actor::over_ended`]), as for a
@@ -21,7 +23,7 @@ use anyhow::Context;
 use proto::{Action, KeptWhy, TorrentId};
 
 use super::super::notes::{Identity, Note, Why};
-use super::super::{Failure, trash};
+use super::super::{Failure, reuse, trash};
 use super::steps::Over;
 use super::undoing::name_of;
 use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
@@ -56,15 +58,37 @@ impl Actor {
             .map_err(|why| Failure::torrent(id, why))?;
         let hash = record.info_hash.clone();
         let destination = record.destination.to_path_buf();
+        let layout = record.info.as_ref().and_then(reuse::Layout::of);
         let ToTrash { location, files: paths, single } = to_trash(record).context("a torrent with info has its files")?;
         let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
         let (trash, trashed) = (self.trash.clone(), self.guard.trashed().clone());
         self.over_trashing.spawn_blocking(move || {
+            // The person's copies, open before they go: what still hashes of them is kept (#903).
+            let theirs: BTreeMap<usize, std::fs::File> = files.iter().filter_map(|(i, path)| Some((*i, reuse::open(path)?))).collect();
+            let matching = layout.as_ref().map(|l| l.matching(&theirs, &paths)).unwrap_or_default();
             let plan = trash::plan_files(&location, &files.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), single);
             let carried = trashed.take(&hash, &plan, &files, &trash, |_| (), &AtomicBool::new(false));
             let went: BTreeSet<PathBuf> = carried.moved.iter().map(|t| t.from.clone()).collect();
-            // Made again where the person's went, empty, before anything else can be put there.
-            let made = files.iter().filter(|(_, path)| went.contains(path)).map(|(i, path)| (*i, made_empty(&destination, path))).collect();
+            // Made again where the person's went, before anything else can be put there, with the
+            // pieces of theirs that still hash.
+            let made = files
+                .iter()
+                .filter(|(_, path)| went.contains(path))
+                .map(|(i, path)| {
+                    let made = made_empty(&destination, path);
+                    if let (Some((_, into)), Some(from), Some(layout)) = (&made, theirs.get(i), &layout) {
+                        match layout.copy(*i, &matching, from, into) {
+                            Ok(kept) => {
+                                tracing::info!(path = %path.display(), kept, "Replace kept the bytes of the person's file that still match")
+                            }
+                            Err(e) => {
+                                tracing::warn!(path = %path.display(), "Replace couldn't copy what matches of the person's file: {e}")
+                            }
+                        }
+                    }
+                    (*i, made.map(|(identity, _)| identity))
+                })
+                .collect();
             Ended { id, kept: carried.kept, made }
         });
         Ok(())
@@ -127,10 +151,11 @@ impl Actor {
 }
 
 /// An empty file made at `path`, with its folders from `destination` down (the trashing tidies a folder
-/// it left empty), never over anything put there since nor through a link: which file it is.
-fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<Identity> {
+/// it left empty), never over anything put there since nor through a link: which file it is, and the
+/// file, open to write.
+fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<(Identity, std::fs::File)> {
     use std::os::unix::fs::OpenOptionsExt;
     super::super::trashed::make_folders(destination, path.parent()?).ok()?;
     let file = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path).ok()?;
-    Identity::of_file(&file)
+    Some((Identity::of_file(&file)?, file))
 }

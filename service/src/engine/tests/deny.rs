@@ -28,7 +28,7 @@ async fn marks(engine: &Engine, id: u64) -> Vec<(String, bool, bool)> {
 }
 
 /// The files the trash in `dir` holds, by their bytes.
-fn trashed(dir: &Path) -> Vec<Vec<u8>> {
+pub(super) fn trashed(dir: &Path) -> Vec<Vec<u8>> {
     let mut found = Vec::new();
     let mut folders = vec![dir.join("trash")];
     while let Some(folder) = folders.pop() {
@@ -664,9 +664,8 @@ async fn a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_r
     engine.stop().await;
 }
 
-/// As above, with the person's file seen while it was being written, empty: the torrent was Missing
-/// files for it, and the check that read it in full began with it returning, so it ended still
-/// missing. Set Off, it isn't missing any more, and the torrent is Ready again; the Delete still
+/// As above, with the person's file put where a.bin went missing: the torrent was Missing files for
+/// it, and the check that read it in full began with it returning, so it ended still missing. Set Off, it isn't missing any more, and the torrent is Ready again; the Delete still
 /// leaves the person's file where it is. That a missing file was judged by none of the check, Off or
 /// not, made `a_delete_leaves_a_file_set_off_as_the_check_that_found_it_not_its_own_ran` flaky on a
 /// loaded Mac, where a size check caught the file half written.
@@ -682,9 +681,8 @@ async fn a_delete_leaves_a_file_set_off_that_was_missing_as_the_check_that_found
     let theirs = bytes(2 * PIECE, 0x5a);
     let a = file(dir, "a.bin");
     std::fs::remove_file(&a).unwrap();
-    std::fs::write(&a, b"").unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
-    std::fs::write(&a, &theirs).unwrap();
+    put_whole(&a, &theirs);
     gate.hold(true);
     // Its own size check finds the file back, which makes the check due with it returning.
     engine.command(id, TorrentCommand::Check).await.unwrap();
@@ -702,8 +700,8 @@ async fn a_delete_leaves_a_file_set_off_that_was_missing_as_the_check_that_found
     engine.stop().await;
 }
 
-/// A seeding torrent whose a.bin the person replaced by hand, seen while it was being written (empty):
-/// Missing files for it. Then the person's bytes land, and the check their return sets off reads them
+/// A seeding torrent whose a.bin the person deleted by hand: Missing files for it. Then the person's
+/// bytes land at its path, and the check their return sets off reads them
 /// in full and finds none of it the torrent's: Files don't match, as after a restart (ADR 0014 step
 /// 4). The engine, the torrent and the person's bytes.
 async fn missing_with_the_persons_file_checked(dir: &Path) -> (Engine, u64, Vec<u8>) {
@@ -713,9 +711,8 @@ async fn missing_with_the_persons_file_checked(dir: &Path) -> (Engine, u64, Vec<
     let theirs = bytes(2 * PIECE, 0x5a);
     let a = file(dir, "a.bin");
     std::fs::remove_file(&a).unwrap();
-    std::fs::write(&a, b"").unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
-    std::fs::write(&a, &theirs).unwrap();
+    put_whole(&a, &theirs);
     judged(&engine, id).await;
     assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "the person's a.bin isn't its own");
     (engine, id, theirs)
@@ -770,8 +767,8 @@ async fn a_delete_after_a_move_that_left_the_persons_file_leaves_what_landed_at_
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     super::moving::moved(&engine, id).await;
     // The person's, put at a path it gets that's missing there, which no check reads: longer than the
-    // torrent's file can be, so it's no file put back (`Gone::fits`). One that fits would be checked as it
-    // came, and found the person's (ADR 0014 step 4), racing the Delete.
+    // torrent's file can be, so it's no file put back (`Gone::fits`) and doesn't match (#903). One that
+    // fits would be checked as it came, and found the person's (ADR 0014 step 4), racing the Delete.
     let extra = bytes(8 * PIECE, 0x33);
     // Whole at once: a file created empty and then written is one a check may meet while it still fits
     // (#736), as the person's in `missing_with_the_persons_file_checked` is looked at.
@@ -976,4 +973,12 @@ async fn a_crash_mid_move_of_a_torrent_whose_files_dont_match_leaves_the_persons
     assert!(std::fs::read(elsewhere.join("pack/a.bin")).unwrap() == a, "downloaded there");
     assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs);
     engine.stop().await;
+}
+
+/// `bytes` put at `path` whole at once, as a file saved beside it and renamed over: no size check sees
+/// it empty or half written (an empty or short file where one was had doesn't match, #903).
+fn put_whole(path: &Path, bytes: &[u8]) {
+    let staged = path.with_extension("staged");
+    std::fs::write(&staged, bytes).unwrap();
+    std::fs::rename(&staged, path).unwrap();
 }

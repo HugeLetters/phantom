@@ -54,6 +54,7 @@ mod places;
 mod probes;
 #[cfg(test)]
 mod race_tests;
+mod reuse;
 mod slots;
 mod snapshot;
 mod space;

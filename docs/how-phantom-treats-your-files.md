@@ -24,6 +24,20 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    stops at Files don't match. The cost: a half file from a client that fills unfinished space with
    junk instead of zeros stops at Files don't match too.
 
+   A file of a size the torrent's can't have is *Files don't match* without a Check: longer than the
+   torrent's file, or shorter than what Phantom had of it. Phantom doesn't guess whether a crash or
+   you changed it, and nothing resumes into it by itself (#903).
+
+   **Replace keeps every piece that still matches.** Before your file goes to the Trash, Phantom
+   copies each of its pieces that still matches into the torrent's new file, and downloads only the
+   rest:
+   - **a line added at the end:** nothing is downloaded
+   - **cut short:** only the tail is
+   - **changed in the middle:** the pieces from the change on are
+
+   A piece shared with another file is kept only if that file's part of it is right too. Your file
+   always goes to the Trash whole, as you left it.
+
    Phantom writes a piece 16 KiB at a time, so a piece is other bytes only if every 16 KiB block of
    it holds a byte other than zero; one with a block of zeros, or past the file's end, is not
    downloaded yet. A piece that spans two files can't say whose bytes are whose:
@@ -36,8 +50,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    start compares it with its note (rule 10).
 
 3. **When Phantom can't see or vouch for a file, it stops and says so:**
-   - **Missing files:** a file it had is gone.
-   - **Files don't match:** what's there isn't its own.
+   - **Missing files:** a file it had is gone from its path.
+   - **Files don't match:** what's there isn't its own, or is of a size its own can't have (rule 2).
    - **Destination unavailable:** the drive or folder is gone.
 
    When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
@@ -103,6 +117,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     size, modified time and identity with its note, without reading any bytes:
     - **a torrent with a file that differs** (edited, replaced or deleted while Phantom was off, or
       written after the last note when it crashed) gets a Check
+    - **a torrent with a file of a size its own can't have** stops at Files don't match, with no
+      Check (rule 2); a file that's gone is Missing files
     - **every other torrent** starts at once
 
     A drive or destination that comes back follows the same compare as a start. A torrent with a
@@ -138,4 +154,5 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 - a progress number on a halted torrent: "—" until a Check
 - a Check at start for a torrent with a file changed since Phantom last saw it
 - a half file from a client that doesn't leave zeros resumes only through Replace
+- a file cut short by a crash stops at Files don't match too; Replace keeps what still matches
 - a file missing only through a drive hiccup stays behind on a Move
