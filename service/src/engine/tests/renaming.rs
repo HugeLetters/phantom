@@ -474,6 +474,8 @@ async fn a_file_put_back_under_a_rename_is_counted_whichever_order_they_are_undo
         for _ in 0..2 {
             engine.undo().await.unwrap();
             moved(&engine, id).await;
+            // An undo's check is Phantom's, from Unchecked: a Move or a Rename is refused until it's done.
+            wait_for(&engine, id, Status::Seeding).await;
         }
         assert_eq!(bytes_in(&downloads.join("pack")), before, "rename_first {rename_first}: everything is back");
         wait_for(&engine, id, Status::Seeding).await;
