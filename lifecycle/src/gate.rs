@@ -568,9 +568,10 @@ mod tests {
     #[test]
     fn a_file_is_as_kept_unless_it_differs_and_written_if_librqbit_has_more() {
         let now = Stamp { inode: 1, len: 10, modified: Some(std::time::UNIX_EPOCH) };
-        let kept = Some(Kept { len: 10, modified: now.modified });
+        let noted = Kept { len: 10, modified: now.modified };
+        let kept = Some(noted);
         assert!(as_kept(Noted::Same, kept, Some(&now), true), "as noted");
-        assert!(!as_kept(Noted::Same, Some(Kept { len: 9, ..kept.unwrap() }), Some(&now), true), "another size");
+        assert!(!as_kept(Noted::Same, Some(Kept { len: 9, ..noted }), Some(&now), true), "another size");
         assert!(!as_kept(Noted::None, None, Some(&now), false), "no note");
         assert!(as_kept(Noted::Differs, kept, None, true), "one it gets, gone: missing, not a check");
         assert!(!as_kept(Noted::Differs, kept, None, false), "one set Off and noted, gone (rule 6)");
