@@ -218,9 +218,10 @@ impl Marks {
     }
 
     /// Whether file `file` has bytes in `piece` and every block of the piece holds a byte other than zero, as
-    /// each file that has bytes in it read them (ADR 0015, Q1: a block of zeros, or past a file's end, is
-    /// not downloaded yet). So a piece shared with a file that's absent, zero, cut short or of no marks (a
-    /// padding file) is never filled, whatever this file holds.
+    /// each file that has bytes in it read them (ADR 0015, Q1, piece-wide: a block of zeros, or past a
+    /// file's end, is not downloaded yet). So a piece shared with a file that's absent, zero, cut short or
+    /// of no marks (a padding file) is never filled, whatever this file holds. For a file a note names
+    /// (`gate::judge` says which reading applies).
     pub fn filled(&self, file: usize, piece: u64) -> bool {
         let (from, to) = (piece * self.piece_length, ((piece + 1) * self.piece_length).min(self.total));
         if self.piece_length == 0 || from >= to || self.of(file, piece).is_none() {
@@ -232,6 +233,30 @@ impl Marks {
             let cut = own.ends.is_some_and(|ends| to.min(own.start + own.len) > own.start + ends);
             own.len == 0 || (!cut && self.of(first + at, piece).is_some_and(|mut blocks| blocks.all(|b| b)))
         })
+    }
+
+    /// Whether file `file` has bytes in `piece`, isn't cut short in it, and every block of the piece holds a
+    /// byte other than zero, whichever file's bytes in that block hold it (ADR 0015, Q1, strict): a
+    /// neighbour's part that's absent, empty or cut short doesn't make the piece not downloaded yet. For a
+    /// file no note names (`gate::judge` says which reading applies).
+    pub fn held(&self, file: usize, piece: u64) -> bool {
+        let (from, to) = (piece * self.piece_length, ((piece + 1) * self.piece_length).min(self.total));
+        let Some(own) = self.files.get(file) else { return false };
+        if self.piece_length == 0 || from >= to || self.of(file, piece).is_none() {
+            return false;
+        }
+        if own.ends.is_some_and(|ends| to.min(own.start + own.len) > own.start + ends) {
+            return false;
+        }
+        // Files lie end to end in torrent order: from the first that ends after the piece begins.
+        let mut held = vec![false; (to - from).div_ceil(BLOCK) as usize];
+        let first = self.files.partition_point(|own| own.start + own.len <= from);
+        for (at, own) in self.files[first..].iter().enumerate().take_while(|(_, own)| own.start < to) {
+            let Some(blocks) = self.of(first + at, piece) else { continue };
+            let skip = ((own.start.max(from) - from) / BLOCK) as usize;
+            blocks.enumerate().for_each(|(block, set)| held[skip + block] |= set);
+        }
+        held.into_iter().all(|block| block)
     }
 
     /// Whether a read of file `file` failed other than at its end.
@@ -1121,7 +1146,9 @@ mod tests {
         let trashed = Trashed::default();
         let files = marked(&trashed, dir.path(), BLOCK, &[(&a, BLOCK / 2), (&absent, BLOCK / 2)], false);
         files.pread_exact(0, 0, &mut vec![0; BLOCK as usize / 2]).unwrap();
-        assert!(!trashed.marks("t").filled(0, 0), "its neighbour's half of the block is nowhere");
+        let marks = trashed.marks("t");
+        assert!(!marks.filled(0, 0), "its neighbour's half of the block is nowhere");
+        assert!(marks.held(0, 0), "strict: its own half of the block holds a byte, whoever's it is (#858)");
         // The second holds bytes too, as a neighbour that's there does.
         std::fs::write(&b, vec![1; BLOCK as usize]).unwrap();
         let trashed = Trashed::default();

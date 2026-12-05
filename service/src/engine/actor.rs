@@ -2651,7 +2651,9 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, found:
 /// than zero matches (one made of zeros alone proves nothing of whose a file is: any file of zeros
 /// holds it); a piece that doesn't hash and has a byte other than zero in every block of the file's
 /// bytes of it is other bytes (one with a block of zeros, or short of the file's end, isn't downloaded
-/// yet). A piece whose bytes of a file were read from what's kept aside of it, the file holding others
+/// yet). Both readings of Q1 go to the gate: each file's own bytes in a block (`Marks::filled`), and
+/// any file's (`Marks::held`), which [`gate::judge`] reads for a file no note names (#858). A piece
+/// whose bytes of a file were read from what's kept aside of it, the file holding others
 /// (the person's, put at its path since), doesn't hash for that file (#621). A file that couldn't be
 /// read is other bytes, which the gate denies by default. Nothing saved: no piece hashes.
 fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<gate::Found> {
@@ -2666,12 +2668,12 @@ fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> 
         .map(|(i, file)| {
             let lent_here =
                 |p: u32| lent.get(&i).and_then(|bits| bits.get((p / 8) as usize)).is_some_and(|byte| byte & (0x80 >> (p % 8)) != 0);
-            let mut found = gate::Found { matches: false, other: !file.padding && marks.is_unreadable(i) };
+            let mut found = gate::Found { matches: false, other: !file.padding && marks.is_unreadable(i), shared: false };
             for p in file.pieces.clone().filter(|_| !file.padding) {
                 found.add(if hashes.get(i).is_some_and(|h| h.contains(&p)) && !lent_here(p) {
                     gate::Piece::Hashes { nonzero: marks.holds(i, u64::from(p)) }
                 } else {
-                    gate::Piece::Fails { filled: marks.filled(i, u64::from(p)) }
+                    gate::Piece::Fails { filled: marks.filled(i, u64::from(p)), held: marks.held(i, u64::from(p)) }
                 });
             }
             found
