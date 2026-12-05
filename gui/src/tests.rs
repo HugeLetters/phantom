@@ -15,6 +15,7 @@ mod palette;
 mod palette_in_settings;
 mod palette_settings;
 mod renaming;
+mod resuming;
 mod reveal_destination;
 mod settings;
 mod space;

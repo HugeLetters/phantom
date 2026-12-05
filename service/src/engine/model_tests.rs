@@ -1029,6 +1029,8 @@ impl Model {
         match step {
             // Its files are out of reach.
             Step::Resume(_) | Step::Check(_) | Step::Delete(_) if p.unavailable => return Answer::Err,
+            // Files that don't match: Resume asks first (rule 4), so a bare one is refused.
+            Step::Resume(_) if matches!(p.status(), Status::FilesDontMatch) => return Answer::Err,
             // Only a check under way is cancelled.
             Step::CancelCheck(_) if !p.checking => return Answer::Err,
             Step::CancelCheck(_) => p.cancel(),

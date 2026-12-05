@@ -253,6 +253,32 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.mounted.offer(commands::OnTorrents::ALL);
         overlay::open_menu(s, menu::Open::Row { id: 4, at: (240.0, 110.0) });
     }),
+    // Resume at Files don't match asks (rule 4): the person's copy of Big Buck Bunny's interview is at its path.
+    ("resume-asks", |s| {
+        listed(s, dont_match());
+        s.table.select("4");
+        model::replacing::resume(s, &[4]);
+    }),
+    // The same for three torrents: "· 1 of 3" and "Apply to the remaining 2".
+    ("resume-asks-several", |s| {
+        let lone = |id| File {
+            index: 0,
+            path: format!("Lecture {id}.mkv").into(),
+            size_bytes: 300 * MIB,
+            progress_bytes: Some(0),
+            priority: Priority::Normal,
+            missing: false,
+            mismatched: false,
+            on_disk: false,
+        };
+        let more = |id, name: &str| t(id, name, Status::Seeding, 0, 0, 0, 0, 0);
+        let service =
+            demo_service().with_torrents(vec![more(5, "Lecture 5"), more(6, "Lecture 6")]).with_missing(4, &[3]).with_not_its_own(4, &[2]);
+        let service = [5, 6].into_iter().fold(service, |service, id| service.with_files(id, vec![lone(id)]).with_not_its_own(id, &[0]));
+        listed(s, service);
+        s.table.select("4");
+        model::replacing::resume(s, &[4, 5, 6]);
+    }),
     // The same, ☰ ▸ Torrent open.
     ("dont-match-main-menu-torrent", |s| {
         band_scene(s, "appmenu:close");

@@ -44,7 +44,7 @@ fn trashed(dir: &Path) -> Vec<Vec<u8>> {
 }
 
 /// An add over the person's files of the torrent's size, none of their pieces the torrent's: Files
-/// don't match, both marked, and nothing is written, after Check and Resume too.
+/// don't match, both marked, and nothing is written, after a Check too; a Resume asks first (rule 4).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_add_over_files_that_dont_match_stops_and_writes_nothing() {
     let dir = temp();
@@ -61,7 +61,11 @@ async fn an_add_over_files_that_dont_match_stops_and_writes_nothing() {
     assert_eq!(marks(&engine, id).await, [("a.bin".into(), false, true), ("b.bin".into(), false, true)]);
     assert!(notes(&engine, id).await.is_empty(), "neither is noted");
     for command in [TorrentCommand::Check, TorrentCommand::Resume] {
-        engine.command(id, command.clone()).await.unwrap();
+        let sent = engine.command(id, command.clone()).await;
+        match command {
+            TorrentCommand::Resume => assert_eq!(refusal_of(sent.unwrap_err()), TorrentRefusal::AsksFirst, "it asks first"),
+            _ => sent.unwrap(),
+        }
         wait_for(&engine, id, Status::FilesDontMatch).await;
         settled(&engine).await;
         assert_eq!([as_it_is(&file(dir.path(), "a.bin")), as_it_is(&file(dir.path(), "b.bin"))], was, "{command:?}: as they were");
@@ -351,7 +355,7 @@ async fn a_file_replaced_by_one_holding_other_bytes_doesnt_match() {
     let was = as_it_is(&file(dir.path(), "a.bin"));
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
-    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    assert_eq!(refusal_of(engine.command(id, TorrentCommand::Resume).await.unwrap_err()), TorrentRefusal::AsksFirst);
     wait_for(&engine, id, Status::FilesDontMatch).await;
     settled(&engine).await;
     assert_eq!(as_it_is(&file(dir.path(), "a.bin")), was, "as the person left it");
@@ -450,6 +454,33 @@ async fn replace_moves_the_persons_file_to_the_trash_and_downloads_the_torrents(
     assert_eq!(notes(&engine, id).await[&ia].why, Why::Chosen);
     let again = engine.command(id, TorrentCommand::Replace).await.unwrap_err();
     assert_eq!(refusal_of(again), TorrentRefusal::NothingToReplace);
+    engine.stop().await;
+}
+
+/// Resume at Files don't match asks first (rule 4): a bare Resume is refused with `AsksFirst`, whatever
+/// is wanted, and moves nothing; Replace, which answers yes, also sets it running: one the person paused
+/// downloads the torrent's files, where a Replace used to keep it paused.
+#[tokio::test(flavor = "multi_thread")]
+async fn resume_at_files_dont_match_asks_first_and_replace_runs_it() {
+    let dir = temp();
+    let (_seeder, source, a, _) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    let theirs = bytes(3 * PIECE, 0x5a);
+    std::fs::write(downloads.join("pack/a.bin"), &theirs).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
+    assert_eq!(refusal_of(asked), TorrentRefusal::AsksFirst);
+    settled(&engine).await;
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), theirs, "nothing moved");
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    engine.command(id, TorrentCommand::Replace).await.unwrap();
+    assert_eq!(trashed(dir.path()), [theirs], "theirs, whole, in the Trash");
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a, "it was paused, and runs");
     engine.stop().await;
 }
 
@@ -592,7 +623,7 @@ async fn delete_of_a_torrent_whose_files_dont_match_leaves_the_persons() {
     engine.stop().await;
 }
 
-fn refusal_of(failure: Failure) -> TorrentRefusal {
+pub(super) fn refusal_of(failure: Failure) -> TorrentRefusal {
     match failure {
         Failure::Refused(proto::Refusal::Torrent { why, .. }) => why,
         other => panic!("not refused: {other:?}"),

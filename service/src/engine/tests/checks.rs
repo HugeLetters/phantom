@@ -81,7 +81,11 @@ async fn a_longer_file_and_an_incomplete_hard_link_stop_the_torrent_and_are_neve
     let want = vec![("a.bin".into(), true, false), ("b.bin".into(), false, true)];
     assert_eq!(marks(engine.details(id).await.unwrap().files), want, "longer: gone; linked: not its own");
     for command in [TorrentCommand::Check, TorrentCommand::Resume] {
-        engine.command(id, command.clone()).await.unwrap();
+        let sent = engine.command(id, command.clone()).await;
+        match command {
+            TorrentCommand::Resume => assert_eq!(super::deny::refusal_of(sent.unwrap_err()), TorrentRefusal::AsksFirst, "it asks first"),
+            _ => sent.unwrap(),
+        }
         size_checks(&engine, 4).await;
         wait_for(&engine, id, Status::FilesDontMatch).await;
         assert_eq!((as_it_is(&theirs), as_it_is(&mine)), was, "{command:?}: neither written");

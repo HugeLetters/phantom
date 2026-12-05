@@ -889,6 +889,9 @@ pub enum TorrentRefusal {
     /// Replace on a torrent whose files all match (#374): nothing at its paths is
     /// another's.
     NothingToReplace,
+    /// Resume on a torrent whose files don't match: it asks first (rule 4), "Replace your files
+    /// with the torrent's? Yours go to the Trash." Only Replace answers yes.
+    AsksFirst,
     /// Replace on a torrent whose file at `path`, which doesn't match, is another torrent
     /// in the list's own, `other`'s (its note names it, #374): trashing it would take it from that
     /// one. Nothing moved.

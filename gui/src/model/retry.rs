@@ -41,7 +41,7 @@ pub fn command(s: &Phantom, ids: &[TorrentId], action: Action) -> NoticeAction {
         let ids = applicable(s, &run, action);
         match action {
             Action::Pause => crate::model::command(&mut *s.service, &ids, TorrentCommand::Pause),
-            Action::Resume => crate::model::command(&mut *s.service, &ids, TorrentCommand::Resume),
+            Action::Resume => crate::model::replacing::resume(s, &ids),
             Action::Delete => remove_ids(s, ids, true),
             _ => {}
         }

@@ -406,7 +406,10 @@ impl OnTorrents {
                 keywords: &["start", "continue", "play", "unpause"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, _| send(s, Action::Resume, TorrentCommand::Resume),
+                run: |s, _, _| {
+                    let ids = crate::model::selected_for(&s.table, &s.torrents, Action::Resume);
+                    crate::model::replacing::resume(s, &ids)
+                },
             },
             OnTorrents::Pause => Decl {
                 id: "pause",

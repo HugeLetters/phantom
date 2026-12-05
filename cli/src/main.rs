@@ -39,9 +39,13 @@ enum Command {
     Pause {
         id: TorrentId,
     },
-    /// Start a torrent; one that's missing files checks them first and downloads them again
+    /// Start a torrent; one that's missing files checks them first and downloads them again. One whose
+    /// files don't match asks first: --replace says yes
     Resume {
         id: TorrentId,
+        /// Replace the files that aren't the torrent's: yours go to the Trash, and it downloads its own
+        #[arg(long)]
+        replace: bool,
     },
     /// Check a torrent's files on disk, keeping what's valid and downloading the rest
     Check {
@@ -228,7 +232,7 @@ fn main() -> Result<()> {
             println!("{} (id {})", display::added(&added), added.id);
         }
         Command::Pause { id } => client.command(id, TorrentCommand::Pause)?,
-        Command::Resume { id } => client.command(id, TorrentCommand::Resume)?,
+        Command::Resume { id, replace } => client.command(id, resume(replace)).map_err(resume_fix)?,
         Command::Check { id } => client.command(id, TorrentCommand::Check)?,
         Command::CancelCheck { id } => client.command(id, TorrentCommand::CancelCheck)?,
         Command::Remove { ids } => commands(&mut client, &ids, TorrentCommand::Remove)?,
@@ -403,6 +407,21 @@ fn moves(client: &mut Client, ids: &[TorrentId], to: proto::AbsolutePath, choice
     }
 }
 
+/// Resume, or Replace where `replace` answers its question (rule 4) yes.
+fn resume(replace: bool) -> TorrentCommand {
+    if replace { TorrentCommand::Replace } else { TorrentCommand::Resume }
+}
+
+/// A Resume that asked first says how to answer.
+fn resume_fix(failure: Failure) -> anyhow::Error {
+    match failure {
+        Failure::Refused(Refusal::Torrent { why: TorrentRefusal::AsksFirst, .. }) => {
+            anyhow::anyhow!("{failure}: pass --replace to say yes")
+        }
+        failure => failure.into(),
+    }
+}
+
 /// The CLI's own fix for a refusal, after the shared words.
 fn with_fix(failure: Failure) -> anyhow::Error {
     match failure {
@@ -574,6 +593,30 @@ mod settings_tests {
         );
         assert_eq!(rename("a/b".into()).unwrap_err().to_string(), "A name can't contain “/”");
         assert_eq!(rename("".into()).unwrap_err().to_string(), "A name can't be empty");
+    }
+
+    /// `phantom resume ID` sends Resume; `--replace` sends Replace, which answers the question a Resume
+    /// at Files don't match is refused with, in its words.
+    #[test]
+    fn resume_asks_first_and_replace_answers_yes() {
+        use clap::Parser;
+
+        use client::Failure;
+        use proto::{Refusal, TorrentRefusal};
+
+        use super::{Cli, Command, resume, resume_fix};
+        let parse = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Command::Resume { id, replace } => (id, replace),
+            _ => panic!("a resume"),
+        };
+        assert_eq!(parse(&["phantom", "resume", "3"]), (3, false));
+        assert_eq!(parse(&["phantom", "resume", "--replace", "3"]), (3, true));
+        assert_eq!(resume(false), proto::TorrentCommand::Resume);
+        assert_eq!(resume(true), proto::TorrentCommand::Replace);
+        let asked = Failure::Refused(Refusal::Torrent { id: 3, why: TorrentRefusal::AsksFirst });
+        let said = resume_fix(asked).to_string();
+        assert!(said.contains("Replace your files with the torrent's? Yours go to the Trash."), "{said}");
+        assert!(said.ends_with("pass --replace to say yes"), "{said}");
     }
 
     #[test]
