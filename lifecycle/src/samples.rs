@@ -236,8 +236,10 @@ every!(Observation {
         moving::Event::Placed { adopted: [0].into() },
         moving::Event::Failed(NotMoved::DiskFull),
         moving::Event::Blocked(NotMoved::Cancelled),
-        moving::Event::Ended { unchanged: false },
-        moving::Event::Ended { unchanged: true },
+        moving::Event::Ended { here: None },
+        moving::Event::Ended { here: Some(disk([(0, Some(stamp(OTHER, 10))), (1, None)])) },
+        moving::Event::Ended { here: Some(Disk { unchanged: true, ..disk([(0, Some(stamp(OTHER, 10))), (1, Some(stamp(OTHER, 10)))]) }) },
+        moving::Event::Ended { here: Some(Disk { unchanged: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) }) },
     ]
     .map(Observation::Move),
     Observation::DontMatch { .. } => [Observation::DontMatch { files: [1].into() }, Observation::DontMatch { files: [0, 1].into() }],
