@@ -926,6 +926,7 @@ fn an_exfat_volume_takes_a_move_and_never_overwrites() {
     assert_eq!(std::fs::read(to.join("t/a.bin")).unwrap(), b"mine");
 }
 
+#[cfg(target_os = "macos")]
 fn plan_for(from: &Path, to: &Path) -> Plan {
     plan(from, to, None, "h", &files(), &BTreeSet::new(), None, false).unwrap()
 }
