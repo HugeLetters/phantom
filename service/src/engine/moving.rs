@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lifecycle::disk::Noted;
-use lifecycle::gate::{self, Act, May, Status, There};
+use lifecycle::gate::{self, Act, Linked, May, Status, There};
 use lifecycle::moving::ladder::{File, Kind};
 use proto::{AbsolutePath, Clash, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
@@ -739,12 +739,16 @@ fn place(
     trashed: &mut Vec<(PathBuf, Option<PathBuf>)>,
 ) -> Result<(), NotMoved> {
     let (at, new) = (plan.staged(item), plan.new(item));
-    // What's at its new path, as the gate's PlaceOver rows read it: the staged file itself is its own.
+    // What's at its new path, as the gate's PlaceOver rows read it: the staged file itself is its own,
+    // and its other names are told (a Move judges no size).
     let there = |m: Option<&std::fs::Metadata>| {
         let note = if m.is_some_and(|m| Ino::of(m) == staged) { Noted::Same } else { Noted::None };
         let at = match m {
             None => There::Nothing,
-            Some(m) if m.file_type().is_file() => There::FILE,
+            Some(m) if m.file_type().is_file() => {
+                let linked = if m.nlink() > 1 { Linked::Incomplete } else { Linked::No };
+                There::File { empty: m.len() == 0, too_long: false, linked }
+            }
             Some(_) => There::NotFile,
         };
         let chose = m.is_some_and(|m| item.replaces.is_some_and(|s| s.is(m)));
