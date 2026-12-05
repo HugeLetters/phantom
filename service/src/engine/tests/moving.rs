@@ -623,10 +623,9 @@ async fn a_move_while_unchecked_is_refused_and_nothing_moves() {
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = super::Opens(gate.clone());
     let engine = super::engine_gated(dir.path(), &gate).await;
-    let id = add(&engine, &dir.path().join("downloads"), super::valid_pack(dir.path()).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
+    // Its first check is Phantom's own: cancelled, it's Unchecked (rule 5).
     gate.hold(true);
-    engine.command(id, TorrentCommand::Check).await.unwrap();
+    let id = add(&engine, &dir.path().join("downloads"), super::valid_pack(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Checking).await;
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);
@@ -642,6 +641,18 @@ async fn a_move_while_unchecked_is_refused_and_nothing_moves() {
     assert_eq!(find(&engine, id).await.status, Status::Unchecked);
     engine.stop().await;
 }
+/// A Move queued behind an undo's put-back reaches the torrent while Phantom's own Check after the put-back
+/// still runs, or after it: which, is a race. During it, the Move is refused (rule 5, #843: the check
+/// started from Unchecked), as `TorrentRefusal::Checking`, "Its files are being checked: Try again once
+/// it's done". True when it was.
+fn refused_during_the_check(answer: &Result<(), Failure>) -> bool {
+    match answer {
+        Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::Checking, .. })) => true,
+        Ok(()) => false,
+        other => panic!("neither moved nor refused as checking: {other:?}"),
+    }
+}
+
 /// Should-fix 2 of #264's seventh review: a ⌘Z pressed while a Move waits its turn takes the
 /// torrent's Move to Trash, whose undo waits behind the Move (lanes keep the order the steps came
 /// in). At its turn the torrent has moved: the undo is refused, as moved to another folder since,
@@ -682,7 +693,12 @@ async fn an_undo_waiting_behind_a_move_of_its_torrent_is_refused_as_moved() {
 
         assert!(matches!(second.await, Err(Failure::Refused(proto::Refusal::Undone))), "into the parent {into_parent}");
         first_undo.await.expect("the second Move to Trash undone");
-        moving.await.expect("moved");
+        let moved = moving.await;
+        if refused_during_the_check(&moved) {
+            // The decided refusal: the case ends here, the Move is asked again once the check is done.
+            engine.stop().await;
+            continue;
+        }
         let refused = second_undo.await.unwrap();
         assert!(
             matches!(&refused, Err(Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::Moved, .. }))),
@@ -733,7 +749,16 @@ async fn commands_while_an_undo_waits_behind_a_move_of_its_torrent_are_refused_a
     super::super::trash::hold_under(&gate, &to);
     assert!(matches!(second.await, Err(Failure::Refused(proto::Refusal::Undone))));
     first_undo.await.expect("the second Move to Trash undone");
-    until(&engine, id, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
+    let mut moving = Box::pin(moving);
+    tokio::select! {
+        answer = &mut moving => {
+            // Refused during Phantom's own check after the put-back (rule 5, #843): nothing to wait behind.
+            assert!(refused_during_the_check(&answer), "{answer:?}");
+            engine.stop().await;
+            return;
+        }
+        () = until(&engine, id, |s| matches!(s, Status::Moving { done, .. } if *done > 0)) => {}
+    }
     on_its_lane(&engine, id, 2).await;
     let shown = find(&engine, id).await;
     assert_eq!(shown.actions.get(Action::Pause), &proto::Answer::Refused { why: TorrentRefusal::Moving }, "listed as the Move's");

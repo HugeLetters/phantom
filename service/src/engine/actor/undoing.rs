@@ -627,6 +627,7 @@ impl Actor {
             unnoted: None,
             asked: false,
             aside: None,
+            before_check: None,
             record,
             #[cfg(test)]
             added: 0,

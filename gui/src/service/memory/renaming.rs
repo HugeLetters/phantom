@@ -139,15 +139,15 @@ mod tests {
 
     use super::*;
 
-    /// As the engine's (rule 7): a Rename while a file it gets is gone from disk goes, file by file,
-    /// during a check too: the missing one stays missing under the new name.
+    /// As the engine's (rule 7): a Rename while a file it gets is gone from disk goes, file by file: the
+    /// missing one stays missing under the new name.
     #[test]
     fn a_rename_while_a_file_is_missing_goes() {
         let checking = TorrentInfo {
             id: 0,
             info_hash: format!("{:040x}", 0),
             name: Some("Album".into()),
-            status: Status::Checking,
+            status: Status::Paused,
             content: Some(Content { size_bytes: 1 << 20, full_size_bytes: 1 << 20, progress_bytes: Some(1 << 20) }),
             uploaded_bytes: 0,
             download_bytes_per_sec: 0,

@@ -19,8 +19,8 @@ Resume, and by a seeding limit reached while it seeds, and by nothing else: a to
 running runs whenever it can, e.g. once its files or its destination are back.
 
 **Phase**:
-What a torrent is doing, whatever is wanted of it: fetching info, checking (due, or under way in librqbit), unchecked (its check
-was cancelled), ready (running or stopped as wanted), files don't match (some not its own, or gone:
+What a torrent is doing, whatever is wanted of it: fetching info, checking (due, or under way in librqbit), unchecked (a check Phantom started
+was cancelled; a check due or under way keeps the phase a Cancel check puts back), ready (running or stopped as wanted), files don't match (some not its own, or gone:
 missing files), destination unavailable or failed. Its
 Status follows from its phase, what it wants, and whether it's complete.
 _Avoid_: state

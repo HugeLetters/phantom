@@ -114,6 +114,25 @@ async fn a_torrent_renamed_while_it_is_checked_is_checked_again_under_its_new_na
     engine.stop().await;
 }
 
+/// A Move or a Rename during a check Phantom started itself (a new torrent's first, here) is refused as
+/// one of a torrent Unchecked is (rule 5, #843): which files are its own is that check's to say, so a Move
+/// can't carry them yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rename_during_a_first_check_is_refused_until_it_ends() {
+    let dir = temp();
+    let (engine, gate, _opens) = super::checking_engine(dir.path()).await;
+    let id = super::checking_torrent(&engine, dir.path()).await;
+    let t = find(&engine, id).await;
+    assert!(!t.actions.does(proto::Action::Rename) && !t.actions.does(proto::Action::Move), "not offered");
+    assert_eq!(super::refusal(engine.command(id, rename("Checked")).await), (id, TorrentRefusal::Checking));
+    // Cancelled, it's Unchecked, and still refused.
+    engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    gate.hold(false);
+    assert_eq!(find(&engine, id).await.status, Status::Unchecked);
+    assert_eq!(super::refusal(engine.command(id, rename("Checked")).await), (id, TorrentRefusal::Unchecked));
+    engine.stop().await;
+}
+
 /// Returns once something waits at `gate`: the check's first read.
 async fn until_waiting(gate: &super::super::files::Gate) {
     while !gate.waiting() {
@@ -486,6 +505,8 @@ async fn a_file_put_back_after_a_rename_is_counted() {
         for _ in 0..2 {
             engine.undo().await.unwrap();
             moved(&engine, id).await;
+            // An undo's check is Phantom's, from Unchecked: a Move or a Rename is refused until it's done.
+            wait_for(&engine, id, Status::Seeding).await;
         }
         assert_eq!(bytes_in(&downloads.join("pack")), before, "file {file}: everything is back");
         wait_for(&engine, id, Status::Seeding).await;
