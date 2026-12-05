@@ -889,6 +889,8 @@ impl Pack {
             disk[f] = OnDisk::Sparse;
             *folder = true;
             inodes[f] = made.one();
+            // Open, so `open_files` keeps its number: the file the note names (rule 1).
+            self.open[f] = Some(inodes[f]);
             self.noted[f] = Note::Of(inodes[f], 0);
         }
         self.check(disk, folder, inodes, held);
@@ -2409,9 +2411,10 @@ impl ReferenceStateMachine for EngineModel {
             elsewhere: [false; PACKS],
             away: [[OnDisk::Absent; FILES]; PACKS],
             away_inodes: [[0; FILES]; PACKS],
-            inodes: [[0; FILES]; PACKS],
+            // Each file its own: an edit of one changes no other's stamp (rule 10).
+            inodes: std::array::from_fn(|k| std::array::from_fn(|f| (k * FILES + f + 1) as u32)),
             stamps: BTreeMap::new(),
-            made: Made::default(),
+            made: Made { last: (PACKS * FILES) as u32 },
             went: BTreeMap::new(),
             folder_ids: [0; PACKS],
             folder_back: [false; PACKS],
@@ -4575,6 +4578,43 @@ fn a_destination_back_with_a_file_edited_before_it_went_is_checked() {
         HoldChecks,
         Burst(vec![Edit { pack: 0, file: 2 }, DestinationGone { pack: 0 }]),
         DestinationBack { pack: 0 },
+    ]);
+}
+
+/// #773: a file of a paused torrent put back by hand, then Resume with checks held: the grant makes the
+/// files that aren't there, and notes them as made (rule 1), so the check that ends finds them Phantom's
+/// own, zeros to download into (rule 2). The model gave them other numbers once the step ended, and its
+/// notes named none: Files don't match.
+#[test]
+fn files_a_resume_makes_while_its_check_is_held_are_its_own() {
+    use Step::*;
+    replay(&[
+        Relocate { pack: 0 },
+        Add { pack: Some(0), paused: true },
+        Burst(vec![
+            DeleteFile { pack: 0, file: 0 },
+            DeleteFile { pack: 0, file: 1 },
+            PutBack { pack: 0, file: 1 },
+            HoldChecks,
+            Resume(0),
+            ReleaseChecks,
+        ]),
+    ]);
+}
+
+/// #773 (`cc ac56b30a…`): a file moved to the Trash, put back by an undo cut short (still Off, no note),
+/// then edited, and a restart: only the edited file changed, and an Off file with no note starts no
+/// Check (rule 10), so it counts nothing of it once set Normal. The model's files all had one number,
+/// so the edit changed every note's stamp, and its start checked.
+#[test]
+fn an_edit_of_an_off_file_with_no_note_starts_no_check() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        TrashFiles { id: 0, files: vec![1] },
+        UndoCutShort,
+        Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
     ]);
 }
 
