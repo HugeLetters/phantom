@@ -587,7 +587,9 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
                 stage,
                 match event {
                     moving::Event::Ended { here } => here.as_ref(),
-                    _ => None,
+                    moving::Event::Copied { .. } | moving::Event::Placed { .. } | moving::Event::Failed(_) | moving::Event::Blocked(_) => {
+                        None
+                    }
                 },
             )),
         },
@@ -919,10 +921,8 @@ fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>) -> Phase {
 /// don't match and those missing, `gone`): a start's rule (rule 10). Found Ready, it resumes if no
 /// file differs from its note (`disk.unchanged`), and is checked if one does.
 fn added_back(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
-    match dont_match(files, gone, disk) {
-        Phase::Ready if !disk.unchanged => check_due(),
-        found => found,
-    }
+    let found = dont_match(files, gone, disk);
+    if found == Phase::Ready && !disk.unchanged { check_due() } else { found }
 }
 
 /// Its destination out of reach for `reason`, with the files known not its own, `files`, and those
