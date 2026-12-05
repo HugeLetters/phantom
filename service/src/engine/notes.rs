@@ -148,14 +148,38 @@ pub fn unsettled(notes: &BTreeMap<usize, Note>) -> bool {
 /// as the torrent starts, or missing. One set Off and noted that isn't there does: deleted while
 /// Phantom was off, or before its let-go (rule 6), librqbit may have saved its pieces.
 pub fn start_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
+    compared(notes, gets, paths).into_iter().any(|(_, _, as_kept)| !as_kept)
+}
+
+/// [`start_checks`] for a torrent added back with the pieces librqbit saved, but at a start (a Move's end,
+/// a destination back, an undo): one edited in place since it was noted ([`edited`]) doesn't make it a
+/// Check, as only its pieces are checked again as it's added (rules 5 and 10).
+pub fn back_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
+    compared(notes, gets, paths).into_iter().any(|(_, noted, as_kept)| !as_kept && noted != Noted::Same)
+}
+
+/// Rules 5 and 10: the files at their paths that are the very file noted but not as its note keeps it,
+/// edited in place since (by index), of those [`start_checks`] compares. A torrent added back with the
+/// pieces librqbit saved, but at a start, has only their pieces checked again (`reuse::Layout::recheck`).
+pub fn edited(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> BTreeSet<usize> {
+    compared(notes, gets, paths).into_iter().filter(|(_, noted, as_kept)| !as_kept && *noted == Noted::Same).map(|(i, ..)| i).collect()
+}
+
+/// Rule 10's compare of each file noted or got (by index): what its note says of the file at its path,
+/// and whether that's as the note keeps it.
+fn compared(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> Vec<(usize, Noted, bool)> {
     let files: BTreeSet<usize> = notes.keys().chain(gets).copied().collect();
-    files.into_iter().any(|i| {
-        let meta = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file);
-        let at = meta.as_ref().map(Identity::of);
-        let now = meta.as_ref().zip(at).map(|(m, at)| Stamp { inode: at.ino, len: m.len(), modified: m.modified().ok() });
-        let note = notes.get(&i);
-        !gate::as_kept(noted(note, at.as_ref()), note.and_then(|n| n.kept), now.as_ref(), gets.contains(&i))
-    })
+    files
+        .into_iter()
+        .map(|i| {
+            let meta = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file);
+            let at = meta.as_ref().map(Identity::of);
+            let now = meta.as_ref().zip(at).map(|(m, at)| Stamp { inode: at.ino, len: m.len(), modified: m.modified().ok() });
+            let note = notes.get(&i);
+            let noted = noted(note, at.as_ref());
+            (i, noted, gate::as_kept(noted, note.and_then(|n| n.kept), now.as_ref(), gets.contains(&i)))
+        })
+        .collect()
 }
 
 /// Rule 10, wherever a torrent is added back with the pieces librqbit had (a start, a Move's end, a
@@ -258,7 +282,8 @@ mod tests {
     }
 
     /// A start checks a torrent with a file not as its note keeps it, or one it gets with no note, and
-    /// only those at their paths.
+    /// only those at their paths; added back but at a start, the file noted, edited in place, has only its
+    /// pieces checked again.
     #[test]
     fn a_start_checks_only_a_file_not_as_noted() {
         let dir = tempfile::tempdir().unwrap();
@@ -267,16 +292,22 @@ mod tests {
         let file = Identity::at(&paths[0]).unwrap();
         let mut notes = BTreeMap::from([(0, Note { file, why: Why::Made, kept: None })]);
         let gets = BTreeSet::from([0, 1]);
+        let edited_only =
+            |notes: &BTreeMap<usize, Note>| !back_checks(notes, &gets, &paths) && edited(notes, &gets, &paths) == BTreeSet::from([0]);
         assert!(start_checks(&notes, &gets, &paths), "nothing kept yet");
+        assert!(edited_only(&notes), "nothing kept yet, added back but at a start: only its pieces are checked again");
         let now = SystemTime::now() + std::time::Duration::from_secs(1);
         assert!(refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO));
         assert!(!start_checks(&notes, &gets, &paths), "b isn't there: made as it starts");
+        assert!(edited(&notes, &gets, &paths).is_empty(), "as kept");
         assert!(!refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO), "as it was");
         std::fs::OpenOptions::new().append(true).open(&paths[0]).unwrap().set_len(4).unwrap();
         assert!(start_checks(&notes, &gets, &paths), "written since");
+        assert!(edited_only(&notes), "written since, added back but at a start: only its pieces are checked again");
         refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO);
         std::fs::write(&paths[1], b"theirs").unwrap();
         assert!(start_checks(&notes, &gets, &paths), "one it gets, with no note");
+        assert!(back_checks(&notes, &gets, &paths), "one it gets, with no note, added back");
         assert!(!start_checks(&notes, &BTreeSet::from([0]), &paths), "one set Off with no note isn't compared");
         std::fs::remove_file(&paths[0]).unwrap();
         assert!(!start_checks(&notes, &BTreeSet::from([0]), &paths), "one it gets, gone: missing, not a check");

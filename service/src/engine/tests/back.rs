@@ -55,9 +55,10 @@ async fn a_destination_back_with_every_file_as_noted_resumes_without_a_check() {
     engine.stop().await;
 }
 
-/// A file written in place while it was away makes that torrent a Check; the other resumes.
+/// A file written in place while it was away has only its pieces checked again as that torrent is back
+/// (rule 10), not every piece (held here: a check in full would show Checking); the other resumes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_destination_back_with_a_file_written_while_away_is_checked_in_full() {
+async fn a_destination_back_with_a_file_written_while_away_checks_only_that_files_pieces() {
     let dir = temp();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
@@ -69,14 +70,15 @@ async fn a_destination_back_with_a_file_written_while_away_is_checked_in_full() 
     bring_back(&dir.join("one"));
     bring_back(&dir.join("two"));
     start::written(&dir.join("one/pack/a.bin"));
-    // The size check that finds it back (written as it comes back, before the check reads the files).
-    wait_for(&engine, downloading, Status::Checking).await;
+    // The size check that finds it back (written as it comes back, before its pieces are read again).
+    until_actor(&engine, "a.bin's pieces checked again", move |a| a.torrents.get(&downloading).is_some_and(|t| t.rechecked == 1)).await;
     wait_for(&engine, seeding, Status::Seeding).await;
     settled(&engine).await;
-    assert_eq!(find(&engine, downloading).await.status, Status::Checking, "checked in full, held");
+    assert_eq!(find(&engine, downloading).await.status, Status::Downloading, "resumed with what still hashes, no check in full");
     assert_eq!(find(&engine, seeding).await.status, Status::Seeding, "untouched: resumed, no check");
     gate.hold(false);
-    wait_for(&engine, downloading, Status::Downloading).await;
+    sampled(&engine, downloading).await;
+    assert_eq!(find(&engine, downloading).await.status, Status::Downloading);
     engine.stop().await;
 }
 

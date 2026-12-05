@@ -10,6 +10,11 @@
 //! replaced (their person's copies) or files at their paths (the torrent's own, read, never
 //! written); padding is zeros. Anything else (a neighbour gone, cut short, unreadable) leaves it to
 //! be downloaded.
+//!
+//! The same hashing re-checks a file changed since Phantom noted it, as its torrent is added back with
+//! the pieces librqbit saved (rules 5 and 10, [`Layout::recheck`]): only that file's pieces are read,
+//! and those that don't hash any more are dropped from what's handed back, so librqbit's own sample of
+//! them always passes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -18,7 +23,21 @@ use std::path::PathBuf;
 
 use sha1w::ISha1;
 
+use lifecycle::gate;
+
 use super::store::Info;
+use super::trashed::Marks;
+
+/// What a re-check of some of a torrent's files read ([`Layout::recheck`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Recheck {
+    /// The pieces those files have bytes in that hash now: had, as a check would find them.
+    pub hashes: BTreeSet<u64>,
+    /// Those that don't: what librqbit saved of them is dropped.
+    pub fails: BTreeSet<u64>,
+    /// What it found of each file, by index, as a check's end finds it (rule 2).
+    pub found: BTreeMap<usize, gate::Found>,
+}
 
 /// Where a torrent's files lie in its pieces, and what each piece hashes to.
 pub struct Layout {
@@ -117,6 +136,84 @@ impl Layout {
     }
 }
 
+impl Layout {
+    /// Reads again every piece files `files` (by index) have bytes in, each file's part from its path in
+    /// `paths`: which don't hash now, and what each of `files` holds by rule 2, as a check's end judges
+    /// a file from what librqbit's storage read (`actor::found`): a piece that hashes is the torrent's,
+    /// one that doesn't is other bytes if every block of it holds a byte other than zero. A part cut short
+    /// or that can't be read doesn't hash; one that can't be read makes its file other bytes.
+    pub fn recheck(&self, files: &BTreeSet<usize>, paths: &[PathBuf]) -> Recheck {
+        let mut marks = Marks::new(self.piece_length, self.files.iter().map(|&(start, len, _)| (start, len)));
+        let mut opened: BTreeMap<usize, Option<File>> = BTreeMap::new();
+        let pieces: BTreeSet<u64> = files.iter().flat_map(|&i| self.pieces_of(i)).collect();
+        let (mut hashes, mut fails) = (BTreeSet::new(), BTreeSet::new());
+        for &piece in &pieces {
+            let (from, to) = self.piece(piece);
+            let mut bytes = vec![0; (to - from) as usize];
+            let mut whole = true;
+            for (i, &(start, len, padding)) in self.files.iter().enumerate() {
+                let (a, b) = (start.max(from), (start + len).min(to));
+                if a >= b || padding {
+                    continue;
+                }
+                let part = &mut bytes[(a - from) as usize..(b - from) as usize];
+                let file = opened.entry(i).or_insert_with(|| paths.get(i).and_then(|p| open(p)));
+                let Some(file) = file else {
+                    marks.cut(i, 0);
+                    whole = false;
+                    continue;
+                };
+                match read_up_to(file, part, a - start) {
+                    Ok(n) => {
+                        marks.saw(i, a - start, &part[..n]);
+                        if n < part.len() {
+                            marks.cut(i, a - start + n as u64);
+                            whole = false;
+                        }
+                    }
+                    Err(_) => {
+                        marks.unreadable(i);
+                        whole = false;
+                    }
+                }
+            }
+            match whole && self.hashes(piece, &bytes) {
+                true => hashes.insert(piece),
+                false => fails.insert(piece),
+            };
+        }
+        let found = files
+            .iter()
+            .map(|&i| {
+                let padding = self.files.get(i).is_some_and(|f| f.2);
+                let mut found = gate::Found { matches: false, other: !padding && marks.is_unreadable(i), shared: false };
+                for p in self.pieces_of(i).filter(|_| !padding) {
+                    found.add(match fails.contains(&p) {
+                        false => gate::Piece::Hashes { nonzero: marks.holds(i, p) },
+                        true => gate::Piece::Fails { filled: marks.filled(i, p), held: marks.held(i, p) },
+                    });
+                }
+                (i, found)
+            })
+            .collect();
+        Recheck { hashes, fails, found }
+    }
+}
+
+/// Reads into `buf` from `file` at `offset` until it's full or the file ends: how much it read.
+fn read_up_to(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+    let mut done = 0;
+    while done < buf.len() {
+        match file.read_at(&mut buf[done..], offset + done as u64) {
+            Ok(0) => break,
+            Ok(n) => done += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(done)
+}
+
 /// The file at `path`, opened to read, never through a link.
 pub fn open(path: &std::path::Path) -> Option<File> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -177,6 +274,28 @@ mod tests {
         let mut edited = torrent.clone();
         edited.insert(5, 0xee);
         assert_eq!(kept(&edited), BTreeSet::from([0]), "a byte put in at 5");
+    }
+
+    /// A re-check finds the pieces that don't hash now: an edit's are other bytes, zeros aren't
+    /// (rule 2); a file as it was fails none.
+    #[test]
+    fn a_recheck_finds_the_pieces_that_dont_hash_and_whose_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let torrent: Vec<u8> = (1..=12).collect();
+        let layout = layout(&[12], &torrent);
+        let recheck = |bytes: &[u8]| layout.recheck(&BTreeSet::from([0]), &[file_of(dir.path(), "a", bytes)]);
+        let found = [(0, gate::Found { matches: true, ..Default::default() })].into();
+        assert_eq!(recheck(&torrent), Recheck { hashes: BTreeSet::from([0, 1, 2]), fails: BTreeSet::new(), found });
+        let mut edited = torrent.clone();
+        edited[5] = 0xee;
+        let found = recheck(&edited);
+        assert_eq!((found.hashes, found.fails), (BTreeSet::from([0, 2]), BTreeSet::from([1])), "the edited piece");
+        assert!(found.found[&0].other, "an edit is other bytes");
+        let mut zeroed = torrent.clone();
+        zeroed[8..].fill(0);
+        let found = recheck(&zeroed);
+        assert_eq!(found.fails, BTreeSet::from([2]));
+        assert!(!found.found[&0].other, "zeros are not downloaded yet");
     }
 
     /// A piece shared with a neighbour is kept only if the neighbour's bytes are right too, whether

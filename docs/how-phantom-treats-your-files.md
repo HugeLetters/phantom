@@ -69,7 +69,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    item for it.
 
 5. **A Check decides from what it reads now.** It remembers nothing per file from earlier checks.
-   Cancelling a Check puts the torrent back as it was before. If it was Unchecked before, it stays
+   Cancelling a Check puts the torrent back as it was before, unless a file changed since Phantom
+   noted it; then that file's pieces are checked again. If it was Unchecked before, it stays
    Unchecked, and Move is refused until a Check.
 
 6. **Off means not downloaded.** When an Off file disappears from disk, Phantom stops offering its
@@ -79,7 +80,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    downloads what's missing.
 
 7. **A Move decides file by file:**
-   - **the torrent's own file at the old place:** carried
+   - **the torrent's own file at the old place:** carried. One changed since Phantom noted it has its
+     pieces checked again at the new place.
    - **a missing file:** nothing to carry. It stays missing at the new place.
    - **your own file at the old place:** left where it is
    - **a file already at the target:** the torrent's own is used as it is. Anything else brings the
@@ -126,6 +128,12 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
     A check that ends while Phantom quits notes nothing, so a file it hadn't noted as the torrent's (one
     of yours beside the files an undone Delete puts back, say) stays yours until the next Check.
+
+    Whenever Phantom adds a torrent back with its saved pieces, other than at a start (a cancelled
+    Check, a Move, letting go of an Off file, a drive back, ⌘Z), the same compare runs first. A file
+    that's still the one noted but changed since (edited in place) has only its pieces checked again:
+    those that still match are kept, the rest are no longer offered, and the file is judged as a Check
+    judges it (rule 2). Another file at its path still gets a Check.
 
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
     is in place, and a Delete cut short is finished. Its undo is on the stack. If it can't finish at start (its drive

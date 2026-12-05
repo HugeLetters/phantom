@@ -142,7 +142,7 @@ struct Own {
 
 impl Marks {
     /// No byte seen yet, of files `files` (start in the torrent, length) with pieces of `piece_length`.
-    fn new(piece_length: u64, files: impl Iterator<Item = (u64, u64)>) -> Self {
+    pub(super) fn new(piece_length: u64, files: impl Iterator<Item = (u64, u64)>) -> Self {
         let per = piece_length.div_ceil(BLOCK).max(1);
         let files: Vec<Own> = files
             .map(|(start, len)| match (len, piece_length) {
@@ -158,7 +158,7 @@ impl Marks {
     }
 
     /// Notes that file `file`'s own bytes `buf`, at `offset` in it, as read.
-    fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
+    pub(super) fn saw(&mut self, file: usize, offset: u64, buf: &[u8]) {
         let (length, per) = (self.piece_length, self.piece_length.div_ceil(BLOCK).max(1));
         let Some(own) = self.files.get_mut(file) else { return };
         if length == 0 || own.bits.is_empty() {
@@ -183,14 +183,14 @@ impl Marks {
     }
 
     /// Notes that a read of file `file` found it ending at `at`, short of its length.
-    fn cut(&mut self, file: usize, at: u64) {
+    pub(super) fn cut(&mut self, file: usize, at: u64) {
         if let Some(own) = self.files.get_mut(file) {
             own.ends = Some(own.ends.map_or(at, |ends| ends.min(at)));
         }
     }
 
     /// Notes that a read of file `file` failed, other than at its end.
-    fn unreadable(&mut self, file: usize) {
+    pub(super) fn unreadable(&mut self, file: usize) {
         if let Some(own) = self.files.get_mut(file) {
             own.unreadable = true;
         }

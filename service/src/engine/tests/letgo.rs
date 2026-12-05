@@ -314,12 +314,13 @@ async fn a_file_gone_while_a_step_runs_on_its_lane_is_let_go_of_as_the_step_ends
     engine.stop().await;
 }
 
-/// R2 of the review of #242: a torrent added back with pieces librqbit can't read (the other file,
-/// set Off, cut short by hand meanwhile: librqbit's sampling fails only on a read, not on a wrong
-/// hash; one deleted is let go of too, #276) is checked in full, and its row says so: Checking (held while librqbit reads with nothing
-/// saved, as it does then), then as the check found it.
+/// R2 of the review of #242: a let-go of a torrent whose other file, set Off, was cut short by hand
+/// meanwhile (one deleted is let go of too, #276). Before #910, librqbit's sample of the pieces it was
+/// handed failed on that file and it checked in full. Now that file's pieces are checked again as it's
+/// added back (rule 10): none hash, none is handed over, and there's no check in full (held here: it
+/// would wait).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_torrent_added_back_with_pieces_librqbit_cant_trust_shows_its_check() {
+async fn a_let_go_beside_an_off_file_cut_short_hands_librqbit_none_of_its_pieces() {
     let dir = temp();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
@@ -350,11 +351,11 @@ async fn a_torrent_added_back_with_pieces_librqbit_cant_trust_shows_its_check() 
     gate.hold(true);
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
     std::fs::remove_file(in_trash(dir.path(), &name(&engine, id, 0).await)).unwrap();
-    until(&engine, id, |s| *s == Status::Checking).await;
-    gate.hold(false);
-    until(&engine, id, |s| *s != Status::Checking).await;
     until_let_go(&engine, id, 0).await;
-    assert_eq!(progress(&engine, id).await, [0, 0], "the check found neither");
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].rechecked).await, 1, "the file cut short, checked again");
+    assert_eq!(progress(&engine, id).await, [0, 0], "neither had");
+    assert_eq!(saved_pieces(dir.path(), &hash), 0, "nothing handed to librqbit");
+    gate.hold(false);
     engine.stop().await;
 }
 

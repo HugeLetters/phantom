@@ -3661,8 +3661,8 @@ async fn top(engine: &Engine) -> Option<proto::Undoable> {
 /// aside first, and puts the pieces back while the files are as they were. The pieces kept here
 /// leave out c.bin's, though it's whole on disk: the torrent comes back without them, so librqbit
 /// took the kept pieces rather than checking. A librqbit that keeps them elsewhere, or otherwise,
-/// fails here. Then c.bin written by hand while the torrent is removed (the same bytes even) makes
-/// it check them all.
+/// fails here. Then c.bin written by hand while the torrent is removed (the same bytes) has its pieces
+/// checked again as it's back (rule 10): found whole.
 ///
 /// An example, not generated: the full check it tells apart from librqbit taking the pieces kept is
 /// librqbit's, which the model takes as given.
@@ -3717,7 +3717,7 @@ async fn undo_remove_brings_the_torrent_back_with_its_pieces_and_priorities_with
     assert_eq!(top(&engine).await, None);
     assert!(matches!(engine.undo().await, Err(Failure::Refused(proto::Refusal::NothingToUndo))));
 
-    // c.bin written by hand while it's removed: the pieces kept don't hold, it's checked in full.
+    // c.bin written by hand while it's removed: the pieces kept don't hold, its own are checked again.
     engine.command(id, TorrentCommand::Remove).await.unwrap();
     std::fs::write(&c, &valid_c).unwrap();
     engine.undo().await.unwrap();
@@ -5929,6 +5929,7 @@ mod crashed;
 mod cut_add;
 mod delete_cut_short;
 mod deny;
+mod edited;
 mod gone_as_added;
 mod late_save;
 mod letgo;
