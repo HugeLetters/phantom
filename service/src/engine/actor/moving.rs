@@ -819,6 +819,11 @@ impl Actor {
         {
             warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
         }
+        for &i in adopted.iter().chain(&left) {
+            if let Some(p) = torrent.polled.file_progress.get_mut(i) {
+                *p = 0;
+            }
+        }
         let unchanged = left.is_empty() && self.unchanged(&self.torrents[&id]);
         if !unchanged {
             bitv::forget(&bitv);
@@ -833,11 +838,6 @@ impl Actor {
         let before = torrent.lifecycle.phase.clone();
         torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { here })).expect("never refused");
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
-        for &i in adopted.iter().chain(&left) {
-            if let Some(p) = torrent.polled.file_progress.get_mut(i) {
-                *p = 0;
-            }
-        }
         torrent.keep_had();
         self.save();
         // The stash isn't named any more.
