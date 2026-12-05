@@ -87,6 +87,8 @@ pub(super) enum Fact {
     /// Torrent `id`'s files start moving to another destination (#24): what would put files of it
     /// back from the Trash leaves the stack.
     Moving(TorrentId),
+    /// Committed action `seq`'s part on torrent `id` is a Remove a crash cut short: nothing to undo.
+    Unremoved(u64, TorrentId),
     /// The service is stopping: what waits doesn't start, but the undos.
     Stopping,
     /// An engine restart for new settings begins: no Move waiting its turn starts.
@@ -213,6 +215,7 @@ impl Steps {
         let (observed, stopping) = match fact {
             Fact::Moved(seq, id, running) => (Observed::Moved(seq, id, running), false),
             Fact::Moving(id) => (Observed::Moving(id), false),
+            Fact::Unremoved(seq, id) => (Observed::Unremoved(seq, id), false),
             Fact::Stopping => (Observed::Stopping, true),
             Fact::Restarting => (Observed::Restarting, false),
             Fact::Restarted => (Observed::Restarted, false),

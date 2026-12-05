@@ -696,6 +696,37 @@ impl Actor {
         }
     }
 
+    /// The seqs of the actions whose undo is running or queued: a crash puts them back on the stack.
+    pub(super) fn undoing_actions(&self) -> std::collections::BTreeSet<u64> {
+        let steps = &self.steps.machine().steps;
+        steps.values().filter_map(|s| if let What::Undo { of, .. } = &s.what { Some(*of) } else { None }).collect()
+    }
+
+    /// A Remove a crash cut short, its entry kept before its torrent left the list (written ahead),
+    /// whose torrent is still listed whole at start: nothing of it took effect (no file moved, the
+    /// record as it was), so there's nothing to undo and its entry leaves the stack (#876). The
+    /// `undone` actions are back on the stack from a cut-short undo: those are another's.
+    pub(super) fn drop_removes_cut_short(&mut self, undone: &std::collections::BTreeSet<u64>) {
+        let cut: Vec<(u64, TorrentId)> = self
+            .steps
+            .machine()
+            .stack
+            .iter()
+            .filter(|p| !undone.contains(&p.seq))
+            .flat_map(|p| {
+                let done = p.done.iter().flat_map(|d| d.values());
+                done.filter(|e| e.action == UndoAction::Remove && e.put_back.is_empty() && self.back_already(e)).map(|e| (p.seq, e.id))
+            })
+            .collect();
+        if cut.is_empty() {
+            return;
+        }
+        for (seq, id) in cut {
+            self.report(super::steps::Fact::Unremoved(seq, id));
+        }
+        self.save_undo();
+    }
+
     /// The top step's undo saved as running, none of it checked yet: where a test kills it.
     #[cfg(test)]
     pub(in super::super) fn save_undoing_unchecked(&mut self) {
