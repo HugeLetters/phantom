@@ -840,8 +840,11 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // (#464). Else a start's rule (rule 10): it resumes if no file differs from its note, and is
         // checked if one does. A file it had or noted that isn't there, or one of a size it can't
         // have, is Missing files, as with the destination there (#374, #385). One never had nor
-        // noted is made as it starts.
-        (P::DestinationUnavailable { files, gone, .. }, Observed(O::Files(disk))) if !gone.is_empty() => {
+        // noted is made as it starts. Files known not its own as it went and still there outrank a
+        // file gone (rule 3, #884): Files don't match, missing that one too.
+        (P::DestinationUnavailable { files, gone, .. }, Observed(O::Files(disk)))
+            if !gone.is_empty() || (!files.is_empty() && disk.files.values().any(|f| f.is_missing())) =>
+        {
             phase(dont_match(files, gone, disk))
         }
         (P::DestinationUnavailable { .. }, Observed(O::Files(disk))) => {
@@ -872,8 +875,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
 /// under way (librqbit let go of it, which ends it) is due again. Moved (rule 7), one that took files
 /// already in the new destination (Use existing) is checked there, and so is one whose files didn't
 /// match or that broke: the person's files stayed at the old place, and what's at the new one is a
-/// check's to say; but missing a file too, it's Missing files there, unchecked till the person asks
-/// (#795). Files missing stay missing at the new place (the size check that follows says where), unless where it is now is `unchanged` (rule 10's compare): then it's Ready, and the size
+/// check's to say. Files missing stay missing at the new place (the size check that follows says where), unless where it is now is `unchanged` (rule 10's compare): then it's Ready, and the size
 /// check that follows finds missing only those not there (#517: a folder moved in Finder, then the
 /// torrent moved to it, isn't checked).
 fn moved(was: &Phase, stage: &moving::Stage, unchanged: bool) -> Phase {
@@ -883,11 +885,6 @@ fn moved(was: &Phase, stage: &moving::Stage, unchanged: bool) -> Phase {
     };
     match was {
         Phase::CheckDue | Phase::Checking => check_due(),
-        // Missing a file too, it's Missing files there: nothing is made while a file is missing but
-        // by the person's Check or Resume (#795).
-        Phase::FilesDontMatch { files, gone } if finished && !files.is_empty() && !gone.is_empty() && !adopted => {
-            Phase::missing(gone.clone())
-        }
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
         Phase::FilesDontMatch { files, .. } if files.is_empty() && unchanged && !adopted => Phase::Ready,
@@ -1419,14 +1416,16 @@ mod tests {
             Row {
                 says: "a size check: files gone make it Missing files, set Off or not judged yet are dropped or judged, all back resumes if none differs from its note, else is checked; \
                        a check catches them itself, and Unchecked stays so; the destination back judges the files known missing \
-                       as it went as Missing files does (#464), else it resumes if none differs from its note and is checked if one does, unless a file it had or noted isn't there, \
+                       as it went as Missing files does (#464), and files known not its own still there outrank one gone (rule 3, #884), else it resumes if none differs from its note and is checked if one does, unless a file it had or noted isn't there, \
                        or one there is of a size it can't have: Missing files (#385); files that don't match still don't while they're there (#374)",
                 when: |s, e| active(&s.phase) && !partly(&s.phase) && matches!(observed(e), Some(Observation::Files(_))),
                 then: |s, e, r| {
                     let Some(Observation::Files(disk)) = observed(e) else { unreachable!() };
                     match &s.phase {
                         Phase::CheckDue | Phase::Checking | Phase::Unchecked => stays(s, r),
-                        Phase::DestinationUnavailable { files, gone, .. } if !gone.is_empty() => {
+                        Phase::DestinationUnavailable { files, gone, .. }
+                            if !gone.is_empty() || (!files.is_empty() && disk.files.values().any(|f| f.is_missing())) =>
+                        {
                             becomes(s, r, judged_now(files, gone, disk))
                         }
                         Phase::DestinationUnavailable { .. } => match judged_now(&BTreeSet::new(), &BTreeMap::new(), disk) {
@@ -1515,8 +1514,7 @@ mod tests {
                 says: "moving, its move's news goes by the move's own stages; once it's over the torrent is as it was, but a check \
                        under way is due again; moved, one that took files already there is checked (but one away, checked once \
                        it's back), and so is one whose files didn't match or that broke (rule 7: the person's stayed behind); \
-                       one missing files whose new place is as its notes keep it is Ready, for the size check to say (#517); \
-                       one whose files didn't match that's missing a file too is Missing files, nothing made (#795)",
+                       one missing files whose new place is as its notes keep it is Ready, for the size check to say (#517)",
                 when: |s, e| moving(&s.phase) && matches!(observed(e), Some(Observation::Move(_))),
                 then: |s, e, r| {
                     let (Phase::Moving { to, stage, was }, Some(Observation::Move(event))) = (&s.phase, observed(e)) else {
@@ -1531,11 +1529,6 @@ mod tests {
                             };
                             let back = match &**was {
                                 Phase::Checking | Phase::CheckDue => check_due(),
-                                Phase::FilesDontMatch { files, gone }
-                                    if finished && !files.is_empty() && !gone.is_empty() && adopted.is_empty() =>
-                                {
-                                    Phase::missing(gone.clone())
-                                }
                                 Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
                                 Phase::Error { .. } if finished => check_due(),
                                 Phase::FilesDontMatch { files, .. }
@@ -1694,6 +1687,17 @@ mod tests {
     fn every_state_reached_from_an_add_is_decided_as_its_row_says() {
         let added = Wants::every().into_iter().map(|wants| State::new(wants, Phase::FetchingInfo)).collect();
         sequences::<Torrent>(added, 30, &rows(), &always());
+    }
+
+    /// Rule 3: one file gone and another not matching is Files don't match, not Missing files; and the
+    /// end of a Move doesn't turn it into Missing files (it's due a check at the new place).
+    #[test]
+    fn files_dont_match_wins_over_a_gone_file_and_a_move_doesnt_change_that() {
+        let was = Phase::FilesDontMatch { files: BTreeSet::from([0]), gone: BTreeMap::from([(1, gone_as())]) };
+        let state = State::new(Wants::Run, was.clone());
+        assert_eq!(state.status(false), Some(Status::FilesDontMatch));
+        let finished = moving::Stage::RemovingOld { adopted: BTreeSet::new() };
+        assert_eq!(moved(&was, &finished, false), check_due());
     }
 
     // Size checks over generated files: three files, each missing or not, and found as no file, a
