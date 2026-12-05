@@ -111,10 +111,9 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   declaration (`menu_bar.rs`; `the_main_menu_shows_the_menu_bars_items_greyed_as_it_greys_them`),
   and the same windows in Window ▸ (Phantom, and Settings while it's open; `the_main_menus_window_list_is_the_macs`).
   What's the Mac's alone (About, Hide, Help's search) is left out.
-- **The menu bar greys what can't be done, so its menus keep their shape; three commands are left
-  out instead**: Cancel Check, Cancel Move and Download Over Them appear in the menu bar, the main
-  menu (☰) and the row menu only while they apply (a check under way, a move under way, a torrent
-  whose files don't match), because greyed they'd be noise in every torrent's menu. A separator left
+- **The menu bar greys what can't be done, so its menus keep their shape; two commands are left
+  out instead**: Cancel Check and Cancel Move appear in the menu bar, the main
+  menu (☰) and the row menu only while they apply (a check under way, a move under way), because greyed they'd be noise in every torrent's menu. A separator left
   with nothing on one side goes with them. The rule is one flag in the command's declaration
   (`hide_when_off`, `commands.rs`), so the surfaces can't differ; behind a dialog they stay listed,
   greyed, as everything else. Enforced: `gui/src/tests/menu_hide.rs`.

@@ -126,7 +126,11 @@ pub fn clash_apply_to_remaining(remaining: usize) -> String {
 
 /// What each of a clash's choices does, as its tooltip: Use existing, Replace, Rename….
 pub fn clash_choice_help() -> [&'static str; 3] {
-    ["Keep the files there; this torrent's go to the Trash", "Move the files there to the Trash", "Move it in under another name"]
+    [
+        "Keep the files there; this torrent's go to the Trash",
+        "Your files go to the Trash, and the torrent's own are downloaded in their place.",
+        "Move it in under another name",
+    ]
 }
 
 /// What differs in a Rename's clash dialog: Rename…'s tooltip, and the name field's button, which

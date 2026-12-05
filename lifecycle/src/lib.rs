@@ -358,7 +358,7 @@ pub fn answer(s: &State, action: Action) -> Answer {
             | A::Move
             | A::Rename
             | A::CancelMove
-            | A::DownloadOver,
+            | A::Replace,
         ) => match decide(s, &Event::Command(action)) {
             Err(why) => refused(why),
             Ok(n) if n != *s || matches!(action, A::SetPriority | A::TrashFiles | A::Remove | A::Delete | A::Move | A::Rename) => {
@@ -377,7 +377,7 @@ pub fn answer(s: &State, action: Action) -> Answer {
                 | A::Move
                 | A::Rename
                 | A::CancelMove
-                | A::DownloadOver
+                | A::Replace
                 | A::Open
                 | A::Reveal => {
                     unreachable!("{action:?} does something")
@@ -433,16 +433,16 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // A Move that waits its turn is the steps' (`undo::view`), not the torrent's: it never is
         // one the lifecycle knows of.
         (_, Command(C::CancelMove)) => Err(Refusal::NotWaitingToMove),
-        // Download over them (#374): the actor moves the files that aren't its own to the Trash
+        // Replace (#374): the actor moves the files that aren't its own to the Trash
         // first; then it's checked, and a torrent wanted running downloads them from nothing. Only where files
         // don't match.
-        (P::FilesDontMatch { files, .. }, Command(C::DownloadOver)) if !files.is_empty() => phase(check_due()),
-        (P::FetchingInfo, Command(C::DownloadOver)) => Err(Refusal::NoInfoYet),
-        (P::FetchFailed { .. }, Command(C::DownloadOver)) => Err(Refusal::FetchFailed),
-        (P::Moving { .. }, Command(C::DownloadOver)) => Err(Refusal::Moving),
-        (P::Deleting { .. }, Command(C::DownloadOver)) => Err(Refusal::Deleting),
-        (P::DeleteFailed { .. }, Command(C::DownloadOver)) => Err(Refusal::PartlyDeleted),
-        (P::Deleted, Command(C::DownloadOver)) => Err(Refusal::NotInList),
+        (P::FilesDontMatch { files, .. }, Command(C::Replace)) if !files.is_empty() => phase(check_due()),
+        (P::FetchingInfo, Command(C::Replace)) => Err(Refusal::NoInfoYet),
+        (P::FetchFailed { .. }, Command(C::Replace)) => Err(Refusal::FetchFailed),
+        (P::Moving { .. }, Command(C::Replace)) => Err(Refusal::Moving),
+        (P::Deleting { .. }, Command(C::Replace)) => Err(Refusal::Deleting),
+        (P::DeleteFailed { .. }, Command(C::Replace)) => Err(Refusal::PartlyDeleted),
+        (P::Deleted, Command(C::Replace)) => Err(Refusal::NotInList),
         (
             P::CheckDue
             | P::Checking
@@ -451,8 +451,8 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
             | P::FilesDontMatch { .. }
             | P::DestinationUnavailable { .. }
             | P::Error { .. },
-            Command(C::DownloadOver),
-        ) => Err(Refusal::NothingToDownloadOver),
+            Command(C::Replace),
+        ) => Err(Refusal::NothingToReplace),
         // Files found not its own (#374) stop it: a check's end and the gate say so of a torrent
         // that's Ready, or whose files don't match already. A stale word anywhere else.
         (P::Ready, Observed(O::DontMatch { files })) if !files.is_empty() => {
@@ -1192,13 +1192,13 @@ mod tests {
     fn rows() -> Vec<Row> {
         vec![
             Row {
-                says: "Download over them checks one whose files don't match, keeping what's wanted, once the actor moved them to the Trash; \
-                       refused anywhere else: nothing is to download over, or it's partly in the Trash",
-                when: |s, e| active(&s.phase) && command(e) == Some(Action::DownloadOver),
+                says: "Replace checks one whose files don't match, keeping what's wanted, once the actor moved them to the Trash; \
+                       refused anywhere else: nothing is to replace, or it's partly in the Trash",
+                when: |s, e| active(&s.phase) && command(e) == Some(Action::Replace),
                 then: |s, _, r| match &s.phase {
                     Phase::FilesDontMatch { files, .. } if !files.is_empty() => becomes(s, r, check_due()),
                     Phase::DeleteFailed { .. } => *r == Err(Refusal::PartlyDeleted),
-                    _ => *r == Err(Refusal::NothingToDownloadOver),
+                    _ => *r == Err(Refusal::NothingToReplace),
                 },
             },
             Row {
@@ -1483,7 +1483,7 @@ mod tests {
                 then: |s, e, r| match command(e).unwrap() {
                     Action::Pause => *r == Ok(State::new(paused(s.wants), s.phase.clone())),
                     Action::Resume => *r == Ok(State::new(Wants::Run, s.phase.clone())),
-                    Action::Check | Action::Move | Action::Rename | Action::DownloadOver => *r == Err(Refusal::Moving),
+                    Action::Check | Action::Move | Action::Rename | Action::Replace => *r == Err(Refusal::Moving),
                     Action::CancelCheck => *r == Err(Refusal::NotChecking),
                     _ => stays(s, r),
                 },
@@ -1596,14 +1596,14 @@ mod tests {
             Row { says: "what the actor sees is never refused", when: all, then: |_, e, r| command(e).is_some() || r.is_ok() },
             Row {
                 says: "a command given twice does nothing the second time; Delete's second is refused, as it's deleting, Cancel \
-                       check's, as it's not checking any more, and Download over them's, as nothing is left to download over",
+                       check's, as it's not checking any more, and Replace's, as nothing is left to replace",
                 when: all,
                 then: |s, e, r| {
                     command(e).is_none()
                         || r.as_ref().ok().is_none_or(|n| match &n.phase {
                             Phase::Deleting { .. } if n != s => decide(n, e) == Err(Refusal::Deleting),
                             _ if command(e) == Some(Action::CancelCheck) => decide(n, e) == Err(Refusal::NotChecking),
-                            _ if command(e) == Some(Action::DownloadOver) => decide(n, e) == Err(Refusal::NothingToDownloadOver),
+                            _ if command(e) == Some(Action::Replace) => decide(n, e) == Err(Refusal::NothingToReplace),
                             _ => decide(n, e).as_ref() == Ok(n),
                         })
                 },

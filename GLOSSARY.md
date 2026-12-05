@@ -70,7 +70,7 @@ file, else less than it had; a piece made of zero bytes alone counts for nothing
 zeros holds it), or it's another file's too (a hard link) while the torrent hasn't all of it. Nothing writes into such a file; only an empty file with nothing known of it is downloaded
 into. Its Status reads **Files don't match** while any file doesn't, else **Missing files** for
 those gone; the details pane marks each file "Doesn't match" or "Missing". No notice is told, then
-or at a launch: the row and the pane say it. **Check** checks it again, **Download over them** puts
+or at a launch: the row and the pane say it. **Check** checks it again, **Replace** puts
 the torrent's own in their place, **Reveal in Finder** shows them, and **Resume** downloads only the
 files gone, so it stops here again while the others don't match. **Delete** moves to the Trash only
 the files that are the torrent's, and leaves the others where they are; so does **Move to…**, or
@@ -187,15 +187,15 @@ Verify a torrent's files on disk against its info, keeping what's valid. A torre
 running downloads whatever is missing; a stopped one stays stopped.
 _Avoid_: recheck, verify, force recheck
 
-**Download over them**:
-For a torrent whose **Files don't match** (in the row menu, the Torrent menu and the palette): each
+**Replace**:
+One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and Resume will). Its tooltip: "Your files go to the Trash, and the torrent's own are downloaded in their place." For a torrent whose **Files don't match**: each
 file at its paths that isn't its own goes to the Trash (nothing is erased; Finder's Put Back brings it
 back), an empty one is made in its place for the torrent, and the torrent is checked: wanted running,
 it downloads them from nothing; paused, it stays paused. Refused, saying its files match, anywhere
 else; and refused whole, naming it ("Used by …"), when one of those files is another torrent's own in
 the list (its note names it): moving it to the Trash would take it from that one. Not undone by ⌘Z.
 One that couldn't go to the Trash stays, and is named.
-_Avoid_: overwrite, replace (for this command), force download
+_Avoid_: overwrite, download over them, force download
 
 **Cancel check**:
 Stop a check that's running (in the row menu, only while the torrent is Checking). Its work is
@@ -349,7 +349,7 @@ start; its undo, cut short, is on the stack again, and run again by ⌘Z.
 _Avoid_: move (for a rename), retitle
 
 **Command**:
-What a client asks of a torrent: Pause, Resume, Check, Cancel check, a priority, Move to Trash (of files), Move to…, Cancel move, Rename…, Download over them, Remove or Delete. Refused,
+What a client asks of a torrent: Pause, Resume, Check, Cancel check, a priority, Move to Trash (of files), Move to…, Cancel move, Rename…, Replace, Remove or Delete. Refused,
 with a reason, when it can't apply. A torrent's **actions** are its commands (and Open and Reveal
 in Finder), each with its **answer**: it does something now, it does nothing (and why: already
 paused, say), or it's refused (and why). Clients offer those that do something, and a disabled

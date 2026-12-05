@@ -190,7 +190,7 @@ enum Allow {
     /// - A matching piece where Phantom had none of the file (#374, "Enough of a match").
     /// - An empty file: the torrent's to write while nothing is known of it (#374, gate PR 6).
     ///
-    /// Download over them takes the person's file to the Trash, whole: nothing of it is written.
+    /// Replace takes the person's file to the Trash, whole: nothing of it is written.
     Yes,
     /// The decisions don't say, or the test can't tell: not judged.
     Unsaid,
@@ -372,8 +372,8 @@ enum Do {
     },
     Undo,
     Add,
-    /// Download over them (#374).
-    DownloadOver,
+    /// Replace (#374).
+    Replace,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1116,7 +1116,7 @@ impl World {
             Do::Check => (Some(Route::Check), false),
             Do::Resume => (Some(Route::Resume), false),
             // The person's files go to the Trash, whole.
-            Do::DownloadOver => (None, true),
+            Do::Replace => (None, true),
             Do::CancelCheck | Do::Pause => (None, false),
             Do::Off { .. } | Do::Normal { .. } => (Some(Route::Priority), false),
             Do::TrashFile { .. } => (Some(Route::Priority), true),
@@ -1165,7 +1165,7 @@ impl World {
             }
             // Of the files gone only (#374): it allows nothing over a person's.
             Do::Resume => TorrentCommand::Resume,
-            Do::DownloadOver => TorrentCommand::DownloadOver,
+            Do::Replace => TorrentCommand::Replace,
             Do::Pause => TorrentCommand::Pause,
             Do::Off { file } | Do::TrashFile { file } => {
                 self.off.insert(file);
@@ -1516,7 +1516,7 @@ impl World {
                 // Files that aren't its own (Phantom's own from before a Remove, say, which no note names any
                 // more) are downloaded over, to the Trash: nothing is erased (#374).
                 let press = match status {
-                    Some(Status::FilesDontMatch) => TorrentCommand::DownloadOver,
+                    Some(Status::FilesDontMatch) => TorrentCommand::Replace,
                     _ => TorrentCommand::Resume,
                 };
                 let _ = self.command(press).await;
@@ -1588,7 +1588,7 @@ fn action() -> impl Strategy<Value = Do> {
         1 => file_at().prop_map(|file| Do::TrashFile { file }),
         3 => Just(Do::Undo),
         3 => Just(Do::Add),
-        2 => Just(Do::DownloadOver),
+        2 => Just(Do::Replace),
     ]
 }
 
@@ -1844,7 +1844,7 @@ closed! {
     another_torrents_file_isnt_downloaded_over_by_an_add: "#374, #380's review", Whole, true, [Step::AddOther];
     an_add_over_another_file_writes_nothing: "file-trust A: first add", Nothing, true, [Step::Do(Do::Remove), put(Same), Step::Do(Do::Add)];
     an_add_downloads_into_an_empty_file: "file-trust A: first add", Nothing, true, [Step::Do(Do::Remove), put(Empty), Step::Do(Do::Add)];
-    a_check_doesnt_download_over_another_file: "file-trust 1, row 9", Whole, true, [put(Same), Step::Do(Do::Check)];
+    a_check_doesnt_replace_another_file: "file-trust 1, row 9", Whole, true, [put(Same), Step::Do(Do::Check)];
     a_check_doesnt_grow_a_shorter_file: "file-trust A: shorter", Whole, true, [put(Shorter), Step::Do(Do::Check)];
     a_move_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Move { replace: false })];
     a_rename_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Rename)];
@@ -1852,11 +1852,11 @@ closed! {
         [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: false }), Step::Settle];
     a_rename_onto_a_persons_file_answered_replace: "step 5 Q2: Rename follows Move", Whole, true,
         [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: true }), Step::Settle];
-    resume_doesnt_grow_a_shorter_file: "#361: Download over them is of the files a check read", Whole, true,
+    resume_doesnt_grow_a_shorter_file: "#361: Replace is of the files a check read", Whole, true,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Do(Do::Resume)];
-    resume_after_a_start_doesnt_take_files_not_checked_since: "#361: Download over them is of the files a check read", Whole, true,
+    resume_after_a_start_doesnt_take_files_not_checked_since: "#361: Replace is of the files a check read", Whole, true,
         [put(Cut), Step::Settle, Step::Crash, Step::Do(Do::Resume)];
-    an_undone_remove_doesnt_download_over_another_file: "file-trust B: undo of Remove", Whole, true,
+    an_undone_remove_doesnt_replace_another_file: "file-trust B: undo of Remove", Whole, true,
         [Step::Do(Do::Remove), put(Same), Step::Do(Do::Undo)];
     a_check_of_one_put_back_doesnt_take_another: "file-trust 1, row 6", Whole, true,
         [Step::By(By::TakeAway { file: 0 }), Step::Settle, Step::By(By::Put { file: 2, kind: Same }), Step::By(By::PutBack { file: 0 })];

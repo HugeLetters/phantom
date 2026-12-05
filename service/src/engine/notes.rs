@@ -5,7 +5,7 @@
 //! - A file is noted **Made** as Phantom makes it at its path (as the torrent is let run, or a write
 //!   into a file set Off that isn't there, or an empty one at its path let write), **Matched** as a
 //!   check that read it ends having found enough of it ([`enough`]), and **Chosen** as the person
-//!   chose to download over the file there (`actor/over.rs`): theirs went to the Trash, and an empty
+//!   chose to replace the file there (`actor/over.rs`): theirs went to the Trash, and an empty
 //!   one was made in its place. The gate (`slots.rs`) writes only into a file its note names, or an
 //!   empty one with none (gate PR 6, closed by default).
 //! - A file let go of (set Off and gone from its path, or moved to the Trash), or set Normal while it
@@ -61,7 +61,7 @@ pub enum Why {
     Made,
     /// A check read it.
     Matched,
-    /// The person chose to download over it (gate PR 6).
+    /// The person chose to replace it (gate PR 6).
     Chosen,
 }
 

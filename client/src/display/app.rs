@@ -182,12 +182,6 @@ pub fn join() -> &'static str {
     "Join"
 }
 
-/// The command that moves the files at a torrent's paths that aren't its own to the Trash and
-/// downloads its own (#374). It acts at once: no "…".
-pub fn download_over() -> &'static str {
-    "Download over them"
-}
-
 /// A file at its path that isn't the torrent's, in the details' Files list (#374).
 pub fn doesnt_match() -> &'static str {
     "Doesn't match"

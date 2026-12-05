@@ -239,7 +239,7 @@ fn edit(s: &Phantom, field: bool, live: bool, settings: bool) -> Menu {
 
 /// `files`: the file list has the focus.
 fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
-    use OnTorrents::{CancelCheck, CancelMove, Check, Delete, DownloadOver, MoveTo, Open, Pause, Remove, Rename, Reveal};
+    use OnTorrents::{CancelCheck, CancelMove, Check, Delete, MoveTo, Open, Pause, Remove, Rename, Reveal};
     let ids = selected_torrents(&s.table);
     let item = |c: OnTorrents, keys: Option<Chord>| {
         // ⌫ and ⌘⌫ are the file list's while it has the focus, so the items showing them show no
@@ -261,7 +261,6 @@ fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
         of(Check),
         of(CancelCheck),
         of(CancelMove),
-        of(DownloadOver),
         sep.clone(),
         of(MoveTo),
         of(Rename),

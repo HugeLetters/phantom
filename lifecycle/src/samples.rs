@@ -153,7 +153,7 @@ pub fn actions() -> Vec<Action> {
             | Action::Move
             | Action::Rename
             | Action::CancelMove
-            | Action::DownloadOver
+            | Action::Replace
             | Action::Open
             | Action::Reveal => {}
         }
@@ -170,7 +170,7 @@ pub fn actions() -> Vec<Action> {
         Action::Move,
         Action::Rename,
         Action::CancelMove,
-        Action::DownloadOver,
+        Action::Replace,
         Action::Open,
         Action::Reveal,
     ];

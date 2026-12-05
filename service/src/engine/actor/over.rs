@@ -1,4 +1,4 @@
-//! Download over them (#374): a torrent whose files don't match moves each file at its paths that
+//! Replace (#374): a torrent whose files don't match moves each file at its paths that
 //! isn't its own to the Trash (the same trashing a Move to Trash does, closing the file as it goes:
 //! nothing reaches it there, and nothing is erased), makes it again, empty, noted Chosen, then is
 //! checked: it downloads them from nothing. Not a step on Undo's stack: Finder's Put Back brings a
@@ -26,7 +26,7 @@ use super::steps::Over;
 use super::undoing::name_of;
 use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
 
-/// How a Download over them's trashing ended: what couldn't go to the Trash, and each file made again
+/// How a Replace's trashing ended: what couldn't go to the Trash, and each file made again
 /// where the person's went (by index; none if it couldn't be made).
 pub(super) struct Ended {
     pub id: TorrentId,
@@ -35,22 +35,22 @@ pub(super) struct Ended {
 }
 
 impl Actor {
-    /// Download over the files of torrent `id` that aren't its own, step `seq`: refused as the command
+    /// Replace the files of torrent `id` that aren't its own, step `seq`: refused as the command
     /// is, before anything moves; else its trashing starts, and [`Actor::over_ended`] answers.
-    pub(super) async fn download_over(&mut self, id: TorrentId, seq: u64) {
-        if let Err(e) = self.start_download_over(id).await {
+    pub(super) async fn replace(&mut self, id: TorrentId, seq: u64) {
+        if let Err(e) = self.start_replace(id).await {
             self.step_ended(seq, id, Over::Finished(None), Err(e));
             return;
         }
         self.overs.insert(id, seq);
     }
 
-    async fn start_download_over(&mut self, id: TorrentId) -> Result<(), Failure> {
+    async fn start_replace(&mut self, id: TorrentId) -> Result<(), Failure> {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
         self.size_check(id).await;
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
-        lifecycle::decide(&torrent.lifecycle, &Event::Command(Action::DownloadOver)).map_err(|why| Failure::torrent(id, why))?;
+        lifecycle::decide(&torrent.lifecycle, &Event::Command(Action::Replace)).map_err(|why| Failure::torrent(id, why))?;
         let record = self.with_info(id)?;
         let theirs = lifecycle::gate::over(&torrent.lifecycle.phase, &self.used_by_others(id, &record.paths()))
             .map_err(|why| Failure::torrent(id, why))?;
@@ -70,7 +70,7 @@ impl Actor {
         Ok(())
     }
 
-    /// A Download over them's trashing ended: each file made again is the torrent's, noted Chosen; one
+    /// A Replace's trashing ended: each file made again is the torrent's, noted Chosen; one
     /// that couldn't be made is still not its own. One that couldn't go to the Trash refuses it, and
     /// the next size check, or a press, finds the rest; else it's checked. Then its lane goes on.
     pub(super) async fn over_ended(&mut self, ended: Ended) {
@@ -103,7 +103,7 @@ impl Actor {
             self.size_check(id).await;
             return Err(Failure::torrent(id, Refusal::FilesNotTrashed { name, kept }));
         }
-        self.event(id, Event::Command(Action::DownloadOver)).await
+        self.event(id, Event::Command(Action::Replace)).await
     }
 
     /// Each of torrent `id`'s files, by index, at whose path, `paths`, is a file another torrent in the
@@ -120,7 +120,7 @@ impl Actor {
         used
     }
 
-    /// Whether a Download over them of torrent `id` is under way.
+    /// Whether a Replace of torrent `id` is under way.
     pub(super) fn downloading_over(&self, id: TorrentId) -> bool {
         self.overs.contains_key(&id)
     }

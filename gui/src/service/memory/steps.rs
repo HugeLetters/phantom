@@ -136,7 +136,7 @@ impl MemoryService {
                 | TorrentCommand::Move { .. }
                 | TorrentCommand::Rename { .. }
                 | TorrentCommand::CancelMove
-                | TorrentCommand::DownloadOver => &[],
+                | TorrentCommand::Replace => &[],
             };
             let has = |i: &usize| self.files.get(&id).is_none_or(|fs| fs.iter().any(|f| f.index == *i));
             // Nothing waits behind a put-back (#468), as in the engine.
@@ -170,7 +170,7 @@ impl MemoryService {
             | TorrentCommand::SetPriority { .. }
             | TorrentCommand::Move { .. }
             | TorrentCommand::CancelMove
-            | TorrentCommand::DownloadOver => None,
+            | TorrentCommand::Replace => None,
         };
         // A Remove or a Delete cancels a move of its torrent first, as it comes (#24).
         if let TorrentCommand::Remove | TorrentCommand::Delete = &command {

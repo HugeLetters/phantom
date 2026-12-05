@@ -1481,7 +1481,6 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
     let kept = vec![Kept { path: path("/to/t"), why: KeptWhy::NoTrash }];
     let taken = CantUndo::PathTaken { path: path("/to/t") };
     let rows: Vec<(R, Option<CantUndo>)> = vec![
-        (R::NameTaken { path: path("/to/t") }, Some(taken.clone())),
         (R::NameOfAnother { path: path("/to/t"), other: "o".into() }, Some(taken.clone())),
         (R::AnothersFiles { path: path("/to/t") }, Some(taken.clone())),
         (not_renamed(NotMoved::Taken { path: path("/to/t") }), Some(taken.clone())),
@@ -1502,7 +1501,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (not_renamed(NotMoved::Cancelled), None),
         (R::NoInfoYet, None),
         (R::NotChecking, None),
-        (R::NothingToDownloadOver, None),
+        (R::NothingToReplace, None),
         (R::UsedBy { other: Named { id: 2, name: "o".into() }, path: path("/to/t") }, None),
         (R::FetchFailed, None),
         (R::NoFile { index: 0 }, None),
@@ -1523,7 +1522,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::NotInList => 0,
             R::NoInfoYet => 1,
             R::NotChecking => 2,
-            R::NothingToDownloadOver => 3,
+            R::NothingToReplace => 3,
             R::UsedBy { .. } => 4,
             R::FetchFailed => 5,
             R::Deleting => 6,
@@ -1543,15 +1542,14 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::AlreadyThere => 20,
             R::NotMoved { .. } => 21,
             R::Unchecked => 22,
-            R::NameTaken { .. } => 23,
-            R::NameOfAnother { .. } => 24,
-            R::OnlyCase => 25,
-            R::OnlyNormalization => 26,
-            R::NotRenamed { .. } => 27,
+            R::NameOfAnother { .. } => 23,
+            R::OnlyCase => 24,
+            R::OnlyNormalization => 25,
+            R::NotRenamed { .. } => 26,
         }
     }
     let kinds: BTreeSet<u8> = rows.iter().map(|(why, _)| kind(why)).collect();
-    assert_eq!(kinds, (0..=27).collect(), "a row for every refusal");
+    assert_eq!(kinds, (0..=26).collect(), "a row for every refusal");
     for (why, want) in rows {
         let want = want.unwrap_or_else(|| CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id: 7, why: why.clone() }) });
         assert_eq!(rename_undo_refused(7, why.clone()), want, "{why:?}");

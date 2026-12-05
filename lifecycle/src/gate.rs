@@ -1,7 +1,7 @@
 //! The gate's decisions (#374, ADR 0015), over plain facts: which files a check's end finds the torrent's own
-//! and which not, which files Download over them takes, which a Delete or a Move takes, and which
+//! and which not, which files Replace takes, which a Delete or a Move takes, and which
 //! file at its path the grant lets librqbit write ([`grant`]). The engine reads the facts from its
-//! disk and its notes; the GUI's fake makes them up. Both decide the check's end, Download over them
+//! disk and its notes; the GUI's fake makes them up. Both decide the check's end, Replace
 //! and what a Delete or a Move takes here, so the fake's tests prove those rules of the engine. The
 //! fake writes nothing, so only the engine asks [`grant`].
 //!
@@ -190,7 +190,7 @@ pub fn mismatched(phase: &Phase) -> BTreeSet<usize> {
     }
 }
 
-/// What Download over them takes of a torrent in `phase`: its files that don't match, by index.
+/// What Replace takes of a torrent in `phase`: its files that don't match, by index.
 /// Refused, naming the first, if another torrent's note names the file at one's path (`others`, by
 /// index: that torrent, and the path): the file is that one's own, and trashing it would take it
 /// from it. Then nothing moves, not even the person's own files beside it.
@@ -685,10 +685,10 @@ mod tests {
         }
     }
 
-    /// Download over them takes the files that don't match, unless one is another torrent's own: then
+    /// Replace takes the files that don't match, unless one is another torrent's own: then
     /// it's refused, naming the first, and takes none.
     #[test]
-    fn download_over_them_takes_the_files_that_dont_match_unless_another_torrent_uses_one() {
+    fn replace_takes_the_files_that_dont_match_unless_another_torrent_uses_one() {
         let phase = Phase::FilesDontMatch { files: BTreeSet::from([0, 2]), gone: BTreeMap::new() };
         assert_eq!(over(&phase, &BTreeMap::new()), Ok(BTreeSet::from([0, 2])));
         let named = |id| (proto::Named { id, name: format!("t{id}") }, proto::AbsolutePath::new(format!("/d/{id}")).unwrap());
