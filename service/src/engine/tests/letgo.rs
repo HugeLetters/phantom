@@ -36,7 +36,7 @@ async fn let_go(engine: &Engine, id: u64) -> bool {
     engine
         .inspect(move |a| {
             let Some(t) = a.torrents.get(&id) else { return false };
-            !t.record.letting_go && matches!(t.lib, Lib::In(_)) && a.off_gone(id).is_empty()
+            !t.record.letting_go && matches!(t.lib, Lib::In(_)) && a.off_gone(id).is_empty() && !a.off_takes_out(id) && t.reading_off.is_empty()
         })
         .await
 }

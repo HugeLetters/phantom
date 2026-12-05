@@ -45,6 +45,11 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      downloading beside a neighbour that isn't downloaded yet
    - **a file it has no note of:** any file's bytes in a block count, so yours beside a neighbour that
      isn't downloaded yet, or is gone, are other bytes, and nothing is written into them (#858)
+   - **a file that changed since Phantom noted it** (another file, or another size or modified time):
+     a piece it shares that doesn't match is charged to it alone, and its neighbours read it as not
+     downloaded yet, so a file that didn't change is never blamed for one that did (#912). A file you
+     set Normal again from its stub (rule 6) counts as changed. With no note to compare, the reading
+     above stays.
 
    The cost: a noted file edited in place while Phantom runs isn't caught by a Check until the next
    start compares it with its note (rule 10).
@@ -76,11 +81,24 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    noted it; then that file's pieces are checked again. If it was Unchecked before, it stays
    Unchecked, and Move is refused until a Check.
 
-6. **Off means not downloaded.** When an Off file disappears from disk, Phantom stops offering its
-   pieces to peers: it takes the torrent out of librqbit and adds it back without them. Other
-   commands on that torrent wait meanwhile. If a crash cuts this short, the torrent is added back
-   fresh at the next start and checked. Setting the file Normal again checks the torrent and
-   downloads what's missing.
+6. **Off means not downloaded.** Phantom never makes or writes a file at an Off file's path. Whenever
+   the file there isn't the torrent's (it changed since Phantom noted it, it's gone, or it was never
+   there), the torrent's file is a **stub** in Phantom's folder (`.phantom`, hidden, in the torrent's
+   folder, on the same drive):
+   - **its part of a piece it shares with a Normal file** is downloaded into the stub, so the Normal
+     file completes and seeds, and the torrent never stops for an Off file.
+   - **a file that changed** is read first, piece by piece (only read, never written): Phantom keeps
+     offering the pieces that still match, copied into the stub if it gets one, and stops offering
+     only those that don't. One that still reads as the torrent's stays where it is, noted anew.
+   - **a file that's gone:** Phantom stops offering its pieces.
+
+   Phantom stops offering pieces by taking the torrent out of librqbit and adding it back without
+   them. Other commands on that torrent wait meanwhile. If a crash cuts this short, the torrent is
+   added back fresh at the next start and checked. The Off file shows Off, with no error, and only what
+   is kept.
+
+   Setting the file Normal again drops its stub and checks the torrent. A file missing is downloaded;
+   one of yours there that changed is Files don't match, and Replace is offered.
 
 7. **A Move decides file by file:**
    - **the torrent's own file at the old place:** carried. One changed since Phantom noted it has its
@@ -94,7 +112,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    behind at the old place.
 
 8. **Nothing is erased.** Phantom only moves files to the Trash, and a Delete takes only the
-   torrent's own files. On a drive without a Trash, it refuses.
+   torrent's own files, its stubs among them. On a drive without a Trash, it refuses. The one
+   exception is Phantom's folder, which holds only Phantom's own files: a Remove deletes the torrent's
+   stubs, and setting a file Normal again or ⌘Z of its Move to Trash deletes its stub.
 
 9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename or setting, also after a restart.**
    The stack keeps the last 20. Running an undo is safe to repeat, file by file:

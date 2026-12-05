@@ -106,7 +106,8 @@ async fn a_longer_file_and_an_incomplete_hard_link_stop_the_torrent_and_are_neve
 }
 
 /// A person's file at the path of a file set Off: the piece it shares with a file the torrent gets
-/// isn't written into it, but kept aside, and the other file completes.
+/// isn't written into it, but kept aside or in its stub in Phantom's folder (rule 6), and the other file
+/// completes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shared_piece_isnt_written_into_a_persons_file_at_an_off_files_path() {
     let dir = temp();
@@ -130,7 +131,8 @@ async fn a_shared_piece_isnt_written_into_a_persons_file_at_an_off_files_path() 
     wait_for(&engine, id, Status::Seeding).await;
     assert!(std::fs::read(downloads.join("pack/a.bin")).unwrap() == a, "complete");
     assert_eq!(as_it_is(&downloads.join("pack/b.bin")), was, "the person's file as it was");
-    assert!(super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string()).is_file(), "kept aside");
+    let aside = super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string());
+    assert!(aside.is_file() || downloads.join("pack/.phantom/b.bin").is_file(), "kept aside, or in its stub");
     // #621: set Normal, it's checked, and what was kept aside over it isn't counted as its own.
     engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Normal }).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
@@ -172,7 +174,10 @@ async fn a_file_missing_a_piece_that_was_had_isnt_the_torrents_however_much_more
             wait_for(&engine, id, Status::Seeding).await;
             assert!(std::fs::read(downloads.join("pack/a.bin")).unwrap() == a, "linked {linked}: a.bin complete");
             let kept = super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string());
-            assert!(kept.is_file(), "linked {linked}: the shared piece kept aside");
+            assert!(
+                kept.is_file() || downloads.join("pack/.phantom/b.bin").is_file(),
+                "linked {linked}: the shared piece kept aside, or in its stub"
+            );
 
             // The person's other file, put in its place.
             let own = bytes(8192, 9);

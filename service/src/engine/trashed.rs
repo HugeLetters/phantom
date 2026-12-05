@@ -469,11 +469,26 @@ pub struct Layout {
     normal: Option<Arc<BTreeSet<usize>>>,
     /// The name of a torrent of one file's file, renamed (#331): librqbit names it as its info does.
     one_file: Option<PathBuf>,
+    /// The stubbed files' stubs in Phantom's folder, by index ([`super::store::Record::stub_path`]): where
+    /// librqbit reads and writes them instead of at their own paths.
+    stubs: Arc<BTreeMap<usize, PathBuf>>,
 }
 
 impl Layout {
     pub fn new(folder: PathBuf, normal: Option<&[usize]>) -> Self {
-        Self { folder, normal: normal.map(|n| Arc::new(n.iter().copied().collect())), one_file: None }
+        Self { folder, normal: normal.map(|n| Arc::new(n.iter().copied().collect())), one_file: None, stubs: Arc::default() }
+    }
+
+    /// Its stubbed files at their stubs, by index.
+    pub fn stubbed(mut self, stubs: BTreeMap<usize, PathBuf>) -> Self {
+        self.stubs = Arc::new(stubs);
+        self
+    }
+
+    /// Where librqbit's file `index`, at `relative` in its output folder as the info names it, is: its
+    /// stub, if it's stubbed.
+    fn of(&self, index: usize, relative: &Path) -> PathBuf {
+        self.stubs.get(&index).cloned().unwrap_or_else(|| self.at(relative))
     }
 
     /// Its one file under `name` in its folder, whatever librqbit calls it: a torrent of one file
@@ -498,8 +513,8 @@ impl Layout {
 /// folder made, no length set. The actor [grants](Slots::grant) the files a torrent gets as it lets it
 /// run. What's written into a closed file goes aside (`parts.rs`), read over it, and into it at its
 /// grant. One that isn't there is made when librqbit writes into it (`O_EXCL`, so never over a file
-/// put there since: that write goes aside too), as for a piece a file set Off shares with a file the
-/// torrent gets (a stub), with the folders to it, but never the destination (#67). Nothing is ever
+/// put there since: that write goes aside too), with the folders to it, but never the destination (#67);
+/// a file set Off only at its stub in Phantom's folder (rule 6: [`Layout::stubbed`]), never at its own path. Nothing is ever
 /// removed but what librqbit asks.
 ///
 /// A file a Move to Trash took is closed as it goes ([`Trashed::take`]): from then on it's one that
@@ -555,7 +570,8 @@ impl Files {
         if written {
             return Ok(());
         }
-        if !self.made(index)? {
+        // A file set Off is never made at its own path (rule 6): only at its stub, once it's stubbed.
+        if (self.layout.is_off(index) && !self.layout.stubs.contains_key(&index)) || !self.made(index)? {
             return self.files.read(index, |_, _| self.keep(index, offset, bufs));
         }
         self.files.read(index, |_, opened| match opened {
@@ -617,7 +633,12 @@ impl Files {
                 Opened::Closed(None) | Opened::HandedOn => {}
             }
             let path = path.context("a padding file is never written")?;
-            make_folders(&self.destination, path.parent().context("a file without a folder")?)?;
+            // Something of the person's where Phantom's folder goes: what's written goes aside.
+            let folders = make_folders(&self.destination, path.parent().context("a file without a folder")?);
+            match folders {
+                Err(_) if self.layout.stubs.contains_key(&index) => return Ok(false),
+                folders => folders?,
+            }
             let file = match new_file(path) {
                 Ok(file) => file,
                 Err(e) if matches!(e.raw_os_error(), Some(libc::EEXIST | libc::ELOOP)) => return Ok(false),
@@ -699,12 +720,13 @@ fn is_link(e: &std::io::Error) -> bool {
 }
 
 /// Whether `name` takes the name of a folder of Phantom's own in a destination: a move's staging
-/// (`.phantom-moving-<hash>`). No torrent's file or folder may. In any case: APFS folds it, so
+/// (`.phantom-moving-<hash>`), or Phantom's folder (`.phantom`, where the stubs are). No torrent's file or
+/// folder may. In any case: APFS folds it, so
 /// `.PHANTOM-Moving-…` (or `.phantom-movinſ-…`, were there an `s`) is the same folder.
 pub(super) fn phantoms(name: &std::ffi::OsStr) -> bool {
     // Upper, then lower: folds what lowering alone keeps apart, as `ſ` from `s`.
     let name: String = name.to_string_lossy().chars().flat_map(char::to_uppercase).flat_map(char::to_lowercase).collect();
-    name.starts_with(".phantom-moving-")
+    name.starts_with(".phantom-moving-") || name == super::store::PHANTOM
 }
 
 /// Makes the folders from `destination` down to `dir`, one at a time, so a destination that's
@@ -746,12 +768,12 @@ impl TorrentStorage for Files {
             marks: Marks::new(piece_length, metadata.file_infos.iter().map(|info| (info.offset_in_torrent, info.len))),
         };
         let mut files = Vec::with_capacity(metadata.file_infos.len());
-        for info in &metadata.file_infos {
+        for (index, info) in metadata.file_infos.iter().enumerate() {
             if info.attrs.padding {
                 files.push((None, Opened::Closed(None)));
                 continue;
             }
-            let path = self.layout.at(&info.relative_filename);
+            let path = self.layout.of(index, &info.relative_filename);
             let file = self.open_closed(&path)?;
             files.push((Some(path), file));
         }
@@ -937,7 +959,7 @@ mod tests {
         let (trashed, trash) = (kept(dir.path()), bin(dir.path()));
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), Some(&[])), dir.path().to_owned());
+        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
         files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         files.pwrite_all(0, 0, &[7; 10]).unwrap();
         assert!(trashed.torrent("t").slots.parts().has(0), "kept aside while it's closed");

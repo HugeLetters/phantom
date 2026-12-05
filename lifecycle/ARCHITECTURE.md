@@ -47,7 +47,7 @@ What a size check finds as plain data (`disk`), and rule 10's compare at a start
 
 ## The gate (`gate`)
 
-`gate`: the gate's decisions over plain facts (#374, [ADR 0015](../docs/adr/0015-one-model-for-files.md)), the engine's and the fake's: what a check's end finds of each file (`judged`: its own or not, from what it reads now: a piece that matches, other bytes, the note, an empty file; no memory of earlier checks), and what a Delete, a Move (`takes`: every file if each at its path is noted, else only the noted) and Replace take.
+`gate`: the gate's decisions over plain facts (#374, [ADR 0015](../docs/adr/0015-one-model-for-files.md)), the engine's and the fake's: what a check's end finds of each file (`judged`: its own or not, from what it reads now: a piece that matches, other bytes, the note, an empty file; no memory of earlier checks), and what a Delete, a Move (`takes`: every file if each at its path is noted, else only the noted) and Replace take. Rule 6's stub (`off`, `off_read`: whether a file set Off is the torrent's where it is, is read first, or is a stub in Phantom's folder) and rule 2's charge of a piece shared with a file that changed since noted (`charged`, over `disk::changed_since_noted`, #912).
 
 Every decision on a file read without its bytes is a row in one of three tables, each row with the rule (1–10) it implements:
 
