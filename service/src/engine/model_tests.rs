@@ -416,8 +416,29 @@ struct Pending {
     /// It moved something.
     moved: bool,
     /// An Undo took its step while it waited (#190): once the gate opens it stops after the item in
-    /// flight, and what it moved goes back.
+    /// flight, and what it moved goes back. A Move to Trash's goes on to its end first (ADR 0015).
     aborted: bool,
+    /// A Move to Trash's, not a Delete's.
+    trash: Option<TrashRun>,
+}
+
+/// A Move to Trash under way: each file asked for with whether it was Off, those still to go, what
+/// went (by item number, and each file's), and how many the trash refused.
+#[derive(Debug, Clone)]
+struct TrashRun {
+    previous: Vec<(usize, bool)>,
+    left: Vec<usize>,
+    items: Vec<usize>,
+    moved_as: BTreeMap<usize, usize>,
+    kept: usize,
+}
+
+/// The pack torrent `id` is.
+fn p_of(torrents: &BTreeMap<TorrentId, Torrent>, id: TorrentId) -> &Pack {
+    match torrents.get(&id) {
+        Some(Torrent::Pack(p)) => p,
+        _ => unreachable!("a pack's torrent"),
+    }
 }
 
 /// What Delete trashes of a pack: its folder whole, or a file of it.
@@ -1258,7 +1279,7 @@ impl Model {
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
             p.stash = p.stash.or(Some(Stash { have: p.have, kept, checking: p.checking }));
         }
-        let mut pending = Pending { id, pack, items, done: 0, kept: Vec::new(), moved: false, aborted: false };
+        let mut pending = Pending { id, pack, items, done: 0, kept: Vec::new(), moved: false, aborted: false, trash: None };
         if self.held && !pending.items.is_empty() {
             self.take(&mut pending);
             let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
@@ -1430,12 +1451,11 @@ impl Model {
         if p.deleting || p.delete_failed || p.unavailable {
             return Answer::Err;
         }
-        let pack = p.pack;
+        let (pack, asked) = (p.pack, files.len());
         // Nothing for a file that isn't at its path (#276): it isn't set Off, nor asked about.
         let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent).collect();
         let files = &files[..];
         let previous: Vec<(usize, bool)> = files.iter().map(|&f| (f, p.off[f])).collect();
-        let mut moved_as: BTreeMap<usize, usize> = BTreeMap::new();
         let live = matches!(p.status(), Status::Seeding | Status::Downloading);
         let changed = files.iter().any(|&f| !p.off[f]);
         let replaced: [bool; FILES] =
@@ -1450,54 +1470,88 @@ impl Model {
         if live && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
             p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
         }
-        let mut items = Vec::new();
-        let mut kept = 0;
-        for &f in files {
-            if self.disk[pack][f] == OnDisk::Absent {
-                continue;
-            }
-            if self.refusing == Some((pack, Some(f))) {
-                kept += 1;
-                continue;
-            }
-            let n = self.next_item;
-            self.next_item += 1;
-            self.in_trash.push(Trashed { n, pack, item: Item::File(f), files: vec![(f, self.disk[pack][f])], litter: false });
-            self.went.insert(n, Went { pack, item: Item::File(f), files: vec![(f, self.inodes[pack][f])], folder: self.folder_ids[pack] });
-            if let Some(Torrent::Pack(p)) = self.torrents.get(&id) {
-                self.trashed_notes.insert(n, p.noted[f]);
-            }
-            self.moved.insert((pack, f));
-            self.disk[pack][f] = OnDisk::Absent;
-            items.push(n);
-            moved_as.insert(f, n);
-            // Closed as it goes: nothing reads it in the Trash. Its pieces are let go of before the step
-            // ends, once the torrent is free (rule 6, `let_go_off_and_gone`).
-            if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
-                p.open[f] = None;
-            }
+        let mut run = TrashRun { previous, left: files.to_vec(), items: Vec::new(), moved_as: BTreeMap::new(), kept: 0 };
+        // Into a held trash, the first file goes and the rest wait for the gate; ⌘Z meanwhile waits
+        // for it (ADR 0015), and a crash drops it.
+        if self.held && !run.left.is_empty() {
+            self.trash_next(id, pack, &mut run);
+            self.undo.push(Undo {
+                press: 0,
+                running: true,
+                id,
+                delete: false,
+                back: Torrent::Pack(whole(p_of(&self.torrents, id))),
+                items: Vec::new(),
+                in_list: true,
+                kept: None,
+                // Told, while it runs, as asked: one per file.
+                files: Some(vec![(0, false, None); asked]),
+            });
+            self.pending.push(Pending {
+                id,
+                pack,
+                items: Vec::new(),
+                done: 0,
+                kept: Vec::new(),
+                moved: true,
+                aborted: false,
+                trash: Some(run),
+            });
+            self.came.push(id);
+            return Answer::Pending;
         }
+        while !run.left.is_empty() {
+            self.trash_next(id, pack, &mut run);
+        }
+        let (answer, entry) = self.trashed_files(id, pack, run);
+        if let Some(entry) = entry {
+            self.undo.push(entry);
+        }
+        answer
+    }
+
+    /// A Move to Trash's next file goes to the trash, unless the trash refuses it.
+    fn trash_next(&mut self, id: TorrentId, pack: usize, run: &mut TrashRun) {
+        let f = run.left.remove(0);
+        if self.disk[pack][f] == OnDisk::Absent {
+            return;
+        }
+        if self.refusing == Some((pack, Some(f))) {
+            run.kept += 1;
+            return;
+        }
+        let n = self.next_item;
+        self.next_item += 1;
+        self.in_trash.push(Trashed { n, pack, item: Item::File(f), files: vec![(f, self.disk[pack][f])], litter: false });
+        self.went.insert(n, Went { pack, item: Item::File(f), files: vec![(f, self.inodes[pack][f])], folder: self.folder_ids[pack] });
+        if let Some(Torrent::Pack(p)) = self.torrents.get(&id) {
+            self.trashed_notes.insert(n, p.noted[f]);
+        }
+        self.moved.insert((pack, f));
+        self.disk[pack][f] = OnDisk::Absent;
+        run.items.push(n);
+        run.moved_as.insert(f, n);
+        // Closed as it goes: nothing reads it in the Trash. Its pieces are let go of before the step
+        // ends, once the torrent is free (rule 6, `let_go_off_and_gone`).
+        if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
+            p.open[f] = None;
+        }
+    }
+
+    /// A Move to Trash's end: its folder tidied, how it's answered, and what undoes it, if it moved
+    /// anything.
+    fn trashed_files(&mut self, id: TorrentId, pack: usize, run: TrashRun) -> (Answer, Option<Undo>) {
+        let TrashRun { previous, items, moved_as, kept, .. } = run;
         // Left with only what the torrent had and Finder's litter, the folder goes.
         if self.folder[pack] && !self.mine[pack] && self.disk[pack].iter().all(|d| *d == OnDisk::Absent) {
             (self.folder[pack], self.litter[pack]) = (false, false);
         }
-        if !items.is_empty() {
-            let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { unreachable!() };
-            let back = Torrent::Pack(whole(p));
+        let entry = (!items.is_empty()).then(|| {
+            let back = Torrent::Pack(whole(p_of(&self.torrents, id)));
             let files = previous.into_iter().map(|(f, off)| (f, off, moved_as.get(&f).copied())).collect();
-            self.undo.push(Undo {
-                press: 0,
-                running: false,
-                id,
-                delete: false,
-                back,
-                items,
-                in_list: true,
-                kept: None,
-                files: Some(files),
-            });
-        }
-        if kept > 0 { Answer::Err } else { Answer::Ok }
+            Undo { press: 0, running: false, id, delete: false, back, items, in_list: true, kept: None, files: Some(files) }
+        });
+        (if kept > 0 { Answer::Err } else { Answer::Ok }, entry)
     }
 
     /// Undo: the top step, at once (#190): a Delete waiting at the gate is aborted, and answered once
@@ -1515,7 +1569,7 @@ impl Model {
         }
         let undo = parts.pop().expect("one");
         if undo.running {
-            let pending = self.pending.iter_mut().find(|p| p.id == undo.id).expect("a running step's Delete waits");
+            let pending = self.pending.iter_mut().find(|p| p.id == undo.id).expect("a running step waits at the gate");
             pending.aborted = true;
             self.aborts.push(undo.id);
             return Answer::Pending;
@@ -1796,6 +1850,25 @@ impl Model {
         pending.sort_by_key(|p| asked.iter().position(|id| *id == p.id).unwrap_or(usize::MAX));
         let came = self.came.clone();
         for mut pending in pending {
+            // A Move to Trash goes on to its end, ⌘Z or not (ADR 0015); then one ⌘Z took is undone.
+            if let Some(mut run) = pending.trash.take() {
+                let (id, pack) = (pending.id, pending.pack);
+                while !run.left.is_empty() {
+                    self.trash_next(id, pack, &mut run);
+                }
+                let (answer, entry) = self.trashed_files(id, pack, run);
+                match pending.aborted {
+                    true => {
+                        deletes.push((came.iter().position(|c| *c == id), Answer::Err));
+                        undos.push(entry.map_or(Answer::Ok, |entry| self.undo_entry(entry)));
+                    }
+                    false => {
+                        self.place(id, entry);
+                        deletes.push((came.iter().position(|c| *c == id), answer));
+                    }
+                }
+                continue;
+            }
             match pending.aborted {
                 true => pending.kept.extend(pending.items[pending.done..].iter().copied()),
                 false => {
@@ -1831,6 +1904,12 @@ impl Model {
         (self.came, self.aborts) = (Vec::new(), Vec::new());
         let mut aborted = Vec::new();
         for mut pending in std::mem::take(&mut self.pending) {
+            // A Move to Trash cut short is dropped (ADR 0015): what went stays in the trash, and the
+            // files it set Off stay so; the start judges the torrent (rule 10).
+            if pending.trash.is_some() {
+                self.undo.retain(|u| !(u.running && u.id == pending.id));
+                continue;
+            }
             if !pending.aborted {
                 while pending.done < pending.items.len() {
                     self.take(&mut pending);
@@ -2102,6 +2181,7 @@ impl Model {
         let parts = self.undo.iter().map(|u| {
             let id = u.id;
             let action = match (u.delete, &u.files) {
+                (_, Some(files)) if u.running => proto::UndoAction::TrashFiles { count: files.len() },
                 (_, Some(_)) => proto::UndoAction::TrashFiles { count: u.items.len() },
                 (true, None) => proto::UndoAction::Delete,
                 (false, None) => proto::UndoAction::Remove,
@@ -2431,6 +2511,15 @@ impl ReferenceStateMachine for EngineModel {
         if model.held && !listed_packs.is_empty() {
             steps.push((10, proptest::sample::select(listed_packs.clone()).prop_map(Step::Delete).boxed()));
         }
+        // Or a Move to Trash, which ⌘Z waits for and a crash drops (ADR 0015).
+        if model.held && model.pending.is_empty() && !listed_packs.is_empty() {
+            steps.push((
+                4,
+                (proptest::sample::select(listed_packs.clone()), proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 1..=FILES))
+                    .prop_map(|(id, files)| Step::TrashFiles { id, files })
+                    .boxed(),
+            ));
+        }
         // Less often once one is aborted: what's asked of it next is the rarer case.
         if !model.pending.is_empty() {
             let often = if model.pending.iter().any(|p| p.aborted) { 2 } else { 4 };
@@ -2684,6 +2773,15 @@ impl ReferenceStateMachine for EngineModel {
                 ok
             });
         }
+        // A Move to Trash held at the gate: ⌘Z on it (which waits for it), the gate opening, or a crash.
+        if model.pending.iter().any(|p| p.trash.is_some()) {
+            return match step {
+                Step::Undo => model.undo.last().is_some_and(|u| u.running) && !model.checks_held,
+                Step::ReleaseTrash => true,
+                Step::Kill => !checking && !model.checks_held && restorable(model),
+                _ => false,
+            };
+        }
         match step {
             Step::DeleteFile { .. }
             | Step::PutBack { .. }
@@ -2738,7 +2836,17 @@ impl ReferenceStateMachine for EngineModel {
             Step::Add { pack: Some(k), .. } if touches(*k) => false,
             // The trash's gate would hold it half done, with its torrent's other commands waiting (a
             // race test covers that).
-            Step::TrashFiles { .. } => !model.held,
+            // Into a held trash, alone at the gate, its first file taken (none the trash refuses).
+            Step::TrashFiles { id, .. } => {
+                !model.held
+                    || (model.pending.is_empty()
+                        && !model.checks_held
+                        && !checking
+                        && model
+                            .torrents
+                            .get(id)
+                            .is_some_and(|t| matches!(t, Torrent::Pack(p) if model.refusing.is_none_or(|(k, _)| k != p.pack))))
+            }
             // The put-back passes the trash's gate too: with it held, only the Delete waiting on top
             // is undone, aborted. And not while checks are held: librqbit reads a piece of each
             // file it says it has of the torrent it adds back, through their gate, and what that
@@ -3983,6 +4091,18 @@ impl StateMachineTest for EngineModel {
             Step::Delete(id) => ok(sut.call(engine.command(*id, TorrentCommand::Delete))),
             Step::SetPriority { id, file, priority } => {
                 ok(sut.call(engine.command(*id, TorrentCommand::SetPriority { files: vec![*file], priority: *priority })))
+            }
+            // Waits at the gate after its first file, as a Delete does.
+            Step::TrashFiles { id, files } if model.answer == Answer::Pending => {
+                let waiting = super::trash::waiters(&sut.gate);
+                let later = sut.rt.block_on(engine.sent(*id, TorrentCommand::TrashFiles { files: files.clone() }));
+                sut.pending.push(sut.rt.spawn(later));
+                let deadline = Instant::now() + SETTLE;
+                while super::trash::waiters(&sut.gate) <= waiting {
+                    assert!(Instant::now() < deadline, "the Move to Trash of torrent {id} didn't reach the trash's gate in {SETTLE:?}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Answer::Pending
             }
             Step::TrashFiles { id, files } => ok(sut.call(engine.command(*id, TorrentCommand::TrashFiles { files: files.clone() }))),
             Step::DeleteFile { pack, file } => {
