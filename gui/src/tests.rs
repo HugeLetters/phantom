@@ -1813,7 +1813,7 @@ fn a_v2_only_torrent_file_is_refused_with_its_own_words() {
         vec![[
             "Couldn't add the torrent",
             "v2.torrent",
-            "This torrent uses BitTorrent v2 only, which Phantom doesn't support yet.",
+            "BitTorrent v2 only torrents are not supported yet.",
             "Try again"
         ]]
     );
