@@ -55,8 +55,8 @@ async fn a_check_of_a_stopped_torrent_changes_nothing_on_disk() {
     engine.stop().await;
 }
 
-/// A file longer than the torrent's is missing, and one with another name too (a hard link) that isn't
-/// whole doesn't match (#374, the hard-link rule): Files don't match, after Check and Resume too, and
+/// A file longer than the torrent's (#903) and one with another name too (a hard link) that isn't
+/// whole (#374, the hard-link rule) don't match: Files don't match, after Check and Resume too, and
 /// neither is written. One whole with another name seeds.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_longer_file_and_an_incomplete_hard_link_stop_the_torrent_and_are_never_written() {
@@ -78,8 +78,8 @@ async fn a_longer_file_and_an_incomplete_hard_link_stop_the_torrent_and_are_neve
         marks.sort();
         marks
     };
-    let want = vec![("a.bin".into(), true, false), ("b.bin".into(), false, true)];
-    assert_eq!(marks(engine.details(id).await.unwrap().files), want, "longer: gone; linked: not its own");
+    let want = vec![("a.bin".into(), false, true), ("b.bin".into(), false, true)];
+    assert_eq!(marks(engine.details(id).await.unwrap().files), want, "longer, and linked: there, not its own");
     for command in [TorrentCommand::Check, TorrentCommand::Resume] {
         let sent = engine.command(id, command.clone()).await;
         match command {

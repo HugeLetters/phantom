@@ -249,11 +249,10 @@ pub enum Grant {
     Adopt,
     /// Whole, and another file's too: nothing is to be written, so it stays read only.
     Read,
-    /// A size check finds it Missing files: longer than the torrent's file, it can't be its; or a file
-    /// the torrent gets that a note names is gone (#864).
+    /// A size check finds it Missing files: a file the torrent gets that a note names is gone (#864).
     Missing,
-    /// The person's: no note names it and it isn't empty, or it's a hard link while incomplete. Its
-    /// files don't match.
+    /// The person's: no note names it and it isn't empty, it's longer than the torrent's file (#903),
+    /// or it's a hard link while incomplete. Its files don't match.
     Theirs,
 }
 
@@ -391,7 +390,7 @@ impl File {
 pub fn may(act: Act, file: &File, asked: bool) -> May {
     use {Act::*, Linked as L, May::*, Noted as N, Status as S, There as T};
     match (act, file.note, file.at) {
-        (Write | Adopt, _, T::File { too_long: true, .. }) => Deny(S::MissingFiles),    // rule 3: longer than the torrent's, it can't be its (#374)
+        (Write | Adopt, _, T::File { too_long: true, .. }) => Deny(S::FilesDontMatch),  // rule 2: longer than the torrent's, it can't be its (#374, #903)
         (Write | Adopt, _, T::File { linked: L::Whole, .. }) => Deny(S::AsIs),          // rule 1: another file's too, whole: it seeds, read only
         (Write | Adopt, _, T::File { linked: L::Incomplete, .. }) => Deny(S::FilesDontMatch), // rule 1: another file's too: written, it would change
         (Make, N::None, T::Nothing) | (Write, N::Same, T::File { .. }) | (Adopt, N::None | N::Differs, T::File { empty: true, .. })
@@ -452,8 +451,9 @@ pub struct Torrent {
     pub away: bool,
     /// A file set Off is gone, and librqbit may offer its pieces: it's let go of first (rule 6).
     pub off_gone: bool,
-    /// A file at a path is of a size it can't have (`disk::Disk::any_impossible`).
-    pub impossible: bool,
+    /// A file at a path can't be the torrent's as it was: of a size it can't have, or a hard link while
+    /// incomplete (`disk::Disk::any_doesnt_match`).
+    pub dont_match: bool,
     /// librqbit's check since the torrent was added is over, and what it read isn't noted yet.
     pub unnoted: bool,
     /// Every file it compares is as its note keeps it ([`as_kept`]).
@@ -469,7 +469,7 @@ pub fn may_all(act: All, torrent: &Torrent) -> May {
     match act {
         Start if torrent.away => Deny(S::DestinationUnavailable),    // rule 3: nothing of it can be read nor written, nor checked (#890)
         Start if torrent.off_gone => Deny(S::LettingGo),             // rule 6: librqbit would offer pieces it can't read (#234)
-        Start if torrent.impossible => Deny(S::MissingFiles),        // rule 3: nothing is written into it till a size check (#374)
+        Start if torrent.dont_match => Deny(S::FilesDontMatch),      // rule 2: nothing is written into it till a size check (#374, #903)
         Start if torrent.unnoted => Deny(S::Waits),                  // rule 1: what the check read is noted first, at the next event
         Start => Allow,
         ResumeWithoutCheck if !torrent.pieces => Deny(S::CheckDue),  // rule 10: nothing to resume from
@@ -494,8 +494,8 @@ mod tests {
             ("empty, the note names another: it counts as none", file(0, Noted::Differs), Grant::Adopt),
             ("no note, not empty", file(5, Noted::None), Grant::Theirs),
             ("the note names another", file(5, Noted::Differs), Grant::Theirs),
-            ("longer than the torrent's, noted", file(11, Noted::Same), Grant::Missing),
-            ("longer than the torrent's, made just now", Opened { made_now: true, ..file(11, Noted::None) }, Grant::Missing),
+            ("longer than the torrent's, noted (#903)", file(11, Noted::Same), Grant::Theirs),
+            ("longer than the torrent's, made just now", Opened { made_now: true, ..file(11, Noted::None) }, Grant::Theirs),
             ("a hard link, incomplete", Opened { linked: true, ..file(5, Noted::Same) }, Grant::Theirs),
             ("a hard link, whole", Opened { linked: true, complete: true, ..file(10, Noted::Same) }, Grant::Read),
             ("its own, a noted file gone (#864)", Opened { gone: true, ..file(5, Noted::Same) }, Grant::Missing),
@@ -531,8 +531,8 @@ mod tests {
             ("make, no note", Make, file(N::None, T::Nothing), false, Allow),
             ("make, noted and gone (#757)", Make, file(N::Differs, T::Nothing), false, Deny(S::MissingFiles)),
             ("make over a file", Make, file(N::None, plain), false, Deny(S::Taken)),
-            ("write, too long", Write, file(N::Same, sized(false, true, L::No)), false, Deny(S::MissingFiles)),
-            ("adopt, too long", Adopt, file(N::None, sized(false, true, L::No)), false, Deny(S::MissingFiles)),
+            ("write, too long (#903)", Write, file(N::Same, sized(false, true, L::No)), false, Deny(S::FilesDontMatch)),
+            ("adopt, too long (#903)", Adopt, file(N::None, sized(false, true, L::No)), false, Deny(S::FilesDontMatch)),
             ("write, a whole hard link", Write, file(N::Same, sized(false, false, L::Whole)), false, Deny(S::AsIs)),
             ("write, an incomplete hard link", Write, file(N::Same, sized(false, false, L::Incomplete)), false, Deny(S::FilesDontMatch)),
             ("adopt, an empty hard link", Adopt, file(N::None, sized(true, false, L::Incomplete)), false, Deny(S::FilesDontMatch)),
@@ -586,11 +586,16 @@ mod tests {
             (
                 "start, its destination away",
                 Start,
-                Torrent { away: true, off_gone: true, impossible: true, unnoted: true, ..t },
+                Torrent { away: true, off_gone: true, dont_match: true, unnoted: true, ..t },
                 Deny(S::DestinationUnavailable),
             ),
-            ("start, a let-go first", Start, Torrent { off_gone: true, impossible: true, unnoted: true, ..t }, Deny(S::LettingGo)),
-            ("start, a size it can't have", Start, Torrent { impossible: true, unnoted: true, ..t }, Deny(S::MissingFiles)),
+            ("start, a let-go first", Start, Torrent { off_gone: true, dont_match: true, unnoted: true, ..t }, Deny(S::LettingGo)),
+            (
+                "start, a file that can't be its own (#903)",
+                Start,
+                Torrent { dont_match: true, unnoted: true, ..t },
+                Deny(S::FilesDontMatch),
+            ),
             ("start, its check not noted yet", Start, Torrent { unnoted: true, ..t }, Deny(S::Waits)),
             ("start", Start, t, Allow),
             ("resume, no pieces", ResumeWithoutCheck, Torrent { as_kept: true, ..t }, Deny(S::CheckDue)),

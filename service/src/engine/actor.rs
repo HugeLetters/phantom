@@ -1214,7 +1214,7 @@ impl Actor {
             // What Undo needs of a Delete is kept until it's over: a Delete that moved nothing
             // leaves nothing to undo.
             let undoable = matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::DeleteFailed { .. } | Phase::Deleted);
-            // Back with a file of a size it can't have: whatever makes it run again, the rest is checked
+            // Back with a file that can't be its own: whatever makes it run again, the rest is checked
             // in full, as any that was away (one away at a start still has its pieces saved). Before
             // it's saved as missing: a crash between leaves one checked in full, not pieces trusted.
             if matches!((&before, &torrent.lifecycle.phase), (Phase::DestinationUnavailable { .. }, Phase::FilesDontMatch { .. })) {
@@ -1331,8 +1331,8 @@ impl Actor {
                 // Not till the gate lets it, as a whole (`gate::may_all`): it starts once what keeps it
                 // from starting is over (a let-go, a size check, the noting of its check).
                 (lib::Do::Start, Some(_)) if self.may_start(id, torrent) != gate::May::Allow => return Ok(()),
-                // Nor is a file of a size it can't have handed to it as it runs: it would be downloaded
-                // into until the next size check, which makes it Missing files, or, put right by then,
+                // Nor is a file that can't be its own handed to it as it runs: it would be downloaded
+                // into until the next size check, which makes its files not match, or, put right by then,
                 // carries this out.
                 (lib::Do::Priorities, Some(handle)) if handle.live().is_some() && self.may_run(id) != gate::May::Allow => return Ok(()),
                 (lib::Do::Start, Some(handle)) => {
@@ -1380,8 +1380,8 @@ impl Actor {
     /// Lets librqbit write the files `files` of torrent `id` (those it's to get), each if it's still the
     /// file its check read ([`Trashed::grant`](super::trashed::Trashed::grant)), off the actor. Whether
     /// every one may be: if not, another file at a path makes the check due again (it's added again),
-    /// one that isn't the torrent's own makes its files not match (#374), one of a size it can't have is
-    /// size-checked, which finds it Missing files; one that can't be opened is an Error.
+    /// one that isn't the torrent's own (or is longer than its file, #903) makes its files not match (#374),
+    /// one gone is size-checked, which finds it Missing files; one that can't be opened is an Error.
     async fn grant(&mut self, id: TorrentId, handle: &Held, files: &BTreeSet<usize>) -> Result<bool, Failure> {
         let Some(torrent) = self.torrents.get(&id) else { return Ok(false) };
         let Some(info) = &torrent.record.info else { return Ok(true) };
@@ -1928,9 +1928,9 @@ impl Actor {
         notes::resumes(as_kept, pieces) == gate::May::Allow
     }
 
-    /// Whether a size check now finds a file [of a size it can't have](files::Disk::any_impossible).
-    fn any_impossible(&self, id: TorrentId) -> bool {
-        matches!(self.size_checked(id), Some(Observation::Files(disk)) if disk.any_impossible())
+    /// Whether a size check now finds a file [that can't be the torrent's as it was](files::Disk::any_doesnt_match).
+    fn any_doesnt_match(&self, id: TorrentId) -> bool {
+        matches!(self.size_checked(id), Some(Observation::Files(disk)) if disk.any_doesnt_match())
     }
 
     /// Whether the gate lets torrent `id` (`torrent`) start ([`gate::may_all`]), decided once before its
@@ -1939,7 +1939,7 @@ impl Actor {
         let facts = gate::Torrent {
             away: self.away(id),
             off_gone: !self.off_gone(id).is_empty(),
-            impossible: self.any_impossible(id),
+            dont_match: self.any_doesnt_match(id),
             unnoted: check_over(torrent, &self.session_folder()).is_some(),
             ..Default::default()
         };
@@ -1949,7 +1949,7 @@ impl Actor {
     /// Whether the gate lets a file of running torrent `id` be handed to it: only what's at its paths
     /// counts ([`gate::may_all`]).
     fn may_run(&self, id: TorrentId) -> gate::May {
-        gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), impossible: self.any_impossible(id), ..Default::default() })
+        gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), dont_match: self.any_doesnt_match(id), ..Default::default() })
     }
 
     /// Whether torrent `id`'s destination can't be reached now: the gate's fact ([`gate::Torrent::away`]).

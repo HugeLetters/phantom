@@ -4,12 +4,14 @@
 //!
 //! - A size check reports a [`Disk`]: the files a torrent is getting (only those whose priority
 //!   is Normal) and what's at each one's path; the machine (`machine/`) decides what it means.
-//!   [`Found::is_missing`] says a file isn't on disk as it must be: nothing is at its path,
+//!   [`Found::is_missing`] says a file isn't on disk as it must be: nothing is at its path, or
 //!   something other than a file is (a symbolic link too, even to one: Phantom's storage never
-//!   follows it, #267), or the file's size is one it can't have: larger than its
-//!   full size, or smaller than the bytes librqbit has of it (pieces are written in place, so a file is at least as long as the end of
-//!   the last piece it has; after a check librqbit sets each Normal file to its full size). A file
-//!   replaced by another of a size that fits isn't caught: that's what Check is for.
+//!   follows it, #267). [`Found::doesnt_match`] says a file is there that can't be the torrent's as
+//!   it was, its size one it can't have: larger than its full size, or smaller than the bytes
+//!   librqbit has of it (pieces are written in place, so a file is at least as long as the end of
+//!   the last piece it has; after a check librqbit sets each Normal file to its full size). Its files
+//!   don't match (#903). A file replaced by another of a size that fits isn't caught: that's what
+//!   Check is for.
 //! - A missing file is remembered as [`Gone`]: what librqbit had of it. Once a file of a size it
 //!   can have is at its path, a check reads it, and the gate judges whether it's the torrent's
 //!   (`lifecycle::gate::judged`).
@@ -929,14 +931,15 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_missing_when_gone_or_of_a_size_it_cannot_have() {
+    fn a_file_is_missing_when_gone_and_doesnt_match_when_of_a_size_it_cannot_have() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [0; 100]).unwrap();
-        assert!(!found(path.clone(), 100, 100).is_missing(), "complete");
-        assert!(!found(path.clone(), 200, 50).is_missing(), "partly downloaded, written up to 100");
-        assert!(found(path.clone(), 50, 0).is_missing(), "larger than it can be");
-        assert!(found(path.clone(), 200, 150).is_missing(), "shorter than what librqbit has of it");
+        let there = |found: Found| (found.is_missing(), found.doesnt_match());
+        assert_eq!(there(found(path.clone(), 100, 100)), (false, false), "complete");
+        assert_eq!(there(found(path.clone(), 200, 50)), (false, false), "partly downloaded, written up to 100");
+        assert_eq!(there(found(path.clone(), 50, 0)), (false, true), "larger than it can be (#903)");
+        assert_eq!(there(found(path.clone(), 200, 150)), (false, true), "shorter than what librqbit has of it (#903)");
         assert!(!found(dir.path().join("b.bin"), 100, 0).is_missing(), "gone, but nothing was downloaded: made as it starts");
         assert!(found(dir.path().join("b.bin"), 100, 1).is_missing(), "gone");
         assert!(found(dir.path().to_owned(), 100, 0).is_missing(), "a folder in its place");

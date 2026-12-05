@@ -1,5 +1,6 @@
 //! #374: a file at a torrent's path that's longer than the torrent's is never cut short, nor made
-//! longer if it's shorter than what was had: it's Missing files, its bytes as they were.
+//! longer if it's shorter than what was had: its files don't match (#903: it's there, so it isn't
+//! Missing files), its bytes as they were.
 
 use super::*;
 
@@ -48,11 +49,16 @@ async fn longer_file(way: Way) {
         Way::Add => {}
         Way::Check | Way::Resume => {
             put();
-            wait_for(&engine, id, Status::MissingFiles).await;
+            wait_for(&engine, id, Status::FilesDontMatch).await;
             let before = librqbit_torrent(&engine, id).await;
-            let press = if way == Way::Check { TorrentCommand::Check } else { TorrentCommand::Resume };
-            engine.command(id, press).await.unwrap();
-            assert_ne!(librqbit_torrent(&engine, id).await, before, "checked");
+            if way == Way::Check {
+                engine.command(id, TorrentCommand::Check).await.unwrap();
+                assert_ne!(librqbit_torrent(&engine, id).await, before, "checked");
+            } else {
+                // Files don't match: Resume asks first (rule 4), and nothing is checked.
+                let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
+                assert_eq!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst);
+            }
         }
         Way::DestinationBack | Way::DestinationBackSinceStart => {
             std::fs::rename(&here, &away).unwrap();
@@ -108,9 +114,9 @@ async fn longer_file(way: Way) {
             engine.command(id, TorrentCommand::Move { to, clash: Some(answered), name: None }).await.unwrap();
         }
     }
-    // It may be Missing files before what was asked too: once that has begun.
+    // Its files may not match before what was asked too: once that has begun.
     size_checks(&engine, 2).await;
-    wait_for(&engine, id, Status::MissingFiles).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     let now = std::fs::read(&path).unwrap();
     assert!(now == theirs, "{way:?}: {} bytes, not the {} put there", now.len(), theirs.len());
     engine.stop().await;
@@ -185,9 +191,11 @@ async fn source_back_with(dir: &Path, source: AddSource, put: &[u8], started: St
     (engine, id, added)
 }
 
-/// Not added to librqbit, so nothing of it is written, until the own file is back.
+/// Not added to librqbit, so nothing of it is written: its files don't match, a file being there
+/// (#903), empty too, as it's shorter than what was had. They still don't once its own file is back,
+/// as with any file found not its own: the person's Check reads it, and it seeds.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_of_an_impossible_size_as_its_destination_is_back_is_missing_until_its_own_is_back() {
+async fn a_file_of_an_impossible_size_as_its_destination_is_back_doesnt_match_until_its_own_is_back() {
     let own: Vec<u8> = (0..2 * PIECE).map(|n| (n * 7 + 31) as u8).collect();
     let puts = [longer(&own), own[..PIECE + 10].to_vec(), Vec::new()];
     let cases = STARTED.into_iter().flat_map(|started| puts.clone().map(|put| (started, put)));
@@ -196,10 +204,14 @@ async fn a_file_of_an_impossible_size_as_its_destination_is_back_is_missing_unti
         async move {
             let case = format!("{} bytes, {started:?}", put.len());
             let (dir, engine, id, added) = back_with(&put, started).await;
-            assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "{case}");
+            assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
             assert!(std::fs::read(file(dir.path(), "b.bin")).unwrap() == put, "{case}: as it was put there");
             assert_eq!(librqbit_torrent(&engine, id).await, added, "{case}: not added, so not checked");
             std::fs::write(file(dir.path(), "b.bin"), &own).unwrap();
+            // Its files still don't match while it's there: the person's Check reads it.
+            size_checks(&engine, 2).await;
+            assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}: its own back");
+            engine.command(id, TorrentCommand::Check).await.unwrap();
             wait_for(&engine, id, Status::Seeding).await;
             engine.stop().await;
         }
@@ -207,10 +219,12 @@ async fn a_file_of_an_impossible_size_as_its_destination_is_back_is_missing_unti
     .await;
 }
 
-/// The person's own file, cut off by a drive pulled as it was written: Resume, or Check and Resume
-/// of one paused meanwhile, keeps what's valid of it and downloads the rest.
+/// The person's own file, cut off by a drive pulled as it was written: shorter than what was had, its
+/// files don't match (#903), whether a crash or the person cut it. Replace, of one running or paused
+/// meanwhile, keeps the pieces of it that still match, sends it whole to the Trash, and downloads the
+/// rest.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_cut_off_as_its_drive_went_is_checked_and_downloaded_by_resume() {
+async fn a_file_cut_off_as_its_drive_went_doesnt_match_and_replace_keeps_what_matches() {
     let cases = STARTED.into_iter().flat_map(|started| [false, true].map(|paused| (started, paused)));
     side_by_side(WIDTH, cases, |(started, paused)| async move {
         let case = format!("{started:?}, paused {paused}");
@@ -227,16 +241,15 @@ async fn a_file_cut_off_as_its_drive_went_is_checked_and_downloaded_by_resume() 
         let (_seeder, torrent, _, _) = seed(dir, &seeded, PIECE as u32).await;
         let cut = whole(2)[..PIECE + 10].to_vec();
         let (engine, id, _) = source_back_with(dir, AddSource::TorrentFile(torrent), &cut, started).await;
-        assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "{case}");
+        assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
         assert!(std::fs::read(file(dir, "b.bin")).unwrap() == cut, "{case}: as it was");
         if paused {
             engine.command(id, TorrentCommand::Pause).await.unwrap();
-            engine.command(id, TorrentCommand::Check).await.unwrap();
-            wait_for(&engine, id, Status::Paused).await;
-            let b = files_on(&engine, id).await[1].clone();
-            assert_eq!(b, ("b.bin".into(), Some(PIECE as u64), false), "{case}: its whole piece kept");
         }
-        engine.command(id, TorrentCommand::Resume).await.unwrap();
+        let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
+        assert_eq!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst, "{case}: no resume by itself");
+        engine.command(id, TorrentCommand::Replace).await.unwrap();
+        assert_eq!(super::deny::trashed(dir), [cut.clone()], "{case}: the cut file, whole, in the Trash");
         wait_for(&engine, id, Status::Seeding).await;
         for (i, name) in ["a.bin", "b.bin", "c.bin"].iter().enumerate() {
             assert!(std::fs::read(file(dir, name)).unwrap() == whole(i + 1), "{case}: {name}");
@@ -268,7 +281,7 @@ async fn a_longer_file_set_normal_isnt_given_to_librqbit_while_it_runs() {
     std::fs::write(file(dir, "b.bin"), &theirs).unwrap();
     let longer = set(Priority::Normal).await;
     assert_eq!(longer, off, "not given while it ran");
-    wait_for(&engine, id, Status::MissingFiles).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     // The way out: set Off, the rest runs.
     set(Priority::Off).await;
     wait_for(&engine, id, Status::Seeding).await;
@@ -308,11 +321,11 @@ async fn a_check_of_a_torrent_with_a_longer_file_ends_without_starting_it() {
     wait_for(&engine, id, Status::Seeding).await;
     let theirs = longer(&std::fs::read(file(dir, "b.bin")).unwrap());
     std::fs::write(file(dir, "b.bin"), &theirs).unwrap();
-    wait_for(&engine, id, Status::MissingFiles).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     let counts = || engine.inspect(move |a| (a.torrents[&id].added, a.torrents[&id].started));
     let (added, started) = counts().await;
     engine.command(id, TorrentCommand::Check).await.unwrap();
-    wait_for(&engine, id, Status::MissingFiles).await;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
     assert_eq!(counts().await, (added + 1, started), "checked, not started");
     engine.stop().await;
 }

@@ -46,3 +46,119 @@ async fn a_file_changed_in_place_while_out_is_checked_in_full_at_the_start_and_s
     assert_eq!(std::fs::read(downloads.join("pack/a.bin")).unwrap(), a);
     engine.stop().await;
 }
+
+/// How a person edits a file in a text editor.
+#[derive(Debug, Clone, Copy)]
+enum Edit {
+    /// Writes the whole file anew beside it and renames it over the old one: a new file (#903).
+    Replaced,
+    /// Writes into the file there.
+    InPlace,
+}
+
+/// The edit `edit` of the file at `path`: `bytes` instead of its own.
+fn edit(path: &Path, edit: Edit, bytes: &[u8]) {
+    match edit {
+        Edit::Replaced => {
+            let new = path.with_extension("saving");
+            std::fs::write(&new, bytes).unwrap();
+            std::fs::rename(&new, path).unwrap();
+        }
+        Edit::InPlace => {
+            use std::io::Write;
+            std::fs::OpenOptions::new().write(true).truncate(true).open(path).unwrap().write_all(bytes).unwrap();
+        }
+    }
+}
+
+/// #903: a seeding torrent's file edited by a person while Phantom is off (a line changed, or one
+/// added at its end), by a text editor that saves a new file in its place or one that writes into it.
+/// Something is at its path that isn't as its note keeps it: the start checks it (rule 10), which
+/// ends at Files don't match (rule 2), its bytes as the person left them. It isn't Missing files: a
+/// file is there (rule 3).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_edited_while_out_is_checked_at_the_start_and_doesnt_match_never_missing() {
+    let cases = [Edit::Replaced, Edit::InPlace].into_iter().flat_map(|how| [false, true].map(|longer| (how, longer)));
+    side_by_side(4, cases, |(how, longer)| async move {
+        let case = format!("{how:?}, a line added {longer}");
+        let temp = temp();
+        let dir = temp.path();
+        let engine = engine(dir).await;
+        let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.stop().await;
+        let path = file(dir, "b.bin");
+        let mut theirs = std::fs::read(&path).unwrap();
+        theirs[10] ^= 0xff;
+        if longer {
+            theirs.extend_from_slice(b"a line the person added\n");
+        }
+        edit(&path, how, &theirs);
+
+        let engine = super::engine(dir).await;
+        until(&engine, id, |s| matches!(s, Status::FilesDontMatch | Status::MissingFiles)).await;
+        settled(&engine).await;
+        assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
+        let b = index_of(&engine, id, "b.bin").await;
+        let details = engine.details(id).await.unwrap();
+        assert!(!details.files[b].missing && details.files[b].mismatched, "{case}: there, not its own");
+        assert!(std::fs::read(&path).unwrap() == theirs, "{case}: as the person left it");
+        engine.stop().await;
+    })
+    .await;
+}
+
+/// How a person changed a file's length or bytes while Phantom was off.
+#[derive(Debug, Clone, Copy)]
+enum Change {
+    /// A line added at its end: longer than the torrent's file.
+    Longer,
+    /// Cut short within its second piece.
+    Shorter,
+    /// A byte put in within its second piece: what follows shifts by one.
+    Middle,
+}
+
+/// #903: a seeding torrent's file changed while Phantom is off, its size no longer the torrent's or
+/// shorter than what was had: Files don't match. Replace sends the person's file, whole and as they
+/// left it, to the Trash, and keeps each piece of it that still matches: with no peer to download
+/// from, the torrent has exactly those. A line added keeps all (it seeds, nothing downloaded); cut
+/// short or edited in its second piece, the first is kept and only the second is to download.
+#[tokio::test(flavor = "multi_thread")]
+async fn replace_keeps_the_pieces_of_a_changed_file_that_still_match() {
+    let cases = [Edit::Replaced, Edit::InPlace]
+        .into_iter()
+        .flat_map(|how| [Change::Longer, Change::Shorter, Change::Middle].map(|change| (how, change)));
+    side_by_side(4, cases, |(how, change)| async move {
+        let case = format!("{how:?}, {change:?}");
+        let temp = temp();
+        let dir = temp.path();
+        let engine = engine(dir).await;
+        let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.stop().await;
+        let path = file(dir, "b.bin");
+        let own = std::fs::read(&path).unwrap();
+        let (theirs, kept) = match change {
+            Change::Longer => ([own.as_slice(), b"a line the person added\n"].concat(), 2 * PIECE),
+            Change::Shorter => (own[..PIECE + 10].to_vec(), PIECE),
+            Change::Middle => ([&own[..PIECE + 5], b"!", &own[PIECE + 5..]].concat(), PIECE),
+        };
+        edit(&path, how, &theirs);
+
+        let engine = super::engine(dir).await;
+        until(&engine, id, |s| matches!(s, Status::FilesDontMatch | Status::MissingFiles)).await;
+        settled(&engine).await;
+        assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
+        engine.command(id, TorrentCommand::Replace).await.unwrap();
+        assert_eq!(super::deny::trashed(dir), [theirs.clone()], "{case}: the person's, whole, in the Trash");
+        let done = if kept == 2 * PIECE { Status::Seeding } else { Status::Downloading };
+        wait_for(&engine, id, done).await;
+        let b = index_of(&engine, id, "b.bin").await;
+        let details = engine.details(id).await.unwrap();
+        assert_eq!(details.files[b].progress_bytes, Some(kept as u64), "{case}: the pieces that still match, no more");
+        assert!(std::fs::read(&path).unwrap()[..kept] == own[..kept], "{case}: copied from the person's");
+        engine.stop().await;
+    })
+    .await;
+}
