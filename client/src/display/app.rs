@@ -187,6 +187,23 @@ pub fn doesnt_match() -> &'static str {
     "Doesn't match"
 }
 
+/// Why a file in the details' Files list is short of complete, or doesn't match (`doesnt_match`),
+/// for a piece it shares with the file at `other` alone (`File::shares_with`): "Shares a piece
+/// with README.txt, which was changed", or "…; waiting for that piece from a peer".
+pub fn shares_piece(other: &std::path::Path, doesnt_match: bool) -> String {
+    let other = other.display();
+    if doesnt_match {
+        format!("Shares a piece with {other}, which was changed")
+    } else {
+        format!("Shares a piece with {other}; waiting for that piece from a peer")
+    }
+}
+
+/// `phantom files`' note after such a file's path: "shares a piece with README.txt".
+pub fn shares_piece_note(other: &std::path::Path) -> String {
+    format!("shares a piece with {}", other.display())
+}
+
 /// The row menu's item that stops a check under way: "Cancel check".
 pub fn cancel_check() -> &'static str {
     "Cancel check"

@@ -736,6 +736,7 @@ fn rename_selects_the_stem_of_a_single_file_and_all_of_a_folders_name_in_either_
                 missing: false,
                 mismatched: false,
                 on_disk: false,
+                shares_with: None,
             })
             .collect();
         for other in [false, true] {
@@ -984,6 +985,7 @@ fn several_files_show_three_paths_then_how_many_more() {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     let files = (0..5).map(|i| file(i, &format!("0{i} Song.flac"))).collect();
     let service = MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, files).holding_all("/Films");
@@ -1204,6 +1206,7 @@ fn album_clash(n: usize) -> Runtime<Phantom> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     let service =
         MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, (0..n).map(file).collect()).holding_all("/Films");

@@ -198,6 +198,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         missing: false,
         mismatched: false,
         on_disk: true,
+        shares_with: None,
     };
     let service = MemoryService::new()
         .with_torrents(vec![torrent(1, "Album")])

@@ -525,8 +525,10 @@ fn print_files(details: &Details) {
     println!("{:>5}  {:>7}  {:>10}  {:<8}  PATH", "INDEX", "DONE", "SIZE", "PRIORITY");
     for f in &details.files {
         let done = if f.missing { "missing".into() } else { percent(f.progress()) };
+        let other = f.shares_with.and_then(|n| details.files.iter().find(|o| o.index == n));
+        let note = other.map(|o| format!("  ({})", display::app::shares_piece_note(&o.path))).unwrap_or_default();
         println!(
-            "{:>5}  {:>7}  {:>10}  {:<8}  {}",
+            "{:>5}  {:>7}  {:>10}  {:<8}  {}{note}",
             f.index,
             done,
             display::bytes(f.size_bytes),

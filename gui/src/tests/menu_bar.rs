@@ -261,6 +261,7 @@ fn the_file_lists_focus_takes_removes_keys_off_its_items() {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     let mut rt = app(MemoryService::new()
         .with_torrents(vec![crate::scenes::t(1, "Album", Status::Downloading, 10, 100, 0, 0, 0)])

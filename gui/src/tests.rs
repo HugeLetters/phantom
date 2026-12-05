@@ -379,6 +379,7 @@ fn with_an_album() -> MemoryService {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     MemoryService::new()
         .with_torrents(vec![torrent(0, "a"), torrent(1, "Album")])
