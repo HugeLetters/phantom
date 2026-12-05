@@ -1801,6 +1801,24 @@ fn a_destination_that_goes_and_comes_back_during_a_check_is_checked_again_and_ca
     assert_eq!(find_torrent(&rt, 1).status, Status::Downloading);
 }
 
+/// A .torrent file that is BitTorrent v2 only is refused in words a person can use.
+#[test]
+fn a_v2_only_torrent_file_is_refused_with_its_own_words() {
+    const FILE: &str = "/Users/me/Downloads/v2.torrent";
+    let mut rt = app(MemoryService::new().v2_only(FILE));
+    rt.update(|s, _| add(s, vec![AddRequest::File(FILE.into())], Vec::new()));
+    settle(&mut rt);
+    assert_eq!(
+        listed(&mut rt),
+        vec![[
+            "Couldn't add the torrent",
+            "v2.torrent",
+            "This torrent uses BitTorrent v2 only, which Phantom doesn't support yet.",
+            "Try again"
+        ]]
+    );
+}
+
 /// An example, not a property: the sequence the generated test shrank to on #107, pinned because
 /// #86 promised it passes. A failure and another answer on one frame used to leave the failure
 /// shown to no one.

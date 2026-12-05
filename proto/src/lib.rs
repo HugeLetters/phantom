@@ -411,6 +411,9 @@ pub enum ServiceError {
     NoV1InfoHash,
     /// An add's .torrent file isn't one librqbit can read.
     InvalidTorrentFile { detail: String },
+    /// An add's .torrent file is BitTorrent v2 only (BEP 52: `meta version` 2, no `pieces`), which
+    /// the service can't run yet.
+    TorrentV2Only,
     /// Adding torrent `id` to librqbit again, as a check does, failed after taking it out.
     AddAgainFailed { id: TorrentId, detail: String },
     /// A setting that restarts the torrents was applied, and they didn't start again.

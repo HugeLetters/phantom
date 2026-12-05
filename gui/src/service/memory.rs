@@ -135,6 +135,7 @@ pub struct MemoryService {
     rejecting_links: bool,
     /// Adds of these links fail.
     rejecting: BTreeSet<String>,
+    v2_only: BTreeSet<String>,
     /// Seconds an add takes to be answered: of a magnet, info hash or file, and of a .torrent
     /// URL, which the real service downloads first.
     add_secs: f64,
@@ -508,6 +509,7 @@ impl Default for MemoryService {
             info_after: 2.0,
             rejecting_links: false,
             rejecting: BTreeSet::new(),
+            v2_only: BTreeSet::new(),
             add_secs: 0.0,
             torrent_url_secs: 0.0,
             adds: Vec::new(),
@@ -603,6 +605,13 @@ impl MemoryService {
     /// Adds of `link`, or of the file at that path, fail, as one of a magnet nobody has would.
     pub fn rejecting(mut self, link: &str) -> Self {
         self.rejecting.insert(link.to_owned());
+        self
+    }
+
+    /// Adds of the file at the path `file` fail as one of a BitTorrent v2 only torrent would.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn v2_only(mut self, file: &str) -> Self {
+        self.v2_only.insert(file.to_owned());
         self
     }
 
@@ -1636,6 +1645,9 @@ impl MemoryService {
         let failed = |error: proto::ServiceError| AddError::Failed(Failure::Failed(error));
         // A .torrent file has its info at once.
         let (torrent, has_info) = match source {
+            AddRequest::File(path) if self.v2_only.contains(&*path.to_string_lossy()) => {
+                return Err(failed(proto::ServiceError::TorrentV2Only));
+            }
             AddRequest::File(path) if self.rejecting.contains(&*path.to_string_lossy()) => {
                 return Err(failed(proto::ServiceError::Internal { detail: "not a valid .torrent file".into() }));
             }

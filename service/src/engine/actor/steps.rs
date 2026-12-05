@@ -505,8 +505,9 @@ impl Actor {
         }
         let (mut doing, mut failed) = (Vec::new(), Vec::new());
         for id in ids {
-            match self.judged(id, &command) {
-                Ok(()) => doing.push(id),
+            // From here on the command is librqbit's: its file indices, as stored, not as clients number them.
+            match self.in_librqbit(id, &command).and_then(|own| self.judged(id, &own).map(|()| own)) {
+                Ok(own) => doing.push((id, own)),
                 Err(e) => failed.push((id, e)),
             }
         }
@@ -527,31 +528,33 @@ impl Actor {
         };
         // A Remove or a Delete cancels a move of its torrent first, as it comes (#24).
         if let TorrentCommand::Remove | TorrentCommand::Delete = &command {
-            for id in &doing {
+            for (id, _) in &doing {
                 self.cancel_move(*id, command.action()).await;
             }
         }
         match action {
             Some(action) => {
-                let asked = match &command {
-                    TorrentCommand::TrashFiles { files } => files.clone(),
-                    _ => Vec::new(),
-                };
                 let renaming = match &command {
                     TorrentCommand::Rename { name } => Some(undo::Renaming { to: name.to_string(), was: None }),
                     _ => None,
                 };
                 let parts: BTreeMap<TorrentId, Running> = doing
                     .iter()
-                    .map(|id| (*id, Running { renaming: renaming.clone(), ..self.running(*id, action, asked.clone()) }))
+                    .map(|(id, own)| {
+                        let asked = match own {
+                            TorrentCommand::TrashFiles { files } => files.clone(),
+                            _ => Vec::new(),
+                        };
+                        (*id, Running { renaming: renaming.clone(), ..self.running(*id, action, asked) })
+                    })
                     .collect();
                 if !parts.is_empty() {
                     self.steps.arrive(Arrival::Action(parts), Some(batch));
                 }
             }
             None => {
-                for id in doing {
-                    self.steps.arrive(Arrival::Command(id, command.clone()), Some(batch));
+                for (id, own) in doing {
+                    self.steps.arrive(Arrival::Command(id, own), Some(batch));
                 }
             }
         }
@@ -581,6 +584,21 @@ impl Actor {
         self.save_undo();
         self.deliver(answers);
         self.run_steps().await;
+    }
+
+    /// `command` for torrent `id` with its file indices as librqbit numbers them: clients number the
+    /// files without BEP 47 padding (0, 1, 2…), and this is where that numbering ends (the other
+    /// is `details`). A file the torrent hasn't is refused with the index the client gave.
+    fn in_librqbit(&self, id: TorrentId, command: &TorrentCommand) -> Result<TorrentCommand, Failure> {
+        let mut own = command.clone();
+        if let TorrentCommand::TrashFiles { files } | TorrentCommand::SetPriority { files, .. } = &mut own
+            && let Some(info) = self.torrents.get(&id).and_then(|t| t.record.info.as_ref())
+        {
+            for file in files {
+                *file = info.lib_index(*file).ok_or_else(|| Failure::torrent(id, Refusal::NoFile { index: *file }))?;
+            }
+        }
+        Ok(own)
     }
 
     /// Whether `command` may arrive for torrent `id`: refused at once when clients don't see it or

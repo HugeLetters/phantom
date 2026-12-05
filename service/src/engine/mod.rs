@@ -39,6 +39,7 @@
 )]
 
 mod actor;
+mod bencoded;
 mod bitv;
 mod default_folder;
 mod files;
@@ -698,7 +699,14 @@ fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, Servi
             Prepared { info_hash, name: magnet.name, trackers: named(magnet.trackers), add: AddTorrent::from_url(url), destination }
         }
         Fetched::TorrentFile(bytes) => {
-            let torrent = torrent_from_bytes(&bytes).map_err(|e| ServiceError::InvalidTorrentFile { detail: format!("{e:#}") })?;
+            let torrent = torrent_from_bytes(&bytes).map_err(|e| {
+                // librqbit's own words ("missing field `pieces`") say nothing to a person.
+                if bencoded::v2_only(&bytes) {
+                    ServiceError::TorrentV2Only
+                } else {
+                    ServiceError::InvalidTorrentFile { detail: format!("{e:#}") }
+                }
+            })?;
             if let Some(path) = store::Info::parse(&bytes).ok().and_then(|i| i.phantoms(None)) {
                 let detail = format!("{} takes the name of a folder of Phantom's own", path.display());
                 return Err(ServiceError::InvalidTorrentFile { detail });
