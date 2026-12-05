@@ -338,8 +338,8 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         let name = proto::FileName::new("Big Buck Bunny (Director's Cut)").expect("a name");
         model::rename(s, 4, name);
     }),
-    // Step 5: a Rename into a name the person's folder has, refused with a notice that offers
-    // Rename… and Reveal in Finder (`rename-clash`); an Unchecked torrent, whose Move to… is off
+    // Step 5: a Rename into a name the person's folder has asks as a Move does, in Move's clash
+    // dialog (`rename-clash`, PR 1b); an Unchecked torrent, whose Move to… is off
     // until a Check: moved with another, it's skipped, and the notice says why (`move-unchecked`).
     ("rename-clash", |s| {
         let taken = std::path::Path::new("/Users/me/Downloads").join("Big Buck Bunny (Live)");
