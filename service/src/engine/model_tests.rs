@@ -1227,6 +1227,10 @@ impl Model {
             p.noted[f] = Note::None;
             p.have[f] = Held::No;
         }
+        // One left at the old place is never had at the new one (#857): downloaded, not missing.
+        for f in &left {
+            p.missing.remove(f);
+        }
         // One whose files didn't match is checked at the new place: the person's stayed at the old one
         // (`lifecycle::moved`); so is one that took a file there (Use Existing).
         let due = !p.dont_match.is_empty() || taken.iter().any(|t| *t);
@@ -6968,6 +6972,19 @@ fn a_move_at_files_dont_match_missing_a_file_is_checked_at_the_new_place() {
         Burst(vec![Edit { pack: 0, file: 0 }, Restart]),
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+    ]);
+}
+
+/// Long runs on `1076b47a` (cc 33fd23be): a torrent at Files don't match missing two files, one put
+/// back by hand (a new file, no note names it), moved. Rule 7 leaves the one put back at the old place,
+/// so at the new place it's never had (#857): downloaded, not missing. The model kept it missing.
+#[test]
+fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_place() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
+        Burst(vec![DeleteFile { pack: 0, file: 1 }, DeleteFile { pack: 0, file: 2 }, PutBack { pack: 0, file: 2 }, Resume(0), Move(0)]),
     ]);
 }
 
