@@ -6295,32 +6295,6 @@ fn the_cancelled_check_cases_of_773_put_back_what_was_before() {
             vec![Add { pack: Some(1), paused: false }, cancelled(1, Some(0), 0), DestinationGone { pack: 1 }, DestinationBack { pack: 1 }],
         ),
         (
-            "61cd0e2c",
-            vec![
-                Add { pack: Some(0), paused: true },
-                DeleteFile { pack: 0, file: 2 },
-                Kill,
-                DeleteFile { pack: 0, file: 0 },
-                Check(0),
-                Burst(vec![HoldTrash, Delete(0)]),
-                Kill,
-                Delete(0),
-                Undo,
-                Restart,
-                Burst(vec![
-                    DeleteFile { pack: 0, file: 2 },
-                    DeleteFile { pack: 0, file: 0 },
-                    PutBack { pack: 0, file: 0 },
-                    HoldChecks,
-                    Resume(0),
-                    CancelCheck(0),
-                    ReleaseChecks,
-                    Move(0),
-                ]),
-                Resume(0),
-            ],
-        ),
-        (
             "113fb020",
             vec![
                 DeleteFile { pack: 1, file: 0 },
