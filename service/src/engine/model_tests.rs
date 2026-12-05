@@ -1227,6 +1227,10 @@ impl Model {
             p.noted[f] = Note::None;
             p.have[f] = Held::No;
         }
+        // One left at the old place is never had at the new one (#857): downloaded, not missing.
+        for f in &left {
+            p.missing.remove(f);
+        }
         // One whose files didn't match is checked at the new place: the person's stayed at the old one
         // (`lifecycle::moved`); so is one that took a file there (Use Existing).
         let due = !p.dont_match.is_empty() || taken.iter().any(|t| *t);
@@ -6980,13 +6984,7 @@ fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_pla
     replay(&[
         Add { pack: Some(0), paused: false },
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
-        Burst(vec![
-            DeleteFile { pack: 0, file: 1 },
-            DeleteFile { pack: 0, file: 2 },
-            PutBack { pack: 0, file: 2 },
-            Resume(0),
-            Move(0),
-        ]),
+        Burst(vec![DeleteFile { pack: 0, file: 1 }, DeleteFile { pack: 0, file: 2 }, PutBack { pack: 0, file: 2 }, Resume(0), Move(0)]),
     ]);
 }
 
