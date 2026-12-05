@@ -751,7 +751,7 @@ fn place(
             Some(_) => There::NotFile,
         };
         let chose = m.is_some_and(|m| item.replaces.is_some_and(|s| s.is(m)));
-        gate::may(Act::PlaceOver { staged_here: staged_here }, &gate::File { note, at, gone: false }, chose)
+        gate::may(Act::PlaceOver { staged_here }, &gate::File { note, at, gone: false }, chose)
     };
     // Landed already: a start landing a move a crash cut short, its staged name gone. A name at the
     // path that is the staged file while its staged name is still here is the person's (#863): taken.
