@@ -2107,9 +2107,11 @@ impl Model {
                 continue;
             }
             // Away: none is counted till it's back and checked, but what it had of the files it gets is
-            // still the next check's bar (#767).
+            // still the next check's bar (#767). Those that weren't its own aren't kept either: the next
+            // Check finds them again (rule 3, #884).
             if p.unavailable {
                 p.reopens = false;
+                p.dont_match.clear();
                 let off = p.off;
                 p.have = std::array::from_fn(|f| if off[f] { Held::No } else { p.have[f] });
                 p.uncounted = (0..FILES).collect();
@@ -7067,4 +7069,35 @@ fn a_destination_back_with_a_file_gone_keeps_a_file_known_not_to_match() {
         DeleteFile { pack: 0, file: 2 },
         DestinationBack { pack: 0 },
     ]);
+}
+
+/// #884, master's Long run (`cc a5677c9f…`): file 1 checked not its own, then file 0 deleted, and the
+/// service killed while the destination is away. The record doesn't keep which files didn't match, so
+/// back, it's Missing files (rule 3); a Check then finds file 1 again, and it's Files don't match.
+#[test]
+fn a_mismatch_forgotten_by_a_start_while_away_is_found_again_by_the_next_check() {
+    use Step::*;
+    let steps = [
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
+        ReleaseTrash,
+        DeleteFile { pack: 1, file: 0 },
+        Burst(vec![Edit { pack: 1, file: 1 }, DestinationGone { pack: 1 }]),
+        Kill,
+        DestinationBack { pack: 1 },
+        Check(0),
+    ];
+    let status = |view: View| view.torrents[0].status.clone();
+    replay_with(&steps, |n, sut| {
+        if n == steps.len() - 1 {
+            assert_eq!(status(sut.view()), Status::MissingFiles, "back, before the Check");
+        }
+    });
+    let mut model = EngineModel::init_state().new_tree(&mut proptest::test_runner::TestRunner::deterministic()).unwrap().current();
+    for step in &steps {
+        model = <EngineModel as ReferenceStateMachine>::apply(model, step);
+    }
+    assert_eq!(status(model.view()), Status::FilesDontMatch, "the Check finds file 1 again");
 }
