@@ -1,0 +1,176 @@
+//! Resume at Files don't match asks first (ADR 0015, rule 4), driven as a person would against the
+//! fake: "Replace your files with the torrent's? Yours go to the Trash." with Cancel and Replace;
+//! several torrents there get one dialog each in turn, "· 1 of 3", and "Apply to the remaining N";
+//! torrents that aren't there resume at once.
+
+use proto::{File, Priority, Status, TorrentCommand, TorrentId};
+use rune::{Key, KeyEvent, Mods};
+
+use super::*;
+
+const QUESTION: &str = "Replace your files with the torrent's? Yours go to the Trash.";
+
+/// Torrent 0 paused, and 1 to 3, each of one file, the person's own at its path.
+fn mismatched() -> MemoryService {
+    let file = |name: &str| File {
+        index: 0,
+        path: name.into(),
+        size_bytes: 100 * MIB,
+        progress_bytes: Some(0),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+    };
+    let mut service =
+        MemoryService::new().with_torrents(vec![torrent(0, "Zero"), torrent(1, "One"), torrent(2, "Two"), torrent(3, "Three")]);
+    for (id, name) in [(1, "One"), (2, "Two"), (3, "Three")] {
+        service = service.with_files(id, vec![file(name)]).with_not_its_own(id, &[0]);
+    }
+    service
+}
+
+fn resume_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
+    probe.commands().into_iter().filter(|(_, c)| *c == TorrentCommand::Resume).map(|(ids, _)| ids).collect()
+}
+
+fn replace_sent(probe: &crate::service::Probe) -> Vec<Vec<TorrentId>> {
+    probe.commands().into_iter().filter(|(_, c)| *c == TorrentCommand::Replace).map(|(ids, _)| ids).collect()
+}
+
+/// Selects torrents `ids` by their rows: a click, then ⌘-clicks are not needed, they are in a run.
+fn select_rows(rt: &mut Runtime<Phantom>, first: TorrentId, last: TorrentId) {
+    tap(rt, &format!("rows/{first}"));
+    for _ in first..last {
+        rt.key(KeyEvent { key: Key::Down, mods: Mods { shift: true, ..Default::default() } });
+        settle(rt);
+    }
+}
+
+/// What the dialog's title says.
+fn title(rt: &Runtime<Phantom>) -> Option<String> {
+    texts(rt, "replace-dialog").into_iter().find(|t| t.starts_with("Replace your files"))
+}
+
+/// One torrent: Resume asks, the service is told nothing yet, Replace sends Replace, which runs it
+/// though it was paused; Cancel sends nothing.
+#[test]
+fn resume_at_files_dont_match_asks_and_replace_answers_yes() {
+    let service = mismatched();
+    let probe = service.probe();
+    let mut rt = app(service);
+    crate::model::command(&mut *rt.state.service, &[1], TorrentCommand::Pause);
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
+    tap(&mut rt, "rows/1");
+    row_pick(&mut rt, 1, "Resume");
+    assert_eq!(title(&rt).as_deref(), Some(QUESTION), "it asks, with no counter for one");
+    assert!(rt.find("replace-apply-to-rest").is_none(), "nothing more to ask");
+    assert!(resume_sent(&probe).is_empty() && replace_sent(&probe).is_empty(), "nothing is sent before the answer");
+    tap(&mut rt, "replace-replace");
+    assert!(rt.find("replace-dialog").is_none(), "answered");
+    assert_eq!(replace_sent(&probe), [vec![1]]);
+    assert!(resume_sent(&probe).is_empty(), "Replace, not Resume");
+    wait(&mut rt, 1.5);
+    assert_eq!(find_torrent(&rt, 1).status, Status::Downloading, "Replace runs it");
+}
+
+#[test]
+fn cancel_sends_nothing_and_the_torrent_stays() {
+    let service = mismatched();
+    let probe = service.probe();
+    let mut rt = app(service);
+    tap(&mut rt, "rows/1");
+    row_pick(&mut rt, 1, "Resume");
+    assert!(rt.find("replace-dialog").is_some());
+    tap(&mut rt, "replace-cancel");
+    assert!(rt.find("replace-dialog").is_none(), "closed");
+    assert!(resume_sent(&probe).is_empty() && replace_sent(&probe).is_empty(), "{:?}", probe.commands());
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
+    // Escape is Cancel too.
+    row_pick(&mut rt, 1, "Resume");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    settle(&mut rt);
+    assert!(rt.find("replace-dialog").is_none() && replace_sent(&probe).is_empty());
+}
+
+/// Three at Files don't match: one dialog each, in the list's order, "· 1 of 3"; Replace for the
+/// first, Cancel for the second, Replace for the third: one Replace goes to the first and the third.
+#[test]
+fn several_are_asked_in_turn_with_a_counter() {
+    let service = mismatched();
+    let probe = service.probe();
+    let mut rt = app(service);
+    select_rows(&mut rt, 1, 3);
+    row_pick(&mut rt, 1, "Resume");
+    assert_eq!(title(&rt), Some(format!("{QUESTION} · 1 of 3")));
+    assert_eq!(texts(&rt, "replace-body"), ["One"], "which torrent it is");
+    assert!(texts(&rt, "replace-apply-to-rest").iter().any(|t| t == "Apply to the remaining 2"));
+    tap(&mut rt, "replace-replace");
+    assert_eq!(title(&rt), Some(format!("{QUESTION} · 2 of 3")));
+    assert!(replace_sent(&probe).is_empty(), "nothing sent until the last is answered");
+    tap(&mut rt, "replace-cancel");
+    assert_eq!(title(&rt), Some(format!("{QUESTION} · 3 of 3")));
+    assert!(rt.find("replace-apply-to-rest").is_none(), "none remain");
+    tap(&mut rt, "replace-replace");
+    assert!(rt.find("replace-dialog").is_none());
+    assert_eq!(replace_sent(&probe), [vec![1, 3]]);
+    assert_eq!(find_torrent(&rt, 2).status, Status::FilesDontMatch, "the one that was cancelled");
+}
+
+/// "Apply to the remaining 2" gives the rest this answer: Cancel for all.
+#[test]
+fn apply_to_the_remaining_answers_the_rest() {
+    let service = mismatched();
+    let probe = service.probe();
+    let mut rt = app(service);
+    select_rows(&mut rt, 1, 3);
+    row_pick(&mut rt, 1, "Resume");
+    tap(&mut rt, "replace-apply-to-rest");
+    tap(&mut rt, "replace-replace");
+    assert!(rt.find("replace-dialog").is_none(), "all answered");
+    assert_eq!(replace_sent(&probe), [vec![1, 2, 3]]);
+    let mut rt = app(mismatched());
+    select_rows(&mut rt, 1, 3);
+    row_pick(&mut rt, 1, "Resume");
+    tap(&mut rt, "replace-apply-to-rest");
+    tap(&mut rt, "replace-cancel");
+    assert!(rt.find("replace-dialog").is_none());
+    assert!((1..=3).all(|id| find_torrent(&rt, id).status == Status::FilesDontMatch));
+}
+
+/// A selection with torrents that aren't at Files don't match: those resume at once, the others are asked.
+#[test]
+fn the_others_resume_at_once() {
+    let service = mismatched();
+    let probe = service.probe();
+    let mut rt = app(service);
+    crate::model::command(&mut *rt.state.service, &[0], TorrentCommand::Pause);
+    settle(&mut rt);
+    assert_eq!(find_torrent(&rt, 0).status, Status::Paused);
+    select_rows(&mut rt, 0, 1);
+    row_pick(&mut rt, 0, "Resume");
+    assert_eq!(resume_sent(&probe), [vec![0]], "the paused one resumed, with no question");
+    assert_eq!(find_torrent(&rt, 0).status, Status::Downloading);
+    assert_eq!(title(&rt).as_deref(), Some(QUESTION), "one asked about: no counter");
+}
+
+/// A row's toggle asks too; so does Space in the list; so does the palette's Resume.
+#[test]
+fn the_rows_toggle_asks_too() {
+    let mut rt = app(mismatched());
+    tap(&mut rt, "rows/1/toggle");
+    assert!(rt.find("replace-dialog").is_some(), "the toggle asks");
+}
+
+/// A bare Resume sent to the service where files don't match is refused with the question.
+#[test]
+fn a_resume_sent_without_asking_is_refused_with_the_question() {
+    let mut rt = app(mismatched());
+    crate::model::command(&mut *rt.state.service, &[1], TorrentCommand::Resume);
+    settle(&mut rt);
+    let notice = rt.state.bar.newest().cloned().expect("told");
+    let told = format!("{} {:?}", notice.short, notice.more);
+    assert!(told.contains(QUESTION), "{told}");
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
+}

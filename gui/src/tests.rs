@@ -15,6 +15,7 @@ mod palette;
 mod palette_in_settings;
 mod palette_settings;
 mod renaming;
+mod resuming;
 mod reveal_destination;
 mod settings;
 mod space;
@@ -1108,7 +1109,7 @@ fn a_torrent_whose_files_dont_match_says_so_and_marks_each_file() {
     assert!(!menu.iter().any(|l| l == "Replace" || l.starts_with("Download")), "no Replace in {menu:?}");
 }
 
-/// Replace (sent to the service, as Resume's ask will): the person's file goes, the torrent is checked and downloads its own from
+/// Replace (sent to the service, as Resume's ask does): the person's file goes, the torrent is checked and downloads its own from
 /// nothing, the one gone too, as a check of one missing files does; then it's offered no more.
 #[test]
 fn replace_checks_the_torrent_and_downloads_its_files() {

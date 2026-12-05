@@ -10,6 +10,7 @@ pub(crate) mod file_menu;
 pub(crate) mod main_menu;
 mod open_many;
 pub(crate) mod palette;
+mod replace;
 pub(crate) mod row_menu;
 pub mod settings;
 mod space;
@@ -126,6 +127,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     (look.screens.palette)(s, ui, window, &mut overlays);
     clash::overlay(s, ui, window, &mut overlays);
     open_many::overlay(s, ui, &mut overlays);
+    replace::overlay(s, ui, &mut overlays);
     // On the root, where Rune routes window-level pastes and drops: drop .torrent files
     // anywhere, or paste a magnet link with no field focused.
     // Any key the window sees before a field takes it, a pointer press and the window losing focus

@@ -231,6 +231,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
         TorrentRefusal::ClashChanged { path } => Reason::at("Its new folder changed while it waited", path),
         TorrentRefusal::AnothersFiles { path } => Reason::at("Another torrent has its files at", path),
         TorrentRefusal::Unchecked => Reason::new(unchecked()),
+        TorrentRefusal::AsksFirst => Reason::new(replace_question()),
         TorrentRefusal::NameOfAnother { path, other } => Reason::at(format!("{other} keeps its files at"), path),
         TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
         TorrentRefusal::NotMoved { why, .. } | TorrentRefusal::NotRenamed { why, .. } => not_moved_reason(why),
@@ -263,6 +264,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::NoInfoYet => "No info yet".into(),
         TorrentRefusal::NotChecking => "Not being checked".into(),
         TorrentRefusal::NothingToReplace => "Its files match".into(),
+        TorrentRefusal::AsksFirst => replace_question().into(),
         TorrentRefusal::UsedBy { other, path } => format!("Used by {}: {}", other.name, path.display()),
         TorrentRefusal::FetchFailed => "No info: fetching it failed".into(),
         TorrentRefusal::Deleting => "Being deleted".into(),
@@ -289,6 +291,16 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::OnlyNormalization => only_normalization().into(),
         TorrentRefusal::NotRenamed { why, .. } => format!("Not renamed: {}", lower(&not_moved(why))),
     }
+}
+
+/// What Resume asks at Files don't match (rule 4), by the dialog and by the refusal alike.
+pub fn replace_question() -> &'static str {
+    "Replace your files with the torrent's? Yours go to the Trash."
+}
+
+/// The buttons of that question, Cancel (the default) then Replace.
+pub fn replace_choices() -> [&'static str; 2] {
+    ["Cancel", "Replace"]
 }
 
 /// A Move or a Rename refused while it's Unchecked (rule 5).
@@ -423,6 +435,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::NoInfoYet => format!("{name} has no info yet"),
         TorrentRefusal::NotChecking => format!("{name} isn't being checked"),
         TorrentRefusal::NothingToReplace => format!("{name}'s files match: nothing is to replace"),
+        TorrentRefusal::AsksFirst => format!("{name}'s files don't match. {}", replace_question()),
         TorrentRefusal::UsedBy { other, path } => {
             format!("{name} can't replace {}: {} uses it", path.display(), other.name)
         }

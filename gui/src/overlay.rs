@@ -5,15 +5,17 @@
 //! dialog is back once nothing else is up. A Move's question beats what the person opened to look
 //! at: a clash dialog whose answer comes closes the popover, a menu or the palette. Questions don't
 //! interrupt each other: it waits behind the open dialog, as a second Move's waits behind the
-//! first's (#788). Each keeps its own machine; this only says which closes which.
+//! first's (#788). The dialog Resume asks in at Files don't match is a question too: it hides
+//! as the clash dialog does, and waits behind both. Each keeps its own machine; this only says which closes which.
 //!
-//! | opening ↓ / closes → | popover | menu | clash dialog | open dialog | palette |
-//! |---|---|---|---|---|---|
-//! | popover (a click) | | ✓ | hides | ✓ | ✓ |
-//! | menu | ✓ | | hides | ✓ | ✓ |
-//! | clash dialog (a Move's answer) | ✓ | ✓ | | waits for it | ✓ |
-//! | open dialog (Open of many) | ✓ | ✓ | hides | | ✓ |
-//! | palette (⌘P) | ✓ | ✓ | hides | ✓ | |
+//! | opening ↓ / closes → | popover | menu | clash dialog | Resume dialog | open dialog | palette |
+//! |---|---|---|---|---|---|---|
+//! | popover (a click) | | ✓ | hides | hides | ✓ | ✓ |
+//! | menu | ✓ | | hides | hides | ✓ | ✓ |
+//! | clash dialog (a Move's answer) | ✓ | ✓ | | hides | waits for it | ✓ |
+//! | Resume dialog (Resume at Files don't match) | ✓ | ✓ | waits for it | | waits for it | ✓ |
+//! | open dialog (Open of many) | ✓ | ✓ | hides | hides | | ✓ |
+//! | palette (⌘P) | ✓ | ✓ | hides | hides | ✓ | |
 
 use crate::menu;
 use crate::model::Phantom;
@@ -23,19 +25,23 @@ pub enum Overlay {
     Notices,
     Menu,
     Clash,
+    /// The dialog Resume asks in at Files don't match.
+    Replace,
     /// The dialog that asks before many items are opened at once.
     OpenMany,
     Palette,
 }
 
 impl Overlay {
-    pub const ALL: [Overlay; 5] = [Overlay::Notices, Overlay::Menu, Overlay::Clash, Overlay::OpenMany, Overlay::Palette];
+    pub const ALL: [Overlay; 6] = [Overlay::Notices, Overlay::Menu, Overlay::Clash, Overlay::Replace, Overlay::OpenMany, Overlay::Palette];
 }
 
 /// What opening `which` closes: every other overlay, but the open dialog for a clash dialog, which
 /// waits behind it (a question doesn't interrupt another).
 pub fn closes(which: Overlay) -> impl Iterator<Item = Overlay> {
-    Overlay::ALL.into_iter().filter(move |o| *o != which && !(which == Overlay::Clash && *o == Overlay::OpenMany))
+    Overlay::ALL
+        .into_iter()
+        .filter(move |o| *o != which && !(matches!(which, Overlay::Clash | Overlay::Replace) && *o == Overlay::OpenMany))
 }
 
 /// `which` is opening: closes every other one. Call it as it opens.
@@ -48,6 +54,8 @@ pub fn opening(s: &mut Phantom, which: Overlay) {
             Overlay::Menu => s.menu = s.menu.then(menu::Event::Close),
             // Hidden, not closed: its Move waits, and it's back once nothing else is up (#788).
             Overlay::Clash => {}
+            // Hidden likewise: Resume's question waits, and it's back once nothing else is up.
+            Overlay::Replace => {}
             // Nothing opened.
             Overlay::OpenMany => s.open_many = None,
             Overlay::Palette => crate::model::palette::close(s),
@@ -68,6 +76,8 @@ pub fn up(s: &Phantom) -> Option<Overlay> {
         Some(Overlay::Notices)
     } else if s.moving.dialog().is_some() {
         Some(Overlay::Clash)
+    } else if s.replacing.dialog().is_some() {
+        Some(Overlay::Replace)
     } else {
         None
     }
@@ -88,7 +98,10 @@ pub fn blocks_keys(s: &Phantom, keys: Shortcuts) -> bool {
     match (up(s), keys) {
         (None, Shortcuts::List | Shortcuts::App) | (Some(Overlay::Notices), Shortcuts::App) => false,
         (Some(Overlay::Notices), Shortcuts::List) => true,
-        (Some(Overlay::Menu | Overlay::Clash | Overlay::OpenMany | Overlay::Palette), Shortcuts::List | Shortcuts::App) => true,
+        (
+            Some(Overlay::Menu | Overlay::Clash | Overlay::Replace | Overlay::OpenMany | Overlay::Palette),
+            Shortcuts::List | Shortcuts::App,
+        ) => true,
     }
 }
 
@@ -135,7 +148,7 @@ mod tests {
             explained: None,
         };
         for which in Overlay::ALL {
-            for open in 0..32u8 {
+            for open in 0..64u8 {
                 let mut rt = crate::tests::app(MemoryService::new());
                 rt.update(move |s, _| {
                     if open & 1 != 0 {
@@ -155,6 +168,9 @@ mod tests {
                     if open & 16 != 0 {
                         s.open_many = Some(crate::platform::OpenMany { items: Vec::new(), what: crate::platform::What::Files });
                     }
+                    if open & 32 != 0 {
+                        s.replacing = crate::model::replacing::showing(&["Album"]);
+                    }
                     match which {
                         Overlay::Notices => {
                             s.bar.tell(Notice::warning("c"));
@@ -166,6 +182,10 @@ mod tests {
                             s.moving = crate::model::moving::Moving::showing(clash());
                             opening(s, Overlay::Clash);
                         }
+                        Overlay::Replace => {
+                            s.replacing = crate::model::replacing::showing(&["Album"]);
+                            opening(s, Overlay::Replace);
+                        }
                         Overlay::OpenMany => {
                             opening(s, Overlay::OpenMany);
                             s.open_many = Some(crate::platform::OpenMany { items: Vec::new(), what: crate::platform::What::Files });
@@ -174,8 +194,17 @@ mod tests {
                     }
                 });
                 let s = &rt.state;
-                let waits = which == Overlay::Clash && open & 16 != 0;
-                assert_eq!(up(s), Some(if waits { Overlay::OpenMany } else { which }), "{which:?} over {open:05b}");
+                // A question waits behind the open dialog, and a Resume's behind a Move's.
+                let waits = matches!(which, Overlay::Clash | Overlay::Replace) && open & 16 != 0;
+                let behind_clash = which == Overlay::Replace && open & 4 != 0 && !waits;
+                let expected = match (waits, behind_clash) {
+                    (true, _) => Overlay::OpenMany,
+                    (_, true) => Overlay::Clash,
+                    _ => which,
+                };
+                assert_eq!(up(s), Some(expected), "{which:?} over {open:06b}");
+                let asked = open & 32 != 0 || which == Overlay::Replace;
+                assert_eq!(s.replacing.dialog().is_some(), asked, "the Resume dialog hidden, not closed, by {which:?} over {open:06b}");
                 assert!(!s.bar.is_open() || which == Overlay::Notices, "the popover still open after {which:?} over {open:05b}");
                 assert!(!s.menu.is_open() || which == Overlay::Menu, "a menu still open after {which:?} over {open:05b}");
                 let kept = open & 4 != 0 || which == Overlay::Clash;

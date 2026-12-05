@@ -878,6 +878,7 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
         | R::NoInfoYet
         | R::NotChecking
         | R::NothingToReplace
+        | R::AsksFirst
         | R::UsedBy { .. }
         | R::FetchFailed
         | R::NoFile { .. }
@@ -912,6 +913,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::FetchFailed
             | R::NotChecking
             | R::NothingToReplace
+            | R::AsksFirst
             | R::UsedBy { .. }
             | R::NoFile { .. }
             | R::NotTrashed { .. }

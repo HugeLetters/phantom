@@ -243,7 +243,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         let copy = t(5, "Big Buck Bunny (2008)", Status::Seeding, 0, 0, 0, 0, 0);
         let whole =
             bunny_files().into_iter().map(|f| File { progress_bytes: Some(f.size_bytes), priority: Priority::Normal, ..f }).collect();
-        listed(s, demo_service().with_torrents(vec![copy]).with_files(5, whole).with_missing(4, &[3]).with_not_its_own(4, &[2]));
+        listed(s, demo_service().with_torrents(vec![copy]).with_files(5, whole).with_not_its_own(4, &[2]));
         s.table.select("4");
     }),
     // The same, its row menu open: no Replace in it (the clash dialog and Resume's ask are its ways in).
@@ -252,6 +252,31 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.table.select("4");
         s.mounted.offer(commands::OnTorrents::ALL);
         overlay::open_menu(s, menu::Open::Row { id: 4, at: (240.0, 110.0) });
+    }),
+    // Resume at Files don't match asks (rule 4): the person's copy of Big Buck Bunny's interview is at its path.
+    ("resume-asks", |s| {
+        listed(s, dont_match());
+        s.table.select("4");
+        model::replacing::resume(s, &[4]);
+    }),
+    // The same for three torrents: "· 1 of 3" and "Apply to the remaining 2".
+    ("resume-asks-several", |s| {
+        let lone = |id| File {
+            index: 0,
+            path: format!("Lecture {id}.mkv").into(),
+            size_bytes: 300 * MIB,
+            progress_bytes: Some(0),
+            priority: Priority::Normal,
+            missing: false,
+            mismatched: false,
+            on_disk: false,
+        };
+        let more = |id, name: &str| t(id, name, Status::Seeding, 0, 0, 0, 0, 0);
+        let service = demo_service().with_torrents(vec![more(5, "Lecture 5"), more(6, "Lecture 6")]).with_not_its_own(4, &[2]);
+        let service = [5, 6].into_iter().fold(service, |service, id| service.with_files(id, vec![lone(id)]).with_not_its_own(id, &[0]));
+        listed(s, service);
+        s.table.select("4");
+        model::replacing::resume(s, &[4, 5, 6]);
     }),
     // The same, ☰ ▸ Torrent open.
     ("dont-match-main-menu-torrent", |s| {
@@ -1279,9 +1304,9 @@ fn slow_adds() -> MemoryService {
 }
 
 /// The demo's torrents, Big Buck Bunny's files not matching (#374): the person's own interview at its
-/// path, its storyboards gone.
+/// path (a file gone beside it would make it Missing files, rule 3).
 fn dont_match() -> MemoryService {
-    demo_service().with_missing(4, &[3]).with_not_its_own(4, &[2])
+    demo_service().with_not_its_own(4, &[2])
 }
 
 /// An app talking to `service`, its list in already: what a scene acts on at once.

@@ -335,6 +335,8 @@ pub fn answer(s: &State, action: Action) -> Answer {
         // Its files are there, only not its own.
         (P::FilesDontMatch { files, .. }, A::Open | A::Reveal) if !files.is_empty() => Answer::Does,
         (P::FilesDontMatch { .. }, A::Open | A::Reveal) => nothing(Why::FilesMissing),
+        // Resume there is refused until it's asked (rule 4); a client offers it, and asks.
+        (P::FilesDontMatch { files, .. }, A::Resume) if !files.is_empty() => Answer::Does,
         (P::DestinationUnavailable { reason, .. } | P::DeleteFailed { away: Some(reason), .. }, A::Open | A::Reveal) => {
             refused(Refusal::DestinationUnavailable { action, reason: reason.clone() })
         }
@@ -434,9 +436,9 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // one the lifecycle knows of.
         (_, Command(C::CancelMove)) => Err(Refusal::NotWaitingToMove),
         // Replace (#374): the actor moves the files that aren't its own to the Trash
-        // first; then it's checked, and a torrent wanted running downloads them from nothing. Only where files
-        // don't match.
-        (P::FilesDontMatch { files, .. }, Command(C::Replace)) if !files.is_empty() => phase(check_due()),
+        // first; then it's checked and downloads them from nothing. It's the answer to Resume's
+        // question, so it runs the torrent. Only where files don't match.
+        (P::FilesDontMatch { files, .. }, Command(C::Replace)) if !files.is_empty() => to(Wants::Run, check_due()),
         (P::FetchingInfo, Command(C::Replace)) => Err(Refusal::NoInfoYet),
         (P::FetchFailed { .. }, Command(C::Replace)) => Err(Refusal::FetchFailed),
         (P::Moving { .. }, Command(C::Replace)) => Err(Refusal::Moving),
@@ -788,6 +790,8 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::FilesDontMatch { .. }, Command(C::Pause)) => pause(),
         // A check is the way back into librqbit: it opens the files afresh, keeps what's valid,
         // and then it downloads the rest.
+        // A Resume there asks first (rule 4): only Replace answers it. With nothing listed, nothing is asked.
+        (P::FilesDontMatch { files, .. }, Command(C::Resume)) if !files.is_empty() => Err(Refusal::AsksFirst),
         (P::FilesDontMatch { .. }, Command(C::Resume)) => to(Wants::Run, check_due()),
         (P::FilesDontMatch { .. }, Command(C::Check)) => phase(check_due()),
         (P::FilesDontMatch { .. }, Command(C::CancelCheck)) => Err(Refusal::NotChecking),
@@ -1142,6 +1146,11 @@ mod tests {
         r.as_ref() == Ok(s)
     }
 
+    /// Resume where files don't match: refused as a command until asked, offered as an action.
+    fn asks(s: &State, a: &Action) -> bool {
+        *a == Action::Resume && matches!(&s.phase, Phase::FilesDontMatch { files, .. } if !files.is_empty())
+    }
+
     fn becomes(s: &State, r: &Decided, phase: Phase) -> bool {
         r.as_ref() == Ok(&State::new(s.wants, phase))
     }
@@ -1192,11 +1201,11 @@ mod tests {
     fn rows() -> Vec<Row> {
         vec![
             Row {
-                says: "Replace checks one whose files don't match, keeping what's wanted, once the actor moved them to the Trash; \
+                says: "Replace runs and checks one whose files don't match, once the actor moved them to the Trash; \
                        refused anywhere else: nothing is to replace, or it's partly in the Trash",
                 when: |s, e| active(&s.phase) && command(e) == Some(Action::Replace),
                 then: |s, _, r| match &s.phase {
-                    Phase::FilesDontMatch { files, .. } if !files.is_empty() => becomes(s, r, check_due()),
+                    Phase::FilesDontMatch { files, .. } if !files.is_empty() => *r == Ok(State::new(Wants::Run, check_due())),
                     Phase::DeleteFailed { .. } => *r == Err(Refusal::PartlyDeleted),
                     _ => *r == Err(Refusal::NothingToReplace),
                 },
@@ -1247,10 +1256,11 @@ mod tests {
                 then: |s, _, r| *r == Ok(State::new(paused(s.wants), s.phase.clone())),
             },
             Row {
-                says: "Resume runs it, checking one Missing files, Unchecked or in Error (the way back into librqbit); refused while its destination is unavailable",
+                says: "Resume runs it, checking one Missing files, Unchecked or in Error (the way back into librqbit); refused while its destination is unavailable, and at Files don't match, where it asks first (Replace answers)",
                 when: |s, e| is(Action::Resume)(s, e) && !partly(&s.phase),
                 then: |s, e, r| match &s.phase {
                     Phase::DestinationUnavailable { .. } => unavailable(s, e, r),
+                    Phase::FilesDontMatch { files, .. } if !files.is_empty() => *r == Err(Refusal::AsksFirst),
                     Phase::FilesDontMatch { .. } | Phase::Unchecked | Phase::Error { .. } => *r == Ok(State::new(Wants::Run, check_due())),
                     _ => *r == Ok(State::new(Wants::Run, s.phase.clone())),
                 },
@@ -1578,12 +1588,12 @@ mod tests {
         let all = |_: &State, _: &Event| true;
         vec![
             Row {
-                says: "Pause and Resume set what's wanted, and a seeding limit reached while seeding, and nothing else does",
+                says: "Pause, Resume and Replace set what's wanted, and a seeding limit reached while seeding, and nothing else does",
                 when: all,
                 then: |s, e, r| {
                     let wants = match command(e) {
                         Some(Action::Pause) => paused(s.wants),
-                        Some(Action::Resume) => Wants::Run,
+                        Some(Action::Resume | Action::Replace) => Wants::Run,
                         _ if s.phase == Phase::Ready && s.wants == Wants::Run => match observed(e) {
                             Some(Observation::LimitReached(reached)) => Wants::Seeded { reached: *reached },
                             _ => s.wants,
@@ -1734,7 +1744,7 @@ mod tests {
     #[test]
     fn every_action_is_answered_as_its_row_says() {
         type AnswerRow = machine::Row<State, Action, Answer>;
-        let rows: [AnswerRow; 4] = [
+        let rows: [AnswerRow; 5] = [
             AnswerRow {
                 says: "Open and Reveal do something while the files are on disk to see (files that don't match too), nothing while they're missing, and are refused as a command would be otherwise (while they go to the Trash, too)",
                 when: |_, a| matches!(a, Action::Open | Action::Reveal),
@@ -1763,9 +1773,15 @@ mod tests {
                 then: |_, _, r| *r == Answer::DoesNothing { why: Why::NoFilesYet },
             },
             AnswerRow {
+                says: "Resume where files don't match does something: it's offered, and asks (rule 4)",
+                when: |s, a| asks(s, a),
+                then: |_, _, r| *r == Answer::Does,
+            },
+            AnswerRow {
                 says: "a command refused is answered with the refusal the command gets",
                 when: |s, a| {
                     !matches!(a, Action::Open | Action::Reveal)
+                        && !asks(s, a)
                         && !(*a == Action::Delete && matches!(s.phase, Phase::FetchingInfo | Phase::FetchFailed { .. }))
                         && decide(s, &Event::Command(*a)).is_err()
                 },
@@ -1775,6 +1791,7 @@ mod tests {
                 says: "a command answered Ok does something if it changes the torrent or the actor carries it out, else nothing, saying it's already so",
                 when: |s, a| {
                     !matches!(a, Action::Open | Action::Reveal)
+                        && !asks(s, a)
                         && !(*a == Action::Delete && matches!(s.phase, Phase::FetchingInfo | Phase::FetchFailed { .. }))
                         && decide(s, &Event::Command(*a)).is_ok()
                 },

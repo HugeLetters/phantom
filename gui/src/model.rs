@@ -32,6 +32,7 @@ pub mod palette;
 pub mod picker;
 pub mod recent;
 pub mod renaming;
+pub mod replacing;
 pub mod restoring;
 pub mod retry;
 pub mod settings;
@@ -101,6 +102,8 @@ pub struct Phantom {
     /// Move to…: the folder picker, the clash check and the clash dialog of the Move asked about,
     /// and the Moves waiting their turn (#24, #270, #788).
     pub moving: moving::Moving,
+    /// The dialog Resume asks in at Files don't match (rule 4).
+    pub replacing: replacing::Replacing,
     /// The dialog that asks before many items are opened at once, while it's up.
     pub open_many: Option<crate::platform::OpenMany>,
     /// A torrent's name being edited in its row (#331).
@@ -361,6 +364,7 @@ impl Phantom {
             restoring: Default::default(),
             changes: crate::changes::Changes::default(),
             moving: Default::default(),
+            replacing: Default::default(),
             open_many: None,
             rename: Default::default(),
             palette: Default::default(),
@@ -531,8 +535,10 @@ pub fn toggle_icon(t: &TorrentInfo) -> Action {
 /// A click on torrent `id`'s toggle: it alone is paused or resumed, whatever is selected.
 pub fn toggle_row(s: &mut Phantom, id: TorrentId) {
     let Some(action) = s.torrents.iter().find(|t| t.id == id).and_then(row_toggle) else { return };
-    let command_ = if action == Action::Pause { TorrentCommand::Pause } else { TorrentCommand::Resume };
-    command(&mut *s.service, &[id], command_);
+    match action {
+        Action::Pause => command(&mut *s.service, &[id], TorrentCommand::Pause),
+        _ => replacing::resume(s, &[id]),
+    }
 }
 
 /// Closes the open menu once there's nothing for it to list: the selection is gone. What it greys

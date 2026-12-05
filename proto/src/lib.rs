@@ -109,7 +109,8 @@ pub enum TorrentCommand {
     /// Stop it. A check that's running ends first.
     Pause,
     /// Start it. One that's Missing files is checked first, then downloads them again. Refused
-    /// while its destination is unavailable.
+    /// while its destination is unavailable, and with [`TorrentRefusal::AsksFirst`] where its files
+    /// don't match: only [`TorrentCommand::Replace`] answers that.
     Resume,
     /// Check its files on disk against its info, keeping what's valid; it then runs or stays
     /// stopped as it's wanted. Refused while it's fetching info or its destination is unavailable.
@@ -167,7 +168,8 @@ pub enum TorrentCommand {
     CancelMove,
     /// Replace the files of a torrent whose files don't match (#374): each file at its path
     /// that isn't the torrent's goes to the Trash (nothing is erased), then the torrent is checked
-    /// and downloads them from nothing. Refused with [`TorrentRefusal::NothingToReplace`]
+    /// and downloads them from nothing; it also sets the torrent running, as the answer to Resume's
+    /// question. Refused with [`TorrentRefusal::NothingToReplace`]
     /// unless its files don't match.
     Replace,
 }
@@ -892,6 +894,9 @@ pub enum TorrentRefusal {
     /// Replace on a torrent whose files all match (#374): nothing at its paths is
     /// another's.
     NothingToReplace,
+    /// Resume on a torrent whose files don't match: it asks first (rule 4), "Replace your files
+    /// with the torrent's? Yours go to the Trash." Only Replace answers yes.
+    AsksFirst,
     /// Replace on a torrent whose file at `path`, which doesn't match, is another torrent
     /// in the list's own, `other`'s (its note names it, #374): trashing it would take it from that
     /// one. Nothing moved.

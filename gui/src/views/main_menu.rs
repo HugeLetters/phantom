@@ -69,7 +69,7 @@ fn close(s: &mut Phantom) {
 /// Whether something modal is up that F10 and Alt must leave alone: opening the main menu closes
 /// the palette and hides the clash dialog.
 fn blocked(s: &Phantom) -> bool {
-    matches!(crate::overlay::up(s), Some(Overlay::Clash | Overlay::Palette))
+    matches!(crate::overlay::up(s), Some(Overlay::Clash | Overlay::Replace | Overlay::Palette))
 }
 
 /// F10, or the left Alt pressed and let go with nothing between, opens the main menu where the band
