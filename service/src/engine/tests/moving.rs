@@ -623,10 +623,9 @@ async fn a_move_while_unchecked_is_refused_and_nothing_moves() {
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = super::Opens(gate.clone());
     let engine = super::engine_gated(dir.path(), &gate).await;
-    let id = add(&engine, &dir.path().join("downloads"), super::valid_pack(dir.path()).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
+    // Its first check is Phantom's own: cancelled, it's Unchecked (rule 5).
     gate.hold(true);
-    engine.command(id, TorrentCommand::Check).await.unwrap();
+    let id = add(&engine, &dir.path().join("downloads"), super::valid_pack(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Checking).await;
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);

@@ -381,10 +381,9 @@ async fn an_unchecked_torrent_with_a_file_absent_as_its_destination_is_back_is_m
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
     let engine = engine_gated(dir, &gate).await;
-    let id = add(&engine, &dir.join("downloads"), valid_pack(dir).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
+    // Its first check is Phantom's own: cancelled, it's Unchecked (rule 5).
     gate.hold(true);
-    engine.command(id, TorrentCommand::Check).await.unwrap();
+    let id = add(&engine, &dir.join("downloads"), valid_pack(dir).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Checking).await;
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);

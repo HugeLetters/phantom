@@ -867,7 +867,16 @@ impl Sut {
                 drop(disk);
                 self.command(pack, TorrentCommand::Check)
             }
-            Step::CancelCheck { pack } => self.command(pack, TorrentCommand::CancelCheck),
+            Step::CancelCheck { pack } => {
+                self.command(pack, TorrentCommand::CancelCheck);
+                // Back to Ready (rule 5), it's added back with the pieces it had, which librqbit samples
+                // through the gate, and what's asked of it waits behind that (its lane): the checks are
+                // let go, as neither a move nor an undo ends while they're held.
+                let resuming = |a: &mut Actor| a.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)));
+                if self.checks.is_held() && self.rt.block_on(self.engine().inspect(resuming)) {
+                    self.checks.hold(false);
+                }
+            }
             // Not while a move or an undo is under way, as neither starts while checks are held: once
             // it ends, librqbit samples the torrent's pieces through the gate, and what's asked of it
             // waits behind that sampling (its lane), on a gate only the test opens.
@@ -1711,8 +1720,8 @@ fn run(steps: &[Step]) {
 
 use Step::*;
 
-/// #88: a check cancelled while the torrent is being added, or after, ends Unchecked, and a
-/// restart keeps it so.
+/// #88: a check cancelled while the torrent is being added ends Unchecked, and a restart keeps it so;
+/// the person's Check of one Ready, cancelled, puts it back Ready (rule 5).
 #[test]
 fn a_cancelled_check_stays_not_checked_whatever_follows() {
     run(&[HoldChecks, Add { pack: 0, paused: false }, Arrive { pack: 0 }, CancelCheck { pack: 0 }, ReleaseChecks, Restart]);

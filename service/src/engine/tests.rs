@@ -1901,33 +1901,37 @@ async fn valid_pack(dir: &Path) -> AddSource {
     AddSource::TorrentFile(created.as_bytes().unwrap().to_vec())
 }
 
-/// A torrent that had everything, checked and cancelled: nothing is known of any file, however
-/// much it had before, in the pane too.
+/// A Check the person asks of a torrent Done, cancelled, puts it back as it was (rule 5): Done, with
+/// what it had, added back to librqbit with those pieces, not checked in full (which, the gate held,
+/// would show Checking). The pieces were kept in memory only; nothing else is stored.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_torrent_not_checked_shows_no_progress_of_files_it_had_before() {
+async fn a_check_cancelled_puts_the_torrent_back_with_what_it_had() {
     let dir = temp();
     let gate = Arc::new(super::files::Gate::default());
     let _opens = Opens(gate.clone());
     let engine = engine_gated(dir.path(), &gate).await;
     let source = valid_pack(dir.path()).await;
-    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    let had: Vec<Option<u64>> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
-    assert_eq!(had, [Some(65536), Some(65536)]);
+    let id = add(&engine, &dir.path().join("downloads"), source, true).await.unwrap().id;
+    wait_for(&engine, id, Status::Done { reached: None }).await;
+    async fn shown(engine: &Engine, id: u64) -> Vec<Option<u64>> {
+        engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect()
+    }
+    assert_eq!(shown(&engine, id).await, [Some(65536), Some(65536)]);
 
     gate.hold(true);
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::Checking).await;
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    let t = find(&engine, id).await;
+    assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::Done { reached: None }, Some(131072)), "as before, at once");
+    assert!(engine.inspect(move |a| a.torrents[&id].before_check.is_none()).await, "the pieces kept aside are used");
     gate.hold(false);
     settled(&engine).await;
-    let shown: Vec<Option<u64>> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
-    assert_eq!((find(&engine, id).await.status, shown), (Status::Unchecked, vec![None, None]), "no number of any file");
-    // Checked again, what it has shows again.
-    engine.command(id, TorrentCommand::Check).await.unwrap();
+    assert_eq!(find(&engine, id).await.status, Status::Done { reached: None }, "no check after it");
+    assert_eq!(shown(&engine, id).await, [Some(65536), Some(65536)]);
+    // Resumed, it downloads nothing: what it had is still had.
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
-    let shown: Vec<Option<u64>> = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect();
-    assert_eq!(shown, [Some(65536), Some(65536)]);
     engine.stop().await;
 }
 
@@ -1940,10 +1944,9 @@ async fn a_torrent_not_checked_whose_destination_comes_back_is_checked() {
     let _opens = Opens(gate.clone());
     let engine = engine_gated(dir.path(), &gate).await;
     let source = valid_pack(dir.path()).await;
-    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
+    // Its first check is Phantom's own: cancelled, it's Unchecked (rule 5).
     gate.hold(true);
-    engine.command(id, TorrentCommand::Check).await.unwrap();
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Checking).await;
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);
@@ -5183,26 +5186,20 @@ async fn a_move_to_trash_during_a_check_can_be_undone() {
         let _opens = Opens(gate.clone());
         let mut engine = engine_gated(dir.path(), &gate).await;
         let source = valid_pack(dir.path()).await;
-        if case == "during its first check" {
+        let first = matches!(case, "during its first check" | "after a cancel check");
+        if first {
             gate.hold(true);
         }
         let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
-        if case != "during its first check" {
+        if !first {
             wait_for(&engine, id, Status::Seeding).await;
         }
         let file = &engine.details(id).await.unwrap().files[0];
         let moved = dir.path().join("downloads/pack").join(file.path.file_name().unwrap());
         let before = std::fs::read(&moved).unwrap();
         match case {
-            "during its first check" => {}
-            // Back by an undo, sampled, then checked: the check is cancelled below.
-            "after a cancel check" => {
-                engine.command(id, TorrentCommand::Remove).await.unwrap();
-                engine.undo().await.unwrap();
-                sampled(&engine, id).await;
-                gate.hold(true);
-                engine.command(id, TorrentCommand::Check).await.unwrap();
-            }
+            // Its first check, cancelled below: Unchecked (rule 5).
+            "during its first check" | "after a cancel check" => {}
             _ => {
                 gate.hold(true);
                 engine.command(id, TorrentCommand::Check).await.unwrap();
@@ -5507,7 +5504,8 @@ async fn a_cancel_check_that_finds_the_check_over_at_its_turn_is_done() {
     held_at_the_gate(&gate).await;
     let cancel = engine.sent(id, TorrentCommand::CancelCheck).await;
     engine.inspect(|_| ()).await;
-    assert_eq!(find(&engine, id).await.status, Status::Unchecked, "shown at once");
+    let shown = find(&engine, id).await.status;
+    assert!(matches!(shown, Status::Downloading | Status::Seeding), "shown at once, as before its Check: {shown:?}");
     // Only now does librqbit's check go on, to its end, while the Cancel check waits behind the move.
     reads.hold(false);
     for _ in 0..500 {

@@ -1214,7 +1214,7 @@ fn check_checks_a_torrent_and_leaves_it_running_or_stopped() {
 }
 
 #[test]
-fn cancel_check_is_offered_only_while_checking_and_leaves_the_torrent_not_checked_until_it_is_checked_again() {
+fn cancel_check_is_offered_only_while_checking_and_puts_the_torrent_back_as_it_was() {
     let mut seeding = torrent(0, "a");
     seeding.status = Status::Seeding;
     seeding.content = seeding.content.map(|c| Content { progress_bytes: Some(c.size_bytes), ..c });
@@ -1230,11 +1230,32 @@ fn cancel_check_is_offered_only_while_checking_and_leaves_the_torrent_not_checke
         row_menu(&mut rt, 0)
     );
     row_pick(&mut rt, 0, "Cancel check");
+    settle(&mut rt);
+    // As it was before (rule 5): seeding, with all it had.
+    let t = find_torrent(&rt, 0);
+    let size = t.content.unwrap().size_bytes;
+    assert_eq!((&t.status, t.content.unwrap().progress_bytes), (&Status::Seeding, Some(size)), "as before");
+    assert!(!row_menu(&mut rt, 0).contains(&"Cancel check".to_owned()), "once it's not checked there's nothing to cancel");
+    wait(&mut rt, 1.5);
+    assert_eq!(find_torrent(&rt, 0).status, Status::Seeding, "no check after it");
+}
+
+/// A check Phantom started itself (here, one under way as the app opens), cancelled, leaves it Unchecked
+/// (rule 5): no number, Move refused, and Resume checks it.
+#[test]
+fn a_check_phantom_started_cancelled_leaves_the_torrent_not_checked_until_it_is_checked_again() {
+    let mut checking = torrent(0, "a");
+    checking.status = Status::Checking;
+    let mut rt = app(MemoryService::new().with_torrents(vec![checking]));
+    tap(&mut rt, "rows/0");
+    settle(&mut rt);
+    assert!(!find_torrent(&rt, 0).actions.does(proto::Action::Move), "no Move during a first check (#843)");
+    row_pick(&mut rt, 0, "Cancel check");
     wait(&mut rt, 1.5);
     let t = find_torrent(&rt, 0);
     assert_eq!((&t.status, t.content.unwrap().progress_bytes), (&Status::Unchecked, None), "no number, and it doesn't end as checked");
     assert_eq!(client::display::status(&t.status), "Unchecked");
-    assert!(!row_menu(&mut rt, 0).contains(&"Cancel check".to_owned()), "once it's not checked there's nothing to cancel");
+    assert!(!t.actions.does(proto::Action::Move), "Move refused until a Check");
     // Resume is a check, as from Missing files.
     tap(&mut rt, "rows/0/toggle");
     assert_eq!(find_torrent(&rt, 0).status, Status::Checking);
@@ -1796,9 +1817,11 @@ fn a_destination_that_goes_and_comes_back_during_a_check_is_checked_again_and_ca
     disk.change(DiskChange::DestinationBack { id: 1 });
     settle(&mut rt);
     assert_eq!(find_torrent(&rt, 1).status, Status::Checking, "checked again once back");
-    assert!(row_menu(&mut rt, 1).iter().any(|l| l.starts_with("Move to")), "Move to… is offered");
+    // That check is Phantom's own: no Move until it ends (rule 5, #843).
+    assert!(!row_menu(&mut rt, 1).iter().any(|l| l.starts_with("Move to")), "Move to… waits for the check");
     wait(&mut rt, 1.5);
     assert_eq!(find_torrent(&rt, 1).status, Status::Downloading);
+    assert!(row_menu(&mut rt, 1).iter().any(|l| l.starts_with("Move to")), "Move to… is offered");
 }
 
 /// An example, not a property: the sequence the generated test shrank to on #107, pinned because
@@ -2166,7 +2189,7 @@ fn a_torrents_commands_are_off_while_cmd_z_rolls_back_its_delete() {
     assert_eq!(find_torrent(&rt, 0).status, Status::Checking);
     row_pick(&mut rt, 0, "Cancel check");
     settle(&mut rt);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Unchecked);
+    assert_eq!(find_torrent(&rt, 0).status, Status::Paused, "as before its Check");
     assert!(!rt.state.bar.entries().iter().any(|e| e.notice.severity == crate::notice::Severity::Error), "nothing refused them");
 }
 
@@ -2213,15 +2236,11 @@ fn an_undo_that_fails_takes_its_row_away_with_one_notice() {
 /// #195: a torrent partly deleted while Unchecked shows no progress either, as the engine's.
 #[test]
 fn a_torrent_partly_deleted_while_unchecked_shows_no_progress() {
-    let mut seeding = torrent(0, "a");
-    seeding.status = Status::Seeding;
-    seeding.content = seeding.content.map(|c| Content { progress_bytes: Some(c.size_bytes), ..c });
-    let mut rt = app(MemoryService::new().with_torrents(vec![seeding]).trash_partly("a"));
+    let mut unchecked = torrent(0, "a");
+    unchecked.status = Status::Unchecked;
+    let mut rt = app(MemoryService::new().with_torrents(vec![unchecked]).trash_partly("a"));
     tap(&mut rt, "rows/0");
     settle(&mut rt);
-    row_pick(&mut rt, 0, "Check");
-    row_pick(&mut rt, 0, "Cancel check");
-    wait(&mut rt, 1.5);
     assert_eq!(find_torrent(&rt, 0).status, Status::Unchecked);
     shortcut(&mut rt, OnTorrents::Delete);
     settle(&mut rt);
