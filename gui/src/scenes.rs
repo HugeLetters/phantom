@@ -255,9 +255,9 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
     }),
     // The same, ☰ ▸ Torrent open.
     ("dont-match-main-menu-torrent", |s| {
+        band_scene(s, "appmenu:close");
         listed(s, dont_match());
         s.table.select("4");
-        band_scene(s, "appmenu:close");
         s.menu = menu::Menu::Open(menu::Open::Main);
         s.screen.main_menu = views::main_menu::Subs::at("Torrent");
     }),
