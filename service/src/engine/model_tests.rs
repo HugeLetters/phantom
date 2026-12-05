@@ -2146,6 +2146,10 @@ impl Model {
                     let undoing = self.pending.iter().filter(|w| w.id == id && w.aborted).filter_map(|w| w.trash.as_ref());
                     for &(f, off) in undoing.flat_map(|r| &r.previous) {
                         shown.off[f] = off;
+                        // Gone to the Trash meanwhile: none of it counted till it's back.
+                        if self.disk[p.pack][f] == OnDisk::Absent {
+                            shown.have[f] = Held::No;
+                        }
                     }
                     let p = &shown;
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
