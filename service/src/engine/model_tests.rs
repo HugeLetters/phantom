@@ -2140,6 +2140,14 @@ impl Model {
                     leaves: BTreeSet::new(),
                 },
                 Torrent::Pack(p) => {
+                    // A Move to Trash a ⌘Z waits for shows the priorities its undo gives back at once,
+                    // as clients see a step's effect (ADR 0015).
+                    let mut shown = p.clone();
+                    let undoing = self.pending.iter().filter(|w| w.id == id && w.aborted).filter_map(|w| w.trash.as_ref());
+                    for &(f, off) in undoing.flat_map(|r| &r.previous) {
+                        shown.off[f] = off;
+                    }
+                    let p = &shown;
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
                     let facts = p.counting(disk, inodes);
                     let torrent =
@@ -2152,11 +2160,7 @@ impl Model {
                         true => Vec::new(),
                         false => (0..FILES)
                             .map(|f| {
-                                // A Move to Trash a ⌘Z waits for shows the priorities its undo gives back at
-                                // once, as clients see a step's effect (ADR 0015).
-                                let undoing = self.pending.iter().filter(|w| w.id == id && w.aborted).filter_map(|w| w.trash.as_ref());
-                                let off = undoing.flat_map(|r| &r.previous).find(|(g, _)| *g == f).map_or(p.off[f], |(_, off)| *off);
-                                let priority = if off { Priority::Off } else { Priority::Normal };
+                                let priority = if p.off[f] { Priority::Off } else { Priority::Normal };
                                 (
                                     priority,
                                     !p.unavailable && p.missing.contains(&f),
