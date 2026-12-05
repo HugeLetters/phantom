@@ -356,6 +356,8 @@ pub enum Status {
     Waits,
     /// Put off till its let-go is done (rule 6).
     LettingGo,
+    /// Its destination can't be reached: a size check finds it Destination unavailable (rule 3).
+    DestinationUnavailable,
     /// Nothing to do: it stays as it is.
     AsIs,
     /// Something else is at the path: left alone.
@@ -446,6 +448,8 @@ pub enum All {
 /// What [`may_all`] reads of a torrent, without reading a file's bytes. Each row reads its own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Torrent {
+    /// Its destination can't be reached now (`files::unavailable`).
+    pub away: bool,
     /// A file set Off is gone, and librqbit may offer its pieces: it's let go of first (rule 6).
     pub off_gone: bool,
     /// A file at a path is of a size it can't have (`disk::Disk::any_impossible`).
@@ -463,6 +467,7 @@ pub struct Torrent {
 pub fn may_all(act: All, torrent: &Torrent) -> May {
     use {All::*, May::*, Status as S};
     match act {
+        Start if torrent.away => Deny(S::DestinationUnavailable),    // rule 3: nothing of it can be read nor written, nor checked (#890)
         Start if torrent.off_gone => Deny(S::LettingGo),             // rule 6: librqbit would offer pieces it can't read (#234)
         Start if torrent.impossible => Deny(S::MissingFiles),        // rule 3: nothing is written into it till a size check (#374)
         Start if torrent.unnoted => Deny(S::Waits),                  // rule 1: what the check read is noted first, at the next event
@@ -577,7 +582,13 @@ mod tests {
     fn may_all_answers_each_row_of_its_table() {
         use {All::*, May::*, Status as S};
         let t = Torrent::default();
-        let rows: [(&str, All, Torrent, May); 8] = [
+        let rows: [(&str, All, Torrent, May); 9] = [
+            (
+                "start, its destination away",
+                Start,
+                Torrent { away: true, off_gone: true, impossible: true, unnoted: true, ..t },
+                Deny(S::DestinationUnavailable),
+            ),
             ("start, a let-go first", Start, Torrent { off_gone: true, impossible: true, unnoted: true, ..t }, Deny(S::LettingGo)),
             ("start, a size it can't have", Start, Torrent { impossible: true, unnoted: true, ..t }, Deny(S::MissingFiles)),
             ("start, its check not noted yet", Start, Torrent { unnoted: true, ..t }, Deny(S::Waits)),

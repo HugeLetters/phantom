@@ -1402,6 +1402,16 @@ impl Actor {
         if !refused.is_empty() {
             warn!(id, ?refused, "its files aren't the ones its check read, or not its own to write");
         }
+        // Its destination gone as they were granted, the gate's row for it answers, as before the grant
+        // (`may_start`): what's refused is the size check's, which finds it Destination unavailable, not a
+        // file changed, so nothing of it is checked while it can't be read (#890).
+        let reached = gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), ..Default::default() });
+        if !refused.is_empty() && reached != gate::May::Allow {
+            if let Some(inbox) = self.inbox.upgrade() {
+                let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
+            }
+            return Ok(false);
+        }
         if let Some(detail) = refused.iter().find_map(|(_, r)| match r {
             Refused::Failed(detail) => Some(detail.clone()),
             Refused::Changed | Refused::NotItsOwn | Refused::Theirs | Refused::Busy | Refused::Gone => None,
@@ -1927,6 +1937,7 @@ impl Actor {
     /// files are granted.
     fn may_start(&self, id: TorrentId, torrent: &Torrent) -> gate::May {
         let facts = gate::Torrent {
+            away: self.away(id),
             off_gone: !self.off_gone(id).is_empty(),
             impossible: self.any_impossible(id),
             unnoted: check_over(torrent, &self.session_folder()).is_some(),
@@ -1938,7 +1949,12 @@ impl Actor {
     /// Whether the gate lets a file of running torrent `id` be handed to it: only what's at its paths
     /// counts ([`gate::may_all`]).
     fn may_run(&self, id: TorrentId) -> gate::May {
-        gate::may_all(gate::All::Start, &gate::Torrent { impossible: self.any_impossible(id), ..Default::default() })
+        gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), impossible: self.any_impossible(id), ..Default::default() })
+    }
+
+    /// Whether torrent `id`'s destination can't be reached now: the gate's fact ([`gate::Torrent::away`]).
+    fn away(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| files::unavailable(&t.record.destination).is_some())
     }
 
     /// A command that isn't a step, on its torrent's lane.
