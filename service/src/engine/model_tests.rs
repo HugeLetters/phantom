@@ -1494,6 +1494,10 @@ impl Model {
         self.went.insert(n, Went { pack, item, files: inodes, folder: self.folder_ids[pack] });
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) {
             p.trashed.push(n);
+            // Its stub is in the Trash: a Delete again has none to take.
+            if let Item::Stub(f) = item {
+                p.stub[f] = Held::No;
+            }
         }
         pending.moved = true;
         for f in files {
@@ -1943,8 +1947,12 @@ impl Model {
                 Did::PutBack
             }
             Item::File(_) => Did::Stays,
-            Item::Stub(_) => {
+            Item::Stub(f) => {
                 self.in_trash.remove(at);
+                // Back as it went: only a file edited to `Junk` leaves a stub with something in it.
+                if let Some(p) = self.pack_torrent(k) {
+                    p.stub[f] = Held::Half;
+                }
                 Did::PutBack
             }
             Item::Folder if !self.folder[k] => {
@@ -7615,5 +7623,20 @@ fn a_delete_takes_the_stub_of_an_off_file_edited_and_leaves_the_file() {
         Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
         Step::HoldTrash,
         Step::Delete(0),
+    ]);
+}
+
+/// Rule 6: a Delete that the trash refuses a file of has taken the stub of a file set Off; a Delete
+/// again has no stub left to take, so it moves nothing of that torrent and is a step of its own.
+#[test]
+fn a_delete_again_has_no_stub_left_to_take() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: true },
+        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
+        Step::Add { pack: None, paused: false },
+        Step::Refuse(Some((1, Some(1)))),
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::Delete(0),
+        Step::Selection { delete: true, ids: vec![0, 1] },
     ]);
 }
