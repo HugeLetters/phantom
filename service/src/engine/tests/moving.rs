@@ -1769,3 +1769,58 @@ async fn another_torrents_files_are_told_with_that_torrent_and_a_new_name_moves_
     assert_eq!(find(&engine, first).await.status, Status::Seeding);
     engine.stop().await;
 }
+
+/// #863, a replay that fails on master: a hard link of the person's, made at a file's new path
+/// while a Move runs (after the plan found nothing there, before the file takes its place), is the
+/// person's name, and stays. Here it's a link of the staged file itself (a Move on one drive renames
+/// its files into staging, so the person's link of their own file is one of it), and a later file's
+/// path is taken, which sends the move back. `moving::place` takes the link for the file landed
+/// already and drops the staged name; the move going back then takes the person's name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_hard_link_put_at_a_new_path_during_a_move_stays_when_the_move_goes_back() {
+    let dir = temp();
+    let (downloads, elsewhere) = (dir.path().join("downloads"), dir.path().join("elsewhere"));
+    std::fs::create_dir_all(elsewhere.join("pack")).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let hash = find(&engine, id).await.info_hash;
+    let mut names = ["a.bin", "b.bin", "c.bin"];
+    let mut order = Vec::new();
+    for name in names {
+        order.push((index_of(&engine, id, name).await, name));
+    }
+    order.sort();
+    names = [order[0].1, order[1].1, order[2].1];
+    let gate = super::super::trash::Gate::default();
+    super::super::trash::hold(&gate, true);
+    let _opens = OpensTrash(gate.clone());
+    let held = gate.clone();
+    engine.inspect(move |a| a.move_hold = Hold { finish_gate: Some(held), ..Hold::default() }).await;
+
+    let answer = tokio::spawn(engine.command_later(id, move_to(&elsewhere)));
+    // Held just after the first file took its place: the other two are staged, not yet placed.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !super::super::trash::waiting(&gate) {
+        assert!(!answer.is_finished(), "the move ended before it placed a file");
+        assert!(std::time::Instant::now() < deadline, "the move never placed a file");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let staging = elsewhere.join(format!(".phantom-moving-{hash}/pack"));
+    assert!(elsewhere.join("pack").join(names[0]).exists() && staging.join(names[1]).exists() && staging.join(names[2]).exists());
+    // The person links the second file at its new path, and puts a file of their own at the third's.
+    let link = elsewhere.join("pack").join(names[1]);
+    std::fs::hard_link(staging.join(names[1]), &link).unwrap();
+    let linked = std::fs::read(&link).unwrap();
+    let mine = elsewhere.join("pack").join(names[2]);
+    std::fs::write(&mine, b"mine").unwrap();
+    super::super::trash::hold(&gate, false);
+
+    let (_, why) = refusal(answer.await.unwrap());
+    assert!(matches!(why, TorrentRefusal::NotMoved { why: proto::NotMoved::Taken { .. }, .. }), "{why:?}");
+    moved(&engine, id).await;
+    assert_eq!(std::fs::read(&mine).unwrap(), b"mine", "the person's file, untouched");
+    assert!(std::fs::read(&link).is_ok_and(|b| b == linked), "the person's hard link, still at its path");
+    assert!(names.iter().all(|n| file(dir.path(), n).exists()), "the torrent's files, back where they were");
+    engine.stop().await;
+}
