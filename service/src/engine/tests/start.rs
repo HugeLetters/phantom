@@ -209,3 +209,67 @@ async fn a_file_edited_while_it_seeds_is_checked_at_the_next_start() {
     assert_eq!(std::fs::read(&path).unwrap()[PIECE..], [0xee; PIECE], "the person's edit");
     engine.stop().await;
 }
+
+/// A Delete undone, then a file of the torrent edited by the person and a quit: adding it back isn't
+/// librqbit writing into that file, so the quit doesn't take the edit for the torrent's, and the start
+/// checks it: Files don't match, the edit untouched (rule 10, #859).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_edited_after_an_undone_delete_is_checked_at_the_next_start() {
+    use std::os::unix::fs::FileExt;
+    let dir = temp();
+    let dir = dir.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_at(dir, &gate, Ticks::Usual).await;
+    let (_, seeding) = two(&engine, dir).await;
+    engine.command(seeding, TorrentCommand::Delete).await.unwrap();
+    engine.undo().await.unwrap();
+    wait_for(&engine, seeding, Status::Seeding).await;
+    let path = dir.join("two/pack/b.bin");
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().write_all_at(&[0xee; PIECE], PIECE as u64).unwrap();
+    settled(&engine).await;
+    engine.stop().await;
+
+    let engine = started(dir, &gate, &[seeding], &[]).await;
+    gate.hold(false);
+    wait_for(&engine, seeding, Status::FilesDontMatch).await;
+    assert_eq!(std::fs::read(&path).unwrap()[PIECE..], [0xee; PIECE], "the person's edit");
+    engine.stop().await;
+}
+
+/// A file a downloading torrent has whole, edited by the person while it gets another, then a quit:
+/// librqbit writes only into the file it doesn't have whole, so only that one's note is kept anew
+/// (file by file, #859): a.bin's still differs. The start checks it: Files don't match, the edit
+/// untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whole_file_of_a_downloading_torrent_edited_is_checked_at_the_next_start() {
+    use std::os::unix::fs::FileExt;
+    let dir = temp();
+    let dir = dir.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_at(dir, &gate, Ticks::Usual).await;
+    let (downloading, _) = two(&engine, dir).await;
+    let path = dir.join("one/pack/a.bin");
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().write_all_at(&[0xee; PIECE], PIECE as u64).unwrap();
+    settled(&engine).await;
+    // What the stop keeps anew, judged as it judges it: the file librqbit gets and doesn't have whole,
+    // not a.bin. Read here, as the restart alone can't tell: librqbit's sample of the pieces it saved
+    // sometimes reads the edited piece, and checks in full by itself.
+    let differs = engine
+        .inspect(move |a| {
+            let wrote = a.torrents[&downloading].written();
+            a.refresh_notes(downloading, super::super::actor::Notes::Of(wrote));
+            let record = &a.torrents[&downloading].record;
+            super::super::notes::start_checks(&record.notes, &record.normal(), &record.paths())
+        })
+        .await;
+    assert!(differs, "a.bin's note keeps it as it was before the edit");
+    engine.stop().await;
+
+    let engine = started(dir, &gate, &[downloading], &[]).await;
+    gate.hold(false);
+    wait_for(&engine, downloading, Status::FilesDontMatch).await;
+    assert_eq!(std::fs::read(&path).unwrap()[PIECE..], [0xee; PIECE], "the person's edit");
+    engine.stop().await;
+}
