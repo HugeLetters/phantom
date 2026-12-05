@@ -243,7 +243,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         let copy = t(5, "Big Buck Bunny (2008)", Status::Seeding, 0, 0, 0, 0, 0);
         let whole =
             bunny_files().into_iter().map(|f| File { progress_bytes: Some(f.size_bytes), priority: Priority::Normal, ..f }).collect();
-        listed(s, demo_service().with_torrents(vec![copy]).with_files(5, whole).with_missing(4, &[3]).with_not_its_own(4, &[2]));
+        listed(s, demo_service().with_torrents(vec![copy]).with_files(5, whole).with_not_its_own(4, &[2]));
         s.table.select("4");
     }),
     // The same, its row menu open: no Replace in it (the clash dialog and Resume's ask are its ways in).
@@ -272,8 +272,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             on_disk: false,
         };
         let more = |id, name: &str| t(id, name, Status::Seeding, 0, 0, 0, 0, 0);
-        let service =
-            demo_service().with_torrents(vec![more(5, "Lecture 5"), more(6, "Lecture 6")]).with_missing(4, &[3]).with_not_its_own(4, &[2]);
+        let service = demo_service().with_torrents(vec![more(5, "Lecture 5"), more(6, "Lecture 6")]).with_not_its_own(4, &[2]);
         let service = [5, 6].into_iter().fold(service, |service, id| service.with_files(id, vec![lone(id)]).with_not_its_own(id, &[0]));
         listed(s, service);
         s.table.select("4");
@@ -1305,9 +1304,9 @@ fn slow_adds() -> MemoryService {
 }
 
 /// The demo's torrents, Big Buck Bunny's files not matching (#374): the person's own interview at its
-/// path, its storyboards gone.
+/// path (a file gone beside it would make it Missing files, rule 3).
 fn dont_match() -> MemoryService {
-    demo_service().with_missing(4, &[3]).with_not_its_own(4, &[2])
+    demo_service().with_not_its_own(4, &[2])
 }
 
 /// An app talking to `service`, its list in already: what a scene acts on at once.
