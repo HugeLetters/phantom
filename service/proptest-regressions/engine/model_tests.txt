@@ -7,14 +7,6 @@
 cc b3f1a6c1b9ef764c5ef58532da6263fcf9d3e4e9b64682332bf3da00af63d3d0 # shrinks to (initial_state, transitions, seen_counter) = (Model { disk: [[Valid, Valid, Valid], [Valid, Valid, Valid]], unavailable: [false, false], torrents: {}, next_id: 0, answer: None, in_trash: [], next_item: 0, undo: [], presses: 0, writes: [[0, 0, 0], [0, 0, 0]], refusing: None, checks_held: false, held: false, pending: [], came: [], aborts: [], behind: [], trail: [], moved: {}, taken: {}, folder: [true, true], mine: [false, false], litter: [false, false], elsewhere: [false, false] }, [Add { pack: Some(0), paused: false }, HoldTrash, ReleaseTrash, EmptyTrash, Overwrite { pack: 0, file: 0 }, Move(0)], None)
 cc ff958ac98f33503b55c5f945d350cd22a5d7dd1b92f521fb31f9baf96c6741d6 # #663: Add, DeleteFile, Kill, Overwrite: a file replaced by hand after a crash, its torrent Missing files
 cc 41481aedacdd08b428a55c89d085fae9576afb8d7c3501d56b0d9234c9fe1c0a # shrinks to an Off file open with none had, deleted by hand, set Normal while checks are held (#699)
-cc 976b260f887a0a5dd746e9445f987e8b011eb36fc32dc283387bb2545b297b31 # #773 replay
-cc fc813a3d8790e7d0232c75a502a07afd1abdb8cb6cff2f9b58fc501a7bb163c7 # #773 replay
-cc 7b0ea183e20ee2c2ed0250f4c1310ee9a4cc3aaf72da137720b9ef2c78315a96 # #773 replay
-cc 8e32d9d289752bf46ca46607213bf0ae68a6879dd4ecacfa7ba1c68c1b9a358d # #773 replay
-cc dcd5272b28dac9e9d1e8b36d33e5dcb115b83f416b8e1256ad6c86f9797fe15a # #773 replay
-cc 09bbd27bda8596929f1b2db0d69dfc707bbbaf2fd720b6f9128e50104a8bdd39 # #773 replay
-cc 288cda706d91399c592196262736ffadcdb5c693d34ee5d9bd82b1abc9abac25 # #773 replay
-cc d4effe44f8cf98a215eac4c22bf4ff6884613d3dd12127f42f83b08585f23e10 # #773 replay
 cc d4838d3e26952a6f9ef8a6cb8076a738e831bac51dad3a2997f2e8132b7447c5 # #773 replay
 cc a2b787f1678ee068f9299fba45411f455e318340487edc9390fcdb7aa311865d # #773 replay
 cc 14feac6604db971e8aad1552e4bc5d7810a21b2c0ddb9035f3246a7eccd29e74 # #773 replay

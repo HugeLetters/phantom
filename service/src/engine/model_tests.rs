@@ -6223,7 +6223,7 @@ fn the_cancelled_check_cases_of_773_put_back_what_was_before() {
         let gone = file.map(|file| DeleteFile { pack, file });
         Burst(gone.into_iter().chain([HoldChecks, Check(id), CancelCheck(id), ReleaseChecks, Move(id)]).collect())
     };
-    let cases: [(&str, Vec<Step>); 9] = [
+    let cases: [(&str, Vec<Step>); 8] = [
         (
             "976b260f",
             vec![
