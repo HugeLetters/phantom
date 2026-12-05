@@ -7,9 +7,10 @@
 //!
 //! Each file is closed as it moves (`Trashed::take`), and its pieces are let go of before the step
 //! ends (`letgo.rs`, rule 6): nothing reads or seeds it from the Trash, and an undo of it waits for
-//! that. Each item is written ahead into the step as it moves, as a Delete's are: a crash in between
-//! ends the step with what it moved, which Undo puts back, and the next start checks the torrent
-//! (rule 10: a file set Off and noted is gone).
+//! that. ⌘Z while it runs waits for it to end, then puts back what it moved (`::undo::Runs`). Nothing
+//! of it is written ahead but the priorities it set Off: a crash in between drops it from the stack,
+//! the files that went stay in the Trash, Off, and the next start checks the torrent (ADR 0015,
+//! rule 10: a file set Off and noted is gone).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -24,7 +25,7 @@ use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, trash};
 use super::steps::{Fact, Over};
 use super::undoing::name_of;
-use super::{Actor, Event, Kept, Refusal, ToTrash, Trashed, to_trash};
+use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
 
 /// A Move to Trash under way for one torrent: its step, the priorities as they were, and what
 /// stops it after the item in flight.
@@ -88,7 +89,7 @@ impl Actor {
         // Off first: a file that goes while it's Normal would make the torrent Missing files.
         let chosen_indices: Vec<usize> = previous.iter().map(|(i, _, _)| *i).collect();
         self.set_priority(id, &chosen_indices, Priority::Off).await?;
-        let (trash, went) = (self.trash.clone(), self.files_went_tx.clone());
+        let (trash, progress) = (self.trash.clone(), self.progress.clone());
         // librqbit may be checking it, or still writing: each file moves with none of that under way,
         // and is closed as it goes (`Trashed::take`), so nothing reaches it in the Trash.
         let trashed = self.guard.trashed().clone();
@@ -98,7 +99,7 @@ impl Actor {
         self.file_trashing.spawn_blocking(move || {
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let plan = trash::plan_files(&location, &chosen, single);
-                trashed.take(&hash, &plan, &files, &trash, |moved| drop(went.send((step, id, moved.clone()))), &stopping)
+                trashed.take(&hash, &plan, &files, &trash, |_| progress.made(), &stopping)
             }));
             let failed = |path: &PathBuf| (path.clone(), KeptWhy::Failed { detail: "trashing stopped".into() });
             let carried = carried.unwrap_or_else(|_| trash::Carried { moved: Vec::new(), kept: chosen.iter().map(failed).collect() });
@@ -114,18 +115,10 @@ impl Actor {
         self.report(Fact::Moved(seq, id, running));
     }
 
-    /// An item a Move to Trash moved, as it goes: written ahead into its step.
-    pub(super) fn files_went(&mut self, seq: u64, id: TorrentId, moved: Trashed) {
-        self.log(seq, id, |running| {
-            if running.moved.iter().all(|t| t.from != moved.from) {
-                running.moved.push(moved);
-            }
-        });
-    }
-
     /// How a Move to Trash ended: what moved is its step's entry (nothing moved, it's gone from the
-    /// stack), and the client hears of what couldn't move (those files are Off all the same). One an
-    /// Undo aborted is put back instead, its priorities too, even with nothing moved. Then its
+    /// stack), and the client hears of what couldn't move (those files are Off all the same). One a ⌘Z
+    /// took while it ran (it waited for its end) is put back instead, its priorities too, even with
+    /// nothing moved. Then its
     /// torrent's lane goes on.
     pub(super) async fn files_trashed(&mut self, ended: Ended) {
         let Ended { id, carried: trash::Carried { moved, kept } } = ended;

@@ -909,7 +909,7 @@ async fn a_second_move_to_trash_and_a_delete_wait_behind_a_move_in_order() {
     engine.stop().await;
 }
 
-/// An Undo never waits: one asked during a Move to Trash aborts it, and a stop lets the rollback
+/// ⌘Z during a Move to Trash waits for it (ADR 0015), and a stop lets it end and its rollback
 /// finish, so what the move took is back. A Delete asked meanwhile is refused at once, as its
 /// torrent is being put back (#468), and nothing of it is on the stack. A stop doesn't start what
 /// waits on a lane: another torrent's Delete, behind its Move to Trash under way (not aborted), is
@@ -1330,10 +1330,10 @@ async fn a_stop_during_the_put_back_of_a_move_to_trash_ends_it_first() {
     assert!(["a.bin", "b.bin", "c.bin"].iter().all(|f| pack.join(f).exists()), "the undo finished and nothing went to the Trash after it");
 }
 
-/// A stop waits for the trashings under way, and saves each item they move as it goes, as before
+/// A stop waits for the trashings under way. A Delete saves each item it moves as it goes, as before
 /// the stop: a service that exits in the middle of one (its stop past the deadline, a power cut)
-/// still knows where each item went, so ⌘Z after the next start puts back every one. For a Delete
-/// (its record) and a Move to Trash (its step).
+/// still knows where each item went, so ⌘Z after the next start puts back every one. A Move to
+/// Trash cut short so is dropped, as by a crash (ADR 0015): what went stays in the Trash.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_undoable() {
     for delete in [true, false] {
@@ -1365,7 +1365,10 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
             stop_begun(&engine).await;
             // b.bin goes during the stop, and the trashing waits after it.
             super::trash::hold_under(&gate, &pack.join("b.bin"));
-            saved_as_moved(&data, &pack.join("b.bin")).await;
+            match delete {
+                true => saved_as_moved(&data, &pack.join("b.bin")).await,
+                false => gone(&pack.join("b.bin")).await,
+            }
             die.send(()).unwrap();
             stopping.await.unwrap();
             drop(abandons);
@@ -1374,10 +1377,15 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
         assert!(!pack.join("a.bin").exists() && !pack.join("b.bin").exists() && pack.join("c.bin").exists(), "delete: {delete}");
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
         until_actor(&engine, "what the exit cut short ends", |actor| actor.steps.machine().steps.is_empty()).await;
-        assert_eq!(stack(&engine).await.len(), 1, "delete: {delete}: what it moved is on the stack");
-        engine.undo().await.unwrap_or_else(|e| panic!("delete: {delete}: {e:?}"));
+        if !delete {
+            assert_eq!(stack(&engine).await, [], "a Move to Trash cut short is dropped");
+            engine.stop().await;
+            continue;
+        }
+        assert_eq!(stack(&engine).await.len(), 1, "what it moved is on the stack");
+        engine.undo().await.unwrap();
         for name in ["a.bin", "b.bin", "c.bin"] {
-            assert!(pack.join(name).exists(), "delete: {delete}: {name} is back");
+            assert!(pack.join(name).exists(), "{name} is back");
         }
         engine.stop().await;
     }
@@ -1389,7 +1397,7 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
 #[tokio::test(flavor = "multi_thread")]
 async fn each_item_a_trashing_moves_during_a_stop_raises_its_progress() {
     let dir = temp();
-    let (pack, data) = (dir.path().join("downloads/pack"), dir.path().join("data"));
+    let pack = dir.path().join("downloads/pack");
     let (engine, gate, id) = gated_pack(dir.path()).await;
     let _opens = OpensTrash(gate.clone());
     let engine = Arc::new(engine);
@@ -1407,7 +1415,6 @@ async fn each_item_a_trashing_moves_during_a_stop_raises_its_progress() {
     for next in ["b.bin", "c.bin"] {
         let before = engine.progress().so_far();
         super::trash::hold_under(&gate, &pack.join(next));
-        saved_as_moved(&data, &pack.join(next)).await;
         for _ in 0..1000 {
             if engine.progress().so_far() > before {
                 break;
@@ -1421,20 +1428,21 @@ async fn each_item_a_trashing_moves_during_a_stop_raises_its_progress() {
     stopping.await.unwrap();
 }
 
+/// Waits until nothing is at `path`: up to 10 s.
+async fn gone(path: &Path) {
+    for _ in 0..1000 {
+        if !path.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{} never went", path.display());
+}
+
 /// Waits until `item` is saved as moved to the Trash in `data`, by a Delete (in its torrent's
-/// record) or a Move to Trash (in its step, in `undo.json`): up to 10 s.
+/// record): up to 10 s.
 async fn saved_as_moved(data: &Path, item: &Path) {
-    let saved = || {
-        let in_record = super::store::saved_in(data).values().any(|s| s.trashed.iter().any(|t| t.from == item));
-        let in_step = super::undo::load(data).steps.values().any(|step| match &step.what {
-            ::undo::What::Action(parts) => parts.values().any(|part| match part {
-                ::undo::Part::Doing(running) => running.moved.iter().any(|t| t.from == item),
-                ::undo::Part::Over(_) => false,
-            }),
-            ::undo::What::Undo { .. } | ::undo::What::Command(_) => false,
-        });
-        in_record || in_step
-    };
+    let saved = || super::store::saved_in(data).values().any(|s| s.trashed.iter().any(|t| t.from == item));
     for _ in 0..1000 {
         if saved() {
             return;
@@ -4858,10 +4866,11 @@ async fn engine_counting(dir: &Path, gate: &super::trash::Gate) -> (Engine, Arc<
     (engine, takes)
 }
 
-/// ⌘Z on a Delete or a Move to Trash under way stops it after the item in flight (#190): with the
-/// trash held after its first item, nothing after that one is ever taken, and what went comes back.
+/// ⌘Z on a Delete under way stops it after the item in flight (#190): with the trash held after its
+/// first item, nothing after that one is ever taken. On a Move to Trash it waits for it (ADR 0015):
+/// every file is taken. Either way what went comes back.
 #[tokio::test(flavor = "multi_thread")]
-async fn cmd_z_stops_a_running_delete_or_move_to_trash_after_the_item_in_flight() {
+async fn cmd_z_stops_a_running_delete_after_the_item_in_flight_and_waits_for_a_move_to_trash() {
     for delete in [true, false] {
         let dir = temp();
         let gate = super::trash::Gate::default();
@@ -4881,9 +4890,9 @@ async fn cmd_z_stops_a_running_delete_or_move_to_trash_after_the_item_in_flight(
         super::trash::hold(&gate, false);
         assert!(matches!(step.await, Err(Failure::Refused(proto::Refusal::Undone))), "delete: {delete}");
         undo.await.unwrap();
-        assert_eq!(takes.load(std::sync::atomic::Ordering::SeqCst), 1, "delete: {delete}: only the item in flight was taken");
-        // The file it put back (a.bin, the first) and the two it never moved have their priority again
-        // (rule 9): the list is as it was.
+        let taken = if delete { 1 } else { 3 };
+        assert_eq!(takes.load(std::sync::atomic::Ordering::SeqCst), taken, "delete: {delete}: the item in flight, or all");
+        // What it put back has its priority again (rule 9): the list is as it was.
         settles_at(&engine, dir.path(), &start).await;
         engine.stop().await;
     }
@@ -4952,21 +4961,21 @@ async fn a_restart_for_new_settings_runs_what_waits_on_a_lane() {
     assert!(!dir.path().join("downloads/pack").exists(), "the Delete ran");
 }
 
-/// S4 of #217's review: a Move to Trash cut short by a crash after its first file ends at the next
-/// start with what it moved, written ahead, which ⌘Z puts back; one an Undo had aborted is rolled
-/// back at start. Either way every file is back, and so is the priority of each: the one it put back
-/// and the two it never moved (rule 9).
+/// ADR 0015: a crash while a Move to Trash runs drops its undo entry, whether or not a ⌘Z was
+/// waiting for it. The file that went stays in the Trash, and every file asked about stays Off, as
+/// set (and saved) before the first moved; the next start's compare judges the torrent (rule 10).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_to_trash_cut_short_by_a_crash_ends_with_what_it_moved_or_is_rolled_back() {
-    for aborted in [false, true] {
+async fn a_crash_while_a_move_to_trash_runs_drops_its_undo_its_files_in_the_trash_and_off() {
+    for undone in [false, true] {
         let dir = temp();
         let pack = dir.path().join("downloads/pack");
         let id = {
             let (engine, gate, id) = gated_pack(dir.path()).await;
+            // Held after its first file.
             super::trash::hold(&gate, true);
             let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }));
             held_at_the_gate(&gate).await;
-            let undo = match aborted {
+            let undo = match undone {
                 true => Some(tokio::spawn(engine.undo_sent().await)),
                 false => None,
             };
@@ -4980,93 +4989,59 @@ async fn a_move_to_trash_cut_short_by_a_crash_ends_with_what_it_moved_or_is_roll
             id
         };
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-        for _ in 0..300 {
-            if engine.inspect(|actor| actor.steps.machine().steps.is_empty()).await {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        if !aborted {
-            assert_eq!(stack(&engine).await.len(), 1, "what it moved is on the stack");
-            engine.undo().await.unwrap();
-        }
-        assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| pack.join(n).exists()));
-        let priorities = priorities(&engine, id).await;
-        assert_eq!(priorities, vec![Priority::Normal; 3], "aborted: {aborted}: every file has its priority again");
-        assert_eq!(stack(&engine).await, []);
+        until_actor(&engine, "what the crash cut short ends", |actor| actor.steps.machine().steps.is_empty()).await;
+        assert_eq!(stack(&engine).await, [], "undone: {undone}: dropped");
+        assert!(!pack.join("a.bin").exists() && pack.join("b.bin").exists() && pack.join("c.bin").exists(), "undone: {undone}");
+        assert_eq!(priorities(&engine, id).await, vec![Priority::Off; 3], "undone: {undone}: Off, as set before the first moved");
+        assert!(matches!(engine.undo().await, Err(Failure::Refused(_))), "undone: {undone}: nothing to undo");
         engine.stop().await;
     }
 }
 
-/// ADR 0015, rule 9: ⌘Z restores the priority of a file the Move to Trash never moved, as of the
-/// one it put back: a crash cut the Move short after its first file, the two others stayed at their
-/// path, set Off.
+/// ADR 0015: ⌘Z on a Move to Trash still running waits for it rather than stopping it: it moves
+/// every file it was asked to, then the undo puts them all back, file by file, with their priorities.
 #[tokio::test(flavor = "multi_thread")]
-async fn cmd_z_restores_the_priority_of_a_file_the_move_to_trash_never_moved() {
+async fn cmd_z_waits_for_a_move_to_trash_still_running_then_puts_back_every_file() {
     let dir = temp();
-    let id = {
-        let (engine, gate, id) = gated_pack(dir.path()).await;
-        super::trash::hold(&gate, true);
-        let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }));
-        held_at_the_gate(&gate).await;
-        engine.inspect(|_| ()).await;
-        engine.kill().await;
-        super::trash::abandon(&gate);
-        let _ = trashing.await;
-        id
-    };
-    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-    assert_eq!(stack(&engine).await.len(), 1, "what it moved is on the stack");
-    engine.undo().await.unwrap();
-    assert_eq!(priorities(&engine, id).await, vec![Priority::Normal; 3], "the file it put back and the two it never moved");
+    let pack = dir.path().join("downloads/pack");
+    let (engine, gate, id) = gated_pack(dir.path()).await;
+    let _opens = OpensTrash(gate.clone());
+    // Held after its first file.
+    super::trash::hold(&gate, true);
+    let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }));
+    held_at_the_gate(&gate).await;
+    let undo = tokio::spawn(engine.undo_sent().await);
+    until_actor(&engine, "⌘Z took it", |a| a.steps.machine().steps.values().any(|s| s.phase == ::undo::StepPhase::Aborting)).await;
+    assert_eq!(stack(&engine).await, [], "off the stack at once");
+    // Held again after its last file: it went on.
+    super::trash::hold_under(&gate, &pack.join("c.bin"));
+    gone(&pack.join("c.bin")).await;
+    assert!(!pack.join("b.bin").exists(), "every file it was asked to moved");
+    assert!(!undo.is_finished());
+    super::trash::hold(&gate, false);
+    assert!(matches!(trashing.await.unwrap(), Err(Failure::Refused(proto::Refusal::Undone))));
+    assert_eq!(unnumbered(undo.await.unwrap().unwrap()), undoable(proto::UndoAction::TrashFiles { count: 3 }, id, "pack"));
+    assert!(["a.bin", "b.bin", "c.bin"].iter().all(|f| pack.join(f).exists()), "all back");
+    assert_eq!(priorities(&engine, id).await, vec![Priority::Normal; 3]);
     engine.stop().await;
 }
 
-/// A Move to Trash of two torrents in one request (one step, a part each: #235), cut short by a crash
-/// with both parts under way, ends at the next start with what each moved: one entry, which one ⌘Z
-/// puts back whole, every file, and the priority of each (the one a torrent never moved too).
+/// ADR 0015, rule 9: ⌘Z restores the priority of a file the Move to Trash never moved, as of the
+/// one it put back. With ⌘Z waiting for a Move to Trash and a crash dropping it, the Trash refusing
+/// a file is the one way left for a file not to move.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_selections_move_to_trash_cut_short_by_a_crash_ends_each_part_with_what_it_moved() {
+async fn cmd_z_restores_the_priority_of_a_file_the_trash_refused() {
     let dir = temp();
-    let (a_pack, b_pack) = (dir.path().join("downloads/pack"), dir.path().join("downloads2/pack"));
-    let (a, b) = {
-        let (engine, gate, a) = gated_pack(dir.path()).await;
-        std::fs::create_dir_all(dir.path().join("downloads2")).unwrap();
-        let b = add_made(&engine, &dir.path().join("downloads2"), multi_file_torrent(&["d.bin", "e.bin"]), true).await.unwrap().id;
-        super::trash::hold(&gate, true);
-        let trashing = tokio::spawn(engine.sent_all(vec![a, b], TorrentCommand::TrashFiles { files: vec![0, 1] }).await);
-        // Both parts at the gate, each with its first file moved.
-        for _ in 0..300 {
-            let moved = |pack: &Path, names: [&str; 2]| names.iter().any(|n| !pack.join(n).exists());
-            if moved(&a_pack, ["a.bin", "b.bin"]) && moved(&b_pack, ["d.bin", "e.bin"]) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        held_at_the_gate(&gate).await;
-        engine.kill().await;
-        super::trash::abandon(&gate);
-        let _ = trashing.await;
-        (a, b)
-    };
-    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-    for _ in 0..300 {
-        if engine.inspect(|actor| actor.steps.machine().steps.is_empty()).await {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let stack = engine.subscribe().borrow().snapshot.undo.clone();
-    assert_eq!(stack.len(), 1, "one press, one entry: {stack:?}");
-    assert_eq!(stack[0].torrents.iter().map(|t| t.id).collect::<Vec<_>>(), [a, b], "holding both");
+    let pack = dir.path().join("downloads/pack");
+    let refusing = Arc::new(Mutex::new(vec![pack.join("b.bin")]));
+    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing, Default::default()).await;
+    let id = add_made(&engine, &dir.path().join("downloads"), multi_file_torrent(&["a.bin", "b.bin", "c.bin"]), true).await.unwrap().id;
+    let (_, why) = refusal(engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }).await);
+    assert!(matches!(why, TorrentRefusal::FilesNotTrashed { .. }), "{why:?}");
+    assert!(!pack.join("a.bin").exists() && pack.join("b.bin").exists() && !pack.join("c.bin").exists());
+    assert_eq!(priorities(&engine, id).await, vec![Priority::Off; 3]);
     engine.undo().await.unwrap();
-    assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| a_pack.join(n).exists()));
-    assert!(["d.bin", "e.bin"].iter().all(|n| b_pack.join(n).exists()));
-    for id in [a, b] {
-        let priorities = priorities(&engine, id).await;
-        assert_eq!(priorities, vec![Priority::Normal; priorities.len()], "torrent {id}: every file has its priority again");
-    }
-    assert_eq!(super::tests::stack(&engine).await, []);
+    assert_eq!(priorities(&engine, id).await, vec![Priority::Normal; 3], "the two it put back and the one the Trash refused");
     engine.stop().await;
 }
 

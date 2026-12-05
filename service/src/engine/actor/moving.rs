@@ -482,8 +482,6 @@ impl Actor {
         if !moving::room(&plan) {
             return Err(refused(not_done(NotMoved::DiskFull)));
         }
-        // Into another folder: what Undo would put back from the Trash would go to the old one.
-        let elsewhere = !moving::same_folder(&record.destination, &to);
         let names =
             name.map(|name| Names { was: record.on_disk.clone(), now: Some(name).filter(|n| Some(n) != record.info_name().as_ref()) });
         // Kept aside as it is, with the pieces librqbit has: they come back with it. Written ahead:
@@ -509,11 +507,9 @@ impl Actor {
             return Ok(true);
         }
         self.moves.insert(id, Mover::default());
-        // Undo can't put files of it back from the Trash any more: they'd go to the old destination.
-        // Renamed where it is, they can, once the Rename is undone (an undo above them on the stack).
-        if elsewhere {
-            self.report(super::steps::Fact::Moving(id));
-        }
+        // Undo can't put files of it back from the Trash any more: they'd go to the old paths, in
+        // another destination or under another name (ADR 0015).
+        self.report(super::steps::Fact::Moving(id));
         // librqbit lets go of it.
         if let Err(e) = self.event(id, Event::Observed(Observation::MoveStarted { to })).await {
             let detail = format!("{e:?}");
