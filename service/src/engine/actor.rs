@@ -2958,7 +2958,7 @@ pub(super) fn noted_now(record: &Record) -> BTreeSet<usize> {
     let file = |i: &usize| {
         let at = at(i);
         let there = if at.is_some() { gate::There::FILE } else { gate::There::Nothing };
-        gate::File { note: notes::noted(record.notes.get(i), at.as_ref()), at: there }
+        gate::File { note: notes::noted(record.notes.get(i), at.as_ref()), at: there, gone: false }
     };
     record.notes.keys().copied().filter(|i| gate::may(gate::Act::TrashOrRemove, &file(i), false) == gate::May::Allow).collect()
 }

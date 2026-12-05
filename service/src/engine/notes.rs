@@ -126,7 +126,7 @@ pub fn refresh(
         let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
             continue;
         };
-        let file = gate::File { note: noted(Some(note), Some(&Identity::of(&meta))), at: There::FILE };
+        let file = gate::File { note: noted(Some(note), Some(&Identity::of(&meta))), at: There::FILE, gone: false };
         if gate::may(Act::Vouch { written: which(i) }, &file, false) != May::Allow {
             continue;
         }

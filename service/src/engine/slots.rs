@@ -101,6 +101,12 @@ impl Slots {
         handle
     }
 
+    /// Whether nothing is at file `index`'s path now; not for padding, nor while no storage has the files.
+    fn nothing_at(&self, index: usize) -> bool {
+        let Some(opening) = self.lock().clone() else { return false };
+        opening.paths.get(index).and_then(Option::as_ref).is_some_and(|path| std::fs::symlink_metadata(path).is_err())
+    }
+
     /// Opens file `index` for writing, as `want` says it may be ([`Opened::Closed`] to
     /// [`Opened::Open`]); one open already is looked at again. Waits for the file's reads and writes
     /// under way: on a blocking task, never the actor's.
@@ -146,7 +152,15 @@ impl Slots {
             Some(noted) if noted.is(&Identity::of(&meta)) => Noted::Same,
             Some(_) => Noted::Differs,
         };
-        let facts = gate::Opened { len: meta.len(), size: want.size, linked: meta.nlink() > 1, complete: want.complete, made_now, noted };
+        let facts = gate::Opened {
+            len: meta.len(),
+            size: want.size,
+            linked: meta.nlink() > 1,
+            complete: want.complete,
+            made_now,
+            noted,
+            gone: want.gone,
+        };
         // Only the torrent's own is written (`lifecycle::gate::grant`).
         let refused = match gate::grant(&facts) {
             Grant::Write => None,
@@ -156,7 +170,7 @@ impl Slots {
                 None
             }
             Grant::Read => Some(Ok(())),
-            Grant::TooLong => Some(Err(Refused::NotItsOwn)),
+            Grant::Missing => Some(Err(Refused::NotItsOwn)),
             Grant::Theirs => Some(Err(Refused::Theirs)),
         };
         if let Some(refused) = refused {
@@ -253,6 +267,9 @@ pub(super) struct Want {
     /// The file its note names (#374): the only one at its path it may write, but for an empty one
     /// where there's no note. None: no note.
     pub noted: Option<Identity>,
+    /// A file the torrent gets that a note names is gone from its path: none is made or written
+    /// (`gate::File::gone`, #864).
+    pub gone: bool,
 }
 
 /// What the actor knows of a torrent as it asks for its files to be granted ([`Trashed::grant`]):
@@ -281,19 +298,22 @@ impl Granting {
     /// File `index`'s [`Want`]; none for padding or a file the torrent hasn't. A file is complete if
     /// librqbit has all of it but what its pieces share with other files (a hard link to a file
     /// that's complete but for them still seeds).
-    fn want(&self, index: usize) -> Option<Want> {
+    fn want(&self, index: usize, gone: bool) -> Option<Want> {
         let &(size, padding) = self.files.get(index)?;
         (!padding).then(|| Want {
             size,
             complete: self.progress.get(index).is_some_and(|had| had + self.shared[index] >= size),
             destination: self.destination.clone(),
             noted: self.noted.get(&index).copied(),
+            gone,
         })
     }
 
-    /// Grants each of `files` on `slots`, one after another: why each that isn't, by index.
+    /// Grants each of `files` on `slots`, one after another: why each that isn't, by index. Whether one
+    /// of them a note names is gone from its path is read first, before any is made (#864).
     pub fn grant(&self, slots: &Slots, files: &std::collections::BTreeSet<usize>) -> Vec<(usize, Refused)> {
-        files.iter().filter_map(|&i| Some((i, slots.grant(i, &self.want(i)?).err()?))).collect()
+        let gone = files.iter().any(|i| self.noted.contains_key(i) && slots.nothing_at(*i));
+        files.iter().filter_map(|&i| Some((i, slots.grant(i, &self.want(i, gone)?).err()?))).collect()
     }
 }
 
@@ -303,8 +323,9 @@ pub(super) enum Refused {
     /// Another file is at its path than the one the check read (or none, or one where none was): the
     /// check is due again.
     Changed,
-    /// What's at its path can't be the torrent's: longer than its, or something other than a file. A
-    /// size check finds it Missing files.
+    /// What's at its path can't be the torrent's: longer than its, or something other than a file. Or
+    /// a file it gets that a note names is gone, so none is written (#864). A size check finds it
+    /// Missing files.
     NotItsOwn,
     /// The file at its path isn't the torrent's own (#374): no note names it and it isn't empty, or it's
     /// a hard link while incomplete. Its files don't match.
@@ -358,7 +379,7 @@ fn is_at(file: &std::fs::File, path: &Path) -> bool {
 /// Whether the gate lets a file be made where nothing was as it was opened, for `want`.
 fn make(want: &Want) -> May {
     let note = if want.noted.is_some() { Noted::Differs } else { Noted::None };
-    gate::may(Act::Make, &gate::File { note, at: There::Nothing }, false)
+    gate::may(Act::Make, &gate::File { note, at: There::Nothing, gone: want.gone }, false)
 }
 
 fn there(path: &Path) -> Refused {
@@ -744,7 +765,7 @@ mod tests {
 
     /// What file `a` must be to be granted: noted as it is now, as a check that read it notes it.
     fn want(dir: &Dir, size: u64, complete: bool) -> Want {
-        Want { size, complete, destination: dir.0.path().to_owned(), noted: Identity::at(&dir.path("a")) }
+        Want { size, complete, destination: dir.0.path().to_owned(), noted: Identity::at(&dir.path("a")), gone: false }
     }
 
     /// The same, with no note of the file.

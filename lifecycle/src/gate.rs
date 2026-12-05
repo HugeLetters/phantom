@@ -219,6 +219,8 @@ pub struct Opened {
     pub made_now: bool,
     /// What the torrent's note says of it.
     pub noted: Noted,
+    /// A file the torrent gets that a note names is gone from its path ([`File::gone`]).
+    pub gone: bool,
 }
 
 /// What the grant does with a file at its path.
@@ -231,8 +233,9 @@ pub enum Grant {
     Adopt,
     /// Whole, and another file's too: nothing is to be written, so it stays read only.
     Read,
-    /// Longer than the torrent's file: it can't be its (a size check finds it Missing files).
-    TooLong,
+    /// A size check finds it Missing files: longer than the torrent's file, it can't be its; or a file
+    /// the torrent gets that a note names is gone (#864).
+    Missing,
     /// The person's: no note names it and it isn't empty, or it's a hard link while incomplete. Its
     /// files don't match.
     Theirs,
@@ -246,7 +249,7 @@ pub fn grant(opened: &Opened) -> Grant {
         (May::Allow, _) => Grant::Write,
         (May::Deny(_), May::Allow) => Grant::Adopt,
         (May::Deny(Status::AsIs), May::Deny(_)) => Grant::Read,
-        (May::Deny(Status::MissingFiles), May::Deny(_)) => Grant::TooLong,
+        (May::Deny(Status::MissingFiles), May::Deny(_)) | (May::Deny(_), May::Deny(Status::MissingFiles)) => Grant::Missing,
         (May::Deny(_), May::Deny(_)) => Grant::Theirs,
     }
 }
@@ -278,6 +281,9 @@ pub struct File {
     /// What the torrent's note says of what's at its path (Same also for one Phantom just made).
     pub note: Noted,
     pub at: There,
+    /// A file of its torrent that a note names, one the torrent gets, is gone from its path: read by
+    /// the grant's rows only (#864). The person's Check drops the note of one it finds gone (#795).
+    pub gone: bool,
 }
 
 /// What's at a file's path, read without its bytes.
@@ -348,14 +354,14 @@ impl There {
 impl File {
     /// What the grant opened (`opened`): one Phantom just made counts as noted.
     pub fn opened(opened: &Opened) -> Self {
-        let Opened { len, size, linked, complete, made_now, noted } = *opened;
+        let Opened { len, size, linked, complete, made_now, noted, gone } = *opened;
         let linked = match (linked, complete) {
             (false, _) => Linked::No,
             (true, true) => Linked::Whole,
             (true, false) => Linked::Incomplete,
         };
         let note = if made_now { Noted::Same } else { noted };
-        File { note, at: There::File { empty: len == 0, too_long: len > size, linked } }
+        File { note, at: There::File { empty: len == 0, too_long: len > size, linked }, gone }
     }
 }
 
@@ -366,12 +372,14 @@ impl File {
 pub fn may(act: Act, file: &File, asked: bool) -> May {
     use {Act::*, Linked as L, May::*, Noted as N, Status as S, There as T};
     match (act, file.note, file.at) {
-        (Make, N::None, T::Nothing) => Allow,                                           // rule 1: made, noted Made
-        (Make, N::Same | N::Differs, T::Nothing) => Deny(S::MissingFiles),              // rule 3: noted and gone, only a Check gets it from nothing (#757)
-        (Make, _, T::File { .. } | T::NotFile) => Deny(S::Taken),                       // rule 1: never made over anything
         (Write | Adopt, _, T::File { too_long: true, .. }) => Deny(S::MissingFiles),    // rule 3: longer than the torrent's, it can't be its (#374)
         (Write | Adopt, _, T::File { linked: L::Whole, .. }) => Deny(S::AsIs),          // rule 1: another file's too, whole: it seeds, read only
         (Write | Adopt, _, T::File { linked: L::Incomplete, .. }) => Deny(S::FilesDontMatch), // rule 1: another file's too: written, it would change
+        (Make, N::None, T::Nothing) | (Write, N::Same, T::File { .. }) | (Adopt, N::None | N::Differs, T::File { empty: true, .. })
+            if file.gone => Deny(S::MissingFiles),                                      // rule 3: a noted file gone: none made or written till the person's Check (#864)
+        (Make, N::None, T::Nothing) => Allow,                                           // rule 1: made, noted Made
+        (Make, N::Same | N::Differs, T::Nothing) => Deny(S::MissingFiles),              // rule 3: noted and gone, only a Check gets it from nothing (#757)
+        (Make, _, T::File { .. } | T::NotFile) => Deny(S::Taken),                       // rule 1: never made over anything
         (Write, N::Same, T::File { .. }) => Allow,                                      // rule 1: its own
         (Adopt, N::None | N::Differs, T::File { empty: true, .. }) => Allow,            // rule 2: empty is no one's yet
         (Write | Adopt, _, T::File { .. }) => Deny(S::FilesDontMatch),                  // rule 1: the person's
@@ -455,8 +463,8 @@ mod tests {
     /// The grant, file by file: each kind of fact and what it does with the file.
     #[test]
     fn the_grant_writes_the_torrents_own_and_nothing_else() {
-        let file = |len, noted| Opened { len, size: 10, linked: false, complete: false, made_now: false, noted };
-        let cases: [(&str, Opened, Grant); 11] = [
+        let file = |len, noted| Opened { len, size: 10, linked: false, complete: false, made_now: false, noted, gone: false };
+        let cases: [(&str, Opened, Grant); 14] = [
             ("made just now", Opened { made_now: true, ..file(0, Noted::None) }, Grant::Write),
             ("its note names it", file(5, Noted::Same), Grant::Write),
             ("its note names it, whole", Opened { complete: true, ..file(10, Noted::Same) }, Grant::Write),
@@ -464,10 +472,13 @@ mod tests {
             ("empty, the note names another: it counts as none", file(0, Noted::Differs), Grant::Adopt),
             ("no note, not empty", file(5, Noted::None), Grant::Theirs),
             ("the note names another", file(5, Noted::Differs), Grant::Theirs),
-            ("longer than the torrent's, noted", file(11, Noted::Same), Grant::TooLong),
-            ("longer than the torrent's, made just now", Opened { made_now: true, ..file(11, Noted::None) }, Grant::TooLong),
+            ("longer than the torrent's, noted", file(11, Noted::Same), Grant::Missing),
+            ("longer than the torrent's, made just now", Opened { made_now: true, ..file(11, Noted::None) }, Grant::Missing),
             ("a hard link, incomplete", Opened { linked: true, ..file(5, Noted::Same) }, Grant::Theirs),
             ("a hard link, whole", Opened { linked: true, complete: true, ..file(10, Noted::Same) }, Grant::Read),
+            ("its own, a noted file gone (#864)", Opened { gone: true, ..file(5, Noted::Same) }, Grant::Missing),
+            ("empty, no note, a noted file gone (#864)", Opened { gone: true, ..file(0, Noted::None) }, Grant::Missing),
+            ("the person's, a noted file gone: still theirs", Opened { gone: true, ..file(5, Noted::None) }, Grant::Theirs),
         ];
         for (says, opened, grants) in cases {
             assert_eq!(grant(&opened), grants, "{says}");
@@ -478,11 +489,23 @@ mod tests {
     #[test]
     fn may_answers_each_row_of_its_table() {
         use {Act::*, Linked as L, May::*, Noted as N, Status as S, There as T};
-        let file = |note, at| File { note, at };
+        let file = |note, at| File { note, at, gone: false };
+        let gone = |file: File| File { gone: true, ..file };
         let sized = |empty, too_long, linked| T::File { empty, too_long, linked };
         let plain = sized(false, false, L::No);
         let empty = sized(true, false, L::No);
-        let rows: [(&str, Act, File, bool, May); 30] = [
+        let rows: [(&str, Act, File, bool, May); 35] = [
+            (
+                "write, a whole hard link, a noted file gone",
+                Write,
+                gone(file(N::Same, sized(false, false, L::Whole))),
+                false,
+                Deny(S::AsIs),
+            ),
+            ("make, a noted file gone (#864)", Make, gone(file(N::None, T::Nothing)), false, Deny(S::MissingFiles)),
+            ("write its own, a noted file gone (#864)", Write, gone(file(N::Same, plain)), false, Deny(S::MissingFiles)),
+            ("adopt an empty one, a noted file gone (#864)", Adopt, gone(file(N::None, empty)), false, Deny(S::MissingFiles)),
+            ("write the person's, a noted file gone: still theirs", Write, gone(file(N::None, plain)), false, Deny(S::FilesDontMatch)),
             ("make, no note", Make, file(N::None, T::Nothing), false, Allow),
             ("make, noted and gone (#757)", Make, file(N::Differs, T::Nothing), false, Deny(S::MissingFiles)),
             ("make over a file", Make, file(N::None, plain), false, Deny(S::Taken)),
