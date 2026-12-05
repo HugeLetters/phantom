@@ -6813,10 +6813,11 @@ fn a_file_deleted_checked_moved_relocated_and_moved_again() {
 }
 
 /// Step 5's 512-case run: a torrent at Files don't match (a file edited in place) and missing another,
-/// moved: the edited one is left where it was, and nothing is made at the new place while the other is
-/// missing (#795), so it's Missing files there, unchecked.
+/// moved: the edited one is left where it was, and the torrent is checked at the new place as any one
+/// whose files didn't match is. Rule 3 (Files don't match wins over a gone file) no longer has the Move
+/// turn it into Missing files, as #860 did.
 #[test]
-fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
+fn a_move_at_files_dont_match_missing_a_file_is_checked_at_the_new_place() {
     use Step::*;
     replay(&[
         Add { pack: Some(0), paused: false },
@@ -6889,5 +6890,20 @@ fn an_undone_delete_of_a_torrent_missing_files_after_a_move_makes_nothing() {
         Burst(vec![DeleteFile { pack: 0, file: 2 }, DeleteFile { pack: 0, file: 0 }, PutBack { pack: 0, file: 0 }, Move(1)]),
         Selection { delete: true, ids: vec![0, 1] },
         Burst(vec![Overwrite { pack: 1, file: 0 }, Undo]),
+    ]);
+}
+
+/// #884, #880's Long run: file 1 overwritten (the person's, a crash before any note), then file 2
+/// edited as the destination went, and deleted while it was away. Back, file 1 is still not its own
+/// and file 2 is gone: Files don't match wins (rule 3), not Missing files.
+#[test]
+fn a_destination_back_with_a_file_gone_keeps_a_file_known_not_to_match() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Overwrite { pack: 0, file: 1 }, Kill]),
+        Burst(vec![Edit { pack: 0, file: 2 }, DestinationGone { pack: 0 }]),
+        DeleteFile { pack: 0, file: 2 },
+        DestinationBack { pack: 0 },
     ]);
 }
