@@ -4703,7 +4703,7 @@ fn cmd_z_waits_for_a_held_move_to_trash_of_a_paused_torrent() {
     replay(&[
         Step::HoldTrash,
         Step::Add { pack: Some(0), paused: true },
-        Step::TrashFiles { id: 0, files: vec![2] },
+        Step::TrashFiles { id: 0, files: vec![0, 1, 2] },
         Step::Undo,
         Step::ReleaseTrash,
     ]);
