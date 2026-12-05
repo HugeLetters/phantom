@@ -415,9 +415,16 @@ fn entries(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterat
 }
 
 /// Removes the stashes in `undo/` that nothing names any more: not `state`, nor any of `records`
-/// (an undo's, or a move's). A let-go's is never named: it's gone once the let-go ends.
-pub fn tidy<'a>(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>, records: impl Iterator<Item = &'a Record>) {
+/// (an undo's, or a move's), nor any torrent's `aside` (the pieces kept while its destination is away).
+/// A let-go's is never named: it's gone once the let-go ends.
+pub fn tidy<'a>(
+    dir: &Path,
+    state: &::undo::State<Running, Entry, TorrentCommand>,
+    records: impl Iterator<Item = &'a Record>,
+    aside: impl Iterator<Item = &'a Stash>,
+) {
     let mut named: BTreeSet<&Path> = entries(state).flat_map(Entry::stashes).collect();
+    named.extend(aside.map(|s| s.dir.as_path()));
     for saved in records {
         let moving = saved.moving.as_ref().and_then(|m| m.stash.as_ref());
         named.extend(saved.stash.iter().chain(moving).map(|s| s.dir.as_path()));
@@ -492,7 +499,7 @@ mod tests {
         let destination = proto::AbsolutePath::new("/x").unwrap();
         let mut record = Record::new("bb".into(), 1, None, destination, Vec::new(), Default::default());
         record.stash = Some(named_by_a_record.clone());
-        tidy(dir.path(), &state, std::iter::once(&record));
+        tidy(dir.path(), &state, std::iter::once(&record), std::iter::empty());
         assert!(kept.dir.exists() && named_by_a_record.dir.exists());
         assert!(!unnamed.dir.exists());
         assert_eq!(std::fs::read(kept.dir.join("torrent")).unwrap(), b"t", "the .torrent, without one in the session folder");

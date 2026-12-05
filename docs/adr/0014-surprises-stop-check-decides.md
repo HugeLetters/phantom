@@ -19,7 +19,7 @@ The gate makes stopping safe: nothing writes into a file Phantom hasn't verified
 - **Destination unavailable**: its destination can't be reached.
 - **Error**: anything else, such as a Delete that couldn't finish.
 
-Two things still happen without a press, as neither can lose data: a destination that comes back is checked, and an Off file found gone loses its pieces.
+Two things still happen without a press, as neither can lose data: a destination that comes back follows rule 10's compare (ADR 0015, #851): it is checked only if a file differs, and an Off file found gone loses its pieces.
 
 **Only the person's Check or Resume gets a gone file from nothing** (#757, #688). A file Phantom made or a check read, gone when the torrent is added back to librqbit (a Move, a start, a let-go, an undo, its destination back) or when any other check reads it, is Missing files: the grant never makes a file a note names, and a check the person didn't ask for keeps that note.
 
@@ -57,7 +57,7 @@ What users see in each removed case:
 - A Move while files are missing: refused, "Check first".
 - Another file put at a missing file's path while the torrent runs: Files don't match, as after a restart (it said Missing files). Cancel check of that check leaves it Unchecked, as any cancelled check.
 - A file replaced by hand before a Move to Trash or a Move: it goes with the rest (as #374 decided), and once it's back or moved the torrent shows Files don't match.
-- A destination that comes back unchanged: a full Check, as on master today (PR 7 would have skipped it).
+- A destination that comes back unchanged: follows rule 10's compare (ADR 0015, #851): it is checked only if a file differs.
 
 **Risks.** Data loss: none by design, but only once the gate denies by default (PR 6), so the removals that depend on it come after it. Some code that looks like convenience also enforces a safety rule: `trashed.rs` keeps trashed files read-only, which closing the file at trash time replaces, and the oracle has to prove that. Slow checks are the real cost, for big torrents on slow disks; if users complain, the fix is one generic rule (PR 7: a file whose note matches keeps its pieces) for undo, restart and a returning drive alike.
 

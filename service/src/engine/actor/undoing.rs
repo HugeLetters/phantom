@@ -624,6 +624,7 @@ impl Actor {
             meter: seeding::Meter::new(record.round),
             unnoted: None,
             asked: false,
+            aside: None,
             record,
             #[cfg(test)]
             added: 0,
@@ -724,7 +725,12 @@ impl Actor {
         if let Err(e) = undo::save(&self.data_dir, self.steps.machine()) {
             warn!(error = %e, "failed to save the undo stack");
         }
-        undo::tidy(&self.data_dir, self.steps.machine(), self.torrents.values().map(|t| &t.record));
+        undo::tidy(
+            &self.data_dir,
+            self.steps.machine(),
+            self.torrents.values().map(|t| &t.record),
+            self.torrents.values().filter_map(|t| t.aside.as_ref()),
+        );
         let listed = self.torrents.values().map(|t| t.record.info_hash.clone()).collect();
         self.guard.trashed().keep_parts_of(self.steps.machine(), &listed);
     }

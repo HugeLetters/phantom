@@ -73,7 +73,7 @@ use super::snapshot::{Published, Snapshot};
 use super::space;
 use super::store::{Gets, Info, Record, Store};
 use super::trash::{self, Trash, Trashed};
-use super::undo;
+use super::undo::{self, Stash};
 use super::{Failure, Prepared, default_folder};
 use lifecycle::{Broke, Event, Observation, Phase, Refusal, State, Wants, seeding};
 use lifecycle::{counting, gate};
@@ -398,6 +398,10 @@ pub(super) struct Torrent {
     /// The check due or under way is one the person asked for, by Check or by Resume: the add that
     /// checks takes it ([`Unnoted::asked`]). Not kept across a restart.
     pub(super) asked: bool,
+    /// The pieces librqbit saved of it when it was taken out because its destination went away, kept
+    /// aside (as for a let-go): put back if its files are as noted once the destination is back, and
+    /// gone as soon as it leaves Destination unavailable. Never stored: a start finds none.
+    pub(super) aside: Option<Stash>,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
@@ -506,6 +510,7 @@ impl Actor {
                 replaced: BTreeSet::new(),
                 unnoted: None,
                 asked: false,
+                aside: None,
                 record,
                 #[cfg(test)]
                 added: 0,
@@ -1208,6 +1213,22 @@ impl Actor {
             if matches!((&before, &torrent.lifecycle.phase), (Phase::DestinationUnavailable { .. }, Phase::FilesDontMatch { .. })) {
                 bitv::forget(&bitv::path(&session, &torrent.record.info_hash));
             }
+            // Back, and no file differs from its note (rule 10): it resumes with the pieces kept aside. Any
+            // other way out of Away lets them go (a Check forgets what's saved as it adds the torrent).
+            let away = |p: &Phase| matches!(p, Phase::DestinationUnavailable { .. });
+            if away(&before)
+                && !away(&torrent.lifecycle.phase)
+                && let Some(aside) = torrent.aside.take()
+            {
+                let saved = bitv::path(&session, &torrent.record.info_hash);
+                if torrent.lifecycle.phase == Phase::Ready
+                    && let Err(e) = aside.restore_pieces(&saved)
+                {
+                    warn!(id, error = %e, "couldn't put back the pieces kept while the destination was away: checked in full");
+                    bitv::forget(&saved);
+                }
+                let _ = std::fs::remove_dir_all(&aside.dir);
+            }
             let checks = |p: &Phase| matches!(p, Phase::CheckDue | Phase::Checking);
             // The person's Check or Resume: its check gets a file that went from nothing (#757). Asked
             // of none that isn't due any more.
@@ -1616,7 +1637,26 @@ impl Actor {
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
         let wrote = self.torrents[&id].writes();
-        self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
+        // Out because its destination is away: its pieces are kept aside, as librqbit has them, for
+        // when it's back and its files are as noted (rule 10). librqbit's last save lands in the stash,
+        // which shares the file.
+        let aside = if matches!(self.torrents[&id].lifecycle.phase, Phase::DestinationUnavailable { .. }) {
+            let had = self.pieces(id);
+            let stash = self.stash_of(id);
+            self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
+            if let Some(stash) = &stash {
+                bitv::wait_for(&[(stash.bitv(), had)]).await;
+            }
+            stash
+        } else {
+            self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
+            None
+        };
+        if let (Some(stash), Some(torrent)) = (aside, self.torrents.get_mut(&id))
+            && let Some(old) = torrent.aside.replace(stash)
+        {
+            let _ = std::fs::remove_dir_all(&old.dir);
+        }
         // What it wrote is done: its notes keep its files as they are (rule 10).
         if wrote && self.refresh_notes(id, Notes::All) {
             self.save();
@@ -1834,9 +1874,22 @@ impl Actor {
         // Noted, one gone from its path went (#385); one let go of has no note, and is got from nothing.
         let shared = torrent.record.info.as_ref().map(Info::shared_bytes).unwrap_or_default();
         Some(match files::seen(&torrent.record.destination, || files::disk_of(&expected(torrent), &torrent.record.notes, &shared)) {
-            Ok(disk) => Observation::Files(disk),
+            Ok(mut disk) => {
+                disk.unchanged = self.unchanged_since_away(torrent);
+                Observation::Files(disk)
+            }
             Err(reason) => Observation::DestinationGone { reason },
         })
+    }
+
+    /// Rule 10 for a destination that's back: whether torrent `torrent`, away, has its pieces at hand
+    /// (kept aside, or still saved: one away at a start isn't added) and no file differs from its note,
+    /// so it resumes instead of being checked. Reads no bytes.
+    fn unchanged_since_away(&self, torrent: &Torrent) -> bool {
+        let record = &torrent.record;
+        matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. })
+            && (torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &record.info_hash).exists())
+            && !notes::start_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths())
     }
 
     /// Whether a size check now finds a file [of a size it can't have](files::Disk::any_impossible).
@@ -2005,6 +2058,7 @@ impl Actor {
             // Its first check, librqbit's as it adds it.
             unnoted: Some(Unnoted::new()),
             asked: false,
+            aside: None,
             record,
             #[cfg(test)]
             added: 0,
@@ -2235,6 +2289,10 @@ impl Actor {
             bail!("killed");
         }
         let torrent = self.torrents.remove(&id).expect("decided on it");
+        // The pieces kept while its destination was away go with it.
+        if let Some(aside) = &torrent.aside {
+            let _ = std::fs::remove_dir_all(&aside.dir);
+        }
         let hash = super::id20(&torrent.record.info_hash)?;
         self.save();
         if let lib::Lib::Adding(task) = torrent.lib {

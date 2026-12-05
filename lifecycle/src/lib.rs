@@ -833,7 +833,8 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         ) => stays(),
         // Its files can be size-checked again: the destination is back. Those known missing as it
         // went are judged as missing files are: a check would take what's at their paths for its own
-        // (#464). Else checked, but a file it had or noted that isn't there, or one of a size it can't
+        // (#464). Else a start's rule (rule 10): it resumes if no file differs from its note, and is
+        // checked if one does. A file it had or noted that isn't there, or one of a size it can't
         // have, is Missing files, as with the destination there (#374, #385). One never had nor
         // noted is made as it starts.
         (P::DestinationUnavailable { files, gone, .. }, Observed(O::Files(disk))) if !gone.is_empty() => {
@@ -841,7 +842,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         }
         (P::DestinationUnavailable { .. }, Observed(O::Files(disk))) => {
             let found = dont_match(&BTreeSet::new(), &BTreeMap::new(), disk);
-            phase(if found == P::Ready { check_due() } else { found })
+            phase(if found == P::Ready && !disk.unchanged { check_due() } else { found })
         }
         (P::DestinationUnavailable { files, gone, .. }, Observed(O::DestinationGone { reason })) => phase(away(reason, files, gone)),
 
@@ -952,7 +953,10 @@ fn dont_match(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk
     let there = |i: &usize| disk.files.get(i).is_some_and(|f| f.at.is_some());
     let linked = disk.files.iter().filter(|(_, f)| f.doesnt_match()).map(|(&i, _)| i);
     let files: BTreeSet<usize> = files.iter().copied().filter(there).chain(linked).collect();
-    let rest = Disk { files: disk.files.iter().filter(|(i, _)| !files.contains(i)).map(|(&i, f)| (i, f.clone())).collect() };
+    let rest = Disk {
+        files: disk.files.iter().filter(|(i, _)| !files.contains(i)).map(|(&i, f)| (i, f.clone())).collect(),
+        unchanged: disk.unchanged,
+    };
     if files.is_empty() {
         return missing_files(gone, &rest);
     }
@@ -1403,9 +1407,9 @@ mod tests {
                 },
             },
             Row {
-                says: "a size check: files gone make it Missing files, set Off or not judged yet are dropped or judged, all back is checked; \
+                says: "a size check: files gone make it Missing files, set Off or not judged yet are dropped or judged, all back resumes if none differs from its note, else is checked; \
                        a check catches them itself, and Unchecked stays so; the destination back judges the files known missing \
-                       as it went as Missing files does (#464), else it's checked, unless a file it had or noted isn't there, \
+                       as it went as Missing files does (#464), else it resumes if none differs from its note and is checked if one does, unless a file it had or noted isn't there, \
                        or one there is of a size it can't have: Missing files (#385); files that don't match still don't while they're there (#374)",
                 when: |s, e| active(&s.phase) && !partly(&s.phase) && matches!(observed(e), Some(Observation::Files(_))),
                 then: |s, e, r| {
@@ -1416,7 +1420,7 @@ mod tests {
                             becomes(s, r, judged_now(files, gone, disk))
                         }
                         Phase::DestinationUnavailable { .. } => match judged_now(&BTreeSet::new(), &BTreeMap::new(), disk) {
-                            Phase::Ready => becomes(s, r, check_due()),
+                            Phase::Ready if !disk.unchanged => becomes(s, r, check_due()),
                             phase => becomes(s, r, phase),
                         },
                         Phase::FilesDontMatch { files, gone } => becomes(s, r, judged_now(files, gone, disk)),

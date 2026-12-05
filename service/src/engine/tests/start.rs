@@ -14,13 +14,13 @@ use super::*;
 /// What a test does with the regular tick: as usual, or (`Never`) none in the test's time, so what
 /// the notes keep is what the test makes them.
 #[derive(Clone, Copy)]
-enum Ticks {
+pub(super) enum Ticks {
     Usual,
     Never,
 }
 
 /// An engine in `dir` whose full checks wait at `gate` while it's held.
-async fn engine_at(dir: &Path, gate: &Arc<super::super::files::Gate>, ticks: Ticks) -> Engine {
+pub(super) async fn engine_at(dir: &Path, gate: &Arc<super::super::files::Gate>, ticks: Ticks) -> Engine {
     let size_check_every = match ticks {
         Ticks::Usual => SIZE_CHECK_EVERY,
         Ticks::Never => Duration::from_secs(3600),
@@ -63,12 +63,12 @@ async fn pack_in(folder: &Path, by: u8, downloading: bool) -> AddSource {
 }
 
 /// Sets the modified time of `path` to now, as librqbit writing into it does.
-fn written(path: &Path) {
+pub(super) fn written(path: &Path) {
     std::fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(SystemTime::now()).unwrap();
 }
 
 /// A downloading torrent and a seeding one beside it, in `dir`: (downloading, seeding).
-async fn two(engine: &Engine, dir: &Path) -> (u64, u64) {
+pub(super) async fn two(engine: &Engine, dir: &Path) -> (u64, u64) {
     let downloading = add_to(engine, pack_in(&dir.join("one"), 1, true).await, false, &dir.join("one")).await.unwrap().id;
     let seeding = add_to(engine, pack_in(&dir.join("two"), 2, false).await, false, &dir.join("two")).await.unwrap().id;
     wait_for(engine, downloading, Status::Downloading).await;

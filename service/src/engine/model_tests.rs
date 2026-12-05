@@ -507,6 +507,10 @@ struct Pack {
     /// only a note tells a file it had once it's back. Not after a cancelled check: what librqbit last
     /// said it had stays, and a file of it that went is Missing files once it's back (#688).
     had_unknown: bool,
+    /// What librqbit saved of its pieces is dropped (a destination back with files missing or not its own:
+    /// ADR 0014, the rest is checked in full whatever makes it run again): once it's added again it's
+    /// checked in full, until a check has.
+    unsaved: bool,
     /// The files replaced by hand at their paths as its destination went (there, not the one noted): the
     /// last look that reached them, which the engine's `Torrent::replaced` keeps while it's away. One
     /// deleted before it went isn't among them (#734), one deleted since still is (#707).
@@ -687,6 +691,7 @@ impl Pack {
         // from nothing (#374).
         self.granted = [false; FILES];
         self.cut_short = false;
+        self.unsaved = false;
         // The person's check: one gone is got from nothing (#757).
         if self.asked {
             self.forget_absent(disk);
@@ -768,6 +773,15 @@ impl Pack {
                         Note::Of(i, kept) => i != inodes[f] || kept != stamp(stamps, i),
                     }
         })
+    }
+
+    /// Back from away with its pieces and nothing differing from its notes: added again with them, so
+    /// it isn't checked, and what it had counts again.
+    fn resumes(&mut self) {
+        self.granted = [false; FILES];
+        self.reopens = true;
+        self.out = false;
+        self.uncounted.clear();
     }
 
     /// Cancel check: a check under way ends, its work lost. Unchecked until it's checked again.
@@ -920,6 +934,7 @@ impl Model {
                     granted: [false; FILES],
                     noted: [Note::None; FILES],
                     had_unknown: false,
+                    unsaved: false,
                     went_replaced: [false; FILES],
                     dont_match: BTreeSet::new(),
                     asked: false,
@@ -1892,11 +1907,13 @@ impl Model {
         }
     }
 
-    /// Back, it's added again, so checked, and runs if it was running; one partly deleted only
-    /// says so.
+    /// Back, it's judged as a start is (rule 10): it resumes with the pieces it had, and runs if it was
+    /// running, unless a file differs from its note, or the pieces weren't saved (a check or none was
+    /// under way, or it wasn't checked): then it's checked. One partly deleted only says so.
     fn destination_back(&mut self, pack: usize) {
         self.unavailable[pack] = false;
-        let (disk, folder, inodes, held) = (&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
+        let (disk, folder, inodes, held, stamps) =
+            (&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held, &self.stamps);
         if let Some(p) = self.torrents.values_mut().find_map(|t| match t {
             Torrent::Pack(p) if p.pack == pack => Some(p),
             _ => None,
@@ -1904,14 +1921,23 @@ impl Model {
             p.unavailable = false;
             // Those known missing as it went are judged as a size check judges them (#464).
             // So is a file it had or noted that isn't there (#385).
-            if std::mem::take(&mut p.had_unknown) {
+            let pieces_lost = std::mem::take(&mut p.had_unknown);
+            if pieces_lost {
                 (0..FILES).filter(|&f| disk[f] == OnDisk::Absent).for_each(|f| p.have[f] = Held::No);
             }
             if p.delete_failed {
             } else if p.missing.is_empty() && !(0..FILES).any(|f| p.gone(disk, f)) {
-                p.check(disk, folder, inodes, held);
+                if pieces_lost || p.unchecked || p.differs_at_start(disk, inodes, stamps) {
+                    p.check(disk, folder, inodes, held);
+                } else {
+                    p.resumes();
+                }
             } else {
                 p.size_check(disk, folder, inodes, held);
+                // Missing files or not its own: what was saved of its pieces goes (the engine forgets it).
+                if !p.missing.is_empty() || !p.dont_match.is_empty() {
+                    p.unsaved = true;
+                }
             }
         }
     }
@@ -1970,7 +1996,7 @@ impl Model {
                 // what it reads; every other one resumes with what it has. One missing a file or not
                 // checked isn't added, so nothing compares it: what it has stays as it was (a file not the
                 // one noted shows none of it, by its note).
-                let replaced = p.differs_at_start(&self.disk[p.pack], &self.inodes[p.pack], &self.stamps);
+                let replaced = p.unsaved || p.differs_at_start(&self.disk[p.pack], &self.inodes[p.pack], &self.stamps);
                 let checked = replaced && !p.unchecked && p.missing.is_empty();
                 // Its files that weren't its own are found again by the check, if there's one (#374).
                 p.dont_match.clear();
@@ -2377,10 +2403,20 @@ impl ReferenceStateMachine for EngineModel {
         if !still.is_empty() {
             steps.push((
                 3,
-                (proptest::sample::select(still), 0..FILES, any::<bool>())
+                (proptest::sample::select(still.clone()), 0..FILES, any::<bool>())
                     .prop_map(|(pack, file, crash)| {
                         Step::Burst(vec![Step::Edit { pack, file }, if crash { Step::Kill } else { Step::Restart }])
                     })
+                    .boxed(),
+            ));
+        }
+        // Or the destination going after it (rule 10 for a destination that's back): its files differ from
+        // their notes once it's back, and it's checked.
+        if !still.is_empty() {
+            steps.push((
+                3,
+                (proptest::sample::select(still.clone()), 0..FILES)
+                    .prop_map(|(pack, file)| Step::Burst(vec![Step::Edit { pack, file }, Step::DestinationGone { pack }]))
                     .boxed(),
             ));
         }
@@ -3184,7 +3220,7 @@ impl Model {
                 && !p.delete_failed
                 && !p.deleting
                 && p.dont_match.is_empty();
-            if p.out && ready && p.differs(&self.disk[k], &self.inodes[k]) {
+            if p.out && ready && (p.unsaved || p.differs(&self.disk[k], &self.inodes[k])) {
                 // Out of librqbit since a restart, Ready again (a missing file set Off): added, checked in
                 // full as a file it gets isn't the one noted (#393, #663).
                 p.check(&mut self.disk[k], &mut self.folder[k], &self.inodes[k], self.checks_held);
@@ -4300,6 +4336,42 @@ fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
 fn a_seeding_torrents_file_edited_then_a_crash_is_checked_at_the_start() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, Burst(vec![Edit { pack: 0, file: 2 }, Kill])]);
+}
+
+/// Rule 10 for a destination that comes back: nothing differs from the notes, so the torrent resumes from
+/// the pieces kept aside while it was away, though a Check would hold at its gate.
+#[test]
+fn a_destination_back_with_every_file_as_noted_resumes_without_a_check() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, HoldChecks, DestinationGone { pack: 0 }, DestinationBack { pack: 0 }]);
+}
+
+/// Rule 10 for a destination that comes back: a file edited in place before it went differs from its
+/// note, and the torrent is checked in full (held at its gate).
+#[test]
+fn a_destination_back_with_a_file_edited_before_it_went_is_checked() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        HoldChecks,
+        Burst(vec![Edit { pack: 0, file: 2 }, DestinationGone { pack: 0 }]),
+        DestinationBack { pack: 0 },
+    ]);
+}
+
+/// #773 cause 9 (`cc 4e675401…`): a destination back with checks held, its gone file set Off after: the
+/// Check the return started is still under way, held; the model dropped it with the file's let-go.
+#[test]
+fn a_check_held_after_a_destination_back_survives_the_gone_file_set_off() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        HoldChecks,
+        DeleteFile { pack: 1, file: 0 },
+        DestinationGone { pack: 1 },
+        DestinationBack { pack: 1 },
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+    ]);
 }
 
 /// Rule 10: a file of a paused torrent edited in place, then a restart: the start checks it.
