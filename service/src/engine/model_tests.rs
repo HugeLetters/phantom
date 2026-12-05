@@ -2151,6 +2151,8 @@ impl Model {
                             shown.have[f] = Held::No;
                         }
                     }
+                    // Its status is the lifecycle's own, which the projection leaves alone.
+                    let status = p.status();
                     let p = &shown;
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
                     let facts = p.counting(disk, inodes);
@@ -2175,7 +2177,7 @@ impl Model {
                     };
                     Listed {
                         id,
-                        status: p.status(),
+                        status,
                         progress_bytes,
                         files,
                         numbered: if p.deleting { Vec::new() } else { vec![!facts.stopped; FILES] },
