@@ -611,6 +611,8 @@ struct World {
     made: usize,
     paused: bool,
     renames: usize,
+    /// The person's files a Rename's clash dialog answered for (by inode), and whether with Replace.
+    answered: Option<(bool, Vec<u64>)>,
     /// What may still be under way: since it last settled.
     recent: BTreeSet<Route>,
     missing: std::collections::BTreeMap<usize, Missing>,
@@ -670,6 +672,7 @@ impl World {
             made: 0,
             paused: case.paused,
             renames: 0,
+            answered: None,
             recent: BTreeSet::new(),
             missing: Default::default(),
             had_all: false,
@@ -1199,6 +1202,7 @@ impl World {
                     };
                 }
                 let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
+                self.answered = Some((replace, found.iter().map(|f| f.ino).collect()));
                 let clash = (!found.is_empty()).then_some(proto::Answered { choice, found });
                 TorrentCommand::Rename { name: proto::FileName::new(&name).unwrap(), clash }
             }
@@ -1281,6 +1285,7 @@ impl World {
         }
         self.release();
         let Ok(answer) = task.await.unwrap() else { panic!("{what:?} is never answered") };
+        let answered = self.answered.take().filter(|_| answer.is_ok());
         match (what, answer) {
             (Do::Add, Ok(Some(id))) => self.id = Some(id),
             (Do::Resume, Ok(_)) => self.paused = false,
@@ -1301,6 +1306,12 @@ impl World {
             // may be there (#726).
             let left = self.left_by_move(id).await;
             self.theirs.iter_mut().for_each(|t| t.relocated |= !left.contains(&t.file));
+        }
+        // What a Rename's clash dialog answered for, whatever the torrent carried: Replace sends it to
+        // the Trash (`moving::clear` too, with nothing of its own to put there); Use existing keeps it
+        // where it is.
+        if let Some((replace, inos)) = answered {
+            self.theirs.iter_mut().filter(|t| inos.contains(&t.ino)).for_each(|t| t.relocated = replace);
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
@@ -1838,9 +1849,9 @@ closed! {
     a_move_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Move { replace: false })];
     a_rename_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Rename)];
     a_rename_onto_a_persons_file_answered_use_existing: "step 5 Q2: Rename follows Move", Whole, true,
-        [Step::By(By::PutAtNewName { file: 0, kind: Same }), Step::Settle, Step::Do(Do::RenameAnswered { replace: false })];
+        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: false }), Step::Settle];
     a_rename_onto_a_persons_file_answered_replace: "step 5 Q2: Rename follows Move", Whole, true,
-        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: true })];
+        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: true }), Step::Settle];
     resume_doesnt_grow_a_shorter_file: "#361: Download over them is of the files a check read", Whole, true,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Do(Do::Resume)];
     resume_after_a_start_doesnt_take_files_not_checked_since: "#361: Download over them is of the files a check read", Whole, true,
