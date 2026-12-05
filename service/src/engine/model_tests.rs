@@ -6794,10 +6794,11 @@ fn a_file_deleted_checked_moved_relocated_and_moved_again() {
 }
 
 /// Step 5's 512-case run: a torrent at Files don't match (a file edited in place) and missing another,
-/// moved: the edited one is left where it was, and nothing is made at the new place while the other is
-/// missing (#795), so it's Missing files there, unchecked.
+/// moved: the edited one is left where it was, and the torrent is checked at the new place as any one
+/// whose files didn't match is. Rule 3 (Files don't match wins over a gone file) no longer has the Move
+/// turn it into Missing files, as #860 did.
 #[test]
-fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
+fn a_move_at_files_dont_match_missing_a_file_is_checked_at_the_new_place() {
     use Step::*;
     replay(&[
         Add { pack: Some(0), paused: false },
