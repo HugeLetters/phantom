@@ -44,6 +44,14 @@ What a size check finds as plain data (`disk`), and rule 10's compare at a start
 
 `gate`: the gate's decisions over plain facts (#374, [ADR 0015](../docs/adr/0015-one-model-for-files.md)), the engine's and the fake's: what a check's end finds of each file (`judged`: its own or not, from what it reads now: a piece that matches, other bytes, the note, an empty file; no memory of earlier checks), and what a Delete, a Move (`takes`: every file if each at its path is noted, else only the noted) and Download over them take.
 
+Every decision on a file read without its bytes is a row in one of three tables, each row with the rule (1–10) it implements:
+
+- `judge(noted, reading) -> Own | Theirs`: a check's verdict on one file (rule 2), from what its pieces sum up to (`Found::add`, `Found::reading`).
+- `may(act, file, asked) -> Allow | Deny(Status)`: one file. `act` is Make, Write or Adopt (the grant), Carry or PlaceOver (a Move), TrashOrRemove (a Delete) or Vouch (a note kept anew, rule 10).
+- `may_all(Start | ResumeWithoutCheck, torrent)`: a torrent as a whole. Start is decided once, before any file is granted (a let-go, a size it can't have, a check not noted yet); ResumeWithoutCheck is rule 10's compare, the same row at a start, a Move's end, a destination back and an undo.
+
+The engine reads the facts and acts on the answer; `grant` is `may`'s Write, then Adopt rows.
+
 ## Tests
 
 Each machine's table runs over every state × event pair from the `every!` samples (`samples.rs`,

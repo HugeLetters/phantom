@@ -4,6 +4,10 @@
 //! disk and its notes; the GUI's fake makes them up. Both decide the check's end, Download over them
 //! and what a Delete or a Move takes here, so the fake's tests prove those rules of the engine. The
 //! fake writes nothing, so only the engine asks [`grant`].
+//!
+//! Every decision on a file read without its bytes is a row in one of three tables, each with the rule
+//! (1–10) it implements: [`judge`] (a check's verdict on a file), [`may`] (what may be done to one file)
+//! and [`may_all`] (to a torrent as a whole). The engine reads the facts, and acts on the answer.
 
 use std::collections::{BTreeMap, BTreeSet};
 
