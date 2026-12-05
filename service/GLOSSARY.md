@@ -48,12 +48,12 @@ its turn, so it holds none meanwhile: the torrent's other commands run as they c
 Remove or a Delete takes it out of the queue; a stop drops it with the rest that wait, and a restart
 for new settings hands it to the engine that starts next.
 A Rename is a Move within its destination under a new name, on Undo's stack as a Move to Trash is
-(#331).
+(#331); as a Move does, it drops each Move to Trash of its torrent from the stack.
 _Avoid_: job, task, transaction (for the thing itself)
 
 **Step phase**:
 How far a step has got: queued, running, or aborting (an action running whose ⌘Z came, rolled
-back after the item in flight). Not a torrent's **Phase**.
+back after the item in flight; a Move to Trash, once it ends). Not a torrent's **Phase**.
 _Avoid_: phase (alone, for a step's)
 
 **Observation**:
