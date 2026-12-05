@@ -329,7 +329,7 @@ fn return_runs_the_highlighted_command() {
 }
 
 /// A torrent whose files don't match has no Replace in the palette: it's asked only in the clash
-/// dialog (and, in step 6, by Resume).
+/// dialog and by Resume.
 #[test]
 fn replace_is_not_in_the_palette_for_a_torrent_whose_files_dont_match() {
     let service = with_an_album().with_not_its_own(1, &[0]);
