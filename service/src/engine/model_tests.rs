@@ -1080,7 +1080,10 @@ impl Model {
                 // Missing files, files that don't match, or Unchecked, are checked first; as is one a file
                 // replaced by hand while it was stopped, which its start's grant finds isn't the file it read
                 // (#374, #438).
-                if missing || !p.dont_match.is_empty() || p.unchecked {
+                // A file gone since the last size check counts too: the engine's Resume finds it, and gets it
+                // from nothing as the person's ask (rule 3's notes, #795).
+                let gone = (0..FILES).any(|f| p.gone(&disk[pack], f));
+                if missing || gone || !p.dont_match.is_empty() || p.unchecked {
                     p.asked = true;
                     let was = p.asked_from();
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
