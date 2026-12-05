@@ -3573,6 +3573,11 @@ impl Model {
             if !p.runs() {
                 continue;
             }
+            // Rule 6, the gate's `Start` row: not while a file set Off that librqbit has is gone (to the
+            // Trash, say), till it's let go of (`let_go_off_and_gone`): after a Move to Trash, once it ends.
+            if (0..FILES).any(|f| p.off[f] && p.have[f].any() && self.disk[p.pack][f] == OnDisk::Absent) {
+                continue;
+            }
             // The file librqbit has open of one it gets is gone from its path (the person's, deleted by
             // hand, which nothing called missing), or another is there (put there by hand while it was
             // stopped, its files not matching: #691): the grant finds it isn't the file the check read,
@@ -7074,10 +7079,11 @@ fn files_as_noted_at_a_moves_new_place_after_a_cancelled_check_arent_missing() {
     ]);
 }
 
-/// #773 `be22d24f`: one command at a time per torrent. A Move to Trash held at the trash holds its
-/// torrent's lane: the files a Resume's start would make wait till it ends.
+/// #773 `be22d24f`, rule 6: a Move to Trash of a file librqbit has pieces of, held at the trash, sets it
+/// Off and takes it. The torrent, let run by it (its only file that didn't match is Off), doesn't start
+/// (its files aren't made) till that file is let go of, once the Move to Trash ends.
 #[test]
-fn a_held_move_to_trash_makes_its_torrent_wait_to_make_its_files() {
+fn a_torrent_waits_to_start_till_a_held_move_to_trash_lets_go_of_its_file() {
     use Step::*;
     replay(&[
         Add { pack: Some(0), paused: true },
