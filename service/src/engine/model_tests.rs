@@ -5045,6 +5045,29 @@ fn dbg_a() {
 }
 
 #[test]
+fn dbg_c() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
+        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
+        Step::DeleteFile { pack: 1, file: 0 },
+        Step::Resume(0),
+        Step::Move(0),
+    ]);
+}
+
+#[test]
+fn dbg_d() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
+        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
+        Step::DeleteFile { pack: 1, file: 0 },
+        Step::Move(0),
+    ]);
+}
+
+#[test]
 fn dbg_b() {
     replay(&[
         Step::Add { pack: Some(1), paused: false },
