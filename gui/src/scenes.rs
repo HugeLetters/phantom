@@ -503,6 +503,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
     // the default folder, the recent ones, Other….
     ("row-menu", |s| row_menu_scene(s, false)),
     ("row-menu-move-to", |s| row_menu_scene(s, true)),
+    ("row-menu-first-check", row_menu_first_check_scene),
     ("notice", |s| {
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));
@@ -1244,6 +1245,16 @@ fn row_menu_scene(s: &mut Phantom, move_to: bool) {
     if move_to {
         s.screen.move_sub = Some(open);
     }
+}
+
+/// The row menu of a torrent in its first check, Phantom's own: no Move to… or Rename until it ends
+/// (rule 5, #843); Cancel check is there.
+fn row_menu_first_check_scene(s: &mut Phantom) {
+    listed(s, moves());
+    s.table.select("5");
+    model::look_at_disk(s);
+    s.mounted.offer(commands::OnTorrents::ALL);
+    overlay::open_menu(s, menu::Open::Row { id: 5, at: (240.0, 200.0) });
 }
 
 /// A name longer than the details header's room for it, in `rename-long`.

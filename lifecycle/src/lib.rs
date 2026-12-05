@@ -74,7 +74,7 @@ pub enum Phase {
     Checking { was: Box<Phase> },
     /// In librqbit, running or stopped as wanted.
     Ready,
-    /// Its check was cancelled (#88): stopped in librqbit, with nothing known of what's on disk
+    /// A check Phantom started was cancelled (#88, rule 5): stopped in librqbit, with nothing known of what's on disk
     /// until it's checked again, by Check or Resume (or once its destination is back). Never
     /// Ready on its own.
     Unchecked,
