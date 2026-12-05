@@ -1910,9 +1910,15 @@ impl Model {
         let mut aborted = Vec::new();
         for mut pending in std::mem::take(&mut self.pending) {
             // A Move to Trash cut short is dropped (ADR 0015): what went stays in the trash, and the
-            // files it set Off stay so; the start judges the torrent (rule 10).
+            // files it set Off stay so; the start judges the torrent (rule 10). The item in flight
+            // ends and nothing more is taken, then the folder is tidied as at any end: left with only
+            // Finder's litter, it goes (#887).
             if pending.trash.is_some() {
                 self.undo.retain(|u| !(u.running && u.id == pending.id));
+                let pack = pending.pack;
+                if self.folder[pack] && !self.mine[pack] && self.disk[pack].iter().all(|d| *d == OnDisk::Absent) {
+                    (self.folder[pack], self.litter[pack]) = (false, false);
+                }
                 continue;
             }
             if !pending.aborted {
@@ -4937,6 +4943,19 @@ fn a_file_moved_to_the_trash_then_set_normal_is_found_again_by_its_undo() {
 #[test]
 fn a_torrent_with_every_file_in_the_trash_comes_back_without_its_folder() {
     replay(&[Step::Add { pack: Some(0), paused: false }, Step::TrashFiles { id: 0, files: vec![0, 1, 2] }, Step::Remove(0), Step::Undo]);
+}
+
+/// #887: a crash while the last Move to Trash waits after its last file: what it took stays in the
+/// Trash, and the folder it left with nothing in it is tidied, as at any end of the trashing.
+#[test]
+fn a_crash_after_the_last_file_went_to_the_trash_leaves_no_folder() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::TrashFiles { id: 0, files: vec![0, 1] },
+        Step::HoldTrash,
+        Step::TrashFiles { id: 0, files: vec![2] },
+        Step::Kill,
+    ]);
 }
 
 /// Found by a longer run: every file moved to the Trash (which takes the folder), then the torrent
