@@ -2118,6 +2118,28 @@ fn a_remove_cut_short_by_a_crash_twice_leaves_no_entry() {
     ]);
 }
 
+/// #773 (cause 5), from Long runs (cc 6ccacd9f): a Remove of one torrent, then a crash of another's Remove.
+#[test]
+fn a_crashed_remove_after_another_remove_leaves_no_entry_for_the_torrent_still_listed() {
+    run(&[
+        Add { pack: 0, paused: false },
+        Add { pack: 1, paused: false },
+        Arrive { pack: 1 },
+        Remove { pack: 0, delete: false },
+        CrashAsRemoved { pack: 1, delete: false, both: false, held: false },
+    ]);
+}
+
+/// #773 (cause 5), from Long runs (cc 2a84ce0f): a Delete of a paused torrent cut short by a crash.
+#[test]
+fn a_crashed_delete_of_a_paused_torrent() {
+    run(&[
+        Add { pack: 1, paused: true },
+        Arrive { pack: 1 },
+        CrashAsRemoved { pack: 1, delete: true, both: false, held: false },
+    ]);
+}
+
 /// #773 (entry 6): the pack's destination goes as the librqbit put-back of a Move cancelled by a
 /// Remove creates its files: the files are whole where the drive's contents went, not at the path.
 #[test]
