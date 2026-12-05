@@ -208,6 +208,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         missing: false,
         mismatched: false,
         on_disk,
+        shares_with: None,
     };
     let service = MemoryService::new()
         .undo_takes(1.0)
