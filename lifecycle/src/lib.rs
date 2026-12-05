@@ -840,8 +840,11 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // (#464). Else a start's rule (rule 10): it resumes if no file differs from its note, and is
         // checked if one does. A file it had or noted that isn't there, or one of a size it can't
         // have, is Missing files, as with the destination there (#374, #385). One never had nor
-        // noted is made as it starts.
-        (P::DestinationUnavailable { files, gone, .. }, Observed(O::Files(disk))) if !gone.is_empty() => {
+        // noted is made as it starts. Files known not its own as it went and still there outrank a
+        // file gone (rule 3, #884): Files don't match, missing that one too.
+        (P::DestinationUnavailable { files, gone, .. }, Observed(O::Files(disk)))
+            if !gone.is_empty() || (!files.is_empty() && disk.files.values().any(|f| f.is_missing())) =>
+        {
             phase(dont_match(files, gone, disk))
         }
         (P::DestinationUnavailable { .. }, Observed(O::Files(disk))) => {
@@ -1413,14 +1416,16 @@ mod tests {
             Row {
                 says: "a size check: files gone make it Missing files, set Off or not judged yet are dropped or judged, all back resumes if none differs from its note, else is checked; \
                        a check catches them itself, and Unchecked stays so; the destination back judges the files known missing \
-                       as it went as Missing files does (#464), else it resumes if none differs from its note and is checked if one does, unless a file it had or noted isn't there, \
+                       as it went as Missing files does (#464), and files known not its own still there outrank one gone (rule 3, #884), else it resumes if none differs from its note and is checked if one does, unless a file it had or noted isn't there, \
                        or one there is of a size it can't have: Missing files (#385); files that don't match still don't while they're there (#374)",
                 when: |s, e| active(&s.phase) && !partly(&s.phase) && matches!(observed(e), Some(Observation::Files(_))),
                 then: |s, e, r| {
                     let Some(Observation::Files(disk)) = observed(e) else { unreachable!() };
                     match &s.phase {
                         Phase::CheckDue | Phase::Checking | Phase::Unchecked => stays(s, r),
-                        Phase::DestinationUnavailable { files, gone, .. } if !gone.is_empty() => {
+                        Phase::DestinationUnavailable { files, gone, .. }
+                            if !gone.is_empty() || (!files.is_empty() && disk.files.values().any(|f| f.is_missing())) =>
+                        {
                             becomes(s, r, judged_now(files, gone, disk))
                         }
                         Phase::DestinationUnavailable { .. } => match judged_now(&BTreeSet::new(), &BTreeMap::new(), disk) {
