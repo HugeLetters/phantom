@@ -1914,23 +1914,26 @@ impl Actor {
         let shared = torrent.record.info.as_ref().map(Info::shared_bytes).unwrap_or_default();
         Some(match files::seen(&torrent.record.destination, || files::disk_of(&expected(torrent), &torrent.record.notes, &shared)) {
             Ok(mut disk) => {
-                disk.unchanged = matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) && self.unchanged(torrent);
+                if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
+                    (disk.as_kept, disk.pieces) = self.as_kept_and_pieces(torrent);
+                }
                 Observation::Files(disk)
             }
             Err(reason) => Observation::DestinationGone { reason },
         })
     }
 
-    /// Rule 10 for torrent `torrent` added back where its files are now (its destination back, a Move's
-    /// end): whether it has its pieces at hand (kept aside, or saved: one away at a start isn't added)
-    /// and no file differs from its note, so it resumes instead of being checked
-    /// ([`Disk::unchanged`](files::Disk::unchanged)). Reads no bytes.
-    fn unchanged(&self, torrent: &Torrent) -> bool {
+    /// Rule 10's facts for torrent `torrent` added back where its files are now (its destination back, a
+    /// Move's end): whether no file differs from its note ([`Disk::as_kept`](files::Disk::as_kept)), and
+    /// whether it has its pieces at hand ([`Disk::pieces`](files::Disk::pieces): kept aside, or saved;
+    /// one away at a start isn't added). Two facts, not one: a file as noted isn't missing at a Move's
+    /// new place whatever the pieces (#906). Reads no bytes.
+    fn as_kept_and_pieces(&self, torrent: &Torrent) -> (bool, bool) {
         let record = &torrent.record;
         let pieces =
             torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &record.info_hash).exists();
         let as_kept = !notes::start_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());
-        notes::resumes(as_kept, pieces) == gate::May::Allow
+        (as_kept, pieces)
     }
 
     /// Whether a size check now finds a file [that can't be the torrent's as it was](files::Disk::any_doesnt_match).

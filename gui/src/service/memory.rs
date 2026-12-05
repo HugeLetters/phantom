@@ -1094,7 +1094,7 @@ impl MemoryService {
             (f.index, lifecycle::disk::Found { noted, ..found })
         });
         // No edit in place while away, no pieces kept aside: a destination back is checked, as before.
-        Some(Observation::Files(Found { files: found.collect(), unchanged: false }))
+        Some(Observation::Files(Found { files: found.collect(), as_kept: false, pieces: false }))
     }
 
     /// The snapshot of now, built for what's watched: the details of those watched that came

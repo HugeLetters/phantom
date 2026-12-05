@@ -895,7 +895,8 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
 /// check's to say. One missing files is added back where it is now, size-checked as `here`
 /// ([`added_back`]): what was missing stays missing there (rule 7), unless its files there are as
 /// their notes keep them (rule 10's compare): then a file found there isn't missing any more (#517: a
-/// folder moved in Finder, then the torrent moved to it, isn't checked). A file the Move `left` at the
+/// folder moved in Finder, then the torrent moved to it, isn't checked), whether or not its pieces are
+/// at hand (#906: those decide only whether it resumes, [`Disk::resumes`]). A file the Move `left` at the
 /// old place (rule 7) is never had at the new one (#857): not missing there. Out of reach there, it's
 /// as it was: the size check that follows says so.
 fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSet<usize>) -> Phase {
@@ -909,7 +910,7 @@ fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSe
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
         Phase::FilesDontMatch { files, gone } if files.is_empty() && !adopted => match here {
-            Some(disk) if disk.unchanged => added_back(files, &BTreeMap::new(), disk),
+            Some(disk) if disk.as_kept => added_back(files, &BTreeMap::new(), disk),
             Some(disk) => added_back(files, &not_left(gone, left), disk),
             None => was.clone(),
         },
@@ -933,10 +934,10 @@ fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSe
 /// What a torrent added back with the pieces it had, where its files are now (its destination back,
 /// or a Move's end), is once size-checked there as `disk` ([`dont_match`], with its `files` that
 /// don't match and those missing, `gone`): a start's rule (rule 10). Found Ready, it resumes if no
-/// file differs from its note (`disk.unchanged`), and is checked if one does.
+/// file differs from its note and its pieces are at hand ([`Disk::resumes`]), and is checked if not.
 fn added_back(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
     let found = dont_match(files, gone, disk);
-    if found == Phase::Ready && !disk.unchanged { check_due() } else { found }
+    if found == Phase::Ready && !disk.resumes() { check_due() } else { found }
 }
 
 /// The files of `gone` but those a Move `left` at the old place: never had at the new one (#857).
@@ -1023,7 +1024,8 @@ fn dont_match(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk
     let files: BTreeSet<usize> = files.iter().copied().filter(there).chain(linked).collect();
     let rest = Disk {
         files: disk.files.iter().filter(|(i, _)| !files.contains(i)).map(|(&i, f)| (i, f.clone())).collect(),
-        unchanged: disk.unchanged,
+        as_kept: disk.as_kept,
+        pieces: disk.pieces,
     };
     if files.is_empty() {
         return missing_files(gone, &rest);
@@ -1245,9 +1247,9 @@ mod tests {
     }
 
     /// Rule 10 for a torrent added back with the pieces it had, its files found as `found` there:
-    /// Ready resumes only if no file differs from its note (`disk.unchanged`), else it's checked.
+    /// Ready resumes only if no file differs from its note and its pieces are at hand, else it's checked.
     fn rule_10(found: Phase, disk: &Disk) -> Phase {
-        if found == Phase::Ready && !disk.unchanged { check_due() } else { found }
+        if found == Phase::Ready && !(disk.as_kept && disk.pieces) { check_due() } else { found }
     }
 
     /// What a size check of `disk` makes of a torrent whose `files` aren't its own, missing `gone`,
@@ -1619,7 +1621,7 @@ mod tests {
                                 Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
                                 Phase::Error { .. } if finished => check_due(),
                                 Phase::FilesDontMatch { files, gone } if files.is_empty() && adopted.is_empty() => match event {
-                                    moving::Event::Ended { here: Some(disk), .. } if disk.unchanged => {
+                                    moving::Event::Ended { here: Some(disk), .. } if disk.as_kept => {
                                         rule_10(judged_now(files, &BTreeMap::new(), disk), disk)
                                     }
                                     moving::Event::Ended { here: Some(disk), left } => {
@@ -1829,8 +1831,8 @@ mod tests {
     }
 
     /// A destination back and a Move's end read rule 10 alike, from the one `Disk` each brings: missing
-    /// files whose missing one was set Off meanwhile resume only if no file differs from its note
-    /// (`unchanged`), and are checked if one does; before, both resumed. A Move's end judges what's
+    /// files whose missing one was set Off meanwhile resume only if no file differs from its note and its
+    /// pieces are at hand (`Disk::resumes`), and are checked if not; before, both resumed. A Move's end judges what's
     /// there at once: a file missing at the new place is Missing files as it ends.
     #[test]
     fn missing_files_added_back_resume_only_if_no_file_differs() {
@@ -1842,20 +1844,25 @@ mod tests {
         };
         // File 0, the missing one, is set Off: the size check doesn't list it.
         let off = disk([(1, Some(stamp(OTHER, 10)))]);
-        for (unchanged, then) in [(false, check_due()), (true, Phase::Ready)] {
-            let here = Disk { unchanged, ..off.clone() };
+        for (as_kept, pieces, then) in
+            [(false, true, check_due()), (true, false, check_due()), (false, false, check_due()), (true, true, Phase::Ready)]
+        {
+            let here = Disk { as_kept, pieces, ..off.clone() };
             let back = Event::Observed(Observation::Files(here.clone()));
             let ended = Event::Observed(Observation::Move(moving::Event::Ended { here: Some(here), left: BTreeSet::new() }));
             for (from, event) in [(&away, back), (&moving, ended)] {
                 let s = decide(&State::new(Wants::Run, from.clone()), &event).unwrap();
-                assert_eq!(s.phase, then, "unchanged {unchanged}, from {from:?}");
+                assert_eq!(s.phase, then, "as noted {as_kept}, pieces {pieces}, from {from:?}");
             }
         }
-        // Moved where its files are as noted (#517), but file 0 isn't there: Missing files at once.
-        let here = Disk { unchanged: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) };
-        let ended = Event::Observed(Observation::Move(moving::Event::Ended { here: Some(here.clone()), left: BTreeSet::new() }));
-        let s = decide(&State::new(Wants::Run, moving), &ended).unwrap();
-        assert_eq!(s.phase, Phase::missing([(0, Gone::found(&here.files[&0]))].into()));
+        // Moved where its files are as noted (#517), but file 0 isn't there: Missing files at once, file
+        // 0 alone, its pieces at hand or not (#906).
+        for pieces in [true, false] {
+            let here = Disk { as_kept: true, pieces, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) };
+            let ended = Event::Observed(Observation::Move(moving::Event::Ended { here: Some(here.clone()), left: BTreeSet::new() }));
+            let s = decide(&State::new(Wants::Run, moving.clone()), &ended).unwrap();
+            assert_eq!(s.phase, Phase::missing([(0, Gone::found(&here.files[&0]))].into()), "pieces {pieces}");
+        }
     }
 
     /// #857: a file the Move left at the old place isn't missing at the new one; the rest stay missing,

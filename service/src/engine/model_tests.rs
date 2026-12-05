@@ -6973,6 +6973,21 @@ fn an_off_file_put_back_by_hand_then_a_held_delete_undone_and_the_file_set_norma
     ]);
 }
 
+/// #906, rule 7 with #517: a file found at a Move's new place as its note keeps it isn't missing, even
+/// when nothing of its pieces is saved (a cancelled Check from Missing files, #897). The torrent moves
+/// to B missing file 0; the folder is moved back to A in Finder and the torrent moved there: files 1
+/// and 2 are as noted, so it's Missing files for file 0 alone.
+#[test]
+fn files_as_noted_at_a_moves_new_place_after_a_cancelled_check_arent_missing() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![DeleteFile { pack: 1, file: 0 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+        Relocate { pack: 1 },
+        Move(0),
+    ]);
+}
+
 /// #688: a Check of a torrent missing a file, cancelled, then its destination goes and comes back.
 /// The check back isn't the person's: the file Phantom had, gone, is Missing files, not got from
 /// nothing (#688's decision, ADR 0014).

@@ -37,7 +37,7 @@ pub fn found(index: usize, at: Option<Stamp>) -> (usize, Found) {
 }
 
 pub fn disk(files: impl IntoIterator<Item = (usize, Option<Stamp>)>) -> Disk {
-    Disk { files: files.into_iter().map(|(i, at)| found(i, at)).collect(), unchanged: false }
+    Disk { files: files.into_iter().map(|(i, at)| found(i, at)).collect(), as_kept: false, pieces: false }
 }
 
 /// A file Delete couldn't move to the Trash.
@@ -225,11 +225,13 @@ every!(Observation {
             // A hard link where an incomplete file goes (#374).
             Disk {
                 files: [(0, Found { links: 2, ..found(0, Some(stamp(OTHER, 10))).1 }), found(1, Some(stamp(OTHER, 10)))].into(),
-                unchanged: false,
+                as_kept: false,
+                pieces: false,
             },
-            // Each file as its note has it (rule 10).
-            Disk { unchanged: true, ..disk([(0, fits), (1, fits)]) },
-            Disk { unchanged: true, ..disk([(0, None), (1, fits)]) },
+            // Each file as its note has it (rule 10), its pieces at hand or not (#906).
+            Disk { as_kept: true, pieces: true, ..disk([(0, fits), (1, fits)]) },
+            Disk { as_kept: true, pieces: true, ..disk([(0, None), (1, fits)]) },
+            Disk { as_kept: true, pieces: false, ..disk([(0, fits), (1, fits)]) },
         ]
         .map(Observation::Files)
     },
@@ -253,8 +255,9 @@ every!(Observation {
         moving::Event::Ended { here: None, left: [].into() },
         moving::Event::Ended { here: Some(disk([(0, Some(stamp(OTHER, 10))), (1, None)])), left: [].into() },
         moving::Event::Ended { here: Some(disk([(0, None), (1, None)])), left: [0].into() },
-        moving::Event::Ended { here: Some(Disk { unchanged: true, ..disk([(0, Some(stamp(OTHER, 10))), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
-        moving::Event::Ended { here: Some(Disk { unchanged: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
+        moving::Event::Ended { here: Some(Disk { as_kept: true, pieces: true, ..disk([(0, Some(stamp(OTHER, 10))), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
+        moving::Event::Ended { here: Some(Disk { as_kept: true, pieces: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
+        moving::Event::Ended { here: Some(Disk { as_kept: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
     ]
     .map(Observation::Move),
     Observation::DontMatch { .. } => [Observation::DontMatch { files: [1].into() }, Observation::DontMatch { files: [0, 1].into() }],
