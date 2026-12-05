@@ -1860,7 +1860,6 @@ impl Model {
                     self.trash_next(id, pack, &mut run);
                 }
                 let (answer, entry) = self.trashed_files(id, pack, run);
-                eprintln!("TALLY mtt released aborted={}", pending.aborted);
                 match pending.aborted {
                     true => {
                         deletes.push((came.iter().position(|c| *c == id), Answer::Err));
@@ -1911,7 +1910,6 @@ impl Model {
             // A Move to Trash cut short is dropped (ADR 0015): what went stays in the trash, and the
             // files it set Off stay so; the start judges the torrent (rule 10).
             if pending.trash.is_some() {
-                eprintln!("TALLY mtt killed aborted={}", pending.aborted);
                 self.undo.retain(|u| !(u.running && u.id == pending.id));
                 continue;
             }
