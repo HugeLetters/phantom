@@ -18,7 +18,7 @@ use tracing::warn;
 
 use ::undo::{StepPhase, What};
 
-use super::super::notes::{Identity, Note};
+use super::super::notes::{self, Identity, Note};
 use super::super::store::{Info, Record, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
@@ -600,15 +600,20 @@ impl Actor {
         // librqbit checks them all. One it has pieces of that's gone, librqbit's sampling finds and
         // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
         // nothing saved that says it has that file (#542).
+        // Rule 10's row (`notes::resumes`), on what was kept aside: what it had is put back, if anything.
         let pieces = bitv::path(&self.session_folder(), hash);
-        if !stash.unchanged() {
-            tracing::info!(id, "its files changed since it was kept aside: checked in full");
-            bitv::forget(&pieces);
-        } else if has_one_gone(&record, &stash.bitv()) {
-            tracing::info!(id, "a file it has pieces of is gone: checked in full");
-            bitv::forget(&pieces);
-        } else {
-            stash.restore_pieces(&pieces)?;
+        let (changed, gone) = (!stash.unchanged(), has_one_gone(&record, &stash.bitv()));
+        match notes::resumes(!changed && !gone, true) {
+            lifecycle::gate::May::Allow => stash.restore_pieces(&pieces)?,
+            lifecycle::gate::May::Deny(_) => {
+                tracing::info!(
+                    id,
+                    changed,
+                    gone,
+                    "its files changed since it was kept aside, or a file it has pieces of is gone: checked in full"
+                );
+                bitv::forget(&pieces);
+            }
         }
         // Shown with what librqbit had of each file as it left, until librqbit has it again; partly
         // in the Trash, nothing is known of it.

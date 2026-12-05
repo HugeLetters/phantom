@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use anyhow::{Context, Result, bail};
 use lifecycle::disk::Noted;
-use lifecycle::gate::{self, Grant};
+use lifecycle::gate::{self, Act, Grant, May, There};
 
 use super::notes::{Identity, Note};
 use super::parts::Parts;
@@ -114,9 +114,9 @@ impl Slots {
         }
         let mut slot = waiting(|| slot.try_write())?;
         let (file, made_now) = match std::mem::replace(&mut *slot, Opened::Closed(None)) {
-            // Nothing there as it was opened, and a note names a file: the file noted went, and only
-            // the person's Check gets it from nothing (#757). Something there since is another file.
-            Opened::Closed(None) if want.noted.is_some() => {
+            // Nothing there as it was opened: made, unless a note names a file (`gate::may`'s Make rows).
+            // Something there since is another file.
+            Opened::Closed(None) if make(want) != May::Allow => {
                 return Err(if std::fs::symlink_metadata(path).is_err() { Refused::Gone } else { there(path) });
             }
             Opened::Closed(None) => match made(path, want) {
@@ -355,6 +355,12 @@ fn is_at(file: &std::fs::File, path: &Path) -> bool {
 
 /// Why a file that isn't the one at `path` is refused: another file there is checked; nothing, or
 /// something else, is the size check's.
+/// Whether the gate lets a file be made where nothing was as it was opened, for `want`.
+fn make(want: &Want) -> May {
+    let note = if want.noted.is_some() { Noted::Differs } else { Noted::None };
+    gate::may(Act::Make, &gate::File { note, at: There::Nothing }, false)
+}
+
 fn there(path: &Path) -> Refused {
     match std::fs::symlink_metadata(path) {
         Ok(m) if m.is_file() => Refused::Changed,

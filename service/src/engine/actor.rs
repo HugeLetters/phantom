@@ -1324,17 +1324,13 @@ impl Actor {
                 (lib::Do::Resume, _) => self.add_to_librqbit(id, false).await?,
                 (lib::Do::Check, _) => self.add_to_librqbit(id, true).await?,
                 (lib::Do::TakeOut, _) => self.take_out(id).await?,
-                // Not while it has pieces to let go of (#234, rule 6): librqbit would offer some it can't
-                // read, and drop each peer that asks. It starts once it's added back without them.
-                (lib::Do::Start, Some(_)) if !self.off_gone(id).is_empty() => return Ok(()),
-                // Nor with a file there of a size it can't have (#374), nor is such a file handed to it
-                // as it runs: it would be downloaded into until the next size check, which judges the
-                // files the same way and makes it Missing files, or, put right by then, carries this out.
-                (lib::Do::Start, Some(_)) if self.any_impossible(id) => return Ok(()),
-                // Nor before the files its check read are noted, or the grant refuses them: the next
-                // event notes them (librqbit's end of it is one).
-                (lib::Do::Start, Some(_)) if check_over(torrent, &self.session_folder()).is_some() => return Ok(()),
-                (lib::Do::Priorities, Some(handle)) if handle.live().is_some() && self.any_impossible(id) => return Ok(()),
+                // Not till the gate lets it, as a whole (`gate::may_all`): it starts once what keeps it
+                // from starting is over (a let-go, a size check, the noting of its check).
+                (lib::Do::Start, Some(_)) if self.may_start(id, torrent) != gate::May::Allow => return Ok(()),
+                // Nor is a file of a size it can't have handed to it as it runs: it would be downloaded
+                // into until the next size check, which makes it Missing files, or, put right by then,
+                // carries this out.
+                (lib::Do::Priorities, Some(handle)) if handle.live().is_some() && self.may_run(id) != gate::May::Allow => return Ok(()),
                 (lib::Do::Start, Some(handle)) => {
                     let normal = self.torrents[&id].record.normal();
                     if !self.grant(id, &handle, &normal).await? {
@@ -1448,7 +1444,7 @@ impl Actor {
         match lib::reconcile(&t.lifecycle, &t.lib, &t.record.normal()) {
             _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
             Some(lib::Do::Resume) => to_run,
-            Some(lib::Do::Start) => self.off_gone(id).is_empty() && !self.any_impossible(id),
+            Some(lib::Do::Start) => matches!(self.may_start(id, t), gate::May::Allow | gate::May::Deny(gate::Status::Waits)),
             Some(lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop | lib::Do::Priorities) | None => false,
         }
     }
@@ -1903,14 +1899,36 @@ impl Actor {
     /// so it resumes instead of being checked. Reads no bytes.
     fn unchanged_since_away(&self, torrent: &Torrent) -> bool {
         let record = &torrent.record;
-        matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. })
-            && (torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &record.info_hash).exists())
-            && !notes::start_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths())
+        if !matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
+            return false;
+        }
+        let pieces =
+            torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &record.info_hash).exists();
+        let as_kept = !notes::start_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());
+        notes::resumes(as_kept, pieces) == gate::May::Allow
     }
 
     /// Whether a size check now finds a file [of a size it can't have](files::Disk::any_impossible).
     fn any_impossible(&self, id: TorrentId) -> bool {
         matches!(self.size_checked(id), Some(Observation::Files(disk)) if disk.any_impossible())
+    }
+
+    /// Whether the gate lets torrent `id` (`torrent`) start ([`gate::may_all`]), decided once before its
+    /// files are granted.
+    fn may_start(&self, id: TorrentId, torrent: &Torrent) -> gate::May {
+        let facts = gate::Torrent {
+            off_gone: !self.off_gone(id).is_empty(),
+            impossible: self.any_impossible(id),
+            unnoted: check_over(torrent, &self.session_folder()).is_some(),
+            ..Default::default()
+        };
+        gate::may_all(gate::All::Start, &facts)
+    }
+
+    /// Whether the gate lets a file of running torrent `id` be handed to it: only what's at its paths
+    /// counts ([`gate::may_all`]).
+    fn may_run(&self, id: TorrentId) -> gate::May {
+        gate::may_all(gate::All::Start, &gate::Torrent { impossible: self.any_impossible(id), ..Default::default() })
     }
 
     /// A command that isn't a step, on its torrent's lane.
@@ -2529,8 +2547,9 @@ pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailabl
             continue;
         }
         let gets = record.normal().into_iter().collect();
-        if notes::start_checks(&record.notes, &gets, &record.paths()) {
-            bitv::forget(&bitv::path(session, &record.info_hash));
+        let pieces = bitv::path(session, &record.info_hash);
+        if notes::resumes(!notes::start_checks(&record.notes, &gets, &record.paths()), pieces.exists()) != gate::May::Allow {
+            bitv::forget(&pieces);
         }
     }
 }
@@ -2649,11 +2668,11 @@ fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> 
                 |p: u32| lent.get(&i).and_then(|bits| bits.get((p / 8) as usize)).is_some_and(|byte| byte & (0x80 >> (p % 8)) != 0);
             let mut found = gate::Found { matches: false, other: !file.padding && marks.is_unreadable(i) };
             for p in file.pieces.clone().filter(|_| !file.padding) {
-                if hashes.get(i).is_some_and(|h| h.contains(&p)) && !lent_here(p) {
-                    found.matches |= marks.holds(i, u64::from(p));
+                found.add(if hashes.get(i).is_some_and(|h| h.contains(&p)) && !lent_here(p) {
+                    gate::Piece::Hashes { nonzero: marks.holds(i, u64::from(p)) }
                 } else {
-                    found.other |= marks.filled(i, u64::from(p));
-                }
+                    gate::Piece::Fails { filled: marks.filled(i, u64::from(p)) }
+                });
             }
             found
         })
@@ -2936,7 +2955,12 @@ pub(super) struct ToTrash {
 pub(super) fn noted_now(record: &Record) -> BTreeSet<usize> {
     let paths = record.paths();
     let at = |i: &usize| paths.get(*i).and_then(|p| notes::Identity::at(p));
-    record.notes.keys().copied().filter(|i| notes::noted(record.notes.get(i), at(i).as_ref()) == lifecycle::disk::Noted::Same).collect()
+    let file = |i: &usize| {
+        let at = at(i);
+        let there = if at.is_some() { gate::There::FILE } else { gate::There::Nothing };
+        gate::File { note: notes::noted(record.notes.get(i), at.as_ref()), at: there }
+    };
+    record.notes.keys().copied().filter(|i| gate::may(gate::Act::TrashOrRemove, &file(i), false) == gate::May::Allow).collect()
 }
 
 /// The files of `record`, by index, that are at their paths now: whatever they are.

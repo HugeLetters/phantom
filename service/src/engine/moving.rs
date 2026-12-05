@@ -32,6 +32,8 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use lifecycle::disk::Noted;
+use lifecycle::gate::{self, Act, Linked, May, Status, There};
 use lifecycle::moving::ladder::{File, Kind};
 use proto::{AbsolutePath, Clash, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
@@ -737,9 +739,24 @@ fn place(
     trashed: &mut Vec<(PathBuf, Option<PathBuf>)>,
 ) -> Result<(), NotMoved> {
     let (at, new) = (plan.staged(item), plan.new(item));
+    // What's at its new path, as the gate's PlaceOver rows read it: the staged file itself is its own,
+    // and its other names are told (a Move judges no size).
+    let there = |m: Option<&std::fs::Metadata>| {
+        let note = if m.is_some_and(|m| Ino::of(m) == staged) { Noted::Same } else { Noted::None };
+        let at = match m {
+            None => There::Nothing,
+            Some(m) if m.file_type().is_file() => {
+                let linked = if m.nlink() > 1 { Linked::Incomplete } else { Linked::No };
+                There::File { empty: m.len() == 0, too_long: false, linked }
+            }
+            Some(_) => There::NotFile,
+        };
+        let chose = m.is_some_and(|m| item.replaces.is_some_and(|s| s.is(m)));
+        gate::may(Act::PlaceOver, &gate::File { note, at }, chose)
+    };
     // Landed already: a start landing a move a crash cut short. Or Replace onto a hard link of
     // its own file, renamed: the staged name is one more name of the file there, and goes.
-    if ino(&new) == Some(staged) {
+    if there(meta(&new).as_ref()) == May::Deny(Status::AsIs) {
         if ino(&at) == Some(staged) {
             let _ = std::fs::remove_file(&at);
         }
@@ -749,16 +766,17 @@ fn place(
         return Err(at_path(&new, |path| NotMoved::CopyGone { path }));
     }
     make_folders(&plan.to, item.at_new(), made)?;
-    match meta(&new) {
-        None => {}
-        Some(m) if item.replaces.is_some_and(|s| s.is(&m)) => match trash.take(&new) {
+    let now = meta(&new);
+    match there(now.as_ref()) {
+        May::Allow if now.is_none() => {}
+        May::Allow => match trash.take(&new) {
             Ok(to) => {
                 tracing::info!(path = %new.display(), to = ?to, "Replace sent the file at a new path to the Trash");
                 trashed.push((new.clone(), to));
             }
             Err(why) => return Err(NotMoved::Failed { detail: format!("{}: {why:?}", new.display()) }),
         },
-        Some(_) => return Err(at_path(&new, |path| NotMoved::Taken { path })),
+        May::Deny(_) => return Err(at_path(&new, |path| NotMoved::Taken { path })),
     }
     rename_excl(&at, &new).map_err(|e| not_moved(&e, &plan.to, &new))
 }

@@ -31,7 +31,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lifecycle::disk::{Kept, Noted, Stamp, differs_at_start};
+use lifecycle::disk::{Kept, Noted, Stamp};
+use lifecycle::gate::{self, Act, May, There};
 use serde::{Deserialize, Serialize};
 
 /// Which file at a torrent's path is its own, and why.
@@ -121,11 +122,12 @@ pub fn refresh(
     tick: Duration,
 ) -> bool {
     let mut changed = false;
-    for (&i, note) in notes.iter_mut().filter(|(i, _)| which(**i)) {
+    for (&i, note) in notes.iter_mut() {
         let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
             continue;
         };
-        if !note.file.is(&Identity::of(&meta)) {
+        let file = gate::File { note: noted(Some(note), Some(&Identity::of(&meta))), at: There::FILE };
+        if gate::may(Act::Vouch { written: which(i) }, &file, false) != May::Allow {
             continue;
         }
         let kept = Some(seen(&meta, now, tick));
@@ -148,14 +150,20 @@ pub fn unsettled(notes: &BTreeMap<usize, Note>) -> bool {
 pub fn start_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
     let files: BTreeSet<usize> = notes.keys().chain(gets).copied().collect();
     files.into_iter().any(|i| {
-        let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
-            return !gets.contains(&i) && notes.contains_key(&i);
-        };
-        let at = Identity::of(&meta);
-        let now = Stamp { inode: at.ino, len: meta.len(), modified: meta.modified().ok() };
+        let meta = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file);
+        let at = meta.as_ref().map(Identity::of);
+        let now = meta.as_ref().zip(at).map(|(m, at)| Stamp { inode: at.ino, len: m.len(), modified: m.modified().ok() });
         let note = notes.get(&i);
-        differs_at_start(noted(note, Some(&at)), note.and_then(|n| n.kept), &now)
+        !gate::as_kept(noted(note, at.as_ref()), note.and_then(|n| n.kept), now.as_ref(), gets.contains(&i))
     })
+}
+
+/// Rule 10, wherever a torrent is added back with the pieces librqbit had (a start, a Move's end, a
+/// destination back, an undo): whether it resumes from them with no Check. `as_kept`: every file it
+/// compares is as kept (by its notes, [`start_checks`], or by what an undo kept aside); `pieces`: they're
+/// at hand. Reads nothing.
+pub fn resumes(as_kept: bool, pieces: bool) -> May {
+    gate::may_all(gate::All::ResumeWithoutCheck, &gate::Torrent { as_kept, pieces, ..Default::default() })
 }
 
 /// Whether a file of `files` (by index, with its path) is at its path that `notes` doesn't name:
