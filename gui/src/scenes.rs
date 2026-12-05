@@ -353,6 +353,14 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.table.select("9");
         model::moving::start(s, vec![4, 9], archive(""));
     }),
+    // The same while it's checked from Unchecked, the person's first Check or Phantom's own after an
+    // undo (rule 5, #843): refused as being checked (`move-checking`).
+    ("move-checking", |s| {
+        let checking = t(9, "Elephants Dream (2006)", Status::Checking, 0, 1100 * MIB, 0, 0, 0);
+        listed(s, demo_service().with_torrents(vec![checking]));
+        s.table.select("9");
+        model::moving::start(s, vec![4, 9], archive(""));
+    }),
     ("rename-refused", |s| {
         listed(s, demo_service());
         s.table.select("1");
@@ -733,6 +741,16 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
         let list = notice::Listing::of_entries([("Sintel (2010)", &"Cancelled".into())]);
         let actions = model::retry::moving(s, &[1], to);
+        s.bar.tell(Notice::warning(display::moving::moved_of(1, 2)).with_listing(list).with_actions(actions));
+    }),
+    // A Move with another that skipped a torrent being checked from Unchecked (`notice-move-checking`).
+    ("notice-move-checking", |s| {
+        let checking = t(9, "Elephants Dream (2006)", Status::Checking, 0, 1100 * MIB, 0, 0, 0);
+        listed(s, demo_service().with_torrents(vec![checking]));
+        let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
+        let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking);
+        let list = notice::Listing::of_entries([("Elephants Dream (2006)", &why)]);
+        let actions = model::retry::moving(s, &[9], to);
         s.bar.tell(Notice::warning(display::moving::moved_of(1, 2)).with_listing(list).with_actions(actions));
     }),
     ("notice-rename-clash", |s| {
