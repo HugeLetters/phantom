@@ -25,9 +25,9 @@
 //!
 //! Once it's over the torrent is size-checked where its files are now, then added back to librqbit
 //! with the pieces it had, which librqbit samples as at a start: no full check. Unless a file of it
-//! isn't as its note keeps it (rule 10's compare, [`notes::start_checks`]): one taken as it was in
-//! the new destination (Use existing), or one edited in place before it was carried. Then it's
-//! checked in full.
+//! isn't the one its note names (rule 10's compare, [`notes::start_checks`]): one taken as it was in
+//! the new destination (Use existing). Then it's checked in full. One edited in place before it was
+//! carried has only its pieces checked again as it's added back ([`notes::edited`]).
 //!
 //! Each write-ahead save that the move relies on must land: one that fails before the take-out
 //! refuses the move, one that fails as the files are staged fails it, restored, and one that fails
@@ -816,9 +816,9 @@ impl Actor {
             });
         }
         // Added back as at a start (rule 10, as a destination back is): with the pieces it had, unless a
-        // file of it isn't as its note keeps it (one taken as it was there, one edited in place before it
-        // was carried, one put back at the old place meanwhile), or it left one where it was: then it's
-        // checked in full. None of a file taken as it was there, or left, is had till then: what librqbit
+        // file of it isn't the one its note names (one taken as it was there, one put back at the old place
+        // meanwhile), or it left one where it was: then it's checked in full. One edited in place before it
+        // was carried has only its pieces checked again as it's added (`notes::edited`). None of a file taken as it was there, or left, is had till then: what librqbit
         // said of it was of the torrent's own, or of a file that's gone (replaced by hand before the
         // Move, #857).
         let bitv = bitv::path(&session, &torrent.record.info_hash);

@@ -411,6 +411,9 @@ pub(super) struct Torrent {
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
+    /// How many times a file edited since it was noted had its pieces checked again (`recheck_edited`).
+    #[cfg(test)]
+    pub(super) rechecked: u32,
     /// How many times it was started in librqbit, for tests.
     #[cfg(test)]
     pub(super) started: u32,
@@ -521,6 +524,8 @@ impl Actor {
                 record,
                 #[cfg(test)]
                 added: 0,
+                #[cfg(test)]
+                rechecked: 0,
                 #[cfg(test)]
                 started: 0,
                 #[cfg(test)]
@@ -1550,6 +1555,16 @@ impl Actor {
         if checks {
             bitv::forget(&saved);
         }
+        // Added back with them, a file edited in place since it was noted has its pieces checked again
+        // first (rules 5 and 10): what it hands librqbit holds no piece that doesn't hash.
+        let theirs = match !checks && saved.exists() {
+            true => self.recheck_edited(id, &saved).await.unwrap_or_else(|e| {
+                warn!(id, error = %e, "couldn't check again the pieces of a file edited since it was noted: checked in full");
+                bitv::forget(&saved);
+                BTreeSet::new()
+            }),
+            false => BTreeSet::new(),
+        };
         // A check the person asked for; not one in full for a file replaced by hand.
         let asked = checks && !replaced && std::mem::take(&mut self.torrents.get_mut(&id).expect("just found").asked);
         let unnoted = Unnoted { saved: bitv::Saved::at(&saved), asked };
@@ -1586,9 +1601,17 @@ impl Actor {
                 }
                 torrent.meter.librqbit_started();
                 torrent.unnoted = Some(unnoted);
-                // Resuming, its row stays as it was until librqbit trusts its pieces.
+                // Resuming, its row stays as it was until librqbit trusts its pieces. A file edited that
+                // its re-check found not its own stops it, as a check's end does.
                 if resumes {
                     torrent.lib = lib::Lib::Resuming(handle);
+                    if !theirs.is_empty() {
+                        torrent.lifecycle =
+                            lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs }))
+                                .expect("never refused");
+                        torrent.keep_had();
+                        self.save();
+                    }
                     return Ok(());
                 }
                 torrent.polled = Polled::of(&handle.stats(), &torrent.polled);
@@ -1614,6 +1637,49 @@ impl Actor {
                 Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
             }
         }
+    }
+
+    /// Rules 5 and 10: torrent `id` is added back with the pieces librqbit saved (`saved`), and each file
+    /// edited in place since it was noted ([`notes::edited`]) has its pieces checked again, off the actor
+    /// ([`reuse::Layout::recheck`](super::reuse::Layout::recheck)): `saved` has those that hash now and
+    /// none that don't, as a check of them would find, so librqbit's sample always passes, and the file is
+    /// judged as a check's end judges it (rule 2). Its own is noted as it is now; one that isn't loses its note, and those it
+    /// gets are returned: they stop it. Nothing edited, nothing's read.
+    async fn recheck_edited(&mut self, id: TorrentId, saved: &Path) -> Result<BTreeSet<usize>> {
+        let record = &self.torrents.get(&id).context("not in the list")?.record;
+        let gets: BTreeSet<usize> = record.normal().into_iter().collect();
+        let paths = record.paths();
+        let edited = notes::edited(&record.notes, &gets, &paths);
+        if edited.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let info = record.info.as_ref().context("added back without its info")?;
+        let layout = super::reuse::Layout::of(info).context("its pieces can't be read from its .torrent")?;
+        let (files, at) = (edited.clone(), paths.clone());
+        let recheck = tokio::task::spawn_blocking(move || layout.recheck(&files, &at)).await.map_err(|e| anyhow!("re-checking: {e}"))?;
+        bitv::mark(saved, &recheck.hashes, &recheck.fails).context("failed to keep what the re-check found")?;
+        let empty = |i: usize| paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).is_some_and(|m| m.len() == 0);
+        let facts: BTreeMap<usize, gate::Read> = edited
+            .iter()
+            .map(|&i| {
+                let at = gate::At::File { noted: lifecycle::disk::Noted::Same, empty: empty(i) };
+                let found = recheck.found.get(&i).copied().unwrap_or_default();
+                (i, gate::Read { gets: gets.contains(&i), missing: false, at, found })
+            })
+            .collect();
+        let judged = gate::judged(&facts);
+        tracing::info!(id, ?edited, fails = ?recheck.fails, ?judged, "checked again the pieces of files edited since they were noted");
+        let coarse = self.coarse;
+        let torrent = self.torrents.get_mut(&id).expect("just found");
+        torrent.record.notes.retain(|i, _| !edited.contains(i) || judged.own.contains(i));
+        keep_notes(torrent, coarse, Notes::Of(judged.own.clone()));
+        #[cfg(test)]
+        {
+            torrent.rechecked += 1;
+        }
+        self.polled_as_saved(id);
+        self.save();
+        Ok(judged.dont_match)
     }
 
     /// Tells the actor once librqbit is done reading torrent `id` as it was added, `reading` (its saved
@@ -1924,7 +1990,8 @@ impl Actor {
     }
 
     /// Rule 10's facts for torrent `torrent` added back where its files are now (its destination back, a
-    /// Move's end): whether no file differs from its note ([`Disk::as_kept`](files::Disk::as_kept)), and
+    /// Move's end): whether no file differs from its note but by an edit in place, whose pieces alone are checked again
+    /// as it's added ([`notes::edited`], [`Disk::as_kept`](files::Disk::as_kept)), and
     /// whether it has its pieces at hand ([`Disk::pieces`](files::Disk::pieces): kept aside, or saved;
     /// one away at a start isn't added). Two facts, not one: a file as noted isn't missing at a Move's
     /// new place whatever the pieces (#906). Reads no bytes.
@@ -1932,7 +1999,7 @@ impl Actor {
         let record = &torrent.record;
         let pieces =
             torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &record.info_hash).exists();
-        let as_kept = !notes::start_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());
+        let as_kept = !notes::back_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());
         (as_kept, pieces)
     }
 
@@ -2162,6 +2229,8 @@ impl Actor {
             record,
             #[cfg(test)]
             added: 0,
+            #[cfg(test)]
+            rechecked: 0,
             #[cfg(test)]
             started: 0,
             #[cfg(test)]

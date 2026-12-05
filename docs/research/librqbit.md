@@ -69,7 +69,10 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   the rest and only logs it (#765). A torrent that errored before skips the sample (`:198`). *Phantom:* a torrent added back with its pieces is
   `Lib::Resuming` while librqbit samples (`engine/machine/librqbit.rs`), and a resume notes nothing
   (ADR 0014); one whose files may have changed is added with its `.bitv` deleted (`bitv::forget`), so
-  librqbit checks it in full.
+  librqbit checks it in full. The sample is random, so a `.bitv` with one piece that doesn't hash is
+  checked in full or trusted by chance (#910): added back other than at a start, a file edited in place
+  has its pieces hashed by Phantom first (`reuse::Layout::recheck`), and the `.bitv` it hands over has
+  only pieces that hash, so the sample always passes.
 - **A check of every piece saves a new `.bitv`; a resume writes into the one it loaded.**
   `store_initial_check` writes it aside and renames it in (`session_persistence/json.rs:213-239`);
   `DiskBackedBitV` opens the file once and its flusher task `pwrite`s every later save into that

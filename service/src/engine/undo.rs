@@ -240,10 +240,14 @@ impl Stash {
         std::fs::read(self.dir.join("torrent")).with_context(|| format!("the stash in {} has no .torrent", self.dir.display()))
     }
 
-    /// Whether every file is as it was when it was kept: a rename, as to the Trash and back,
-    /// keeps a file so; anything written there, or put there instead, doesn't.
-    pub fn unchanged(&self) -> bool {
-        self.files.iter().all(|(path, seen)| identity(path) == *seen)
+    /// Whether every file is the one it kept, or none is at its path as none was: a rename, as to the
+    /// Trash and back, keeps a file so, and so does an edit in place (only its pieces are checked again,
+    /// `notes::edited`); another put there instead doesn't.
+    pub fn same_files(&self) -> bool {
+        self.files.iter().all(|(path, seen)| match (identity(path), seen) {
+            (Some(now), Some(seen)) => now.is(seen) && now.file.is_some() == seen.file.is_some(),
+            (now, seen) => now.is_none() && seen.is_none(),
+        })
     }
 
     /// Whether its .torrent can be read and parsed: whether it can be added again.

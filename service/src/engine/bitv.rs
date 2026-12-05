@@ -7,6 +7,7 @@
 //!
 //! [rqbit#735]: https://github.com/ikatson/rqbit/issues/735
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -79,6 +80,26 @@ pub fn clear(path: &Path, ranges: impl IntoIterator<Item = (u32, u32)>) -> std::
         Err(e) => return Err(e),
     };
     put(path, &cleared(saved, ranges))
+}
+
+/// Marks the pieces `has` had and those `hasnt` not had in the pieces file at `path`, if there's one:
+/// what a re-check of some files found (`reuse::Layout::recheck`).
+pub fn mark(path: &Path, has: &BTreeSet<u64>, hasnt: &BTreeSet<u64>) -> std::io::Result<()> {
+    let mut saved = match std::fs::read(path) {
+        Ok(saved) => saved,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for (&piece, had) in has.iter().map(|p| (p, true)).chain(hasnt.iter().map(|p| (p, false))) {
+        let Some(byte) = usize::try_from(piece / 8).ok().and_then(|at| saved.get_mut(at)) else { continue };
+        let bit = 0x80 >> (piece % 8);
+        if had {
+            *byte |= bit;
+        } else {
+            *byte &= !bit;
+        }
+    }
+    put(path, &saved)
 }
 
 /// Saves `saved` as the pieces file at `path`, through a temporary file and a rename: a crash leaves

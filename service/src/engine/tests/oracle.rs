@@ -1820,6 +1820,14 @@ open! {
 }
 
 closed! {
+    // A file edited in place, then its torrent added back with its pieces: only that file's pieces are
+    // checked again, its edit is other bytes, and nothing writes into it (rules 5 and 10, #910).
+    an_edit_then_a_cancelled_check_leaves_the_edit: "#910", Whole, true,
+        [put(Edit), Step::Settle, Step::Do(Do::Check), Step::Do(Do::CancelCheck), Step::Settle, Step::PeerOpens, Step::Settle];
+    an_edit_then_a_move_leaves_the_edit: "#910", Whole, true,
+        [put(Edit), Step::Settle, Step::Do(Do::Move { replace: false }), Step::Settle, Step::PeerOpens, Step::Settle];
+    an_edit_then_an_undone_remove_leaves_the_edit: "#910", Whole, true,
+        [put(Edit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
     // A Move of a torrent whose files don't match takes only its own: the person's stays where it is (#374, decided).
     a_move_never_relocates_a_file_that_isnt_its_own: "#374: decided", Whole, true,
         [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move { replace: false })];

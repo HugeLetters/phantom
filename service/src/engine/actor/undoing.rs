@@ -593,13 +593,14 @@ impl Actor {
         // the check finds it Missing files (ADR 0015).
         let paths = record.paths();
         record.notes.retain(|i, n| paths.get(*i).and_then(|p| Identity::at(p)).is_none_or(|at| n.file.is(&at)));
-        // The pieces it had hold while its files are as they were, each it has pieces of there; else
-        // librqbit checks them all. One it has pieces of that's gone, librqbit's sampling finds and
+        // The pieces it had hold while its files are the ones kept, each it has pieces of there; else
+        // librqbit checks them all. One edited in place since has only its pieces checked again as it's
+        // added back (rule 10, `notes::edited`). One it has pieces of that's gone, librqbit's sampling finds and
         // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
         // nothing saved that says it has that file (#542).
         // Rule 10's row (`notes::resumes`), on what was kept aside: what it had is put back, if anything.
         let pieces = bitv::path(&self.session_folder(), hash);
-        let (changed, gone) = (!stash.unchanged(), has_one_gone(&record, &stash.bitv()));
+        let (changed, gone) = (!stash.same_files(), has_one_gone(&record, &stash.bitv()));
         match notes::resumes(!changed && !gone, true) {
             lifecycle::gate::May::Allow => stash.restore_pieces(&pieces)?,
             lifecycle::gate::May::Deny(_) => {
@@ -631,6 +632,8 @@ impl Actor {
             record,
             #[cfg(test)]
             added: 0,
+            #[cfg(test)]
+            rechecked: 0,
             #[cfg(test)]
             started: 0,
             #[cfg(test)]
