@@ -1156,6 +1156,10 @@ impl World {
                 if self.id.is_some() && target.iter().any(|p| std::fs::symlink_metadata(p).is_ok()) {
                     self.disturb("a Move onto files");
                 }
+                // Replace sends what's at the target as it's pressed to the Trash, whole (rule 7).
+                for t in self.theirs.iter_mut().filter(|t| replace && target.iter().any(|p| inode(p) == Some(t.ino))) {
+                    t.relocated = true;
+                }
                 for t in self.theirs.iter_mut().filter(|t| !replace && target.iter().any(|p| inode(p) == Some(t.ino))) {
                     t.allow = match t.kind {
                         // Whether the choice covers a file with another name isn't said (question 2).
