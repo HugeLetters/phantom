@@ -426,6 +426,8 @@ struct Pending {
 /// went (by item number, and each file's), and how many the trash refused.
 #[derive(Debug, Clone)]
 struct TrashRun {
+    /// The files as asked, which clients see Off while it runs.
+    asked: Vec<usize>,
     previous: Vec<(usize, bool)>,
     left: Vec<usize>,
     items: Vec<usize>,
@@ -1451,7 +1453,7 @@ impl Model {
         if p.deleting || p.delete_failed || p.unavailable {
             return Answer::Err;
         }
-        let (pack, asked) = (p.pack, files.len());
+        let (pack, asked) = (p.pack, files.to_vec());
         // Nothing for a file that isn't at its path (#276): it isn't set Off, nor asked about.
         let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent).collect();
         let files = &files[..];
@@ -1470,7 +1472,8 @@ impl Model {
         if live && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
             p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
         }
-        let mut run = TrashRun { previous, left: files.to_vec(), items: Vec::new(), moved_as: BTreeMap::new(), kept: 0 };
+        let mut run =
+            TrashRun { asked: asked.clone(), previous, left: files.to_vec(), items: Vec::new(), moved_as: BTreeMap::new(), kept: 0 };
         // Into a held trash, the first file goes and the rest wait for the gate; ⌘Z meanwhile waits
         // for it (ADR 0015), and a crash drops it.
         if self.held && !run.left.is_empty() {
@@ -1485,7 +1488,7 @@ impl Model {
                 in_list: true,
                 kept: None,
                 // Told, while it runs, as asked: one per file.
-                files: Some(vec![(0, false, None); asked]),
+                files: Some(vec![(0, false, None); asked.len()]),
             });
             self.pending.push(Pending {
                 id,
@@ -2140,15 +2143,22 @@ impl Model {
                     leaves: BTreeSet::new(),
                 },
                 Torrent::Pack(p) => {
-                    // A Move to Trash a ⌘Z waits for shows the priorities its undo gives back at once,
-                    // as clients see a step's effect (ADR 0015).
+                    // A Move to Trash held at the gate shows its files as clients see a step's effect:
+                    // those asked Off while it runs; once a ⌘Z waits for it (ADR 0015), the priorities
+                    // its undo gives back, none of a file counted till it's back.
                     let mut shown = p.clone();
-                    let undoing = self.pending.iter().filter(|w| w.id == id && w.aborted).filter_map(|w| w.trash.as_ref());
-                    for &(f, off) in undoing.flat_map(|r| &r.previous) {
-                        shown.off[f] = off;
-                        // Gone to the Trash meanwhile: none of it counted till it's back.
-                        if self.disk[p.pack][f] == OnDisk::Absent {
-                            shown.have[f] = Held::No;
+                    for w in self.pending.iter().filter(|w| w.id == id) {
+                        let Some(run) = &w.trash else { continue };
+                        match w.aborted {
+                            false => run.asked.iter().for_each(|&f| shown.off[f] = true),
+                            true => {
+                                for &(f, off) in &run.previous {
+                                    shown.off[f] = off;
+                                    if self.disk[p.pack][f] == OnDisk::Absent {
+                                        shown.have[f] = Held::No;
+                                    }
+                                }
+                            }
                         }
                     }
                     // Its status is the lifecycle's own, which the projection leaves alone.
