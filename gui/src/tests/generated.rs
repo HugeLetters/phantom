@@ -493,8 +493,9 @@ struct Rows {
     clash: Option<(TorrentId, Folder)>,
     at: BTreeMap<TorrentId, Folder>,
     away: BTreeSet<TorrentId>,
-    /// Torrents a file of which was deleted by hand: one may be Missing files, which refuses a Move
-    /// (ADR 0014), and only the service knows whether it is now, so none of them is moved.
+    /// Torrents a file of which was deleted by hand, or whose Check was cancelled: one may be Missing
+    /// files, or Unchecked, and both refuse a Move (ADR 0014, rule 5). Only the service knows whether it
+    /// is now, so none of them is moved.
     touched: BTreeSet<TorrentId>,
 }
 
@@ -888,6 +889,13 @@ impl ReferenceStateMachine for Screen {
             Action::FilesDeleted { id, .. } => drop(rows.touched.insert(*id)),
             Action::RowMenu { id, leave, .. } => {
                 rows.selected = Some(*id);
+                // A Check cancelled leaves it Unchecked (rule 5), if one was running as it landed.
+                if let Leave::Click(Pick::Command(Do::CancelCheck))
+                | Leave::Keys(Pick::Command(Do::CancelCheck))
+                | Leave::Hint(Pick::Command(Do::CancelCheck)) = leave
+                {
+                    rows.touched.insert(*id);
+                }
                 if matches!(leave, Leave::Click(Pick::Remove { .. }) | Leave::Keys(Pick::Remove { .. }) | Leave::Hint(Pick::Remove { .. }))
                 {
                     let press = match leave {
@@ -2425,6 +2433,31 @@ fn a_refused_undo_of_a_delete_names_the_delete() {
         Action::AddAll(vec![Link::File(1), Link::File(1)]),
         Action::RowMenu { id: 2, leave: delete, small: false },
         Action::Undo(Which::Main),
+    ];
+    replay(setup, steps);
+}
+
+/// #861, found by the generated test (cc c4757f8a): Use Existing's Check cancelled leaves the torrent
+/// Unchecked (rule 5), so its row menu offers no Move to… (#860). The model took it as movable.
+#[test]
+fn a_move_whose_check_was_cancelled_offers_no_move_to() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: true,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let steps = [
+        Action::RowMenu { id: 1, leave: Leave::Keys(Pick::Move(Some(Folder::Held))), small: true },
+        Action::Clash(ClashPick::UseExisting),
+        Action::Wait(0.5),
+        Action::RowMenu { id: 0, leave: Leave::Keys(Pick::Command(Do::Pause)), small: true },
+        Action::FilesPutBack { id: 0, files: vec![0] },
+        Action::RowMenu { id: 1, leave: Leave::Click(Pick::Command(Do::CancelCheck)), small: false },
+        Action::RowMenu { id: 1, leave: Leave::Click(Pick::Move(None)), small: false },
     ];
     replay(setup, steps);
 }
