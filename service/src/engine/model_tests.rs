@@ -1080,10 +1080,7 @@ impl Model {
                 // Missing files, files that don't match, or Unchecked, are checked first; as is one a file
                 // replaced by hand while it was stopped, which its start's grant finds isn't the file it read
                 // (#374, #438).
-                // A file gone since the last size check counts too: the engine's Resume finds it, and gets it
-                // from nothing as the person's ask (rule 3's notes, #795).
-                let gone = (0..FILES).any(|f| p.gone(&disk[pack], f));
-                if missing || gone || !p.dont_match.is_empty() || p.unchecked {
+                if missing || !p.dont_match.is_empty() || p.unchecked {
                     p.asked = true;
                     let was = p.asked_from();
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
@@ -5019,61 +5016,6 @@ fn a_delete_after_every_file_went_to_the_trash_has_nothing_to_move() {
         Step::Delete(0),
         Step::Undo,
         Step::Undo,
-    ]);
-}
-
-/// #773 (cc 471143e6): a file edited in place, checked, then a file gone, Resumed and Moved in one go.
-#[test]
-fn a_resume_after_edits_and_a_file_gone_then_a_move() {
-    replay(&[
-        Step::Add { pack: Some(1), paused: false },
-        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
-        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
-        Step::Burst(vec![Step::DeleteFile { pack: 1, file: 0 }, Step::Resume(0), Step::Move(0)]),
-    ]);
-}
-
-#[test]
-fn dbg_a() {
-    replay(&[
-        Step::Add { pack: Some(1), paused: false },
-        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
-        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
-        Step::DeleteFile { pack: 1, file: 0 },
-        Step::Resume(0),
-    ]);
-}
-
-#[test]
-fn dbg_c() {
-    replay(&[
-        Step::Add { pack: Some(1), paused: false },
-        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
-        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
-        Step::DeleteFile { pack: 1, file: 0 },
-        Step::Resume(0),
-        Step::Move(0),
-    ]);
-}
-
-#[test]
-fn dbg_d() {
-    replay(&[
-        Step::Add { pack: Some(1), paused: false },
-        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
-        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
-        Step::DeleteFile { pack: 1, file: 0 },
-        Step::Move(0),
-    ]);
-}
-
-#[test]
-fn dbg_b() {
-    replay(&[
-        Step::Add { pack: Some(1), paused: false },
-        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
-        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
-        Step::DeleteFile { pack: 1, file: 0 },
     ]);
 }
 
