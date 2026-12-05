@@ -1756,6 +1756,9 @@ open! {
 }
 
 closed! {
+    tmp_874_replace: "tmp", Nothing, false,
+        [Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Same }), Step::Settle, Step::By(By::Put { file: 0, kind: Longer }),
+         Step::Do(Do::Check), Step::Settle, Step::PeerOpens, Step::Settle, Step::Do(Do::Move { replace: true })];
     // A Move of a torrent whose files don't match takes only its own: the person's stays where it is (#374, decided).
     a_move_never_relocates_a_file_that_isnt_its_own: "#374: decided", Whole, true,
         [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move { replace: false })];
