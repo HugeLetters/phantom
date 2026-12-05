@@ -4682,6 +4682,19 @@ fn a_move_to_trash_during_a_check_is_undone_once_the_check_ends() {
     }
 }
 
+/// ⌘Z on a Move to Trash held at the trash's gate waits for it (ADR 0015): it shows the priorities
+/// its undo gives back at once, takes every file once the gate opens, then puts them back.
+#[test]
+fn cmd_z_waits_for_a_held_move_to_trash_of_a_paused_torrent() {
+    replay(&[
+        Step::HoldTrash,
+        Step::Add { pack: Some(0), paused: true },
+        Step::TrashFiles { id: 0, files: vec![2] },
+        Step::Undo,
+        Step::ReleaseTrash,
+    ]);
+}
+
 /// And an action asked meanwhile, refused, is never on the stack: the next ⌘Z finds nothing.
 #[test]
 fn an_action_asked_while_its_torrent_is_put_back_is_not_on_the_stack() {
