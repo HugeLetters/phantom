@@ -22,6 +22,71 @@ pub struct Found {
     pub other: bool,
 }
 
+impl Found {
+    /// `self` with one more piece of the file, as the check read it.
+    pub fn add(&mut self, piece: Piece) {
+        match piece {
+            Piece::Hashes { nonzero } => self.matches |= nonzero,
+            Piece::Fails { filled } => self.other |= filled,
+        }
+    }
+
+    /// What it all comes to, for a file that's `empty` (0 bytes) or not: other bytes outweigh a piece
+    /// that matches.
+    pub fn reading(self, empty: bool) -> Reading {
+        match self {
+            Found { other: true, .. } => Reading::Other,
+            Found { matches: true, .. } => Reading::Matches,
+            Found { .. } if empty => Reading::Empty,
+            Found { .. } => Reading::Zeros,
+        }
+    }
+}
+
+/// One piece of a file, as a check read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Piece {
+    /// It hashes; `nonzero`: the file's bytes of it hold a byte other than zero (all zeros prove
+    /// nothing of whose a file is: any file of zeros holds them).
+    Hashes { nonzero: bool },
+    /// It doesn't hash; `filled`: every block of it holds a byte other than zero, in every file
+    /// that has bytes in it (a block of zeros, or one past a file's end, isn't downloaded yet).
+    Fails { filled: bool },
+}
+
+/// What a check read of one file, summed up ([`Found::reading`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    /// A piece matches, and nothing else is in it.
+    Matches,
+    /// Zeros only: not downloaded yet.
+    Zeros,
+    /// Other bytes, or it couldn't be read.
+    Other,
+    /// 0 bytes.
+    Empty,
+}
+
+/// Whose a file is once a check read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Own,
+    Theirs,
+}
+
+/// The Check's verdict on a file whose note says `noted` of it, from what it `read` now (rule 2).
+/// A note naming another file counts as none.
+#[rustfmt::skip]
+pub fn judge(noted: Noted, read: Reading) -> Verdict {
+    match (noted, read) {
+        (_, Reading::Other) => Verdict::Theirs,                          // rule 2: any other bytes are someone's data
+        (_, Reading::Matches) => Verdict::Own,                           // rule 2: a piece matches
+        (_, Reading::Empty) => Verdict::Own,                             // rule 2: empty is safe to download into
+        (Noted::Same, Reading::Zeros) => Verdict::Own,                   // rule 2: its own, not downloaded yet
+        (Noted::None | Noted::Differs, Reading::Zeros) => Verdict::Theirs, // rule 2's exception: a blank image of yours
+    }
+}
+
 /// What a check's end knows of one of a torrent's files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Read {
@@ -74,10 +139,14 @@ pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
             continue;
         }
         let At::File { noted, empty } = read.at else { continue };
-        if !read.found.other && (noted == Noted::Same || read.found.matches || empty) {
-            judged.own.insert(i);
-        } else if read.gets {
-            judged.dont_match.insert(i);
+        match judge(noted, read.found.reading(empty)) {
+            Verdict::Own => {
+                judged.own.insert(i);
+            }
+            Verdict::Theirs if read.gets => {
+                judged.dont_match.insert(i);
+            }
+            Verdict::Theirs => {}
         }
     }
     judged
