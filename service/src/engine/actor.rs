@@ -1899,21 +1899,19 @@ impl Actor {
         let shared = torrent.record.info.as_ref().map(Info::shared_bytes).unwrap_or_default();
         Some(match files::seen(&torrent.record.destination, || files::disk_of(&expected(torrent), &torrent.record.notes, &shared)) {
             Ok(mut disk) => {
-                disk.unchanged = self.unchanged_since_away(torrent);
+                disk.unchanged = matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) && self.unchanged(torrent);
                 Observation::Files(disk)
             }
             Err(reason) => Observation::DestinationGone { reason },
         })
     }
 
-    /// Rule 10 for a destination that's back: whether torrent `torrent`, away, has its pieces at hand
-    /// (kept aside, or still saved: one away at a start isn't added) and no file differs from its note,
-    /// so it resumes instead of being checked. Reads no bytes.
-    fn unchanged_since_away(&self, torrent: &Torrent) -> bool {
+    /// Rule 10 for torrent `torrent` added back where its files are now (its destination back, a Move's
+    /// end): whether it has its pieces at hand (kept aside, or saved: one away at a start isn't added)
+    /// and no file differs from its note, so it resumes instead of being checked
+    /// ([`Disk::unchanged`](files::Disk::unchanged)). Reads no bytes.
+    fn unchanged(&self, torrent: &Torrent) -> bool {
         let record = &torrent.record;
-        if !matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
-            return false;
-        }
         let pieces =
             torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &record.info_hash).exists();
         let as_kept = !notes::start_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());
