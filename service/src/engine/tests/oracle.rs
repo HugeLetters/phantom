@@ -558,8 +558,8 @@ fn missing_in(phase: &lifecycle::Phase, file: usize) -> Option<Missing> {
         Phase::Deleting { was } | Phase::Moving { was, .. } => return missing_in(was, file),
         Phase::FetchingInfo
         | Phase::FetchFailed { .. }
-        | Phase::CheckDue
-        | Phase::Checking
+        | Phase::CheckDue { .. }
+        | Phase::Checking { .. }
         | Phase::Ready
         | Phase::Unchecked
         | Phase::Error { .. }

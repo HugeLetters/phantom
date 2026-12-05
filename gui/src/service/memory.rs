@@ -1495,6 +1495,14 @@ impl MemoryService {
         if let Err(why) = lifecycle::decide(&m.state, &Event::Command(command.action())) {
             return refused(why);
         }
+        // Cancel check: the pretend check ends first, as the engine takes the torrent out of librqbit
+        // before it's decided, and it's put back as it was (rule 5), with the numbers it had.
+        if *command == TorrentCommand::CancelCheck
+            && let Some(m) = self.machines.get_mut(&id)
+            && matches!(m.librqbit, Pretend::Checking { .. })
+        {
+            m.librqbit = Pretend::Stopped;
+        }
         // Download over them (#374): the person's files go to the Trash, each made again empty for the
         // torrent, which has none of it, as the engine's; then it's checked. Refused if another
         // torrent's file is at one's path, as the engine's.
@@ -1935,7 +1943,9 @@ fn seeded(status: &Status) -> (State, Pretend, Option<Unavailable>) {
         Status::Downloading | Status::Seeding => (state(Wants::Run, Phase::Ready), Pretend::Running, None),
         Status::Paused | Status::Done { reached: None } => (state(Wants::Stop, Phase::Ready), Pretend::Stopped, None),
         Status::Done { reached: Some(reached) } => (state(Wants::Seeded { reached: *reached }, Phase::Ready), Pretend::Stopped, None),
-        Status::Checking => (state(Wants::Run, Phase::Checking), Pretend::Checking { since: None }, None),
+        Status::Checking => {
+            (state(Wants::Run, Phase::Checking { was: Box::new(Phase::Unchecked) }), Pretend::Checking { since: None }, None)
+        }
         Status::Unchecked => (state(Wants::Stop, Phase::Unchecked), Pretend::Stopped, None),
         Status::DestinationUnavailable { reason } => (
             state(Wants::Run, Phase::DestinationUnavailable { reason: reason.clone(), files: BTreeSet::new(), gone: BTreeMap::new() }),

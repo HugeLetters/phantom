@@ -480,6 +480,8 @@ struct Pack {
     checking: bool,
     /// Its check was cancelled: it's Unchecked until it's checked again.
     unchecked: bool,
+    /// Where its check under way comes from, which a Cancel check puts back (rule 5).
+    was: Was,
     /// What its first Delete kept for Undo.
     stash: Option<Stash>,
     /// The numbers of the items its Deletes moved to the trash.
@@ -528,6 +530,18 @@ struct Pack {
     /// had isn't the model's to say till a check reads it. One that comes back Missing files isn't
     /// checked at the start (#757).
     cut_short: bool,
+}
+
+/// Where a check comes from (rule 5, written out, not `lifecycle::check_from`): the person's Check or
+/// Resume keeps what it was; every check Phantom starts itself, or librqbit does, is from Unchecked.
+#[derive(Debug, Clone, Default, PartialEq)]
+enum Was {
+    #[default]
+    Unchecked,
+    /// Ready: a Cancel check adds it back with the pieces it had.
+    Ready,
+    /// Missing files, or files that don't match: those again.
+    Stopped { missing: BTreeSet<usize>, dont_match: BTreeSet<usize> },
 }
 
 /// Phantom's note of a file, as the model has it.
@@ -696,6 +710,8 @@ impl Pack {
         if self.asked {
             self.forget_absent(disk);
         }
+        // Phantom's own, unless the person's Check or Resume says otherwise (`asked_from`).
+        self.was = Was::Unchecked;
         self.dont_match.clear();
         self.reopens = true;
         self.out = false;
@@ -784,11 +800,33 @@ impl Pack {
         self.uncounted.clear();
     }
 
-    /// Cancel check: a check under way ends, its work lost. Unchecked until it's checked again.
-    fn cancel(&mut self) {
+    /// Where the person's Check or Resume of it now comes from (rule 5).
+    fn asked_from(&self) -> Was {
+        match () {
+            () if self.unchecked => Was::Unchecked,
+            () if self.missing.is_empty() && self.dont_match.is_empty() => Was::Ready,
+            () => Was::Stopped { missing: self.missing.clone(), dont_match: self.dont_match.clone() },
+        }
+    }
+
+    /// Cancel check: a check under way ends, its work lost, and it's as it was before (rule 5): Unchecked
+    /// from a check Phantom started; Ready with the pieces it had, added back with them (a file at its path
+    /// that isn't the one noted makes that a check in full, #393); or missing the same files, or with the
+    /// same files not its own, out of librqbit.
+    fn cancel(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], held: bool) {
         self.asked = false;
-        if std::mem::take(&mut self.checking) {
-            self.unchecked = true;
+        if !std::mem::take(&mut self.checking) {
+            return;
+        }
+        match std::mem::take(&mut self.was) {
+            Was::Ready if self.differs(disk, inodes) => self.check(disk, folder, inodes, held),
+            Was::Ready => self.uncounted.clear(),
+            Was::Stopped { missing, dont_match } => {
+                self.missing = missing;
+                self.dont_match = dont_match;
+                self.out = true;
+            }
+            Was::Unchecked => self.unchecked = true,
         }
     }
 
@@ -843,7 +881,7 @@ impl Pack {
     /// Whether a Move of it is refused: while it's Unchecked (rule 5). A file missing, or the
     /// person's, never refuses it (rule 7). Nothing moves.
     fn refuses_a_move(&self, _disk: &[OnDisk; FILES]) -> bool {
-        self.unchecked
+        self.unchecked || (self.checking && self.was == Was::Unchecked)
     }
 
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.
@@ -926,6 +964,7 @@ impl Model {
                     deleting: false,
                     checking: false,
                     unchecked: false,
+                    was: Was::Unchecked,
                     stash: None,
                     trashed: Vec::new(),
                     open: [None; FILES],
@@ -1008,7 +1047,7 @@ impl Model {
             Step::Resume(_) | Step::Check(_) | Step::Delete(_) if p.unavailable => return Answer::Err,
             // Only a check under way is cancelled.
             Step::CancelCheck(_) if !p.checking => return Answer::Err,
-            Step::CancelCheck(_) => p.cancel(),
+            Step::CancelCheck(_) => p.cancel(&mut disk[pack], &mut folder[pack], &inodes[pack], held),
             Step::Pause(_) => p.running = false,
             Step::Resume(_) => {
                 let started = !p.running && !p.checking;
@@ -1018,7 +1057,9 @@ impl Model {
                 // (#374, #438).
                 if missing || !p.dont_match.is_empty() || p.unchecked {
                     p.asked = true;
+                    let was = p.asked_from();
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
+                    p.was = was;
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
@@ -1027,7 +1068,9 @@ impl Model {
             Step::Check(_) if p.checking => {}
             Step::Check(_) => {
                 p.asked = true;
+                let was = p.asked_from();
                 p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
+                p.was = was;
             }
             Step::SetPriority { file, priority, .. } => {
                 let live = matches!(p.status(), Status::Seeding | Status::Downloading);
