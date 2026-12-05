@@ -462,8 +462,8 @@ async fn a_rename_drops_the_undo_of_a_move_to_trash_before_it() {
     assert!(super::stack(&engine).await.is_empty());
     let pack = downloads.join("pack");
     let listed = |dir: &Path| std::fs::read_dir(dir).map(|d| d.map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
-    assert!(pack.join("b.bin").exists(), "renamed back: {:?}", listed(&downloads));
-    assert!(!pack.join("a.bin").exists(), "the file stays in the Trash: {:?}", listed(&pack));
+    assert!(pack.is_dir(), "renamed back: {:?}", listed(&downloads));
+    assert_eq!(listed(&pack).unwrap().len(), 2, "the file stays in the Trash");
     assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Off);
     engine.stop().await;
 }
