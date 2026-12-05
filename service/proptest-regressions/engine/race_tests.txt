@@ -7,4 +7,3 @@
 cc 4d60a8f4412a3fba2657b2c01abbc207adb370222cebddf1f155417065cc802f # shrinks to steps = [Add { pack: 0, paused: false }, Open { pack: 0 }, HoldChecks, Arrive { pack: 0 }]
 cc 2b72ddf23c94a7df5cc8ef05da26175bd5fe3a81aa163ddb86f981570c3effb5 # shrinks to steps = [Open { pack: 1 }, Add { pack: 1, paused: false }, Remove { pack: 0, delete: false }, UndoEnds, Open { pack: 0 }, Open { pack: 1 }, Pause { pack: 0 }, Undo { held: true }, Pause { pack: 0 }, GoesWhileCreated { pack: 1, during: false }, Undo { held: true }, Remove { pack: 1, delete: true }, Undo { held: true }, DestinationBack { pack: 1 }]
 cc cc4cd7262626ab2aee851e793ffe6e566292c90fc7874563e882102eda140d16 # shrinks to steps = [Add { pack: 1, paused: false }, Arrive { pack: 1 }, GoesWhileCreated { pack: 1, during: false }, Remove { pack: 1, delete: true }, Undo { held: true }, KillMidUndo]
-cc 7aa26a607c2db669da7fee0b0481a68b97265d3d97f4bcdcb0933cc9a03c4474 # tmp #874
