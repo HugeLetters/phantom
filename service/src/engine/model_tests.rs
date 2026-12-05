@@ -7101,3 +7101,19 @@ fn a_mismatch_forgotten_by_a_start_while_away_is_found_again_by_the_next_check()
     }
     assert_eq!(status(model.view()), Status::FilesDontMatch, "the Check finds file 1 again");
 }
+
+/// #894, #892's Long run (cc 8fbcb2da): file 1 edited in place and checked (Files don't match), then
+/// deleted, a crash; the folder moved in Finder while the torrent moves there, a crash again. The
+/// gone file stays missing: only the person's Check or Resume gets it again (rules 3 and 10, #795).
+#[test]
+fn an_edited_then_deleted_file_after_a_relocate_move_and_two_crashes_stays_missing() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
+        DeleteFile { pack: 1, file: 1 },
+        Kill,
+        Burst(vec![Relocate { pack: 1 }, Move(0)]),
+        Kill,
+    ]);
+}

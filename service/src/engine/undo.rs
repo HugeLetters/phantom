@@ -252,11 +252,15 @@ impl Stash {
     }
 
     /// Puts the pieces it had where librqbit looks for them when it adds the torrent: a copy, so
-    /// librqbit's writes don't change the stash, which stays until the undo is over.
+    /// librqbit's writes don't change the stash, which stays until the undo is over. Written anew and
+    /// renamed in (`bitv::put`), never copied over: a torrent librqbit didn't have while it was aside
+    /// (halted, Missing files) left its pieces file the stash's own, hard-linked, and a copy of a file
+    /// onto itself empties it (#894).
     pub fn restore_pieces(&self, bitv: &Path) -> Result<()> {
         let saved = self.dir.join("bitv");
         if saved.exists() {
-            std::fs::copy(&saved, bitv).with_context(|| format!("failed to put back {}", bitv.display()))?;
+            let pieces = std::fs::read(&saved).with_context(|| format!("failed to read {}", saved.display()))?;
+            super::bitv::put(bitv, &pieces).with_context(|| format!("failed to put back {}", bitv.display()))?;
         }
         Ok(())
     }
