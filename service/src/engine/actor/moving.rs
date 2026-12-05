@@ -833,7 +833,8 @@ impl Actor {
         };
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let before = torrent.lifecycle.phase.clone();
-        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { here })).expect("never refused");
+        torrent.lifecycle =
+            lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { here, left: left.clone() })).expect("never refused");
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         torrent.keep_had();
         self.save();

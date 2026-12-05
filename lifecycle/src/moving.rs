@@ -65,8 +65,9 @@ pub enum Event {
     Blocked(NotMoved),
     /// Moved and the old removed, or what was copied removed. `here`: what a size check finds where
     /// its files are now, as when a destination is back ([`Disk::unchanged`] included), or `None`
-    /// out of reach. In memory only.
-    Ended { here: Option<Disk> },
+    /// out of reach. `left`: the files the Move left at the old place (rule 7), never had at the new
+    /// one (#857). In memory only.
+    Ended { here: Option<Disk>, left: BTreeSet<usize> },
 }
 
 /// What the actor runs of it now.
@@ -176,7 +177,7 @@ mod tests {
         Event::Placed { .. } => [[].into(), [0].into()].map(|adopted| Event::Placed { adopted }),
         Event::Failed(_) => [Event::Failed(NotMoved::Interrupted)],
         Event::Blocked(_) => [Event::Blocked(NotMoved::Cancelled)],
-        Event::Ended { .. } => [None, Some(Disk::default()), Some(Disk { unchanged: true, ..Disk::default() })].map(|here| Event::Ended { here }),
+        Event::Ended { .. } => [None, Some(Disk::default()), Some(Disk { unchanged: true, ..Disk::default() })].map(|here| Event::Ended { here, left: BTreeSet::new() }),
     });
 
     every!(Task {
