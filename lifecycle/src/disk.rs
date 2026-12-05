@@ -77,11 +77,12 @@ pub enum Noted {
 pub struct Disk {
     pub files: BTreeMap<usize, Found>,
     /// Every file of the torrent, noted or got, compared with its note as at a start
-    /// ([`differs_at_start`], rule 10) and none differs, and what librqbit saved of its pieces is at
-    /// hand: a torrent added back where its files are (its destination back, or a Move's end, which
-    /// carries its `Disk`) then resumes, else it's checked. Only the engine knows the notes and the
-    /// pieces; false unless it says so.
-    pub unchanged: bool,
+    /// ([`differs_at_start`], rule 10), and none differs: a file found as its note keeps it isn't
+    /// missing at a Move's new place (#517). Only the engine knows the notes; false unless it says so.
+    pub as_kept: bool,
+    /// What librqbit saved of its pieces is at hand (saved, or kept aside). Only the engine knows;
+    /// false unless it says so.
+    pub pieces: bool,
 }
 
 /// A file a torrent is getting, and what a size check found at its path (`None`: no file).
@@ -142,6 +143,14 @@ impl Disk {
     /// written into it, so the torrent isn't run, nor checked unasked (#374).
     pub fn any_impossible(&self) -> bool {
         self.files.values().any(Found::is_impossible)
+    }
+
+    /// Rule 10: a torrent added back where its files are (its destination back, or a Move's end, which
+    /// carries its `Disk`) resumes from the pieces it had if they're at hand and no file differs from
+    /// its note ([`Disk::as_kept`]); else it's checked.
+    pub fn resumes(&self) -> bool {
+        let facts = crate::gate::Torrent { as_kept: self.as_kept, pieces: self.pieces, ..Default::default() };
+        crate::gate::may_all(crate::gate::All::ResumeWithoutCheck, &facts) == crate::gate::May::Allow
     }
 }
 

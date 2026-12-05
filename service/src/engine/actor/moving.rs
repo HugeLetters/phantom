@@ -832,14 +832,15 @@ impl Actor {
                 *p = 0;
             }
         }
-        let unchanged = left.is_empty() && self.unchanged(&self.torrents[&id]);
-        if !unchanged {
+        let (as_kept, pieces) = self.as_kept_and_pieces(&self.torrents[&id]);
+        let as_kept = left.is_empty() && as_kept;
+        if notes::resumes(as_kept, pieces) != gate::May::Allow {
             bitv::forget(&bitv);
         }
         // What's where it is now, for the machine to judge as it does a destination back (#517: a
         // missing file found there as noted isn't missing). Out of reach, the size check below says so.
         let here = match self.size_checked(id) {
-            Some(Observation::Files(disk)) => Some(files::Disk { unchanged, ..disk }),
+            Some(Observation::Files(disk)) => Some(files::Disk { as_kept, pieces, ..disk }),
             Some(_) | None => None,
         };
         let Some(torrent) = self.torrents.get_mut(&id) else { return };

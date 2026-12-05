@@ -65,7 +65,7 @@ use super::trashed::{Layout, Trashed};
 /// (#374); `shared`, each one's bytes in pieces it shares with other files, by index.
 pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64]) -> Disk {
     let found = |f: &Expected| Found { shared: shared.get(f.index).copied().unwrap_or(0), ..found(f, notes.get(&f.index)) };
-    Disk { files: files.iter().map(|f| (f.index, found(f))).collect(), unchanged: false }
+    Disk { files: files.iter().map(|f| (f.index, found(f))).collect(), as_kept: false, pieces: false }
 }
 
 /// What's at `file`'s path: the file there, its names, or something else, and what `note` says of it.
