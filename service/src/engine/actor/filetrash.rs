@@ -25,7 +25,7 @@ use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, trash};
 use super::steps::{Fact, Over};
 use super::undoing::name_of;
-use super::{Actor, Event, Kept, Refusal, ToTrash, Trashed, to_trash};
+use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
 
 /// A Move to Trash under way for one torrent: its step, the priorities as they were, and what
 /// stops it after the item in flight.

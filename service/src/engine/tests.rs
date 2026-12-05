@@ -4866,10 +4866,11 @@ async fn engine_counting(dir: &Path, gate: &super::trash::Gate) -> (Engine, Arc<
     (engine, takes)
 }
 
-/// ⌘Z on a Delete or a Move to Trash under way stops it after the item in flight (#190): with the
-/// trash held after its first item, nothing after that one is ever taken, and what went comes back.
+/// ⌘Z on a Delete under way stops it after the item in flight (#190): with the trash held after its
+/// first item, nothing after that one is ever taken. On a Move to Trash it waits for it (ADR 0015):
+/// every file is taken. Either way what went comes back.
 #[tokio::test(flavor = "multi_thread")]
-async fn cmd_z_stops_a_running_delete_or_move_to_trash_after_the_item_in_flight() {
+async fn cmd_z_stops_a_running_delete_after_the_item_in_flight_and_waits_for_a_move_to_trash() {
     for delete in [true, false] {
         let dir = temp();
         let gate = super::trash::Gate::default();
@@ -4889,9 +4890,9 @@ async fn cmd_z_stops_a_running_delete_or_move_to_trash_after_the_item_in_flight(
         super::trash::hold(&gate, false);
         assert!(matches!(step.await, Err(Failure::Refused(proto::Refusal::Undone))), "delete: {delete}");
         undo.await.unwrap();
-        assert_eq!(takes.load(std::sync::atomic::Ordering::SeqCst), 1, "delete: {delete}: only the item in flight was taken");
-        // The file it put back (a.bin, the first) and the two it never moved have their priority again
-        // (rule 9): the list is as it was.
+        let taken = if delete { 1 } else { 3 };
+        assert_eq!(takes.load(std::sync::atomic::Ordering::SeqCst), taken, "delete: {delete}: the item in flight, or all");
+        // What it put back has its priority again (rule 9): the list is as it was.
         settles_at(&engine, dir.path(), &start).await;
         engine.stop().await;
     }
