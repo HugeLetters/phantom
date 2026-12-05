@@ -793,9 +793,17 @@ impl Pack {
     /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
     /// pieces librqbit saved, it's checked in full instead (#393). One a check read during this step
     /// (`Note::Read`) is the one there: checked already, it isn't checked again (#693).
-    fn differs(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> bool {
-        (0..FILES)
-            .any(|f| !self.off[f] && disk[f] != OnDisk::Absent && !matches!(self.noted[f], Note::Read) && !self.noted[f].names(inodes[f]))
+    fn differs(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
+        // As rule 10's compare: another file, or the same one written since its note (its stamp).
+        (0..FILES).any(|f| {
+            !self.off[f]
+                && disk[f] != OnDisk::Absent
+                && match self.noted[f] {
+                    Note::Read => false,
+                    Note::None => true,
+                    Note::Of(i, kept) => i != inodes[f] || kept != stamp(stamps, i),
+                }
+        })
     }
 
     /// Rule 10 written out (not a call to `notes::start_checks`): a file at its path that its note doesn't
@@ -836,13 +844,13 @@ impl Pack {
     /// from a check Phantom started; Ready with the pieces it had, added back with them (a file at its path
     /// that isn't the one noted makes that a check in full, #393); or missing the same files, or with the
     /// same files not its own, out of librqbit with nothing saved (#897).
-    fn cancel(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], held: bool) {
+    fn cancel(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>, held: bool) {
         self.asked = false;
         if !std::mem::take(&mut self.checking) {
             return;
         }
         match std::mem::take(&mut self.was) {
-            Was::Ready if self.differs(disk, inodes) => self.check(disk, folder, inodes, held),
+            Was::Ready if self.differs(disk, inodes, stamps) => self.check(disk, folder, inodes, held),
             Was::Ready => self.uncounted.clear(),
             // The check's add dropped what librqbit had saved of its pieces, and nothing puts it back:
             // once it's added again it's checked in full (#897).
@@ -1044,7 +1052,8 @@ impl Model {
             }
             _ => [false; FILES],
         };
-        let (disk, folder, inodes, held, made) = (&mut self.disk, &mut self.folder, &mut self.inodes, self.checks_held, &mut self.made);
+        let (disk, folder, inodes, held, made, stamps) =
+            (&mut self.disk, &mut self.folder, &mut self.inodes, self.checks_held, &mut self.made, &self.stamps);
         let Some(torrent) = self.torrents.get_mut(&id) else { return Answer::Err };
         let p = match torrent {
             Torrent::Magnet if matches!(step, Step::Remove(_) | Step::Delete(_)) => {
@@ -1077,7 +1086,7 @@ impl Model {
             Step::Resume(_) if matches!(p.status(), Status::FilesDontMatch) => return Answer::Err,
             // Only a check under way is cancelled.
             Step::CancelCheck(_) if !p.checking => return Answer::Err,
-            Step::CancelCheck(_) => p.cancel(&mut disk[pack], &mut folder[pack], &inodes[pack], held),
+            Step::CancelCheck(_) => p.cancel(&mut disk[pack], &mut folder[pack], &inodes[pack], stamps, held),
             Step::Pause(_) => p.running = false,
             Step::Resume(_) => {
                 let started = !p.running && !p.checking;
@@ -1732,7 +1741,7 @@ impl Model {
                     p.unchecked &= p.missing.is_empty();
                     p.missing.clear();
                     // A file it gets that isn't the one noted is checked in full, as at a restart (#393, #374).
-                    let differs = p.differs(disk, &self.inodes[p.pack]);
+                    let differs = p.differs(disk, &self.inodes[p.pack], &self.stamps);
                     if checking || was_unavailable || ((checked || made_again || changed || differs) && !p.unchecked) {
                         p.check(disk, &mut self.folder[p.pack], &self.inodes[p.pack], held);
                     }
@@ -3430,7 +3439,7 @@ impl Model {
                 && !p.delete_failed
                 && !p.deleting
                 && p.dont_match.is_empty();
-            if p.out && ready && (p.unsaved || p.differs(&self.disk[k], &self.inodes[k])) {
+            if p.out && ready && (p.unsaved || p.differs(&self.disk[k], &self.inodes[k], &self.stamps)) {
                 // Out of librqbit since a restart, Ready again (a missing file set Off): added, checked in
                 // full as a file it gets isn't the one noted (#393, #663).
                 p.check(&mut self.disk[k], &mut self.folder[k], &self.inodes[k], self.checks_held);
@@ -3534,7 +3543,7 @@ impl Model {
                 }
                 gone.into_iter().for_each(|f| p.lets_go(f));
                 // Out of librqbit since a restart or a Move, `reopen` adds it, as it would have.
-                match p.differs(&self.disk[k], &self.inodes[k]) {
+                match p.differs(&self.disk[k], &self.inodes[k], &self.stamps) {
                     _ if p.out => {}
                     true => p.check(&mut self.disk[k], &mut self.folder[k], &self.inodes[k], self.checks_held),
                     false => p.reopens = true,
@@ -4615,6 +4624,21 @@ fn an_edit_of_an_off_file_with_no_note_starts_no_check() {
         UndoCutShort,
         Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
         SetPriority { id: 0, file: 1, priority: Priority::Normal },
+    ]);
+}
+
+/// #773 (`cc 00552fc4…`, `168c37b7…`): a file edited in place, then a crash, while a file is gone: its
+/// gone file set Off, the torrent is Ready again and added back, and its edited file isn't as its note
+/// keeps it (rule 10), so it's checked: Files don't match. The model compared only which file is there,
+/// not its stamp, and seeded the edited file.
+#[test]
+fn an_edited_file_is_checked_when_a_torrent_out_of_librqbit_is_added_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+        Burst(vec![Edit { pack: 0, file: 2 }, Kill]),
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
     ]);
 }
 
