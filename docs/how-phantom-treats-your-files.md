@@ -40,7 +40,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **Files don't match:** what's there isn't its own.
    - **Destination unavailable:** the drive or folder is gone.
 
-   When one file is gone and another doesn't match, *Missing files* wins.
+   When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
 
    A stopped torrent shows *which* files, and "—" instead of a percentage. A theme is told "stopped,
    no number, this status" and draws it its own way. In the Phantom theme the bar is full, in the
