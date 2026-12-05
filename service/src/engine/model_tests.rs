@@ -6213,9 +6213,136 @@ fn a_move_after_a_restart_while_a_file_is_missing_is_refused() {
     replay(&[Add { pack: None, paused: false }, Add { pack: Some(1), paused: false }, DeleteFile { pack: 1, file: 0 }, Restart, Move(1)]);
 }
 
-/// #633's review: a Check of a torrent missing a file forgets which it was missing, and a Cancel
-/// check leaves it Unchecked with nothing it knows missing. A Move then still mustn't go on without
-/// the file (#404's class).
+/// #773 causes 1 and 2, every case with a Cancel check whose steps the issue lists: the engine
+/// counted what was had of a file, or made it again, after a Check cancelled to Unchecked, when the
+/// model said Missing files. Rule 5 puts back what the person's Check came from, so both agree.
+#[test]
+fn the_cancelled_check_cases_of_773_put_back_what_was_before() {
+    use Step::*;
+    let cancelled = |pack: usize, file: Option<usize>, id: TorrentId| {
+        let gone = file.map(|file| DeleteFile { pack, file });
+        Burst(gone.into_iter().chain([HoldChecks, Check(id), CancelCheck(id), ReleaseChecks, Move(id)]).collect())
+    };
+    let cases: [(&str, Vec<Step>); 9] = [
+        (
+            "976b260f",
+            vec![
+                Add { pack: Some(0), paused: true },
+                cancelled(0, Some(0), 0),
+                Burst(vec![HoldTrash, Delete(0)]),
+                Undo,
+                ReleaseTrash,
+                DestinationGone { pack: 0 },
+            ],
+        ),
+        (
+            "7b0ea183",
+            vec![
+                Add { pack: Some(1), paused: false },
+                cancelled(1, Some(0), 0),
+                Burst(vec![HoldTrash, Delete(0)]),
+                Undo,
+                ReleaseTrash,
+                DestinationGone { pack: 1 },
+            ],
+        ),
+        (
+            "8e32d9d2",
+            vec![
+                Add { pack: Some(1), paused: true },
+                cancelled(1, Some(0), 0),
+                HoldChecks,
+                Burst(vec![HoldTrash, Delete(0)]),
+                ReleaseChecks,
+                Undo,
+                ReleaseTrash,
+                DestinationGone { pack: 1 },
+            ],
+        ),
+        (
+            "dcd5272b",
+            vec![
+                Add { pack: Some(1), paused: true },
+                cancelled(1, Some(0), 0),
+                Add { pack: None, paused: false },
+                Selection { delete: false, ids: vec![0, 1] },
+                Undo,
+                DestinationGone { pack: 1 },
+            ],
+        ),
+        ("288cda70", vec![Add { pack: Some(0), paused: false }, cancelled(0, Some(0), 0), Delete(0), Undo, DestinationGone { pack: 0 }]),
+        (
+            "d4effe44",
+            vec![
+                Add { pack: Some(0), paused: false },
+                Burst(vec![
+                    DeleteFile { pack: 0, file: 0 },
+                    DeleteFile { pack: 0, file: 1 },
+                    PutBack { pack: 0, file: 1 },
+                    HoldChecks,
+                    Resume(0),
+                    CancelCheck(0),
+                    ReleaseChecks,
+                    Move(0),
+                ]),
+                Delete(0),
+                Undo,
+                Kill,
+            ],
+        ),
+        (
+            "#688",
+            vec![Add { pack: Some(1), paused: false }, cancelled(1, Some(0), 0), DestinationGone { pack: 1 }, DestinationBack { pack: 1 }],
+        ),
+        (
+            "61cd0e2c",
+            vec![
+                Add { pack: Some(0), paused: true },
+                DeleteFile { pack: 0, file: 2 },
+                Kill,
+                DeleteFile { pack: 0, file: 0 },
+                Check(0),
+                Burst(vec![HoldTrash, Delete(0)]),
+                Kill,
+                Delete(0),
+                Undo,
+                Restart,
+                Burst(vec![
+                    DeleteFile { pack: 0, file: 2 },
+                    DeleteFile { pack: 0, file: 0 },
+                    PutBack { pack: 0, file: 0 },
+                    HoldChecks,
+                    Resume(0),
+                    CancelCheck(0),
+                    ReleaseChecks,
+                    Move(0),
+                ]),
+                Resume(0),
+            ],
+        ),
+        (
+            "113fb020",
+            vec![
+                DeleteFile { pack: 1, file: 0 },
+                Add { pack: Some(1), paused: false },
+                HoldTrash,
+                Delete(0),
+                Undo,
+                ReleaseTrash,
+                cancelled(1, None, 0),
+                Move(0),
+                Check(0),
+            ],
+        ),
+    ];
+    for (seen, steps) in cases {
+        eprintln!("#773 {seen}");
+        replay(&steps);
+    }
+}
+
+/// #633's review: a Check of a torrent missing a file, cancelled, puts back Missing files (rule 5),
+/// and a Move then goes file by file: the missing one stays missing at the new place (rule 7).
 #[test]
 fn a_move_after_a_check_cancelled_while_a_file_is_missing_is_refused() {
     use Step::*;
