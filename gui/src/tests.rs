@@ -1260,7 +1260,7 @@ fn a_check_phantom_started_cancelled_leaves_the_torrent_not_checked_until_it_is_
     tap(&mut rt, "rows/0/toggle");
     assert_eq!(find_torrent(&rt, 0).status, Status::Checking);
     wait(&mut rt, 1.5);
-    assert_eq!(find_torrent(&rt, 0).status, Status::Seeding);
+    assert_eq!(find_torrent(&rt, 0).status, Status::Downloading);
 }
 
 #[test]

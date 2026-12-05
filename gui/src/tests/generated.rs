@@ -941,6 +941,8 @@ impl ReferenceStateMachine for Screen {
                     ClashPick::UseExisting | ClashPick::Replace => {
                         rows.clash = None;
                         rows.move_into(id, folder, true);
+                        // Checked there once it lands, Phantom's own check: no Move till it ends (rule 5, #843).
+                        rows.touched.insert(id);
                     }
                     ClashPick::Cancel | ClashPick::Escape => rows.clash = None,
                     ClashPick::Reveal => {}
@@ -948,7 +950,11 @@ impl ReferenceStateMachine for Screen {
             }
             // Out of reach, it can't move.
             Action::DestinationGone(id) => drop(rows.away.insert(*id)),
-            Action::DestinationBack(id) => drop(rows.away.remove(id)),
+            // Back, it may be checked, Phantom's own check (rule 10), which refuses a Move till it ends (#843).
+            Action::DestinationBack(id) => {
+                rows.away.remove(id);
+                rows.touched.insert(*id);
+            }
             Action::RemoveAll => {
                 if let Some(m) = rows.moving.clone() {
                     rows.gone(m.id);
