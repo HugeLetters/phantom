@@ -835,7 +835,7 @@ impl Pack {
     /// Cancel check: a check under way ends, its work lost, and it's as it was before (rule 5): Unchecked
     /// from a check Phantom started; Ready with the pieces it had, added back with them (a file at its path
     /// that isn't the one noted makes that a check in full, #393); or missing the same files, or with the
-    /// same files not its own, out of librqbit.
+    /// same files not its own, out of librqbit with nothing saved (#897).
     fn cancel(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], held: bool) {
         self.asked = false;
         if !std::mem::take(&mut self.checking) {
@@ -844,10 +844,13 @@ impl Pack {
         match std::mem::take(&mut self.was) {
             Was::Ready if self.differs(disk, inodes) => self.check(disk, folder, inodes, held),
             Was::Ready => self.uncounted.clear(),
+            // The check's add dropped what librqbit had saved of its pieces, and nothing puts it back:
+            // once it's added again it's checked in full (#897).
             Was::Stopped { missing, dont_match } => {
                 self.missing = missing;
                 self.dont_match = dont_match;
                 self.out = true;
+                self.unsaved = true;
             }
             Was::Unchecked => self.unchecked = true,
         }
@@ -7118,8 +7121,10 @@ fn an_edited_then_deleted_file_after_a_relocate_move_and_two_crashes_stays_missi
     ]);
 }
 
-/// #897 (master's Long runs): a cancelled Check, then a Move, a gone file set Off while checks are
-/// held, and the person's Cancel check. The engine stayed Checking; the model Seeding.
+/// #897 (master's Long runs): the person's Check of a torrent missing a file, cancelled, puts back
+/// Missing files out of librqbit with nothing saved of its pieces (the check's add dropped them). The
+/// file set Off, it's added back and checked in full, as one back with files missing is (rule 5 puts
+/// back its status and files, not its pieces). The model had it seed with what it had.
 #[test]
 fn a_cancel_check_after_a_gone_file_set_off_during_a_moves_check() {
     use Step::*;
