@@ -270,6 +270,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
+            shares_with: None,
         };
         let more = |id, name: &str| t(id, name, Status::Seeding, 0, 0, 0, 0, 0);
         let service = demo_service().with_torrents(vec![more(5, "Lecture 5"), more(6, "Lecture 6")]).with_not_its_own(4, &[2]);
@@ -277,6 +278,26 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         listed(s, service);
         s.table.select("4");
         model::replacing::resume(s, &[4, 5, 6]);
+    }),
+    // A piece shared by two files (16 KiB pieces): README.txt, set Off and edited, keeps the piece it
+    // shares with Chapter 1 from matching, so Chapter 1 doesn't match, though no one touched it.
+    ("shared-changed", |s| {
+        listed(s, field_notes(Status::Seeding).with_not_its_own(7, &[1]));
+        s.table.select("7");
+        s.pane.files.select("1");
+    }),
+    // The same, notes/todo.txt moved to the Trash: the piece it shares with notes/ideas.txt goes
+    // with it, so ideas.txt is short of that piece's part, though all its bytes are on disk.
+    ("shared-trashed", |s| {
+        let mut files = field_notes_files();
+        files[0].priority = Priority::Normal;
+        files[1].shares_with = None;
+        files[3] = File { progress_bytes: Some(103 * 1024), shares_with: Some(4), ..files[3].clone() };
+        let notes = t(7, "Field notes", Status::Downloading, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files));
+        model::command(&mut *s.service, &[7], proto::TorrentCommand::TrashFiles { files: vec![4] });
+        s.table.select("7");
+        s.pane.files.select("3");
     }),
     // The same, ☰ ▸ Torrent open.
     ("dont-match-main-menu-torrent", |s| {
@@ -353,6 +374,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
+            shares_with: None,
         };
         listed(s, demo_service().with_files(0, vec![iso]));
         s.table.select("0");
@@ -477,6 +499,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
+            shares_with: None,
         };
         let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);
         listed(s, demo_service().with_torrents(vec![long]).with_files(5, vec![iso]));
@@ -1200,6 +1223,7 @@ fn bunny_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     vec![
         f(0, "Big Buck Bunny (2008) 1080p.mkv", 1430 * mib, 862 * mib, Priority::Normal),
@@ -1271,6 +1295,7 @@ fn few_rows_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     (0..24).map(file).collect()
 }
@@ -1340,6 +1365,34 @@ fn slow_adds() -> MemoryService {
 /// path (a file gone beside it would make it Missing files, rule 3).
 fn dont_match() -> MemoryService {
     demo_service().with_not_its_own(4, &[2])
+}
+
+/// A torrent of small text files, all downloaded, in `status`: README.txt set Off.
+fn field_notes(status: Status) -> MemoryService {
+    MemoryService::new().with_torrents(vec![t(7, "Field notes", status, 0, 0, 0, 0, 0)]).with_files(7, field_notes_files())
+}
+
+/// Field notes' files: README.txt set Off, and Chapter 1 sharing a piece with it.
+fn field_notes_files() -> Vec<File> {
+    let kib = 1024;
+    let f = |index, path: &str, size: u64, priority, shares_with| File {
+        index,
+        path: path.into(),
+        size_bytes: size,
+        progress_bytes: Some(size),
+        priority,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+        shares_with,
+    };
+    vec![
+        f(0, "README.txt", 9 * kib, Priority::Off, None),
+        f(1, "Chapter 1.txt", 41 * kib, Priority::Normal, Some(0)),
+        f(2, "Chapter 2.txt", 37 * kib, Priority::Normal, None),
+        f(3, "notes/ideas.txt", 117 * kib, Priority::Normal, None),
+        f(4, "notes/todo.txt", 12 * kib, Priority::Normal, None),
+    ]
 }
 
 /// An app talking to `service`, its list in already: what a scene acts on at once.

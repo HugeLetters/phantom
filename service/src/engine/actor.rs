@@ -77,7 +77,7 @@ use super::trash::{self, Trash, Trashed};
 use super::undo::{self, Stash};
 use super::{Failure, Prepared, default_folder};
 use lifecycle::{Broke, Event, Observation, Phase, Refusal, State, Wants, seeding};
-use lifecycle::{counting, gate};
+use lifecycle::{counting, gate, shared};
 
 mod filetrash;
 pub(super) mod letgo;
@@ -2558,9 +2558,14 @@ impl Actor {
         shown_had(torrent, &torrent.lifecycle, &mut files);
         let location = record.location().context("a torrent with info has a location")?;
         let location = AbsolutePath::new(location).map_err(|p| anyhow!("torrent {id} is at a relative path: {}", p.display()))?;
+        // What librqbit has of a torrent it checks is of before the check: no one to name yet.
+        let checking = torrent.lifecycle.status(torrent.polled.finished) == Some(Status::Checking);
+        let held = if checking { Vec::new() } else { shares(record, &torrent.polled.file_progress, &files) };
         // Clients number the files without padding (`Info::lib_index` undoes it): the last thing done.
-        for (shown, f) in files.iter_mut().enumerate() {
-            f.index = shown;
+        let shown: BTreeMap<usize, usize> = files.iter().enumerate().map(|(shown, f)| (f.index, shown)).collect();
+        for (at, f) in files.iter_mut().enumerate() {
+            f.shares_with = held.get(f.index).copied().flatten().and_then(|n| shown.get(&n).copied());
+            f.index = at;
         }
         Ok(Details { id, files, location })
     }
@@ -3224,6 +3229,33 @@ fn expected(torrent: &Torrent) -> Vec<Expected> {
         .collect()
 }
 
+/// Of each of `record`'s files, by its index in the info, the file whose part of a piece they share
+/// is all that keeps it from complete or matching ([`shared::held_by`]): from what librqbit `had` of
+/// each, and how its `files` stand as clients see them. None while librqbit has said nothing.
+fn shares(record: &Record, had: &[u64], files: &[File]) -> Vec<Option<usize>> {
+    let Some(info) = &record.info else { return Vec::new() };
+    if had.is_empty() {
+        return Vec::new();
+    }
+    let shown: BTreeMap<usize, &File> = files.iter().map(|f| (f.index, f)).collect();
+    let facts: Vec<shared::File> = info
+        .files
+        .iter()
+        .enumerate()
+        .map(|(i, file)| {
+            let stands = match shown.get(&i) {
+                None => shared::Stands::Padding,
+                Some(f) if f.priority == Priority::Off => shared::Stands::Off,
+                Some(f) if f.missing => shared::Stands::Missing,
+                Some(f) if f.mismatched => shared::Stands::DoesntMatch,
+                Some(_) => shared::Stands::Normal,
+            };
+            shared::File { len: file.len, had: had.get(i).copied().unwrap_or(0), stands }
+        })
+        .collect();
+    shared::held_by(&facts, info.piece_length)
+}
+
 /// Its files with the priorities clients see: `priorities` where it says.
 fn shown_as(files: &mut [File], priorities: &BTreeMap<usize, Priority>) {
     for f in files {
@@ -3269,6 +3301,7 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
             missing: missing.contains(&index),
             mismatched: false,
             on_disk: false,
+            shares_with: None,
         })
         .collect()
 }

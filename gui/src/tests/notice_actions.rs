@@ -284,6 +284,7 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     let service = MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "Album")]).with_files(1, vec![album]);
     let mut rt = app(service);

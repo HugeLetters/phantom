@@ -694,6 +694,7 @@ impl MemoryService {
                     missing: false,
                     mismatched: false,
                     on_disk: false,
+                    shares_with: None,
                 };
                 self.files.insert(t.id, vec![file]);
             }
@@ -1942,6 +1943,7 @@ fn start_downloading(t: &mut TorrentInfo) -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     }];
     sync(t, &files, Some(0));
     files

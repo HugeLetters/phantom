@@ -21,6 +21,7 @@ fn mismatched() -> MemoryService {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     let mut service =
         MemoryService::new().with_torrents(vec![torrent(0, "Zero"), torrent(1, "One"), torrent(2, "Two"), torrent(3, "Three")]);

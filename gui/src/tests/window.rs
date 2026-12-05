@@ -107,6 +107,7 @@ fn tracks(n: usize) -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     (0..n).map(file).collect()
 }
@@ -513,6 +514,7 @@ pub(super) fn tears(name: &str) -> MemoryService {
         missing: false,
         mismatched: false,
         on_disk: false,
+        shares_with: None,
     };
     MemoryService::new()
         .with_torrents(vec![torrent(0, "a"), t])
