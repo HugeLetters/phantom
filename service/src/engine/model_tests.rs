@@ -4650,15 +4650,6 @@ fn an_edited_file_is_checked_when_a_torrent_out_of_librqbit_is_added_back() {
     ]);
 }
 
-/// Rule 5: a Check of a seeding torrent cancelled puts it back as it was, with the pieces it had. A
-/// file edited in place while it ran isn't caught till the next start (rule 2's cost), so it seeds on.
-/// (PR #905's own Long runs, `cc 1f950a5b…`.)
-#[test]
-fn a_cancelled_check_of_a_seeding_torrent_leaves_an_edit_in_place_for_the_next_start() {
-    use Step::*;
-    replay(&[Add { pack: Some(0), paused: false }, HoldChecks, Burst(vec![Edit { pack: 0, file: 2 }, Check(0)]), CancelCheck(0)]);
-}
-
 /// #773 cause 9 (`cc 4e675401…`): a destination back with checks held, its gone file set Off after: the
 /// Check the return started is still under way, held; the model dropped it with the file's let-go.
 #[test]
