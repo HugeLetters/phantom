@@ -1475,6 +1475,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::AlreadyThere, None),
         (R::NotMoved { name: "t".into(), why: NotMoved::DiskFull }, None),
         (R::Unchecked, None),
+        (R::Checking, None),
         (R::OnlyCase, None),
         (R::OnlyNormalization, None),
         (R::ClashChanged { path: path("/to/t") }, None),
@@ -1506,6 +1507,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::AlreadyThere => 20,
             R::NotMoved { .. } => 21,
             R::Unchecked => 22,
+            R::Checking => 28,
             R::NameTaken { .. } => 23,
             R::NameOfAnother { .. } => 24,
             R::OnlyCase => 25,
@@ -1514,7 +1516,7 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         }
     }
     let kinds: BTreeSet<u8> = rows.iter().map(|(why, _)| kind(why)).collect();
-    assert_eq!(kinds, (0..=27).collect(), "a row for every refusal");
+    assert_eq!(kinds, (0..=28).collect(), "a row for every refusal");
     for (why, want) in rows {
         let want = want.unwrap_or_else(|| CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id: 7, why: why.clone() }) });
         assert_eq!(rename_undo_refused(7, why.clone()), want, "{why:?}");

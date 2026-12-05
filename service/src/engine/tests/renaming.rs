@@ -124,7 +124,7 @@ async fn a_rename_during_a_first_check_is_refused_until_it_ends() {
     let id = super::checking_torrent(&engine, dir.path()).await;
     let t = find(&engine, id).await;
     assert!(!t.actions.does(proto::Action::Rename) && !t.actions.does(proto::Action::Move), "not offered");
-    assert_eq!(super::refusal(engine.command(id, rename("Checked")).await), (id, TorrentRefusal::Unchecked));
+    assert_eq!(super::refusal(engine.command(id, rename("Checked")).await), (id, TorrentRefusal::Checking));
     // Cancelled, it's Unchecked, and still refused.
     engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
     gate.hold(false);

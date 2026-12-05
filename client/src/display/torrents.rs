@@ -230,6 +230,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
         TorrentRefusal::ClashChanged { path } => Reason::at("Its new folder changed while it waited", path),
         TorrentRefusal::AnothersFiles { path } => Reason::at("Another torrent has its files at", path),
         TorrentRefusal::Unchecked => Reason::new(unchecked()),
+        TorrentRefusal::Checking => Reason::new(checking()),
         TorrentRefusal::NameTaken { path } => Reason::at("Something is already at", path),
         TorrentRefusal::NameOfAnother { path, other } => Reason::at(format!("{other} keeps its files at"), path),
         TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
@@ -284,6 +285,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
         TorrentRefusal::NotMoved { why, .. } => format!("Not moved: {}", lower(&not_moved(why))),
         TorrentRefusal::Unchecked => unchecked().into(),
+        TorrentRefusal::Checking => checking().into(),
         TorrentRefusal::NameTaken { path } => format!("Something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => format!("{other} keeps its files at {}", path.display()),
         TorrentRefusal::OnlyCase => only_case().into(),
@@ -295,6 +297,12 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
 /// A Move or a Rename refused while it's Unchecked (rule 5).
 pub(super) fn unchecked() -> &'static str {
     "Its files haven't been checked: Check first"
+}
+
+/// A Move or a Rename refused while a check from Unchecked runs (rule 5, #843): the person's first
+/// Check or Phantom's own, after an undo.
+pub(super) fn checking() -> &'static str {
+    "Its files are being checked: Try again once it's done"
 }
 
 /// Why a torrent is Done: "Stopped seeding at ratio 2.0", "Stopped seeding after 24 h".
@@ -447,6 +455,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::AlreadyThere => format!("{name} is in that folder already"),
         TorrentRefusal::NotMoved { name: torrent, why } => format!("Couldn't move {torrent}: {}", lower(&not_moved(why))),
         TorrentRefusal::Unchecked => format!("{name}'s files haven't been checked: Check first"),
+        TorrentRefusal::Checking => format!("{name}'s files are being checked: Try again once it's done"),
         TorrentRefusal::NameTaken { path } => format!("{name} can't take that name: something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => {
             format!("{name} can't take that name: {other} keeps its files at {}", path.display())

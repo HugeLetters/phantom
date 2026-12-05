@@ -862,6 +862,7 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
         | R::AlreadyThere
         | R::NotMoved { .. }
         | R::Unchecked
+        | R::Checking
         | R::OnlyCase
         | R::OnlyNormalization
         | R::ClashChanged { .. }
@@ -897,6 +898,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             // A Move to Trash's undo waits its turn on a lane while the torrent moves: never this.
             | R::Moving
             | R::Unchecked
+            | R::Checking
             | R::NameTaken { .. }
             | R::NameOfAnother { .. }
             | R::OnlyCase

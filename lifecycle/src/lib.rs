@@ -530,7 +530,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // while Unchecked (rule 5): nothing is known of which files are its own until a Check.
         // Nor during a check from Unchecked (rule 5, #843): the files it would carry are a check's to say.
         (P::CheckDue { was } | P::Checking { was }, Command(C::Move | C::Rename)) if matches!(**was, P::Unchecked) => {
-            Err(Refusal::Unchecked)
+            Err(Refusal::Checking)
         }
         (P::CheckDue { .. } | P::Checking { .. } | P::Ready | P::FilesDontMatch { .. } | P::Error { .. }, Command(C::Move | C::Rename)) => {
             stays()
@@ -1496,7 +1496,7 @@ mod tests {
                     Phase::DestinationUnavailable { .. } => unavailable(s, e, r),
                     Phase::DeleteFailed { .. } => *r == Err(Refusal::PartlyDeleted),
                     Phase::Unchecked => *r == Err(Refusal::Unchecked),
-                    Phase::CheckDue { was } | Phase::Checking { was } if **was == Phase::Unchecked => *r == Err(Refusal::Unchecked),
+                    Phase::CheckDue { was } | Phase::Checking { was } if **was == Phase::Unchecked => *r == Err(Refusal::Checking),
                     _ => stays(s, r),
                 },
             },
