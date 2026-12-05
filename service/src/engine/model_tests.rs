@@ -1571,13 +1571,6 @@ impl Model {
         if undo.running {
             let pending = self.pending.iter_mut().find(|p| p.id == undo.id).expect("a running step waits at the gate");
             pending.aborted = true;
-            // A Move to Trash's files show the priorities its undo gives them back at once, as
-            // clients see a step's effect; it goes on meanwhile (ADR 0015).
-            if let (Some(run), Some(Torrent::Pack(p))) = (&pending.trash, self.torrents.get_mut(&undo.id)) {
-                for &(f, off) in &run.previous {
-                    p.off[f] = off;
-                }
-            }
             self.aborts.push(undo.id);
             return Answer::Pending;
         }
@@ -1914,15 +1907,9 @@ impl Model {
         for mut pending in std::mem::take(&mut self.pending) {
             // A Move to Trash cut short is dropped (ADR 0015): what went stays in the trash, and the
             // files it set Off stay so; the start judges the torrent (rule 10).
-            if let Some(run) = &pending.trash {
+            if pending.trash.is_some() {
                 eprintln!("TALLY mtt killed aborted={}", pending.aborted);
                 self.undo.retain(|u| !(u.running && u.id == pending.id));
-                // Off as saved before the first file went, whatever a ⌘Z showed meanwhile.
-                if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) {
-                    for &(f, _) in &run.previous {
-                        p.off[f] = true;
-                    }
-                }
                 continue;
             }
             if !pending.aborted {
@@ -2165,7 +2152,11 @@ impl Model {
                         true => Vec::new(),
                         false => (0..FILES)
                             .map(|f| {
-                                let priority = if p.off[f] { Priority::Off } else { Priority::Normal };
+                                // A Move to Trash a ⌘Z waits for shows the priorities its undo gives back at
+                                // once, as clients see a step's effect (ADR 0015).
+                                let undoing = self.pending.iter().filter(|w| w.id == id && w.aborted).filter_map(|w| w.trash.as_ref());
+                                let off = undoing.flat_map(|r| &r.previous).find(|(g, _)| *g == f).map_or(p.off[f], |(_, off)| *off);
+                                let priority = if off { Priority::Off } else { Priority::Normal };
                                 (
                                     priority,
                                     !p.unavailable && p.missing.contains(&f),
