@@ -1,6 +1,6 @@
 //! #374, gate PR 6: the gate denies by default. A file at a torrent's path is opened for writing only
 //! if its note names it, nothing was there and it's made now, it's empty with no note, the check that
-//! opened it found enough of it, or the person chose Download over them. Anything else stops the
+//! opened it found enough of it, or the person chose Replace. Anything else stops the
 //! torrent in Files don't match, and nothing writes into it. One named test per case, against a real
 //! engine and a local seeder.
 
@@ -428,11 +428,11 @@ async fn a_start_check_of_files_not_its_own_that_leave_before_it_ends_downloads_
     engine.stop().await;
 }
 
-/// The gate's fifth case: Download over them moves the person's file to the Trash, whole, makes an
+/// The gate's fifth case: Replace moves the person's file to the Trash, whole, makes an
 /// empty one in its place noted Chosen, and the torrent downloads its own into it. Then it's refused:
 /// its files match.
 #[tokio::test(flavor = "multi_thread")]
-async fn download_over_them_moves_the_persons_file_to_the_trash_and_downloads_the_torrents() {
+async fn replace_moves_the_persons_file_to_the_trash_and_downloads_the_torrents() {
     let dir = temp();
     let (_seeder, source, a, _) = pack(dir.path()).await;
     let downloads = dir.path().join("downloads");
@@ -443,13 +443,13 @@ async fn download_over_them_moves_the_persons_file_to_the_trash_and_downloads_th
     let id = add(&engine, &downloads, source, false).await.unwrap().id;
     wait_for(&engine, id, Status::FilesDontMatch).await;
     let ia = index_of(&engine, id, "a.bin").await;
-    engine.command(id, TorrentCommand::DownloadOver).await.unwrap();
+    engine.command(id, TorrentCommand::Replace).await.unwrap();
     assert_eq!(trashed(dir.path()), [theirs], "the person's, whole, in the Trash");
     wait_for(&engine, id, Status::Seeding).await;
     assert!(std::fs::read(file(dir.path(), "a.bin")).unwrap() == a);
     assert_eq!(notes(&engine, id).await[&ia].why, Why::Chosen);
-    let again = engine.command(id, TorrentCommand::DownloadOver).await.unwrap_err();
-    assert_eq!(refusal_of(again), TorrentRefusal::NothingToDownloadOver);
+    let again = engine.command(id, TorrentCommand::Replace).await.unwrap_err();
+    assert_eq!(refusal_of(again), TorrentRefusal::NothingToReplace);
     engine.stop().await;
 }
 
@@ -486,10 +486,10 @@ async fn trash_waits(gate: &super::super::trash::Gate) {
     panic!("nothing reached the Trash");
 }
 
-/// Download over them runs off the actor: while its trashing waits at a slow Trash, the engine answers
+/// Replace runs off the actor: while its trashing waits at a slow Trash, the engine answers
 /// as ever, and once it's over the torrent downloads its own.
 #[tokio::test(flavor = "multi_thread")]
-async fn download_over_them_leaves_the_engine_free_while_it_trashes() {
+async fn replace_leaves_the_engine_free_while_it_trashes() {
     let dir = temp();
     let (_seeder, source, a, _) = pack(dir.path()).await;
     let downloads = dir.path().join("downloads");
@@ -500,7 +500,7 @@ async fn download_over_them_leaves_the_engine_free_while_it_trashes() {
     let id = add(&engine, &downloads, source, false).await.unwrap().id;
     wait_for(&engine, id, Status::FilesDontMatch).await;
     super::super::trash::hold(&gate, true);
-    let over = engine.sent(id, TorrentCommand::DownloadOver).await;
+    let over = engine.sent(id, TorrentCommand::Replace).await;
     trash_waits(&gate).await;
     let answered = tokio::time::timeout(Duration::from_secs(10), engine.inspect(|_| ())).await;
     super::super::trash::hold(&gate, false);
@@ -511,10 +511,10 @@ async fn download_over_them_leaves_the_engine_free_while_it_trashes() {
     engine.stop().await;
 }
 
-/// The person puts a file at a path again as Download over them took theirs to the Trash: it can't be
+/// The person puts a file at a path again as Replace took theirs to the Trash: it can't be
 /// made again there, so it's still not the torrent's, and a Delete before the check ends leaves it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_download_over_them_couldnt_make_again_is_left_by_a_delete() {
+async fn a_file_replace_couldnt_make_again_is_left_by_a_delete() {
     let dir = temp();
     let (_seeder, source, _, b) = pack(dir.path()).await;
     let downloads = dir.path().join("downloads");
@@ -528,7 +528,7 @@ async fn a_file_download_over_them_couldnt_make_again_is_left_by_a_delete() {
     wait_for(&engine, id, Status::FilesDontMatch).await;
     super::super::trash::hold(&gate, true);
     checks.hold(true);
-    let over = engine.sent(id, TorrentCommand::DownloadOver).await;
+    let over = engine.sent(id, TorrentCommand::Replace).await;
     trash_waits(&gate).await;
     let again = bytes(PIECE, 0x33);
     std::fs::write(file(dir.path(), "a.bin"), &again).unwrap();
@@ -542,10 +542,10 @@ async fn a_file_download_over_them_couldnt_make_again_is_left_by_a_delete() {
 }
 
 /// Two torrents whose files share a path: the second's, added over the first's, doesn't match, and its
-/// Download over them is refused, naming the first, whose file it is (its note names it). Nothing
+/// Replace is refused, naming the first, whose file it is (its note names it). Nothing
 /// moves: the first's file stays, and it still seeds.
 #[tokio::test(flavor = "multi_thread")]
-async fn download_over_a_file_another_torrent_uses_is_refused_naming_it() {
+async fn replace_a_file_another_torrent_uses_is_refused_naming_it() {
     let dir = temp();
     let (_seeder, first, a, _) = pack(dir.path()).await;
     let other = dir.path().join("other/pack");
@@ -559,7 +559,7 @@ async fn download_over_a_file_another_torrent_uses_is_refused_naming_it() {
     wait_for(&engine, first, Status::Seeding).await;
     let second = add(&engine, &downloads, AddSource::TorrentFile(second), false).await.unwrap().id;
     wait_for(&engine, second, Status::FilesDontMatch).await;
-    let why = engine.command(second, TorrentCommand::DownloadOver).await.unwrap_err();
+    let why = engine.command(second, TorrentCommand::Replace).await.unwrap_err();
     let name = find(&engine, first).await.name.unwrap();
     let path = proto::AbsolutePath::new(file(dir.path(), "a.bin")).unwrap();
     assert_eq!(refusal_of(why), TorrentRefusal::UsedBy { other: proto::Named { id: first, name }, path });

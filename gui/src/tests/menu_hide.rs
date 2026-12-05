@@ -1,4 +1,4 @@
-//! Cancel Check, Cancel Move and Download Over Them are left out of the menu bar, the main menu (☰)
+//! Cancel Check and Cancel Move are left out of the menu bar, the main menu (☰)
 //! and the row menu while they don't apply, and listed, enabled, while they do (#711); every other
 //! command that can't be done stays greyed in the menu bar, so its menus keep their shape.
 
@@ -10,12 +10,8 @@ use crate::ui::Entry;
 
 const MAIN: Around = Around { front: Some(Which::Main), panel: false };
 
-/// The three that hide, with the action that makes each apply.
-const HIDING: [(OnTorrents, Action); 3] = [
-    (OnTorrents::CancelCheck, Action::CancelCheck),
-    (OnTorrents::CancelMove, Action::CancelMove),
-    (OnTorrents::DownloadOver, Action::DownloadOver),
-];
+/// The two that hide, with the action that makes each apply.
+const HIDING: [(OnTorrents, Action); 2] = [(OnTorrents::CancelCheck, Action::CancelCheck), (OnTorrents::CancelMove, Action::CancelMove)];
 
 /// Torrent 1 selected, doing exactly `does`.
 fn selected_doing(does: &[Action]) -> Runtime<Phantom> {

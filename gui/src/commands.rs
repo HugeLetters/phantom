@@ -25,8 +25,7 @@
 //! | yes           | only with its torrents back (#468)   | `PutBack`  | –       | greyed   | greyed             |
 //! | yes           | yes, or none                         | `Enabled`  | listed  | enabled  | listed             |
 //!
-//! \* Left out instead for a command that [`Decl::hide_when_off`] (Cancel Check, Cancel Move, Download
-//! Over Them), in the menu bar and the main menu ([`Command::listed_in_bar`]).
+//! \* Left out instead for a command that [`Decl::hide_when_off`] (Cancel Check and Cancel Move), in the menu bar and the main menu ([`Command::listed_in_bar`]).
 //!
 //! `PutBack` is for the selected torrents an undo is putting back ([`Context::put_back`]): the
 //! service refuses their commands until they're back (nothing waits behind a put-back), so what
@@ -356,8 +355,6 @@ listed_enum! {
         Check,
         CancelCheck,
         CancelMove,
-        /// Moves the files at its paths that aren't its own to the Trash, and downloads them (#374).
-        DownloadOver,
         Open,
         Reveal,
         MoveTo,
@@ -455,17 +452,6 @@ impl OnTorrents {
                 when: Some(|ctx, c| ctx.any(c)),
                 run: |s, _, _| send(s, Action::CancelMove, TorrentCommand::CancelMove),
             },
-            OnTorrents::DownloadOver => Decl {
-                id: "download-over",
-                hide_when_off: true,
-                name: display::app::download_over(),
-                icon: Some(Icon::DownloadOver),
-                keys: Keys::NONE,
-                keywords: &["overwrite", "replace", "redownload", "mismatch"],
-                scope,
-                when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, _| send(s, Action::DownloadOver, TorrentCommand::DownloadOver),
-            },
             OnTorrents::Open => Decl {
                 id: "open",
                 hide_when_off: false,
@@ -558,7 +544,6 @@ impl OnTorrents {
             OnTorrents::Check => Action::Check,
             OnTorrents::CancelCheck => Action::CancelCheck,
             OnTorrents::CancelMove => Action::CancelMove,
-            OnTorrents::DownloadOver => Action::DownloadOver,
             OnTorrents::Open => Action::Open,
             OnTorrents::Reveal => Action::Reveal,
             OnTorrents::MoveTo => Action::Move,
@@ -586,12 +571,7 @@ impl OnTorrents {
     /// files are, its link, taking it off the list.
     pub fn group(self) -> u8 {
         match self {
-            OnTorrents::Resume
-            | OnTorrents::Pause
-            | OnTorrents::Check
-            | OnTorrents::CancelCheck
-            | OnTorrents::CancelMove
-            | OnTorrents::DownloadOver => 0,
+            OnTorrents::Resume | OnTorrents::Pause | OnTorrents::Check | OnTorrents::CancelCheck | OnTorrents::CancelMove => 0,
             OnTorrents::Open | OnTorrents::Reveal | OnTorrents::MoveTo | OnTorrents::Rename => 1,
             OnTorrents::CopyMagnet => 2,
             OnTorrents::Remove | OnTorrents::Delete => 3,

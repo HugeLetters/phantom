@@ -1039,7 +1039,7 @@ fn command_holding(
                 Some((id, failure)) if action == Action::Rename => {
                     let way = match failure {
                         client::Failure::Refused(proto::Refusal::Torrent {
-                            why: proto::TorrentRefusal::NameTaken { path } | proto::TorrentRefusal::NameOfAnother { path, .. },
+                            why: proto::TorrentRefusal::NameOfAnother { path, .. },
                             ..
                         }) => Some(NoticeAction::reveal(path)),
                         // The person's file at one of its paths under the new name (rule 7): shown where it is.
@@ -1087,7 +1087,7 @@ fn command_holding(
                 | Action::CancelMove
                 | Action::Open
                 | Action::Reveal
-                | Action::DownloadOver => Vec::new(),
+                | Action::Replace => Vec::new(),
             };
             s.bar.tell(Notice { more: Some(list), of, ..Notice::error(title) }.with_actions(again));
         }),

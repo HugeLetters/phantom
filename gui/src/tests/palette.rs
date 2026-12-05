@@ -328,20 +328,16 @@ fn return_runs_the_highlighted_command() {
     assert_eq!(find_torrent(&rt, 0).status, proto::Status::Downloading, "the other untouched");
 }
 
-/// #374: a torrent whose files don't match has Download over them in the palette, and Return sends it
-/// for that torrent only.
+/// A torrent whose files don't match has no Replace in the palette: it's asked only in the clash
+/// dialog (and, in step 6, by Resume).
 #[test]
-fn download_over_them_from_the_palette_is_sent_for_the_selected_torrent() {
+fn replace_is_not_in_the_palette_for_a_torrent_whose_files_dont_match() {
     let service = with_an_album().with_not_its_own(1, &[0]);
-    let probe = service.probe();
     let mut rt = app(service);
     select(&mut rt, 1);
     cmd_p(&mut rt);
-    type_text(&mut rt, "download over");
-    assert_eq!(labels(&rt).first().map(String::as_str), Some("Download over them"));
-    press(&mut rt, Key::Enter);
-    assert!(probe.commands().contains(&(vec![1], TorrentCommand::DownloadOver)), "{:?}", probe.commands());
-    assert_eq!(find_torrent(&rt, 1).status, proto::Status::Checking);
+    type_text(&mut rt, "replace");
+    assert!(!labels(&rt).iter().any(|l| l == "Replace"), "{:?}", labels(&rt));
 }
 
 /// Select a torrent, ⌘P, "ren", Return: its Name cell is the field, focused, with its name; a name

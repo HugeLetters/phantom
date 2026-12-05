@@ -1495,10 +1495,10 @@ impl MemoryService {
         if let Err(why) = lifecycle::decide(&m.state, &Event::Command(command.action())) {
             return refused(why);
         }
-        // Download over them (#374): the person's files go to the Trash, each made again empty for the
+        // Replace (#374): the person's files go to the Trash, each made again empty for the
         // torrent, which has none of it, as the engine's; then it's checked. Refused if another
         // torrent's file is at one's path, as the engine's.
-        if *command == TorrentCommand::DownloadOver {
+        if *command == TorrentCommand::Replace {
             let phase = self.machines.get(&id).map(|m| m.state.phase.clone()).unwrap_or(Phase::Ready);
             let theirs = match lifecycle::gate::over(&phase, &self.used_by_others(id)) {
                 Ok(theirs) => theirs,
@@ -1548,7 +1548,7 @@ impl MemoryService {
             | TorrentCommand::Resume
             | TorrentCommand::Check
             | TorrentCommand::CancelCheck
-            | TorrentCommand::DownloadOver => {}
+            | TorrentCommand::Replace => {}
         }
         self.refresh(id);
         self.changed = true;

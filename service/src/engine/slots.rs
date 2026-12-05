@@ -7,7 +7,7 @@
 //! - [`Slots::grant`] opens one for writing, as the torrent is let run, and is the only place a write
 //!   is allowed (#374, gate PR 6: closed by default). It's still the file the check read, no longer than
 //!   the torrent's and, while incomplete, no other file's too (a hard link), and the torrent's own: its
-//!   note names it (Phantom made it, a check found enough of it, or the person chose to download over
+//!   note names it (Phantom made it, a check found enough of it, or the person chose to replace
 //!   it), or it's empty with no note; not there then, it's made now (`O_EXCL`, noted Made). Anything
 //!   else is the person's, and refused ([`Refused::Theirs`]). Which is the gate's to say, over the
 //!   facts read off the file (`lifecycle::gate::grant`); this opens it, or makes it. What was kept

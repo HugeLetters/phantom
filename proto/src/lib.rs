@@ -165,11 +165,11 @@ pub enum TorrentCommand {
     /// and its torrent stays where it is. Refused with [`TorrentRefusal::NotWaitingToMove`]
     /// unless one waits. It never waits on its torrent's lane, as it'd wait for what it cancels.
     CancelMove,
-    /// Download over the files of a torrent whose files don't match (#374): each file at its path
+    /// Replace the files of a torrent whose files don't match (#374): each file at its path
     /// that isn't the torrent's goes to the Trash (nothing is erased), then the torrent is checked
-    /// and downloads them from nothing. Refused with [`TorrentRefusal::NothingToDownloadOver`]
+    /// and downloads them from nothing. Refused with [`TorrentRefusal::NothingToReplace`]
     /// unless its files don't match.
-    DownloadOver,
+    Replace,
 }
 
 /// A name a file or folder can have on macOS, which a Rename gives (#331): parsed once, at the
@@ -334,7 +334,7 @@ impl TorrentCommand {
             TorrentCommand::Move { .. } => Action::Move,
             TorrentCommand::Rename { .. } => Action::Rename,
             TorrentCommand::CancelMove => Action::CancelMove,
-            TorrentCommand::DownloadOver => Action::DownloadOver,
+            TorrentCommand::Replace => Action::Replace,
         }
     }
 }
@@ -886,10 +886,10 @@ pub enum TorrentRefusal {
     NoInfoYet,
     /// Cancel check on a torrent that isn't being checked.
     NotChecking,
-    /// Download over them on a torrent whose files all match (#374): nothing at its paths is
+    /// Replace on a torrent whose files all match (#374): nothing at its paths is
     /// another's.
-    NothingToDownloadOver,
-    /// Download over them on a torrent whose file at `path`, which doesn't match, is another torrent
+    NothingToReplace,
+    /// Replace on a torrent whose file at `path`, which doesn't match, is another torrent
     /// in the list's own, `other`'s (its note names it, #374): trashing it would take it from that
     /// one. Nothing moved.
     UsedBy {
@@ -968,11 +968,6 @@ pub enum TorrentRefusal {
     /// A Move or a Rename while it's Unchecked (rule 5): nothing is known of which files are its own
     /// until a Check, so nothing moves.
     Unchecked,
-    /// A Rename (#331): something is at `path`, the new name in its destination, already: nothing
-    /// goes over it.
-    NameTaken {
-        path: AbsolutePath,
-    },
     /// A Rename: `path`, the new name in its destination, is where another torrent in the list,
     /// `other`, keeps its files.
     NameOfAnother {
@@ -1417,7 +1412,7 @@ pub struct Actions {
     pub rename: Answer,
     /// Take its Move out of the queue.
     pub cancel_move: Answer,
-    pub download_over: Answer,
+    pub replace: Answer,
     pub open: Answer,
     pub reveal: Answer,
 }
@@ -1437,7 +1432,7 @@ impl Actions {
             move_to: answer(Action::Move),
             rename: answer(Action::Rename),
             cancel_move: answer(Action::CancelMove),
-            download_over: answer(Action::DownloadOver),
+            replace: answer(Action::Replace),
             open: answer(Action::Open),
             reveal: answer(Action::Reveal),
         }
@@ -1456,7 +1451,7 @@ impl Actions {
             Action::Move => &self.move_to,
             Action::Rename => &self.rename,
             Action::CancelMove => &self.cancel_move,
-            Action::DownloadOver => &self.download_over,
+            Action::Replace => &self.replace,
             Action::Open => &self.open,
             Action::Reveal => &self.reveal,
         }
@@ -1498,7 +1493,7 @@ pub enum Action {
     /// Take a Move that waits its turn out of the queue (#270).
     CancelMove,
     /// Move the files at its paths that aren't its own to the Trash, and download them (#374).
-    DownloadOver,
+    Replace,
     /// Open its [`TorrentInfo::location`]: the file in its default app, or the folder in Finder.
     /// Offered while its files are on disk (even unfinished ones), not while it's fetching info,
     /// missing files, or its destination is unavailable.
@@ -1520,7 +1515,7 @@ impl Action {
         Action::Move,
         Action::Rename,
         Action::CancelMove,
-        Action::DownloadOver,
+        Action::Replace,
         Action::Open,
         Action::Reveal,
     ];
@@ -1727,7 +1722,7 @@ pub enum Status {
     /// Files it had downloaded are gone from disk; resuming downloads them again.
     MissingFiles,
     /// Files at its paths aren't its own (#374): nothing writes into them. Check checks them again;
-    /// Download over them moves them to the Trash and downloads the torrent's.
+    /// Replace moves them to the Trash and downloads the torrent's.
     FilesDontMatch,
     /// Its destination can't be reached, e.g. the drive isn't connected.
     DestinationUnavailable {

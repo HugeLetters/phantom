@@ -230,7 +230,6 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
         TorrentRefusal::ClashChanged { path } => Reason::at("Its new folder changed while it waited", path),
         TorrentRefusal::AnothersFiles { path } => Reason::at("Another torrent has its files at", path),
         TorrentRefusal::Unchecked => Reason::new(unchecked()),
-        TorrentRefusal::NameTaken { path } => Reason::at("Something is already at", path),
         TorrentRefusal::NameOfAnother { path, other } => Reason::at(format!("{other} keeps its files at"), path),
         TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
         TorrentRefusal::NotMoved { why, .. } | TorrentRefusal::NotRenamed { why, .. } => not_moved_reason(why),
@@ -262,7 +261,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::NotInList => "Not in the list".into(),
         TorrentRefusal::NoInfoYet => "No info yet".into(),
         TorrentRefusal::NotChecking => "Not being checked".into(),
-        TorrentRefusal::NothingToDownloadOver => "Its files match".into(),
+        TorrentRefusal::NothingToReplace => "Its files match".into(),
         TorrentRefusal::UsedBy { other, path } => format!("Used by {}: {}", other.name, path.display()),
         TorrentRefusal::FetchFailed => "No info: fetching it failed".into(),
         TorrentRefusal::Deleting => "Being deleted".into(),
@@ -284,7 +283,6 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
         TorrentRefusal::NotMoved { why, .. } => format!("Not moved: {}", lower(&not_moved(why))),
         TorrentRefusal::Unchecked => unchecked().into(),
-        TorrentRefusal::NameTaken { path } => format!("Something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => format!("{other} keeps its files at {}", path.display()),
         TorrentRefusal::OnlyCase => only_case().into(),
         TorrentRefusal::OnlyNormalization => only_normalization().into(),
@@ -355,7 +353,7 @@ pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
         Action::Move => "move",
         Action::Rename => "rename",
         Action::CancelMove => "cancel the move of",
-        Action::DownloadOver => "download over the files of",
+        Action::Replace => "replace the files of",
         Action::Open => "open",
         Action::Reveal => "show",
     };
@@ -423,9 +421,9 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::NotInList => format!("{name} isn't in the list"),
         TorrentRefusal::NoInfoYet => format!("{name} has no info yet"),
         TorrentRefusal::NotChecking => format!("{name} isn't being checked"),
-        TorrentRefusal::NothingToDownloadOver => format!("{name}'s files match: nothing is to download over"),
+        TorrentRefusal::NothingToReplace => format!("{name}'s files match: nothing is to replace"),
         TorrentRefusal::UsedBy { other, path } => {
-            format!("{name} can't download over {}: {} uses it", path.display(), other.name)
+            format!("{name} can't replace {}: {} uses it", path.display(), other.name)
         }
         TorrentRefusal::FetchFailed => format!("{name} has no info: fetching it failed"),
         TorrentRefusal::Deleting => format!("{name} is being deleted"),
@@ -447,7 +445,6 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::AlreadyThere => format!("{name} is in that folder already"),
         TorrentRefusal::NotMoved { name: torrent, why } => format!("Couldn't move {torrent}: {}", lower(&not_moved(why))),
         TorrentRefusal::Unchecked => format!("{name}'s files haven't been checked: Check first"),
-        TorrentRefusal::NameTaken { path } => format!("{name} can't take that name: something is at {} already", path.display()),
         TorrentRefusal::NameOfAnother { path, other } => {
             format!("{name} can't take that name: {other} keeps its files at {}", path.display())
         }
@@ -467,7 +464,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
                 Action::Move => "be moved",
                 Action::Rename => "be renamed",
                 Action::CancelMove => "have its move cancelled",
-                Action::DownloadOver => "download over its files",
+                Action::Replace => "replace its files",
                 Action::Open => "be opened",
                 Action::Reveal if cfg!(target_os = "macos") => "be shown in Finder",
                 Action::Reveal => "be shown in Files",

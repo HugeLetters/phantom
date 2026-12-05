@@ -224,15 +224,15 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     step(&mut d, "Album's first file selected, the file list focused", &mut at);
     tap(&mut d.main, "rows/2");
     step(&mut d, "Cut (paused) selected", &mut at);
-    // #711: the three commands that show only while they apply: a check and a move under way, and
+    // #711: the two commands that show only while they apply: a check and a move under way, and
     // files that don't match. The service lists them for no torrent here, so Cut's actions say so.
     d.main.update(|s, _| {
         let torrent = s.torrents.iter_mut().find(|t| t.id == 2).expect("Cut is listed");
         let was = torrent.actions.clone();
-        let state_bound = [Action::CancelCheck, Action::CancelMove, Action::DownloadOver];
+        let state_bound = [Action::CancelCheck, Action::CancelMove];
         torrent.actions = proto::Actions::new(|a| if state_bound.contains(&a) { proto::Answer::Does } else { was.get(a).clone() });
     });
-    at(&mut d, "Cut selected, a check, a move and a mismatch under way");
+    at(&mut d, "Cut selected, a check and a move under way");
     key(&mut d, Key::Command('a'), true);
     step(&mut d, "every torrent selected", &mut at);
     tap(&mut d.main, "rows/0");

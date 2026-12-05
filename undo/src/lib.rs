@@ -863,7 +863,7 @@ pub fn undone(
 pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> CantUndo {
     use proto::{NotMoved, TorrentRefusal as R};
     match why {
-        R::NameTaken { path } | R::NameOfAnother { path, .. } | R::AnothersFiles { path } => CantUndo::PathTaken { path },
+        R::NameOfAnother { path, .. } | R::AnothersFiles { path } => CantUndo::PathTaken { path },
         // Something not the torrent's own at its old name (Q2 of ADR 0015's step 5): an undo asks
         // nothing, so nothing moves.
         R::Clash { files } if !files.is_empty() => CantUndo::PathTaken { path: files[0].path.clone() },
@@ -877,7 +877,7 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
         why @ (R::NotRenamed { .. }
         | R::NoInfoYet
         | R::NotChecking
-        | R::NothingToDownloadOver
+        | R::NothingToReplace
         | R::UsedBy { .. }
         | R::FetchFailed
         | R::NoFile { .. }
@@ -911,7 +911,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::NoInfoYet
             | R::FetchFailed
             | R::NotChecking
-            | R::NothingToDownloadOver
+            | R::NothingToReplace
             | R::UsedBy { .. }
             | R::NoFile { .. }
             | R::NotTrashed { .. }
@@ -923,7 +923,6 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             // A Move to Trash's undo waits its turn on a lane while the torrent moves: never this.
             | R::Moving
             | R::Unchecked
-            | R::NameTaken { .. }
             | R::NameOfAnother { .. }
             | R::OnlyCase
             | R::OnlyNormalization

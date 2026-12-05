@@ -47,8 +47,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    error colour. An Unchecked torrent isn't a problem, so its bar is empty.
 
 4. **Resume is Check, then download.** On a stopped torrent, Resume checks it and downloads what's
-   missing. At Files don't match, Resume asks: *"Some files aren't this torrent's. Download the
-   torrent's own over them? Your copies go to the Trash."* That's the only way in. There's no menu
+   missing. At Files don't match, Resume asks: *"Some files aren't this torrent's. Replace
+   your files with the torrent's? Yours go to the Trash."* That's the only way in. There's no menu
    item for it.
 
 5. **A Check decides from what it reads now.** It remembers nothing per file from earlier checks.
@@ -66,7 +66,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **a missing file:** nothing to carry. It stays missing at the new place.
    - **your own file at the old place:** left where it is
    - **a file already at the target:** the torrent's own is used as it is. Anything else brings the
-     clash dialog: **Use Existing**, **Download Over Them** or **Cancel**.
+     clash dialog: **Use Existing**, **Replace** or **Cancel**.
 
    Rename follows the same rule. The cost: a file missing only because a drive hiccuped stays
    behind at the old place.
@@ -119,7 +119,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 - sending Phantom's new copy to the Trash before a Move to Trash undo
 - progress counting for stopped torrents (#822's shared rule shrinks to running torrents)
 - #633's "Check first" refusal of a Move or Rename with a file missing, and #517's "find it here"
-- Download Over Them in the menus and palette
+- Replace in the menus and palette (it stays in the clash dialog and in Resume's ask)
 - a Delete cut short by a crash left in Error for "Delete again", when it could have been finished
 
 ## What stays
@@ -134,5 +134,5 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
 - a progress number on a stopped torrent: "—" until a Check
 - a Check at start for a torrent with a file changed since Phantom last saw it
-- a half file from a client that doesn't leave zeros resumes only through Download Over Them
+- a half file from a client that doesn't leave zeros resumes only through Replace
 - a file missing only through a drive hiccup stays behind on a Move

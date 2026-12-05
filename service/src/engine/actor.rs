@@ -238,9 +238,9 @@ pub(super) struct Actor {
     /// Each torrent whose files are being trashed: its step, the client waiting, the priorities
     /// they had, and what aborts it.
     file_trashes: BTreeMap<TorrentId, filetrash::Pending>,
-    /// Download over them's trashing and making again (`over.rs`), a blocking task per torrent.
+    /// Replace's trashing and making again (`over.rs`), a blocking task per torrent.
     over_trashing: JoinSet<over::Ended>,
-    /// Each torrent whose files a Download over them is trashing: its step.
+    /// Each torrent whose files a Replace is trashing: its step.
     overs: BTreeMap<TorrentId, u64>,
     /// Each item a Move to Trash moves, by step, as it goes: written ahead into the step.
     /// The disk of each destination, as the last probe found it; not those that can't be reached.
@@ -1871,7 +1871,7 @@ impl Actor {
         if torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. })) {
             return None;
         }
-        // Nor while Download over them trashes them and makes them again (`over.rs`).
+        // Nor while Replace trashes them and makes them again (`over.rs`).
         if self.downloading_over(id) {
             return None;
         }
@@ -1941,7 +1941,7 @@ impl Actor {
             | TorrentCommand::TrashFiles { .. }
             | TorrentCommand::Move { .. }
             | TorrentCommand::Rename { .. }
-            | TorrentCommand::DownloadOver => {
+            | TorrentCommand::Replace => {
                 unreachable!("a step is its lane's (`steps.rs`)")
             }
             TorrentCommand::CancelMove => unreachable!("answered as it comes, on no lane (`steps.rs`)"),

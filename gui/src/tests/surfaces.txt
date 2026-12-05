@@ -1165,7 +1165,7 @@
     Settings | Success edge ☀ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#a9ddb2") | choices: false | Setting(Theme { key: "success_edge", side: Only(Light) })
     Settings | Success edge ☾ | None | None | Some("Appearance ▸ Edit… ▸ Every color") | Some("#235430") | choices: false | Setting(Theme { key: "success_edge", side: Only(Dark) })
  Settings isn't shown
-== Cut selected, a check, a move and a mismatch under way
+== Cut selected, a check and a move under way
  menu bar, main in front:
   Phantom:
     About Phantom
@@ -1194,7 +1194,6 @@
     Check  #check
     Cancel Check  #cancel-check
     Cancel Move  #cancel-move
-    Download Over Them  #download-over
     —
     Move To…  #move
     Rename…  #rename
@@ -1255,7 +1254,6 @@
     Check  (greyed)  #check
     Cancel Check  (greyed)  #cancel-check
     Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1316,7 +1314,6 @@
     Check  (greyed)  #check
     Cancel Check  (greyed)  #cancel-check
     Cancel Move  (greyed)  #cancel-move
-    Download Over Them  (greyed)  #download-over
     —
     Move To…  (greyed)  #move
     Rename…  (greyed)  #rename
@@ -1354,7 +1351,6 @@
     Check  None Some(Verify) None  #check
     Cancel check  None Some(CancelCheck) None  #cancel-check
     Cancel move  None Some(CancelMove) None  #cancel-move
-    Download over them  None Some(DownloadOver) None  #download-over
     —
     Move to ▸ Some(MoveTo) open: false  #move
         Downloads  Some("Default") None None  #move-to:/Users/me/Downloads
@@ -1394,7 +1390,6 @@
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Cancel check | None | Some(CancelCheck) | None | None | choices: false | Action(Torrents(CancelCheck))
     Torrents | Cancel move | None | Some(CancelMove) | None | None | choices: false | Action(Torrents(CancelMove))
-    Torrents | Download over them | None | Some(DownloadOver) | None | None | choices: false | Action(Torrents(DownloadOver))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Move to Downloads | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))

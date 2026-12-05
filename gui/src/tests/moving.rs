@@ -907,7 +907,7 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     start(&mut rt, "/Films");
     assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films · 1 of 3"]);
     assert_eq!(tooltip_on(&mut rt, "clash-use-existing"), ["Keep the files there; this torrent's go to the Trash"]);
-    assert_eq!(tooltip_on(&mut rt, "clash-replace"), ["Move the files there to the Trash"]);
+    assert_eq!(tooltip_on(&mut rt, "clash-replace"), ["Your files go to the Trash, and the torrent's own are downloaded in their place."]);
     assert_eq!(tooltip_on(&mut rt, "clash-rename"), ["Move it in under another name"]);
     assert_eq!(tooltip_on(&mut rt, "clash-title"), Vec::<String>::new(), "gone once the pointer leaves");
     let body = super::texts(&rt, "clash-body");

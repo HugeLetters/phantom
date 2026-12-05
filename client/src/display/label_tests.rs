@@ -137,12 +137,11 @@ fn every_answer_off() -> Vec<proto::Answer> {
         TorrentRefusal::AlreadyThere,
         TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull },
         TorrentRefusal::Unchecked,
-        TorrentRefusal::NameTaken { path: path() },
         TorrentRefusal::NameOfAnother { path: path(), other: "Theirs".into() },
         TorrentRefusal::OnlyCase,
         TorrentRefusal::OnlyNormalization,
         TorrentRefusal::NotRenamed { name: "Album".into(), why: NotMoved::DiskFull },
-        TorrentRefusal::NothingToDownloadOver,
+        TorrentRefusal::NothingToReplace,
         TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: "Theirs".into() }, path: path() },
     ];
     for r in &refusals {
@@ -150,7 +149,7 @@ fn every_answer_off() -> Vec<proto::Answer> {
             TorrentRefusal::NotInList
             | TorrentRefusal::NoInfoYet
             | TorrentRefusal::NotChecking
-            | TorrentRefusal::NothingToDownloadOver
+            | TorrentRefusal::NothingToReplace
             | TorrentRefusal::UsedBy { .. }
             | TorrentRefusal::FetchFailed
             | TorrentRefusal::Deleting
@@ -170,7 +169,6 @@ fn every_answer_off() -> Vec<proto::Answer> {
             | TorrentRefusal::AlreadyThere
             | TorrentRefusal::NotMoved { .. }
             | TorrentRefusal::Unchecked
-            | TorrentRefusal::NameTaken { .. }
             | TorrentRefusal::NameOfAnother { .. }
             | TorrentRefusal::OnlyCase
             | TorrentRefusal::OnlyNormalization

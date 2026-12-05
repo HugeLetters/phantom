@@ -42,7 +42,7 @@ What a size check finds as plain data (`disk`), and rule 10's compare at a start
 
 ## The gate (`gate`)
 
-`gate`: the gate's decisions over plain facts (#374, [ADR 0015](../docs/adr/0015-one-model-for-files.md)), the engine's and the fake's: what a check's end finds of each file (`judged`: its own or not, from what it reads now: a piece that matches, other bytes, the note, an empty file; no memory of earlier checks), and what a Delete, a Move (`takes`: every file if each at its path is noted, else only the noted) and Download over them take.
+`gate`: the gate's decisions over plain facts (#374, [ADR 0015](../docs/adr/0015-one-model-for-files.md)), the engine's and the fake's: what a check's end finds of each file (`judged`: its own or not, from what it reads now: a piece that matches, other bytes, the note, an empty file; no memory of earlier checks), and what a Delete, a Move (`takes`: every file if each at its path is noted, else only the noted) and Replace take.
 
 Every decision on a file read without its bytes is a row in one of three tables, each row with the rule (1–10) it implements:
 

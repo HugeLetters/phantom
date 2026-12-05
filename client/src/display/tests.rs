@@ -128,8 +128,8 @@ fn a_failed_undo_has_one_wording() {
 #[test]
 fn a_reason_keeps_its_path_out_of_its_words() {
     let path = at("/Users/me/Downloads/Album");
-    let taken = refused_why(&TorrentRefusal::NameTaken { path: path.clone() });
-    assert_eq!((taken.text.as_str(), taken.paths.clone()), ("Something is already at", vec!["/Users/me/Downloads/Album".to_owned()]));
+    let taken = refused_why(&TorrentRefusal::NameOfAnother { path: path.clone(), other: "Beta".into() });
+    assert_eq!((taken.text.as_str(), taken.paths.clone()), ("Beta keeps its files at", vec!["/Users/me/Downloads/Album".to_owned()]));
     let full = refused_why(&TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull });
     assert_eq!(full.text, "The new destination's disk is full", "no \"Not moved:\", the line says it");
     let gone = cant_undo_reason(&CantUndo::NotInTrash { path }, &[]);

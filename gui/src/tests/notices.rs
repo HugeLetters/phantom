@@ -1047,7 +1047,10 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
             .with_listing(client::display::app::show_failed_listing(std::path::Path::new(PART), "it isn't on disk")),
         Notice::error("Couldn't rename the torrent").with_listing(crate::notice::Listing::of_entries([(
             "Album",
-            &client::display::torrents::refused_why(&proto::TorrentRefusal::NameTaken { path: path("/d/Album 2") }),
+            &client::display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother {
+                path: path("/d/Album 2"),
+                other: "Beta".into(),
+            }),
         )])),
     ];
     for notice in notices {

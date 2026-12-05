@@ -232,13 +232,13 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.table.select("4");
     }),
     // Its files don't match (#374): the person's own at one file's path, another gone. Right-click its
-    // row (a script) for Download over them.
+    // row (a script): its menu has no Replace.
     ("dont-match", |s| {
         listed(s, dont_match());
         s.table.select("4");
     }),
     // The same with another torrent of that name listed at its place, complete, whose own the
-    // interview is: a script presses Download over them, which is refused naming it (#374).
+    // interview is: Replace sent to it is refused naming it (#374).
     ("dont-match-used-by", |s| {
         let copy = t(5, "Big Buck Bunny (2008)", Status::Seeding, 0, 0, 0, 0, 0);
         let whole =
@@ -246,13 +246,20 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         listed(s, demo_service().with_torrents(vec![copy]).with_files(5, whole).with_missing(4, &[3]).with_not_its_own(4, &[2]));
         s.table.select("4");
     }),
-    // The same, the palette open on it.
-    ("dont-match-palette", |s| {
+    // The same, its row menu open: no Replace in it (the clash dialog and Resume's ask are its ways in).
+    ("dont-match-row-menu", |s| {
         listed(s, dont_match());
         s.table.select("4");
-        model::palette::open(s);
-        s.palette.query = rune::TextEdit::new("download");
-        s.palette.query.focused = true;
+        s.mounted.offer(commands::OnTorrents::ALL);
+        overlay::open_menu(s, menu::Open::Row { id: 4, at: (240.0, 110.0) });
+    }),
+    // The same, ☰ ▸ Torrent open.
+    ("dont-match-main-menu-torrent", |s| {
+        band_scene(s, "appmenu:close");
+        listed(s, dont_match());
+        s.table.select("4");
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::at("Torrent");
     }),
     ("unavailable", |s| {
         let reason = Unavailable::DriveNotConnected { name: "MyDisk".into() };
@@ -737,7 +744,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
     ("notice-rename-clash", |s| {
         listed(s, demo_service());
         let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008) (1)").expect("absolute");
-        let why = display::torrents::refused_why(&proto::TorrentRefusal::NameTaken { path: path.clone() });
+        let why = display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() });
         let list = notice::Listing::of_entries([("Big Buck Bunny (2008)", &why)]);
         let way = notice::NoticeAction::reveal(std::path::Path::new(&path.display().to_string()));
         s.bar.tell(
