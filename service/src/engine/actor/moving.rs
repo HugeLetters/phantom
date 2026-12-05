@@ -807,27 +807,31 @@ impl Actor {
                 here || old(i).is_none_or(|old| std::fs::symlink_metadata(old).is_err())
             });
         }
-        // Added back as at a start (rule 10): with the pieces it had, unless a file of it isn't as its
-        // note keeps it (one taken as it was there, one edited in place before it was carried, one put
-        // back at the old place meanwhile), or it left one where it was: then it's checked in full. None
-        // of a file taken as it was there, or left, is had till then: what librqbit said of it was of
-        // the torrent's own, or of a file that's gone (replaced by hand before the Move, #857).
+        // Added back as at a start (rule 10, as a destination back is): with the pieces it had, unless a
+        // file of it isn't as its note keeps it (one taken as it was there, one edited in place before it
+        // was carried, one put back at the old place meanwhile), or it left one where it was: then it's
+        // checked in full. None of a file taken as it was there, or left, is had till then: what librqbit
+        // said of it was of the torrent's own, or of a file that's gone (replaced by hand before the
+        // Move, #857).
         let bitv = bitv::path(&session, &torrent.record.info_hash);
         if let Some(Moving { stash: Some(stash), .. }) = torrent.record.moving.take()
             && let Err(e) = stash.restore_pieces(&bitv)
         {
             warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
         }
-        let gets = torrent.record.normal().into_iter().collect();
-        let as_kept = left.is_empty() && !notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths());
-        // Where it is now is as its notes keep it, with its pieces at hand: a missing file found
-        // there as noted isn't missing (#517), so the size check below doesn't make it a Check.
-        let unchanged = notes::resumes(as_kept, bitv.exists()) == gate::May::Allow;
+        let unchanged = left.is_empty() && self.unchanged(&self.torrents[&id]);
         if !unchanged {
             bitv::forget(&bitv);
         }
+        // What's where it is now, for the machine to judge as it does a destination back (#517: a
+        // missing file found there as noted isn't missing). Out of reach, the size check below says so.
+        let here = match self.size_checked(id) {
+            Some(Observation::Files(disk)) => Some(files::Disk { unchanged, ..disk }),
+            Some(_) | None => None,
+        };
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let before = torrent.lifecycle.phase.clone();
-        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { unchanged })).expect("never refused");
+        torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { here })).expect("never refused");
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         for &i in adopted.iter().chain(&left) {
             if let Some(p) = torrent.polled.file_progress.get_mut(i) {
