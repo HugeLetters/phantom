@@ -7051,3 +7051,22 @@ fn a_destination_back_with_a_file_gone_keeps_a_file_known_not_to_match() {
         DestinationBack { pack: 0 },
     ]);
 }
+
+/// #884, master's Long run (`cc a5677c9f…`): file 1 checked not its own, then file 0 deleted, and the
+/// service killed while the destination is away. Back, file 1 is still not its own and file 0 is gone:
+/// Files don't match wins (rule 3), as with no start between.
+#[test]
+fn a_destination_back_after_a_start_while_away_keeps_a_file_known_not_to_match() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
+        ReleaseTrash,
+        DeleteFile { pack: 1, file: 0 },
+        Burst(vec![Edit { pack: 1, file: 1 }, DestinationGone { pack: 1 }]),
+        Kill,
+        DestinationBack { pack: 1 },
+    ]);
+}
