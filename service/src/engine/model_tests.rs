@@ -6714,3 +6714,18 @@ fn an_undone_delete_of_a_torrent_missing_files_after_a_move_makes_nothing() {
         Burst(vec![Overwrite { pack: 1, file: 0 }, Undo]),
     ]);
 }
+
+/// #884, #880's Long run: file 1 overwritten (the person's, a crash before any note), then file 2
+/// edited as the destination went, and deleted while it was away. Back, file 1 is still not its own
+/// and file 2 is gone: Files don't match wins (rule 3), not Missing files.
+#[test]
+fn a_destination_back_with_a_file_gone_keeps_a_file_known_not_to_match() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Overwrite { pack: 0, file: 1 }, Kill]),
+        Burst(vec![Edit { pack: 0, file: 2 }, DestinationGone { pack: 0 }]),
+        DeleteFile { pack: 0, file: 2 },
+        DestinationBack { pack: 0 },
+    ]);
+}
