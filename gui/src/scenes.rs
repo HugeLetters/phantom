@@ -294,7 +294,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         files[1].shares_with = None;
         files[3] = File { progress_bytes: Some(103 * 1024), shares_with: Some(4), ..files[3].clone() };
         let notes = t(7, "Field notes", Status::Downloading, 0, 0, 0, 0, 0);
-        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files));
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
         model::command(&mut *s.service, &[7], proto::TorrentCommand::TrashFiles { files: vec![4] });
         s.table.select("7");
         s.pane.files.select("3");
