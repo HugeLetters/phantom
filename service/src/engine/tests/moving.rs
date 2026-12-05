@@ -663,7 +663,7 @@ async fn a_move_during_an_undos_check_is_refused_as_checking() {
     let before = bytes_in(&movies);
     assert_eq!(refusal(engine.command(id, move_to(&to)).await), (id, TorrentRefusal::Checking));
     assert_eq!(
-        refusal(engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("Renamed").unwrap() }).await),
+        refusal(engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("Renamed").unwrap(), clash: None }).await),
         (id, TorrentRefusal::Checking)
     );
     assert_eq!(bytes_in(&movies), before, "nothing moved");

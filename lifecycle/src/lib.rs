@@ -1295,7 +1295,9 @@ mod tests {
                 then: |s, e, r| match &s.phase {
                     Phase::DestinationUnavailable { .. } => unavailable(s, e, r),
                     Phase::FilesDontMatch { files, .. } if !files.is_empty() => *r == Err(Refusal::AsksFirst),
-                    Phase::FilesDontMatch { .. } | Phase::Unchecked | Phase::Error { .. } => *r == Ok(State::new(Wants::Run, Phase::CheckDue { was: Box::new(s.phase.clone()) })),
+                    Phase::FilesDontMatch { .. } | Phase::Unchecked | Phase::Error { .. } => {
+                        *r == Ok(State::new(Wants::Run, Phase::CheckDue { was: Box::new(s.phase.clone()) }))
+                    }
                     _ => *r == Ok(State::new(Wants::Run, s.phase.clone())),
                 },
             },
