@@ -1806,7 +1806,7 @@ fn a_destination_that_goes_and_comes_back_during_a_check_is_checked_again_and_ca
 fn a_v2_only_torrent_file_is_refused_with_its_own_words() {
     const FILE: &str = "/Users/me/Downloads/v2.torrent";
     let mut rt = app(MemoryService::new().v2_only(FILE));
-    rt.update(|s, _| add(s, vec![AddRequest::File(FILE.into())], Vec::new()));
+    rt.update(|s, _| crate::model::add(s, vec![crate::service::AddRequest::File(FILE.into())], Vec::new()));
     settle(&mut rt);
     assert_eq!(
         listed(&mut rt),
