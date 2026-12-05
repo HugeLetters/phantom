@@ -1349,24 +1349,24 @@ pub struct Content {
     pub size_bytes: u64,
     /// The torrent's Full size: all its files, whatever their priority.
     pub full_size_bytes: u64,
-    /// What it has of the files it's getting; `None` while it's stopped ([`Stopped`]): no number.
+    /// What it has of the files it's getting; `None` while it's halted ([`Halted`]): no number.
     pub progress_bytes: Option<u64>,
 }
 
 impl Content {
     /// Downloaded fraction, 0.0 to 1.0. With every file Off nothing is left: 1.0. `None` while
-    /// it's stopped.
+    /// it's halted.
     pub fn progress(&self) -> Option<f32> {
         self.progress_bytes.map(|had| fraction(had, self.size_bytes))
     }
 
-    /// Whether it has every file it's getting; never while it's stopped.
+    /// Whether it has every file it's getting; never while it's halted.
     pub fn complete(&self) -> bool {
         self.progress_bytes.is_some_and(|had| had >= self.size_bytes)
     }
 
     /// How long what's left takes at `bytes_per_sec`; `None` with nothing left, no speed, or
-    /// stopped.
+    /// halted.
     pub fn eta(&self, bytes_per_sec: u64) -> Option<Duration> {
         let left = self.size_bytes.saturating_sub(self.progress_bytes?);
         if left == 0 || bytes_per_sec == 0 {
@@ -1636,7 +1636,7 @@ pub struct File {
     /// Inside the torrent, e.g. `disc 1/track 01.flac`.
     pub path: PathBuf,
     pub size_bytes: u64,
-    /// What the torrent has of it; `None` while the torrent is stopped ([`Stopped`]), whatever the file.
+    /// What the torrent has of it; `None` while the torrent is halted ([`Halted`]), whatever the file.
     pub progress_bytes: Option<u64>,
     pub priority: Priority,
     /// Gone from disk (or of a size it can't have) since it was last checked. Only a file whose
@@ -1652,7 +1652,7 @@ pub struct File {
 }
 
 impl File {
-    /// Downloaded fraction, 0.0 to 1.0; `None` while the torrent is stopped.
+    /// Downloaded fraction, 0.0 to 1.0; `None` while the torrent is halted.
     pub fn progress(&self) -> Option<f32> {
         self.progress_bytes.map(|had| fraction(had, self.size_bytes))
     }
@@ -1663,11 +1663,11 @@ fn fraction(had: u64, size: u64) -> f32 {
     if size == 0 { 1.0 } else { (had as f64 / size as f64) as f32 }
 }
 
-/// Why a torrent is stopped where it shows no progress number (ADR 0015, rule 3): a theme draws
+/// Why a torrent is halted where it shows no progress number (ADR 0015, rule 3): a theme draws
 /// each its own way. Unchecked isn't a problem; the rest are.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
-pub enum Stopped {
+pub enum Halted {
     Unchecked,
     MissingFiles,
     FilesDontMatch,
@@ -1676,14 +1676,14 @@ pub enum Stopped {
 }
 
 impl Status {
-    /// The [`Stopped`] this status is, if it's one: a torrent shown so has no progress number.
-    pub fn stopped(&self) -> Option<Stopped> {
+    /// The [`Halted`] this status is, if it's one: a torrent shown so has no progress number.
+    pub fn halted(&self) -> Option<Halted> {
         match self {
-            Status::Unchecked => Some(Stopped::Unchecked),
-            Status::MissingFiles => Some(Stopped::MissingFiles),
-            Status::FilesDontMatch => Some(Stopped::FilesDontMatch),
-            Status::DestinationUnavailable { .. } => Some(Stopped::DestinationUnavailable),
-            Status::Error { .. } => Some(Stopped::Error),
+            Status::Unchecked => Some(Halted::Unchecked),
+            Status::MissingFiles => Some(Halted::MissingFiles),
+            Status::FilesDontMatch => Some(Halted::FilesDontMatch),
+            Status::DestinationUnavailable { .. } => Some(Halted::DestinationUnavailable),
+            Status::Error { .. } => Some(Halted::Error),
             Status::FetchingInfo
             | Status::Checking
             | Status::Downloading
@@ -1764,7 +1764,7 @@ pub enum TorrentFailure {
     Librqbit { detail: String },
     /// Its disk is full (ENOSPC): free some space, then Resume.
     DiskFull,
-    /// Delete moved some of its files to the Trash, but not these: it's stopped until Delete is
+    /// Delete moved some of its files to the Trash, but not these: it's halted until Delete is
     /// tried again.
     NotTrashed { kept: Vec<Kept> },
 }

@@ -138,7 +138,7 @@ async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
     }
     assert_eq!((was(), now()), (0, 1), "checked");
     let had: Vec<Option<u64>> = files_on(&engine, id).await.into_iter().map(|f| f.1).collect();
-    assert_eq!(had, [None; 3], "stopped, Files don't match: no number");
+    assert_eq!(had, [None; 3], "halted, Files don't match: no number");
     assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), theirs, "a check changes none of it");
     engine.stop().await;
 }

@@ -2023,7 +2023,7 @@ async fn a_torrent_missing_files_at_start_shows_no_number_and_isnt_added() {
     gate.hold(false);
     settled(&engine).await;
     let t = find(&engine, id).await;
-    assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::MissingFiles, None), "stopped: no number");
+    assert_eq!((t.status, t.content.unwrap().progress_bytes), (Status::MissingFiles, None), "halted: no number");
     engine.stop().await;
 }
 
@@ -2152,7 +2152,7 @@ async fn a_file_deleted_outside_phantom_stops_the_torrent_as_missing_files() {
     assert_eq!(
         files_on(&engine, id).await,
         [("a.bin".into(), None, false), ("b.bin".into(), None, true), ("c.bin".into(), None, false)],
-        "the missing file is marked; stopped, no file shows a number"
+        "the missing file is marked; halted, no file shows a number"
     );
     assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, None, "nor does the torrent");
     assert!(!librqbit_live(&engine, id).await, "stopped in librqbit");
@@ -2284,7 +2284,7 @@ async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destinat
         wait_for(&engine, id, Status::MissingFiles).await;
         std::fs::rename(&here, &away).unwrap();
         until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
-        assert_eq!(files_on(&engine, id).await[1].1, None, "away, stopped: no number");
+        assert_eq!(files_on(&engine, id).await[1].1, None, "away, halted: no number");
         engine.stop().await;
         id
     };
@@ -2297,7 +2297,7 @@ async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destinat
     // Its size check sees the file, and a check ends.
     judged(&engine, id).await;
     assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "not the file that went");
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, false), "there, not its own: stopped, no number");
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, false), "there, not its own: halted, no number");
     assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), other, "not written over");
     engine.stop().await;
 }
@@ -2543,7 +2543,7 @@ async fn a_file_put_back_that_is_not_the_one_that_went_doesnt_match() {
     }
     assert_ne!(librqbit_torrent(&engine, id).await, before, "checked");
     assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
-    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, false), "there, not its own: stopped, no number");
+    assert_eq!(files_on(&engine, id).await[1], ("b.bin".into(), None, false), "there, not its own: halted, no number");
     let checked = librqbit_torrent(&engine, id).await;
     settled(&engine).await;
     assert_eq!(librqbit_torrent(&engine, id).await, checked, "not checked over and over");
@@ -4272,7 +4272,7 @@ async fn undo_after_some_files_left_the_trash_goes_ahead_with_the_folder_that_is
     assert_eq!(
         files_on(&engine, id).await,
         [("a.bin".to_owned(), None, false), ("b.bin".to_owned(), None, true), ("c.bin".to_owned(), None, false)],
-        "b.bin missing; stopped, no file shows a number"
+        "b.bin missing; halted, no file shows a number"
     );
     assert!(!file(dir.path(), "b.bin").exists(), "not made again");
     engine.command(id, TorrentCommand::Check).await.unwrap();

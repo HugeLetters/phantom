@@ -417,7 +417,7 @@ async fn moved_missing(then: MovedThen) {
     assert!(std::fs::read(&there).ok() != Some(other()), "{then:?}: the person's file didn't move");
     judged(&engine, id).await;
     wait_for(&engine, id, Status::FilesDontMatch).await;
-    assert_eq!(shown_had(&engine, id).await["a.bin"], None, "{then:?}: stopped, no number");
+    assert_eq!(shown_had(&engine, id).await["a.bin"], None, "{then:?}: halted, no number");
     match then {
         MovedThen::Copied | MovedThen::CrashInIt => {}
         MovedThen::Restart | MovedThen::Crash => {

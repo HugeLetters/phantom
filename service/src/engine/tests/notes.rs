@@ -64,7 +64,7 @@ async fn a_file_overwritten_while_stopped_is_checked_at_the_start() {
             wait_for(&engine, id, Status::FilesDontMatch).await;
             let details = engine.details(id).await.unwrap();
             assert!(details.files[b].mismatched, "checked in full");
-            assert!(details.files.iter().all(|f| f.progress_bytes.is_none()), "stopped: no file shows a number");
+            assert!(details.files.iter().all(|f| f.progress_bytes.is_none()), "halted: no file shows a number");
         } else {
             sampled(&engine, id).await;
             wait_for(&engine, id, Status::Seeding).await;

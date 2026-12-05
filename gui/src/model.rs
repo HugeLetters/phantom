@@ -1323,7 +1323,7 @@ pub fn sort(torrents: &mut [TorrentInfo], column: &str, dir: SortDir) {
     torrents.sort_by(|a, b| {
         dir.apply(match column {
             "name" => rune_kit::natural_cmp(a.name.as_deref().unwrap_or(""), b.name.as_deref().unwrap_or("")),
-            // Stopped ones, with no number, below 0%; those still fetching info below them.
+            // Halted ones, with no number, below 0%; those still fetching info below them.
             "progress" => {
                 a.content.map(|c| c.progress()).partial_cmp(&b.content.map(|c| c.progress())).unwrap_or(std::cmp::Ordering::Equal)
             }

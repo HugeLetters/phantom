@@ -13,7 +13,7 @@
 //!   selected) spring toward their targets across frames ([ADR 0010]);
 //! - slots for blocks that take handlers (a button, a list row), the handlers attached around
 //!   what the theme draws;
-//! - selection as a progress input: P5 draws its bar by selection too (the torrent's stopped
+//! - selection as a progress input: P5 draws its bar by selection too (the torrent's halted
 //!   status it has: [`super::Bar`]).
 //!
 //! [ADR 0004]: ../../../docs/adr/0004-themes-override-building-blocks.md
@@ -26,7 +26,7 @@ use rune::El;
 
 use super::{BandSide, Bar, Icon, Tone, Ui};
 
-/// Draws a progress bar: a fraction, or a torrent stopped with no number and why ([`Bar`]).
+/// Draws a progress bar: a fraction, or a torrent halted with no number and why ([`Bar`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, Bar) -> El>;
 /// Draws a dot in the color of `tone`.
 pub type StatusDot = Rc<dyn Fn(&Ui, Tone) -> El>;

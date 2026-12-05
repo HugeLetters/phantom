@@ -1346,7 +1346,7 @@ impl MemoryService {
 
     /// What's shown had of each of torrent `id`'s `files` (with the priorities shown), and its bar, as
     /// [`lifecycle::counting`] decides from what the fake knows, its lifecycle `shown` as that if
-    /// given: none of a stopped one. It keeps no notes: none differs. Its pretend check reads at once
+    /// given: none of a halted one. It keeps no notes: none differs. Its pretend check reads at once
     /// what it has.
     pub(super) fn counted(&self, id: TorrentId, files: &[File], shown: Option<&State>) -> (Vec<Option<u64>>, counting::Shown) {
         let m = self.machines.get(&id);
@@ -1377,8 +1377,8 @@ impl MemoryService {
                 note: counting::Note::Same,
             })
             .collect();
-        let stopped = state.is_some_and(|s| s.stopped().is_some());
-        let counted = counting::counted(&counting::Torrent { stopped, check, librqbit: counting::Held::Holds, files: &facts });
+        let halted = state.is_some_and(|s| s.halted().is_some());
+        let counted = counting::counted(&counting::Torrent { halted, check, librqbit: counting::Held::Holds, files: &facts });
         (counted.files, counted.progress)
     }
 
