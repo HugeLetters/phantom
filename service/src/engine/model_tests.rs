@@ -6543,3 +6543,11 @@ fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
         Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
     ]);
 }
+
+/// #861, from Long runs (cc 1b53e61a): the folder moved in Finder, the torrent added paused at the old
+/// place, then moved to the folder with Replace.
+#[test]
+fn a_folder_moved_in_finder_the_torrent_added_paused_then_moved_there_with_replace() {
+    use Step::*;
+    replay(&[Relocate { pack: 0 }, Add { pack: Some(0), paused: true }, Burst(vec![MoveAnswered { id: 0, choice: proto::Clash::Replace }])]);
+}

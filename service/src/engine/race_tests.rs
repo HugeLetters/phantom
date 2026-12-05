@@ -2077,3 +2077,16 @@ fn a_remove_cancelling_a_move_as_the_destination_goes_keeps_its_files_where_they
         Remove { pack: 0, delete: false },
     ]);
 }
+
+/// #861, from Long runs (cc 5c7e4438): a second add of a torrent while its Move waits at its gate,
+/// then an undo, is answered.
+#[test]
+fn an_add_while_a_move_waits_then_an_undo_is_answered() {
+    run(&[
+        Add { pack: 0, paused: false },
+        Arrive { pack: 0 },
+        Move { pack: 0, held: true, copies: false },
+        Add { pack: 0, paused: false },
+        Undo { held: false },
+    ]);
+}
