@@ -5033,6 +5033,27 @@ fn a_resume_after_edits_and_a_file_gone_then_a_move() {
     ]);
 }
 
+#[test]
+fn dbg_a() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
+        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
+        Step::DeleteFile { pack: 1, file: 0 },
+        Step::Resume(0),
+    ]);
+}
+
+#[test]
+fn dbg_b() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
+        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
+        Step::DeleteFile { pack: 1, file: 0 },
+    ]);
+}
+
 /// #212: every file moved to the Trash (which takes the folder), then file 0 set Normal again and
 /// the torrent resumed: the engine makes file 0, empty, and its folder with it.
 #[test]
