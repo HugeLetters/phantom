@@ -41,6 +41,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **Destination unavailable:** the drive or folder is gone.
 
    When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
+   A file of yours Phantom found in the torrent's place isn't one it had: if it goes, the torrent simply downloads its own.
    After a restart, a file that doesn't match is found again by the next Check; until then the
    torrent shows only what it can see without reading, such as a missing file.
 

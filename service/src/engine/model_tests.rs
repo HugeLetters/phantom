@@ -6990,18 +6990,38 @@ fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_pla
     ]);
 }
 
-/// #900, from Long runs (cc 471143e6): a torrent at Files don't match (two files edited) has another
-/// file deleted, then is moved. The Move leaves the edited ones behind (rule 7) and checks the torrent
-/// at the new place; the deleted one stays missing (rule 3, #795: only the person's own Check or Resume
-/// gets a gone file from nothing). The engine made it from nothing and went on Downloading.
+/// #900, from Long runs (cc 471143e6): a torrent at Files don't match (two files edited, the person's)
+/// has one of them deleted, then is moved. The Move leaves the other behind (rule 7) and checks the
+/// torrent at the new place. The deleted one was the person's, never the torrent's own copy: never had
+/// at the new place, it's downloaded there (rule 3, as #857), not missing. #795 is of its own files.
 #[test]
-fn a_move_from_files_dont_match_doesnt_get_a_gone_file_from_nothing() {
+fn a_move_from_files_dont_match_downloads_the_persons_gone_file() {
     use Step::*;
     replay(&[
         Add { pack: Some(1), paused: false },
         Burst(vec![Edit { pack: 1, file: 0 }, Check(0)]),
         Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 1, file: 0 }, Move(0)]),
+    ]);
+}
+
+/// #900, master `134f7091` Long runs (cc da44b083): two files deleted, one put back (the person's), and
+/// the person's Resume held as the torrent moves. The engine downloads at the new place.
+#[test]
+fn a_resume_held_through_a_move_downloads_what_is_gone() {
+    use Step::*;
+    replay(&[
+        Relocate { pack: 0 },
+        Add { pack: Some(0), paused: true },
+        Burst(vec![
+            DeleteFile { pack: 0, file: 0 },
+            DeleteFile { pack: 0, file: 1 },
+            PutBack { pack: 0, file: 1 },
+            HoldChecks,
+            Resume(0),
+            Move(0),
+            ReleaseChecks,
+        ]),
     ]);
 }
 /// #861, from Long runs (cc 5ad3084f): Use Existing sends the torrent's own copy at the old place to the
