@@ -47,6 +47,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
+use lifecycle::gate;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, Task, ladder};
 use proto::{AbsolutePath, Action, Answered, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
@@ -289,10 +290,16 @@ impl Actor {
             .map(|((i, path), at_target)| {
                 let note = record.notes.get(i);
                 let old = record.destination.join(path);
-                let kind = match (note, Identity::at(&old)) {
-                    (Some(note), Some(at)) if note.file.is(&at) => ladder::Kind::Own,
-                    (Some(_), None) if std::fs::symlink_metadata(&old).is_err() => ladder::Kind::Missing,
-                    _ => ladder::Kind::Persons,
+                let at = Identity::at(&old);
+                let there = match at {
+                    Some(_) => gate::There::FILE,
+                    None if std::fs::symlink_metadata(&old).is_ok() => gate::There::NotFile,
+                    None => gate::There::Nothing,
+                };
+                let kind = match gate::may(gate::Act::Carry, &gate::File { note: notes::noted(note, at.as_ref()), at: there }, false) {
+                    gate::May::Allow => ladder::Kind::Own,
+                    gate::May::Deny(gate::Status::MissingFiles) => ladder::Kind::Missing,
+                    gate::May::Deny(_) => ladder::Kind::Persons,
                 };
                 let new = to.join(moving::new_path(path, name));
                 let own_at_target = at_target.is_some() && note.zip(Identity::at(&new)).is_some_and(|(note, at)| note.file.is(&at));
@@ -810,13 +817,13 @@ impl Actor {
             warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
         }
         let gets = torrent.record.normal().into_iter().collect();
-        let checks = !left.is_empty() || notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths());
-        if checks {
-            bitv::forget(&bitv);
-        }
+        let as_kept = left.is_empty() && !notes::start_checks(&torrent.record.notes, &gets, &torrent.record.paths());
         // Where it is now is as its notes keep it, with its pieces at hand: a missing file found
         // there as noted isn't missing (#517), so the size check below doesn't make it a Check.
-        let unchanged = !checks && bitv.exists();
+        let unchanged = notes::resumes(as_kept, bitv.exists()) == gate::May::Allow;
+        if !unchanged {
+            bitv::forget(&bitv);
+        }
         let before = torrent.lifecycle.phase.clone();
         torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { unchanged })).expect("never refused");
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);

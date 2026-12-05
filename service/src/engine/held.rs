@@ -55,8 +55,9 @@ impl Held {
         let written: BTreeSet<usize> = normal
             .iter()
             .copied()
+            // A file of no known length is judged by the count alone.
             .filter(|&i| {
-                now.get(i).is_some_and(|&had| lens.get(i).is_some_and(|&len| had < len) || seen.get(i).is_none_or(|&was| had > was))
+                now.get(i).is_some_and(|&had| lifecycle::gate::wrote(had, lens.get(i).copied().unwrap_or(0), seen.get(i).copied()))
             })
             .collect();
         for &i in &written {
