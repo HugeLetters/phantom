@@ -6990,6 +6990,20 @@ fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_pla
     ]);
 }
 
+/// #900, from Long runs (cc 471143e6): a torrent at Files don't match (two files edited) has another
+/// file deleted, then is moved. The Move leaves the edited ones behind (rule 7) and checks the torrent
+/// at the new place; the deleted one stays missing (rule 3, #795: only the person's own Check or Resume
+/// gets a gone file from nothing). The engine made it from nothing and went on Downloading.
+#[test]
+fn a_move_from_files_dont_match_doesnt_get_a_gone_file_from_nothing() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Edit { pack: 1, file: 0 }, Check(0)]),
+        Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
+        Burst(vec![DeleteFile { pack: 1, file: 0 }, Move(0)]),
+    ]);
+}
 /// #861, from Long runs (cc 5ad3084f): Use Existing sends the torrent's own copy at the old place to the
 /// Trash, and the Trash refusing it leaves it there, with a warning; the model had it trashed.
 #[test]
