@@ -24,6 +24,14 @@ matches and the rest is zeros is Files don't match too: zeros alone don't make a
 An empty file (0 bytes) is still the torrent's to download into, as today. *Replaces ADR 0014's "the bar is
 the pieces that were had" and "a piece made of zero bytes alone isn't proof".*
 
+**Pieces half-written (Q1, decided 2026-12-03; strict for unnoted files, decided for #858):** librqbit
+writes a piece 16 KiB at a time, so a piece that doesn't match is other bytes only if every 16 KiB
+block of it holds a non-zero byte; one with an all-zero block, or bytes past the file's end, is not
+downloaded yet. For a file a note names, each file's own part of a block counts, so a neighbour that's
+absent, empty or cut short leaves the piece not downloaded yet. For a file no note names, any file's
+bytes in a block count: a BitTorrent v1 piece spanning two files can't say whose bytes are whose, and
+the piece-wide reading let a neighbour's download write over a person's file (#858).
+
 **A cancelled Check restores the state from before it.** If that was Unchecked, it stays Unchecked.
 *Replaces ADR 0014's "Cancel check leaves it Unchecked".*
 
@@ -77,6 +85,10 @@ rollback, and `parts/` for Off and not-yet-granted files.
 - A file of the person's that is entirely zeros (a blank disk image) at a torrent's path stays
   Files don't match, as today.
 - A half file from a client that fills unfinished space with junk stops at Files don't match.
+- A noted file edited in place while Phantom runs, in a piece shared with a neighbour not downloaded
+  yet, isn't caught by a Check; the next start's compare with its note checks it (rule 10).
+- A complete file Phantom has no note of, next to a neighbour in the same piece that isn't downloaded
+  yet or is gone, stops at Files don't match when its bytes fill every block of that piece.
 - A file missing only through a drive hiccup stays behind on a Move.
 - A crash mid-download Checks only the torrents written after their last note. Untouched torrents
   start at once, after a quit or a crash.

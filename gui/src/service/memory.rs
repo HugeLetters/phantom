@@ -1252,7 +1252,7 @@ impl MemoryService {
                 };
                 // The pretend disk has no pieces: a file had any of is had whole or not at all, as one
                 // piece standing for them all. The torrent's own holds it; the person's holds other bytes.
-                let found = lifecycle::gate::Found { matches: !theirs && f.progress_bytes > Some(0), other: theirs };
+                let found = lifecycle::gate::Found { matches: !theirs && f.progress_bytes > Some(0), other: theirs, shared: false };
                 let read = lifecycle::gate::Read { gets: f.priority == Priority::Normal, missing: missing.contains(&f.index), at, found };
                 (f.index, read)
             })

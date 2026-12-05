@@ -24,6 +24,10 @@ pub struct Found {
     pub matches: bool,
     /// A piece of it that doesn't hash holds other bytes (or the file couldn't be read): someone's data.
     pub other: bool,
+    /// A piece of it that doesn't hash holds other bytes read strictly (ADR 0015, Q1, #858): every block of
+    /// it holds a byte other than zero, whichever file's bytes in the block, but a neighbour's part of it is
+    /// absent, empty or cut short, so [`other`](Found::other) doesn't say it.
+    pub shared: bool,
 }
 
 impl Found {
@@ -31,7 +35,10 @@ impl Found {
     pub fn add(&mut self, piece: Piece) {
         match piece {
             Piece::Hashes { nonzero } => self.matches |= nonzero,
-            Piece::Fails { filled } => self.other |= filled,
+            Piece::Fails { filled, held } => {
+                self.other |= filled;
+                self.shared |= held;
+            }
         }
     }
 
@@ -40,6 +47,7 @@ impl Found {
     pub fn reading(self, empty: bool) -> Reading {
         match self {
             Found { other: true, .. } => Reading::Other,
+            Found { shared: true, .. } => Reading::Shared,
             Found { matches: true, .. } => Reading::Matches,
             Found { .. } if empty => Reading::Empty,
             Found { .. } => Reading::Zeros,
@@ -54,8 +62,10 @@ pub enum Piece {
     /// nothing of whose a file is: any file of zeros holds them).
     Hashes { nonzero: bool },
     /// It doesn't hash; `filled`: every block of it holds a byte other than zero, in every file
-    /// that has bytes in it (a block of zeros, or one past a file's end, isn't downloaded yet).
-    Fails { filled: bool },
+    /// that has bytes in it (a block of zeros, or one past a file's end, isn't downloaded yet). `held`:
+    /// the strict reading, every block holds a byte other than zero in any file's bytes of it, and this
+    /// file isn't cut short in it (a neighbour absent, empty or cut short doesn't count, #858).
+    Fails { filled: bool, held: bool },
 }
 
 /// What a check read of one file, summed up ([`Found::reading`]).
@@ -67,6 +77,9 @@ pub enum Reading {
     Zeros,
     /// Other bytes, or it couldn't be read.
     Other,
+    /// Other bytes only by the strict reading, in a piece it shares with a neighbour that's absent or not
+    /// downloaded yet ([`Found::shared`]): a v1 piece can't say whose its bytes are.
+    Shared,
     /// 0 bytes.
     Empty,
 }
@@ -84,6 +97,8 @@ pub enum Verdict {
 pub fn judge(noted: Noted, read: Reading) -> Verdict {
     match (noted, read) {
         (_, Reading::Other) => Verdict::Theirs,                          // rule 2: any other bytes are someone's data
+        (Noted::None | Noted::Differs, Reading::Shared) => Verdict::Theirs, // rule 2, Q1 strict (#858): no note, its bytes fill a piece beside a neighbour not downloaded
+        (Noted::Same, Reading::Shared) => Verdict::Own,                  // rule 2, Q1: its own; a neighbour not downloaded yet leaves the piece not downloaded yet
         (_, Reading::Matches) => Verdict::Own,                           // rule 2: a piece matches
         (_, Reading::Empty) => Verdict::Own,                             // rule 2: empty is safe to download into
         (Noted::Same, Reading::Zeros) => Verdict::Own,                   // rule 2: its own, not downloaded yet
@@ -130,11 +145,12 @@ pub struct Judged {
 /// that's missing is Missing files, never its own, and never stops it):
 ///
 /// ```text
-/// own        = !found.other && (noted == Same || found.matches || empty)
+/// own        = !found.other && !(found.shared && noted != Same) && (noted == Same || found.matches || empty)
 /// dont_match = gets && !own
 /// ```
 ///
-/// Any other bytes make it the person's; zeros alone don't make it the torrent's, but an empty file is
+/// Any other bytes make it the person's, and with no note, bytes that fill a piece it shares with a
+/// neighbour not downloaded yet do too (#858); zeros alone don't make it the torrent's, but an empty file is
 /// no one's yet, and one noted as the torrent's is. A note naming another file counts as none.
 pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
     let mut judged = Judged::default();
@@ -542,7 +558,7 @@ mod tests {
     /// [`judge`], row by row, and how a check's pieces sum up to what it read.
     #[test]
     fn judge_answers_each_row_of_its_table() {
-        let rows: [(&str, Noted, Reading, Verdict); 9] = [
+        let rows: [(&str, Noted, Reading, Verdict); 12] = [
             ("other bytes, noted", Noted::Same, Reading::Other, Verdict::Theirs),
             ("other bytes, no note", Noted::None, Reading::Other, Verdict::Theirs),
             ("a piece matches, no note", Noted::None, Reading::Matches, Verdict::Own),
@@ -552,6 +568,9 @@ mod tests {
             ("zeros, no note: a blank image", Noted::None, Reading::Zeros, Verdict::Theirs),
             ("zeros, another's note", Noted::Differs, Reading::Zeros, Verdict::Theirs),
             ("empty, noted", Noted::Same, Reading::Empty, Verdict::Own),
+            ("its bytes fill a shared piece, no note: read strictly (#858)", Noted::None, Reading::Shared, Verdict::Theirs),
+            ("its bytes fill a shared piece, another's note (#858)", Noted::Differs, Reading::Shared, Verdict::Theirs),
+            ("its bytes fill a shared piece, noted: its neighbour isn't downloaded yet", Noted::Same, Reading::Shared, Verdict::Own),
         ];
         for (says, noted, read, verdict) in rows {
             assert_eq!(judge(noted, read), verdict, "{says}");
@@ -563,8 +582,17 @@ mod tests {
         };
         assert_eq!(read(&[Piece::Hashes { nonzero: true }], false), Reading::Matches);
         assert_eq!(read(&[Piece::Hashes { nonzero: false }], false), Reading::Zeros, "zeros that hash prove nothing");
-        assert_eq!(read(&[Piece::Hashes { nonzero: true }, Piece::Fails { filled: true }], false), Reading::Other, "other bytes outweigh");
-        assert_eq!(read(&[Piece::Fails { filled: false }], false), Reading::Zeros, "a block of zeros: not downloaded yet");
+        assert_eq!(
+            read(&[Piece::Hashes { nonzero: true }, Piece::Fails { filled: true, held: true }], false),
+            Reading::Other,
+            "other bytes outweigh"
+        );
+        assert_eq!(read(&[Piece::Fails { filled: false, held: false }], false), Reading::Zeros, "a block of zeros: not downloaded yet");
+        assert_eq!(
+            read(&[Piece::Hashes { nonzero: true }, Piece::Fails { filled: false, held: true }], false),
+            Reading::Shared,
+            "filled only strictly: a neighbour not downloaded yet (#858)"
+        );
         assert_eq!(read(&[], true), Reading::Empty);
     }
 
@@ -586,9 +614,9 @@ mod tests {
         assert!(wrote(10, 10, None), "never said");
     }
 
-    const MATCHES: Found = Found { matches: true, other: false };
-    const OTHER: Found = Found { matches: false, other: true };
-    const ZEROS: Found = Found { matches: false, other: false };
+    const MATCHES: Found = Found { matches: true, other: false, shared: false };
+    const OTHER: Found = Found { matches: false, other: true, shared: false };
+    const ZEROS: Found = Found { matches: false, other: false, shared: false };
 
     fn read(gets: bool, at: At, found: Found) -> Read {
         Read { gets, missing: false, at, found }
@@ -607,11 +635,16 @@ mod tests {
             ("noted, zeros: not downloaded yet", read(true, NOTED, ZEROS), true, false),
             ("noted, a piece matches", read(true, NOTED, MATCHES), true, false),
             ("noted, other bytes: edited in place", read(true, NOTED, OTHER), false, true),
-            ("noted, a piece matches and other bytes", read(true, NOTED, Found { matches: true, other: true }), false, true),
+            ("noted, a piece matches and other bytes", read(true, NOTED, Found { matches: true, other: true, shared: false }), false, true),
             ("no note, a piece matches", read(true, UNNOTED, MATCHES), true, false),
             ("no note, zeros (Z1: a blank image of the person's)", read(true, UNNOTED, ZEROS), false, true),
             ("no note, other bytes", read(true, UNNOTED, OTHER), false, true),
-            ("no note, a piece matches and other bytes", read(true, UNNOTED, Found { matches: true, other: true }), false, true),
+            (
+                "no note, a piece matches and other bytes",
+                read(true, UNNOTED, Found { matches: true, other: true, shared: false }),
+                false,
+                true,
+            ),
             ("another file's note counts as none: zeros", read(true, ANOTHERS, ZEROS), false, true),
             ("another file's note counts as none: a piece matches", read(true, ANOTHERS, MATCHES), true, false),
             ("empty, no note: no one's yet, so the torrent's", read(true, EMPTY, ZEROS), true, false),

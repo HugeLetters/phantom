@@ -867,6 +867,18 @@ impl World {
         });
     }
 
+    /// Whether it stopped at Files don't match only through ADR 0015's strict reading for a file no note
+    /// names (Q1, #858), a cost the user accepted: each file that doesn't match is the torrent's own,
+    /// whole, but no note names it, and its bytes fill a one-block piece it shares with a neighbour not
+    /// downloaded yet. A v1 piece can't say whose those bytes are. A whole file of the torrent's own bytes
+    /// doesn't match by no other row, so this excuses nothing else; Download over them still gets it going.
+    async fn read_strictly(&self) -> bool {
+        let Some(id) = self.id else { return false };
+        let looked = self.engine().try_inspect(move |a| a.torrents.get(&id).map(|t| lifecycle::gate::mismatched(&t.lifecycle.phase)));
+        let files = looked.await.ok().flatten().unwrap_or_default();
+        !files.is_empty() && files.iter().all(|f| self.whole(*f))
+    }
+
     /// What the engine knows missing, for a file put there while it isn't running too: what it knows
     /// as it runs (a start finds those still gone again).
     async fn know_missing(&mut self) {
@@ -1384,7 +1396,7 @@ impl World {
                     false => status == Some(Status::Seeding) && get.iter().all(|f| self.whole(*f)),
                 }
             });
-            if done.await.is_err() {
+            if done.await.is_err() && !self.read_strictly().await {
                 let now = self.status().await;
                 panic!(
                     "its own untouched files aren't complete with no press (stuck): {:?}, then {now:?}, {:?}",
