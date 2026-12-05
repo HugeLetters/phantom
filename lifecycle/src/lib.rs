@@ -845,7 +845,8 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // of a size it can't have, is Missing files, as with the destination there (#374, #385). One
         // never had nor noted is made as it starts.
         (P::DestinationUnavailable { files, gone, .. }, Observed(O::Files(disk))) => {
-            phase(added_back(if gone.is_empty() { &BTreeSet::new() } else { files }, gone, disk))
+            let none = BTreeSet::new();
+            phase(added_back(if gone.is_empty() { &none } else { files }, gone, disk))
         }
         (P::DestinationUnavailable { files, gone, .. }, Observed(O::DestinationGone { reason })) => phase(away(reason, files, gone)),
 
@@ -892,7 +893,8 @@ fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>) -> Phase {
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
         Phase::FilesDontMatch { files, gone } if files.is_empty() && !adopted => match here {
-            Some(disk) => added_back(files, if disk.unchanged { &BTreeMap::new() } else { gone }, disk),
+            Some(disk) if disk.unchanged => added_back(files, &BTreeMap::new(), disk),
+            Some(disk) => added_back(files, gone, disk),
             None => was.clone(),
         },
         was if !adopted => was.clone(),
@@ -1747,6 +1749,36 @@ mod tests {
         fn a_size_check_is_decided_as_its_row_says(s in missing_state(), e in files_seen()) {
             let _ = check(decide, &rows(), &always(), &s, &e);
         }
+    }
+
+    /// A destination back and a Move's end read rule 10 alike, from the one `Disk` each brings: missing
+    /// files whose missing one was set Off meanwhile resume only if no file differs from its note
+    /// (`unchanged`), and are checked if one does; before, both resumed. A Move's end judges what's
+    /// there at once: a file missing at the new place is Missing files as it ends.
+    #[test]
+    fn missing_files_added_back_resume_only_if_no_file_differs() {
+        let away = Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: samples::gone() };
+        let moving = Phase::Moving {
+            to: samples::elsewhere(),
+            stage: moving::Stage::RemovingOld { adopted: [].into() },
+            was: Box::new(Phase::missing(samples::gone())),
+        };
+        // File 0, the missing one, is set Off: the size check doesn't list it.
+        let off = disk([(1, Some(stamp(OTHER, 10)))]);
+        for (unchanged, then) in [(false, check_due()), (true, Phase::Ready)] {
+            let here = Disk { unchanged, ..off.clone() };
+            let back = Event::Observed(Observation::Files(here.clone()));
+            let ended = Event::Observed(Observation::Move(moving::Event::Ended { here: Some(here) }));
+            for (from, event) in [(&away, back), (&moving, ended)] {
+                let s = decide(&State::new(Wants::Run, from.clone()), &event).unwrap();
+                assert_eq!(s.phase, then, "unchanged {unchanged}, from {from:?}");
+            }
+        }
+        // Moved where its files are as noted (#517), but file 0 isn't there: Missing files at once.
+        let here = Disk { unchanged: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) };
+        let ended = Event::Observed(Observation::Move(moving::Event::Ended { here: Some(here.clone()) }));
+        let s = decide(&State::new(Wants::Run, moving), &ended).unwrap();
+        assert_eq!(s.phase, Phase::missing([(0, Gone::found(&here.files[&0]))].into()));
     }
 
     // The rest of the machine.
