@@ -934,6 +934,9 @@ impl Sut {
                 if let Some(((first_pack, first), _)) = held {
                     super::trash::hold_before(&self.gate, &self.spot(first_pack, first));
                 }
+                // The entries on the stack before the press: an earlier press's, of these torrents or others.
+                let earlier: BTreeSet<u64> =
+                    self.rt.block_on(self.engine().inspect(|actor| actor.steps.machine().stack.iter().map(|p| p.seq).collect()));
                 let command = if delete { TorrentCommand::Delete } else { TorrentCommand::Remove };
                 let pressed = self.rt.block_on(self.engine().sent_all(ids.clone(), command));
                 let pressed = self.rt.spawn(pressed);
@@ -997,23 +1000,19 @@ impl Sut {
                     let ids_of = |p: &::undo::Pressed<super::undo::Entry>| {
                         super::undo::undoable(actor.steps.machine(), p.seq).map(|u| u.torrents.iter().map(|t| t.id).collect::<Vec<_>>())
                     };
+                    // Only this press's entries: one an earlier press left stays, of these torrents or others.
+                    let new = |p: &&::undo::Pressed<super::undo::Entry>| !earlier.contains(&p.seq);
+                    let machine = actor.steps.machine();
                     (
-                        actor.steps.machine().top().and_then(ids_of),
-                        actor
-                            .steps
-                            .machine()
+                        machine.top().filter(new).and_then(ids_of),
+                        machine
                             .stack
                             .iter()
+                            .filter(new)
                             .filter(|p| ids_of(p).is_some_and(|ids| ids.iter().any(|id| press.contains(id))))
                             .count(),
                     )
                 }));
-                // With nothing of the press to undo, the top is whatever an earlier press left (another torrent's
-                // entry), never the press's own.
-                let top = match top {
-                    Some(t) if undoes.is_empty() && !t.iter().any(|id| ids.contains(id)) => None,
-                    top => top,
-                };
                 let want = if undoes.is_empty() { (None, 0) } else { (Some(undoes.clone()), 1) };
                 assert_eq!(
                     (top, entries),
@@ -1726,6 +1725,18 @@ fn run(steps: &[Step]) {
 }
 
 // The races suspected in #32, and the one these tests found.
+
+/// #773 (`cc 2a84ce0f…`): a crashed Delete's entry, then a crashed Remove of the same torrent that takes
+/// nothing off the list: the Delete's entry is still on top, and none is the Remove's.
+#[test]
+fn a_crashed_remove_after_a_crashed_delete_of_the_same_torrent_adds_no_entry() {
+    run(&[
+        Step::Add { pack: 1, paused: true },
+        Step::Arrive { pack: 1 },
+        Step::CrashAsRemoved { pack: 1, delete: true, both: false, held: false },
+        Step::CrashAsRemoved { pack: 1, delete: false, both: false, held: false },
+    ]);
+}
 
 use Step::*;
 
