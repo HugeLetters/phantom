@@ -3181,17 +3181,18 @@ impl Model {
         }
     }
 
-    /// The notes of each torrent librqbit may be writing (let run, incomplete) keep its files as they
-    /// are: the engine's regular tick, and its stop and take-out after it (`Torrent::writes`, rule 10).
-    /// One seeding or stopped keeps them as they were, so a file edited since is checked at a start.
+    /// The notes of each file librqbit may be writing (a torrent let run, a file it gets and hasn't
+    /// whole) keep it as it is: the engine's regular tick, and its stop and take-out after it
+    /// (`Torrent::written`, rule 10). Every other keeps it as it was, so a file edited since is checked
+    /// at a start. (Offline, librqbit never gets more of a file, so none grows.)
     fn keep_notes(&mut self) {
         let Model { torrents, inodes, stamps, .. } = self;
         for t in torrents.values_mut() {
             let Torrent::Pack(p) = t else { continue };
-            if !p.runs() || p.complete() {
+            if !p.runs() {
                 continue;
             }
-            for f in 0..FILES {
+            for f in (0..FILES).filter(|&f| !p.off[f] && p.have[f] != Held::Whole) {
                 if let Note::Of(i, _) = p.noted[f]
                     && i == inodes[p.pack][f]
                 {
