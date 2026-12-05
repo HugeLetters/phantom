@@ -1172,6 +1172,7 @@ impl Actor {
         let noting_held = self.noting_held;
         #[cfg(not(test))]
         let noting_held = false;
+        let ending = self.ending;
         loop {
             let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
             let before = torrent.lifecycle.phase.clone();
@@ -1253,10 +1254,14 @@ impl Actor {
             // (#374). Saved with the phase. Told by librqbit, not by the phase: a small torrent's check
             // can be over before the actor sees it Checking, or sees the torrent at all (an add's
             // first). Once the phase is past its check too; one that ended elsewhere (Missing files,
-            // Unchecked, away) notes nothing.
+            // Unchecked, away) notes nothing. Nor does one that ends while the engine stops (an
+            // undo's, say): whether the actor sees it end before the stop does is a race, so each
+            // file keeps the note it had, and one no note names stays the person's; the next start
+            // compares them as rule 10 says (#773).
             if let Some(full) = check_over(torrent, &session)
                 && !checks(&torrent.lifecycle.phase)
                 && !noting_held
+                && !ending
             {
                 let added = torrent.unnoted.take().expect("just seen");
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
