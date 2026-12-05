@@ -29,6 +29,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **Files don't match:** what's there isn't its own.
    - **Destination unavailable:** the drive or folder is gone.
 
+   When one file is gone and another doesn't match, *Missing files* wins.
+
    A stopped torrent shows *which* files, and "—" instead of a percentage. A theme is told "stopped,
    no number, this status" and draws it its own way. In the Phantom theme the bar is full, in the
    error colour. An Unchecked torrent isn't a problem, so its bar is empty.
@@ -89,10 +91,13 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
       written after the last note when it crashed) gets a Check
     - **every other torrent** starts at once
 
-    A destination that comes back is a start for its torrents: the same compare, the same outcome.
+    A drive or destination that comes back follows the same compare as a start. A torrent with a
+    differing file gets a Check; the others resume at once.
 
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
-    is in place, and a Delete cut short is finished. Its undo is on the stack.
+    is in place, and a Delete cut short is finished. Its undo is on the stack. If it can't finish at start (its drive
+    is away, or there's no Trash there), it fails like any failed Delete: *Error*, with what's left,
+    and Delete again finishes it.
 
 ## What goes from today's model
 
@@ -104,7 +109,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 - progress counting for stopped torrents (#822's shared rule shrinks to running torrents)
 - #633's "Check first" refusal of a Move or Rename with a file missing, and #517's "find it here"
 - Download Over Them in the menus and palette
-- a Delete cut short left in Error for "Delete again"
+- a Delete cut short by a crash left in Error for "Delete again", when it could have been finished
 
 ## What stays
 
