@@ -1127,7 +1127,8 @@ impl Model {
             } else {
                 (at[f], at_inodes[f])
             };
-            let old_f = if taken[f] && own_old[f] {
+            // The trash refusing the file leaves it at the old place, as a warning (`remove_old`).
+            let old_f = if taken[f] && own_old[f] && self.refusing != Some((pack, Some(f))) {
                 let n = trash(self, f, old[f], old_inodes[f]);
                 self.left_place.insert(n);
                 (OnDisk::Absent, 0)
@@ -6640,6 +6641,18 @@ fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
         Burst(vec![Edit { pack: 0, file: 0 }, Restart]),
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+    ]);
+}
+
+/// #861, from Long runs (cc 5ad3084f): Use Existing sends the torrent's own copy at the old place to the
+/// Trash, and the Trash refusing it leaves it there, with a warning; the model had it trashed.
+#[test]
+fn a_use_existing_move_the_trash_refusing_the_torrents_own_copy_leaves_it_at_the_old_place() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Refuse(Some((1, Some(1)))),
+        Burst(vec![PutAway { pack: 1, file: 1, what: OnDisk::Valid }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
     ]);
 }
 
