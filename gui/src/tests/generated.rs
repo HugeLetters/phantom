@@ -493,8 +493,9 @@ struct Rows {
     clash: Option<(TorrentId, Folder)>,
     at: BTreeMap<TorrentId, Folder>,
     away: BTreeSet<TorrentId>,
-    /// Torrents a file of which was deleted by hand, or whose Check was cancelled: one may be Missing
-    /// files, or Unchecked, and both refuse a Move (ADR 0014, rule 5). Only the service knows whether it
+    /// Torrents a file of which was deleted by hand, or that were checked or had a Check cancelled: one
+    /// may be Missing files, Unchecked, or in a check Phantom started, and each refuses a Move (ADR 0014,
+    /// rule 5, #843). Only the service knows whether it
     /// is now, so none of them is moved.
     touched: BTreeSet<TorrentId>,
 }
@@ -887,12 +888,20 @@ impl ReferenceStateMachine for Screen {
                 rows.touched.insert(ALBUM);
             }
             Action::FilesDeleted { id, .. } => drop(rows.touched.insert(*id)),
+            // A Check under way as a Move lands is done again at the new place as Phantom's own, which
+            // refuses a Move until it ends (rule 5, #843): only the service knows when that is.
+            Action::Check => {
+                if let Some(id) = rows.selected {
+                    rows.touched.insert(id);
+                }
+            }
             Action::RowMenu { id, leave, .. } => {
                 rows.selected = Some(*id);
-                // A Check cancelled leaves it Unchecked (rule 5), if one was running as it landed.
-                if let Leave::Click(Pick::Command(Do::CancelCheck))
-                | Leave::Keys(Pick::Command(Do::CancelCheck))
-                | Leave::Hint(Pick::Command(Do::CancelCheck)) = leave
+                // A Check cancelled leaves it Unchecked (rule 5), if one Phantom started was running as it
+                // landed; a Check, as `Action::Check`.
+                if let Leave::Click(Pick::Command(Do::CancelCheck | Do::Check))
+                | Leave::Keys(Pick::Command(Do::CancelCheck | Do::Check))
+                | Leave::Hint(Pick::Command(Do::CancelCheck | Do::Check)) = leave
                 {
                     rows.touched.insert(*id);
                 }
@@ -932,6 +941,8 @@ impl ReferenceStateMachine for Screen {
                     ClashPick::UseExisting | ClashPick::Replace => {
                         rows.clash = None;
                         rows.move_into(id, folder, true);
+                        // Checked there once it lands, Phantom's own check: no Move till it ends (rule 5, #843).
+                        rows.touched.insert(id);
                     }
                     ClashPick::Cancel | ClashPick::Escape => rows.clash = None,
                     ClashPick::Reveal => {}
@@ -939,7 +950,11 @@ impl ReferenceStateMachine for Screen {
             }
             // Out of reach, it can't move.
             Action::DestinationGone(id) => drop(rows.away.insert(*id)),
-            Action::DestinationBack(id) => drop(rows.away.remove(id)),
+            // Back, it may be checked, Phantom's own check (rule 10), which refuses a Move till it ends (#843).
+            Action::DestinationBack(id) => {
+                rows.away.remove(id);
+                rows.touched.insert(*id);
+            }
             Action::RemoveAll => {
                 if let Some(m) = rows.moving.clone() {
                     rows.gone(m.id);

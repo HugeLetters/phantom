@@ -38,7 +38,7 @@ through DHT, just more slowly. A magnet link can name trackers (`tr=`).
 
 **Status**:
 What a torrent is doing right now; exactly one of **Fetching info**, **Checking** (verifying
-files already on disk), **Unchecked** (a check was cancelled), **Downloading**, **Seeding**, **Paused** (incomplete), **Done**
+files already on disk), **Unchecked** (a check Phantom started was cancelled), **Downloading**, **Seeding**, **Paused** (incomplete), **Done**
 (complete and paused, or stopped at a seeding limit), **Missing files** (files it had downloaded, or that Phantom made
 or checked, are gone from disk, also when its destination comes back without them; resuming downloads them again; once a file is at each missing one's path, a check reads them: the torrent's own run again, and any other makes it **Files don't match**, as after a restart), **Files don't match** (files at its paths aren't its own), **Destination unavailable** (its destination can't be reached, e.g. the
 drive isn't connected), **Moving** (its files are being moved to a new destination) or **Error**.
@@ -52,7 +52,8 @@ A torrent whose check was cancelled; its status is **Unchecked**. Halted, with n
 of what's on disk (so "—" for its progress), and never Ready on its own: only Check, Resume, or its
 destination coming back after it was unavailable, checks it again. Pause is remembered (it stays
 Unchecked), a priority is held until the next check, and it stays so across a restart, and
-through a Delete that moved only some of its files (no progress shown there either).
+through a Delete that moved only some of its files (no progress shown there either). Move and Rename are
+refused, as they are during a check that came from Unchecked (rule 5, #843).
 _Avoid_: cancelled, unverified
 
 **Halted**:
@@ -199,7 +200,9 @@ _Avoid_: overwrite, download over them, force download
 
 **Cancel check**:
 Stop a check that's running (in the row menu, only while the torrent is Checking). Its work is
-lost: the torrent is **Unchecked** until it's checked again.
+lost, and the torrent is as it was before (rule 5): the person's Check or Resume of a torrent Ready puts it back with the
+pieces it had (kept in memory only), and one of Missing files, Files don't match or Error puts that back. Any other check
+(one Phantom started: a new torrent's first, a destination back, a Move's end, Replace) leaves it **Unchecked** until it's checked again.
 _Avoid_: stop, abort, pause (Pause only changes what's wanted)
 
 **Delete**:

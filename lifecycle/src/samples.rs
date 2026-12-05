@@ -63,6 +63,18 @@ pub fn stages() -> Vec<Stage> {
     ]
 }
 
+/// What a check comes from, which a Cancel check puts back: Unchecked (Phantom's own, or the
+/// person's of one Unchecked), Ready, Missing files, Files don't match, or an error.
+pub fn checked_from() -> Vec<Phase> {
+    vec![
+        Phase::Unchecked,
+        Phase::Ready,
+        Phase::missing(gone()),
+        Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
+        Phase::Error { failure: Broke::DiskFull },
+    ]
+}
+
 pub fn drive() -> Unavailable {
     Unavailable::DriveNotConnected { name: "MyDisk".into() }
 }
@@ -70,8 +82,9 @@ pub fn drive() -> Unavailable {
 every!(Phase {
     Phase::FetchingInfo => [Phase::FetchingInfo],
     Phase::FetchFailed { .. } => [Phase::FetchFailed { detail: "no peers".into() }],
-    Phase::CheckDue => [Phase::CheckDue],
-    Phase::Checking => [Phase::Checking],
+    // From where each kind of check comes (`lifecycle::check_from`): Phantom's own, and the person's.
+    Phase::CheckDue { .. } => checked_from().into_iter().map(|was| Phase::CheckDue { was: Box::new(was) }),
+    Phase::Checking { .. } => checked_from().into_iter().map(|was| Phase::Checking { was: Box::new(was) }),
     Phase::Ready => [Phase::Ready],
     Phase::Unchecked => [Phase::Unchecked],
     Phase::FilesDontMatch { .. } => [
@@ -101,7 +114,8 @@ every!(Phase {
     Phase::Moving { .. } => {
         let from = [
             Phase::Ready,
-            Phase::Checking,
+            Phase::Checking { was: Box::new(Phase::Unchecked) },
+            Phase::Checking { was: Box::new(Phase::Ready) },
             Phase::Unchecked,
             Phase::missing(gone()),
             Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
