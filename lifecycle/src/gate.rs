@@ -249,7 +249,7 @@ pub fn grant(opened: &Opened) -> Grant {
         (May::Allow, _) => Grant::Write,
         (May::Deny(_), May::Allow) => Grant::Adopt,
         (May::Deny(Status::AsIs), May::Deny(_)) => Grant::Read,
-        (May::Deny(Status::MissingFiles), May::Deny(_)) => Grant::Missing,
+        (May::Deny(Status::MissingFiles), May::Deny(_)) | (May::Deny(_), May::Deny(Status::MissingFiles)) => Grant::Missing,
         (May::Deny(_), May::Deny(_)) => Grant::Theirs,
     }
 }
