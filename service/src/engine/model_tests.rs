@@ -6549,5 +6549,9 @@ fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
 #[test]
 fn a_folder_moved_in_finder_the_torrent_added_paused_then_moved_there_with_replace() {
     use Step::*;
-    replay(&[Relocate { pack: 0 }, Add { pack: Some(0), paused: true }, Burst(vec![MoveAnswered { id: 0, choice: proto::Clash::Replace }])]);
+    replay(&[
+        Relocate { pack: 0 },
+        Add { pack: Some(0), paused: true },
+        Burst(vec![MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
+    ]);
 }

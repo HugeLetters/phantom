@@ -682,6 +682,7 @@ impl Sut {
         for waiting in m.behind {
             let _ = self.rt.block_on(async { tokio::time::timeout(SETTLE, waiting).await }).expect("what waited behind a move is answered");
         }
+        self.adds_answered();
     }
 
     /// A move of the pack's torrent `id` ended as `answer` says: moved, its files are in the new
@@ -1239,6 +1240,8 @@ impl Sut {
         let disk = self.disk.clone();
         let disk = disk.lock().unwrap();
         self.removed(pack, delete, &disk);
+        drop(disk);
+        self.adds_answered();
     }
 
     /// Before the pack's Delete: the bytes of its torrent's files, for its undo.
@@ -1405,7 +1408,20 @@ impl Sut {
                 self.model.insert(pack, (id, stage.0, stage.1));
             }
         }
-        for (pack, waiting) in std::mem::take(&mut self.waiting) {
+        self.adds_answered();
+    }
+
+    /// The adds that waited for their hash, run on by an undo bringing it back or by its torrent's
+    /// move held at its gate: answered once neither is under way, each in the list (the torrent
+    /// there, or a new one). Those behind a move still held wait for it.
+    fn adds_answered(&mut self) {
+        if self.undoing.is_some() {
+            return;
+        }
+        let held = self.moving.as_ref().map(|m| m.pack);
+        let (later, now) = std::mem::take(&mut self.waiting).into_iter().partition(|(pack, _)| Some(*pack) == held);
+        self.waiting = later;
+        for (pack, waiting) in now {
             let added = self.rt.block_on(async { tokio::time::timeout(SETTLE, waiting).await }).expect("every add is answered");
             self.added(pack, added.unwrap().unwrap());
         }
@@ -2078,15 +2094,15 @@ fn a_remove_cancelling_a_move_as_the_destination_goes_keeps_its_files_where_they
     ]);
 }
 
-/// #861, from Long runs (cc 5c7e4438): a second add of a torrent while its Move waits at its gate,
-/// then an undo, is answered.
+/// #861, from Long runs (cc 5c7e4438): a second add of a torrent while its Move waits at its gate waits
+/// for the Move, not for an undo asked meanwhile: it's answered once the Move ends, or once a Remove
+/// cancels it (a new torrent then).
 #[test]
-fn an_add_while_a_move_waits_then_an_undo_is_answered() {
-    run(&[
-        Add { pack: 0, paused: false },
-        Arrive { pack: 0 },
-        Move { pack: 0, held: true, copies: false },
-        Add { pack: 0, paused: false },
-        Undo { held: false },
-    ]);
+fn an_add_while_its_torrents_move_waits_is_answered_once_the_move_ends() {
+    let held =
+        [Add { pack: 0, paused: false }, Arrive { pack: 0 }, Move { pack: 0, held: true, copies: false }, Add { pack: 0, paused: false }];
+    run(&[&held[..], &[Undo { held: false }]].concat());
+    run(&[&held[..], &[MoveEnds]].concat());
+    run(&[&held[..], &[Remove { pack: 0, delete: false }]].concat());
+    run(&[&held[..], &[Remove { pack: 0, delete: true }, Undo { held: false }]].concat());
 }
