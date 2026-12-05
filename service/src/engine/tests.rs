@@ -1869,6 +1869,11 @@ async fn engine_gated_at(dir: &Path, at: super::files::At, gate: &Arc<super::fil
 
 /// An engine whose storage is `guard`'s.
 async fn engine_guarded(dir: &Path, guard: super::files::Guard) -> Engine {
+    engine_guarded_with(dir, guard, super::trash::into(dir.join("trash"), Default::default(), Default::default())).await
+}
+
+/// [`engine_guarded`] with `trash` for its trash: a test that holds both a check and a Move to Trash.
+async fn engine_guarded_with(dir: &Path, guard: super::files::Guard, trash: super::trash::Trash) -> Engine {
     let config = Config {
         data_dir: dir.join("data"),
         download_dir: dir.join("downloads"),
@@ -1877,7 +1882,7 @@ async fn engine_guarded(dir: &Path, guard: super::files::Guard) -> Engine {
         offline: true,
         size_check_every: SIZE_CHECK_EVERY,
         poll_every: super::POLL_EVERY,
-        trash: super::trash::into(dir.join("trash"), Default::default(), Default::default()),
+        trash,
         speed_limits: Default::default(),
         seeding: Default::default(),
     };
