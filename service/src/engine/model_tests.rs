@@ -3181,17 +3181,18 @@ impl Model {
         }
     }
 
-    /// The notes of each torrent librqbit may be writing (let run, incomplete) keep its files as they
-    /// are: the engine's regular tick, and its stop and take-out after it (`Torrent::writes`, rule 10).
-    /// One seeding or stopped keeps them as they were, so a file edited since is checked at a start.
+    /// The notes of each file librqbit may be writing (a torrent let run, a file it gets and hasn't
+    /// whole) keep it as it is: the engine's regular tick, and its stop and take-out after it
+    /// (`Torrent::written`, rule 10). Every other keeps it as it was, so a file edited since is checked
+    /// at a start. (Offline, librqbit never gets more of a file, so none grows.)
     fn keep_notes(&mut self) {
         let Model { torrents, inodes, stamps, .. } = self;
         for t in torrents.values_mut() {
             let Torrent::Pack(p) = t else { continue };
-            if !p.runs() || p.complete() {
+            if !p.runs() {
                 continue;
             }
-            for f in 0..FILES {
+            for f in (0..FILES).filter(|&f| !p.off[f] && p.have[f] != Held::Whole) {
                 if let Note::Of(i, _) = p.noted[f]
                     && i == inodes[p.pack][f]
                 {
@@ -4405,6 +4406,30 @@ fn a_file_edited_after_a_let_go_then_a_crash_is_checked_at_the_start() {
         SetPriority { id: 0, file: 1, priority: Priority::Off },
         Burst(vec![Edit { pack: 1, file: 2 }, Kill]),
     ]);
+}
+
+/// Rule 10 after an undo of a Delete (#859, `cc bc80afaf…`): the undo adds the torrent back with
+/// its record's `had` taken, and in #859's run no keep filled it in before a file of it was edited and
+/// the service restarted. Adding it back isn't librqbit writing: the edit isn't noted as the
+/// torrent's, and the start checks it. The regular keep is held from the undo on, and the record's
+/// `had` is left as the undo left it in that run (`[]`), which the timing of a loaded machine did.
+#[test]
+fn a_file_edited_after_an_undone_delete_then_a_restart_is_checked_at_the_start() {
+    use Step::*;
+    let steps = [
+        Add { pack: Some(1), paused: true },
+        Add { pack: Some(0), paused: false },
+        Burst(vec![HoldTrash, Delete(1)]),
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Burst(vec![Undo, TrashFiles { id: 1, files: vec![0] }]),
+        ReleaseTrash,
+        Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+    ];
+    replay_with(&steps, |n, sut| match n {
+        4 => sut.rt.block_on(sut.engine().inspect(|actor| actor.keeping_held = true)),
+        6 => sut.rt.block_on(sut.engine().inspect(|actor| actor.torrents.get_mut(&1).expect("back").record.had.clear())),
+        _ => {}
+    });
 }
 
 /// Rule 10 runs only for a torrent that's added: one Missing files at a start keeps what it had, though

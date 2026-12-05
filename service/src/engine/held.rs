@@ -1,10 +1,11 @@
 //! A torrent librqbit has, as Phantom sees it: what it has of each file is told from its pieces.
 
+use std::collections::BTreeSet;
 use std::ops::Deref;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use librqbit::api::TorrentIdOrHash;
-use librqbit::{Api, ManagedTorrent, Session, TorrentStats};
+use librqbit::{Api, ManagedTorrent, Session, TorrentStats, TorrentStatsState};
 
 use super::bitv;
 
@@ -14,11 +15,64 @@ pub struct Held {
     torrent: Arc<ManagedTorrent>,
     /// The session it's in, the only one that tells its pieces.
     session: Weak<Session>,
+    /// What it had of each file as [`Held::written`] last looked: at first, librqbit's own report once
+    /// it's done reading what it had after this add ([`Held::baseline`]). In memory, with this add of it
+    /// alone: a take-out drops it, and nothing else sets it, so nothing done to the record (an undo, a
+    /// let-go, a drive back) makes it say librqbit wrote what it didn't (rule 10, #859).
+    seen: Arc<Mutex<Option<Vec<u64>>>>,
 }
 
 impl Held {
     pub fn new(torrent: Arc<ManagedTorrent>, session: &Arc<Session>) -> Self {
-        Self { torrent, session: Arc::downgrade(session) }
+        Self { torrent, session: Arc::downgrade(session), seen: Arc::default() }
+    }
+
+    /// Takes librqbit's first report of what it has of each file since this add, once it's done reading
+    /// what it had (its saved pieces, or a check): what [`Held::written`] compares with. Once; before
+    /// that, nothing. Each poll asks, so it's taken as early as the actor looks.
+    pub fn baseline(&self) {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen.is_none() {
+            *seen = self.reported();
+        }
+    }
+
+    /// The files librqbit may have written into since this last said (rule 10): while it runs the
+    /// torrent, each of `normal` (those it gets) it hasn't whole, or has more of than then. What it has of
+    /// those is what the next call compares with: the caller keeps their notes anew. None it doesn't get:
+    /// what it writes of a piece one set Off shares goes aside, or into a file it makes, noted Made then.
+    pub fn written(&self, normal: &BTreeSet<usize>) -> BTreeSet<usize> {
+        if self.torrent.live().is_none() {
+            return BTreeSet::new();
+        }
+        self.baseline();
+        let Some(now) = self.reported() else { return BTreeSet::new() };
+        let Ok(lens) = self.torrent.with_metadata(|m| m.file_infos.iter().map(|f| f.len).collect::<Vec<_>>()) else {
+            return BTreeSet::new();
+        };
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(seen) = seen.as_mut() else { return BTreeSet::new() };
+        let written: BTreeSet<usize> = normal
+            .iter()
+            .copied()
+            .filter(|&i| {
+                now.get(i).is_some_and(|&had| lens.get(i).is_some_and(|&len| had < len) || seen.get(i).is_none_or(|&was| had > was))
+            })
+            .collect();
+        for &i in &written {
+            if let (Some(was), Some(had)) = (seen.get_mut(i), now.get(i)) {
+                *was = *had;
+            }
+        }
+        written
+    }
+
+    /// What it has of each file, once librqbit says: not while it reads what it has (a check, or
+    /// sampling its saved pieces), nor once it failed.
+    fn reported(&self) -> Option<Vec<u64>> {
+        let stats = self.stats();
+        let reading = matches!(stats.state, TorrentStatsState::Initializing { .. } | TorrentStatsState::Error);
+        (!reading && !stats.file_progress.is_empty()).then_some(stats.file_progress)
     }
 
     /// librqbit's stats, with what it has of each file counted from the pieces it has (#414).
