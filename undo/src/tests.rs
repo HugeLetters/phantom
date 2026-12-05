@@ -13,9 +13,16 @@ use super::*;
 use machine::every;
 use machine::{DecideRow, Every, Row, decide_table, sequences, table};
 
-/// What an action did so far on one torrent: the items it moved.
+/// What an action did so far on one torrent: the items it moved, and whether a ⌘Z waits for it to
+/// end (a Move to Trash's).
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Run(u8);
+struct Run(u8, bool);
+
+impl Runs for Run {
+    fn waited_for(&self) -> bool {
+        self.1
+    }
+}
 
 /// What undoes an action on one torrent: the items it moved. A partial Delete, which a later
 /// Delete of the same torrent absorbs; a Move to Trash, which absorbs none and is absorbed by none.
@@ -60,7 +67,12 @@ fn on(torrents: &[TorrentId]) -> BTreeSet<TorrentId> {
 }
 
 fn action(torrents: &[TorrentId]) -> E {
-    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Action(torrents.iter().map(|t| (*t, Run(0))).collect()) })
+    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Action(torrents.iter().map(|t| (*t, Run(0, false))).collect()) })
+}
+
+/// A Move to Trash of `torrent`'s files: an action a ⌘Z waits for.
+fn to_trash(torrent: TorrentId) -> E {
+    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Action(BTreeMap::from([(torrent, Run(0, true))])) })
 }
 
 fn command(torrent: TorrentId) -> E {
@@ -126,6 +138,8 @@ every!(State<Run, Entry, Cmd> {
         after(&[action(&[1, 2]), finished(1, 1, 1), UNDO]),
         // 1 a partial Delete of torrent 1, committed; 2 a Delete of torrent 1 running, aborted by ⌘Z.
         after(&[action(&[1]), partial(1, 1), action(&[1]), UNDO]),
+        // A Move to Trash of 1 running, taken by ⌘Z: it runs to its end; a Delete of 2 aborted beside it.
+        after(&[to_trash(1), action(&[2]), UNDO, UNDO]),
         // A selection of 1 and 2 committed, then ⌘Z: its undo running, back on 1, under way on 2.
         after(&[action(&[1, 2]), finished(1, 1, 1), finished(1, 2, 1), UNDO, finished(2, 1, 0)]),
         // A Move to Trash of torrent 1 committed, a Delete of 2 above it, and one of 1 running.
@@ -176,7 +190,7 @@ fn generated_events() -> impl Strategy<Value = E> {
     let reports = (seqs(), torrent()).prop_flat_map(|(seq, t)| {
         prop_oneof![
             entries(t).prop_map(move |entry| Event::Observed(Observed::Finished(seq, t, entry))),
-            Just(Event::Observed(Observed::Moved(seq, t, Run(1)))),
+            Just(Event::Observed(Observed::Moved(seq, t, Run(1, false)))),
             Just(Event::Observed(Observed::Failed(seq, t))),
             Just(Event::Observed(Observed::Refused { seq, torrent: t, why: CantUndo::NotKept })),
             Just(Event::Observed(Observed::Back { seq, torrent: t, stayed: stayed(t) })),
@@ -191,7 +205,7 @@ every!(Event<Run, Entry, Cmd> {
     Event::Command(Command::Refuse(_)) => [refuse()],
     Event::Command(Command::Dequeue(_)) => [1, 2, 3].map(dequeue),
     Event::Observed(Observed::Arrived { .. }) => [action(&[1]), action(&[1, 2]), action(&[]), command(2), alone(1), alone(2)],
-    Event::Observed(Observed::Moved(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Moved(seq, t, Run(1))))),
+    Event::Observed(Observed::Moved(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Moved(seq, t, Run(1, false))))),
     Event::Observed(Observed::Finished(..)) => [1, 2, 3, 4, 99]
         .into_iter()
         .flat_map(|seq| [1, 2].into_iter().flat_map(move |t| [finished(seq, t, 0), finished(seq, t, 2), partial(seq, t)]))
@@ -835,18 +849,19 @@ fn next_starts_each_part_under_way_once_and_aborts_each_aborting_step_once() {
             then: |s, w, d| matches!(d, Some(Do::Start(seq, t)) if s.steps[seq].doing(*t) && !w.started.contains(&(*seq, *t))),
         },
         Row {
-            says: "then one aborting is told to stop, once",
+            says: "then one aborting is told to stop, once, but one a ⌘Z waits for (a Move to Trash)",
             when: |s, w| {
                 s.steps.iter().all(|(seq, st)| st.underway().all(|t| w.started.contains(&(*seq, t))))
-                    && s.steps.iter().any(|(seq, st)| st.phase == StepPhase::Aborting && !w.aborted.contains(seq))
+                    && s.steps.iter().any(|(seq, st)| st.phase == StepPhase::Aborting && st.stopped() && !w.aborted.contains(seq))
             },
-            then: |s, _, d| matches!(d, Some(Do::Abort(seq)) if s.steps[seq].phase == StepPhase::Aborting),
+            then: |s, _, d| matches!(d, Some(Do::Abort(seq)) if s.steps[seq].phase == StepPhase::Aborting && s.steps[seq].stopped()),
         },
         Row {
             says: "else nothing",
             when: |s, w| {
                 s.steps.iter().all(|(seq, st)| {
-                    st.underway().all(|t| w.started.contains(&(*seq, t))) && (st.phase != StepPhase::Aborting || w.aborted.contains(seq))
+                    st.underway().all(|t| w.started.contains(&(*seq, t)))
+                        && (st.phase != StepPhase::Aborting || !st.stopped() || w.aborted.contains(seq))
                 })
             },
             then: |_, _, d| d.is_none(),
@@ -874,6 +889,8 @@ struct Sim {
 enum Op {
     /// A Remove or Delete of a selection: one step.
     Action(BTreeSet<TorrentId>),
+    /// A Move to Trash of the torrent's files: an action a ⌘Z waits for.
+    Trash(TorrentId),
     Command(TorrentId),
     Undo,
     /// The `n`th part under way (of those, by seq and torrent, wrapping) moves an item, or ends,
@@ -901,6 +918,7 @@ fn torrents() -> impl Strategy<Value = BTreeSet<TorrentId>> {
 fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         3 => torrents().prop_map(Op::Action),
+        1 => (0u64..3).prop_map(Op::Trash),
         1 => (0u64..3).prop_map(Op::Command),
         2 => Just(Op::Undo),
         3 => (0usize..6).prop_map(Op::Move),
@@ -926,7 +944,10 @@ impl Sim {
                         self.alone.push(seq);
                     }
                 }
-                Do::Abort(seq) => drop(self.world.aborted.insert(seq)),
+                Do::Abort(seq) => {
+                    assert!(self.state.steps[&seq].stopped(), "a Move to Trash is waited for, not stopped: {seq}");
+                    self.world.aborted.insert(seq);
+                }
             }
         }
     }
@@ -944,10 +965,10 @@ impl Sim {
     /// Part `t` of running step `seq` moves an item: an action's only.
     fn moves(&mut self, seq: u64, t: TorrentId) {
         let Some(Step { what: What::Action(parts), .. }) = self.state.steps.get(&seq) else { return };
-        let Some(Part::Doing(Run(n))) = parts.get(&t) else { return };
-        let n = *n;
+        let Some(Part::Doing(Run(n, waits))) = parts.get(&t) else { return };
+        let (n, waits) = (*n, *waits);
         *self.away.entry(t).or_default() += 1;
-        self.apply(&Event::Observed(Observed::Moved(seq, t, Run(n + 1))));
+        self.apply(&Event::Observed(Observed::Moved(seq, t, Run(n + 1, waits))));
     }
 
     /// Part `t` of running step `seq` ends: an action's with what it moved; an undo's putting it
@@ -956,8 +977,8 @@ impl Sim {
         let Some(step) = self.state.steps.get(&seq).cloned() else { return };
         let event = match (step.what, fail) {
             (What::Action(parts), _) => match parts.get(&t) {
-                Some(Part::Doing(Run(0))) if fail => Event::Observed(Observed::Failed(seq, t)),
-                Some(Part::Doing(Run(n))) => finished(seq, t, *n),
+                Some(Part::Doing(Run(0, _))) if fail => Event::Observed(Observed::Failed(seq, t)),
+                Some(Part::Doing(Run(n, _))) => finished(seq, t, *n),
                 Some(Part::Over(_)) | None => return,
             },
             (What::Undo { parts, .. }, false) => {
@@ -973,7 +994,8 @@ impl Sim {
 
     fn run(&mut self, op: &Op) {
         match op {
-            Op::Action(t) => self.arrive(Arrival::Action(t.iter().map(|t| (*t, Run(0))).collect())),
+            Op::Action(t) => self.arrive(Arrival::Action(t.iter().map(|t| (*t, Run(0, false))).collect())),
+            Op::Trash(t) => self.arrive(Arrival::Action(BTreeMap::from([(*t, Run(0, true))]))),
             Op::Command(t) => self.arrive(Arrival::Command(*t, Cmd(0))),
             Op::Alone(t) => self.arrive(Arrival::Command(*t, Cmd(2))),
             Op::Dequeue(t) => self.apply(&dequeue(*t)),
@@ -1280,6 +1302,27 @@ fn delete_a_delete_b_undo_undo_aborts_b_then_a_and_both_roll_back_at_once() {
     assert_eq!(rollbacks, [(1, StepPhase::Running), (2, StepPhase::Running)], "side by side");
     sim.drain(None);
     assert!(sim.away.values().all(|n| *n == 0));
+}
+
+/// ⌘Z on a Move to Trash still running waits for it (ADR 0015): it isn't stopped, it moves every
+/// item it was asked to, and then its undo puts them all back, in its place on the lanes.
+#[test]
+fn undo_of_a_running_move_to_trash_waits_for_it_then_puts_back_all_it_moved() {
+    let mut sim = Sim::default();
+    sim.run(&Op::Trash(1));
+    sim.moves(1, 1);
+    sim.run(&Op::Undo);
+    assert_eq!(sim.state.steps[&1].phase, StepPhase::Aborting);
+    assert!(sim.state.stack.is_empty(), "off the stack at once");
+    assert!(sim.world.aborted.is_empty(), "not told to stop");
+    sim.moves(1, 1);
+    sim.moves(1, 1);
+    assert_eq!(sim.away[&1], 3, "it went on moving");
+    sim.ends(1, 1, false);
+    assert!(matches!(&sim.state.steps[&1].what, What::Undo { of: 1, parts } if parts[&1] == Part::Doing(entry(1, 3))), "{:?}", sim.state);
+    sim.drain(None);
+    assert_eq!(sim.away[&1], 0);
+    assert_eq!(sim.state.left.back(), Some(&left(1, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })));
 }
 
 /// The user's sequence (#190), on the machine: Move to Trash file 1 of A, file 2 of A, Delete A,

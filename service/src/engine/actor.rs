@@ -243,8 +243,6 @@ pub(super) struct Actor {
     /// Each torrent whose files a Download over them is trashing: its step.
     overs: BTreeMap<TorrentId, u64>,
     /// Each item a Move to Trash moves, by step, as it goes: written ahead into the step.
-    files_went: mpsc::UnboundedReceiver<(u64, TorrentId, Trashed)>,
-    files_went_tx: mpsc::UnboundedSender<(u64, TorrentId, Trashed)>,
     /// The disk of each destination, as the last probe found it; not those that can't be reached.
     pub(super) disks: BTreeMap<AbsolutePath, space::Known>,
     /// The bytes allocated to each file of a torrent that counts on its disk, as the last probe
@@ -529,7 +527,6 @@ impl Actor {
         }
         let (went_tx, went) = mpsc::unbounded_channel();
         let (copied_tx, copied) = mpsc::unbounded_channel();
-        let (files_went_tx, files_went) = mpsc::unbounded_channel();
         let watcher_inbox = inbox.clone();
         let watcher = Watcher::start(move |paths| {
             // A full inbox drops the news; the regular size check catches it.
@@ -594,8 +591,6 @@ impl Actor {
             file_trashes: BTreeMap::new(),
             over_trashing: JoinSet::new(),
             overs: BTreeMap::new(),
-            files_went,
-            files_went_tx,
             disks: BTreeMap::new(),
             allocated: BTreeMap::new(),
             space,
@@ -754,7 +749,6 @@ impl Actor {
                     self.run_steps().await;
                 }
                 Some((id, moved)) = self.went.recv() => self.went(id, moved),
-                Some((seq, id, moved)) = self.files_went.recv() => self.files_went(seq, id, moved),
                 Some(done) = self.putting_back.join_next(), if !self.putting_back.is_empty() => {
                     let Some((seq, id, put)) = came_to(done) else { return };
                     self.put_back_ended(seq, id, put).await;
@@ -1043,7 +1037,6 @@ impl Actor {
                 // Each item a trashing moves is saved as it goes, as before the stop: a stop cut
                 // short (past its deadline, a power cut) still knows where it went.
                 Some((id, moved)) = self.went.recv(), if !self.trashing.is_empty() => self.went(id, moved),
-                Some((seq, id, moved)) = self.files_went.recv(), if !self.file_trashing.is_empty() => self.files_went(seq, id, moved),
                 Some(done) = self.file_trashing.join_next(), if !self.file_trashing.is_empty() => {
                     let Some(ended) = came_to(done) else { return Default::default() };
                     self.files_trashed(ended).await;

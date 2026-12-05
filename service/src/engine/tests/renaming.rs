@@ -413,55 +413,57 @@ async fn aborting(engine: &Engine) {
     panic!("nothing aborting");
 }
 
-/// #335 review: a Move to Trash, then a Rename, both undone: the file put back whole is counted, as
+/// #335 review: a Rename, then a Move to Trash, both undone: the file put back whole is counted, as
 /// when the Rename never came between them, and the torrent ends Seeding without a manual check.
-/// The Rename took the torrent out of librqbit and added it back without what it had of the trashed
-/// file, so the Move to Trash's undo must check the torrent (#328's case, reached another way).
+/// The Move to Trash's undo checks the torrent (ADR 0015), the Rename's adds it back.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_put_back_under_a_rename_is_counted_whichever_order_they_are_undone_in() {
-    for (rename_first, file) in [(false, 0), (false, 1), (false, 2), (true, 0), (true, 1), (true, 2)] {
+async fn a_file_put_back_after_a_rename_is_counted() {
+    for file in 0..3 {
         let dir = temp();
         let engine = engine(dir.path()).await;
         let downloads = dir.path().join("downloads");
         let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
         wait_for(&engine, id, Status::Seeding).await;
         let before = bytes_in(&downloads.join("pack"));
-        match rename_first {
-            false => {
-                engine.command(id, TorrentCommand::TrashFiles { files: vec![file] }).await.unwrap();
-                // The trashed file let go of first: librqbit has the torrent back without its pieces.
-                let let_go = move |a: &mut super::super::actor::Actor| {
-                    let t = &a.torrents[&id];
-                    !t.record.letting_go
-                        // No progress listed yet while librqbit is still starting it.
-                        && t.lib.torrent().is_some_and(|h| h.stats().file_progress.get(file) == Some(&0))
-                };
-                for _ in 0..1000 {
-                    if engine.inspect(let_go).await {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                assert!(engine.inspect(let_go).await, "the trashed file is let go of");
-                engine.command(id, rename("New")).await.unwrap();
-                moved(&engine, id).await;
-            }
-            true => {
-                engine.command(id, rename("New")).await.unwrap();
-                moved(&engine, id).await;
-                engine.command(id, TorrentCommand::TrashFiles { files: vec![file] }).await.unwrap();
-            }
-        }
+        engine.command(id, rename("New")).await.unwrap();
+        moved(&engine, id).await;
+        engine.command(id, TorrentCommand::TrashFiles { files: vec![file] }).await.unwrap();
         for _ in 0..2 {
             engine.undo().await.unwrap();
             moved(&engine, id).await;
         }
-        assert_eq!(bytes_in(&downloads.join("pack")), before, "rename_first {rename_first}: everything is back");
+        assert_eq!(bytes_in(&downloads.join("pack")), before, "file {file}: everything is back");
         wait_for(&engine, id, Status::Seeding).await;
         let counted = engine.details(id).await.unwrap().files.iter().map(|f| f.progress_bytes).collect::<Vec<_>>();
-        assert_eq!(counted, [Some(FULL); 3], "rename_first {rename_first}: the file put back is counted");
+        assert_eq!(counted, [Some(FULL); 3], "file {file}: the file put back is counted");
         engine.stop().await;
     }
+}
+
+/// ADR 0015 (amending ADR 0008's Rename): a Rename drops the undo of a Move to Trash of its torrent
+/// before it, as a Move does: its files would go back under the old name. ⌘Z undoes the Rename, and
+/// the file stays in the Trash, Off; nothing else is on the stack.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rename_drops_the_undo_of_a_move_to_trash_before_it() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
+    assert_eq!(super::stack(&engine).await, [UndoAction::TrashFiles { count: 1 }]);
+    engine.command(id, rename("New")).await.unwrap();
+    moved(&engine, id).await;
+    assert_eq!(super::stack(&engine).await, [UndoAction::Rename], "the Move to Trash's undo is dropped");
+    let left = engine.subscribe().borrow().snapshot.left.clone();
+    assert!(left.iter().any(|l| l.why == Leave::Moved), "dropped as moved: {left:?}");
+    engine.undo().await.unwrap();
+    moved(&engine, id).await;
+    assert!(super::stack(&engine).await.is_empty());
+    let pack = downloads.join("pack");
+    assert!(pack.is_dir() && !pack.join("a.bin").exists(), "the file stays in the Trash");
+    assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Off);
+    engine.stop().await;
 }
 
 /// #335 review, rule 7: a folder made at the new name while the rename runs (after its start found

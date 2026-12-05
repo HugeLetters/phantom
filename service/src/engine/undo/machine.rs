@@ -5,6 +5,14 @@ use proto::TorrentCommand;
 
 use super::{Entry, Running};
 
+/// ⌘Z waits for a Move to Trash still running (ADR 0015): it moves all it was asked to, then its
+/// undo puts them back.
+impl ::undo::Runs for Running {
+    fn waited_for(&self) -> bool {
+        matches!(self.action, proto::UndoAction::TrashFiles { .. })
+    }
+}
+
 impl ::undo::Undoes for Entry {
     fn absorbs(&self, older: &Entry) -> bool {
         Entry::absorbs(self, older)
@@ -81,7 +89,6 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
         id: 9,
         listed: None,
         previous: Vec::new(),
-        moved: Vec::new(),
         asked: Vec::new(),
         renaming: None,
     };

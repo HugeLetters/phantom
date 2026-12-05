@@ -14,8 +14,9 @@
 //! part), then over once every part is: an action is `Committed` with what undoes each part that
 //! changed something (it stays on the stack: one that failed in part holds what did happen), or
 //! `Gone` if none did; an undo or a command just ends. ⌘Z on the action on top: one queued is gone
-//! at once; one running is `Aborting` (each part ends after the item in flight, and what they did
-//! is rolled back in its place in its lanes); one committed gets its undo, a new step, in the
+//! at once; one running is `Aborting` (each part ends after the item in flight, or, one a ⌘Z waits
+//! for ([`Runs`]: a Move to Trash), runs to its end; then what they did is rolled back in its place
+//! in its lanes); one committed gets its undo, a new step, in the
 //! lanes of the torrents it changed. An action rolled back, or whose undo couldn't be carried out,
 //! is gone from the stack: no Undo ever waits for another action.
 //!
@@ -31,7 +32,7 @@
 //! |---|---|---|
 //! | none (the stack empty) | Undo | refused: Nothing |
 //! | an action queued, on top | Undo | gone |
-//! | an action running, on top | Undo | aborting, off the stack |
+//! | an action running, on top | Undo | aborting, off the stack (stopped after the item in flight; one a ⌘Z waits for, a Move to Trash, runs to its end: ADR 0015) |
 //! | an action committed, on top | Undo | off the stack; its undo arrives, a part per torrent it changed |
 //! | an action committed, on top | Refuse(why) | off the stack (left: refused for `why`): its undo can't run now and doesn't wait |
 //! | anything else | Refuse(why) | as for Undo |
@@ -46,7 +47,7 @@
 //! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235, and what stayed in the Trash), else refused for the first part's `why`, else dropped |
 //! | a command running | Finished, Failed | over |
 //! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Refused) | Moved, Finished, Failed, Refused | as it was |
-//! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) | without that part; left with none, off the stack (left: moved) |
+//! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) (a Move or a Rename of t begins) | without that part; left with none, off the stack (left: moved) |
 //! | any | Stopping | the actions and commands queued gone |
 //! | any | Restarting | no command that runs alone joins its lane any more; one queued there leaves it |
 //! | any | Restarted | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone, its action back on the stack at its seq with the parts not over (past [`DEPTH`] the oldest off it); commands that run alone join their lanes again |
@@ -87,6 +88,14 @@ pub trait Undoes: Clone + PartialEq {
     /// Whether it puts files of a torrent still in the list back from the Trash, into the
     /// destination they went from (a Move to Trash's): a Move of that torrent drops it.
     fn files(&self) -> bool;
+}
+
+/// What the machine needs of an action's part under way.
+pub trait Runs {
+    /// Whether a ⌘Z waits for it to end rather than stopping it after the item in flight (a Move to
+    /// Trash's, ADR 0015): it runs to its end, and then its undo runs in its place, as an aborted
+    /// action's rollback does.
+    fn waited_for(&self) -> bool;
 }
 
 /// What the machine needs of a command.
@@ -155,7 +164,8 @@ pub enum Undid {
 pub enum StepPhase {
     Queued,
     Running,
-    /// An action running whose ⌘Z came: it ends after the item in flight, then is rolled back.
+    /// An action running whose ⌘Z came: it ends after the item in flight (one waited for, at its
+    /// end: [`Runs`]), then is rolled back.
     Aborting,
 }
 
@@ -191,6 +201,18 @@ impl<R, E, C> Step<R, E, C> {
             What::Undo { parts, .. } => matches!(parts.get(t), Some(Part::Doing(_))),
             What::Action(_) | What::Command(_) => true,
         })
+    }
+
+    /// Whether a ⌘Z that took it while it ran stops it: an action with a part under way that isn't
+    /// waited for ([`Runs`]).
+    fn stopped(&self) -> bool
+    where
+        R: Runs,
+    {
+        match &self.what {
+            What::Action(parts) => parts.values().filter_map(Part::doing).any(|r| !r.waited_for()),
+            What::Undo { .. } | What::Command(_) => false,
+        }
     }
 
     /// Whether it's a command that runs alone ([`Serial`]).
@@ -588,8 +610,9 @@ pub enum Observed<R, E, C> {
     Back { seq: u64, torrent: TorrentId, stayed: Vec<proto::InTrash> },
     /// Undo step `seq`'s part on `torrent` was refused, for `why`.
     Refused { seq: u64, torrent: TorrentId, why: CantUndo },
-    /// Torrent `t`'s files start moving to another destination (#24): what would put files of it
-    /// back from the Trash would put them in the old one, so it leaves the stack.
+    /// Torrent `t`'s files start moving (#24), to another destination or under a new name (a Rename,
+    /// #331): what would put files of it back from the Trash would put them at its old paths, so it
+    /// leaves the stack (ADR 0015).
     Moving(TorrentId),
     /// The service is stopping: what waits doesn't start, but the undos, which were pressed.
     Stopping,
@@ -804,12 +827,15 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
 }
 
 /// What the actor starts or aborts now, of what it doesn't carry out already: each part of a step
-/// running, then the stop of one aborting.
-pub fn next<R, E, C>(state: &State<R, E, C>, world: &World) -> Option<Do> {
+/// running, then the stop of one aborting, but one a ⌘Z waits for ([`Runs`]).
+pub fn next<R: Runs, E, C>(state: &State<R, E, C>, world: &World) -> Option<Do> {
     let start =
         state.steps.iter().find_map(|(seq, s)| s.underway().find(|t| !world.started.contains(&(*seq, *t))).map(|t| Do::Start(*seq, t)));
     start.or_else(|| {
-        state.steps.iter().find_map(|(seq, s)| (s.phase == StepPhase::Aborting && !world.aborted.contains(seq)).then_some(Do::Abort(*seq)))
+        state
+            .steps
+            .iter()
+            .find_map(|(seq, s)| (s.phase == StepPhase::Aborting && s.stopped() && !world.aborted.contains(seq)).then_some(Do::Abort(*seq)))
     })
 }
 
@@ -917,7 +943,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
 pub struct Steps<R, E, C>(std::marker::PhantomData<(R, E, C)>);
 
 #[cfg(test)]
-impl<R: Clone, E: Undoes, C: Serial> machine::Machine for Steps<R, E, C> {
+impl<R: Clone + Runs, E: Undoes, C: Serial> machine::Machine for Steps<R, E, C> {
     type State = State<R, E, C>;
     type Event = Event<R, E, C>;
     type Refusal = Refusal;

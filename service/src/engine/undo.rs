@@ -76,12 +76,10 @@ pub struct Running {
     /// How its torrent was listed when the command came, as [`Entry::listed`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<Seen>,
-    /// A Move to Trash's, once it starts: each file asked about with the priority it had, and each
-    /// item moved so far, written ahead as it goes, so a crash still knows what to put back.
+    /// A Move to Trash's, once it starts: each file asked about with the priority it had. What it
+    /// moves isn't written ahead: a crash drops it (ADR 0015).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous: Vec<(usize, Priority, PathBuf)>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub moved: Vec<Trashed>,
     /// A Move to Trash's files, by index, as asked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asked: Vec<usize>,

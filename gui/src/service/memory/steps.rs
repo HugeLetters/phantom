@@ -30,6 +30,13 @@ pub(super) struct Run {
     pub rename: Option<String>,
 }
 
+/// As the engine's: ⌘Z waits for a Move to Trash still running (ADR 0015).
+impl undo::Runs for Run {
+    fn waited_for(&self) -> bool {
+        matches!(self.action, UndoAction::TrashFiles { .. })
+    }
+}
+
 pub(super) type Machine = undo::State<Run, Left, TorrentCommand>;
 
 /// How the parts of an undo went so far, by the seq of the action it takes back.
@@ -485,6 +492,8 @@ impl MemoryService {
         }
         let (how, failed) = match self.rename(id, &name) {
             Ok(Some(was)) => {
+                // As the engine's: its files moved, so a Move to Trash's undo of it is dropped (ADR 0015).
+                self.decide(Observed::Moving(id));
                 let left = Left { renamed: Some(was), ..self.keep(id, UndoAction::Rename) };
                 (Observed::Finished(seq, id, Some(left)), None)
             }

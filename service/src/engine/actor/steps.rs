@@ -628,7 +628,7 @@ impl Actor {
             _ => l,
         });
         let listed = listed.map(|l| Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..l } });
-        Running { action, name, info_hash, id, listed, previous: Vec::new(), moved: Vec::new(), asked, renaming: None }
+        Running { action, name, info_hash, id, listed, previous: Vec::new(), asked, renaming: None }
     }
 
     /// Starts each part the machine says to, and stops each step it says to abort: after every message
@@ -791,7 +791,6 @@ impl Actor {
             id,
             listed: entry.listed.clone(),
             previous: Vec::new(),
-            moved: Vec::new(),
             asked: Vec::new(),
             renaming: None,
         };

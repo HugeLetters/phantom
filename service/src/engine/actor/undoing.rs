@@ -42,9 +42,6 @@ impl Actor {
         while let Ok((id, moved)) = self.went.try_recv() {
             self.went(id, moved);
         }
-        while let Ok((seq, id, moved)) = self.files_went.try_recv() {
-            self.files_went(seq, id, moved);
-        }
         message
     }
 
@@ -649,35 +646,27 @@ impl Actor {
         Ok(())
     }
 
-    /// The actions a crash cut short, found at start, other than a Delete `run` finishes: a Move to
-    /// Trash ends with what it moved, as written ahead; any other changed nothing yet and goes.
+    /// The actions a crash cut short, found at start, other than a Delete `run` finishes: a Rename
+    /// as its record says; a Move to Trash is dropped, what went in the Trash (ADR 0015); any other
+    /// changed nothing yet and goes.
     pub(super) fn end_cut_short(&mut self) {
-        let running: Vec<(u64, undo::Running, bool)> = self
+        let running: Vec<(u64, undo::Running)> = self
             .steps
             .machine()
             .steps
             .iter()
             .flat_map(|(seq, s)| match (&s.what, s.phase) {
                 (What::Action(parts), StepPhase::Running | StepPhase::Aborting) => {
-                    parts.values().filter_map(|p| p.doing()).map(|r| (*seq, r.clone(), s.phase == StepPhase::Aborting)).collect()
+                    parts.values().filter_map(|p| p.doing()).map(|r| (*seq, r.clone())).collect()
                 }
                 (What::Action(_), StepPhase::Queued) | (What::Undo { .. } | What::Command(_), _) => Vec::new(),
             })
             .collect();
-        for (seq, r, aborted) in running {
-            // One aborted puts each file's priority back even with nothing moved, as it does live.
-            match (r.action, aborted || !r.moved.is_empty()) {
-                (UndoAction::TrashFiles { .. }, true) => {
-                    let action = UndoAction::TrashFiles { count: r.moved.len() };
-                    // Cut short by a crash: the notes of what went aren't known; its check judges them.
-                    let back = Back::Files { previous: r.previous, notes: Default::default() };
-                    let entry = Entry { action, name: r.name, info_hash: r.info_hash, id: r.id, back, put_back: r.moved, listed: r.listed };
-                    let ended = self.end(seq, r.id, Over::Finished(Some(entry)));
-                    self.steps.unanswered(ended);
-                }
+        for (seq, r) in running {
+            match r.action {
                 // A Rename (#331) whose record names its new name renamed it, or will once a start
                 // finishes its move; any other went back, or never began.
-                (UndoAction::Rename, _) => {
+                UndoAction::Rename => {
                     let renaming = r.renaming.as_ref();
                     let now = self.torrents.get(&r.id).and_then(|t| t.record.disk_name());
                     let over = match (renaming.and_then(|n| n.was.clone()), renaming.is_some_and(|n| Some(&n.to) == now.as_ref())) {
@@ -696,9 +685,10 @@ impl Actor {
                     self.steps.unanswered(ended);
                 }
                 // Finished at start, by its step (`run`): the torrent is Deleting again.
-                (UndoAction::Delete, _)
-                    if self.torrents.get(&r.id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. })) => {}
-                (UndoAction::TrashFiles { .. } | UndoAction::Remove | UndoAction::Delete, _) => {
+                UndoAction::Delete if self.torrents.get(&r.id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. })) => {}
+                // A Move to Trash cut short is dropped (ADR 0015), whether or not a ⌘Z waited for it:
+                // what went stays in the Trash, Off, and its check (rule 10) judges the torrent.
+                UndoAction::TrashFiles { .. } | UndoAction::Remove | UndoAction::Delete => {
                     let ended = self.end(seq, r.id, Over::Failed);
                     self.steps.unanswered(ended);
                 }
