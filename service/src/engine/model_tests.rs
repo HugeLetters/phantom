@@ -790,11 +790,20 @@ impl Pack {
         (0..FILES).filter(|&f| disk[f] != OnDisk::Absent && !noted(f)).collect()
     }
 
-    /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
-    /// pieces librqbit saved, it's checked in full instead (#393). One a check read during this step
-    /// (`Note::Read`) is the one there: checked already, it isn't checked again (#693).
+    /// Whether a file it gets is at its path that isn't the one noted (`inodes`): a Ready torrent's
+    /// cancelled check adds it back with the pieces it had, but checks it in full instead for such a
+    /// file (#393). An edit in place isn't seen: the cancel leaves it as it was (rule 5). One a check
+    /// read during this step (`Note::Read`) is the one there.
+    fn replaced(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> bool {
+        (0..FILES)
+            .any(|f| !self.off[f] && disk[f] != OnDisk::Absent && !matches!(self.noted[f], Note::Read) && !self.noted[f].names(inodes[f]))
+    }
+
+    /// Whether a file it gets isn't as its note keeps it (rule 10's compare: another file, or the same
+    /// one written since): added back with the pieces librqbit saved after a start, it's checked in full
+    /// instead (#393). One a check read during this step (`Note::Read`) is the one there: checked
+    /// already, it isn't checked again (#693).
     fn differs(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
-        // As rule 10's compare: another file, or the same one written since its note (its stamp).
         (0..FILES).any(|f| {
             !self.off[f]
                 && disk[f] != OnDisk::Absent
@@ -844,13 +853,13 @@ impl Pack {
     /// from a check Phantom started; Ready with the pieces it had, added back with them (a file at its path
     /// that isn't the one noted makes that a check in full, #393); or missing the same files, or with the
     /// same files not its own, out of librqbit with nothing saved (#897).
-    fn cancel(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>, held: bool) {
+    fn cancel(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], held: bool) {
         self.asked = false;
         if !std::mem::take(&mut self.checking) {
             return;
         }
         match std::mem::take(&mut self.was) {
-            Was::Ready if self.differs(disk, inodes, stamps) => self.check(disk, folder, inodes, held),
+            Was::Ready if self.replaced(disk, inodes) => self.check(disk, folder, inodes, held),
             Was::Ready => self.uncounted.clear(),
             // The check's add dropped what librqbit had saved of its pieces, and nothing puts it back:
             // once it's added again it's checked in full (#897).
@@ -1052,8 +1061,7 @@ impl Model {
             }
             _ => [false; FILES],
         };
-        let (disk, folder, inodes, held, made, stamps) =
-            (&mut self.disk, &mut self.folder, &mut self.inodes, self.checks_held, &mut self.made, &self.stamps);
+        let (disk, folder, inodes, held, made) = (&mut self.disk, &mut self.folder, &mut self.inodes, self.checks_held, &mut self.made);
         let Some(torrent) = self.torrents.get_mut(&id) else { return Answer::Err };
         let p = match torrent {
             Torrent::Magnet if matches!(step, Step::Remove(_) | Step::Delete(_)) => {
@@ -1086,7 +1094,7 @@ impl Model {
             Step::Resume(_) if matches!(p.status(), Status::FilesDontMatch) => return Answer::Err,
             // Only a check under way is cancelled.
             Step::CancelCheck(_) if !p.checking => return Answer::Err,
-            Step::CancelCheck(_) => p.cancel(&mut disk[pack], &mut folder[pack], &inodes[pack], stamps, held),
+            Step::CancelCheck(_) => p.cancel(&mut disk[pack], &mut folder[pack], &inodes[pack], held),
             Step::Pause(_) => p.running = false,
             Step::Resume(_) => {
                 let started = !p.running && !p.checking;
@@ -4640,6 +4648,15 @@ fn an_edited_file_is_checked_when_a_torrent_out_of_librqbit_is_added_back() {
         Burst(vec![Edit { pack: 0, file: 2 }, Kill]),
         SetPriority { id: 0, file: 0, priority: Priority::Off },
     ]);
+}
+
+/// Rule 5: a Check of a seeding torrent cancelled puts it back as it was, with the pieces it had. A
+/// file edited in place while it ran isn't caught till the next start (rule 2's cost), so it seeds on.
+/// (PR #905's own Long runs, `cc 1f950a5b…`.)
+#[test]
+fn a_cancelled_check_of_a_seeding_torrent_leaves_an_edit_in_place_for_the_next_start() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, HoldChecks, Burst(vec![Edit { pack: 0, file: 2 }, Check(0)]), CancelCheck(0)]);
 }
 
 /// #773 cause 9 (`cc 4e675401…`): a destination back with checks held, its gone file set Off after: the
