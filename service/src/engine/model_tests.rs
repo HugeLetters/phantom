@@ -443,11 +443,13 @@ fn p_of(torrents: &BTreeMap<TorrentId, Torrent>, id: TorrentId) -> &Pack {
     }
 }
 
-/// What Delete trashes of a pack: its folder whole, or a file of it.
+/// What Delete trashes of a pack: its folder whole, or a file of it, or a file's stub in Phantom's
+/// folder (rule 6: the torrent's own, which the model keeps no bytes of and the trash's view skips).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Item {
     Folder,
     File(usize),
+    Stub(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1416,18 +1418,23 @@ impl Model {
             Torrent::Pack(p) if !p.leaves(&self.disk[pack], &self.inodes[pack]).is_empty() => Some(p.noted),
             _ => None,
         });
+        // A stub that holds something is at its torrent's path in place of its file (rule 6).
+        let stubs: [bool; FILES] = match self.torrents.get(&id) {
+            Some(Torrent::Pack(p)) => std::array::from_fn(|f| p.stubbed[f] && p.stub[f] != Held::No),
+            _ => [false; FILES],
+        };
+        let each = |taken: &dyn Fn(usize) -> bool| -> Vec<Item> {
+            (0..FILES).filter_map(|f| if stubs[f] { Some(Item::Stub(f)) } else { taken(f).then_some(Item::File(f)) }).collect()
+        };
         let items: Vec<Item> = if !self.folder[pack] {
             Vec::new()
         } else if let Some(noted) = theirs {
             let inodes = self.inodes[pack];
-            (0..FILES)
-                .filter(|&f| self.disk[pack][f] != OnDisk::Absent && (noted[f] == Note::Read || noted[f].names(inodes[f])))
-                .map(Item::File)
-                .collect()
+            each(&|f| self.disk[pack][f] != OnDisk::Absent && (noted[f] == Note::Read || noted[f].names(inodes[f])))
         } else if !self.mine[pack] {
             vec![Item::Folder]
         } else {
-            (0..FILES).filter(|&f| self.disk[pack][f] != OnDisk::Absent).map(Item::File).collect()
+            each(&|f| self.disk[pack][f] != OnDisk::Absent)
         };
         let kept = self.kept(pack);
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
@@ -1477,6 +1484,7 @@ impl Model {
         let files: Vec<usize> = match item {
             Item::Folder => (0..FILES).filter(|&f| self.disk[pack][f] != OnDisk::Absent).collect(),
             Item::File(f) => vec![f],
+            Item::Stub(_) => Vec::new(),
         };
         let n = self.next_item;
         self.next_item += 1;
@@ -1910,6 +1918,8 @@ impl Model {
         match went.item {
             Item::File(f) => self.disk[k][f] != OnDisk::Absent && self.inodes[k][f] == went.files[0].1,
             Item::Folder => self.folder[k] && self.folder_ids[k] == went.folder,
+            // Nothing else is ever put at a stub's path: it's back only once put back.
+            Item::Stub(_) => false,
         }
     }
 
@@ -1933,6 +1943,10 @@ impl Model {
                 Did::PutBack
             }
             Item::File(_) => Did::Stays,
+            Item::Stub(_) => {
+                self.in_trash.remove(at);
+                Did::PutBack
+            }
             Item::Folder if !self.folder[k] => {
                 let t = self.in_trash.remove(at);
                 for &(f, on_disk) in &t.files {
@@ -2113,6 +2127,7 @@ impl Model {
             let left = pending.items.iter().any(|item| match item {
                 Item::Folder => disk.iter().any(|d| *d != OnDisk::Absent),
                 Item::File(f) => disk[*f] != OnDisk::Absent,
+                Item::Stub(_) => false,
             });
             let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) else { unreachable!() };
             (p.deleting, p.delete_failed) = (false, true);
@@ -2628,9 +2643,10 @@ impl ReferenceStateMachine for EngineModel {
         let at_paths: Vec<(usize, Option<usize>)> = model
             .in_trash
             .iter()
-            .map(|t| match t.item {
-                Item::File(f) => (t.pack, Some(f)),
-                Item::Folder => (t.pack, None),
+            .filter_map(|t| match t.item {
+                Item::File(f) => Some((t.pack, Some(f))),
+                Item::Folder => Some((t.pack, None)),
+                Item::Stub(_) => None,
             })
             .collect();
         if !at_paths.is_empty() {
@@ -3189,6 +3205,7 @@ impl ReferenceStateMachine for EngineModel {
                 p.items[..p.done].iter().flat_map(move |item| match item {
                     Item::Folder => (0..FILES).map(|f| (p.pack, f)).collect::<Vec<_>>(),
                     Item::File(f) => vec![(p.pack, *f)],
+                    Item::Stub(_) => Vec::new(),
                 })
             })
             .collect();
@@ -7585,4 +7602,18 @@ fn a_cancelled_check_of_a_gone_file_set_normal_again_puts_it_back_as_it_was() {
             CancelCheck(0),
         ]);
     }
+}
+
+/// Rule 6: a file found not the torrent's, then set Off, is read and stubbed, its first piece (still the
+/// torrent's) copied into the stub. A Delete held at the trash's gate takes the stub first, as the
+/// torrent's own, and leaves the person's file where it is.
+#[test]
+fn a_delete_takes_the_stub_of_an_off_file_edited_and_leaves_the_file() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Check(0)]),
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::HoldTrash,
+        Step::Delete(0),
+    ]);
 }
