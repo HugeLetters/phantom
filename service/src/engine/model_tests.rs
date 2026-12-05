@@ -790,12 +790,29 @@ impl Pack {
         (0..FILES).filter(|&f| disk[f] != OnDisk::Absent && !noted(f)).collect()
     }
 
-    /// Whether a file it gets is at its path that isn't the one noted (`inodes`): added back with the
-    /// pieces librqbit saved, it's checked in full instead (#393). One a check read during this step
-    /// (`Note::Read`) is the one there: checked already, it isn't checked again (#693).
-    fn differs(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> bool {
+    /// Whether a file it gets is at its path that isn't the one noted (`inodes`): a Ready torrent's
+    /// cancelled check adds it back with the pieces it had, but checks it in full instead for such a
+    /// file (#393). An edit in place isn't seen: the cancel leaves it as it was (rule 5). One a check
+    /// read during this step (`Note::Read`) is the one there.
+    fn replaced(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> bool {
         (0..FILES)
             .any(|f| !self.off[f] && disk[f] != OnDisk::Absent && !matches!(self.noted[f], Note::Read) && !self.noted[f].names(inodes[f]))
+    }
+
+    /// Whether a file it gets isn't as its note keeps it (rule 10's compare: another file, or the same
+    /// one written since): added back with the pieces librqbit saved after a start, it's checked in full
+    /// instead (#393). One a check read during this step (`Note::Read`) is the one there: checked
+    /// already, it isn't checked again (#693).
+    fn differs(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
+        (0..FILES).any(|f| {
+            !self.off[f]
+                && disk[f] != OnDisk::Absent
+                && match self.noted[f] {
+                    Note::Read => false,
+                    Note::None => true,
+                    Note::Of(i, kept) => i != inodes[f] || kept != stamp(stamps, i),
+                }
+        })
     }
 
     /// Rule 10 written out (not a call to `notes::start_checks`): a file at its path that its note doesn't
@@ -842,7 +859,7 @@ impl Pack {
             return;
         }
         match std::mem::take(&mut self.was) {
-            Was::Ready if self.differs(disk, inodes) => self.check(disk, folder, inodes, held),
+            Was::Ready if self.replaced(disk, inodes) => self.check(disk, folder, inodes, held),
             Was::Ready => self.uncounted.clear(),
             // The check's add dropped what librqbit had saved of its pieces, and nothing puts it back:
             // once it's added again it's checked in full (#897).
@@ -889,6 +906,8 @@ impl Pack {
             disk[f] = OnDisk::Sparse;
             *folder = true;
             inodes[f] = made.one();
+            // Open, so `open_files` keeps its number: the file the note names (rule 1).
+            self.open[f] = Some(inodes[f]);
             self.noted[f] = Note::Of(inodes[f], 0);
         }
         self.check(disk, folder, inodes, held);
@@ -1730,7 +1749,7 @@ impl Model {
                     p.unchecked &= p.missing.is_empty();
                     p.missing.clear();
                     // A file it gets that isn't the one noted is checked in full, as at a restart (#393, #374).
-                    let differs = p.differs(disk, &self.inodes[p.pack]);
+                    let differs = p.differs(disk, &self.inodes[p.pack], &self.stamps);
                     if checking || was_unavailable || ((checked || made_again || changed || differs) && !p.unchecked) {
                         p.check(disk, &mut self.folder[p.pack], &self.inodes[p.pack], held);
                     }
@@ -2409,9 +2428,10 @@ impl ReferenceStateMachine for EngineModel {
             elsewhere: [false; PACKS],
             away: [[OnDisk::Absent; FILES]; PACKS],
             away_inodes: [[0; FILES]; PACKS],
-            inodes: [[0; FILES]; PACKS],
+            // Each file its own: an edit of one changes no other's stamp (rule 10).
+            inodes: std::array::from_fn(|k| std::array::from_fn(|f| (k * FILES + f + 1) as u32)),
             stamps: BTreeMap::new(),
-            made: Made::default(),
+            made: Made { last: (PACKS * FILES) as u32 },
             went: BTreeMap::new(),
             folder_ids: [0; PACKS],
             folder_back: [false; PACKS],
@@ -3427,7 +3447,7 @@ impl Model {
                 && !p.delete_failed
                 && !p.deleting
                 && p.dont_match.is_empty();
-            if p.out && ready && (p.unsaved || p.differs(&self.disk[k], &self.inodes[k])) {
+            if p.out && ready && (p.unsaved || p.differs(&self.disk[k], &self.inodes[k], &self.stamps)) {
                 // Out of librqbit since a restart, Ready again (a missing file set Off): added, checked in
                 // full as a file it gets isn't the one noted (#393, #663).
                 p.check(&mut self.disk[k], &mut self.folder[k], &self.inodes[k], self.checks_held);
@@ -3531,7 +3551,7 @@ impl Model {
                 }
                 gone.into_iter().for_each(|f| p.lets_go(f));
                 // Out of librqbit since a restart or a Move, `reopen` adds it, as it would have.
-                match p.differs(&self.disk[k], &self.inodes[k]) {
+                match p.differs(&self.disk[k], &self.inodes[k], &self.stamps) {
                     _ if p.out => {}
                     true => p.check(&mut self.disk[k], &mut self.folder[k], &self.inodes[k], self.checks_held),
                     false => p.reopens = true,
@@ -4575,6 +4595,58 @@ fn a_destination_back_with_a_file_edited_before_it_went_is_checked() {
         HoldChecks,
         Burst(vec![Edit { pack: 0, file: 2 }, DestinationGone { pack: 0 }]),
         DestinationBack { pack: 0 },
+    ]);
+}
+
+/// #773: a file of a paused torrent put back by hand, then Resume with checks held: the grant makes the
+/// files that aren't there, and notes them as made (rule 1), so the check that ends finds them Phantom's
+/// own, zeros to download into (rule 2). The model gave them other numbers once the step ended, and its
+/// notes named none: Files don't match.
+#[test]
+fn files_a_resume_makes_while_its_check_is_held_are_its_own() {
+    use Step::*;
+    replay(&[
+        Relocate { pack: 0 },
+        Add { pack: Some(0), paused: true },
+        Burst(vec![
+            DeleteFile { pack: 0, file: 0 },
+            DeleteFile { pack: 0, file: 1 },
+            PutBack { pack: 0, file: 1 },
+            HoldChecks,
+            Resume(0),
+            ReleaseChecks,
+        ]),
+    ]);
+}
+
+/// #773 (`cc ac56b30a…`): a file moved to the Trash, put back by an undo cut short (still Off, no note),
+/// then edited, and a restart: only the edited file changed, and an Off file with no note starts no
+/// Check (rule 10), so it counts nothing of it once set Normal. The model's files all had one number,
+/// so the edit changed every note's stamp, and its start checked.
+#[test]
+fn an_edit_of_an_off_file_with_no_note_starts_no_check() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        TrashFiles { id: 0, files: vec![1] },
+        UndoCutShort,
+        Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
+    ]);
+}
+
+/// #773 (`cc 00552fc4…`, `168c37b7…`): a file edited in place, then a crash, while a file is gone: its
+/// gone file set Off, the torrent is Ready again and added back, and its edited file isn't as its note
+/// keeps it (rule 10), so it's checked: Files don't match. The model compared only which file is there,
+/// not its stamp, and seeded the edited file.
+#[test]
+fn an_edited_file_is_checked_when_a_torrent_out_of_librqbit_is_added_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+        Burst(vec![Edit { pack: 0, file: 2 }, Kill]),
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
     ]);
 }
 
