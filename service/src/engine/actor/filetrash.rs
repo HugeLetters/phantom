@@ -37,6 +37,13 @@ pub(super) struct Pending {
     pub stop: Arc<AtomicBool>,
 }
 
+impl Pending {
+    /// The files it takes, by index: set Off, gone for rule 6 till it ends (`Actor::off_gone`).
+    pub fn files(&self) -> BTreeSet<usize> {
+        self.previous.iter().map(|(i, _, _)| *i).collect()
+    }
+}
+
 /// How a trashing ended: of how many items it planned, what went and what didn't.
 pub(super) struct Ended {
     pub id: TorrentId,
@@ -47,19 +54,16 @@ impl Actor {
     /// TrashFiles, step `seq`: those of `indices` on disk Off, then to the Trash; nothing for the
     /// others.
     pub(super) async fn trash_files(&mut self, id: TorrentId, seq: u64, indices: Vec<usize>) {
-        match self.start_trashing_files(id, seq, indices).await {
-            Ok((previous, notes, stop)) => drop(self.file_trashes.insert(id, Pending { seq, previous, notes, stop })),
-            Err(e) => self.step_ended(seq, id, Over::Failed, Err(e)),
+        if let Err(e) = self.start_trashing_files(id, seq, indices).await {
+            self.file_trashes.remove(&id);
+            self.step_ended(seq, id, Over::Failed, Err(e));
         }
     }
 
-    /// Decides and sets the files Off, then starts the move: the priorities they had, and its stop.
-    async fn start_trashing_files(
-        &mut self,
-        id: TorrentId,
-        step: u64,
-        indices: Vec<usize>,
-    ) -> Result<(Vec<(usize, Priority, PathBuf)>, BTreeMap<usize, Note>, Arc<AtomicBool>), Failure> {
+    /// Decides the files, and is pending (`file_trashes`) before it sets them Off: they're gone for
+    /// rule 6 from then on, so the torrent doesn't start before their let-go (`Actor::off_gone`). Then
+    /// starts the move.
+    async fn start_trashing_files(&mut self, id: TorrentId, step: u64, indices: Vec<usize>) -> Result<(), Failure> {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
         #[cfg(test)]
@@ -88,24 +92,24 @@ impl Actor {
         let chosen: Vec<PathBuf> = previous.iter().map(|(_, _, path)| path.clone()).collect();
         // Off first: a file that goes while it's Normal would make the torrent Missing files.
         let chosen_indices: Vec<usize> = previous.iter().map(|(i, _, _)| *i).collect();
+        let stop = Arc::new(AtomicBool::new(false));
+        self.file_trashes.insert(id, Pending { seq: step, previous: previous.clone(), notes, stop: stop.clone() });
         self.set_priority(id, &chosen_indices, Priority::Off).await?;
         let (trash, progress) = (self.trash.clone(), self.progress.clone());
         // librqbit may be checking it, or still writing: each file moves with none of that under way,
         // and is closed as it goes (`Trashed::take`), so nothing reaches it in the Trash.
         let trashed = self.guard.trashed().clone();
         let files: Vec<(usize, PathBuf)> = previous.iter().map(|(i, _, path)| (*i, path.clone())).collect();
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopping = stop.clone();
         self.file_trashing.spawn_blocking(move || {
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let plan = trash::plan_files(&location, &chosen, single);
-                trashed.take(&hash, &plan, &files, &trash, |_| progress.made(), &stopping)
+                trashed.take(&hash, &plan, &files, &trash, |_| progress.made(), &stop)
             }));
             let failed = |path: &PathBuf| (path.clone(), KeptWhy::Failed { detail: "trashing stopped".into() });
             let carried = carried.unwrap_or_else(|_| trash::Carried { moved: Vec::new(), kept: chosen.iter().map(failed).collect() });
             Ended { id, carried }
         });
-        Ok((previous, notes, stop))
+        Ok(())
     }
 
     /// Changes what running action `seq`'s part on torrent `id` holds, written ahead.

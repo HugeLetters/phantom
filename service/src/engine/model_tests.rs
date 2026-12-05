@@ -3576,6 +3576,14 @@ impl Model {
     /// torrent's own, and its files don't match (gate PR 6, default deny).
     fn grant_running(&mut self, only: Option<TorrentId>) {
         let held = self.checks_held;
+        // The files a held Move to Trash takes, by torrent: gone for rule 6 till it ends, those still
+        // to go as well as the one it took (#773 `be22d24f`).
+        let going: BTreeSet<(TorrentId, usize)> = self
+            .pending
+            .iter()
+            .filter_map(|w| Some((w.id, w.trash.as_ref()?)))
+            .flat_map(|(id, run)| run.previous.iter().map(move |(f, _)| (id, *f)))
+            .collect();
         for (id, t) in &mut self.torrents {
             let Torrent::Pack(p) = t else { continue };
             if only.is_some_and(|only| only != *id) {
@@ -3585,8 +3593,10 @@ impl Model {
                 continue;
             }
             // Rule 6, the gate's `Start` row: not while a file set Off that librqbit has is gone (to the
-            // Trash, say), till it's let go of (`let_go_off_and_gone`): after a Move to Trash, once it ends.
-            if (0..FILES).any(|f| p.off[f] && p.have[f].any() && self.disk[p.pack][f] == OnDisk::Absent) {
+            // Trash, say) or being taken there, till it's let go of (`let_go_off_and_gone`): after a Move
+            // to Trash, once it ends.
+            let gone = |f: usize| self.disk[p.pack][f] == OnDisk::Absent || going.contains(&(*id, f));
+            if (0..FILES).any(|f| p.off[f] && p.have[f].any() && gone(f)) {
                 continue;
             }
             // The file librqbit has open of one it gets is gone from its path (the person's, deleted by

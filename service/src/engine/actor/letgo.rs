@@ -132,9 +132,14 @@ impl Actor {
     }
 
     /// The files of torrent `id` that it's to let go of: set Off, not at their paths (deleted or
-    /// moved away by hand, or to the Trash), with a piece librqbit has wholly inside them. A piece
-    /// shared with a neighbour doesn't count: one the torrent gets downloads it again after a let-go.
-    /// Read each time, never stored. None of one librqbit doesn't hold, or whose destination is away.
+    /// moved away by hand, or to the Trash), or being taken there by a Move to Trash under way, with
+    /// a piece librqbit has wholly inside them. A piece shared with a neighbour doesn't count: one the
+    /// torrent gets downloads it again after a let-go. Read each time, never stored. None of one
+    /// librqbit doesn't hold, or whose destination is away.
+    ///
+    /// One a Move to Trash is taking counts from the moment it's set Off till the move ends, not once
+    /// a size check sees it go: the torrent doesn't start till the step lets go of it (rule 6, #773
+    /// `be22d24f`). One the Trash refused is at its path still, as the step's size check finds.
     pub(in super::super) fn off_gone(&self, id: TorrentId) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.get(&id) else { return BTreeSet::new() };
         let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return BTreeSet::new() };
@@ -145,7 +150,9 @@ impl Actor {
         // pieces hold is a piece of its own.
         let (had, shared) = (handle.stats().file_progress, info.shared_bytes());
         let whole = |i: usize| !info.files[i].padding && had.get(i).is_some_and(|had| *had > shared[i]);
-        (0..info.files.len()).filter(|&i| !torrent.record.gets(i) && !torrent.there.contains(&i) && whole(i)).collect()
+        let going = self.file_trashes.get(&id).map(|trashing| trashing.files()).unwrap_or_default();
+        let gone = |i: usize| !torrent.there.contains(&i) || going.contains(&i);
+        (0..info.files.len()).filter(|&i| !torrent.record.gets(i) && gone(i) && whole(i)).collect()
     }
 
     /// Whether torrent `id` can be taken out of librqbit now: librqbit has it, not checking it, it's
