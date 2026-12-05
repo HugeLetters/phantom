@@ -1241,6 +1241,17 @@ impl Sut {
         let disk = disk.lock().unwrap();
         self.removed(pack, delete, &disk);
         drop(disk);
+        // An add that waited behind the move: answered before the Remove took the torrent out (in
+        // the list then), or after (a new one).
+        let (behind, others) = std::mem::take(&mut self.waiting).into_iter().partition(|(p, _)| *p == pack);
+        self.waiting = others;
+        for (_, waiting) in behind {
+            let added = self.rt.block_on(async { tokio::time::timeout(SETTLE, waiting).await }).expect("every add is answered");
+            match added.unwrap().unwrap() {
+                added if added.already_existed && added.id == id => {}
+                added => self.added(pack, added),
+            }
+        }
         self.adds_answered();
     }
 
