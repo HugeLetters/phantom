@@ -741,3 +741,191 @@ fn each_file_a_moves_blocking_steps_go_through_counts_as_progress() {
         step("remove_old", before);
     }
 }
+
+thread_local! {
+    /// A drive with no exclusive rename, as this thread's [`rename_excl`] finds it.
+    pub(super) static NO_EXCLUSIVE_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Staged, [`set_up`]'s files on a drive with no exclusive rename.
+fn staged_on_exfat(dir: &Path, theirs: Option<&[u8]>) -> (Plan, Trash) {
+    let (mut plan, trash, _) = set_up(dir, None, theirs, false);
+    staged(&mut plan);
+    NO_EXCLUSIVE_RENAME.set(true);
+    (plan, trash)
+}
+
+/// #904: a drive with no exclusive rename (exFAT) takes each file by a copy made with `O_EXCL`;
+/// the staged names stay until the landing is written ahead, then go with the notes.
+#[test]
+fn a_drive_with_no_exclusive_rename_lands_by_copy_and_ends_in_one_destination() {
+    assert!(excl_unsupported(&std::io::Error::from_raw_os_error(libc::ENOTSUP)));
+    assert!(!excl_unsupported(&std::io::Error::from_raw_os_error(libc::EXDEV)));
+    assert!(!excl_unsupported(&std::io::Error::from_raw_os_error(libc::EEXIST)));
+
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, trash) = staged_on_exfat(dir.path(), None);
+    let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+    NO_EXCLUSIVE_RENAME.set(false);
+    assert_eq!(landed.items.len(), 3);
+    for (n, path) in files() {
+        assert!(holds(&plan.to.join(&path), &bytes(n)), "{path:?} copied");
+        assert!(holds(&plan.staged(plan.items.iter().find(|i| i.index == n).unwrap()), &bytes(n)), "{path:?} still staged");
+    }
+    assert_eq!(remove_old(&plan, &trash, &Progress::default()), Vec::<String>::new());
+    assert!(!plan.staging.exists(), "nothing staged, no note left");
+    assert!(!plan.from.join("t").exists(), "nothing left behind");
+    for (n, path) in files() {
+        assert!(holds(&plan.to.join(&path), &bytes(n)));
+    }
+}
+
+/// #904, rule 7/8: a file at a new path (there when the copy starts) is never written over.
+#[test]
+fn a_landing_by_copy_never_overwrites_what_is_at_the_new_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, trash) = staged_on_exfat(dir.path(), None);
+    std::fs::create_dir_all(plan.to.join("t")).unwrap();
+    std::fs::write(plan.to.join("t/a.bin"), b"mine").unwrap();
+    let item = plan.items.iter().find(|i| i.index == 0).unwrap();
+    let e = land_by_copy(&plan, item, &plan.staged(item), &plan.new(item)).unwrap_err();
+    NO_EXCLUSIVE_RENAME.set(false);
+    assert_eq!(e.raw_os_error(), Some(libc::EEXIST));
+    assert!(matches!(not_moved(&e, &plan.to, &plan.new(item)), NotMoved::Taken { .. }));
+    assert_eq!(std::fs::read(plan.to.join("t/a.bin")).unwrap(), b"mine");
+    assert!(!landing_note(&plan, item).exists(), "nothing of Phantom's was made, so nothing is noted");
+    assert!(holds(&plan.staged(item), &bytes(0)));
+    drop(trash);
+}
+
+/// #904: the file Phantom made at a new path is known as its own after a crash mid-copy (by the
+/// note it wrote before the first byte): the run again, a take-back and a restore remove it, the
+/// staged file whole; what another put at that path isn't removed.
+#[test]
+fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, trash) = staged_on_exfat(dir.path(), None);
+    NO_EXCLUSIVE_RENAME.set(false);
+    let item = plan.items.iter().find(|i| i.index == 0).unwrap();
+    let (at, new, note) = (plan.staged(item), plan.new(item), landing_note(&plan, item));
+    make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
+
+    // Cut short mid-copy: the file is made and noted (by inode), a few bytes in.
+    let cut_short = |part: &[u8]| {
+        std::fs::write(&new, part).unwrap();
+        let m = ino(&new).unwrap();
+        std::fs::write(&note, format!("{}:{}", m.dev, m.ino)).unwrap();
+    };
+    cut_short(b"part");
+    // A start lands it again: the partial is gone, the copy whole.
+    NO_EXCLUSIVE_RENAME.set(true);
+    land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+    NO_EXCLUSIVE_RENAME.set(false);
+    assert!(holds(&new, &bytes(0)), "the partial went, the copy is whole");
+    drop_landing(&plan, item);
+
+    // Noted before the file was made: an empty file there is Phantom's; one with bytes isn't.
+    std::fs::write(&note, "").unwrap();
+    std::fs::write(&new, b"").unwrap();
+    drop_landing(&plan, item);
+    assert!(!new.exists() && !note.exists());
+    std::fs::write(&note, "").unwrap();
+    std::fs::write(&new, b"theirs").unwrap();
+    drop_landing(&plan, item);
+    assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
+    // A file another put in its place since is not the noted one.
+    std::fs::write(&note, "1:2").unwrap();
+    drop_landing(&plan, item);
+    assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
+    assert!(!note.exists());
+    assert!(holds(&at, &bytes(0)), "the staged file is whole");
+
+    // Put back by the restore: the copy goes, and the original is where it was.
+    std::fs::remove_file(&new).unwrap();
+    cut_short(b"part");
+    restore(&plan, &trash, &Progress::default());
+    assert!(!new.exists() && !note.exists());
+    assert!(holds(&plan.old(item), &bytes(0)));
+}
+
+/// #904: a landing taken back (a later file blocked it) removes only the copies, every staged file whole.
+#[test]
+fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, trash) = staged_on_exfat(dir.path(), None);
+    let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+    NO_EXCLUSIVE_RENAME.set(false);
+    unland(&plan, &trash, &Progress::default(), &landed);
+    for item in &plan.items {
+        assert!(!plan.new(item).exists(), "{:?}", plan.new(item));
+        assert!(holds(&plan.staged(item), &bytes(item.index)));
+    }
+}
+
+/// #904: a real exFAT volume (a disk image), where `renamex_np` fails with ENOTSUP: a Move's landing
+/// goes through, and a file at a new path is never replaced. Skipped where `hdiutil` isn't had.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_exfat_volume_takes_a_move_and_never_overwrites() {
+    use std::process::Command;
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("px.dmg");
+    let made = Command::new("hdiutil").args(["create", "-size", "32m", "-fs", "ExFAT", "-volname", "PxTest904"]).arg(&image).output();
+    if !made.is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: no hdiutil");
+        return;
+    }
+    let mount = dir.path().join("mnt");
+    std::fs::create_dir(&mount).unwrap();
+    let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
+    assert!(attached.status.success(), "{attached:?}");
+    struct Detach(PathBuf);
+    impl Drop for Detach {
+        fn drop(&mut self) {
+            let _ = Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
+        }
+    }
+    let _detach = Detach(mount.clone());
+
+    // The real system answer is what the landing falls back on: no flag set.
+    let probe = (mount.join("p"), mount.join("q"));
+    std::fs::write(&probe.0, "p").unwrap();
+    assert!(excl_unsupported(&rename_excl(&probe.0, &probe.1).unwrap_err()), "exFAT has no exclusive rename");
+    std::fs::remove_file(&probe.0).unwrap();
+
+    let local = dir.path().join("src");
+    std::fs::create_dir(&local).unwrap();
+    for (n, path) in files() {
+        std::fs::create_dir_all(local.join(&path).parent().unwrap()).unwrap();
+        std::fs::write(local.join(path), bytes(n)).unwrap();
+    }
+    let to = mount.join("dest");
+    std::fs::create_dir(&to).unwrap();
+    let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
+    let mut plan = plan(&local, &to, None, "h", &files(), &BTreeSet::new(), None, true).unwrap();
+    staged(&mut plan);
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    for (n, path) in files() {
+        assert!(holds(&to.join(&path), &bytes(n)), "{path:?} moved to exFAT");
+    }
+    assert!(!local.join("t").exists());
+
+    // Something put at a new path before its turn stays, and the move goes back.
+    let from = mount.join("src2");
+    let to = mount.join("dest2");
+    for (n, path) in files() {
+        std::fs::create_dir_all(from.join(&path).parent().unwrap()).unwrap();
+        std::fs::write(from.join(path), bytes(n)).unwrap();
+    }
+    std::fs::create_dir_all(to.join("t")).unwrap();
+    let mut plan = plan_for(&from, &to);
+    staged(&mut plan);
+    std::fs::write(to.join("t/a.bin"), b"mine").unwrap();
+    let blocked = finish(&plan, &trash, &|_| true);
+    assert!(matches!(blocked, Err(NotMoved::Taken { .. })), "{blocked:?}");
+    assert_eq!(std::fs::read(to.join("t/a.bin")).unwrap(), b"mine");
+}
+
+fn plan_for(from: &Path, to: &Path) -> Plan {
+    plan(from, to, None, "h", &files(), &BTreeSet::new(), None, false).unwrap()
+}
