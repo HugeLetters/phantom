@@ -1788,6 +1788,12 @@ closed! {
     another_file_isnt_taken_at_a_start: "file-trust A: replaced, same size", Nothing, false, [put(Same), Step::Restart];
     another_file_isnt_taken_at_a_start_after_a_crash: "file-trust A: replaced, same size", Nothing, false, [put(Same), Step::Crash];
     an_empty_file_where_less_was_had_is_downloaded_into: "file-trust A: shorter", Nothing, false, [put(Empty), Step::Restart];
+    a_replace_leaves_the_persons_file_at_the_source: "#875", Nothing, false,
+        [
+            Step::During(Do::Move { replace: false }, By::PutAtTarget { file: 0, kind: Same }), Step::Settle,
+            Step::By(By::Put { file: 0, kind: Longer }), Step::Do(Do::Check), Step::Settle, Step::PeerOpens, Step::Settle,
+            Step::Do(Do::Move { replace: true })
+        ];
     another_file_where_nothing_was_had_isnt_taken: "file-trust A: missing known, nothing had", Half, false,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Same)];
 }
