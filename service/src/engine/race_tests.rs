@@ -978,9 +978,12 @@ impl Sut {
                 // A restart's sampling goes through the checks' gate: held, what's asked next waits behind it.
                 self.checks.hold(false);
                 self.start();
-                // What undoes the press is on the stack, once. A Delete whose files all went is taken off
-                // the list at start; a Remove cut short stays listed (ADR 0015), and ⌘Z leaves it alone.
+                // What undoes the press is on the stack, once, with a part for each torrent it took off the
+                // list. A Delete whose files all went is taken off the list at start. A Remove cut short
+                // stays listed (ADR 0015): nothing of it took effect, so nothing undoes it (#876).
+                let listed = self.rt.block_on(self.engine().listing());
                 let press = ids.clone();
+                let undoes: Vec<TorrentId> = ids.iter().copied().filter(|id| delete || !listed.iter().any(|t| t.id == *id)).collect();
                 let (top, entries) = self.rt.block_on(self.engine().inspect(move |actor| {
                     let ids_of = |p: &::undo::Pressed<super::undo::Entry>| {
                         super::undo::undoable(actor.steps.machine(), p.seq).map(|u| u.torrents.iter().map(|t| t.id).collect::<Vec<_>>())
@@ -996,12 +999,12 @@ impl Sut {
                             .count(),
                     )
                 }));
+                let want = if undoes.is_empty() { (None, 0) } else { (Some(undoes.clone()), 1) };
                 assert_eq!(
                     (top, entries),
-                    (Some(ids.clone()), 1),
-                    "what undoes the crashed press of {ids:?} is on top of the stack, once, as one entry"
+                    want,
+                    "what undoes the crashed press of {ids:?} is on top of the stack, once, as one entry, of the parts that took effect: {undoes:?}"
                 );
-                let listed = self.rt.block_on(self.engine().listing());
                 for (pack, id) in packs {
                     if !listed.iter().any(|t| t.id == id) {
                         self.model.remove(&pack);
@@ -2091,6 +2094,18 @@ fn a_move_after_a_remove_cut_short_and_the_torrent_added_again_leaves_nothing_be
         Open { pack: 0 },
         Restart,
         Move { pack: 0, held: false, copies: false },
+    ]);
+}
+
+/// #876, from Long runs: two Removes of one torrent, each cut short by a crash before it left the list.
+/// Nothing of either took effect, so neither leaves an entry on the stack.
+#[test]
+fn a_remove_cut_short_by_a_crash_twice_leaves_no_entry() {
+    run(&[
+        Add { pack: 0, paused: false },
+        Arrive { pack: 0 },
+        CrashAsRemoved { pack: 0, delete: false, both: false, held: false },
+        CrashAsRemoved { pack: 0, delete: false, both: false, held: false },
     ]);
 }
 
