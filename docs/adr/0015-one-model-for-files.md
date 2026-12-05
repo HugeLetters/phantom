@@ -35,7 +35,7 @@ the piece-wide reading let a neighbour's download write over a person's file (#8
 **A cancelled Check restores the state from before it.** If that was Unchecked, it stays Unchecked.
 *Replaces ADR 0014's "Cancel check leaves it Unchecked".*
 
-**A stopped torrent has no progress number.** The GUI is told "stopped, this status" and each theme
+**A halted torrent has no progress number.** The GUI is told "halted, this status" and each theme
 draws it. The shared counting rule (`lifecycle::counting`, #822) counts running torrents only.
 
 **Resume at Files don't match asks "Download over them?"** Download Over Them leaves the menus and
@@ -99,7 +99,7 @@ rollback, and `parts/` for Off and not-yet-granted files.
 **What it removes:** the bar and its zero-piece and hard-link rules, `had_pieces`, persistent
 `theirs`, `off_had`, the let-go's and undo's write-ahead and their resumption at start, the crash-only
 undo refusals (#722, #739), Download Over Them in the menus, #633's refusal and #517's exception, and
-counting for stopped torrents. Four progress-count cases still failing in #773 go with it.
+counting for halted torrents. Four progress-count cases still failing in #773 go with it.
 
 ## Considered options
 
@@ -121,7 +121,7 @@ Each step is a seam change, sketched on the desk before code:
 3. the let-go without memory, with commands waiting and the crash reset; `off_had` goes
 4. undo: safe to repeat, no resumption; ⌘Z for Move to Trash with its rules
 5. Move and Rename file by file; #633's refusal goes, and #517 closes
-6. cancelled Check restores the state from before it; stopped torrents show no number; Resume asks
+6. cancelled Check restores the state from before it; halted torrents show no number; Resume asks
    at Files don't match
 7. revisit the 2026-12-02/03 fixes (#759, #795/#814, #819, #827, #769, #790) and remove the rules
    these make unneeded

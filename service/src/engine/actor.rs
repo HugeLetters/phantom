@@ -2861,7 +2861,7 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
 /// `files` of torrent `t` (as listed, with the priorities shown) with what's shown had of each, as
 /// [`counting`] decides from what the engine knows, and the bar: of `t` shown with `lifecycle` (the
 /// one commands waiting for it will leave it in, #190), its own lifecycle telling a check under way.
-/// Stopped as `lifecycle` is, it shows no number (ADR 0015, rule 3).
+/// Halted as `lifecycle` is, it shows no number (ADR 0015, rule 3).
 fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Shown {
     let phase = &t.lifecycle.phase;
     let (missing, theirs) = (missing(phase), gate::mismatched(phase));
@@ -2898,7 +2898,7 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
             note: if t.replaced.contains(&f.index) { counting::Note::Differs } else { counting::Note::Same },
         })
         .collect();
-    let counted = counting::counted(&counting::Torrent { stopped: lifecycle.stopped().is_some(), check, librqbit, files: &facts });
+    let counted = counting::counted(&counting::Torrent { halted: lifecycle.halted().is_some(), check, librqbit, files: &facts });
     for (f, had) in files.iter_mut().zip(counted.files) {
         f.progress_bytes = had;
     }
@@ -2919,7 +2919,7 @@ fn had_of(record: &Record, had: &[u64]) -> Vec<File> {
             note: counting::Note::Same,
         })
         .collect();
-    let running = counting::Torrent { stopped: false, check: counting::Check::Done, librqbit: counting::Held::Holds, files: &facts };
+    let running = counting::Torrent { halted: false, check: counting::Check::Done, librqbit: counting::Held::Holds, files: &facts };
     let counted = counting::counted(&running);
     for (f, had) in files.iter_mut().zip(counted.files) {
         f.progress_bytes = had;

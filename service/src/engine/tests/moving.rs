@@ -154,7 +154,7 @@ async fn a_clash_is_refused_with_its_files_and_each_choice_does_as_it_says() {
         match clash {
             proto::Clash::UseExisting => {
                 assert_eq!(std::fs::read(&theirs).unwrap(), vec![9; 2 * PIECE], "theirs kept");
-                assert_eq!(progress, None, "checked there: theirs isn't the torrent's file, so it's stopped");
+                assert_eq!(progress, None, "checked there: theirs isn't the torrent's file, so it's halted");
                 assert_eq!(trashed, vec![a_bin], "its own copy in the Trash, not erased");
             }
             proto::Clash::Replace => {

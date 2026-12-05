@@ -493,7 +493,7 @@ impl Sut {
             .into_iter()
             // Nothing is known of one whose check was cancelled; one moving is put back by the stop.
             .filter(|t| reachable.contains(&t.id) && !matches!(t.status, Status::Checking | Status::Unchecked | Status::Moving { .. }))
-            // A stopped one has no number to keep.
+            // A halted one has no number to keep.
             .filter_map(|t| Some((t.id, t.content?.progress_bytes?)))
             .collect()
     }
@@ -1497,7 +1497,7 @@ impl Sut {
         // Check progress shows only while Checking: otherwise progress is pieces had (#141).
         for (&pack, &(id, ..)) in &self.model {
             let Some(t) = published.torrents.iter().find(|t| t.id == id) else { continue };
-            // A stopped one shows no number.
+            // A halted one shows no number.
             let Some(shown) = t.content.and_then(|c| c.progress_bytes) else { continue };
             let valid = valid_on_disk(&self.folder_of(pack, &disk), pack);
             // Moving, its files are on their way: what it had is what it shows.

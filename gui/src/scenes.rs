@@ -290,11 +290,11 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.service = Box::new(demo_service().with_torrents(vec![unchecked]));
         s.table.select("5");
     }),
-    // Every stopped status, a row each, below a Paused one (ADR 0015, rule 3): "—" for its progress,
+    // Every halted status, a row each, below a Paused one (ADR 0015, rule 3): "—" for its progress,
     // Phantom's bar empty at Unchecked and full in the error colour at the rest. The Missing files one
     // is selected: every file of it shows "—" too, the missing one flagged.
-    ("stopped", |s| {
-        listed(s, stopped());
+    ("halted", |s| {
+        listed(s, halted());
         s.table.select("4");
     }),
     ("error", |s| {
@@ -1186,9 +1186,9 @@ fn states() -> MemoryService {
         .at(0.0, DiskChange::DestinationGone { id: 8, reason })
 }
 
-/// A Paused torrent, then one of each stopped status: Unchecked, Missing files, Files don't match,
+/// A Paused torrent, then one of each halted status: Unchecked, Missing files, Files don't match,
 /// Destination unavailable and Error.
-fn stopped() -> MemoryService {
+fn halted() -> MemoryService {
     let failure = proto::TorrentFailure::DiskFull;
     let reason = Unavailable::DriveNotConnected { name: "MyDisk".into() };
     MemoryService::new()

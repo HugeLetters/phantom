@@ -1,10 +1,10 @@
 //! What progress counts (#783): how much of each of a torrent's files is shown had, and its bar. One
 //! rule for the engine, its model and the GUI's fake service, shaped like [`crate::moving`]'s: each
 //! works out the facts as it knows them ([`Torrent`]), and [`counted`] decides. It counts running
-//! torrents only (ADR 0015, rule 3): a stopped one shows no number.
+//! torrents only (ADR 0015, rule 3): a halted one shows no number.
 //!
 //! ```text
-//! a stopped torrent                                             -> no number, of it or any file
+//! a halted torrent                                             -> no number, of it or any file
 //! a file missing, unreadable, not its own, or let go of         -> none of it
 //! a file whose note differs, librqbit not holding the torrent   -> none of it (ADR 0014: no check read it)
 //! any other                                                     -> what librqbit says of it
@@ -74,8 +74,8 @@ pub struct File {
 /// The facts [`counted`] decides from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Torrent<'a> {
-    /// Stopped where it shows no number ([`crate::State::stopped`]): nothing else counts.
-    pub stopped: bool,
+    /// Halted where it shows no number ([`crate::State::halted`]): nothing else counts.
+    pub halted: bool,
     pub check: Check,
     pub librqbit: Held,
     pub files: &'a [File],
@@ -88,16 +88,16 @@ pub enum Shown {
     Bytes(u64),
     /// How far its check has got: none yet of one due.
     Checking(u64),
-    /// Stopped: no number.
-    Stopped,
+    /// Halted: no number.
+    Halted,
 }
 
 impl Shown {
-    /// The bytes the bar shows; none while it's stopped.
+    /// The bytes the bar shows; none while it's halted.
     pub fn bytes(self) -> Option<u64> {
         match self {
             Shown::Bytes(b) | Shown::Checking(b) => Some(b),
-            Shown::Stopped => None,
+            Shown::Halted => None,
         }
     }
 }
@@ -106,15 +106,15 @@ impl Shown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Counted {
     /// The bytes shown of each file, in the order of [`Torrent::files`], set Off or not; none of
-    /// any while it's stopped.
+    /// any while it's halted.
     pub files: Vec<Option<u64>>,
     pub progress: Shown,
 }
 
 /// How much of `t`'s files is shown had, and its bar.
 pub fn counted(t: &Torrent) -> Counted {
-    if t.stopped {
-        return Counted { files: vec![None; t.files.len()], progress: Shown::Stopped };
+    if t.halted {
+        return Counted { files: vec![None; t.files.len()], progress: Shown::Halted };
     }
     let files: Vec<u64> = t.files.iter().map(|f| file(t, f)).collect();
     let normal = || t.files.iter().zip(&files).filter(|(f, _)| f.wanted == Priority::Normal);
@@ -172,7 +172,7 @@ mod tests {
     /// A torrent's own facts, without its files.
     #[derive(Debug, Clone, Copy)]
     struct Whole {
-        stopped: bool,
+        halted: bool,
         check: Check,
         librqbit: Held,
     }
@@ -180,10 +180,10 @@ mod tests {
     impl Every for Whole {
         fn every() -> Vec<Self> {
             let mut all = Vec::new();
-            for stopped in [false, true] {
+            for halted in [false, true] {
                 for check in Check::every() {
                     for librqbit in Held::every() {
-                        all.push(Whole { stopped, check, librqbit });
+                        all.push(Whole { halted, check, librqbit });
                     }
                 }
             }
@@ -211,7 +211,7 @@ mod tests {
 
     /// A torrent of the one file `f`.
     fn one(w: &Whole, f: &File) -> Counted {
-        counted(&Torrent { stopped: w.stopped, check: w.check, librqbit: w.librqbit, files: std::slice::from_ref(f) })
+        counted(&Torrent { halted: w.halted, check: w.check, librqbit: w.librqbit, files: std::slice::from_ref(f) })
     }
 
     fn readable(f: &File) -> bool {
@@ -225,20 +225,20 @@ mod tests {
     #[test]
     fn each_file_counts_as_its_row_says() {
         let rows: [Row<Whole, File, Counted>; 4] = [
-            Row { says: "a stopped torrent's files show no number", when: |w, _| w.stopped, then: |_, _, c| c.files == [None] },
+            Row { says: "a halted torrent's files show no number", when: |w, _| w.halted, then: |_, _, c| c.files == [None] },
             Row {
                 says: "a file missing, unreadable, not its own or let go of counts none",
-                when: |w, f| !w.stopped && !readable(f),
+                when: |w, f| !w.halted && !readable(f),
                 then: |_, _, c| c.files == [Some(0)],
             },
             Row {
                 says: "a file whose note differs counts none while librqbit doesn't hold the torrent",
-                when: |w, f| !w.stopped && readable(f) && f.note == Note::Differs && !held(w),
+                when: |w, f| !w.halted && readable(f) && f.note == Note::Differs && !held(w),
                 then: |_, _, c| c.files == [Some(0)],
             },
             Row {
                 says: "any other counts what librqbit says",
-                when: |w, f| !w.stopped && readable(f) && (f.note == Note::Same || held(w)),
+                when: |w, f| !w.halted && readable(f) && (f.note == Note::Same || held(w)),
                 then: |_, f, c| c.files == [Some(f.had)],
             },
         ];
@@ -249,18 +249,18 @@ mod tests {
     fn the_bar_is_as_its_row_says() {
         let rows: [Row<Whole, File, Counted>; 4] = [
             Row {
-                says: "a stopped torrent's bar shows no number",
-                when: |w, _| w.stopped,
-                then: |_, _, c| c.progress == Shown::Stopped && c.progress.bytes().is_none(),
+                says: "a halted torrent's bar shows no number",
+                when: |w, _| w.halted,
+                then: |_, _, c| c.progress == Shown::Halted && c.progress.bytes().is_none(),
             },
             Row {
                 says: "with no check due or under way, the bar is the files set Normal, as counted",
-                when: |w, _| !w.stopped && w.check == Check::Done,
+                when: |w, _| !w.halted && w.check == Check::Done,
                 then: |_, f, c| c.progress == Shown::Bytes(if f.wanted == Priority::Normal { c.files[0].unwrap_or(u64::MAX) } else { 0 }),
             },
             Row {
                 says: "a check under way shows how far it got, up to the size of the files set Normal",
-                when: |w, _| !w.stopped && matches!(w.check, Check::UnderWay { .. }),
+                when: |w, _| !w.halted && matches!(w.check, Check::UnderWay { .. }),
                 then: |w, f, c| {
                     let Check::UnderWay { checked } = w.check else { return false };
                     let size = if f.wanted == Priority::Normal { f.size } else { 0 };
@@ -269,7 +269,7 @@ mod tests {
             },
             Row {
                 says: "a check due shows none checked yet",
-                when: |w, _| !w.stopped && w.check == Check::Due,
+                when: |w, _| !w.halted && w.check == Check::Due,
                 then: |_, _, c| c.progress == Shown::Checking(0),
             },
         ];

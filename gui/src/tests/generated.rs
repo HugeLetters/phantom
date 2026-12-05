@@ -1744,7 +1744,7 @@ impl StateMachineTest for Screen {
                 t.id
             );
             // Its progress is what it has, but while it moves: what's copied of what it copies (#24); "—"
-            // while it's stopped (ADR 0015, rule 3).
+            // while it's halted (ADR 0015, rule 3).
             let fraction = match (&t.status, t.content) {
                 (Status::Moving { done, total }, _) if *total > 0 => Some(Some((*done as f64 / *total as f64) as f32)),
                 (_, Some(c)) => Some(c.progress()),
@@ -1757,7 +1757,7 @@ impl StateMachineTest for Screen {
             // Its sizes are known exactly once its info is (#98).
             assert_eq!(t.content.is_none(), t.status == Status::FetchingInfo, "torrent {}: {t:?}", t.id);
             if let Some(c) = t.content {
-                assert!(t.status.stopped().is_none() || c.progress_bytes.is_none(), "torrent {} is stopped: no number: {t:?}", t.id);
+                assert!(t.status.halted().is_none() || c.progress_bytes.is_none(), "torrent {} is halted: no number: {t:?}", t.id);
                 assert!(
                     c.progress_bytes.is_none_or(|had| had <= c.size_bytes) && c.size_bytes <= c.full_size_bytes,
                     "torrent {}: {t:?}",
@@ -1822,8 +1822,8 @@ impl StateMachineTest for Screen {
             if f.priority == proto::Priority::Off && !f.on_disk {
                 assert_eq!(f.progress_bytes.unwrap_or(0), 0, "file {} is Off and not on disk: {f:?}", f.index);
             }
-            // A stopped torrent's files show no number, every one of them.
-            assert!(t.status.stopped().is_none() || f.progress_bytes.is_none(), "file {} of a stopped torrent: {f:?}", f.index);
+            // A halted torrent's files show no number, every one of them.
+            assert!(t.status.halted().is_none() || f.progress_bytes.is_none(), "file {} of a halted torrent: {f:?}", f.index);
             if !f.missing {
                 assert_eq!(shown, Some(percent(f.progress())), "file {}'s progress: {f:?}", f.index);
             }

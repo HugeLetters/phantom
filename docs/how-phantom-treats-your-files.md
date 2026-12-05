@@ -42,11 +42,11 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
    When one file is gone and another doesn't match, *Missing files* wins.
 
-   A stopped torrent shows *which* files, and "—" instead of a percentage. A theme is told "stopped,
+   A halted torrent shows *which* files, and "—" instead of a percentage. A theme is told "halted,
    no number, this status" and draws it its own way. In the Phantom theme the bar is full, in the
    error colour. An Unchecked torrent isn't a problem, so its bar is empty.
 
-4. **Resume is Check, then download.** On a stopped torrent, Resume checks it and downloads what's
+4. **Resume is Check, then download.** On a halted or paused torrent, Resume checks it and downloads what's
    missing. At Files don't match, Resume asks: *"Some files aren't this torrent's. Replace
    your files with the torrent's? Yours go to the Trash."* That's the only way in. There's no menu
    item for it.
@@ -117,7 +117,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 - the let-go's step-by-step record and its resume at start
 - undo progress written ahead, its resume after a crash, and the crash-only refusals (#722, #739)
 - sending Phantom's new copy to the Trash before a Move to Trash undo
-- progress counting for stopped torrents (#822's shared rule shrinks to running torrents)
+- progress counting for halted torrents (#822's shared rule shrinks to running torrents)
 - #633's "Check first" refusal of a Move or Rename with a file missing, and #517's "find it here"
 - Replace in the menus and palette (it stays in the clash dialog and in Resume's ask)
 - a Delete cut short by a crash left in Error for "Delete again", when it could have been finished
@@ -132,7 +132,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
 ## What you lose
 
-- a progress number on a stopped torrent: "—" until a Check
+- a progress number on a halted torrent: "—" until a Check
 - a Check at start for a torrent with a file changed since Phantom last saw it
 - a half file from a client that doesn't leave zeros resumes only through Replace
 - a file missing only through a drive hiccup stays behind on a Move

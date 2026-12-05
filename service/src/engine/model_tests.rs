@@ -605,7 +605,7 @@ struct Stash {
 
 /// What the model knows of a pack, as [`counting::counted`] decides from it.
 struct Facts {
-    stopped: bool,
+    halted: bool,
     check: counting::Check,
     librqbit: counting::Held,
     files: Vec<counting::File>,
@@ -615,8 +615,8 @@ impl Pack {
     /// What it knows of the pack, for [`counting`] to decide what's shown had: its own facts, worked
     /// out as the model does, never what's counted.
     fn counting(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES]) -> Facts {
-        // Stopped, it shows no number (ADR 0015, rule 3); nor while nothing is known of what it has.
-        let stopped = self.unchecked || self.status().stopped().is_some();
+        // Halted, it shows no number (ADR 0015, rule 3); nor while nothing is known of what it has.
+        let halted = self.unchecked || self.status().halted().is_some();
         let check = match self.status() {
             Status::Checking => counting::Check::UnderWay { checked: 0 },
             _ => counting::Check::Done,
@@ -654,7 +654,7 @@ impl Pack {
                 note: if differs(f) { counting::Note::Differs } else { counting::Note::Same },
             })
             .collect();
-        Facts { stopped, check, librqbit, files }
+        Facts { halted, check, librqbit, files }
     }
 
     /// File `f` is let go of (rule 6): librqbit's handle is closed, none of its pieces are had, and its
@@ -2165,7 +2165,7 @@ impl Model {
                     let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
                     let facts = p.counting(disk, inodes);
                     let torrent =
-                        counting::Torrent { stopped: facts.stopped, check: facts.check, librqbit: facts.librqbit, files: &facts.files };
+                        counting::Torrent { halted: facts.halted, check: facts.check, librqbit: facts.librqbit, files: &facts.files };
                     let counted = counting::counted(&torrent);
                     // How far a check has got isn't the model's to say (it passes none read).
                     let progress_bytes = counted.progress.bytes();
@@ -2188,7 +2188,7 @@ impl Model {
                         status,
                         progress_bytes,
                         files,
-                        numbered: if p.deleting { Vec::new() } else { vec![!facts.stopped; FILES] },
+                        numbered: if p.deleting { Vec::new() } else { vec![!facts.halted; FILES] },
                         // Not while its files are away, its Delete waits (no details are listed), or a check is due, under way
                         // or cancelled: what each note names then is a race with the check no status shows (the SUT's side says the same).
                         leaves: if self.unavailable[p.pack] || p.checking || p.unchecked || p.deleting {
@@ -2291,11 +2291,11 @@ struct View {
 struct Listed {
     id: TorrentId,
     status: Status,
-    /// None while it's stopped (ADR 0015, rule 3): never a number.
+    /// None while it's halted (ADR 0015, rule 3): never a number.
     progress_bytes: Option<u64>,
     /// Each file's priority, whether it's marked missing, and whether it's on disk, by index.
     files: Vec<(Priority, bool, bool)>,
-    /// Whether the pane shows a number for each file, by index: none of any while it's stopped (Q1 of
+    /// Whether the pane shows a number for each file, by index: none of any while it's halted (Q1 of
     /// ADR 0015 step 6).
     numbered: Vec<bool>,
     /// The files a Delete leaves where they are, as its last check (or a grant since) found them not

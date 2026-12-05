@@ -48,23 +48,23 @@ word, which it times, not a status the service lists.
 _Avoid_: state, resolving, initializing, live
 
 **Unchecked**:
-A torrent whose check was cancelled; its status is **Unchecked**. Stopped, with nothing known
-of what's on disk (so "—" for its progress: a **Stopped** one), and never Ready on its own: only Check, Resume, or its
+A torrent whose check was cancelled; its status is **Unchecked**. Halted, with nothing known
+of what's on disk (so "—" for its progress), and never Ready on its own: only Check, Resume, or its
 destination coming back after it was unavailable, checks it again. Pause is remembered (it stays
 Unchecked), a priority is held until the next check, and it stays so across a restart, and
 through a Delete that moved only some of its files (no progress shown there either).
-_Avoid_: cancelled, unverified, stopped
+_Avoid_: cancelled, unverified
 
-**Stopped**:
-A torrent at **Unchecked**, **Missing files**, **Files don't match**, **Destination unavailable** or
-**Error** (or moved or deleted from Unchecked): it shows "—" for its progress and every file's, never a
-number (ADR 0015, rule 3). A theme is told it's stopped and why (`proto::Stopped`), and draws its bar
+**Halted**:
+A torrent Phantom halted on a problem it needs you for; it shows — and waits. One at **Unchecked**, **Missing files**, **Files don't match**, **Destination unavailable** or
+**Error** (or moved or deleted from Unchecked) shows "—" for its progress and every file's, never a
+number (ADR 0015, rule 3). A theme is told it's halted and why (`proto::Halted`), and draws its bar
 its own way: Phantom's is empty at Unchecked, full in the error colour at the rest. Sorted by
 progress, below 0%. Not **Paused** or **Done**, which keep their number.
-_Avoid_: no progress, unknown, 0%
+_Avoid_: stopped (that's Paused or Done), no progress, unknown, 0%
 
 **Files don't match**:
-A torrent stopped because a file at one of its paths isn't its own: Phantom never made it there, and
+A torrent halted because a file at one of its paths isn't its own: Phantom never made it there, and
 the check that read it found too little of it (none of its pieces where the torrent had none of the
 file, else less than it had; a piece made of zero bytes alone counts for nothing, as any file of
 zeros holds it), or it's another file's too (a hard link) while the torrent hasn't all of it. Nothing writes into such a file; only an empty file with nothing known of it is downloaded
@@ -184,7 +184,7 @@ _Avoid_: cancel
 
 **Check**:
 Verify a torrent's files on disk against its info, keeping what's valid. A torrent that was
-running downloads whatever is missing; a stopped one stays stopped.
+running downloads whatever is missing; a paused or done one stays so.
 _Avoid_: recheck, verify, force recheck
 
 **Replace**:
@@ -208,7 +208,7 @@ Nothing else in its destination moves, and nothing is ever erased. The torrent l
 once, and its files go to the Trash meanwhile. On a drive with no Trash nothing moves, the Delete
 is refused, and the torrent comes back. On Linux a drive has no Trash too when the only trash
 Phantom may use for it is the home trash on another drive: going there would copy the files and
-then delete them, and nothing is moved across drives; if only some could go, it comes back stopped, with an error
+then delete them, and nothing is moved across drives; if only some could go, it comes back halted, with an error
 naming what's left, and Delete can be tried again, or the torrent removed; nothing else, as
 resuming or checking it would make the trashed files again. It
 stays so after a restart, and while its drive is away. A Delete under way when Phantom stops is

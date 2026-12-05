@@ -230,7 +230,7 @@ pub fn listing<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E, To
 }
 
 /// `info` with the status and actions `state` gives it, if known: a status librqbit isn't in yet
-/// has no rates or peers, and a stopped one no progress number.
+/// has no rates or peers, and a halted one no progress number.
 pub fn seen_as(mut info: TorrentInfo, state: Option<&State>) -> TorrentInfo {
     if let Some(state) = state {
         let complete = info.content.is_some_and(|c| c.complete());
@@ -238,7 +238,7 @@ pub fn seen_as(mut info: TorrentInfo, state: Option<&State>) -> TorrentInfo {
             (info.download_bytes_per_sec, info.upload_bytes_per_sec, info.live_peers) = (0, 0, 0);
             info.status = status;
         }
-        if let (Some(c), Some(_)) = (&mut info.content, state.stopped()) {
+        if let (Some(c), Some(_)) = (&mut info.content, state.halted()) {
             c.progress_bytes = None;
         }
         info.actions = state.actions();
