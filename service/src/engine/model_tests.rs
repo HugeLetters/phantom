@@ -5019,6 +5019,17 @@ fn a_delete_after_every_file_went_to_the_trash_has_nothing_to_move() {
     ]);
 }
 
+/// #773 (cc 471143e6): a file edited in place, checked, then a file gone, Resumed and Moved in one go.
+#[test]
+fn a_resume_after_edits_and_a_file_gone_then_a_move() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Check(0)]),
+        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
+        Step::Burst(vec![Step::DeleteFile { pack: 1, file: 0 }, Step::Resume(0), Step::Move(0)]),
+    ]);
+}
+
 /// #212: every file moved to the Trash (which takes the folder), then file 0 set Normal again and
 /// the torrent resumed: the engine makes file 0, empty, and its folder with it.
 #[test]
