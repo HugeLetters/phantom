@@ -47,7 +47,7 @@ What a size check finds as plain data (`disk`), and rule 10's compare at a start
 Every decision on a file read without its bytes is a row in one of three tables, each row with the rule (1–10) it implements:
 
 - `judge(noted, reading) -> Own | Theirs`: a check's verdict on one file (rule 2), from what its pieces sum up to (`Found::add`, `Found::reading`).
-- `may(act, file, asked) -> Allow | Deny(Status)`: one file. `act` is Make, Write or Adopt (the grant), Carry or PlaceOver (a Move), TrashOrRemove (a Delete) or Vouch (a note kept anew, rule 10). The grant's rows also read whether a noted file of the torrent is gone (`File::gone`, #864): then nothing is made or written.
+- `may(act, file, asked) -> Allow | Deny(Status)`: one file. `act` is Make, Write or Adopt (the grant), Carry or PlaceOver (a Move; whether the copy's staged name is still there decides if the same file at the path is its landed rename or the person's link, #863), TrashOrRemove (a Delete) or Vouch (a note kept anew, rule 10). The grant's rows also read whether a noted file of the torrent is gone (`File::gone`, #864): then nothing is made or written.
 - `may_all(Start | ResumeWithoutCheck, torrent)`: a torrent as a whole. Start is decided once, before any file is granted (a let-go, a size it can't have, a check not noted yet); ResumeWithoutCheck is rule 10's compare, the same row at a start, a Move's end, a destination back and an undo.
 
 The engine reads the facts and acts on the answer; `grant` is `may`'s Write, then Adopt rows.
