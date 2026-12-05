@@ -3518,8 +3518,8 @@ mod seeding_limits {
 
 /// What can't be generated: the model's files fill whole pieces and nothing downloads there. A
 /// piece shared by a file set Off and one the torrent gets is downloaded, and librqbit writes it
-/// into both: the file set Off, deleted, comes back as a stub of its length holding only that
-/// piece's part (#67).
+/// into both: the file set Off, deleted, isn't made again at its path, but its stub in Phantom's folder
+/// holds only that piece's part (#67, rule 6).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_set_off_and_deleted_comes_back_only_as_the_stub_of_a_piece_it_shares() {
     const LEN: usize = PIECE + PIECE / 2;
@@ -3550,7 +3550,8 @@ async fn a_file_set_off_and_deleted_comes_back_only_as_the_stub_of_a_piece_it_sh
     wait_for(&engine, id, Status::Seeding).await;
 
     assert_eq!(std::fs::read(downloads.join(getting)).unwrap(), std::fs::read(seeded.join(getting)).unwrap(), "downloaded");
-    let stub = std::fs::read(downloads.join(off)).unwrap();
+    assert!(!downloads.join(off).exists(), "nothing at its path");
+    let stub = std::fs::read(downloads.join(".phantom").join(off)).unwrap();
     assert_eq!(stub.len(), LEN, "of its length");
     assert!(stub[..PIECE].iter().all(|&b| b == 0), "nothing of its own piece");
     assert_eq!(stub[PIECE..], off_bytes[PIECE..], "the part of the piece it shares");
@@ -5224,13 +5225,12 @@ async fn a_move_to_trash_during_a_check_can_be_undone() {
     }
 }
 
-/// ADR 0014: a file a Move to Trash took that shares a piece with one still downloading is made
-/// anew at its path by that piece, a stub of Phantom's own, as for any file set Off that isn't
-/// there: the piece checks and the other file completes. Its undo leaves the stub (something else at
-/// its path, rule 9), the old file stays in the Trash and Off, and the undo says so. With a restart
+/// ADR 0014: a file a Move to Trash took that shares a piece with one still downloading gets its stub
+/// in Phantom's folder for that piece (rule 6), nothing at its path: the piece checks and the other file
+/// completes. Its undo puts the old file back at its path, free, and drops the stub. With a restart
 /// before it resumes too.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_leaves_phantoms_own_stub_and_the_old_file_in_the_trash() {
+async fn the_undo_of_a_move_to_trash_puts_the_old_file_back_and_drops_its_stub() {
     for restart in [false, true] {
         let dir = temp();
         let seeded = dir.path().join("seed/pack");
@@ -5262,19 +5262,16 @@ async fn the_undo_of_a_move_to_trash_leaves_phantoms_own_stub_and_the_old_file_i
         }
         engine.command(id, TorrentCommand::Resume).await.unwrap();
         wait_for(&engine, id, Status::Seeding).await;
-        assert!(first.exists(), "restart {restart}: a stub of the piece it shares");
-        assert_ne!(std::fs::read(&first).unwrap(), before);
+        let stub = pack.join(".phantom").join(files[0].path.file_name().unwrap());
+        assert!(!first.exists() && stub.exists(), "restart {restart}: its stub holds the piece it shares");
         assert_eq!(std::fs::read(&second).unwrap().len(), 24576, "the other file is complete");
-        let stub = std::fs::read(&first).unwrap();
         let stayed = stayed_of(engine.undo().await);
-        assert_eq!(stayed.iter().map(|(_, why)| why.clone()).collect::<Vec<_>>(), [proto::Stayed::Taken], "restart {restart}");
-        assert_eq!(std::fs::read(&first).unwrap(), stub, "the stub stays");
-        let trashed: Vec<Vec<u8>> =
-            std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();
-        assert_eq!(trashed, [before], "restart {restart}: the old file stays in the Trash");
+        assert!(stayed.is_empty(), "restart {restart}: {stayed:?}");
+        assert_eq!(std::fs::read(&first).unwrap(), before, "restart {restart}: back at its path");
+        assert!(!stub.exists() && !pack.join(".phantom").exists(), "restart {restart}: its stub dropped");
         until(&engine, id, |s| *s != Status::Checking).await;
         wait_for(&engine, id, Status::Seeding).await;
-        assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Off, "it keeps the priority it has");
+        assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Normal, "the priority it had");
         engine.stop().await;
     }
 }
@@ -5333,8 +5330,9 @@ async fn an_older_builds_parts_and_a_damaged_log_are_deleted_at_a_start() {
 }
 
 /// Once its undo is over, a file a Move to Trash took is the torrent's again: deleted by hand
-/// later (one set Off), a piece it shares with a file the torrent gets makes a stub of it at its
-/// path, as for any file set Off that isn't there, not a part held in memory.
+/// later (one set Off), a piece it shares with a file the torrent gets makes its stub in Phantom's
+/// folder, as for any file set Off that isn't there (rule 6), not a part held in memory nor a file at
+/// its path.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_back_from_the_trash_is_the_torrents_again() {
     let dir = temp();
@@ -5363,13 +5361,15 @@ async fn a_file_back_from_the_trash_is_the_torrents_again() {
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     assert_eq!(std::fs::read(&second).unwrap().len(), 24576);
-    assert!(first.exists(), "a stub of the first, for the piece it shares");
+    assert!(pack.join(".phantom").join(files[0].path.file_name().unwrap()).exists(), "a stub of the first, for the piece it shares");
+    assert!(!first.exists(), "nothing at its path");
     engine.stop().await;
 }
 
 /// A file a Move to Trash took and then set Normal again is the torrent's again: downloaded at its
 /// path (#276), not Missing files, nor kept in memory as one in the Trash. Before that, the piece it
-/// shares with the other file is got again, which makes a stub of it there (#852).
+/// shares with the other file is got again, its part into its stub in Phantom's folder: nothing is made
+/// at its path (rule 6).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_in_the_trash_set_normal_again_is_got_again_at_its_path() {
     let dir = temp();
@@ -5389,13 +5389,15 @@ async fn a_file_in_the_trash_set_normal_again_is_got_again_at_its_path() {
     let trashed: Vec<PathBuf> = std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| e.path()).collect();
     assert_eq!(trashed.iter().map(|p| std::fs::read(p).unwrap()).collect::<Vec<_>>(), [before.clone()], "in the Trash as it went");
     // The let-go forgot the piece it shares with the second file, which is got again: its part of
-    // it makes a stub at the first's path (#852), holding none of the first's own piece.
+    // it goes into its stub, holding none of the first's own piece, and nothing is at its path.
+    let stub = dir.path().join("downloads/pack/.phantom").join(files[0].path.file_name().unwrap());
     let started = std::time::Instant::now();
-    while !std::fs::read(&first).is_ok_and(|b| b.len() == before.len() && b[16384..] == before[16384..]) {
+    while !std::fs::read(&stub).is_ok_and(|b| b.len() == before.len() && b[16384..] == before[16384..]) {
         assert!(started.elapsed() < Duration::from_secs(10), "the shared piece is got again");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(std::fs::read(&first).unwrap()[..16384].iter().all(|b| *b == 0), "none of its own piece is got");
+    assert!(std::fs::read(&stub).unwrap()[..16384].iter().all(|b| *b == 0), "none of its own piece is got");
+    assert!(!first.exists(), "nothing made at its path");
     engine.command(id, TorrentCommand::SetPriority { files: vec![0], priority: Priority::Normal }).await.unwrap();
     assert_ne!(find(&engine, id).await.status, Status::MissingFiles);
     for _ in 0..500 {
@@ -5944,6 +5946,7 @@ mod padded;
 mod pausing;
 mod renaming;
 mod start;
+mod stubs;
 mod undo_place;
 mod watching;
 

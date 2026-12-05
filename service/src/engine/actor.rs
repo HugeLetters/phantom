@@ -130,6 +130,13 @@ pub(super) enum Message {
     },
     /// The watcher saw these paths removed or renamed.
     FilesChanged(Vec<PathBuf>),
+    /// A read of torrent `id`'s file `index`, set Off, ended (rule 6, `letgo.rs`): none if it changed
+    /// meanwhile, or couldn't be read.
+    OffRead {
+        id: TorrentId,
+        index: usize,
+        read: Option<letgo::OffRead>,
+    },
     /// librqbit is done reading torrent `id` as it was added (the pieces it saved, or a check): what
     /// was held for it goes on at once, not at the next poll, and the files a check read are noted.
     Initialized(TorrentId),
@@ -408,6 +415,15 @@ pub(super) struct Torrent {
     /// to put back (rule 5). Memory only: a crash during the Check leaves nothing saved, and the next
     /// start checks it in full (rule 10). Gone once its phase is past that Check.
     pub(super) before_check: Option<Vec<u8>>,
+    /// What reads of its files set Off found, by index (rule 6, `letgo.rs`), until they're let go of.
+    /// Memory only.
+    pub(super) off_read: BTreeMap<usize, letgo::OffRead>,
+    /// Its files set Off being read now, by index.
+    pub(super) reading_off: BTreeSet<usize>,
+    /// Its files set Normal again from their stubs with a file at their own paths, by index, until a
+    /// check reads them: each counts as changed since noted (rule 2, #912), its note gone with its stub.
+    /// Memory only: after a restart the strict reading applies.
+    pub(super) unstubbed: BTreeSet<usize>,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
@@ -521,6 +537,9 @@ impl Actor {
                 asked: false,
                 aside: None,
                 before_check: None,
+                off_read: BTreeMap::new(),
+                reading_off: BTreeSet::new(),
+                unstubbed: BTreeSet::new(),
                 record,
                 #[cfg(test)]
                 added: 0,
@@ -970,6 +989,10 @@ impl Actor {
                 self.changed.extend(paths);
                 self.changes_seen += 1;
             }
+            Message::OffRead { id, index, read } => {
+                self.off_read(id, index, read).await;
+                self.run_steps().await;
+            }
             Message::Initialized(id) => {
                 self.poll_torrent(id).await;
                 self.run_steps().await;
@@ -1270,7 +1293,7 @@ impl Actor {
             {
                 let added = torrent.unnoted.take().expect("just seen");
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
-                    let found = found(&session, &torrent.record, self.guard.trashed());
+                    let found = found(&session, &torrent.record, &std::mem::take(&mut torrent.unstubbed), self.guard.trashed());
                     let theirs = note_checked(torrent, self.guard.trashed(), &found, added.asked);
                     // What it read is noted as it is now (rule 10).
                     keep_notes(torrent, self.coarse, Notes::All);
@@ -1398,15 +1421,25 @@ impl Actor {
         let destination = torrent.record.destination.to_path_buf();
         let granting = Granting::of(info, handle.stats().file_progress, destination.clone(), &torrent.record.notes);
         let (trashed, hash, files) = (self.guard.trashed().clone(), torrent.record.info_hash.clone(), files.clone());
+        // Its stubs there are its own too (rule 6): written as it runs. One not there is made as librqbit
+        // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
+        let stubs: BTreeSet<usize> =
+            torrent.record.stub_paths().into_iter().filter(|(_, p)| files::stamp(p).is_some()).map(|(i, _)| i).collect();
         // Refused as busy, without a look, as a file held past `slots::BUSY_FOR` is (#468).
         #[cfg(test)]
         if self.busy_grants > 0 {
             self.busy_grants -= 1;
             return Ok(false);
         }
-        let refused = tokio::task::spawn_blocking(move || trashed.grant(&hash, &granting, &files))
-            .await
-            .map_err(|e| anyhow!("granting its files: {e}"))?;
+        let (refused, stubs_refused) = tokio::task::spawn_blocking(move || {
+            let refused = trashed.grant(&hash, &granting, &files);
+            (refused, trashed.grant(&hash, &granting, &stubs))
+        })
+        .await
+        .map_err(|e| anyhow!("granting its files: {e}"))?;
+        if !stubs_refused.is_empty() {
+            warn!(id, ?stubs_refused, "stubs not its own to write: what's written into them is kept aside");
+        }
         // What it made is noted before librqbit is let write.
         self.note_made(id);
         if !refused.is_empty() {
@@ -1701,7 +1734,7 @@ impl Actor {
         // Its folder and priorities known, the files set Off aren't made (#67).
         let normal: Vec<usize> = record.normal().into_iter().collect();
         let one_file = info.single().then(|| record.on_disk.as_ref().map(PathBuf::from)).flatten();
-        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), &normal, one_file);
+        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), &normal, one_file, record.stub_paths());
         let opts = AddTorrentOptions {
             paused: true,
             overwrite: true,
@@ -1901,7 +1934,9 @@ impl Actor {
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
         }
-        // A file set Off found gone is let go of now, if the torrent is free (rule 6).
+        // A file set Off found gone, or not the torrent's, is let go of now, if the torrent is free (rule 6);
+        // one changed since noted is read first.
+        self.read_off_files(id);
         self.let_go_of(id, None).await;
     }
 
@@ -2013,7 +2048,7 @@ impl Actor {
     fn may_start(&self, id: TorrentId, torrent: &Torrent) -> gate::May {
         let facts = gate::Torrent {
             away: self.away(id),
-            off_gone: !self.off_gone(id).is_empty(),
+            off_gone: !self.off_gone(id).is_empty() || !self.off_changes(id).is_empty(),
             dont_match: self.any_doesnt_match(id),
             unnoted: check_over(torrent, &self.session_folder()).is_some(),
             ..Default::default()
@@ -2226,6 +2261,9 @@ impl Actor {
             asked: false,
             aside: None,
             before_check: None,
+            off_read: BTreeMap::new(),
+            reading_off: BTreeSet::new(),
+            unstubbed: BTreeSet::new(),
             record,
             #[cfg(test)]
             added: 0,
@@ -2502,7 +2540,8 @@ impl Actor {
         let mut files = files(record, &torrent.polled.file_progress, &missing(&torrent.lifecycle.phase));
         let mismatched = gate::mismatched(&torrent.lifecycle.phase);
         for f in &mut files {
-            f.on_disk = torrent.there.contains(&f.index);
+            // A stubbed file's stub is Phantom's: the file isn't at its path.
+            f.on_disk = torrent.there.contains(&f.index) && !record.stubs.contains(&f.index);
             f.mismatched = mismatched.contains(&f.index);
         }
         let priorities = self.shown(id).map(|s| s.priorities).unwrap_or_default();
@@ -2549,10 +2588,27 @@ impl Actor {
             .filter(|(_, p)| *p == Priority::Normal)
             .map(|(i, _)| i)
             .collect();
+        // What librqbit wrote of the files is theirs as it left them, before any is set Off: rule 6 reads a
+        // file set Off that changed since it was noted, and these didn't change by hand.
+        let wrote = self.torrents[&id].written();
+        if !wrote.is_empty() {
+            self.refresh_notes(id, Notes::Of(wrote));
+        }
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let was_off: BTreeSet<usize> = indices.iter().copied().filter(|i| !torrent.record.gets(*i)).collect();
         torrent.record.gets = Gets::Only(normal);
-        let checks = priority == Priority::Normal && self.normal_again(id, &was_off, back);
+        // A stubbed one's stub goes (rule 6): it's its file at its own path again, whatever's there, and
+        // librqbit's storage reads it there once it's added again, checked: one of the person's there
+        // is a changed file, Files don't match. One just put back by an undo is checked by the undo.
+        let unstubbed = if priority == Priority::Normal { self.unstub(id, &was_off) } else { BTreeSet::new() };
+        let mut checks = priority == Priority::Normal && self.normal_again(id, &was_off, back);
+        if !unstubbed.is_empty() {
+            let torrent = self.torrents.get_mut(&id).expect("just found");
+            let own = torrent.record.own_paths();
+            torrent.unstubbed.extend(unstubbed.iter().filter(|i| own.get(**i).is_some_and(|p| files::stamp(p).is_some())));
+            self.take_out(id).await?;
+            checks |= !unstubbed.is_subset(back);
+        }
         self.save();
         // Rule 6: a file set Normal again that isn't at its path checks the torrent, which downloads
         // what's missing.
@@ -2585,6 +2641,28 @@ impl Actor {
         self.torrents.get_mut(&id).expect("just found").record.notes.retain(|i, _| !again.contains(i));
         self.size_check_files(id, None);
         true
+    }
+
+    /// Drops torrent `id`'s stubs of `files` (rule 6): the file is its file at its own path again. Each
+    /// stub its note names is deleted (Phantom's own), with Phantom's folder once it's empty, and its note
+    /// goes. Those that were stubbed, by index.
+    pub(super) fn unstub(&mut self, id: TorrentId, files: &BTreeSet<usize>) -> BTreeSet<usize> {
+        // A stub made since it was last asked is noted first, so its note goes with it, not onto the
+        // file's own path.
+        self.note_made(id);
+        let Some(torrent) = self.torrents.get_mut(&id) else { return BTreeSet::new() };
+        let dropped: BTreeSet<usize> = torrent.record.stubs.intersection(files).copied().collect();
+        if dropped.is_empty() {
+            return dropped;
+        }
+        for &i in &dropped {
+            delete_stub(&torrent.record, i);
+            torrent.record.notes.remove(&i);
+            torrent.record.stubs.remove(&i);
+        }
+        tidy_phantom_folder(&torrent.record);
+        self.save();
+        dropped
     }
 
     /// Torrent `id` as it is, its files' priorities as `priorities` says where it has them, its
@@ -2645,11 +2723,15 @@ impl Torrent {
     /// by librqbit's own count since it was added ([`Held::written`]), never by its record: a file
     /// edited meanwhile, one it had whole as it was, isn't taken for the torrent's, and a start checks
     /// it (rule 10, #859). The caller keeps their notes anew.
+    ///
+    /// A file set Off (not stubbed) counts once librqbit has more of it: a piece under way as it was set
+    /// Off lands in it, and rule 6 doesn't take that for a change by hand.
     pub(super) fn written(&self) -> BTreeSet<usize> {
-        match self.lib.torrent() {
-            Some(handle) => handle.written(&self.record.normal()),
-            None => BTreeSet::new(),
-        }
+        let Some(handle) = self.lib.torrent() else { return BTreeSet::new() };
+        let normal = self.record.normal();
+        let count = self.record.info.as_ref().map_or(0, |info| info.files.len());
+        let off: BTreeSet<usize> = (0..count).filter(|i| !normal.contains(i) && !self.record.stubs.contains(i)).collect();
+        handle.written(&normal).into_iter().chain(handle.grew(&off)).collect()
     }
 
     /// Puts what librqbit has of each file in its record, in bytes, if it says. Saved as it's learnt, not
@@ -2797,13 +2879,27 @@ fn note_checked(torrent: &mut Torrent, trashed: &super::trashed::Trashed, found:
 /// any file's (`Marks::held`), which [`gate::judge`] reads for a file no note names (#858). A piece
 /// whose bytes of a file were read from what's kept aside of it, the file holding others
 /// (the person's, put at its path since), doesn't hash for that file (#621). A file that couldn't be
-/// read is other bytes, which the gate denies by default. Nothing saved: no piece hashes.
-fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> Vec<gate::Found> {
+/// read is other bytes, which the gate denies by default. Nothing saved: no piece hashes. A piece that
+/// doesn't hash, shared with a file that changed since noted, counts against that file alone
+/// ([`gate::charged`], #912).
+fn found(session: &Path, record: &Record, unstubbed: &BTreeSet<usize>, trashed: &super::trashed::Trashed) -> Vec<gate::Found> {
     let Some(info) = record.info.as_ref() else { return Vec::new() };
     let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
     let saved = std::fs::read(bitv::path(session, &record.info_hash)).unwrap_or_default();
     let hashes = bitv::file_pieces(&saved, &lens, info.piece_length);
     let (marks, lent) = (trashed.marks(&record.info_hash), trashed.lent(&record.info_hash));
+    let paths = record.paths();
+    let changed: Vec<bool> = (0..info.files.len())
+        .map(|i| {
+            let Some(path) = paths.get(i) else { return false };
+            let now = files::stamp(path);
+            let note = record.notes.get(&i);
+            let noted = notes::noted(note, notes::Identity::at(path).as_ref());
+            lifecycle::disk::changed_since_noted(noted, note.and_then(|n| n.kept), now.as_ref())
+                || (note.is_none() && now.is_some() && unstubbed.contains(&i))
+        })
+        .collect();
+    let any_changed = |p: u32| info.files.iter().enumerate().any(|(j, f)| changed[j] && f.pieces.contains(&p));
     info.files
         .iter()
         .enumerate()
@@ -2814,8 +2910,10 @@ fn found(session: &Path, record: &Record, trashed: &super::trashed::Trashed) -> 
             for p in file.pieces.clone().filter(|_| !file.padding) {
                 found.add(if hashes.get(i).is_some_and(|h| h.contains(&p)) && !lent_here(p) {
                     gate::Piece::Hashes { nonzero: marks.holds(i, u64::from(p)) }
-                } else {
+                } else if gate::charged(changed[i], any_changed(p)) {
                     gate::Piece::Fails { filled: marks.filled(i, u64::from(p)), held: marks.held(i, u64::from(p)) }
+                } else {
+                    gate::Piece::Fails { filled: false, held: false }
                 });
             }
             found
@@ -2924,7 +3022,7 @@ pub(super) async fn add_from(
     let all: Vec<usize> = (0..listed.info.iter_file_lengths().count()).collect();
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
-    let storage = guard.for_add(destination, output_folder.clone(), &all, None);
+    let storage = guard.for_add(destination, output_folder.clone(), &all, None, BTreeMap::new());
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
         paused: true,
@@ -3447,5 +3545,25 @@ mod runtime_end_tests {
         drop(rt);
         let ended = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(engine.ran);
         assert!(!ended.as_ref().is_err_and(|e| e.is_panic()), "the actor panicked: {ended:?}");
+    }
+}
+
+/// Deletes `record`'s stub of file `index` if its note names the file there: Phantom's own, so it's
+/// deleted, not moved to the Trash.
+pub(super) fn delete_stub(record: &Record, index: usize) {
+    let Some(path) = record.stub_path(index) else { return };
+    let at = notes::Identity::at(&path);
+    if at.is_some() && notes::noted(record.notes.get(&index), at.as_ref()) == lifecycle::disk::Noted::Same {
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Removes `record`'s Phantom's folder, and the folders in it, once they hold nothing.
+pub(super) fn tidy_phantom_folder(record: &Record) {
+    let Some(folder) = record.phantom_folder() else { return };
+    super::trash::tidy(&folder);
+    // A torrent of one file's is a folder of its own in the destination's.
+    if let Some(parent) = folder.parent().filter(|p| p.file_name().is_some_and(|n| n == super::store::PHANTOM)) {
+        let _ = std::fs::remove_dir(parent);
     }
 }

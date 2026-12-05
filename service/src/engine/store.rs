@@ -38,6 +38,9 @@ use super::trash::Trashed;
 use super::undo::Stash;
 
 const FILE: &str = "records.db";
+/// Phantom's folder in a torrent's own folder, or its destination: the stubs, and any other file of
+/// Phantom's own beside the torrent's ([`Record::phantom_folder`]).
+pub const PHANTOM: &str = ".phantom";
 /// A database that couldn't be read, kept as it was (with a number when one is there already).
 const INVALID: &str = "records.invalid";
 
@@ -161,6 +164,11 @@ pub struct Saved {
     /// rest of the record, so it outlasts a restart, and kept with it for Undo.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notes: BTreeMap<usize, Note>,
+    /// Its files set Off whose torrent's file is a stub in Phantom's folder (rule 6): the file at the
+    /// file's own path isn't the torrent's (changed since noted, gone, or never there), so librqbit reads
+    /// and writes the stub instead ([`Record::stub_path`]), and the person's file is never touched.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub stubs: BTreeSet<usize>,
 }
 
 /// A move under way, as the record keeps it.
@@ -221,6 +229,7 @@ pub struct Record {
     pub letting_go: bool,
     pub moving: Option<Moving>,
     pub notes: BTreeMap<usize, Note>,
+    pub stubs: BTreeSet<usize>,
 }
 
 /// The files a torrent gets (those Normal).
@@ -352,6 +361,7 @@ impl Record {
             letting_go,
             moving,
             notes,
+            stubs,
         } = saved;
         let gets = match normal {
             Some(only) => Gets::Only(only),
@@ -377,6 +387,7 @@ impl Record {
             letting_go,
             moving,
             notes,
+            stubs,
         }
     }
 
@@ -409,6 +420,7 @@ impl Record {
             letting_go: false,
             moving: None,
             notes: BTreeMap::new(),
+            stubs: BTreeSet::new(),
         }
     }
 
@@ -435,6 +447,7 @@ impl Record {
             letting_go: self.letting_go,
             moving: self.moving.clone(),
             notes: self.notes.clone(),
+            stubs: self.stubs.clone(),
         }
     }
 
@@ -497,10 +510,45 @@ impl Record {
         if self.info.as_ref()?.single() { None } else { self.location() }
     }
 
-    /// Each file's path, by index.
+    /// Each of the torrent's files, by index: where librqbit reads and writes it, which notes, size
+    /// checks, Move, Delete and rule 10 look at. A file's own path ([`Record::own_paths`]), but a stubbed
+    /// one's stub ([`Record::stub_path`]).
     pub fn paths(&self) -> Vec<PathBuf> {
+        let mut paths = self.own_paths();
+        for &i in &self.stubs {
+            if let (Some(path), Some(stub)) = (paths.get_mut(i), self.stub_path(i)) {
+                *path = stub;
+            }
+        }
+        paths
+    }
+
+    /// Each file's own path, by index: where the person sees it, whether it's stubbed or not.
+    pub fn own_paths(&self) -> Vec<PathBuf> {
         let (Some(info), Some(folder)) = (&self.info, self.output_folder()) else { return Vec::new() };
         info.files.iter().map(|f| folder.join(self.file_path(f))).collect()
+    }
+
+    /// Phantom's folder for this torrent (`.phantom`, hidden, on the drive its files are on): inside its
+    /// own folder for a torrent of several files, so it moves and goes with it; else in its destination,
+    /// under its info hash, as other torrents' files may share that folder.
+    pub fn phantom_folder(&self) -> Option<PathBuf> {
+        let info = self.info.as_ref()?;
+        Some(match info.single() {
+            true => self.destination.join(PHANTOM).join(&self.info_hash),
+            false => self.output_folder()?.join(PHANTOM),
+        })
+    }
+
+    /// File `index`'s stub in Phantom's folder: the file's path inside it, as in the torrent's own folder.
+    pub fn stub_path(&self, index: usize) -> Option<PathBuf> {
+        let f = self.info.as_ref()?.files.get(index)?;
+        Some(self.phantom_folder()?.join(self.file_path(f)))
+    }
+
+    /// Each stubbed file's stub, by index ([`Record::stub_path`]).
+    pub fn stub_paths(&self) -> BTreeMap<usize, PathBuf> {
+        self.stubs.iter().filter_map(|&i| Some((i, self.stub_path(i)?))).collect()
     }
 
     /// The name it has on disk: the one a Rename gave it, else its info's.

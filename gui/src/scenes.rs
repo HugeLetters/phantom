@@ -279,10 +279,14 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.table.select("4");
         model::replacing::resume(s, &[4, 5, 6]);
     }),
-    // A piece shared by two files (16 KiB pieces): README.txt, set Off and edited, keeps the piece it
-    // shares with Chapter 1 from matching, so Chapter 1 doesn't match, though no one touched it.
+    // A piece shared by two files (16 KiB pieces): README.txt, edited, doesn't match, and the piece it
+    // shares with Chapter 1 is charged to it alone (#912): Chapter 1 is only short of that piece.
     ("shared-changed", |s| {
-        listed(s, field_notes(Status::Seeding).with_not_its_own(7, &[1]));
+        let mut files = field_notes_files();
+        files[0].priority = Priority::Normal;
+        files[1].progress_bytes = Some(32 * 1024);
+        let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).with_not_its_own(7, &[0]));
         s.table.select("7");
         s.pane.files.select("1");
     }),
@@ -1365,11 +1369,6 @@ fn slow_adds() -> MemoryService {
 /// path (a file gone beside it would make it Missing files, rule 3).
 fn dont_match() -> MemoryService {
     demo_service().with_not_its_own(4, &[2])
-}
-
-/// A torrent of small text files, all downloaded, in `status`: README.txt set Off.
-fn field_notes(status: Status) -> MemoryService {
-    MemoryService::new().with_torrents(vec![t(7, "Field notes", status, 0, 0, 0, 0, 0)]).with_files(7, field_notes_files())
 }
 
 /// Field notes' files: README.txt set Off, and Chapter 1 sharing a piece with it.

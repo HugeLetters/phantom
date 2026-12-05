@@ -59,6 +59,18 @@ pub fn differs_at_start(noted: Noted, kept: Option<Kept>, now: &Stamp) -> bool {
     }
 }
 
+/// Whether the file at a path, `now`, changed since Phantom noted it there (`noted`, `kept`): another file
+/// than the one noted, or the one noted of another size or settled modified time. With no note there's
+/// nothing to compare, and a time not settled (`None`) isn't a change; nothing there is gone, not changed.
+/// Rule 2 charges a piece that fails to such a file (#912), and rule 6 stubs one set Off.
+pub fn changed_since_noted(noted: Noted, kept: Option<Kept>, now: Option<&Stamp>) -> bool {
+    match (noted, now) {
+        (Noted::Differs, Some(_)) => true,
+        (Noted::Same, Some(now)) => kept.is_some_and(|k| k.modified.is_some() && (k.len != now.len || k.modified != now.modified)),
+        (Noted::None, _) | (_, None) => false,
+    }
+}
+
 /// What Phantom's note of a torrent's file (which file is the torrent's, #374) says of what's at its
 /// path now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +251,22 @@ mod tests {
         assert!(differs_at_start(Noted::Same, kept(10, at(5)), &Stamp { modified: None, ..now }), "no time now");
         assert!(differs_at_start(Noted::Differs, kept(10, at(5)), &now), "another file");
         assert!(differs_at_start(Noted::None, kept(10, at(5)), &now), "no note");
+    }
+
+    /// A file changed since noted: another one, or the one noted written since; not without a note, a
+    /// time not settled, or nothing there (#912).
+    #[test]
+    fn a_file_changed_since_noted_is_another_or_written_since() {
+        let at = |s| Some(UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let now = Stamp { inode: 1, len: 10, modified: at(5) };
+        let kept = |len, modified| Some(Kept { len, modified });
+        assert!(!changed_since_noted(Noted::Same, kept(10, at(5)), Some(&now)), "as noted");
+        assert!(changed_since_noted(Noted::Same, kept(10, at(6)), Some(&now)), "written since");
+        assert!(changed_since_noted(Noted::Same, kept(9, at(5)), Some(&now)), "another size");
+        assert!(!changed_since_noted(Noted::Same, kept(9, None), Some(&now)), "a time not settled: no telling");
+        assert!(changed_since_noted(Noted::Differs, kept(10, at(5)), Some(&now)), "another file");
+        assert!(!changed_since_noted(Noted::None, None, Some(&now)), "no note to compare");
+        assert!(!changed_since_noted(Noted::Differs, kept(10, at(5)), None), "gone");
     }
 
     /// Nothing at its path: missing once some of it was had or a file of it was noted, or when

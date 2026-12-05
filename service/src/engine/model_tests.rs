@@ -553,6 +553,13 @@ struct Pack {
     /// had isn't the model's to say till a check reads it. One that comes back Missing files isn't
     /// checked at the start (#757).
     cut_short: bool,
+    /// Its files set Off whose torrent's file is a stub in Phantom's folder (rule 6): the file at its own
+    /// path isn't the torrent's (gone, never there, or read and found another's). A check reads the stub,
+    /// and nothing is ever written at its own path.
+    stubbed: [bool; FILES],
+    /// What each stub holds: the pieces of the person's file that still hashed as it was stubbed,
+    /// copied in (the model's files share no piece, so nothing else is ever written into one).
+    stub: [Held; FILES],
 }
 
 /// Where a check comes from (rule 5, written out, not `lifecycle::check_from`): the person's Check or
@@ -680,6 +687,17 @@ impl Pack {
         self.noted[f] = Note::None;
     }
 
+    /// Its file `f`'s stub goes (rule 6: set Normal again, or put back by an undo): the file is its file
+    /// at its own path again, with no note (the stub's goes with it). Whether it was stubbed.
+    fn unstub(&mut self, f: usize) -> bool {
+        let was = std::mem::take(&mut self.stubbed[f]);
+        if was {
+            self.stub[f] = Held::No;
+            self.noted[f] = Note::None;
+        }
+        was
+    }
+
     fn complete(&self) -> bool {
         (0..FILES).all(|f| self.off[f] || self.have[f] == Held::Whole)
     }
@@ -754,6 +772,8 @@ impl Pack {
         let asked = std::mem::take(&mut self.asked);
         self.uncounted.clear();
         self.have = read(disk);
+        // A stubbed file's torrent's file is its stub: what it holds is had.
+        (0..FILES).filter(|&f| self.stubbed[f]).for_each(|f| self.have[f] = self.stub[f]);
         self.judge(disk, inodes, asked);
     }
 
@@ -768,6 +788,10 @@ impl Pack {
         let noted = self.noted;
         self.dont_match.clear();
         for f in 0..FILES {
+            // The check reads its stub, Phantom's own: its note, if any, stays.
+            if self.stubbed[f] {
+                continue;
+            }
             if disk[f] == OnDisk::Absent {
                 if self.off[f] || asked {
                     self.noted[f] = Note::None;
@@ -845,7 +869,8 @@ impl Pack {
     /// it gets with no note, makes a start a Check; so does one set Off and noted that's gone (deleted
     /// while Phantom was off, or before its let-go, rule 6). Reads no bytes.
     fn differs_at_start(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
-        (0..FILES).any(|f| {
+        // A stubbed file's own path isn't the torrent's: its stub is, as kept.
+        (0..FILES).filter(|&f| !self.stubbed[f]).any(|f| {
             (disk[f] == OnDisk::Absent && self.off[f] && matches!(self.noted[f], Note::Of(..)))
                 || disk[f] != OnDisk::Absent
                     && match self.noted[f] {
@@ -1052,6 +1077,8 @@ impl Model {
                     dont_match: BTreeSet::new(),
                     asked: false,
                     cut_short: false,
+                    stubbed: [false; FILES],
+                    stub: [Held::No; FILES],
                 };
                 // Its folder is made with its files, once it's let run (#374).
                 p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
@@ -1161,6 +1188,8 @@ impl Model {
                     // engine's next size check); a Delete still leaves it where it is (`left`).
                     p.dont_match.remove(file);
                 } else {
+                    // Its stub goes (rule 6): the file at its own path is its file again.
+                    let unstubbed = changed && p.unstub(*file);
                     // Asked for again after a Move to Trash took it: made afresh.
                     self.moved.remove(&(pack, *file));
                     // Rule 6: set Normal again from Off and not at its path, it's downloaded from nothing
@@ -1173,6 +1202,15 @@ impl Model {
                             let was = p.asked_from();
                             p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
                             p.was = was;
+                        }
+                        return Answer::Ok;
+                    }
+                    // One of the person's there is read where it is: the torrent is checked, as by the
+                    // person's Check (one under way goes on, reading it there).
+                    if unstubbed && !p.unavailable {
+                        if !p.checking {
+                            p.asked = true;
+                            p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
                         }
                         return Answer::Ok;
                     }
@@ -1569,7 +1607,8 @@ impl Model {
         }
         let (pack, asked) = (p.pack, files.to_vec());
         // Nothing for a file that isn't at its path (#276): it isn't set Off, nor asked about.
-        let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent).collect();
+        // Nor one stubbed: its own path isn't the torrent's.
+        let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent && !p.stubbed[f]).collect();
         let files = &files[..];
         let previous: Vec<(usize, bool)> = files.iter().map(|&f| (f, p.off[f])).collect();
         let live = matches!(p.status(), Status::Seeding | Status::Downloading);
@@ -1828,6 +1867,12 @@ impl Model {
             })
             .collect();
         let Some(Torrent::Pack(p)) = self.torrents.get_mut(&undo.id) else { unreachable!() };
+        // Back at its own path from the Trash: its stub goes (rule 6).
+        for &(f, _, moved_as) in previous {
+            if moved_as.is_some_and(|n| back.contains(&n)) {
+                p.unstub(f);
+            }
+        }
         for (f, note) in renoted {
             p.noted[f] = note;
         }
@@ -2320,7 +2365,7 @@ impl Model {
                                 (
                                     priority,
                                     !p.unavailable && p.missing.contains(&f),
-                                    !self.unavailable[p.pack] && self.disk[p.pack][f] != OnDisk::Absent,
+                                    !self.unavailable[p.pack] && self.disk[p.pack][f] != OnDisk::Absent && !p.stubbed[f],
                                 )
                             })
                             .collect(),
@@ -3667,11 +3712,42 @@ impl Model {
                 && !busy.contains(id)
             {
                 let k = p.pack;
-                let gone: Vec<usize> = (0..FILES).filter(|&f| p.off[f] && p.have[f].any() && self.disk[k][f] == OnDisk::Absent).collect();
-                if gone.is_empty() {
+                let (disk, inodes) = (&self.disk[k], &self.inodes[k]);
+                let mut out = false;
+                let offs: Vec<usize> = (0..FILES).filter(|&f| p.off[f] && !p.stubbed[f]).collect();
+                for f in offs {
+                    match off_file(p.noted[f], disk[f], inodes[f], &self.stamps) {
+                        OffFile::Kept => {}
+                        // Gone, or never there: its torrent's file is a stub from now on.
+                        OffFile::Gone => {
+                            out |= p.have[f].any();
+                            p.lets_go(f);
+                            p.stubbed[f] = true;
+                        }
+                        // Read: what hashes stays had; the torrent's still, noted where it is, else a stub
+                        // holding what hashed.
+                        OffFile::Read { own } => {
+                            // Of what it had, what still hashes: added back without the rest, if it had any of
+                            // that; a stub always, which librqbit then reads.
+                            let kept = p.have[f].min(disk[f].held());
+                            out |= !own || kept != p.have[f];
+                            p.have[f] = kept;
+                            if own {
+                                p.noted[f] = Note::Read;
+                            } else {
+                                p.noted[f] = Note::None;
+                                p.stubbed[f] = true;
+                                // Every piece that hashes is copied in, had or not.
+                                p.stub[f] = disk[f].held();
+                                p.open[f] = None;
+                                p.granted[f] = false;
+                            }
+                        }
+                    }
+                }
+                if !out {
                     continue;
                 }
-                gone.into_iter().for_each(|f| p.lets_go(f));
                 // Out of librqbit since a restart or a Move, `reopen` adds it, as it would have.
                 match p.replaced(&self.disk[k], &self.inodes[k]) {
                     _ if p.out => {}
@@ -3685,6 +3761,32 @@ impl Model {
             }
         }
     }
+}
+
+/// What becomes of a file set Off, not stubbed, by rule 6 written out (not a call to `gate::off`).
+enum OffFile {
+    /// The torrent's file as noted: as it is.
+    Kept,
+    /// Nothing at its path.
+    Gone,
+    /// Changed since noted, or never noted: read, and `own` if a check would take it for the torrent's.
+    Read { own: bool },
+}
+
+/// Rule 6 for a file set Off: `disk` at its path, file `inode`, as its note `noted` and the `stamps`
+/// say. A file a check just read (`Note::Read`) is as noted.
+fn off_file(noted: Note, disk: OnDisk, inode: u32, stamps: &BTreeMap<u32, u32>) -> OffFile {
+    if disk == OnDisk::Absent {
+        return OffFile::Gone;
+    }
+    let same = match noted {
+        Note::Read => return OffFile::Kept,
+        Note::Of(i, kept) if i == inode && kept == stamp(stamps, i) => return OffFile::Kept,
+        Note::Of(i, _) => i == inode,
+        Note::None => false,
+    };
+    let (matches, other, empty) = disk.read();
+    OffFile::Read { own: !other && (same || matches || empty) }
 }
 
 /// The files set Off and not on disk of the torrent the next undo brings back, but those it puts
@@ -3833,10 +3935,13 @@ impl Sut {
             let file_of =
                 |n: &str| self.names[pack].iter().position(|x| *x == n).unwrap_or_else(|| panic!("{n} isn't a file of pack {pack}"));
             match &parts[at + 1..] {
-                // A folder whole, with Finder's litter in it, which isn't the torrent's to count.
+                // A stub in Phantom's folder: not a file at a pack's path (the model keeps what it holds).
+                [_folder, phantom, _] if *phantom == ".phantom" => {}
+                // A folder whole, with Finder's litter in it, which isn't the torrent's to count, nor
+                // Phantom's folder.
                 [_folder] => {
                     for f in std::fs::read_dir(entry.path()).unwrap().flatten() {
-                        if f.file_name() != ".DS_Store" {
+                        if f.file_name() != ".DS_Store" && f.file_name() != ".phantom" {
                             trashed.push((pack, file_of(&f.file_name().to_string_lossy())));
                         }
                     }
