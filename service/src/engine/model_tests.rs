@@ -6629,3 +6629,33 @@ fn a_folder_moved_in_finder_the_torrent_added_paused_then_moved_there_with_repla
         Burst(vec![MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
     ]);
 }
+
+/// #864, from #860's 1024-case run: every file deleted by hand, the torrent removed, an empty file
+/// of the person's put at the first path, ⌘Z. The add-back is not the person's Check or Resume, so it
+/// makes nothing while the torrent is Missing files (rules 3 and 7, #795): the empty file stays empty.
+#[test]
+fn an_undone_remove_of_a_torrent_missing_its_files_makes_nothing() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![DeleteFile { pack: 1, file: 0 }, DeleteFile { pack: 1, file: 1 }, DeleteFile { pack: 1, file: 2 }]),
+        Remove(0),
+        Put { pack: 1, file: 0, what: OnDisk::Empty },
+        Undo,
+    ]);
+}
+
+/// #864, #862's Long run (cc 4b456f46…): a Move leaves the person's put-back file at the old place
+/// with another file missing; after a Delete and ⌘Z, the add-back makes nothing at the new place.
+#[test]
+fn an_undone_delete_of_a_torrent_missing_files_after_a_move_makes_nothing() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: true },
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 1, file: 2 }, Check(0)]),
+        Burst(vec![DeleteFile { pack: 0, file: 2 }, DeleteFile { pack: 0, file: 0 }, PutBack { pack: 0, file: 0 }, Move(1)]),
+        Selection { delete: true, ids: vec![0, 1] },
+        Burst(vec![Overwrite { pack: 1, file: 0 }, Undo]),
+    ]);
+}
