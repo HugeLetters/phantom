@@ -474,8 +474,9 @@ impl Peers {
     }
 
     /// What the peer sends is added to `sent`. A .torrent whose tracker, asked each second, names a peer once `open`: one at a new address
-    /// whenever none is connected, as one that went is tried again only after 10 s, then 60 s.
-    async fn torrent(&self, which: usize, open: Arc<AtomicBool>, sent: Arc<AtomicU64>) -> AddSource {
+    /// whenever none is connected, as one that went is tried again only after 10 s, then 60 s. The tracker ends with its case, once
+    /// `open` is dropped: every case shares the test's runtime, and one left running per case ran out of open files at 2048 cases.
+    async fn torrent(&self, which: usize, open: Weak<AtomicBool>, sent: Arc<AtomicU64>) -> AddSource {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::{TcpListener, TcpStream};
         let (info, port) = self.infos[which].clone();
@@ -484,8 +485,13 @@ impl Peers {
         tokio::spawn(async move {
             // Held by the connection under way.
             let connected = Arc::new(());
-            loop {
-                let Ok((mut stream, _)) = tracker.accept().await else { continue };
+            while open.strong_count() > 0 {
+                let accepted = tokio::select! {
+                    accepted = tracker.accept() => accepted,
+                    () = tokio::time::sleep(Duration::from_secs(1)) => continue,
+                };
+                let Some(open) = open.upgrade() else { break };
+                let Ok((mut stream, _)) = accepted else { continue };
                 let mut peers = Vec::new();
                 if open.load(Ordering::SeqCst) && Arc::strong_count(&connected) == 1 {
                     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -654,8 +660,8 @@ impl World {
             gate: Arc::default(),
             trash: Default::default(),
             engine: None,
-            source: peers.torrent(0, open.clone(), sent.clone()).await,
-            other: peers.torrent(1, open.clone(), sent.clone()).await,
+            source: peers.torrent(0, Arc::downgrade(&open), sent.clone()).await,
+            other: peers.torrent(1, Arc::downgrade(&open), sent.clone()).await,
             open,
             id: None,
             folder: dir.join("downloads/pack"),
