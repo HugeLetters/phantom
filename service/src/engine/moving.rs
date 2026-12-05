@@ -752,7 +752,7 @@ fn place(
             Some(_) => There::NotFile,
         };
         let chose = m.is_some_and(|m| item.replaces.is_some_and(|s| s.is(m)));
-        gate::may(Act::PlaceOver, &gate::File { note, at }, chose)
+        gate::may(Act::PlaceOver, &gate::File { note, at, gone: false }, chose)
     };
     // Landed already: a start landing a move a crash cut short. Or Replace onto a hard link of
     // its own file, renamed: the staged name is one more name of the file there, and goes.

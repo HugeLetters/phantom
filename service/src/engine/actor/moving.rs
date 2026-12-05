@@ -296,11 +296,13 @@ impl Actor {
                     None if std::fs::symlink_metadata(&old).is_ok() => gate::There::NotFile,
                     None => gate::There::Nothing,
                 };
-                let kind = match gate::may(gate::Act::Carry, &gate::File { note: notes::noted(note, at.as_ref()), at: there }, false) {
-                    gate::May::Allow => ladder::Kind::Own,
-                    gate::May::Deny(gate::Status::MissingFiles) => ladder::Kind::Missing,
-                    gate::May::Deny(_) => ladder::Kind::Persons,
-                };
+                let kind =
+                    match gate::may(gate::Act::Carry, &gate::File { note: notes::noted(note, at.as_ref()), at: there, gone: false }, false)
+                    {
+                        gate::May::Allow => ladder::Kind::Own,
+                        gate::May::Deny(gate::Status::MissingFiles) => ladder::Kind::Missing,
+                        gate::May::Deny(_) => ladder::Kind::Persons,
+                    };
                 let new = to.join(moving::new_path(path, name));
                 let own_at_target = at_target.is_some() && note.zip(Identity::at(&new)).is_some_and(|(note, at)| note.file.is(&at));
                 ladder::File { kind, at_target, own_at_target }
