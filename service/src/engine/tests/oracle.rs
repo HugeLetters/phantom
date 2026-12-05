@@ -1294,7 +1294,8 @@ impl World {
         let answered = self.answered.take().filter(|_| answer.is_ok());
         match (what, answer) {
             (Do::Add, Ok(Some(id))) => self.id = Some(id),
-            (Do::Resume, Ok(_)) => self.paused = false,
+            // Pause, Resume and Replace set what's wanted: a Replace answered Ok runs the torrent (#914).
+            (Do::Resume | Do::Replace, Ok(_)) => self.paused = false,
             (Do::Pause, Ok(_)) => self.paused = true,
             // Refused: nothing is asked of it, so nothing allowed or excused by it.
             (_, Err(_)) if meanwhile.is_none() => {
@@ -2139,6 +2140,15 @@ async fn a_persons_one_piece_file_put_over_an_equal_hard_link_while_running() {
     let steps =
         vec![Step::Do(Do::Resume), Step::PeerOpens, Step::Settle, Step::Between { by: By::Put { file: 1, kind: OnePiece }, crash: false }];
     let case = Case { start: Start::Nothing, peer: false, paused: false, before: Some((1, EqualHardLink)), steps };
+    strictly([case]).await;
+}
+
+/// #914: a paused torrent whose own bytes are at file 0 stops at "Files don't match"; the person's
+/// Replace runs it, so the oracle no longer expects it paused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replace_of_a_paused_torrent_runs_it() {
+    let steps = vec![Step::Settle, Step::Do(Do::Replace)];
+    let case = Case { start: Start::Nothing, peer: false, paused: true, before: Some((0, Equal)), steps };
     strictly([case]).await;
 }
 
