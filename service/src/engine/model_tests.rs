@@ -1913,6 +1913,10 @@ impl Model {
             // Finder's litter, it goes (#887).
             if pending.trash.is_some() {
                 self.undo.retain(|u| !(u.running && u.id == pending.id));
+                let pack = pending.pack;
+                if self.folder[pack] && !self.mine[pack] && self.disk[pack].iter().all(|d| *d == OnDisk::Absent) {
+                    (self.folder[pack], self.litter[pack]) = (false, false);
+                }
                 continue;
             }
             if !pending.aborted {
