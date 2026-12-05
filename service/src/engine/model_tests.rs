@@ -1124,7 +1124,9 @@ impl Model {
             (self.away[pack][f], self.away_inodes[pack][f]) = stays;
         }
         self.elsewhere[pack] = !self.elsewhere[pack];
-        self.folder[pack] = self.disk[pack].iter().any(|d| *d != OnDisk::Absent);
+        // A folder at the new place stays, though Replace emptied it: Phantom takes files to the Trash,
+        // never the person's folder they were in (rule 8).
+        self.folder[pack] = self.disk[pack].iter().chain(&at).any(|d| *d != OnDisk::Absent);
         // What's at the new place is a file that was (carried, or used as it is), none made: a Sparse one
         // there after a Relocate keeps its number (`open_files`).
         self.put_back.extend((0..FILES).filter(|&f| self.disk[pack][f] != OnDisk::Absent).map(|f| (pack, f)));
