@@ -124,6 +124,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     A drive or destination that comes back follows the same compare as a start. A torrent with a
     differing file gets a Check; the others resume at once.
 
+    A check that ends while Phantom quits notes nothing, so a file it hadn't noted as the torrent's (one
+    of yours beside the files an undone Delete puts back, say) stays yours until the next Check.
+
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
     is in place, and a Delete cut short is finished. Its undo is on the stack. If it can't finish at start (its drive
     is away, or there's no Trash there), it fails like any failed Delete: *Error*, with what's left,

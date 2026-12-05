@@ -3176,9 +3176,11 @@ impl ReferenceStateMachine for EngineModel {
                 Step::Restart => {
                     let undone: Vec<TorrentId> = model.pending.iter().map(|p| p.id).collect();
                     if !model.pending.is_empty() {
+                        let before = model.notes();
                         model.release();
-                        // The rollback's check ended before the stop: what it read is noted (#718).
-                        model.note_read();
+                        // The rollback's check runs while the service stops: it notes nothing, and each
+                        // file keeps the note it had, so one no note named stays the person's (rule 10).
+                        model.unnote_checked(&before);
                     }
                     model.restart();
                     // Missing files, it isn't checked at the start: what the check the stop may have cut
@@ -3391,6 +3393,39 @@ impl Model {
         self.grant_running();
         self.note_read();
         self.keep_notes();
+    }
+
+    /// Every torrent's notes, by id.
+    fn notes(&self) -> BTreeMap<TorrentId, [Note; FILES]> {
+        self.torrents
+            .iter()
+            .filter_map(|(&id, t)| match t {
+                Torrent::Pack(p) => Some((id, p.noted)),
+                Torrent::Magnet => None,
+            })
+            .collect()
+    }
+
+    /// The checks that ended while the service stopped noted nothing (rule 10): each file a check
+    /// judged keeps the note it had `before`, but one an add dropped (another file at its path).
+    /// What else happened to the notes meanwhile stands.
+    fn unnote_checked(&mut self, before: &BTreeMap<TorrentId, [Note; FILES]>) {
+        let Model { torrents, disk, inodes, .. } = self;
+        for (id, t) in torrents.iter_mut() {
+            let (Torrent::Pack(p), Some(had)) = (t, before.get(id)) else { continue };
+            let (disk, inodes) = (disk[p.pack], inodes[p.pack]);
+            for f in 0..FILES {
+                let there = disk[f] != OnDisk::Absent;
+                p.noted[f] = match (p.noted[f], had[f]) {
+                    // Found its own: an add again kept a note only of the file it names.
+                    (Note::Read, Note::Of(i, _)) if there && i != inodes[f] => Note::None,
+                    (Note::Read, had) => had,
+                    // Found not its own, or gone.
+                    (Note::None, had) if !there || had.names(inodes[f]) => had,
+                    (now, _) => now,
+                };
+            }
+        }
     }
 
     /// The files a check read, noted as the ones at their paths now.
@@ -4364,12 +4399,24 @@ impl StateMachineTest for EngineModel {
             // stop must wait for the trashing, whose outcome is saved.
             Step::Restart => {
                 let gate = sut.gate.clone();
-                // Nothing waits at the gate: nothing for the stop to wait for.
-                let waiting = if sut.pending.is_empty() { Duration::ZERO } else { Duration::from_millis(300) };
+                // Nothing waits at the gate: nothing for the stop to wait for. Else the gate opens
+                // once the stop has begun, so what the Delete moved comes back within it.
+                let waiting = !sut.pending.is_empty();
                 sut.rt.block_on(async {
                     let stopping = engine.stop();
                     tokio::pin!(stopping);
-                    let stopped = tokio::time::timeout(waiting, &mut stopping).await.is_ok();
+                    let start = Instant::now();
+                    let mut stopped = false;
+                    while waiting && !engine.stopping() {
+                        assert!(start.elapsed() < SETTLE, "the engine never began to stop");
+                        tokio::select! {
+                            () = &mut stopping => {
+                                stopped = true;
+                                break;
+                            }
+                            () = tokio::time::sleep(Duration::from_millis(5)) => {}
+                        }
+                    }
                     super::trash::hold(&gate, false);
                     if !stopped {
                         stopping.await;
@@ -6653,6 +6700,25 @@ fn an_undone_delete_rolled_back_at_a_restart_leaves_only_the_persons_file() {
         HoldTrash,
         Overwrite { pack: 0, file: 0 },
         Delete(3),
+        Undo,
+        Restart,
+    ]);
+}
+
+/// #773 (`cc a0a71e39…`): a copy of the torrent's file written back by hand (no note names it, so it's
+/// the person's), then the torrent's Delete held at the Trash, undone, and a restart. The stop rolls the
+/// Delete back and its check runs within the stop: whether it noted the copy as the torrent's depended on
+/// whether the actor saw the check end before the stop did. A check that ends while Phantom stops notes
+/// nothing (rule 10): the copy stays the person's, and a Delete leaves it.
+#[test]
+fn an_undone_deletes_check_during_a_restart_leaves_an_unnoted_file_the_persons() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: true },
+        TrashFiles { id: 1, files: vec![0, 2] },
+        Burst(vec![DeleteFile { pack: 1, file: 0 }, Move(0)]),
+        PutBack { pack: 1, file: 1 },
+        Burst(vec![HoldTrash, Delete(0)]),
         Undo,
         Restart,
     ]);
