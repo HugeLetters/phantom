@@ -742,16 +742,15 @@ fn each_file_a_moves_blocking_steps_go_through_counts_as_progress() {
     }
 }
 
-thread_local! {
-    /// A drive with no exclusive rename, as this thread's [`rename_excl`] finds it.
-    pub(super) static NO_EXCLUSIVE_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
+/// A drive with no exclusive rename, as [`rename_excl`] finds it: a flag of the process (a test runs
+/// in a process of its own), as the engine's tasks run on other threads.
+pub(crate) static NO_EXCLUSIVE_RENAME: AtomicBool = AtomicBool::new(false);
 
 /// Staged, [`set_up`]'s files on a drive with no exclusive rename.
 fn staged_on_exfat(dir: &Path, theirs: Option<&[u8]>) -> (Plan, Trash) {
     let (mut plan, trash, _) = set_up(dir, None, theirs, false);
     staged(&mut plan);
-    NO_EXCLUSIVE_RENAME.set(true);
+    NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
     (plan, trash)
 }
 
@@ -766,14 +765,16 @@ fn a_drive_with_no_exclusive_rename_lands_by_copy_and_ends_in_one_destination() 
     let dir = tempfile::tempdir().unwrap();
     let (plan, trash) = staged_on_exfat(dir.path(), None);
     let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-    NO_EXCLUSIVE_RENAME.set(false);
+    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert_eq!(landed.items.len(), 3);
+    assert_eq!(copied_by_landing(&plan).len(), 3, "each copy told, for the notes to follow it");
     for (n, path) in files() {
         assert!(holds(&plan.to.join(&path), &bytes(n)), "{path:?} copied");
         assert!(holds(&plan.staged(plan.items.iter().find(|i| i.index == n).unwrap()), &bytes(n)), "{path:?} still staged");
     }
     assert_eq!(remove_old(&plan, &trash, &Progress::default()), Vec::<String>::new());
     assert!(!plan.staging.exists(), "nothing staged, no note left");
+    assert!(copied_by_landing(&plan).is_empty());
     assert!(!plan.from.join("t").exists(), "nothing left behind");
     for (n, path) in files() {
         assert!(holds(&plan.to.join(&path), &bytes(n)));
@@ -789,7 +790,7 @@ fn a_landing_by_copy_never_overwrites_what_is_at_the_new_path() {
     std::fs::write(plan.to.join("t/a.bin"), b"mine").unwrap();
     let item = plan.items.iter().find(|i| i.index == 0).unwrap();
     let e = land_by_copy(&plan, item, &plan.staged(item), &plan.new(item)).unwrap_err();
-    NO_EXCLUSIVE_RENAME.set(false);
+    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert_eq!(e.raw_os_error(), Some(libc::EEXIST));
     assert!(matches!(not_moved(&e, &plan.to, &plan.new(item)), NotMoved::Taken { .. }));
     assert_eq!(std::fs::read(plan.to.join("t/a.bin")).unwrap(), b"mine");
@@ -805,7 +806,7 @@ fn a_landing_by_copy_never_overwrites_what_is_at_the_new_path() {
 fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not() {
     let dir = tempfile::tempdir().unwrap();
     let (plan, trash) = staged_on_exfat(dir.path(), None);
-    NO_EXCLUSIVE_RENAME.set(false);
+    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     let item = plan.items.iter().find(|i| i.index == 0).unwrap();
     let (at, new, note) = (plan.staged(item), plan.new(item), landing_note(&plan, item));
     make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
@@ -818,9 +819,9 @@ fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not
     };
     cut_short(b"part");
     // A start lands it again: the partial is gone, the copy whole.
-    NO_EXCLUSIVE_RENAME.set(true);
+    NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
     land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-    NO_EXCLUSIVE_RENAME.set(false);
+    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert!(holds(&new, &bytes(0)), "the partial went, the copy is whole");
     drop_landing(&plan, item);
 
@@ -854,7 +855,7 @@ fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() 
     let dir = tempfile::tempdir().unwrap();
     let (plan, trash) = staged_on_exfat(dir.path(), None);
     let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-    NO_EXCLUSIVE_RENAME.set(false);
+    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     unland(&plan, &trash, &Progress::default(), &landed);
     for item in &plan.items {
         assert!(!plan.new(item).exists(), "{:?}", plan.new(item));

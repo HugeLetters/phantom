@@ -869,6 +869,20 @@ fn drop_landing(plan: &Plan, item: &Item) {
     let _ = std::fs::remove_file(&note);
 }
 
+/// The files a landing by copy made (#904), by index, as their notes tell: the files at their new
+/// paths that are Phantom's own byte copies of its staged ones, so a torrent's note of the staged
+/// file follows each (rule 1). Read before [`remove_old`] takes the notes away; a run a crash cut
+/// short has none to tell, and its files are checked in full.
+pub fn copied_by_landing(plan: &Plan) -> BTreeMap<usize, Ino> {
+    let noted = |item: &Item| {
+        let text = std::fs::read_to_string(landing_note(plan, item)).ok()?;
+        let (d, i) = text.split_once(':')?;
+        let noted = Ino { dev: d.parse().ok()?, ino: i.parse().ok()? };
+        (ino(&plan.new(item)) == Some(noted) && ino(&plan.staged(item)) == item.staged).then_some(noted)
+    };
+    plan.items.iter().filter_map(|item| Some((item.index, noted(item)?))).collect()
+}
+
 /// A landing by copy that's written ahead as done: its staged name goes, and its note.
 fn finish_landing(plan: &Plan, item: &Item) {
     let note = landing_note(plan, item);
@@ -906,7 +920,7 @@ fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(std::io::Error::other);
     let (from, to) = (c(from)?, c(to)?);
     #[cfg(test)]
-    if tests::NO_EXCLUSIVE_RENAME.get() {
+    if tests::NO_EXCLUSIVE_RENAME.load(Ordering::SeqCst) {
         return Err(std::io::Error::from_raw_os_error(libc::ENOTSUP));
     }
     crate::platform::rename_excl(&from, &to)
@@ -997,4 +1011,4 @@ fn remove_empty(dir: &Path) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
