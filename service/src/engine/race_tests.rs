@@ -975,6 +975,8 @@ impl Sut {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                 }
+                // A restart's sampling goes through the checks' gate: held, what's asked next waits behind it.
+                self.checks.hold(false);
                 self.start();
                 // What undoes the press is on the stack, once. A Delete whose files all went is taken off
                 // the list at start; a Remove cut short stays listed (ADR 0015), and ⌘Z leaves it alone.
@@ -2102,6 +2104,19 @@ fn a_remove_cancelling_a_move_as_the_destination_goes_keeps_its_files_where_they
         GoesWhileCreated { pack: 0, during: false },
         Move { pack: 0, held: true, copies: false },
         Remove { pack: 0, delete: false },
+    ]);
+}
+
+/// #861, from Long runs (cc 6ee515b9): the torrent checking with checks held (librqbit's sampling waits at
+/// the test's gate), a crash as it's removed, then a Resume.
+#[test]
+fn a_resume_after_a_remove_crash_with_checks_held_is_answered() {
+    run(&[
+        Add { pack: 0, paused: false },
+        Arrive { pack: 0 },
+        HoldChecks,
+        CrashAsRemoved { pack: 0, delete: false, both: false, held: false },
+        Resume { pack: 0 },
     ]);
 }
 

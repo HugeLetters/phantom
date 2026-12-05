@@ -1105,6 +1105,10 @@ impl Model {
         if clash.iter().any(|c| *c) && answer.is_none() {
             return Answer::Err;
         }
+        // Replace sends theirs to the Trash first: one it refuses, and nothing moves (rule 8).
+        if replace && (0..FILES).any(|f| clash[f] && self.refusing == Some((pack, Some(f)))) {
+            return Answer::Err;
+        }
         let own_old: [bool; FILES] = std::array::from_fn(|f| old[f] != OnDisk::Absent && names(f, old_inodes[f]));
         let taken: [bool; FILES] = std::array::from_fn(|f| clash[f] && use_existing);
         let carried: [bool; FILES] = std::array::from_fn(|f| own_old[f] && !taken[f]);
@@ -1127,7 +1131,8 @@ impl Model {
             } else {
                 (at[f], at_inodes[f])
             };
-            let old_f = if taken[f] && own_old[f] {
+            // The trash refusing the file leaves it at the old place, as a warning (`remove_old`).
+            let old_f = if taken[f] && own_old[f] && self.refusing != Some((pack, Some(f))) {
                 let n = trash(self, f, old[f], old_inodes[f]);
                 self.left_place.insert(n);
                 (OnDisk::Absent, 0)
@@ -6640,6 +6645,30 @@ fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
         Burst(vec![Edit { pack: 0, file: 0 }, Restart]),
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+    ]);
+}
+
+/// #861, from Long runs (cc 5ad3084f): Use Existing sends the torrent's own copy at the old place to the
+/// Trash, and the Trash refusing it leaves it there, with a warning; the model had it trashed.
+#[test]
+fn a_use_existing_move_the_trash_refusing_the_torrents_own_copy_leaves_it_at_the_old_place() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Refuse(Some((1, Some(1)))),
+        Burst(vec![PutAway { pack: 1, file: 1, what: OnDisk::Valid }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+    ]);
+}
+
+/// #861, from a 256-case run: Replace sends the person's file at the new place to the Trash, and the Trash
+/// refusing it, the Move is refused: nothing moves.
+#[test]
+fn a_replace_move_the_trash_refusing_the_persons_file_at_the_new_place_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Refuse(Some((0, Some(0)))),
+        Burst(vec![PutAway { pack: 0, file: 0, what: OnDisk::Valid }, MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
     ]);
 }
 
