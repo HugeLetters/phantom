@@ -48,6 +48,7 @@
 //! | a command running | Finished, Failed | over |
 //! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Refused) | Moved, Finished, Failed, Refused | as it was |
 //! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) (a Move or a Rename of t begins) | without that part; left with none, off the stack (left: moved) |
+//! | an action committed with a part for torrent t | Unremoved(seq, t) (a start finds its Remove cut short before t left the list: nothing of it took effect) | without that part; left with none, off the stack (left: dropped) |
 //! | any | Stopping | the actions and commands queued gone |
 //! | any | Restarting | no command that runs alone joins its lane any more; one queued there leaves it |
 //! | any | Restarted | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone, its action back on the stack at its seq with the parts not over (past [`DEPTH`] the oldest off it); commands that run alone join their lanes again |
@@ -614,6 +615,10 @@ pub enum Observed<R, E, C> {
     /// #331): what would put files of it back from the Trash would put them at its old paths, so it
     /// leaves the stack (ADR 0015).
     Moving(TorrentId),
+    /// Committed action `seq`'s part on torrent `t` is a Remove a crash cut short before `t` left
+    /// the list, found so at start: nothing of it took effect, so there's nothing to undo and the
+    /// part leaves the stack (dropped).
+    Unremoved(u64, TorrentId),
     /// The service is stopping: what waits doesn't start, but the undos, which were pressed.
     Stopping,
     /// An engine restart for new settings begins (ADR 0008): it waits only for what's under way,
@@ -635,7 +640,12 @@ impl<R, E, C> Observed<R, E, C> {
             | Observed::Failed(seq, t)
             | Observed::Back { seq, torrent: t, .. }
             | Observed::Refused { seq, torrent: t, .. } => Some((*seq, *t, true)),
-            Observed::Arrived { .. } | Observed::Moving(_) | Observed::Stopping | Observed::Restarting | Observed::Restarted => None,
+            Observed::Arrived { .. }
+            | Observed::Moving(_)
+            | Observed::Unremoved(..)
+            | Observed::Stopping
+            | Observed::Restarting
+            | Observed::Restarted => None,
         }
     }
 }
@@ -784,6 +794,18 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
             next.stack.retain(|p| !moved.contains(&p.seq));
             for seq in moved {
                 next.left(seq, Leave::Moved);
+            }
+        }
+        (Event::Observed(Observed::Unremoved(seq, t)), _) => {
+            if let Some(p) = next.stack.iter_mut().find(|p| p.seq == *seq)
+                && let Some(done) = &mut p.done
+                && done.remove(t).is_some()
+            {
+                p.torrents = done.keys().copied().collect();
+                if done.is_empty() {
+                    next.stack.retain(|p| p.seq != *seq);
+                    next.left(*seq, Leave::Dropped);
+                }
             }
         }
         (Event::Observed(Observed::Restarting), _) => {

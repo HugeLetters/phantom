@@ -218,6 +218,7 @@ every!(Event<Run, Entry, Cmd> {
         [1, 2].map(|torrent| Event::Observed(Observed::Back { seq, torrent, stayed: stayed(torrent) }))
     }),
     Event::Observed(Observed::Moving(_)) => [1, 2].map(|t| Event::Observed(Observed::Moving(t))),
+    Event::Observed(Observed::Unremoved(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Unremoved(seq, t)))),
     Event::Observed(Observed::Stopping) => [Event::Observed(Observed::Stopping)],
     Event::Observed(Observed::Restarting) => [RESTARTING],
     Event::Observed(Observed::Restarted) => [Event::Observed(Observed::Restarted)],
@@ -683,6 +684,33 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                     && out.steps == s.steps
                     && out.lanes == s.lanes
                     && new_left(s, out) == moved
+            },
+        },
+        Row {
+            says: "a Remove found cut short drops its part of a committed entry; an entry left with none leaves, dropped; nothing else changes",
+            when: |_, e| matches!(e, Event::Observed(Observed::Unremoved(..))),
+            then: |s, e, out| {
+                let (Event::Observed(Observed::Unremoved(seq, t)), Ok(out)) = (e, out) else { return false };
+                let mut dropped = Vec::new();
+                let want: Stacked = s
+                    .stack
+                    .iter()
+                    .filter_map(|p| match &p.done {
+                        Some(done) if p.seq == *seq && done.contains_key(t) => {
+                            let kept: BTreeMap<TorrentId, Entry> = done.iter().filter(|(u, _)| *u != t).map(|(u, e)| (*u, *e)).collect();
+                            if kept.is_empty() {
+                                dropped.push(left(p.seq, Leave::Dropped));
+                                return None;
+                            }
+                            Some((p.seq, kept.keys().copied().collect(), Some(kept)))
+                        }
+                        _ => Some((p.seq, p.torrents.clone(), p.done.clone())),
+                    })
+                    .collect();
+                out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
+                    && out.steps == s.steps
+                    && out.lanes == s.lanes
+                    && new_left(s, out) == dropped
             },
         },
         Row {

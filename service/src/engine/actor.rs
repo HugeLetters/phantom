@@ -662,6 +662,7 @@ impl Actor {
     pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Message>) {
         // What waited for a step is gone with its client; an undo a crash cut short is back on the
         // stack, for ⌘Z to run again (ADR 0015); the actions it cut short are ended below.
+        let undone = self.undoing_actions();
         self.report(steps::Fact::Restarted);
         // A Delete that all went of, with only its torrent still listed, is ended; what it moved can be undone.
         let deleted: Vec<TorrentId> =
@@ -692,6 +693,7 @@ impl Actor {
         // The other steps the crash cut short end with what they did. A Remove whose entry was kept
         // before its torrent left the list stays in the list: its undo leaves it alone (ADR 0015).
         self.end_cut_short();
+        self.drop_removes_cut_short(&undone);
         self.run_steps().await;
         // Those wanted running start.
         self.poll_librqbit().await;
