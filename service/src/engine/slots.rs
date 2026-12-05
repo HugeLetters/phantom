@@ -101,6 +101,12 @@ impl Slots {
         handle
     }
 
+    /// Whether nothing is at file `index`'s path now (not padding, and the files are open).
+    fn nothing_at(&self, index: usize) -> bool {
+        let Some(opening) = self.lock().clone() else { return false };
+        opening.paths.get(index).and_then(Option::as_ref).is_some_and(|path| std::fs::symlink_metadata(path).is_err())
+    }
+
     /// Opens file `index` for writing, as `want` says it may be ([`Opened::Closed`] to
     /// [`Opened::Open`]); one open already is looked at again. Waits for the file's reads and writes
     /// under way: on a blocking task, never the actor's.
@@ -291,8 +297,16 @@ impl Granting {
         })
     }
 
-    /// Grants each of `files` on `slots`, one after another: why each that isn't, by index.
+    /// Grants each of `files` on `slots`, one after another: why each that isn't, by index. While a file
+    /// of `files` a note names is gone from its path, none is (rule 3, #864): the torrent is Missing
+    /// files, and nothing of it is made or written meanwhile. Only the person's Check or Resume gets
+    /// such a file from nothing, as it drops the note (#795).
     pub fn grant(&self, slots: &Slots, files: &std::collections::BTreeSet<usize>) -> Vec<(usize, Refused)> {
+        let gone: Vec<(usize, Refused)> =
+            files.iter().filter(|i| self.noted.contains_key(i) && slots.nothing_at(**i)).map(|&i| (i, Refused::Gone)).collect();
+        if !gone.is_empty() {
+            return gone;
+        }
         files.iter().filter_map(|&i| Some((i, slots.grant(i, &self.want(i)?).err()?))).collect()
     }
 }
