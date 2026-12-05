@@ -90,11 +90,17 @@ enum Command {
         name: Option<String>,
     },
     /// Give a torrent a new name on disk, where it is: a torrent of one file its file's, a torrent
-    /// of several its folder's (the files in it keep theirs); it keeps what it had. Something at
-    /// the new name already refuses it, and nothing is written over. `phantom undo` renames it back
+    /// of several its folder's (the files in it keep theirs); it keeps what it had. A folder at the
+    /// new name is merged into, and the torrent's own files there are used as they are; anything
+    /// else at its files' paths there refuses it, as a Move's clash does, unless --clash says what to
+    /// do with it. `phantom undo` renames it back
     Rename {
         id: TorrentId,
         name: String,
+        /// What to do with files at the torrent's paths under the new name, as move's --clash: they
+        /// are asked for first, and the answer holds for those only
+        #[arg(long, value_enum)]
+        clash: Option<ClashArg>,
     },
     /// Undo the last Remove, Delete, Move to Trash or Rename (up to 20): the torrents come back as
     /// they were, Delete's files out of the Trash, where they were, and a Rename's old name
@@ -161,6 +167,15 @@ enum ClashArg {
     Replace,
 }
 
+impl ClashArg {
+    fn choice(self) -> Clash {
+        match self {
+            ClashArg::UseExisting => Clash::UseExisting,
+            ClashArg::Replace => Clash::Replace,
+        }
+    }
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum PriorityArg {
     Normal,
@@ -222,13 +237,9 @@ fn main() -> Result<()> {
         Command::Move { ids, folder, clash, name } => {
             let name = new_name(&ids, name)?;
             let to = client::absolute(&folder)?;
-            let clash = clash.map(|c| match c {
-                ClashArg::UseExisting => Clash::UseExisting,
-                ClashArg::Replace => Clash::Replace,
-            });
-            moves(&mut client, &ids, to, clash, name)?;
+            moves(&mut client, &ids, to, clash.map(ClashArg::choice), name)?;
         }
-        Command::Rename { id, name } => client.command(id, rename(name)?)?,
+        Command::Rename { id, name, clash } => renames(&mut client, id, rename(name)?, clash.map(ClashArg::choice))?,
         // Of a selection, each torrent that didn't come back says why, and then how many: a partial
         // failure, as a Remove's is.
         Command::Undo => {
@@ -336,7 +347,26 @@ fn new_name(ids: &[TorrentId], name: Option<String>) -> Result<Option<FileName>>
 /// A Rename to `name`, or why it isn't a name a file can have.
 fn rename(name: String) -> Result<TorrentCommand> {
     let name = proto::FileName::new(name).map_err(|p| anyhow::anyhow!("{}", display::name_problem(p)))?;
-    Ok(TorrentCommand::Rename { name })
+    Ok(TorrentCommand::Rename { name, clash: None })
+}
+
+/// `rename` of torrent `id`, a Rename: with `choice`, a clash it's refused with is answered for
+/// what was found then, and only that (#270), and it's sent again; without, the refusal says how.
+fn renames(client: &mut Client, id: TorrentId, rename: TorrentCommand, choice: Option<Clash>) -> Result<()> {
+    let refused = match client.command(id, rename.clone()) {
+        Ok(()) => return Ok(()),
+        Err(refused) => refused,
+    };
+    let (TorrentCommand::Rename { name, .. }, Failure::Refused(Refusal::Torrent { why: TorrentRefusal::Clash { files }, .. })) =
+        (rename, &refused)
+    else {
+        return Err(refused.into());
+    };
+    let Some(choice) = choice else {
+        anyhow::bail!("{refused}: pass --clash use-existing to keep them, or --clash replace to put its own over them")
+    };
+    let clash = Some(proto::Answered { choice, found: files.clone() });
+    Ok(client.command(id, TorrentCommand::Rename { name, clash })?)
 }
 
 /// A Move for each of `ids` (each once, in the order given) into `to`: as [`commands`] tells, but
@@ -536,9 +566,12 @@ mod settings_tests {
 
         use super::{Cli, Command, rename};
         let cli = Cli::try_parse_from(["phantom", "rename", "3", "Album (2024)"]).unwrap();
-        let Command::Rename { id, name } = cli.command else { panic!("a rename") };
+        let Command::Rename { id, name, .. } = cli.command else { panic!("a rename") };
         assert_eq!(id, 3);
-        assert_eq!(rename(name).unwrap(), proto::TorrentCommand::Rename { name: proto::FileName::new("Album (2024)").unwrap() });
+        assert_eq!(
+            rename(name).unwrap(),
+            proto::TorrentCommand::Rename { name: proto::FileName::new("Album (2024)").unwrap(), clash: None }
+        );
         assert_eq!(rename("a/b".into()).unwrap_err().to_string(), "A name can't contain “/”");
         assert_eq!(rename("".into()).unwrap_err().to_string(), "A name can't be empty");
     }

@@ -269,11 +269,12 @@ fn a_long_path_and_a_long_reason_wrap_whole_inside_the_popover() {
     }
 }
 
-/// Row: Couldn't rename, something is already there. Rename… selects the torrent and opens its name
-/// field; Reveal in Finder shows what's in the way, while it's on disk.
+/// Row: Couldn't rename, another torrent keeps its files at the name. Rename… selects the torrent
+/// and opens its name field; Reveal in Finder shows what's in the way. (The person's files there
+/// ask the clash dialog instead: `tests::renaming`.)
 #[test]
 fn a_rename_that_found_something_there_offers_rename_and_reveal() {
-    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
+    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("a");
     let album = proto::File {
         index: 0,
         path: "a.mkv".into(),
@@ -284,11 +285,10 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
         mismatched: false,
         on_disk: false,
     };
-    let service =
-        MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "Album")]).with_files(1, vec![album]).taken_on_disk(&taken);
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "Album")]).with_files(1, vec![album]);
     let mut rt = app(service);
     wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::rename(s, 1, proto::FileName::new("Live".to_owned()).unwrap()));
+    rt.update(|s, _| crate::model::rename(s, 1, proto::FileName::new("a".to_owned()).unwrap()));
     wait(&mut rt, 1.0);
     let id = newest(&rt);
     assert_eq!(super::notice(&rt), Some("Couldn't rename the torrent"));
@@ -574,12 +574,12 @@ fn move_to_whose_notice_was_dismissed_meanwhile_still_moves() {
     assert!(!notice_is_there(&rt, id));
 }
 
+/// A Rename to the name another torrent keeps its files at: refused, told in a notice.
 fn a_rename_clash() -> (Runtime<Phantom>, NoticeId) {
-    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
-    let service = MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "Album")]).taken_on_disk(&taken);
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "Album")]);
     let mut rt = app(service);
     wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::rename(s, 1, proto::FileName::new("Live".to_owned()).unwrap()));
+    rt.update(|s, _| crate::model::rename(s, 1, proto::FileName::new("a".to_owned()).unwrap()));
     wait(&mut rt, 1.0);
     let id = newest(&rt);
     (rt, id)

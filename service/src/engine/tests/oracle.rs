@@ -322,6 +322,11 @@ enum By {
         file: usize,
         kind: Kind,
     },
+    /// Put where the next Rename would take the file.
+    PutAtNewName {
+        file: usize,
+        kind: Kind,
+    },
     /// The file taken away, kept for `PutBack`.
     TakeAway {
         file: usize,
@@ -355,6 +360,11 @@ enum Do {
         replace: bool,
     },
     Rename,
+    /// A Rename sent with the clash dialog's answer (Replace or, not `replace`, Use existing) for
+    /// what's at its paths under the new name as it's pressed (Q2 of ADR 0015's step 5).
+    RenameAnswered {
+        replace: bool,
+    },
     Remove,
     Delete,
     TrashFile {
@@ -601,6 +611,8 @@ struct World {
     made: usize,
     paused: bool,
     renames: usize,
+    /// The person's files a Rename's clash dialog answered for (by inode), and whether with Replace.
+    answered: Option<(bool, Vec<u64>)>,
     /// What may still be under way: since it last settled.
     recent: BTreeSet<Route>,
     missing: std::collections::BTreeMap<usize, Missing>,
@@ -660,6 +672,7 @@ impl World {
             made: 0,
             paused: case.paused,
             renames: 0,
+            answered: None,
             recent: BTreeSet::new(),
             missing: Default::default(),
             had_all: false,
@@ -1006,6 +1019,14 @@ impl World {
                 let path = self.now(&self.target().join("pack").join(NAMES[file]));
                 self.put(file, kind, path).await;
             }
+            By::PutAtNewName { file, kind } => {
+                if kind == Kind::Edit {
+                    return;
+                }
+                let folder = self.now(&self.folder);
+                let path = folder.parent().unwrap().join(format!("pack{}", self.renames + 1)).join(NAMES[file]);
+                self.put(file, kind, path).await;
+            }
             By::TakeAway { file } => {
                 let (path, aside) = (self.at(file), self.dir().join("aside").join(NAMES[file]));
                 let ours = !self.theirs.iter().any(|t| Some(t.ino) == inode(&path));
@@ -1100,7 +1121,7 @@ impl World {
             Do::Off { .. } | Do::Normal { .. } => (Some(Route::Priority), false),
             Do::TrashFile { .. } => (Some(Route::Priority), true),
             Do::Move { .. } => (Some(Route::Move), true),
-            Do::Rename => (Some(Route::Rename), true),
+            Do::Rename | Do::RenameAnswered { .. } => (Some(Route::Rename), true),
             Do::Remove => (Some(Route::Remove), false),
             Do::Delete => (Some(Route::Remove), true),
             Do::Undo => (Some(Route::Undo), true),
@@ -1111,7 +1132,7 @@ impl World {
             self.route(route);
         }
         let moved = match (what, self.id) {
-            (Do::Move { .. } | Do::Rename, Some(id)) => {
+            (Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. }, Some(id)) => {
                 self.engine().inspect(move |a| a.planned_leaves.remove(&id)).await;
                 Some(id)
             }
@@ -1127,7 +1148,7 @@ impl World {
         let held = meanwhile.is_some();
         match what {
             Do::Delete | Do::TrashFile { .. } | Do::Undo => super::super::trash::hold(&self.trash, held),
-            Do::Move { .. } | Do::Rename => {
+            Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. } => {
                 super::super::trash::hold(&self.trash, held);
                 let gate = held.then(|| self.trash.clone());
                 let hold = super::super::actor::moving::Hold { gate: gate.clone(), finish_gate: gate, ..Default::default() };
@@ -1161,6 +1182,30 @@ impl World {
                 self.off.remove(&file);
                 TorrentCommand::SetPriority { files: vec![file], priority: Priority::Normal }
             }
+            Do::RenameAnswered { replace } => {
+                self.renames += 1;
+                let name = format!("pack{}", self.renames);
+                let folder = self.now(&self.folder);
+                let (to, own) = (folder.parent().unwrap().to_owned(), folder.file_name().unwrap().to_owned());
+                let files: Vec<(usize, PathBuf)> = NAMES.iter().enumerate().map(|(i, n)| (i, Path::new(&own).join(n))).collect();
+                let found: Vec<proto::Found> =
+                    super::super::moving::found_in(&to, Some(&name), &files).unwrap_or_default().into_iter().flatten().collect();
+                if self.id.is_some() && !found.is_empty() {
+                    self.disturb("a Rename onto files");
+                }
+                for t in self.theirs.iter_mut().filter(|t| !replace && found.iter().any(|f| f.ino == t.ino)) {
+                    t.allow = match t.kind {
+                        // As for a Move's Use existing.
+                        Kind::HardLink | Kind::EqualHardLink => Allow::Unsaid,
+                        kind if kind.never() => continue,
+                        _ => Allow::Yes,
+                    };
+                }
+                let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
+                self.answered = Some((replace, found.iter().map(|f| f.ino).collect()));
+                let clash = (!found.is_empty()).then_some(proto::Answered { choice, found });
+                TorrentCommand::Rename { name: proto::FileName::new(&name).unwrap(), clash }
+            }
             Do::Move { replace } => {
                 let to = self.target();
                 let choice = if replace { proto::Clash::Replace } else { proto::Clash::UseExisting };
@@ -1185,7 +1230,7 @@ impl World {
             }
             Do::Rename => {
                 self.renames += 1;
-                TorrentCommand::Rename { name: proto::FileName::new(&format!("pack{}", self.renames)).unwrap() }
+                TorrentCommand::Rename { name: proto::FileName::new(&format!("pack{}", self.renames)).unwrap(), clash: None }
             }
             Do::Remove => TorrentCommand::Remove,
             Do::Delete => TorrentCommand::Delete,
@@ -1240,6 +1285,7 @@ impl World {
         }
         self.release();
         let Ok(answer) = task.await.unwrap() else { panic!("{what:?} is never answered") };
+        let answered = self.answered.take().filter(|_| answer.is_ok());
         match (what, answer) {
             (Do::Add, Ok(Some(id))) => self.id = Some(id),
             (Do::Resume, Ok(_)) => self.paused = false,
@@ -1260,6 +1306,12 @@ impl World {
             // may be there (#726).
             let left = self.left_by_move(id).await;
             self.theirs.iter_mut().for_each(|t| t.relocated |= !left.contains(&t.file));
+        }
+        // What a Rename's clash dialog answered for, whatever the torrent carried: Replace sends it to
+        // the Trash (`moving::clear` too, with nothing of its own to put there); Use existing keeps it
+        // where it is.
+        if let Some((replace, inos)) = answered {
+            self.theirs.iter_mut().filter(|t| inos.contains(&t.ino)).for_each(|t| t.relocated = replace);
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
@@ -1509,6 +1561,7 @@ fn person() -> impl Strategy<Value = By> {
     prop_oneof![
         8 => (file_at(), kind()).prop_map(|(file, kind)| By::Put { file, kind }),
         1 => (file_at(), kind()).prop_map(|(file, kind)| By::PutAtTarget { file, kind }),
+        1 => (file_at(), kind()).prop_map(|(file, kind)| By::PutAtNewName { file, kind }),
         2 => file_at().prop_map(|file| By::TakeAway { file }),
         2 => file_at().prop_map(|file| By::PutBack { file }),
         1 => file_at().prop_map(|file| By::Touch { file }),
@@ -1529,6 +1582,7 @@ fn action() -> impl Strategy<Value = Do> {
         2 => file_at().prop_map(|file| Do::Normal { file }),
         2 => any::<bool>().prop_map(|replace| Do::Move { replace }),
         1 => Just(Do::Rename),
+        1 => any::<bool>().prop_map(|replace| Do::RenameAnswered { replace }),
         2 => Just(Do::Remove),
         1 => Just(Do::Delete),
         1 => file_at().prop_map(|file| Do::TrashFile { file }),
@@ -1585,6 +1639,10 @@ fn in_the_way() -> impl Strategy<Value = Vec<Step>> {
         (any::<bool>(), file_at(), kind()).prop_map(|(all, file, kind)| {
             let taken = if all { Do::Delete } else { Do::TrashFile { file } };
             vec![Step::Do(taken), Step::During(Do::Undo, By::Put { file, kind }), Step::Settle]
+        }),
+        // A file of the person's where a Rename takes one: the clash dialog answered (rule 7).
+        (any::<bool>(), file_at(), kind()).prop_map(|(replace, file, kind)| {
+            vec![Step::By(By::PutAtNewName { file, kind }), Step::Settle, Step::Do(Do::RenameAnswered { replace }), Step::Settle]
         }),
     ]
 }
@@ -1790,6 +1848,10 @@ closed! {
     a_check_doesnt_grow_a_shorter_file: "file-trust A: shorter", Whole, true, [put(Shorter), Step::Do(Do::Check)];
     a_move_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Move { replace: false })];
     a_rename_doesnt_take_another_file_for_its_own: "file-trust B: Moving", Whole, true, [put(Same), Step::Do(Do::Rename)];
+    a_rename_onto_a_persons_file_answered_use_existing: "step 5 Q2: Rename follows Move", Whole, true,
+        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: false }), Step::Settle];
+    a_rename_onto_a_persons_file_answered_replace: "step 5 Q2: Rename follows Move", Whole, true,
+        [Step::By(By::PutAtNewName { file: 0, kind: Longer }), Step::Settle, Step::Do(Do::RenameAnswered { replace: true }), Step::Settle];
     resume_doesnt_grow_a_shorter_file: "#361: Download over them is of the files a check read", Whole, true,
         [Step::By(By::TakeAway { file: B }), Step::Settle, put(Shorter), Step::Do(Do::Resume)];
     resume_after_a_start_doesnt_take_files_not_checked_since: "#361: Download over them is of the files a check read", Whole, true,

@@ -75,6 +75,17 @@ pub fn clash_question(name: &str, files: &[AbsolutePath], to: &AbsolutePath) -> 
     }
 }
 
+/// What a clash asks, before a Rename of torrent `name` to `new` in its folder `to` (rule 7: Rename
+/// follows Move): "Album (2024).mkv is already in Downloads" when the new name is the one file
+/// there; else as for a Move, in the folder of the new name: "3 files of Album are already in
+/// Album (2024)".
+pub fn clash_question_rename(name: &str, new: &str, files: &[AbsolutePath], to: &AbsolutePath) -> String {
+    match files {
+        [one] if one.file_name().is_some_and(|n| n.to_string_lossy() == new) => format!("{new} is already in {}", folder_name(to)),
+        _ => clash_question(name, files, &AbsolutePath::new(to.join(new)).unwrap_or_else(|_| to.clone())),
+    }
+}
+
 /// What a clash with another listed torrent's files says (#270), as its title: "Album can't go
 /// into Films".
 pub fn clash_question_another(name: &str, to: &AbsolutePath) -> String {
@@ -116,6 +127,12 @@ pub fn clash_apply_to_remaining(remaining: usize) -> String {
 /// What each of a clash's choices does, as its tooltip: Use existing, Replace, Rename….
 pub fn clash_choice_help() -> [&'static str; 3] {
     ["Keep the files there; this torrent's go to the Trash", "Move the files there to the Trash", "Move it in under another name"]
+}
+
+/// What differs in a Rename's clash dialog: Rename…'s tooltip, and the name field's button, which
+/// renames it.
+pub fn clash_renaming() -> [&'static str; 2] {
+    ["Give it another name", "Rename"]
 }
 
 /// Why a Move didn't happen, as a sentence's tail: "the new destination's disk is full".

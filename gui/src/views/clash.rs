@@ -10,7 +10,9 @@
 //! one, so the buttons always fit.
 //!
 //! Rename… turns the dialog into a name field (#335's rules) and Move: the torrent moves in under
-//! that name; Escape goes back to the choices. Files of another listed torrent: "Album can't go
+//! that name; Escape goes back to the choices. A Rename that clashes asks the same (rule 7: Rename
+//! follows Move), about the new name ("Album (2024) is already in Downloads"), its Rename… giving
+//! another name, whose field's button is Rename. Files of another listed torrent: "Album can't go
 //! into Films", "Another torrent in the list keeps its files there:" and its path, and only Show
 //! in list (which skips this torrent, as Cancel does, and selects that one in the list), Cancel and
 //! Rename… (the default).
@@ -32,6 +34,11 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let Some(clash) = crate::model::moving::shown(s) else { return };
     let [use_existing, replace, cancel, _, rename_to, move_in] = display::moving::clash_choices();
     let [use_help, replace_help, rename_help] = display::moving::clash_choice_help();
+    // A Rename's: Rename… gives it another name, and the field's button renames.
+    let [rename_help, move_in] = match clash.renames {
+        Some(_) => display::moving::clash_renaming(),
+        None => [rename_help, move_in],
+    };
     // A button with the focus takes Return itself and presses, rather than the dialog's first
     // choice, which sends this torrent's own files to the Trash.
     let presses = |button: El, act: fn(&mut Phantom, &mut Tx)| {
@@ -86,8 +93,11 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             ui.dialog("clash", &title, body, foot, close, on_key, layer);
         }
         None => {
-            let title =
-                display::moving::clash_title(&display::moving::clash_question(&clash.name, &clash.files, &clash.to), clash.at, clash.of);
+            let question = match &clash.renames {
+                Some(new) => display::moving::clash_question_rename(&clash.name, new, &clash.files, &clash.to),
+                None => display::moving::clash_question(&clash.name, &clash.files, &clash.to),
+            };
+            let title = display::moving::clash_title(&question, clash.at, clash.of);
             let replace = ui.button("clash-replace", replace).on_press(|s: &mut Phantom| choose(s, Some(proto::Clash::Replace))).build();
             let replace = presses(replace, |s, _| choose(s, Some(proto::Clash::Replace)));
             let replace = explained("clash-replace", replace, replace_help);

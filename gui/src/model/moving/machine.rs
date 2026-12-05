@@ -200,7 +200,7 @@ mod tests {
     }
 
     fn mv(id: TorrentId) -> Move {
-        Move { to: AbsolutePath::new("/Films").unwrap(), order: vec![id], skipped: Vec::new(), selected: 1, leaves: None }
+        Move { to: AbsolutePath::new("/Films").unwrap(), order: vec![id], skipped: Vec::new(), selected: 1, leaves: None, rename: None }
     }
 
     fn ask(id: TorrentId) -> Asking {
@@ -213,6 +213,7 @@ mod tests {
             at: 1,
             of: 1,
             apply_to_rest: false,
+            renames: None,
             other: None,
             renaming: None,
             explained: None,

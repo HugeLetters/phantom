@@ -359,20 +359,83 @@ fn a_name_a_file_cant_have_is_said_under_the_field() {
     assert!(rt.state.rename.id.is_some() && renames_sent(&probe).is_empty());
 }
 
-/// Something at the new name: the service refuses it, and the status bar says so as for any
-/// command, its line Phantom's words, the torrent and the path in its list. The name stays.
+/// Each Rename sent: the name, and the clash dialog's answer sent with it.
+fn answers_sent(service: &crate::service::Probe) -> Vec<(String, Option<proto::Clash>)> {
+    let renames = renames_sent(service).into_iter().filter_map(|(_, c)| match c {
+        TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.map(|a| a.choice))),
+        _ => None,
+    });
+    renames.collect()
+}
+
+/// The clash dialog's title, while it's drawn.
+fn dialog_title(rt: &Runtime<Phantom>) -> Option<String> {
+    crate::model::moving::shown(&rt.state)?;
+    texts(rt, "clash-title").into_iter().next()
+}
+
+/// Something of the person's at the new name (Q2 of ADR 0015's step 5): the Rename brings Move's
+/// clash dialog, asking about the new name, with its choices; nothing is told in the status bar.
+/// Use existing and Replace each send the Rename again with that answer, and it's renamed; Cancel
+/// sends nothing more, and it keeps its name.
 #[test]
-fn a_name_taken_is_refused_in_the_status_bar() {
+fn a_name_taken_asks_the_clash_dialog_and_each_answer_does_as_it_says() {
     let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
-    let mut rt = app(with_a_movie().taken_on_disk(&taken));
+    for (key, choice) in
+        [("clash-use-existing", Some(proto::Clash::UseExisting)), ("clash-replace", Some(proto::Clash::Replace)), ("clash-cancel", None)]
+    {
+        let service = with_a_movie().taken_on_disk(&taken);
+        let probe = service.probe();
+        let mut rt = app(service);
+        open_field(&mut rt, 1);
+        rt.paste("Live");
+        enter(&mut rt);
+        wait(&mut rt, 0.5);
+        assert_eq!(dialog_title(&rt).as_deref(), Some("Live is already in Downloads"), "{key}");
+        let buttons: Vec<_> =
+            ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"].into_iter().filter(|k| rt.find(k).is_some()).collect();
+        assert_eq!(buttons, ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"], "Move's choices");
+        assert!(rt.state.bar.entries().is_empty(), "{key}: no notice: the dialog asks");
+        tap(&mut rt, key);
+        wait(&mut rt, 0.5);
+        assert!(rt.state.moving.dialog().is_none(), "{key}: answered");
+        let first = ("Live".to_owned(), None);
+        match choice {
+            Some(choice) => {
+                assert_eq!(answers_sent(&probe), [first, ("Live".to_owned(), Some(choice))], "{key}");
+                assert_eq!(find_torrent(&rt, 1).display_name(), "Live", "{key}");
+            }
+            None => {
+                assert_eq!(answers_sent(&probe), [first], "Cancel sends nothing more");
+                assert_eq!(find_torrent(&rt, 1).display_name(), "Album", "it keeps its name");
+                assert!(rt.state.bar.entries().is_empty(), "nothing to tell");
+            }
+        }
+    }
+}
+
+/// The Rename clash dialog's Rename… gives it another name, a free one offered: that Rename is
+/// sent, with no answer, and it's renamed so; its field's button is Rename, and its tooltip says so.
+#[test]
+fn a_renames_clash_dialog_renames_to_another_name() {
+    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("Live");
+    let service = with_a_movie().taken_on_disk(&taken);
+    let probe = service.probe();
+    let mut rt = app(service);
     open_field(&mut rt, 1);
     rt.paste("Live");
     enter(&mut rt);
-    assert_eq!(find_torrent(&rt, 1).display_name(), "Album");
-    let errors = listed(&mut rt);
-    let [lines] = &errors[..] else { panic!("one error: {errors:?}") };
-    assert_eq!(lines[0], "Couldn't rename the torrent");
-    assert!(lines.iter().any(|l| l.contains(&taken.display().to_string())), "{lines:?}");
+    wait(&mut rt, 0.5);
+    tap(&mut rt, "clash-rename");
+    settle(&mut rt);
+    let field = rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
+    assert_eq!(field.as_deref(), Some("Album (2)"), "a free name");
+    assert_eq!(texts(&rt, "clash-move"), ["Rename"]);
+    enter(&mut rt);
+    wait(&mut rt, 0.5);
+    assert!(rt.state.moving.dialog().is_none());
+    assert_eq!(answers_sent(&probe), [("Live".to_owned(), None), ("Album (2)".to_owned(), None)]);
+    assert_eq!(find_torrent(&rt, 1).display_name(), "Album (2)");
 }
 
 /// ⌘Z with something at the old name by then: refused, and the torrent keeps its new name; the

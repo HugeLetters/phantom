@@ -112,7 +112,7 @@ async fn the_folders_watched_follow_the_torrents() {
     wait_for(&engine, pack, Status::Seeding).await;
     assert_eq!(watched().await, set(&[(&downloads, Depth::OneLevel), (&downloads.join("pack"), Depth::Recursive)]));
 
-    engine.command(pack, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap() }).await.unwrap();
+    engine.command(pack, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap(), clash: None }).await.unwrap();
     moved(&engine, pack).await;
     assert_eq!(watched().await, set(&[(&downloads, Depth::OneLevel), (&downloads.join("renamed"), Depth::Recursive)]));
 

@@ -538,7 +538,9 @@ impl Actor {
                     _ => Vec::new(),
                 };
                 let renaming = match &command {
-                    TorrentCommand::Rename { name } => Some(undo::Renaming { to: name.to_string(), was: None }),
+                    TorrentCommand::Rename { name, clash } => {
+                        Some(undo::Renaming { to: name.to_string(), clash: clash.clone(), was: None })
+                    }
                     _ => None,
                 };
                 let parts: BTreeMap<TorrentId, Running> = doing
@@ -739,8 +741,8 @@ impl Actor {
                     UndoAction::Remove => self.start_remove(id, seq).await,
                     UndoAction::Delete => self.delete(id, Some(seq)).await,
                     UndoAction::TrashFiles { .. } => self.trash_files(id, seq, running.asked.clone()).await,
-                    UndoAction::Rename => match running.renaming.as_ref().map(|r| r.to.clone()) {
-                        Some(name) => self.start_rename(id, name, super::moving::StepOf::Rename(seq)).await,
+                    UndoAction::Rename => match running.renaming.as_ref().map(|r| (r.to.clone(), r.clash.clone())) {
+                        Some((name, clash)) => self.start_rename(id, name, clash, super::moving::StepOf::Rename(seq)).await,
                         None => self.step_ended(seq, id, Over::Failed, Err(anyhow::anyhow!("a Rename without a name").into())),
                     },
                 },

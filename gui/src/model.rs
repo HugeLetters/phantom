@@ -1007,14 +1007,28 @@ fn command_then(
     command: TorrentCommand,
     done: impl FnOnce(&mut Phantom, Vec<TorrentId>) + Send + 'static,
 ) {
+    command_holding(service, after, ids, command, done, |_, _| {});
+}
+
+/// [`command_then`], with `held` taking out of the failures those that aren't told as failures
+/// (a Rename's clash, which its dialog asks about), once `done` has seen what it did.
+fn command_holding(
+    service: &mut dyn Service,
+    after: Option<u64>,
+    ids: &[TorrentId],
+    command: TorrentCommand,
+    done: impl FnOnce(&mut Phantom, Vec<TorrentId>) + Send + 'static,
+    held: impl FnOnce(&mut Phantom, &mut Vec<(TorrentId, client::Failure)>) + Send + 'static,
+) {
     let (action, total, all) = (command.action(), ids.len(), ids.to_vec());
     service.command(
         ids,
         command,
-        Box::new(move |s: &mut Phantom, failed: Vec<(TorrentId, client::Failure)>, _: &mut Tx| {
+        Box::new(move |s: &mut Phantom, mut failed: Vec<(TorrentId, client::Failure)>, _: &mut Tx| {
             let succeeded = all.into_iter().filter(|id| failed.iter().all(|(f, _)| f != id)).collect();
-            let all_failed = failed.len();
             done(s, succeeded);
+            held(s, &mut failed);
+            let all_failed = failed.len();
             // Taken back by an Undo before it ended (#190): not a failure, and the Undo tells it.
             let failed: Vec<(TorrentId, client::Failure)> =
                 failed.into_iter().filter(|(_, e)| !matches!(e, client::Failure::Refused(proto::Refusal::Undone))).collect();
@@ -1166,29 +1180,63 @@ pub(crate) fn remove_ids(s: &mut Phantom, ids: Vec<TorrentId>, delete: bool) {
     });
 }
 
-/// Renames torrent `id` to `name` on disk (#331): one step on the undo stack. What it did is told
-/// in the status bar under its new name, its notice with an Undo of it; a refusal, as any
-/// command's failure.
+/// Renames torrent `id` to `name` on disk (#331): one step on the undo stack. Something at its files'
+/// paths under the new name that isn't the torrent's own asks Move's clash dialog first, as a Move
+/// into a folder does (rule 7: Rename follows Move; [`moving::rename_torrent`]).
 pub fn rename(s: &mut Phantom, id: TorrentId, name: proto::FileName) {
+    moving::rename_torrent(s, id, name);
+}
+
+/// Sends the Rename of torrent `id` to `name`, `clash` answering what's there, if its dialog asked.
+/// What it did is told in the status bar under its new name, its notice with an Undo of it; a
+/// refusal, as any command's failure. Unanswered, a clash isn't: `clashed` has its files (and
+/// `None` for any other end), for the dialog to ask about.
+pub(crate) fn send_rename(
+    s: &mut Phantom,
+    id: TorrentId,
+    name: proto::FileName,
+    clash: Option<proto::Answered>,
+    clashed: impl FnOnce(&mut Phantom, Option<Vec<proto::Found>>) + Send + 'static,
+) {
     let after = s.undo.iter().map(|u| u.seq).max().unwrap_or(0);
     // The newest change from now: ⌘Z takes it even before a snapshot lists it (#255).
     let pending = crate::changes::acted(s, after, vec![id]);
     let (was, now) = (s.torrents.iter().find(|t| t.id == id).map(|t| t.display_name().to_owned()), name.to_string());
-    command_then(&mut *s.service, Some(after), &[id], TorrentCommand::Rename { name }, move |s, went| {
-        let entry = s.undo.iter().find(|u| u.seq > after && u.torrents.iter().any(|t| went.contains(&t.id))).map(|u| u.seq);
-        crate::changes::made(s, pending, entry);
-        if let (true, Some(seq)) = (went.contains(&id), entry) {
-            // "old → new"; its undo lists them the other way round.
-            let listed = match &was {
-                Some(was) => {
-                    s.undos.remember(seq, vec![was.clone(), now.clone()]);
-                    display::changed(was, &now)
-                }
-                None => now,
-            };
-            tell_happened(s, Happened { seq }, proto::UndoAction::Rename, &[listed]);
+    let asks = clash.is_none();
+    let held = move |s: &mut Phantom, failed: &mut Vec<(TorrentId, client::Failure)>| {
+        let clash = failed.iter().position(|(_, failure)| {
+            matches!(failure, client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { .. }, .. }))
+        });
+        match clash.filter(|_| asks).map(|at| failed.remove(at).1) {
+            Some(client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { files }, .. })) => {
+                clashed(s, Some(files))
+            }
+            _ => clashed(s, None),
         }
-    });
+    };
+    let command = TorrentCommand::Rename { name, clash };
+    command_holding(
+        &mut *s.service,
+        Some(after),
+        &[id],
+        command,
+        move |s, went| {
+            let entry = s.undo.iter().find(|u| u.seq > after && u.torrents.iter().any(|t| went.contains(&t.id))).map(|u| u.seq);
+            crate::changes::made(s, pending, entry);
+            if let (true, Some(seq)) = (went.contains(&id), entry) {
+                // "old → new"; its undo lists them the other way round.
+                let listed = match &was {
+                    Some(was) => {
+                        s.undos.remember(seq, vec![was.clone(), now.clone()]);
+                        display::changed(was, &now)
+                    }
+                    None => now,
+                };
+                tell_happened(s, Happened { seq }, proto::UndoAction::Rename, &[listed]);
+            }
+        },
+        held,
+    );
 }
 
 /// A Remove, Delete or Move to Trash that was done, as its notice knows it: its entry on the undo

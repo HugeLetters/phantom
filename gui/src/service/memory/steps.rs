@@ -26,8 +26,8 @@ pub(super) struct Run {
     pub left: Left,
     pub asked: Vec<usize>,
     pub previous: Vec<(usize, Priority)>,
-    /// A Rename's new name.
-    pub rename: Option<String>,
+    /// A Rename's new name, and what its clash dialog answered.
+    pub rename: Option<(String, Option<proto::Answered>)>,
 }
 
 /// As the engine's: ⌘Z waits for a Move to Trash still running (ADR 0015).
@@ -181,7 +181,7 @@ impl MemoryService {
         match action {
             Some((action, asked)) if !doing.is_empty() => {
                 let rename = match &command {
-                    TorrentCommand::Rename { name } => Some(name.to_string()),
+                    TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.clone())),
                     _ => None,
                 };
                 let parts = doing.iter().map(|&id| (id, Run { rename: rename.clone(), ..self.run(id, action, asked.clone()) })).collect();
@@ -304,7 +304,10 @@ impl MemoryService {
                         self.trash_secs
                     }
                     // Renamed as it starts: the fake's disk renames at once.
-                    UndoAction::Rename => return self.renamed(seq, id, run.rename.clone().unwrap_or_default()),
+                    UndoAction::Rename => {
+                        let (name, clash) = run.rename.clone().unwrap_or_default();
+                        return self.renamed(seq, id, name, clash.as_ref());
+                    }
                 },
                 Some(Part::Over(_)) | None => return,
             },
@@ -480,9 +483,9 @@ impl MemoryService {
         self.ended(seq, id, how, None, aborted);
     }
 
-    /// Rename, step `seq`'s part on torrent `id`, to `name`: renamed now, or why not; a Remove or a
-    /// Delete waiting behind it cancels it, as the engine's.
-    fn renamed(&mut self, seq: u64, id: TorrentId, name: String) {
+    /// Rename, step `seq`'s part on torrent `id`, to `name`, `clash` answering what's there: renamed
+    /// now, or why not; a Remove or a Delete waiting behind it cancels it, as the engine's.
+    fn renamed(&mut self, seq: u64, id: TorrentId, name: String, clash: Option<&proto::Answered>) {
         let aborted = self.undo.steps.get(&seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         let refused = |why| Some((id, Failure::Refused(Refusal::Torrent { id, why })));
         let named = || self.torrents.iter().find(|t| t.id == id).map_or_else(|| format!("torrent {id}"), |t| t.display_name().to_owned());
@@ -490,7 +493,7 @@ impl MemoryService {
             let failed = refused(proto::TorrentRefusal::NotRenamed { name: named(), why: proto::NotMoved::Cancelled });
             return self.ended(seq, id, Observed::Failed(seq, id), failed, aborted);
         }
-        let (how, failed) = match self.rename(id, &name) {
+        let (how, failed) = match self.rename(id, &name, clash) {
             Ok(Some(was)) => {
                 // As the engine's: its files moved, so a Move to Trash's undo of it is dropped (ADR 0015).
                 self.decide(Observed::Moving(id));

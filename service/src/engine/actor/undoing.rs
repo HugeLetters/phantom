@@ -223,7 +223,7 @@ impl Actor {
             if disk_name.as_deref() != Some(now.as_str()) {
                 return self.undo_ended(seq, id, Err(refused(entry.undoable(of), CantUndo::Moved)));
             }
-            return self.start_rename(id, name, super::moving::StepOf::Undo { seq, of, entry }).await;
+            return self.start_rename(id, name, None, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
         // Kept for it from before it's checked till it's over, whatever comes meanwhile (#371).
         self.reserve(&entry);

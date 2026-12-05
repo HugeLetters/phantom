@@ -129,6 +129,7 @@ mod tests {
             at: 1,
             of: 1,
             apply_to_rest: false,
+            renames: None,
             other: None,
             renaming: None,
             explained: None,

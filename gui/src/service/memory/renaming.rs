@@ -32,9 +32,11 @@ impl MemoryService {
         }
     }
 
-    /// Renames torrent `id` to `name` now: the name it had, if it had another; none to its own
-    /// name; or why not, as the engine refuses it.
-    pub(super) fn rename(&mut self, id: TorrentId, name: &str) -> Result<Option<String>, TorrentRefusal> {
+    /// Renames torrent `id` to `name` now, `clash` answering what's at it: the name it had, if it
+    /// had another; none to its own name; or why not, as the engine refuses it. Answered, what was
+    /// there is the torrent's from then on: Replace sent it to the Trash, and Use existing took it,
+    /// which a Check follows, as after the engine's.
+    pub(super) fn rename(&mut self, id: TorrentId, name: &str, clash: Option<&proto::Answered>) -> Result<Option<String>, TorrentRefusal> {
         let m = self.machines.get(&id).ok_or(TorrentRefusal::NotInList)?;
         lifecycle::decide(&m.state, &Event::Command(Action::Rename))?;
         let was = self.disk_name(id).ok_or(TorrentRefusal::NoInfoYet)?;
@@ -56,7 +58,7 @@ impl MemoryService {
         let asked = ladder::Asked {
             to: ladder::To::Own,
             name: Some(at_name),
-            at_destination: ladder::AtDestination { anothers, found: Ok(files), answer: None },
+            at_destination: ladder::AtDestination { anothers, found: Ok(files), answer: clash },
         };
         match stages::ladder(&asked) {
             Ok(Go::Moves) => {}
@@ -66,6 +68,12 @@ impl MemoryService {
                 return Err(why
                     .named(&asked.to, shown)
                     .unwrap_or_else(|reason| TorrentRefusal::DestinationUnavailable { action: Action::Rename, reason }));
+            }
+        }
+        if let (Some(AtName::Taken(path)), Some(answer)) = (&asked.name, clash) {
+            self.taken_on_disk.retain(|p| p != &**path);
+            if answer.choice == proto::Clash::UseExisting {
+                self.event(id, Event::Command(Action::Check));
             }
         }
         self.take_name(id, name);
@@ -164,7 +172,7 @@ mod tests {
             .with_torrents(vec![checking])
             .with_files(0, vec![file(0, "a.flac"), file(1, "b.flac")])
             .with_missing(0, &[1]);
-        assert_eq!(fake.rename(0, "Disc"), Ok(Some("Album".into())));
+        assert_eq!(fake.rename(0, "Disc", None), Ok(Some("Album".into())));
         assert_eq!(fake.disk_name(0).as_deref(), Some("Disc"), "renamed");
     }
 }

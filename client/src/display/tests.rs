@@ -82,6 +82,19 @@ fn reveal_is_named_for_each_platforms_file_manager() {
     assert_eq!(clash_choices()[3], reveal());
 }
 
+/// A Rename's clash asks about the new name: the name itself when it's the one file there, else
+/// the files under it.
+#[test]
+fn a_renames_clash_asks_about_the_new_name() {
+    let at = |p: &str| proto::AbsolutePath::new(p).unwrap();
+    let one = clash_question_rename("a.mkv", "b.mkv", &[at("/d/b.mkv")], &at("/d"));
+    assert_eq!(one, "b.mkv is already in d");
+    let files = clash_question_rename("Album", "Disc", &[at("/d/Disc/a.flac"), at("/d/Disc/b.flac")], &at("/d"));
+    assert_eq!(files, "2 files of Album are already in Disc");
+    let file = clash_question_rename("Album", "Disc", &[at("/d/Disc/a.flac")], &at("/d"));
+    assert_eq!(file, "a.flac of Album is already in Disc");
+}
+
 /// A setting's undo says which, short, and in the popover from what to what.
 #[test]
 fn a_setting_undo_says_which_and_from_what_to_what() {

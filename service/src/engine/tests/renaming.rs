@@ -13,7 +13,7 @@ use super::moving::{PER_FILE, bytes_in, many_pieces, move_to, moved};
 use super::*;
 
 fn rename(name: &str) -> TorrentCommand {
-    TorrentCommand::Rename { name: FileName::new(name).unwrap() }
+    TorrentCommand::Rename { name: FileName::new(name).unwrap(), clash: None }
 }
 
 /// A .torrent of one file, `one.bin` (two pieces), written into the download dir: complete once
@@ -190,6 +190,61 @@ async fn a_name_taken_on_disk_or_by_another_torrent_is_refused_and_nothing_moves
     assert!(super::stack(&engine).await.is_empty(), "nothing to undo");
     let _ = other;
     engine.stop().await;
+}
+
+/// Q2 of ADR 0015's step 5: a Rename onto the person's file at one of its paths under the new name
+/// asks Move's clash dialog (rule 7: Rename follows Move). Unanswered, it's refused with that file,
+/// nothing moves and there's nothing to undo; sent again with the answer, it renames. Use existing
+/// keeps that file and checks the torrent there (the person's bytes aren't its own: it has none of
+/// that file), its own copy in the Trash; Replace sends theirs to the Trash and puts the torrent's
+/// own in its place. The person's other files there stay, and either is on the undo stack.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rename_onto_the_persons_file_asks_and_each_answer_does_as_it_says() {
+    for choice in [proto::Clash::UseExisting, proto::Clash::Replace] {
+        let dir = temp();
+        let engine = engine(dir.path()).await;
+        let downloads = dir.path().join("downloads");
+        let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let new = downloads.join("New");
+        let (theirs, other) = (new.join("a.bin"), new.join("mine.txt"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(&theirs, vec![9; 2 * PIECE]).unwrap();
+        std::fs::write(&other, b"mine").unwrap();
+        let before = bytes_in(&downloads.join("pack"));
+        let a_bin = before[&PathBuf::from("a.bin")].clone();
+
+        let (who, TorrentRefusal::Clash { files: found }) = refusal(engine.command(id, rename("New")).await) else { panic!("a clash") };
+        assert_eq!((who, proto::Found::paths(&found)), (id, vec![AbsolutePath::new(&theirs).unwrap()]));
+        assert_eq!(bytes_in(&downloads.join("pack")), before, "{choice:?}: nothing moved");
+        assert!(super::stack(&engine).await.is_empty(), "{choice:?}: nothing to undo");
+
+        let answered = TorrentCommand::Rename { name: FileName::new("New").unwrap(), clash: Some(proto::Answered { choice, found }) };
+        engine.command(id, answered).await.unwrap();
+        moved(&engine, id).await;
+        until(&engine, id, |s| *s != Status::Checking).await;
+        let t = find(&engine, id).await;
+        assert_eq!(t.location, at(new.clone()), "{choice:?}: renamed");
+        let a = index_of(&engine, id, "a.bin").await;
+        let progress = engine.details(id).await.unwrap().files[a].progress_bytes;
+        let trashed = bytes_in(&dir.path().join("trash")).into_values().collect::<Vec<_>>();
+        match choice {
+            proto::Clash::UseExisting => {
+                assert_eq!(std::fs::read(&theirs).unwrap(), vec![9; 2 * PIECE], "theirs kept");
+                assert_eq!(progress, None, "checked there: theirs isn't the torrent's file, so it's stopped");
+                assert_eq!(trashed, vec![a_bin], "its own copy in the Trash, not erased");
+            }
+            proto::Clash::Replace => {
+                assert_eq!((progress, t.status), (Some(FULL), Status::Seeding), "the torrent's own");
+                assert_eq!(std::fs::read(&theirs).unwrap(), a_bin, "its own at the path");
+                assert_eq!(trashed, vec![vec![9; 2 * PIECE]], "theirs in the Trash, not erased");
+            }
+        }
+        assert_eq!(std::fs::read(&other).unwrap(), b"mine", "{choice:?}: the person's other file stays");
+        assert!(!downloads.join("pack").exists(), "{choice:?}: nothing left at the old name");
+        assert_eq!(super::stack(&engine).await, vec![UndoAction::Rename], "{choice:?}");
+        engine.stop().await;
+    }
 }
 
 /// Its own name does nothing: nothing moves, and there's nothing to undo.
