@@ -545,12 +545,25 @@ enum Copy {
 /// told to `copied`, then `between` (false: stop); a chunk of zeros is left a hole, as librqbit
 /// leaves what it hasn't downloaded. Once `stop` is set it stops after the chunk in flight.
 fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, between: &dyn Fn() -> bool) -> Result<(), Copy> {
+    copy_noting(from, to, copied, stop, between, &|_| Ok(()))
+}
+
+/// [`copy`], telling `made` the new file as soon as it's created, before a byte is written to it.
+fn copy_noting(
+    from: &Path,
+    to: &Path,
+    copied: &mut dyn FnMut(u64),
+    stop: &AtomicBool,
+    between: &dyn Fn() -> bool,
+    made: &dyn Fn(&std::fs::File) -> std::io::Result<()>,
+) -> Result<(), Copy> {
     let mut src = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(from) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Copy::Gone),
         Err(e) => return Err(Copy::Read(e)),
     };
     let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(to).map_err(Copy::Create)?;
+    made(&dst).map_err(Copy::Write)?;
     let mut buf = vec![0; CHUNK];
     let mut at = 0;
     loop {
@@ -653,6 +666,11 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
     for item in plan.items.iter().rev().filter(|i| landed.items.contains(&i.index)) {
         progress.made();
         let (at, new) = (plan.staged(item), plan.new(item));
+        // Landed by copy: its staged name is still here, and only the copy goes.
+        if landing_note(plan, item).exists() {
+            drop_landing(plan, item);
+            continue;
+        }
         if ino(&new) != item.staged || trash::rename_free(&new, &at).is_err() {
             tracing::warn!(path = %new.display(), "a move that couldn't finish left a file in its new destination");
         }
@@ -688,6 +706,9 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
 /// file at the path is gone by then: the torrent's own copy takes the free path.
 pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String> {
     let mut warnings = Vec::new();
+    for item in &plan.items {
+        finish_landing(plan, item);
+    }
     for item in &plan.items {
         progress.made();
         let old = plan.old(item);
@@ -753,6 +774,10 @@ fn place(
         let chose = m.is_some_and(|m| item.replaces.is_some_and(|s| s.is(m)));
         gate::may(Act::PlaceOver { staged_here }, &gate::File { note, at, gone: false }, chose)
     };
+    // A copy of it a crash cut short (its staged name is still here): Phantom's own, taken back first.
+    if ino(&at) == Some(staged) {
+        drop_landing(plan, item);
+    }
     // Landed already: a start landing a move a crash cut short, its staged name gone. A name at the
     // path that is the staged file while its staged name is still here is the person's (#863): taken.
     if there(meta(&new).as_ref()) == May::Deny(Status::AsIs) {
@@ -774,7 +799,100 @@ fn place(
         },
         May::Deny(_) => return Err(at_path(&new, |path| NotMoved::Taken { path })),
     }
-    rename_excl(&at, &new).map_err(|e| not_moved(&e, &plan.to, &new))
+    match rename_excl(&at, &new) {
+        Err(e) if excl_unsupported(&e) => land_by_copy(plan, item, &at, &new),
+        done => done,
+    }
+    .map_err(|e| not_moved(&e, &plan.to, &new))
+}
+
+/// Whether a failed exclusive rename says the drive can't do one (exFAT: `renamex_np` fails with
+/// ENOTSUP, #904), rather than that the rename failed.
+fn excl_unsupported(e: &std::io::Error) -> bool {
+    e.raw_os_error() == Some(libc::ENOTSUP)
+}
+
+/// Where a copy that lands `item` is noted in staging: the new file's volume and inode, written
+/// before its first byte, so a crash, an [`unland`] and a [`restore`] know the file at the new path
+/// as Phantom's own (made with `O_EXCL`: only ever where nothing was).
+fn landing_note(plan: &Plan, item: &Item) -> PathBuf {
+    plan.staging.join(format!(".phantom-landing-{}", item.index))
+}
+
+/// Puts the staged file at `at` at `new` on a drive with no exclusive rename: a new file created
+/// with `O_EXCL` (so nothing there is ever replaced: EEXIST, which is Taken), noted in staging, then
+/// the bytes copied and flushed to the drive (`sync_all` is `F_FULLFSYNC` on macOS). The staged name
+/// stays, as the plan's own copy of it, until [`remove_old] (the landing is written ahead): so
+/// [`unland`] and [`restore`] go back by removing the file at `new`, and a crash mid-copy is run
+/// again from a clean path ([`drop_landing`]).
+fn land_by_copy(plan: &Plan, item: &Item, at: &Path, new: &Path) -> std::io::Result<()> {
+    let note = landing_note(plan, item);
+    drop(std::fs::OpenOptions::new().write(true).create_new(true).open(&note)?);
+    let made = |dst: &std::fs::File| {
+        let m = Ino::of(&dst.metadata()?);
+        let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(&note)?;
+        file.write_all(format!("{}:{}", m.dev, m.ino).as_bytes())?;
+        file.sync_all()
+    };
+    match copy_noting(at, new, &mut |_| {}, &AtomicBool::new(false), &|| true, &made) {
+        Ok(()) => Ok(()),
+        // Nothing made: the path was taken (or couldn't be made); nothing of Phantom's is there.
+        Err(Copy::Create(e)) => {
+            let _ = std::fs::remove_file(&note);
+            Err(e)
+        }
+        Err(failed) => {
+            drop_landing(plan, item);
+            Err(match failed {
+                Copy::Read(e) | Copy::Write(e) | Copy::Create(e) => e,
+                Copy::Gone => std::io::ErrorKind::NotFound.into(),
+                Copy::Stopped => std::io::Error::other("stopped"),
+            })
+        }
+    }
+}
+
+/// The file [`land_by_copy`] made at `item`'s new path, if it's still the file noted (by inode), or
+/// if the note was made before the file was and that's an empty one: removed, and the note with it.
+/// Anything else there is not Phantom's and stays.
+fn drop_landing(plan: &Plan, item: &Item) {
+    let note = landing_note(plan, item);
+    let Ok(text) = std::fs::read_to_string(&note) else { return };
+    let new = plan.new(item);
+    let ours = match text.split_once(':').and_then(|(d, i)| Some(Ino { dev: d.parse().ok()?, ino: i.parse().ok()? })) {
+        Some(noted) => ino(&new) == Some(noted),
+        None => meta(&new).is_some_and(|m| m.file_type().is_file() && m.len() == 0),
+    };
+    if ours {
+        let _ = std::fs::remove_file(&new);
+    }
+    let _ = std::fs::remove_file(&note);
+}
+
+/// The files a landing by copy made (#904), by index, as their notes tell: the files at their new
+/// paths that are Phantom's own byte copies of its staged ones, so a torrent's note of the staged
+/// file follows each (rule 1). Read before [`remove_old`] takes the notes away; a run a crash cut
+/// short has none to tell, and its files are checked in full.
+pub fn copied_by_landing(plan: &Plan) -> BTreeMap<usize, Ino> {
+    let noted = |item: &Item| {
+        let text = std::fs::read_to_string(landing_note(plan, item)).ok()?;
+        let (d, i) = text.split_once(':')?;
+        let noted = Ino { dev: d.parse().ok()?, ino: i.parse().ok()? };
+        (ino(&plan.new(item)) == Some(noted) && ino(&plan.staged(item)) == item.staged).then_some(noted)
+    };
+    plan.items.iter().filter_map(|item| Some((item.index, noted(item)?))).collect()
+}
+
+/// A landing by copy that's written ahead as done: its staged name goes, and its note.
+fn finish_landing(plan: &Plan, item: &Item) {
+    let note = landing_note(plan, item);
+    let Ok(text) = std::fs::read_to_string(&note) else { return };
+    let noted = text.split_once(':').and_then(|(d, i)| Some(Ino { dev: d.parse().ok()?, ino: i.parse().ok()? }));
+    let staged = plan.staged(item);
+    if noted.is_some() && noted == ino(&plan.new(item)) && ino(&staged) == item.staged {
+        let _ = std::fs::remove_file(&staged);
+    }
+    let _ = std::fs::remove_file(&note);
 }
 
 /// Sends what Replace chose at `item`'s new path to the Trash, for a file of which nothing is carried:
@@ -801,6 +919,10 @@ fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(std::io::Error::other);
     let (from, to) = (c(from)?, c(to)?);
+    #[cfg(test)]
+    if tests::NO_EXCLUSIVE_RENAME.load(Ordering::SeqCst) {
+        return Err(std::io::Error::from_raw_os_error(libc::ENOTSUP));
+    }
     crate::platform::rename_excl(&from, &to)
 }
 
@@ -836,6 +958,8 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Restored {
     let mut restored = Restored::default();
     for item in plan.items.iter().filter(|i| !i.kept) {
         progress.made();
+        // A landing by copy a crash cut short: the copy at the new path goes, the staged file is whole.
+        drop_landing(plan, item);
         let (Some((source, len)), Some(at)) = (item.source, meta(&plan.staged(item)).filter(|m| m.file_type().is_file())) else {
             continue;
         };
@@ -887,4 +1011,4 @@ fn remove_empty(dir: &Path) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
