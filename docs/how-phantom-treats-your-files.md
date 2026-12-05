@@ -41,6 +41,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **Destination unavailable:** the drive or folder is gone.
 
    When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
+   After a restart, a file that doesn't match is found again by the next Check; until then the
+   torrent shows only what it can see without reading, such as a missing file.
 
    A halted torrent shows *which* files, and "—" instead of a percentage. A theme is told "halted,
    no number, this status" and draws it its own way. In the Phantom theme the bar is full, in the
