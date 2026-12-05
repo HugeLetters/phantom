@@ -1124,7 +1124,9 @@ impl Model {
             (self.away[pack][f], self.away_inodes[pack][f]) = stays;
         }
         self.elsewhere[pack] = !self.elsewhere[pack];
-        self.folder[pack] = self.disk[pack].iter().any(|d| *d != OnDisk::Absent);
+        // A folder at the new place stays, though Replace emptied it: Phantom takes files to the Trash,
+        // never the person's folder they were in (rule 8).
+        self.folder[pack] = self.disk[pack].iter().chain(&at).any(|d| *d != OnDisk::Absent);
         // What's at the new place is a file that was (carried, or used as it is), none made: a Sparse one
         // there after a Relocate keeps its number (`open_files`).
         self.put_back.extend((0..FILES).filter(|&f| self.disk[pack][f] != OnDisk::Absent).map(|f| (pack, f)));
@@ -6541,5 +6543,17 @@ fn a_move_at_files_dont_match_missing_a_file_makes_nothing_at_the_new_place() {
         Burst(vec![Edit { pack: 0, file: 0 }, Restart]),
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+    ]);
+}
+
+/// #861, from Long runs (cc 1b53e61a): the folder moved in Finder, the torrent added paused at the old
+/// place, then moved to the folder with Replace.
+#[test]
+fn a_folder_moved_in_finder_the_torrent_added_paused_then_moved_there_with_replace() {
+    use Step::*;
+    replay(&[
+        Relocate { pack: 0 },
+        Add { pack: Some(0), paused: true },
+        Burst(vec![MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
     ]);
 }
