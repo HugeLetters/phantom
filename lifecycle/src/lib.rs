@@ -1850,12 +1850,15 @@ mod tests {
     fn a_file_a_move_left_behind_isnt_missing_at_the_new_place() {
         let was = Phase::missing(BTreeMap::from([(0, gone_as()), (2, gone_as())]));
         let finished = moving::Stage::RemovingOld { adopted: BTreeSet::new() };
-        let here = disk([(0, None), (1, Some(stamp(OTHER, 10))), (2, None)]);
+        // Left behind, file 0 has no note and nothing had: not missing by itself.
+        let mut here = disk([(0, None), (1, Some(stamp(OTHER, 10))), (2, None)]);
+        here.files.get_mut(&0).unwrap().file.progress_bytes = 0;
         let Phase::FilesDontMatch { files, gone } = moved(&was, &finished, Some(&here), &BTreeSet::from([0])) else {
             panic!("Missing files")
         };
         assert_eq!((files, gone.into_keys().collect::<Vec<_>>()), (BTreeSet::new(), vec![2]));
-        let here = disk([(0, None), (1, Some(stamp(OTHER, 10))), (2, Some(stamp(OTHER, 10)))]);
+        let mut here = disk([(0, None), (1, Some(stamp(OTHER, 10))), (2, Some(stamp(OTHER, 10)))]);
+        here.files.get_mut(&0).unwrap().file.progress_bytes = 0;
         assert_eq!(moved(&was, &finished, Some(&here), &BTreeSet::from([0, 2])), check_due());
     }
 
