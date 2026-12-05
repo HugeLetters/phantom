@@ -7074,6 +7074,22 @@ fn files_as_noted_at_a_moves_new_place_after_a_cancelled_check_arent_missing() {
     ]);
 }
 
+/// #773 `be22d24f`: one command at a time per torrent. A Move to Trash held at the trash holds its
+/// torrent's lane: the files a Resume's start would make wait till it ends.
+#[test]
+fn a_held_move_to_trash_makes_its_torrent_wait_to_make_its_files() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Kill,
+        Put { pack: 0, file: 0, what: OnDisk::Half },
+        Burst(vec![Relocate { pack: 0 }, Put { pack: 0, file: 0, what: OnDisk::Junk }, Move(0)]),
+        HoldTrash,
+        Resume(0),
+        TrashFiles { id: 0, files: vec![0] },
+    ]);
+}
+
 /// #688: a Check of a torrent missing a file, cancelled, then its destination goes and comes back.
 /// The check back isn't the person's: the file Phantom had, gone, is Missing files, not got from
 /// nothing (#688's decision, ADR 0014).
