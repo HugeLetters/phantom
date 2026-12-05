@@ -1779,7 +1779,7 @@ mod tests {
         let state = State::new(Wants::Run, was.clone());
         assert_eq!(state.status(false), Some(Status::FilesDontMatch));
         let finished = moving::Stage::RemovingOld { adopted: BTreeSet::new() };
-        assert_eq!(moved(&was, &finished, None), check_due());
+        assert_eq!(moved(&was, &finished, None, &BTreeSet::new()), check_due());
     }
 
     // Size checks over generated files: three files, each missing or not, and found as no file, a
