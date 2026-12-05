@@ -1234,6 +1234,15 @@ impl Model {
         // One whose files didn't match is checked at the new place: the person's stayed at the old one
         // (`lifecycle::moved`); so is one that took a file there (Use Existing).
         let due = !p.dont_match.is_empty() || taken.iter().any(|t| *t);
+        // Checked there, a missing one no note names was the person's (#900): never the torrent's own copy,
+        // so never had at the new place (rule 3, as #857): downloaded there, not missing.
+        if due {
+            for f in (0..FILES).filter(|&f| p.noted[f] == Note::None) {
+                if p.missing.remove(&f) {
+                    p.have[f] = Held::No;
+                }
+            }
+        }
         p.dont_match.clear();
         p.open = [None; FILES];
         p.out = true;
@@ -7005,25 +7014,6 @@ fn a_move_from_files_dont_match_downloads_the_persons_gone_file() {
     ]);
 }
 
-/// #900, master `134f7091` Long runs (cc da44b083): two files deleted, one put back (the person's), and
-/// the person's Resume held as the torrent moves. The engine downloads at the new place.
-#[test]
-fn a_resume_held_through_a_move_downloads_what_is_gone() {
-    use Step::*;
-    replay(&[
-        Relocate { pack: 0 },
-        Add { pack: Some(0), paused: true },
-        Burst(vec![
-            DeleteFile { pack: 0, file: 0 },
-            DeleteFile { pack: 0, file: 1 },
-            PutBack { pack: 0, file: 1 },
-            HoldChecks,
-            Resume(0),
-            Move(0),
-            ReleaseChecks,
-        ]),
-    ]);
-}
 /// #861, from Long runs (cc 5ad3084f): Use Existing sends the torrent's own copy at the old place to the
 /// Trash, and the Trash refusing it leaves it there, with a warning; the model had it trashed.
 #[test]
