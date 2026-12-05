@@ -7117,3 +7117,17 @@ fn an_edited_then_deleted_file_after_a_relocate_move_and_two_crashes_stays_missi
         Kill,
     ]);
 }
+
+/// #897 (master's Long runs): a cancelled Check, then a Move, a gone file set Off while checks are
+/// held, and the person's Cancel check. The engine stayed Checking; the model Seeding.
+#[test]
+fn a_cancel_check_after_a_gone_file_set_off_during_a_moves_check() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![DeleteFile { pack: 1, file: 2 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
+        HoldChecks,
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        CancelCheck(0),
+    ]);
+}
