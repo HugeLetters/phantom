@@ -221,6 +221,59 @@ async fn an_absent_file_set_off_or_moved_to_the_trash_isnt_missing_when_its_dest
     .await;
 }
 
+/// The destination taken away as a Move to Trash's let-go adds the torrent back, before its start
+/// runs: the gate denies the start as Destination unavailable, so nothing of it is checked while it
+/// can't be read, and the pieces it resumed with stay; back, it resumes from them and seeds (#890).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_after_the_destination_went_waits_for_it_and_checks_nothing() {
+    let temp = temp();
+    let dir = temp.path();
+    let engine = engine(dir).await;
+    let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let b = index_of(&engine, id, "b.bin").await;
+    // Every start is put off, as by a file busy, until the test lets the next one run.
+    engine.inspect(|a| a.busy_grants = u32::MAX).await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
+    let added = librqbit_torrent(&engine, id).await;
+    // The let-go's add-back is over: librqbit holds it stopped, its start put off.
+    let mut resumed = false;
+    for _ in 0..2000 {
+        resumed = engine
+            .inspect(move |a| match &a.torrents[&id].lib {
+                super::super::machine::librqbit::Lib::In(h) => matches!(h.stats().state, librqbit::TorrentStatsState::Paused),
+                _ => false,
+            })
+            .await;
+        if resumed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(resumed, "the let-go's add-back is over in 10 s");
+    let (here, away) = (dir.join("downloads"), dir.join("away"));
+    // On the actor, so its start runs before anything it hears of the destination going.
+    engine
+        .inspect({
+            let (here, away) = (here.clone(), away.clone());
+            move |a| {
+                a.busy_grants = 0;
+                a.release_noting(id, || ());
+                std::fs::rename(&here, &away).unwrap();
+            }
+        })
+        .await;
+    // The start the release ran is over.
+    engine.inspect(|_| ()).await;
+    assert_eq!(librqbit_torrent(&engine, id).await, added, "not added again to check while it's away");
+    until(&engine, id, is_away).await;
+    assert_eq!(librqbit_torrent(&engine, id).await, added, "nothing checked while it's away");
+    std::fs::rename(&away, &here).unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(!file(dir, "b.bin").exists(), "not made");
+    engine.stop().await;
+}
+
 /// Missing before its destination went: still missing when it's back, and what's put back while it's
 /// away is checked, as before. One put back before a start is checked too, once the drive is back:
 /// nothing of what was missing is kept across a stop (ADR 0014), and the gate's check finds it the
