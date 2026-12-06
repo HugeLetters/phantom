@@ -6,7 +6,7 @@
 # before pushing, where CI is the fallback.
 #
 # Runs a heavy command (a whole test suite, a long property run, a release build) in one of the
-# machine's SLOTS (default 2), waiting for a free one, then under scripts/with-timeout.sh SECONDS.
+# machine's SLOTS (default 1 on the Mac), waiting for a free one, then under scripts/with-timeout.sh SECONDS.
 # Several agents share this Mac (8 cores): each nextest run starts up to 24 test processes, so three
 # at once drive the load past 300 and every timing-sensitive test fails. The timeout starts once a
 # slot is held. Slots are lockf(1) locks on /tmp/phantom-heavy.N, released when the command ends,
@@ -14,9 +14,12 @@
 #
 # An optional remote Linux worker comes first: a command Linux can run (cargo nextest, build,
 # check, clippy, scripts/windows-check.sh (the Windows type-check), and cargo test unless it may reach gui's appkit or open_events) goes there when it
-# answers and has a free slot; if its slots are all busy the Mac's free slot takes it, and if
-# neither is free it waits for whichever frees first. A worker that doesn't answer (a 3 s probe,
-# remembered for a minute) leaves the run to the Mac. Mac-only commands stay on the Mac. The worker runs the branch's pushed commit (scripts/remote.sh); a
+# answers and has a free slot; if its slots are all busy it WAITS for one, it does not take the
+# Mac's slot (the Mac stays light: ten agents' overflow once drove it to load 118). The Mac runs
+# only Mac-only commands, and everything when the worker is unreachable (a 3 s probe, remembered
+# for a minute), taken out of use (coordination/remote.off), or can't take the tree (detached HEAD).
+# Whatever runs on the Mac runs at low priority: `taskpolicy -b` (background QoS, efficiency cores)
+# with cargo capped at CARGO_BUILD_JOBS=4 unless set. The worker runs the branch's pushed commit (scripts/remote.sh); a
 # tree that isn't pushed as it is (uncommitted changes, unpushed commits) goes as a snapshot pushed over
 # ssh to the worker's own clone, never to origin (the repo is public), as a throwaway ref
 # refs/heavy/<branch>-<pid> there, deleted when the run ends (a killed -9 run leaves it: delete it with
@@ -33,7 +36,7 @@
 # checkout or the main one, or by PHANTOM_REMOTE_HOST, _DIR, _SLOTS and _NICE. Without a host,
 # every run stays on the Mac.
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
-#   PHANTOM_HEAVY_SLOTS              the Mac's slots (2)
+#   PHANTOM_HEAVY_SLOTS              the Mac's slots (1)
 # One command shape: `-p X` (and `--package X`) on build, check, clippy and `nextest run` becomes
 # `--workspace` (nextest runs only `package(X)`'s tests, `-E 'package(X)'`). Cargo unifies a
 # dependency's features over the packages a command selects, so `-p gui`, `-p service` and
@@ -67,7 +70,7 @@ remote=${PHANTOM_REMOTE_HOST:-$host}
 remote_dir=${PHANTOM_REMOTE_DIR:-$dir}
 remote_slots=${PHANTOM_REMOTE_SLOTS:-${slots:-2}}
 remote_nice=${PHANTOM_REMOTE_NICE:-${nice:-10}}
-slots=${PHANTOM_HEAVY_SLOTS:-2}
+slots=${PHANTOM_HEAVY_SLOTS:-1}
 where=${PHANTOM_HEAVY_WHERE:-}
 ssh_opts=(-T -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
 
@@ -291,7 +294,7 @@ on_mac() {
     local s rc
     for ((s = 1; s <= slots; s++)); do
         # -t 0: don't wait for this slot; 75 (EX_TEMPFAIL) means it's taken.
-        lockf -s -t 0 "/tmp/phantom-heavy.$s" "$here/with-timeout.sh" "$@"
+        lockf -s -t 0 "/tmp/phantom-heavy.$s" env "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}" taskpolicy -b "$here/with-timeout.sh" "$@"
         rc=$?
         [ $rc -ne 75 ] && exit $rc
     done
@@ -347,11 +350,12 @@ if [[ $where == remote ]]; then
     slots=0
 fi
 
-# The worker comes first for what Linux can run; the Mac takes the overflow, or everything when the
-# worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
+# The worker comes first for what Linux can run, and busy means waiting; the Mac takes only what
+# Linux can't, or everything when the worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
 # offline worker costs one 3 s probe a minute, not one per run.
 waited=0
 while :; do
+    busy=
     if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
         if [[ $where != remote && -z $up ]] && ! reachable; then
             [[ -e $down_file ]] || echo "heavy: $remote doesn't answer; using the Mac, trying it again each minute" >&2
@@ -368,7 +372,7 @@ while :; do
             on_remote "$@"
             rc=$?
             case $rc in
-            75) ;;
+            75) busy=yes ;;
             76)
                 [[ $where == remote ]] && exit 76
                 use_remote=no
@@ -377,7 +381,8 @@ while :; do
             esac
         fi
     fi
-    on_mac "$@"
+    # A worker with busy slots means waiting for it, not the Mac's slot.
+    [[ -n $busy ]] || on_mac "$@"
     if [[ -n $if_free ]]; then
         echo "heavy: no free slot right now; skipped (--if-free), rely on CI" >&2
         exit 75
