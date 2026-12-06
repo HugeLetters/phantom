@@ -2048,7 +2048,7 @@ impl Actor {
     fn may_start(&self, id: TorrentId, torrent: &Torrent) -> gate::May {
         let facts = gate::Torrent {
             away: self.away(id),
-            off_gone: !self.off_gone(id).is_empty() || !self.off_changes(id).is_empty(),
+            off_gone: !self.off_gone(id).is_empty() || self.off_takes_out(id),
             dont_match: self.any_doesnt_match(id),
             unnoted: check_over(torrent, &self.session_folder()).is_some(),
             ..Default::default()
