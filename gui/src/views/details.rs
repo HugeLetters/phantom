@@ -301,12 +301,8 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                     cui.progress_bar(Bar::of(f.progress(), pane_status(s)))
                 };
                 // Held back by a piece it shares: an ⓘ after it names the other file.
-                let other = f.shares_with.and_then(|n| files(s).iter().find(|o| o.index == n));
-                match other {
-                    Some(o) => {
-                        let hint = display::app::shares_piece(&o.path, f.mismatched);
-                        cui.cell(cui.hinted(shown, !f.mismatched, hint, format!("shares-{index}")), Align::Start)
-                    }
+                match display::app::shares_piece(f, files(s)) {
+                    Some(hint) => cui.cell(cui.hinted(shown, !f.mismatched, hint, format!("shares-{index}")), Align::Start),
                     None => cui.cell(shown, Align::Start),
                 }
             }

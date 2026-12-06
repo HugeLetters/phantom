@@ -187,21 +187,26 @@ pub fn doesnt_match() -> &'static str {
     "Doesn't match"
 }
 
-/// Why a file in the details' Files list is short of complete, or doesn't match (`doesnt_match`),
-/// for a piece it shares with the file at `other` alone (`File::shares_with`): "Shares a piece
-/// with README.txt, which was changed", or "…; waiting for that piece from a peer".
-pub fn shares_piece(other: &std::path::Path, doesnt_match: bool) -> String {
-    let other = other.display();
-    if doesnt_match {
-        format!("Shares a piece with {other}, which was changed")
+/// Why file `f` of `files` is short of complete, or doesn't match, for a piece it shares with
+/// another file alone (`File::shares_with`), if it is. Either file not matching has the piece
+/// charged to it (rule 2): "Shares a piece with README.txt, which was changed". Else the piece is
+/// to come: "Shares a piece with notes/todo.txt; waiting for that piece from a peer".
+pub fn shares_piece(f: &proto::File, files: &[proto::File]) -> Option<String> {
+    let other = files.iter().find(|o| Some(o.index) == f.shares_with)?;
+    let path = other.path.display();
+    Some(if f.mismatched || other.mismatched {
+        format!("Shares a piece with {path}, which was changed")
     } else {
-        format!("Shares a piece with {other}; waiting for that piece from a peer")
-    }
+        format!("Shares a piece with {path}; waiting for that piece from a peer")
+    })
 }
 
-/// `phantom files`' note after such a file's path: "shares a piece with README.txt".
-pub fn shares_piece_note(other: &std::path::Path) -> String {
-    format!("shares a piece with {}", other.display())
+/// `phantom files`' note after such a file's path: [`shares_piece`] begun in lower case, "shares a
+/// piece with README.txt, which was changed".
+pub fn shares_piece_note(f: &proto::File, files: &[proto::File]) -> Option<String> {
+    let hint = shares_piece(f, files)?;
+    let mut chars = hint.chars();
+    Some(chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default())
 }
 
 /// The row menu's item that stops a check under way: "Cancel check".
