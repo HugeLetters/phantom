@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Phase;
-use crate::disk::{Kept, Noted, Stamp, differs_at_start};
+use crate::disk::{Kept, Noted, Stamp, changed_since_noted, differs_at_start};
 
 /// Pieces of a torrent, by their index in it.
 pub type Pieces = BTreeSet<u32>;
@@ -103,6 +103,47 @@ pub fn judge(noted: Noted, read: Reading) -> Verdict {
         (_, Reading::Empty) => Verdict::Own,                             // rule 2: empty is safe to download into
         (Noted::Same, Reading::Zeros) => Verdict::Own,                   // rule 2: its own, not downloaded yet
         (Noted::None | Noted::Differs, Reading::Zeros) => Verdict::Theirs, // rule 2's exception: a blank image of yours
+    }
+}
+
+/// Whether a piece that doesn't hash counts against a file in it (rule 2, #912): a file in it that changed
+/// since Phantom noted it ([`changed_since_noted`]) takes it alone, and the others in it read it as not
+/// downloaded yet. With none changed in it, each file in it reads it as rule 2 says (strictly for one
+/// with no note, #858). `own`: this file changed; `any`: a file in the piece did.
+pub fn charged(own: bool, any: bool) -> bool {
+    own || !any
+}
+
+/// What becomes of a file set Off, by what's at its own path (rule 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Off {
+    /// The file noted there, as noted: the torrent's, where it is.
+    Kept,
+    /// Its torrent's file is a stub in Phantom's folder: nothing is at its path (gone, or never there),
+    /// or a check of the file found it not the torrent's.
+    Stub,
+    /// Another file, one written since it was noted, or one never noted: its pieces are read first.
+    Read,
+}
+
+/// Rule 6, for a file set Off whose own path holds `now` (`None`: nothing), by what its note says of
+/// it (`noted`) and keeps (`kept`). A time not settled isn't a change.
+#[rustfmt::skip]
+pub fn off(noted: Noted, kept: Option<Kept>, now: Option<&Stamp>) -> Off {
+    match (noted, now) {
+        (_, None) => Off::Stub,                                                    // rule 6: gone, or never there: never made at its path
+        (Noted::Same, Some(now)) if !changed_since_noted(noted, kept, Some(now)) => Off::Kept, // rule 1: the torrent's, as noted
+        (Noted::Same | Noted::Differs | Noted::None, Some(_)) => Off::Read,        // rule 6: changed since noted, or never noted: read
+    }
+}
+
+/// Rule 6, once the file set Off at its own path was `read`: the torrent's (rule 2's verdict, by its
+/// note) stays where it is, else its torrent's file is a stub. Either way only the pieces that hash are
+/// had.
+pub fn off_read(noted: Noted, read: Reading) -> Off {
+    match judge(noted, read) {
+        Verdict::Own => Off::Kept,
+        Verdict::Theirs => Off::Stub,
     }
 }
 
@@ -665,6 +706,28 @@ mod tests {
         assert!(wrote(10, 10, Some(5)), "more than it had");
         assert!(!wrote(10, 10, Some(10)), "whole, as it was");
         assert!(wrote(10, 10, None), "never said");
+    }
+
+    /// Rule 2's charge (#912) and rule 6's stub, row by row.
+    #[test]
+    fn a_changed_file_takes_a_failing_piece_and_an_off_file_not_its_own_is_a_stub() {
+        assert!(charged(true, true), "changed: it takes it");
+        assert!(!charged(false, true), "beside a changed one: not downloaded yet");
+        assert!(charged(false, false), "none changed: as rule 2 reads it");
+        let at = |s| Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let now = Stamp { inode: 1, len: 10, modified: at(5) };
+        let kept = Some(Kept { len: 10, modified: at(5) });
+        assert_eq!(off(Noted::Same, kept, None), Off::Stub, "gone");
+        assert_eq!(off(Noted::None, None, None), Off::Stub, "never there");
+        assert_eq!(off(Noted::Same, kept, Some(&now)), Off::Kept, "as noted");
+        assert_eq!(off(Noted::Same, Some(Kept { len: 10, modified: None }), Some(&now)), Off::Kept, "time not settled");
+        assert_eq!(off(Noted::Same, Some(Kept { len: 9, modified: at(5) }), Some(&now)), Off::Read, "written since");
+        assert_eq!(off(Noted::Differs, kept, Some(&now)), Off::Read, "another file");
+        assert_eq!(off(Noted::None, None, Some(&now)), Off::Read, "never noted");
+        assert_eq!(off_read(Noted::Same, Reading::Other), Off::Stub, "edited");
+        assert_eq!(off_read(Noted::Same, Reading::Matches), Off::Kept, "written, still the torrent's");
+        assert_eq!(off_read(Noted::None, Reading::Matches), Off::Kept, "the torrent's, never noted");
+        assert_eq!(off_read(Noted::None, Reading::Zeros), Off::Stub, "a blank file of the person's");
     }
 
     const MATCHES: Found = Found { matches: true, other: false, shared: false };

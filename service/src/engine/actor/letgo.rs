@@ -1,13 +1,22 @@
-//! Letting go of a file set Off that's gone from its path (rule 6 of
+//! Letting go of a file set Off that isn't the torrent's any more (rule 6 of
 //! [How Phantom treats your files](../../../../../docs/how-phantom-treats-your-files.md), ADR 0015):
-//! deleted or moved away by hand, or moved to the Trash by a Move to Trash. librqbit can't withdraw a
-//! piece it has, and drops a peer whose piece it can't read, so the torrent is taken out of librqbit
-//! and added back without that file's pieces. Its peers drop once, and connect again.
+//! gone from its path (deleted or moved away by hand, or moved to the Trash by a Move to Trash), never
+//! there, or changed since it was noted. librqbit can't withdraw a piece it has, and drops a peer whose
+//! piece it can't read, so the torrent is taken out of librqbit and added back without the pieces it
+//! can't serve. Its peers drop once, and connect again.
 //!
-//! Nothing is stored of which files are to be let go of: [`Actor::off_gone`] reads it from the files
-//! and librqbit each time. The let-go itself is one go on the actor, so every command waits for it:
+//! Such a file's torrent's file becomes a **stub** in Phantom's folder ([`Record::stub_path`]): librqbit
+//! reads and writes the stub, so its part of a piece it shares with a file the torrent gets is
+//! downloaded there, and the person's file is never touched. A file changed since noted is read first,
+//! off the actor ([`OffRead`], memory only): the pieces of it that still hash stay had (copied into its
+//! stub, if it gets one), and only those that don't go. Read and found the torrent's after all, it stays
+//! where it is, noted anew.
 //!
-//! 1. the record's `letting_go` flag is set and the files' notes dropped, in one save;
+//! Nothing is stored of which files are to be let go of: [`Actor::off_gone`] and [`Actor::off_changes`]
+//! read it from the files, the reads and librqbit each time. The let-go itself is one go on the actor,
+//! so every command waits for it:
+//!
+//! 1. the record's `letting_go` flag is set, the files stubbed and their notes dropped, in one save;
 //! 2. the torrent is kept aside (its `.bitv`, in memory only, never named in a record) and taken out;
 //! 3. what librqbit saved goes back without their pieces, and the torrent is added back, resuming;
 //! 4. the flag is cleared.
@@ -27,12 +36,42 @@ use librqbit::TorrentStatsState;
 use proto::TorrentId;
 use tracing::warn;
 
+use lifecycle::disk::Stamp;
+use lifecycle::gate;
+
 use super::super::bitv;
 use super::super::files;
+use super::super::notes::{self, Identity};
 use super::super::probes;
+use super::super::reuse;
+use super::super::store::Record;
 use super::super::trashed::Trashed;
 use super::super::undo::Stash;
-use super::{Actor, Phase, lib};
+use super::{Actor, Message, Notes, Phase, lib};
+
+/// What a read of a file set Off at its own path found (rule 6), off the actor. Memory only: a restart
+/// reads it again.
+#[derive(Debug, Clone, PartialEq)]
+pub(in super::super) struct OffRead {
+    /// The file read, as it was: one changed since is read again.
+    pub stamp: Stamp,
+    pub file: Identity,
+    /// The pieces of it that hash.
+    pub matching: BTreeSet<u32>,
+    /// What it comes to ([`gate::off_read`]).
+    pub off: gate::Off,
+    /// Its stub, made with the bytes of the pieces that hash, if it gets one.
+    pub stub: Option<(std::path::PathBuf, Identity)>,
+}
+
+/// What becomes of a file set Off, not stubbed, as its let-go finds it ([`Actor::off_changes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(in super::super) enum OffChange {
+    /// Stubbed: nothing at its path (`None`), or read and found not the torrent's.
+    Stub(Option<OffRead>),
+    /// Read and found the torrent's: noted anew where it is, without the pieces that don't hash.
+    Kept(OffRead),
+}
 
 /// Where a test kills the engine while it lets go of a file: after step 1, 2 or 3 of the let-go.
 #[cfg(test)]
@@ -75,13 +114,59 @@ impl Actor {
             return;
         }
         let files = self.off_gone(id);
+        let changes = self.off_changes(id);
         #[cfg(test)]
         if self.letting_go_held {
             return;
         }
-        let Some(torrent) = self.torrents.get_mut(&id).filter(|_| !files.is_empty()) else { return };
+        let Some(torrent) = self.torrents.get_mut(&id).filter(|_| !files.is_empty() || !changes.is_empty()) else { return };
+        // A read gone stale (its file went since) made a stub that isn't the torrent's: it goes.
+        for (&i, change) in &changes {
+            if !matches!(change, OffChange::Stub(Some(_))) {
+                drop_off_read(torrent, i);
+            }
+        }
         let (Some(info), hash) = (&torrent.record.info, torrent.record.info_hash.clone()) else { return };
-        let pieces: Vec<(u32, u32)> = files.iter().map(|&i| (info.files[i].pieces.start, info.files[i].pieces.end)).collect();
+        let outs: BTreeSet<usize> = changes.iter().filter(|(i, change)| takes_out(torrent, **i, change)).map(|(i, _)| *i).collect();
+        let range = |i: usize| (info.files[i].pieces.start, info.files[i].pieces.end);
+        let failing = |i: usize, read: &OffRead| -> Vec<(u32, u32)> {
+            info.files[i].pieces.clone().filter(|p| !read.matching.contains(p)).map(|p| (p, p + 1)).collect()
+        };
+        let mut pieces: Vec<(u32, u32)> = files.iter().map(|&i| range(i)).collect();
+        // Out of librqbit and back: a stub is where its storage reads and writes the file, and what
+        // librqbit has of a file it reads is only what hashes.
+        let mut out = !files.is_empty();
+        let (mut stubbed, mut kept) = (BTreeSet::new(), BTreeSet::new());
+        for (&i, change) in &changes {
+            match change {
+                OffChange::Stub(read) => {
+                    out |= outs.contains(&i);
+                    pieces.extend(read.as_ref().map_or_else(|| vec![range(i)], |read| failing(i, read)));
+                    torrent.record.stubs.insert(i);
+                    torrent.record.notes.remove(&i);
+                    if let Some(stub) = read.as_ref().and_then(|r| r.stub.as_ref().map(|(_, made)| *made)) {
+                        notes::made(&mut torrent.record.notes, BTreeMap::from([(i, stub)]));
+                    }
+                    stubbed.insert(i);
+                }
+                OffChange::Kept(read) => {
+                    out |= outs.contains(&i);
+                    pieces.extend(failing(i, read));
+                    notes::checked(&mut torrent.record.notes, &BTreeMap::from([(i, read.file)]), &BTreeSet::from([i]), &BTreeSet::new());
+                    kept.insert(i);
+                }
+            }
+            torrent.off_read.remove(&i);
+        }
+        let noted: BTreeSet<usize> = stubbed.iter().chain(&kept).copied().collect();
+        if !noted.is_empty() {
+            self.refresh_notes(id, Notes::Of(noted));
+        }
+        if !out {
+            self.save();
+            return;
+        }
+        let torrent = self.torrents.get_mut(&id).expect("just found");
         // 1. Written ahead, its notes with it: from here a crash checks it at the next start.
         torrent.record.let_go(&files);
         self.save();
@@ -155,6 +240,106 @@ impl Actor {
         (0..info.files.len()).filter(|&i| !torrent.record.gets(i) && gone(i) && whole(i)).collect()
     }
 
+    /// What becomes of each of torrent `id`'s files set Off, not stubbed, as its own path holds it now
+    /// (rule 6, [`gate::off`]): those with nothing there are stubbed; those read since they last changed
+    /// are as their read found them. One still to read, or the torrent's as noted, isn't among them. None
+    /// of one whose destination is away.
+    pub(in super::super) fn off_changes(&self, id: TorrentId) -> BTreeMap<usize, OffChange> {
+        let Some(torrent) = self.torrents.get(&id) else { return BTreeMap::new() };
+        let Some(info) = &torrent.record.info else { return BTreeMap::new() };
+        if files::unavailable(&torrent.record.destination).is_some() {
+            return BTreeMap::new();
+        }
+        let paths = torrent.record.own_paths();
+        off_files(&torrent.record)
+            .filter_map(|i| {
+                let (path, note) = (paths.get(i)?, torrent.record.notes.get(&i));
+                let now = files::stamp(path);
+                let at = Identity::at(path);
+                let noted = notes::noted(note, at.as_ref());
+                let fresh = |r: &&OffRead| Some(r.stamp) == now && at.is_some_and(|at| r.file.is(&at));
+                match gate::off(noted, note.and_then(|n| n.kept), now.as_ref()) {
+                    gate::Off::Kept => None,
+                    gate::Off::Stub => Some((i, OffChange::Stub(None))),
+                    gate::Off::Read => {
+                        let read = torrent.off_read.get(&i).filter(fresh)?.clone();
+                        Some((i, if read.off == gate::Off::Stub { OffChange::Stub(Some(read)) } else { OffChange::Kept(read) }))
+                    }
+                }
+                .filter(|_| info.files.get(i).is_some_and(|f| !f.padding))
+            })
+            .collect()
+    }
+
+    /// Whether torrent `id` is to be taken out of librqbit for its files set Off ([`takes_out`]): until it
+    /// is, it isn't started.
+    pub(in super::super) fn off_takes_out(&self, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        self.off_changes(id).iter().any(|(i, change)| takes_out(torrent, *i, change))
+    }
+
+    /// Reads torrent `id`'s files set Off, not stubbed, that changed since they were noted (or were never
+    /// noted), off the actor, each once while it stays as it is ([`OffRead`]): each comes back as
+    /// [`Message::OffRead`], which lets go of it.
+    pub(super) fn read_off_files(&mut self, id: TorrentId) {
+        // Not while a Move to Trash of its files runs: what it takes isn't read, and a stub made meanwhile
+        // would be left in its folder. The size check after it reads them.
+        if self.file_trashes.contains_key(&id) {
+            return;
+        }
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        let Some(info) = torrent.record.info.clone() else { return };
+        if files::unavailable(&torrent.record.destination).is_some() {
+            return;
+        }
+        let (own, paths, record) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone());
+        for i in off_files(&record).collect::<Vec<_>>() {
+            let Some(path) = own.get(i).cloned() else { continue };
+            let Some(now) = files::stamp(&path) else { continue };
+            let at = Identity::at(&path);
+            let note = record.notes.get(&i);
+            let noted = notes::noted(note, at.as_ref());
+            if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || torrent.reading_off.contains(&i) {
+                continue;
+            }
+            if torrent.off_read.get(&i).is_some_and(|r| r.stamp == now && at.is_some_and(|at| r.file.is(&at))) {
+                continue;
+            }
+            drop_off_read(torrent, i);
+            torrent.reading_off.insert(i);
+            let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
+            let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
+            tokio::task::spawn_blocking(move || {
+                let read = read_off(&info, i, &path, now, noted, &paths, &destination, &stub);
+                let _ = inbox.blocking_send(Message::OffRead { id, index: i, read });
+            });
+        }
+    }
+
+    /// A read of torrent `id`'s file `index` set Off came back ([`Actor::read_off_files`]): kept, and the
+    /// file let go of if the torrent is free.
+    pub(super) async fn off_read(&mut self, id: TorrentId, index: usize, read: Option<OffRead>) {
+        let Some(torrent) = self.torrents.get_mut(&id) else {
+            if let Some(read) = &read {
+                drop_stub(read);
+            }
+            return;
+        };
+        torrent.reading_off.remove(&index);
+        drop_off_read(torrent, index);
+        // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
+        if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.file_trashes.contains_key(&id) {
+            if let Some(read) = &read {
+                drop_stub(read);
+            }
+            return;
+        }
+        if let Some(read) = read {
+            torrent.off_read.insert(index, read);
+        }
+        self.let_go_of(id, None).await;
+    }
+
     /// Whether torrent `id` can be taken out of librqbit now: librqbit has it, not checking it, it's
     /// one librqbit runs or holds stopped as it is, and nothing runs on its lane but `own`.
     fn free(&self, id: TorrentId, own: Option<u64>) -> bool {
@@ -204,5 +389,142 @@ impl Actor {
         self.killed = true;
         crashed.store(true, std::sync::atomic::Ordering::SeqCst);
         true
+    }
+}
+
+/// The files of `record` set Off, not padding, not stubbed, by index.
+/// Rule 6: torrent `record`'s files set Off, not stubbed, whose file at their own path rule 6 reads, as it
+/// changed since noted or was never noted ([`gate::off`]). One not there isn't read: it's stubbed.
+pub(super) fn off_to_read(record: &Record) -> BTreeSet<usize> {
+    let own = record.own_paths();
+    off_files(record)
+        .filter(|&i| {
+            let Some(path) = own.get(i) else { return false };
+            let Some(now) = files::stamp(path) else { return false };
+            let note = record.notes.get(&i);
+            let noted = notes::noted(note, Identity::at(path).as_ref());
+            gate::off(noted, note.and_then(|n| n.kept), Some(&now)) == gate::Off::Read
+        })
+        .collect()
+}
+
+fn off_files(record: &Record) -> impl Iterator<Item = usize> + '_ {
+    let count = record.info.as_ref().map_or(0, |info| info.files.len());
+    (0..count).filter(|&i| !record.gets(i) && !record.stubs.contains(&i) && record.info.as_ref().is_some_and(|info| !info.files[i].padding))
+}
+
+/// What the person's file at `path`, file `index` of torrent `info`, set Off, holds as librqbit would
+/// read it, its neighbours at their `paths` (rule 6): none if it isn't as `now` says any more. If it
+/// isn't the torrent's (by its note, `noted`), its stub is made at `stub` with the bytes of the pieces
+/// of it that hash, the rest a hole: nothing is written into the person's file.
+#[allow(clippy::too_many_arguments)]
+fn read_off(
+    info: &super::super::store::Info,
+    index: usize,
+    path: &Path,
+    now: Stamp,
+    noted: lifecycle::disk::Noted,
+    paths: &[std::path::PathBuf],
+    destination: &Path,
+    stub: &Path,
+) -> Option<OffRead> {
+    let file = reuse::open(path)?;
+    let layout = reuse::Layout::of(info)?;
+    let (matching, found) = layout.read_off(index, &file, paths);
+    if files::stamp(path) != Some(now) {
+        return None;
+    }
+    let empty = file.metadata().ok()?.len() == 0;
+    let off = gate::off_read(noted, found.reading(empty));
+    let matching: BTreeSet<u32> = matching.into_iter().filter_map(|p| u32::try_from(p).ok()).collect();
+    let made = match off {
+        gate::Off::Kept | gate::Off::Read => None,
+        gate::Off::Stub => make_stub(&layout, index, &matching, &file, destination, stub),
+    };
+    Some(OffRead {
+        stamp: now,
+        file: Identity::of(&file.metadata().ok()?),
+        matching,
+        off,
+        stub: made.map(|made| (stub.to_path_buf(), made)),
+    })
+}
+
+/// Makes file `index`'s stub at `stub`, with its bytes of `pieces` copied from the person's `file`:
+/// none if there are none, or it can't be made. A file of Phantom's left at its path (a crash before it was stubbed) goes
+/// first; anything else there keeps it from being made, and what's written goes aside.
+fn make_stub(
+    layout: &reuse::Layout,
+    index: usize,
+    pieces: &BTreeSet<u32>,
+    file: &std::fs::File,
+    destination: &Path,
+    stub: &Path,
+) -> Option<Identity> {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Nothing to copy: it's made as librqbit first writes into it, if ever.
+    if pieces.is_empty() {
+        return None;
+    }
+    super::super::trashed::make_folders(destination, stub.parent()?).ok()?;
+    if std::fs::symlink_metadata(stub).is_ok_and(|m| m.is_file()) {
+        std::fs::remove_file(stub).ok()?;
+    }
+    let made = std::fs::OpenOptions::new().read(true).write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(stub).ok()?;
+    let pieces = pieces.iter().map(|p| u64::from(*p)).collect();
+    if layout.copy(index, &pieces, file, &made).and_then(|_| made.sync_all()).is_err() {
+        let _ = std::fs::remove_file(stub);
+        return None;
+    }
+    Identity::of_file(&made)
+}
+
+/// Forgets what a read of file `index` found, and the stub it made if it isn't the torrent's yet.
+fn drop_off_read(torrent: &mut super::Torrent, index: usize) {
+    if let Some(read) = torrent.off_read.remove(&index) {
+        if !torrent.record.stubs.contains(&index) {
+            drop_stub(&read);
+        }
+    }
+}
+
+/// Removes the stub `read` made, if it's still the one at its path, and Phantom's folders it leaves empty.
+fn drop_stub(read: &OffRead) {
+    let Some((path, stub)) = &read.stub else { return };
+    if Identity::at(path).is_some_and(|at| at.is(stub)) {
+        let _ = std::fs::remove_file(path);
+    }
+    // Up to Phantom's folder, those left empty.
+    for dir in path.ancestors().skip(1) {
+        if std::fs::remove_dir(dir).is_err() || dir.file_name().is_some_and(|n| n == super::super::store::PHANTOM) {
+            break;
+        }
+    }
+}
+
+/// Whether `torrent`'s file `index` set Off, as `change` finds it, takes the torrent out of librqbit to
+/// be added back (rule 6): a file read always (stubbed, its storage reads the stub; or noted anew, without
+/// a piece librqbit has that doesn't hash); one gone if librqbit has any of it, or may write its part of a
+/// piece it shares with a file the torrent gets, which its storage then makes only at its stub
+/// (`trashed::Files::write`). Else its stub is only marked.
+fn takes_out(torrent: &super::Torrent, index: usize, change: &OffChange) -> bool {
+    let Some(info) = &torrent.record.info else { return false };
+    let Some(file) = info.files.get(index) else { return false };
+    let handle = torrent.lib.torrent();
+    let had = || handle.is_some_and(|h| h.stats().file_progress.get(index).is_some_and(|had| *had > 0));
+    let shares = || {
+        let of = &file.pieces;
+        info.files.iter().enumerate().any(|(j, f)| {
+            j != index && !f.padding && f.len > 0 && torrent.record.gets(j) && f.pieces.start < of.end && of.start < f.pieces.end
+        })
+    };
+    match change {
+        OffChange::Stub(Some(_)) => true,
+        OffChange::Stub(None) => had() || shares(),
+        OffChange::Kept(read) => {
+            let haves = handle.and_then(|h| h.pieces()).unwrap_or_default();
+            let has = |p: u32| haves.get((p / 8) as usize).is_some_and(|byte| byte & (0x80 >> (p % 8)) != 0);
+            file.pieces.clone().any(|p| !read.matching.contains(&p) && has(p))
+        }
     }
 }

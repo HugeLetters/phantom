@@ -121,10 +121,29 @@ One of the files inside a torrent.
 
 **Priority**:
 Whether and how eagerly a file is downloaded: **Normal** or **Off**. A file set to Off isn't
-downloaded. One set Off whose bytes aren't at its path (deleted or moved away by hand, or in the
-Trash) shows none of it, and nothing of it is offered to peers; set Normal again, it's downloaded
-from nothing, not Missing files, which is for a file it gets that vanished.
+downloaded, and nothing is ever made at its path. One set Off whose bytes aren't at its path (deleted
+or moved away by hand, or in the Trash) shows none of it, and nothing of it is offered to peers; one
+changed since Phantom noted it shows only the pieces of it that still match. Either way its part of a
+piece it shares with a file set Normal goes into its **stub**. Set Normal again, its stub goes: one
+not at its path is downloaded from nothing (not Missing files, which is for a file it gets that
+vanished), and one of the person's there is checked, Files don't match.
 _Avoid_: wanted, skipped, selected, included
+
+**Phantom's folder**:
+A hidden folder, `.phantom`, for Phantom's own files beside a torrent's, on the same drive: in a
+torrent's own folder (it moves and goes with it), or for a torrent of one file in its destination,
+under the torrent's info hash. A Delete takes it with the torrent's files, a Remove deletes the
+torrent's, and it's removed once empty. It's never "a file of yours", and no torrent may name it.
+_Avoid_: hidden folder, cache, temp folder
+
+**Stub**:
+A file set Off whose own file isn't the torrent's (changed since Phantom noted it, gone, or never
+there) has its torrent's file in Phantom's folder instead, at the same path inside it: the stub. It
+holds only what the torrent needs of that file: its part of a piece it shares with a file set Normal
+(downloaded into it), and the pieces of the person's file that still matched as it was made (copied,
+the rest a hole). It's the torrent's own, noted as any: a Move carries it and a Delete takes it. The
+person's file at the file's path is never touched (rule 6).
+_Avoid_: placeholder, part file, sliver file
 
 **Move to Trash**:
 Set the chosen files of a torrent that are on disk to Off, then move them to the Trash (⌘⌫ with
@@ -181,7 +200,7 @@ shows its folder, else what the torrent's Reveal shows.
 _Avoid_: show, locate
 
 **Remove**:
-Take a torrent off the list, keeping any files it downloaded.
+Take a torrent off the list, keeping any files it downloaded; its stubs, Phantom's own, are deleted.
 _Avoid_: cancel
 
 **Check**:

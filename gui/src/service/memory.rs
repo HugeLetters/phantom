@@ -656,6 +656,15 @@ impl MemoryService {
         self
     }
 
+    /// Its torrents so far have no peers: one downloading gets nothing more until its status changes.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn stalled(mut self) -> Self {
+        for t in &mut self.torrents {
+            (t.download_bytes_per_sec, t.upload_bytes_per_sec, t.live_peers) = (0, 0, 0);
+        }
+        self
+    }
+
     /// A handle to what the fake streamed last, for tests.
     #[cfg(test)]
     pub fn probe(&self) -> Probe {
