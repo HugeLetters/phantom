@@ -224,15 +224,13 @@ pub async fn main() -> Result<()> {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,librqbit=warn,librqbit_dht=warn".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| crate::log::DEFAULT_FILTER.into()))
         // No color codes when logging to service.log.
         .with_ansi(std::io::stderr().is_terminal())
         // Stderr, which caps service.log (#573).
         .with_writer(|| crate::log::Stderr)
         .finish()
-        // librqbit's UPnP warnings, once each (#818).
+        // librqbit's UPnP lines, once each (#818).
         .with(crate::log::Repeats::default())
         .init();
 
