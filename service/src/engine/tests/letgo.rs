@@ -314,6 +314,52 @@ async fn a_file_gone_while_a_step_runs_on_its_lane_is_let_go_of_as_the_step_ends
     engine.stop().await;
 }
 
+/// Rule 6, #773 `be22d24f`: a torrent let run while a Move to Trash of a file it has pieces of is under
+/// way doesn't start, nor make its other files, till the Move to Trash ends and lets go of that file.
+/// Its check is over but not noted yet as the file is set Off, and the trash is held before it takes
+/// it: noted then, nothing at the path says the file went, yet it's going.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_doesnt_start_till_a_move_to_trash_under_way_lets_go_of_its_file() {
+    let dir = temp();
+    let trash = super::super::trash::Gate::default();
+    let _opens = OpensTrash(trash.clone());
+    let engine = engine_guarded(dir.path(), super::super::files::Guard::default(), trash.clone()).await;
+    let source = valid_pack(dir.path()).await;
+    let made = file(dir.path(), "b.bin");
+    std::fs::remove_file(&made).unwrap();
+    engine.inspect(|a| a.noting_held = true).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    for _ in 0..1000 {
+        if engine.inspect(move |a| a.check_over_unnoted(id)).await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended");
+    let a = index_of(&engine, id, "a.bin").await;
+    super::super::trash::hold_before(&trash, &dir.path().join("downloads/pack"));
+    let moving = engine.sent(id, TorrentCommand::TrashFiles { files: vec![a] }).await;
+    held_at_the_gate(&trash).await;
+    let (noted, was_noted) = std::sync::mpsc::channel();
+    engine.inspect(move |actor| actor.release_noting(id, move || noted.send(()).unwrap())).await;
+    tokio::task::spawn_blocking(move || was_noted.recv_timeout(Duration::from_secs(10))).await.unwrap().expect("noted");
+    size_checks(&engine, 2).await;
+    assert_eq!(engine.inspect(move |actor| actor.torrents[&id].started).await, 0, "not started while its Move to Trash runs");
+    assert!(!made.exists(), "b.bin not made while the Move to Trash runs");
+    super::super::trash::hold(&trash, false);
+    moving.await.unwrap();
+    until_let_go(&engine, id, a).await;
+    for _ in 0..1000 {
+        if made.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(made.exists(), "b.bin made once the Move to Trash let go of a.bin");
+    assert!(engine.inspect(move |actor| actor.torrents[&id].started).await >= 1, "started then");
+    engine.stop().await;
+}
+
 /// R2 of the review of #242: a let-go of a torrent whose other file, set Off, was cut short by hand
 /// meanwhile (one deleted is let go of too, #276). Before #910, librqbit's sample of the pieces it was
 /// handed failed on that file and it checked in full. Now that file's pieces are checked again as it's

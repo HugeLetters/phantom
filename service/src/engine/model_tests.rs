@@ -1369,7 +1369,7 @@ impl Model {
     /// wait for the gate.
     fn delete(&mut self, id: TorrentId, pack: usize) -> Answer {
         // What ran before it on the lane has started.
-        self.grant_running();
+        self.grant_running(None);
         // A folder that isn't there (every file moved to the Trash by a Move to Trash took it) has nothing to go.
         // Some file at its path isn't noted: only those noted go, each, never the folder (#374, rule 8).
         let theirs = self.torrents.get(&id).and_then(|t| match t {
@@ -1983,6 +1983,11 @@ impl Model {
                 let (answer, entry) = self.trashed_files(id, pack, run);
                 match pending.aborted {
                     true => {
+                        // It ends first, as any step on its torrent's lane: what it took is let go of, and
+                        // the torrent starts (rule 6); then the undo runs.
+                        self.let_go_off_and_gone(Some(id));
+                        self.reopen(Some(id));
+                        self.grant_running(Some(id));
                         deletes.push((came.iter().position(|c| *c == id), Answer::Err));
                         undos.push(entry.map_or(Answer::Ok, |entry| self.undo_entry(entry)));
                     }
@@ -3419,7 +3424,7 @@ impl ReferenceStateMachine for EngineModel {
                 p.size_check(&mut disk[p.pack], &mut folder[p.pack], &inodes[p.pack], *checks_held);
             }
         }
-        model.let_go_off_and_gone();
+        model.let_go_off_and_gone(None);
         model.open_files(disk_before);
         model
     }
@@ -3445,8 +3450,8 @@ impl Model {
                 self.new_inode(k, f);
             }
         }
-        self.reopen();
-        self.grant_running();
+        self.reopen(None);
+        self.grant_running(None);
         self.note_read();
         self.keep_notes();
     }
@@ -3527,9 +3532,12 @@ impl Model {
     /// A torrent added again, or added back as it let go of pieces, has its files open as they are
     /// now; one missing is closed. One whose files don't match stays out: stopped till Check or
     /// Resume (ADR 0014, #646, #691).
-    fn reopen(&mut self) {
-        for t in self.torrents.values_mut() {
+    fn reopen(&mut self, only: Option<TorrentId>) {
+        for (id, t) in &mut self.torrents {
             let Torrent::Pack(p) = t else { continue };
+            if only.is_some_and(|only| only != *id) {
+                continue;
+            }
             let k = p.pack;
             let ready = p.missing.is_empty()
                 && !p.unchecked
@@ -3566,11 +3574,29 @@ impl Model {
     /// anything after it on its lane. One at its path that no note names, the file librqbit has open
     /// (none of it found by the check that read it, set Normal again since), is refused: it isn't the
     /// torrent's own, and its files don't match (gate PR 6, default deny).
-    fn grant_running(&mut self) {
+    fn grant_running(&mut self, only: Option<TorrentId>) {
         let held = self.checks_held;
-        for t in self.torrents.values_mut() {
+        // The files a held Move to Trash takes, by torrent: gone for rule 6 till it ends, those still
+        // to go as well as the one it took (#773 `be22d24f`).
+        let going: BTreeSet<(TorrentId, usize)> = self
+            .pending
+            .iter()
+            .filter_map(|w| Some((w.id, w.trash.as_ref()?)))
+            .flat_map(|(id, run)| run.previous.iter().map(move |(f, _)| (id, *f)))
+            .collect();
+        for (id, t) in &mut self.torrents {
             let Torrent::Pack(p) = t else { continue };
+            if only.is_some_and(|only| only != *id) {
+                continue;
+            }
             if !p.runs() {
+                continue;
+            }
+            // Rule 6, the gate's `Start` row: not while a file set Off that librqbit has is gone (to the
+            // Trash, say) or being taken there, till it's let go of (`let_go_off_and_gone`): after a Move
+            // to Trash, once it ends.
+            let gone = |f: usize| self.disk[p.pack][f] == OnDisk::Absent || going.contains(&(*id, f));
+            if (0..FILES).any(|f| p.off[f] && p.have[f].any() && gone(f)) {
                 continue;
             }
             // The file librqbit has open of one it gets is gone from its path (the person's, deleted by
@@ -3624,10 +3650,11 @@ impl Model {
     /// let-go is never under way between two steps. Added back with its saved pieces, but a file it
     /// gets isn't the one noted: checked in full instead (#393). Not while files don't match: it's
     /// out of librqbit until a check (#646).
-    fn let_go_off_and_gone(&mut self) {
+    fn let_go_off_and_gone(&mut self, only: Option<TorrentId>) {
         let busy: BTreeSet<TorrentId> = self.pending.iter().map(|w| w.id).collect();
         for (id, t) in &mut self.torrents {
             if let Torrent::Pack(p) = t
+                && only.is_none_or(|only| only == *id)
                 && !p.unavailable
                 && !p.delete_failed
                 && !p.deleting
@@ -7071,6 +7098,41 @@ fn files_as_noted_at_a_moves_new_place_after_a_cancelled_check_arent_missing() {
         Burst(vec![DeleteFile { pack: 1, file: 0 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]),
         Relocate { pack: 1 },
         Move(0),
+    ]);
+}
+
+/// #773 `be22d24f`, rule 6: a Move to Trash of a file librqbit has pieces of, held at the trash, sets it
+/// Off and takes it. The torrent, let run by it (its only file that didn't match is Off), doesn't start
+/// (its files aren't made) till that file is let go of, once the Move to Trash ends.
+#[test]
+fn a_torrent_waits_to_start_till_a_held_move_to_trash_lets_go_of_its_file() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Kill,
+        Put { pack: 0, file: 0, what: OnDisk::Half },
+        Burst(vec![Relocate { pack: 0 }, Put { pack: 0, file: 0, what: OnDisk::Junk }, Move(0)]),
+        HoldTrash,
+        Resume(0),
+        TrashFiles { id: 0, files: vec![0] },
+    ]);
+}
+
+/// #773 `be22d24f`, as above with ⌘Z while the Move to Trash is held: it ends first, as a step on its
+/// torrent's lane (its file let go of, the torrent started, rule 6), then the undo puts the file back.
+#[test]
+fn a_move_to_trash_undone_while_held_ends_before_its_undo() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Kill,
+        Put { pack: 0, file: 0, what: OnDisk::Half },
+        Burst(vec![Relocate { pack: 0 }, Put { pack: 0, file: 0, what: OnDisk::Junk }, Move(0)]),
+        HoldTrash,
+        Resume(0),
+        TrashFiles { id: 0, files: vec![0, 1, 2] },
+        Undo,
+        ReleaseTrash,
     ]);
 }
 
