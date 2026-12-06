@@ -871,16 +871,18 @@ impl Pack {
     /// it gets with no note, makes a start a Check; so does one set Off and noted that's gone (deleted
     /// while Phantom was off, or before its let-go, rule 6). Reads no bytes.
     fn differs_at_start(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
-        // A stubbed file's own path isn't the torrent's: its stub is, as kept.
-        (0..FILES).filter(|&f| !self.stubbed[f]).any(|f| {
-            (disk[f] == OnDisk::Absent && self.off[f] && matches!(self.noted[f], Note::Of(..)))
-                || disk[f] != OnDisk::Absent
-                    && match self.noted[f] {
-                        Note::None => !self.off[f],
-                        Note::Read => false,
-                        Note::Of(i, kept) => i != inodes[f] || kept != stamp(stamps, i),
-                    }
-        })
+        // A stubbed file's own path isn't the torrent's: its stub is, as kept, unless what it held is gone
+        // (a Remove deleted it).
+        (0..FILES).any(|f| self.stubbed[f] && self.have[f] > self.stub[f])
+            || (0..FILES).filter(|&f| !self.stubbed[f]).any(|f| {
+                (disk[f] == OnDisk::Absent && self.off[f] && matches!(self.noted[f], Note::Of(..)))
+                    || disk[f] != OnDisk::Absent
+                        && match self.noted[f] {
+                            Note::None => !self.off[f],
+                            Note::Read => false,
+                            Note::Of(i, kept) => i != inodes[f] || kept != stamp(stamps, i),
+                        }
+            })
     }
 
     /// Back from away with its pieces and nothing differing from its notes: added again with them, so
@@ -1225,7 +1227,11 @@ impl Model {
             }
             Step::Remove(_) => {
                 self.torrents.remove(&id);
-                let back = removed.expect("listed");
+                let mut back = removed.expect("listed");
+                // A Remove deletes its stubs (rule 6): what they held is gone with them.
+                if let Torrent::Pack(p) = &mut back {
+                    p.stub = [Held::No; FILES];
+                }
                 self.undo.push(Undo {
                     press: 0,
                     running: false,
@@ -7675,5 +7681,34 @@ fn a_stub_a_crash_left_unrecorded_is_gone_at_the_start() {
         Step::Burst(vec![Step::Undo, Step::TrashFiles { id: 0, files: vec![2] }, Step::Delete(0)]),
         Step::WriteMine { pack: 1 },
         Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+    ]);
+}
+
+/// Rule 6: a file found changed while a Move to Trash of every file waits at the trash's gate isn't read
+/// meanwhile, so no stub is left in Phantom's folder, and the folder, emptied, goes.
+#[test]
+fn a_move_to_trash_under_way_leaves_no_stub_behind() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 0, file: 1 }, Step::DestinationGone { pack: 0 }]),
+        Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
+        Step::DestinationBack { pack: 0 },
+        Step::TrashFiles { id: 0, files: vec![0, 1, 2] },
+        Step::ReleaseTrash,
+    ]);
+}
+
+/// Rule 6: a Remove deletes a stub holding a piece still the torrent's; its undo checks the torrent (the
+/// stub noted is gone), and a Delete then has no stub to take.
+#[test]
+fn a_remove_deletes_a_stub_and_its_undo_checks_what_it_held() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::DestinationGone { pack: 0 }]),
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::DestinationBack { pack: 0 },
+        Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Remove(0)]),
+        Step::Undo,
+        Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
     ]);
 }
