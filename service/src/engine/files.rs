@@ -72,6 +72,7 @@ pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64]
 
 /// What's at `file`'s path: the file there, its names, or something else, and what `note` says of it.
 fn found(file: &Expected, note: Option<&Note>) -> Found {
+    super::drives::stalls(&file.path);
     let meta = std::fs::symlink_metadata(&file.path).ok();
     let there = meta.as_ref().filter(|m| m.is_file());
     let at = there.map(|m| Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() });
@@ -93,6 +94,7 @@ pub fn seen(destination: &AbsolutePath, check: impl FnOnce() -> Disk) -> Result<
 
 /// The regular file at `path`, if there is one: a symbolic link there, even to one, isn't (#267).
 pub fn stamp(path: &Path) -> Option<Stamp> {
+    super::drives::stalls(path);
     let m = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
     Some(Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() })
 }
@@ -136,11 +138,26 @@ impl Destination {
 /// Why a torrent's destination can't be reached, or `None` if it can: a drive that isn't
 /// connected, a folder that's gone, or one Phantom may not open. Only reads: never creates
 /// anything, so a drive that isn't connected never gets a folder of its name on the internal disk.
+/// One whose drive doesn't answer ([`drives`](super::drives)) can't be opened: nothing is written to it or
+/// started on it.
 pub fn unavailable(destination: &AbsolutePath) -> Option<Unavailable> {
+    sight(destination).unwrap_or_else(|_| Some(Unavailable::CantOpen { path: destination.to_owned() }))
+}
+
+/// [`unavailable`], or that its drive is [`Silent`](super::drives::Silent): asked on the drive's own
+/// thread, waited for only so long.
+pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::drives::Silent> {
+    let at = destination.to_owned();
+    super::drives::ask(destination, move || reachable(&at))
+}
+
+/// [`unavailable`], asked of the drive itself, however long it takes.
+pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
     if let Some(name) = disconnected_drive(destination) {
         return Some(Unavailable::DriveNotConnected { name });
     }
     let path = destination.to_owned();
+    super::drives::stalls(destination);
     match std::fs::read_dir(destination) {
         Ok(_) => None,
         Err(e) => Some(match e.kind() {

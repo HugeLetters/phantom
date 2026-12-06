@@ -63,6 +63,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tracing::{debug, warn};
 
 use super::bitv;
+use super::drives;
 use super::files::{self, Expected, Guard, Watcher};
 use super::held::Held;
 use super::machine::add;
@@ -1761,8 +1762,8 @@ impl Actor {
             }
             // Nothing reads its files now: which were replaced by hand is what a stat of each finds as
             // it goes, not what the last size check did (#724).
-            if files::unavailable(&torrent.record.destination).is_none() {
-                torrent.replaced = replaced_now(&torrent.record);
+            if let Some(replaced) = replaced_now(&torrent.record) {
+                torrent.replaced = replaced;
             }
         }
         Ok(())
@@ -1851,11 +1852,20 @@ impl Actor {
     /// Whether any changed; saved by the caller.
     pub(super) fn refresh_notes(&mut self, id: TorrentId, which: Notes) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
-        if torrent.record.notes.is_empty() || files::unavailable(&torrent.record.destination).is_some() {
+        if torrent.record.notes.is_empty() {
             return false;
         }
         let coarse = self.coarse;
-        keep_notes(self.torrents.get_mut(&id).expect("just found"), coarse, which)
+        let record = &torrent.record;
+        let (destination, paths, mut notes) = (record.destination.clone(), record.paths(), record.notes.clone());
+        let at = destination.clone();
+        // On its drive's thread, waited for only so long (#835): kept as they were if it doesn't answer.
+        let kept = drives::ask(&destination, move || {
+            files::reachable(&at).is_none().then(|| (keep_notes_of(&mut notes, &paths, &at, coarse, which), notes))
+        });
+        let Ok(Some((true, notes))) = kept else { return false };
+        self.torrents.get_mut(&id).expect("just found").record.notes = notes;
+        true
     }
 
     /// Watches the torrents with info for files going missing: each destination one level deep,
@@ -1910,37 +1920,51 @@ impl Actor {
     /// torrent whose destination is out of reach. One stat per file: the files a size check `seen`
     /// are told by it, the rest (those set Off) are checked here.
     fn size_check_files(&mut self, id: TorrentId, seen: Option<&Observation>) {
-        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        let Some(torrent) = self.torrents.get(&id) else { return };
         let Some(info) = &torrent.record.info else { return };
-        let there = match files::unavailable(&torrent.record.destination) {
-            Some(_) => BTreeSet::new(),
-            None => {
-                let paths = torrent.record.paths();
-                let statted = match seen {
-                    Some(Observation::Files(disk)) => Some(&disk.files),
-                    Some(_) | None => None,
-                };
-                (0..info.files.len())
-                    .filter(|&i| !info.files[i].padding)
-                    .filter(|i| match statted.and_then(|files| files.get(i)) {
-                        Some(found) => found.at.is_some(),
-                        None => paths.get(*i).is_some_and(|p| files::stamp(p).is_some()),
-                    })
-                    .collect()
-            }
+        let statted: Option<BTreeMap<usize, bool>> = match seen {
+            Some(Observation::Files(disk)) => Some(disk.files.iter().map(|(&i, f)| (i, f.at.is_some())).collect()),
+            Some(_) | None => None,
         };
-        torrent.there = there;
+        // Nothing statted them: a stat of each tells whether it was replaced by hand (#724), as nothing
+        // reads them out of librqbit.
+        let restat = !matches!(seen, Some(Observation::Files(_) | Observation::DestinationGone { .. }));
+        let files: Vec<usize> = (0..info.files.len()).filter(|&i| !info.files[i].padding).collect();
+        let record = &torrent.record;
+        let (destination, paths, gets, notes) = (record.destination.clone(), record.paths(), record.normal(), record.notes.clone());
+        let at = destination.clone();
+        // On its drive's thread, waited for only so long (#835): `None` out of reach.
+        let found = drives::ask(&destination, move || {
+            if files::reachable(&at).is_some() {
+                return None;
+            }
+            let there = files
+                .into_iter()
+                .filter(|i| match statted.as_ref().and_then(|s| s.get(i)) {
+                    Some(at) => *at,
+                    None => paths.get(*i).is_some_and(|p| files::stamp(p).is_some()),
+                })
+                .collect();
+            Some((there, restat.then(|| replaced_at(&paths, gets, &notes))))
+        });
+        let gone = matches!(seen, Some(Observation::DestinationGone { .. }));
+        let (there, replaced) = match found {
+            Ok(Some((there, replaced))) => (Some(there), replaced),
+            Ok(None) => (Some(BTreeSet::new()), None),
+            // A drive that doesn't answer: as last found, until it's out of reach.
+            Err(_) if gone => (Some(BTreeSet::new()), None),
+            Err(_) => (None, None),
+        };
+        let torrent = self.torrents.get_mut(&id).expect("just found");
+        if let Some(there) = there {
+            torrent.there = there;
+        }
         torrent.replaced = match seen {
             Some(Observation::Files(disk)) => {
                 disk.files.iter().filter(|(_, f)| f.at.is_some() && f.noted == lifecycle::disk::Noted::Differs).map(|(&i, _)| i).collect()
             }
             // Out of reach, what was had of one is as unknown as it was until a check reads it (#690).
-            Some(Observation::DestinationGone { .. }) => std::mem::take(&mut torrent.replaced),
-            // Nothing statted them: a stat of each tells (#724), as nothing reads them out of librqbit.
-            Some(_) | None => match files::unavailable(&torrent.record.destination) {
-                Some(_) => std::mem::take(&mut torrent.replaced),
-                None => replaced_now(&torrent.record),
-            },
+            Some(_) | None => replaced.unwrap_or_else(|| std::mem::take(&mut torrent.replaced)),
         };
     }
 
@@ -1964,29 +1988,50 @@ impl Actor {
     /// then (restoring a torrent makes its missing files again); nothing without info.
     fn size_checked(&self, id: TorrentId) -> Option<Observation> {
         let torrent = self.torrents.get(&id)?;
-        torrent.record.info.as_ref()?;
-        if let Some(reason) = files::unavailable(&torrent.record.destination) {
-            return Some(Observation::DestinationGone { reason });
-        }
-        if torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. })) {
-            return None;
-        }
-        // Nor while Replace trashes them and makes them again (`over.rs`).
-        if self.downloading_over(id) {
-            return None;
-        }
-        // Gone while its files were size-checked, every one seemed missing: it's the destination that is.
-        // Noted, one gone from its path went (#385); one let go of has no note, and is got from nothing.
-        let shared = torrent.record.info.as_ref().map(Info::shared_bytes).unwrap_or_default();
-        Some(match files::seen(&torrent.record.destination, || files::disk_of(&expected(torrent), &torrent.record.notes, &shared)) {
-            Ok(mut disk) => {
-                if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
-                    (disk.as_kept, disk.pieces) = self.as_kept_and_pieces(torrent);
-                }
-                Observation::Files(disk)
+        let info = torrent.record.info.as_ref()?;
+        // Not its files while librqbit checks them, nor while Replace trashes them and makes them
+        // again (`over.rs`): only whether its destination can be reached.
+        let files = !torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }))
+            && !self.downloading_over(id);
+        let record = &torrent.record;
+        let destination = record.destination.clone();
+        let (expected, notes, shared) = (expected(torrent), record.notes.clone(), info.shared_bytes());
+        // Away, rule 10's compare for when it's back.
+        let away = matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. });
+        let (gets, paths): (BTreeSet<usize>, _) = (record.normal().into_iter().collect(), record.paths());
+        // On its drive's thread, waited for only so long (#835).
+        let at = destination.clone();
+        let found = drives::ask(&destination, move || {
+            if let Some(reason) = files::reachable(&at) {
+                return Err(reason);
             }
-            Err(reason) => Observation::DestinationGone { reason },
-        })
+            if !files {
+                return Ok(None);
+            }
+            // Gone while its files were size-checked, every one seemed missing: it's the destination
+            // that is. Noted, one gone from its path went (#385); one let go of has no note, and is got
+            // from nothing.
+            let disk = files::seen(&at, || files::disk_of(&expected, &notes, &shared))?;
+            let as_kept = away.then(|| !notes::back_checks(&notes, &gets, &paths));
+            Ok(Some((disk, as_kept)))
+        });
+        let found = match found {
+            Ok(found) => found,
+            // A drive that doesn't answer is held as it was last found, until it has been silent long
+            // enough to be out of reach (rule 3).
+            Err(silent) if silent.unavailable() => Err(Unavailable::CantOpen { path: destination }),
+            Err(_) => return None,
+        };
+        match found {
+            Err(reason) => Some(Observation::DestinationGone { reason }),
+            Ok(None) => None,
+            Ok(Some((mut disk, as_kept))) => {
+                if let Some(as_kept) = as_kept {
+                    (disk.as_kept, disk.pieces) = (as_kept, self.pieces_at_hand(torrent));
+                }
+                Some(Observation::Files(disk))
+            }
+        }
     }
 
     /// Rule 10's facts for torrent `torrent` added back where its files are now (its destination back, a
@@ -1997,10 +2042,13 @@ impl Actor {
     /// new place whatever the pieces (#906). Reads no bytes.
     fn as_kept_and_pieces(&self, torrent: &Torrent) -> (bool, bool) {
         let record = &torrent.record;
-        let pieces =
-            torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &record.info_hash).exists();
         let as_kept = !notes::back_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());
-        (as_kept, pieces)
+        (as_kept, self.pieces_at_hand(torrent))
+    }
+
+    /// Whether torrent `torrent` has the pieces librqbit had at hand, in the data dir: kept aside, or saved.
+    fn pieces_at_hand(&self, torrent: &Torrent) -> bool {
+        torrent.aside.as_ref().is_some_and(|a| a.bitv().exists()) || bitv::path(&self.session_folder(), &torrent.record.info_hash).exists()
     }
 
     /// Whether a size check now finds a file [that can't be the torrent's as it was](files::Disk::any_doesnt_match).
@@ -2564,16 +2612,20 @@ impl Actor {
     fn normal_again(&mut self, id: TorrentId, was_off: &BTreeSet<usize>, back: &BTreeSet<usize>) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         let Some(info) = &torrent.record.info else { return false };
-        if files::unavailable(&torrent.record.destination).is_some() {
-            return false;
-        }
         let (paths, missing) = (torrent.record.paths(), missing(&torrent.lifecycle.phase));
-        let again: Vec<usize> = was_off
+        let maybe: Vec<usize> = was_off
             .iter()
             .copied()
             .filter(|i| !back.contains(i) && !missing.contains(i) && info.files.get(*i).is_some_and(|f| !f.padding))
-            .filter(|i| paths.get(*i).is_some_and(|p| files::stamp(p).is_none()))
             .collect();
+        let destination = torrent.record.destination.clone();
+        let at = destination.clone();
+        // On its drive's thread, waited for only so long (#835): none if it doesn't answer.
+        let again = drives::ask(&destination, move || {
+            let gone = |i: &usize| paths.get(*i).is_some_and(|p| files::stamp(p).is_none());
+            files::reachable(&at).is_none().then(|| maybe.into_iter().filter(gone).collect::<Vec<usize>>())
+        });
+        let Ok(Some(again)) = again else { return false };
         if again.is_empty() {
             return false;
         }
@@ -2683,9 +2735,11 @@ pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailabl
         {
             continue;
         }
-        let gets = record.normal().into_iter().collect();
+        let (gets, notes, paths): (BTreeSet<usize>, _, _) = (record.normal().into_iter().collect(), record.notes.clone(), record.paths());
+        // On its drive's thread, waited for only so long (#835): one that doesn't answer is checked.
+        let checks = drives::ask(&record.destination, move || notes::start_checks(&notes, &gets, &paths)).unwrap_or(true);
         let pieces = bitv::path(session, &record.info_hash);
-        if notes::resumes(!notes::start_checks(&record.notes, &gets, &record.paths()), pieces.exists()) != gate::May::Allow {
+        if notes::resumes(!checks, pieces.exists()) != gate::May::Allow {
             bitv::forget(&pieces);
         }
     }
@@ -2705,16 +2759,26 @@ pub(super) enum Notes {
 /// Keeps anew what `torrent`'s notes keep of their files, `which` ([`notes::refresh`]), on a file
 /// system whose times are as coarse as [`files::tick`] says, or `coarse` (a test's). Whether any changed.
 fn keep_notes(torrent: &mut Torrent, coarse: Option<std::time::Duration>, which: Notes) -> bool {
-    let tick = coarse.unwrap_or_else(|| files::tick(&torrent.record.destination));
     let paths = torrent.record.paths();
-    let unsettled: BTreeSet<usize> =
-        torrent.record.notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i).collect();
+    keep_notes_of(&mut torrent.record.notes, &paths, &torrent.record.destination, coarse, which)
+}
+
+/// [`keep_notes`] of `notes`, of files at `paths` in `destination`.
+fn keep_notes_of(
+    notes: &mut BTreeMap<usize, notes::Note>,
+    paths: &[PathBuf],
+    destination: &Path,
+    coarse: Option<std::time::Duration>,
+    which: Notes,
+) -> bool {
+    let tick = coarse.unwrap_or_else(|| files::tick(destination));
+    let unsettled: BTreeSet<usize> = notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i).collect();
     let which = |i: usize| match &which {
         Notes::All => true,
         Notes::Of(files) => files.contains(&i),
         Notes::Unsettled => unsettled.contains(&i),
     };
-    notes::refresh(&mut torrent.record.notes, which, &paths, std::time::SystemTime::now(), tick)
+    notes::refresh(notes, which, paths, std::time::SystemTime::now(), tick)
 }
 
 /// Notes the files a check of `torrent` just read, as it ends, from its storage in `trashed`, as
@@ -3068,17 +3132,22 @@ fn had_of(record: &Record, had: &[u64]) -> Vec<File> {
 }
 
 /// The files it gets at their paths that aren't the one their note names (replaced by hand), as a
-/// stat of each finds now ([`Torrent::replaced`]).
-fn replaced_now(record: &Record) -> BTreeSet<usize> {
-    let paths = record.paths();
-    record
-        .normal()
-        .into_iter()
+/// stat of each finds now ([`Torrent::replaced`]), or `None` if its destination can't be reached or
+/// its drive doesn't answer.
+fn replaced_now(record: &Record) -> Option<BTreeSet<usize>> {
+    let (destination, paths, gets, notes) = (record.destination.clone(), record.paths(), record.normal(), record.notes.clone());
+    let at = destination.clone();
+    drives::ask(&destination, move || files::reachable(&at).is_none().then(|| replaced_at(&paths, gets, &notes))).ok().flatten()
+}
+
+/// [`replaced_now`] of the files it `gets`, at `paths`, with `notes`, asked of the disk itself.
+fn replaced_at(paths: &[PathBuf], gets: impl IntoIterator<Item = usize>, notes: &BTreeMap<usize, notes::Note>) -> BTreeSet<usize> {
+    gets.into_iter()
         .filter(|i| {
             paths
                 .get(*i)
                 .and_then(|p| notes::Identity::at(p))
-                .is_some_and(|at| notes::noted(record.notes.get(i), Some(&at)) == lifecycle::disk::Noted::Differs)
+                .is_some_and(|at| notes::noted(notes.get(i), Some(&at)) == lifecycle::disk::Noted::Differs)
         })
         .collect()
 }
