@@ -7763,3 +7763,47 @@ fn a_delete_undone_then_asked_again_beside_an_edited_off_file() {
         Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
     ]);
 }
+
+/// #942, rule 6: a file set Off, then replaced by hand with another, is read piece by piece before its
+/// torrent is added back after a cancelled Check. A piece it shares with a file set Normal that fails is
+/// charged to it and dropped from what's handed back, so librqbit's sample of the saved pieces passes:
+/// no check in full, and the torrent goes on as it was (Long runs `cc a61bb36c…`, `cc f11a8c14…`).
+#[test]
+fn a_cancelled_check_beside_an_off_file_replaced_by_hand_checks_nothing_in_full() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::Put { pack: 0, file: 0, what: OnDisk::Half },
+        Step::HoldChecks,
+        Step::Check(0),
+        Step::CancelCheck(0),
+    ]);
+}
+
+/// #942 as Long runs found it (`cc a61bb36c…`, `cc f11a8c14…`): the same, after a crash, an edit and a
+/// Check of the file set Off, ending with a Move.
+#[test]
+fn a_cancelled_check_beside_an_off_file_replaced_by_hand_then_a_move() {
+    replay(&[
+        Step::Add { pack: None, paused: false },
+        Step::Add { pack: Some(0), paused: false },
+        Step::SetPriority { id: 1, file: 0, priority: Priority::Off },
+        Step::Kill,
+        Step::EmptyTrash,
+        Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Check(1)]),
+        Step::Put { pack: 0, file: 0, what: OnDisk::Half },
+        Step::Burst(vec![Step::HoldChecks, Step::Check(1), Step::CancelCheck(1), Step::ReleaseChecks, Step::Move(1)]),
+    ]);
+}
+
+/// #942, rule 6, with no size check between: a file set Off is replaced by hand and a Check asked at
+/// once, then cancelled. Added back, its pieces are read with those of files edited in place (#919): the
+/// piece it shares with a file set Normal fails and isn't handed back, so librqbit's sample passes.
+#[test]
+fn a_check_cancelled_at_once_beside_an_off_file_just_replaced_checks_nothing_in_full() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::Burst(vec![Step::Put { pack: 0, file: 0, what: OnDisk::Half }, Step::HoldChecks, Step::Check(0), Step::CancelCheck(0)]),
+    ]);
+}
