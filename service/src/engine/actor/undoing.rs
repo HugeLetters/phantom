@@ -128,7 +128,7 @@ impl Actor {
         // A Remove deletes its stubs (rule 6): Phantom's own, they go with it; its undo checks what they held.
         if let Some(record) = record.filter(|_| action == UndoAction::Remove && taken.is_ok()) {
             record.stubs.iter().for_each(|&i| super::delete_stub(&record, i));
-            super::tidy_phantom_folder(&record);
+            super::drop_unrecorded_stubs(&record);
         }
         (ended, taken)
     }

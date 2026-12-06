@@ -7659,3 +7659,21 @@ fn a_move_back_never_replaces_the_persons_file_at_a_stubbed_files_path() {
         Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
     ]);
 }
+
+/// Rule 6: a file set Off and edited, read while its torrent's files don't match, gets a stub made but not
+/// recorded (no let-go while it isn't free). After a crash, a Delete finds no stub its record doesn't name
+/// in Phantom's folder: the start deleted it, so the pack's folder goes whole.
+#[test]
+fn a_stub_a_crash_left_unrecorded_is_gone_at_the_start() {
+    replay(&[
+        Step::Overwrite { pack: 1, file: 2 },
+        Step::Add { pack: Some(1), paused: false },
+        Step::SetPriority { id: 0, file: 1, priority: Priority::Off },
+        Step::Burst(vec![Step::Edit { pack: 1, file: 1 }, Step::Check(0)]),
+        Step::DeleteFile { pack: 1, file: 1 },
+        Step::Kill,
+        Step::Burst(vec![Step::Undo, Step::TrashFiles { id: 0, files: vec![2] }, Step::Delete(0)]),
+        Step::WriteMine { pack: 1 },
+        Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+    ]);
+}

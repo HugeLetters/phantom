@@ -2370,6 +2370,7 @@ impl Actor {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
         self.size_check(id).await;
+        self.drop_unrecorded_stubs(id);
         // Where its files are, from its record, librqbit having it or not.
         let goes = self.torrents.get(&id).and_then(|t| to_trash(&t.record));
         // Its files don't match, or the last check found some not its own (one may be under way since):
@@ -2643,6 +2644,17 @@ impl Actor {
         true
     }
 
+    /// Torrent `id`'s stubs its record doesn't name go ([`drop_unrecorded_stubs`]), and so do the reads
+    /// that made them: they're read again.
+    pub(super) fn drop_unrecorded_stubs(&mut self, id: TorrentId) {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        if files::unavailable(&torrent.record.destination).is_some() {
+            return;
+        }
+        torrent.off_read.clear();
+        drop_unrecorded_stubs(&torrent.record);
+    }
+
     /// Drops torrent `id`'s stubs of `files` (rule 6): the file is its file at its own path again. Each
     /// stub its note names is deleted (Phantom's own), with Phantom's folder once it's empty, and its note
     /// goes. Those that were stubbed, by index.
@@ -2758,6 +2770,9 @@ impl Torrent {
 /// holds, and its flag cleared: what librqbit saved may have the pieces of a file that's gone.
 pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailable: &BTreeMap<String, Unavailable>) {
     for record in records {
+        if !unavailable.contains_key(&record.info_hash) {
+            drop_unrecorded_stubs(record);
+        }
         if std::mem::take(&mut record.letting_go) {
             bitv::forget(&bitv::path(session, &record.info_hash));
         }
@@ -3566,4 +3581,20 @@ pub(super) fn tidy_phantom_folder(record: &Record) {
     if let Some(parent) = folder.parent().filter(|p| p.file_name().is_some_and(|n| n == super::store::PHANTOM)) {
         let _ = std::fs::remove_dir(parent);
     }
+}
+
+/// Deletes `record`'s stubs that it doesn't name (rule 6): made by a read of a file set Off whose
+/// let-go never came (the torrent wasn't free, or a crash came first). Phantom's folder holds only
+/// Phantom's own, so they're deleted, then the folder if it's empty. Before a start, a Delete, a Move or
+/// a Remove, so none is left behind, nor taken for a file of the person's.
+pub(super) fn drop_unrecorded_stubs(record: &Record) {
+    let count = record.info.as_ref().map_or(0, |info| info.files.len());
+    for i in (0..count).filter(|i| !record.stubs.contains(i)) {
+        if let Some(path) = record.stub_path(i)
+            && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
+        {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    tidy_phantom_folder(record);
 }
