@@ -322,7 +322,8 @@ impl State {
 /// commands. A command answered Ok that changes nothing does nothing, with why; Set priority,
 /// Remove and Delete always do something (the actor carries them out), but Delete on a torrent
 /// with no files yet, which only removes it. Open and Reveal aren't commands: a client does them
-/// itself, as far as what it finds on disk allows (Reveal shows where the files will go, too).
+/// itself, as far as what it finds on disk allows (Reveal shows where the files will go, too, and
+/// at Missing files what's left of them, else that).
 pub fn answer(s: &State, action: Action) -> Answer {
     use Action as A;
     use Phase as P;
@@ -335,7 +336,9 @@ pub fn answer(s: &State, action: Action) -> Answer {
         ) => Answer::Does,
         // Its files are there, only not its own.
         (P::FilesDontMatch { files, .. }, A::Open | A::Reveal) if !files.is_empty() => Answer::Does,
-        (P::FilesDontMatch { .. }, A::Open | A::Reveal) => nothing(Why::FilesMissing),
+        // Missing files: Reveal shows what of it is still there, else its destination (#611).
+        (P::FilesDontMatch { .. }, A::Reveal) => Answer::Does,
+        (P::FilesDontMatch { .. }, A::Open) => nothing(Why::FilesMissing),
         // Resume there is refused until it's asked (rule 4); a client offers it, and asks.
         (P::FilesDontMatch { files, .. }, A::Resume) if !files.is_empty() => Answer::Does,
         (P::DestinationUnavailable { reason, .. } | P::DeleteFailed { away: Some(reason), .. }, A::Open | A::Reveal) => {
@@ -1901,7 +1904,7 @@ mod tests {
         type AnswerRow = machine::Row<State, Action, Answer>;
         let rows: [AnswerRow; 5] = [
             AnswerRow {
-                says: "Open and Reveal do something while the files are on disk to see (files that don't match too), nothing while they're missing, and are refused as a command would be otherwise (while they go to the Trash, too)",
+                says: "Open and Reveal do something while the files are on disk to see (files that don't match too), Reveal also while they're missing (what's left, else the destination) and Open nothing, and are refused as a command would be otherwise (while they go to the Trash, too)",
                 when: |_, a| matches!(a, Action::Open | Action::Reveal),
                 then: |s, a, r| match &s.phase {
                     Phase::CheckDue { .. }
@@ -1911,6 +1914,7 @@ mod tests {
                     | Phase::Error { .. }
                     | Phase::DeleteFailed { away: None, .. } => *r == Answer::Does,
                     Phase::FilesDontMatch { files, .. } if !files.is_empty() => *r == Answer::Does,
+                    Phase::FilesDontMatch { .. } if *a == Action::Reveal => *r == Answer::Does,
                     Phase::FilesDontMatch { .. } => *r == Answer::DoesNothing { why: Why::FilesMissing },
                     Phase::DestinationUnavailable { reason, .. } | Phase::DeleteFailed { away: Some(reason), .. } => {
                         *r == Answer::Refused { why: Refusal::DestinationUnavailable { action: *a, reason: reason.clone() } }
