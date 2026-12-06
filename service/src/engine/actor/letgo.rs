@@ -316,6 +316,13 @@ impl Actor {
         };
         torrent.reading_off.remove(&index);
         drop_off_read(torrent, index);
+        // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
+        if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) {
+            if let Some(read) = &read {
+                drop_stub(torrent.record.stub_path(index).as_deref(), read);
+            }
+            return;
+        }
         if let Some(read) = read {
             torrent.off_read.insert(index, read);
         }
