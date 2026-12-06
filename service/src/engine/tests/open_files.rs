@@ -113,8 +113,9 @@ async fn no_file_is_open_while_the_destination_is_away() {
 
 /// A file replaced by hand while the torrent is paused, by another of its size: the Resume finds it
 /// isn't the file it had open (#374), so it's checked, which opens, reads and judges the one there,
-/// has none of its pieces, and changes none of it: its files don't match. Failed twice in a row on
-/// #649's Linux CI (old file still open as Files don't match showed); not reproduced locally.
+/// has none of its pieces, and changes none of it: its files don't match. Failed on Linux CI (#649,
+/// #861), never on btrfs or APFS: the old file's freed inode number went to a file opened later,
+/// which `open_on` now rules out.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
     let dir = temp();
