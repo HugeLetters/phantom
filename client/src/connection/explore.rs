@@ -258,7 +258,9 @@ impl Link {
     /// The world stays quiet: looks answered by `what`, from `at`, until the last look before the
     /// wait's deadline. Each look is the real `next` and `decide`.
     fn quiet(mut state: State, what: &Observed, mut at: Instant) -> (State, Instant) {
-        loop {
+        // A wait whose deadline keeps moving would loop here for ever: cut it at more looks than any
+        // wait has, so the time it took breaks "settles within".
+        for _ in 0..2 * SETTLES_WITHIN.as_millis() / TICK.as_millis() {
             let Some(deadline) = deadline(&state) else { return (state, at) };
             match next(&state, at) {
                 Some(Do::Wait(look)) if look + TICK < deadline => {
@@ -269,6 +271,7 @@ impl Link {
                 _ => return (state, at),
             }
         }
+        (state, at)
     }
 
     /// `state` with every time moved back by `by`, a time past cut to the one that acts alike.
