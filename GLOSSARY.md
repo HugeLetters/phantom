@@ -201,7 +201,7 @@ _Avoid_: overwrite, download over them, force download
 
 **Cancel check**:
 Stop a check that's running (in the row menu, only while the torrent is Checking). Its work is
-lost, and the torrent is as it was before (rule 5): the person's Check or Resume of a torrent Ready puts it back with the
+lost, and the torrent is as it was before (rule 5): the person's Check or Resume (or a gone file set Normal again, rule 6) of a torrent Ready puts it back with the
 pieces it had (kept in memory only), and one of Missing files, Files don't match or Error puts that back. Any other check
 (one Phantom started: a new torrent's first, a destination back, a Move's end, Replace) leaves it **Unchecked** until it's checked again.
 _Avoid_: stop, abort, pause (Pause only changes what's wanted)

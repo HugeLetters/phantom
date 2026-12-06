@@ -1170,7 +1170,9 @@ impl Model {
                         p.noted[*file] = Note::None;
                         if !p.checking {
                             p.asked = true;
+                            let was = p.asked_from();
                             p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
+                            p.was = was;
                         }
                         return Answer::Ok;
                     }
@@ -7460,4 +7462,22 @@ fn a_cancel_check_after_a_gone_file_set_off_during_a_moves_check() {
         SetPriority { id: 0, file: 2, priority: Priority::Off },
         CancelCheck(0),
     ]);
+}
+
+/// #773 (`cc 74212ed3…`): a file set Off and deleted, then set Normal again, checks the torrent as the
+/// person's Check does (rule 6); held and cancelled, it's as it was before (rule 5), running or paused
+/// with the pieces it had, not Unchecked.
+#[test]
+fn a_cancelled_check_of_a_gone_file_set_normal_again_puts_it_back_as_it_was() {
+    use Step::*;
+    for paused in [false, true] {
+        replay(&[
+            Add { pack: Some(1), paused },
+            HoldChecks,
+            SetPriority { id: 0, file: 1, priority: Priority::Off },
+            DeleteFile { pack: 1, file: 1 },
+            SetPriority { id: 0, file: 1, priority: Priority::Normal },
+            CancelCheck(0),
+        ]);
+    }
 }
