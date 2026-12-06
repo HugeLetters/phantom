@@ -3,15 +3,15 @@
 //! ([`super::space`] for each destination's disk, [`super::default_folder`] for the default
 //! folder, `actor::letgo` for the missing files deleted by hand that librqbit has open).
 //!
-//! [`watch`] probes each key it's asked about every `every`, and at once when the keys change,
-//! each probe in a thread of its own, at most one at a time per key, and tells `report` what it
-//! found. A probe that has taken longer than [`STALLED_AFTER`] is reported [`Probed::Stalled`],
+//! [`watch`] probes each key it's asked about every `every`, and at once when the keys change, at
+//! most one probe at a time per key, and tells `report` what it found. Each key has a thread of its
+//! own while it's asked about, which runs its probes; with no key to probe, nothing ticks. A probe that has taken longer than [`STALLED_AFTER`] is reported [`Probed::Stalled`],
 //! each tick, until it answers. A stalled report never overtakes the answer it's about: `report`
 //! is called with the bookkeeping locked, by the tick and by the probe's task alike, so once a probe
 //! has answered, nothing says it's stalled.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use tokio::sync::{oneshot, watch as channel};
@@ -42,14 +42,23 @@ pub fn watch<K, I, T>(
     // The keys being probed, since when.
     let probing: Arc<Mutex<BTreeMap<K, Instant>>> = Arc::new(Mutex::new(BTreeMap::new()));
     tokio::spawn(async move {
+        // Each key's thread, while the key is asked about.
+        let mut threads: BTreeMap<K, Prober<I, T>> = BTreeMap::new();
         let mut tick = tokio::time::interval(every);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            let idle = wanted.borrow().is_empty();
             tokio::select! {
-                _ = tick.tick() => {}
+                _ = tick.tick(), if !idle => {}
                 changed = wanted.changed() => if changed.is_err() { return },
             }
             let now = wanted.borrow_and_update().clone();
+            if idle {
+                // Probed now: the next tick is a period away.
+                tick.reset();
+            }
+            // A key no longer asked about: its thread ends once it's done with any probe.
+            threads.retain(|key, _| now.contains_key(key));
             for (key, input) in now {
                 let mut probing_now = probing.lock().unwrap();
                 if let Some(since) = probing_now.get(&key).copied() {
@@ -61,11 +70,12 @@ pub fn watch<K, I, T>(
                 probing_now.insert(key.clone(), Instant::now());
                 drop(probing_now);
                 let (found, result) = oneshot::channel();
-                let (probe, at, with) = (probe.clone(), key.clone(), input);
-                // Not tokio's blocking pool: a probe that never returns mustn't hold up its shutdown.
-                std::thread::spawn(move || {
-                    let _ = found.send(probe(&at, &with));
-                });
+                let prober = threads.entry(key.clone()).or_insert_with(|| Prober::start(probe.clone(), key.clone()));
+                if let Err(mpsc::SendError((input, found))) = prober.0.send((input, found)) {
+                    // Its thread ended, a probe having panicked: a new one takes it.
+                    *prober = Prober::start(probe.clone(), key.clone());
+                    let _ = prober.0.send((input, found));
+                }
                 let (report, probing) = (report.clone(), probing.clone());
                 tokio::spawn(async move {
                     let result = result.await;
@@ -79,4 +89,89 @@ pub fn watch<K, I, T>(
             }
         }
     });
+}
+
+/// A key's thread: probes with each input it's sent, and sends back what it found. Not tokio's
+/// blocking pool: a probe that never returns mustn't hold up its shutdown.
+struct Prober<I, T>(mpsc::Sender<(I, oneshot::Sender<T>)>);
+
+impl<I: Send + 'static, T: Send + 'static> Prober<I, T> {
+    fn start<K: Send + Sync + 'static>(probe: Arc<dyn Fn(&K, &I) -> T + Send + Sync>, key: K) -> Self {
+        let (inputs, asked) = mpsc::channel::<(I, oneshot::Sender<T>)>();
+        std::thread::spawn(move || {
+            // Ends once the key is no longer asked about.
+            while let Ok((input, found)) = asked.recv() {
+                let _ = found.send(probe(&key, &input));
+            }
+        });
+        Self(inputs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::thread::ThreadId;
+
+    use tokio::sync::mpsc as tokio_mpsc;
+
+    use super::*;
+
+    /// A watch of `wanted` whose probe answers with the thread it ran on, and what it reported.
+    fn watching(
+        wanted: channel::Receiver<BTreeMap<u32, ()>>,
+        every: Duration,
+    ) -> (Arc<dyn Fn(&u32, &()) -> ThreadId + Send + Sync>, tokio_mpsc::UnboundedReceiver<(u32, ThreadId)>) {
+        let probe: Arc<dyn Fn(&u32, &()) -> ThreadId + Send + Sync> = Arc::new(|_, _| std::thread::current().id());
+        let (reports, reported) = tokio_mpsc::unbounded_channel();
+        watch(probe.clone(), wanted, every, move |key, found| {
+            if let Probed::Read(thread) = found {
+                let _ = reports.send((key, thread));
+            }
+            true
+        });
+        (probe, reported)
+    }
+
+    /// With no key to probe, the watch sleeps until it's given one: the runtime doesn't wake for it
+    /// while a minute goes by, then probes the key it's given at once.
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn a_watch_with_nothing_to_probe_sleeps() {
+        let (wanted, asked) = channel::channel(BTreeMap::new());
+        let (_probe, mut reported) = watching(asked, Duration::from_millis(500));
+        tokio::task::yield_now().await;
+        let metrics = tokio::runtime::Handle::current().metrics();
+        let parked = metrics.worker_park_count(0);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let woken = metrics.worker_park_count(0) - parked;
+        assert!(woken <= 2, "woke {woken} times with nothing to probe");
+        wanted.send_replace(BTreeMap::from([(1, ())]));
+        let (key, _) = tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
+        assert_eq!(key, 1);
+    }
+
+    /// Each key's probes run on one thread of its own, which ends once the key isn't asked about.
+    #[tokio::test]
+    async fn each_key_is_probed_on_a_thread_of_its_own_while_asked_about() {
+        let (wanted, asked) = channel::channel(BTreeMap::from([(1, ()), (2, ())]));
+        let (probe, mut reported) = watching(asked, Duration::from_millis(5));
+        let mut threads: BTreeMap<u32, BTreeSet<ThreadId>> = BTreeMap::new();
+        for _ in 0..10 {
+            let (key, thread) = tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
+            threads.entry(key).or_default().insert(thread);
+        }
+        assert_eq!(threads.len(), 2);
+        assert!(threads.values().all(|t| t.len() == 1), "a key probed on more than one thread: {threads:?}");
+        assert_ne!(threads[&1], threads[&2]);
+        // The watch's own `probe`, this test's and each key's thread's.
+        assert_eq!(Arc::strong_count(&probe), 4);
+        wanted.send_replace(BTreeMap::new());
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while Arc::strong_count(&probe) > 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("a key no longer asked about left its thread behind");
+    }
 }
