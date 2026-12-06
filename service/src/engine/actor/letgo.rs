@@ -393,6 +393,21 @@ impl Actor {
 }
 
 /// The files of `record` set Off, not padding, not stubbed, by index.
+/// Rule 6: torrent `record`'s files set Off, not stubbed, whose file at their own path rule 6 reads, as it
+/// changed since noted or was never noted ([`gate::off`]). One not there isn't read: it's stubbed.
+pub(super) fn off_to_read(record: &Record) -> BTreeSet<usize> {
+    let own = record.own_paths();
+    off_files(record)
+        .filter(|&i| {
+            let Some(path) = own.get(i) else { return false };
+            let Some(now) = files::stamp(path) else { return false };
+            let note = record.notes.get(&i);
+            let noted = notes::noted(note, Identity::at(path).as_ref());
+            gate::off(noted, note.and_then(|n| n.kept), Some(&now)) == gate::Off::Read
+        })
+        .collect()
+}
+
 fn off_files(record: &Record) -> impl Iterator<Item = usize> + '_ {
     let count = record.info.as_ref().map_or(0, |info| info.files.len());
     (0..count).filter(|&i| !record.gets(i) && !record.stubs.contains(&i) && record.info.as_ref().is_some_and(|info| !info.files[i].padding))

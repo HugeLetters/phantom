@@ -18,7 +18,8 @@
 //! The same hashing re-checks a file changed since Phantom noted it, as its torrent is added back with
 //! the pieces librqbit saved (rules 5 and 10, [`Layout::recheck`]): only that file's pieces are read,
 //! and those that don't hash any more are dropped from what's handed back, so librqbit's own sample of
-//! them always passes.
+//! them always passes. A file set Off that changed is read so too (rule 6, #942): a piece it shares with
+//! a file the torrent gets that fails is charged to it, and isn't handed back.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
