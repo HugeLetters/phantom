@@ -152,3 +152,46 @@ fn the_files_lists_reveal_of_a_file_not_on_disk_shows_its_folder_else_the_torren
     assert!(!reveal(&mut rt), "nothing is");
     assert_eq!(shown.all().len(), 3);
 }
+
+/// Torrent 1 ("Album") at Missing files, selected: its second file, or all three, gone from disk.
+fn missing(files: &[usize]) -> (Runtime<Phantom>, Shown, PathBuf, PathBuf) {
+    let mut rt = app(with_an_album().with_missing(1, files));
+    let shown = finder(&mut rt);
+    super::tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    let t = rt.state.torrents.iter().find(|t| t.id == 1).expect("the album");
+    assert_eq!(t.status, proto::Status::MissingFiles);
+    let location = reveal_target(t).map(Path::to_owned).expect("a location");
+    let destination = location.parent().expect("a destination").to_owned();
+    (rt, shown, location, destination)
+}
+
+/// Missing files with the torrent's folder still there (#611): Reveal highlights that folder, from
+/// the menu and the key; Open stays not offered, its key doing nothing.
+#[test]
+fn reveal_at_missing_files_highlights_what_of_the_torrent_is_there() {
+    let (mut rt, shown, location, _) = missing(&[1]);
+    let menu = row_menu(&mut rt, 1);
+    assert_eq!(has(&menu), (false, true), "{menu:?}");
+    row_pick(&mut rt, 1, REVEAL);
+    settle(&mut rt);
+    shortcut(&mut rt, OnTorrents::Reveal);
+    shortcut(&mut rt, OnTorrents::Open);
+    settle(&mut rt);
+    assert_eq!(shown.all(), [(location.clone(), Show::Reveal), (location, Show::Reveal)]);
+}
+
+/// Missing files with nothing of the torrent left (#611): Reveal opens the destination folder, as
+/// for a torrent with nothing on disk; with the destination gone too, it isn't offered.
+#[test]
+fn reveal_at_missing_files_with_nothing_left_opens_the_destination() {
+    let (mut rt, shown, location, destination) = missing(&[0, 1, 2]);
+    shown.lose(&location);
+    let menu = row_menu(&mut rt, 1);
+    assert_eq!(has(&menu), (false, true), "{menu:?}");
+    row_pick(&mut rt, 1, REVEAL);
+    settle(&mut rt);
+    assert_eq!(shown.all(), [(destination.clone(), Show::Open)]);
+    shown.lose(&destination);
+    assert_eq!(has(&row_menu(&mut rt, 1)), (false, false));
+}
