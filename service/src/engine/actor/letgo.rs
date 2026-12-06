@@ -61,7 +61,7 @@ pub(in super::super) struct OffRead {
     /// What it comes to ([`gate::off_read`]).
     pub off: gate::Off,
     /// Its stub, made with the bytes of the pieces that hash, if it gets one.
-    pub stub: Option<Identity>,
+    pub stub: Option<(std::path::PathBuf, Identity)>,
 }
 
 /// What becomes of a file set Off, not stubbed, as its let-go finds it ([`Actor::off_changes`]).
@@ -120,6 +120,12 @@ impl Actor {
             return;
         }
         let Some(torrent) = self.torrents.get_mut(&id).filter(|_| !files.is_empty() || !changes.is_empty()) else { return };
+        // A read gone stale (its file went since) made a stub that isn't the torrent's: it goes.
+        for (&i, change) in &changes {
+            if !matches!(change, OffChange::Stub(Some(_))) {
+                drop_off_read(torrent, i);
+            }
+        }
         let (Some(info), hash) = (&torrent.record.info, torrent.record.info_hash.clone()) else { return };
         let outs: BTreeSet<usize> = changes.iter().filter(|(i, change)| takes_out(torrent, **i, change)).map(|(i, _)| *i).collect();
         let range = |i: usize| (info.files[i].pieces.start, info.files[i].pieces.end);
@@ -138,7 +144,7 @@ impl Actor {
                     pieces.extend(read.as_ref().map_or_else(|| vec![range(i)], |read| failing(i, read)));
                     torrent.record.stubs.insert(i);
                     torrent.record.notes.remove(&i);
-                    if let Some(stub) = read.as_ref().and_then(|r| r.stub) {
+                    if let Some(stub) = read.as_ref().and_then(|r| r.stub.as_ref().map(|(_, made)| *made)) {
                         notes::made(&mut torrent.record.notes, BTreeMap::from([(i, stub)]));
                     }
                     stubbed.insert(i);
@@ -276,6 +282,11 @@ impl Actor {
     /// noted), off the actor, each once while it stays as it is ([`OffRead`]): each comes back as
     /// [`Message::OffRead`], which lets go of it.
     pub(super) fn read_off_files(&mut self, id: TorrentId) {
+        // Not while a Move to Trash of its files runs: what it takes isn't read, and a stub made meanwhile
+        // would be left in its folder. The size check after it reads them.
+        if self.file_trashes.contains_key(&id) {
+            return;
+        }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Some(info) = torrent.record.info.clone() else { return };
         if files::unavailable(&torrent.record.destination).is_some() {
@@ -310,16 +321,16 @@ impl Actor {
     pub(super) async fn off_read(&mut self, id: TorrentId, index: usize, read: Option<OffRead>) {
         let Some(torrent) = self.torrents.get_mut(&id) else {
             if let Some(read) = &read {
-                drop_stub(None, read);
+                drop_stub(read);
             }
             return;
         };
         torrent.reading_off.remove(&index);
         drop_off_read(torrent, index);
         // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
-        if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) {
+        if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.file_trashes.contains_key(&id) {
             if let Some(read) = &read {
-                drop_stub(torrent.record.stub_path(index).as_deref(), read);
+                drop_stub(read);
             }
             return;
         }
@@ -415,7 +426,13 @@ fn read_off(
         gate::Off::Kept | gate::Off::Read => None,
         gate::Off::Stub => make_stub(&layout, index, &matching, &file, destination, stub),
     };
-    Some(OffRead { stamp: now, file: Identity::of(&file.metadata().ok()?), matching, off, stub: made })
+    Some(OffRead {
+        stamp: now,
+        file: Identity::of(&file.metadata().ok()?),
+        matching,
+        off,
+        stub: made.map(|made| (stub.to_path_buf(), made)),
+    })
 }
 
 /// Makes file `index`'s stub at `stub`, with its bytes of `pieces` copied from the person's `file`:
@@ -450,17 +467,23 @@ fn make_stub(
 /// Forgets what a read of file `index` found, and the stub it made if it isn't the torrent's yet.
 fn drop_off_read(torrent: &mut super::Torrent, index: usize) {
     if let Some(read) = torrent.off_read.remove(&index) {
-        let path = (!torrent.record.stubs.contains(&index)).then(|| torrent.record.stub_path(index)).flatten();
-        drop_stub(path.as_deref(), &read);
+        if !torrent.record.stubs.contains(&index) {
+            drop_stub(&read);
+        }
     }
 }
 
-/// Removes the stub `read` made at `path`, if it's still the one there.
-fn drop_stub(path: Option<&Path>, read: &OffRead) {
-    if let (Some(path), Some(stub)) = (path, read.stub)
-        && Identity::at(path).is_some_and(|at| at.is(&stub))
-    {
+/// Removes the stub `read` made, if it's still the one at its path, and Phantom's folders it leaves empty.
+fn drop_stub(read: &OffRead) {
+    let Some((path, stub)) = &read.stub else { return };
+    if Identity::at(path).is_some_and(|at| at.is(stub)) {
         let _ = std::fs::remove_file(path);
+    }
+    // Up to Phantom's folder, those left empty.
+    for dir in path.ancestors().skip(1) {
+        if std::fs::remove_dir(dir).is_err() || dir.file_name().is_some_and(|n| n == super::super::store::PHANTOM) {
+            break;
+        }
     }
 }
 
