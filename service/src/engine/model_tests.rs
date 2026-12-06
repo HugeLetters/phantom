@@ -1262,7 +1262,10 @@ impl Model {
         let (old, old_inodes, at, at_inodes) = (self.disk[pack], self.inodes[pack], self.away[pack], self.away_inodes[pack]);
         let names = |f: usize, inode: u32| matches!(p.noted[f], Note::Read) || p.noted[f].names(inode);
         let own_at_target = |f: usize| at[f] != OnDisk::Absent && names(f, at_inodes[f]);
-        let clash: [bool; FILES] = std::array::from_fn(|f| at[f] != OnDisk::Absent && !own_at_target(f));
+        // A stubbed file's own paths aren't the torrent's (rule 6): its stub moves with the torrent, and
+        // whatever is at its own path, at either place, stays where it is.
+        let stubbed = p.stubbed;
+        let clash: [bool; FILES] = std::array::from_fn(|f| !stubbed[f] && at[f] != OnDisk::Absent && !own_at_target(f));
         let (replace, use_existing) = (answer == Some(&proto::Clash::Replace), answer == Some(&proto::Clash::UseExisting));
         if clash.iter().any(|c| *c) && answer.is_none() {
             return Answer::Err;
@@ -1275,7 +1278,8 @@ impl Model {
         let taken: [bool; FILES] = std::array::from_fn(|f| clash[f] && use_existing);
         let carried: [bool; FILES] = std::array::from_fn(|f| own_old[f] && !taken[f]);
         // The person's at the old place, and not its own at the new one: left where it is.
-        let left: Vec<usize> = (0..FILES).filter(|&f| !own_old[f] && old[f] != OnDisk::Absent && !own_at_target(f) && !taken[f]).collect();
+        let left: Vec<usize> =
+            (0..FILES).filter(|&f| !stubbed[f] && !own_old[f] && old[f] != OnDisk::Absent && !own_at_target(f) && !taken[f]).collect();
         let folder = self.folder_ids[pack];
         let trash = |model: &mut Self, f: usize, on_disk: OnDisk, inode: u32| {
             let n = model.next_item;
@@ -1352,6 +1356,7 @@ impl Model {
         // it left one; else with the pieces it had, a file edited in place, carried, checked again (#910).
         if !missing && (due || !left.is_empty() || p.differs_back(&disk, &inodes)) {
             p.have = read(&disk);
+            (0..FILES).filter(|&f| p.stubbed[f]).for_each(|f| p.have[f] = p.stub[f]);
             p.judge(&disk, &inodes, false);
         } else if !missing {
             p.recheck(&disk, &inodes, stamps);
@@ -7638,5 +7643,19 @@ fn a_delete_again_has_no_stub_left_to_take() {
         Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
         Step::Delete(0),
         Step::Selection { delete: true, ids: vec![0, 1] },
+    ]);
+}
+
+/// Rule 6 and 7: a file put back by hand (another than noted) is left at the old place by a Move, then
+/// set Off: gone at the new place, it's stubbed. Moved back with Replace, the person's file at its own
+/// path there isn't a clash: the stub moves, and the person's file is never touched.
+#[test]
+fn a_move_back_never_replaces_the_persons_file_at_a_stubbed_files_path() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: true },
+        Step::PutBack { pack: 1, file: 0 },
+        Step::Burst(vec![Step::Move(0)]),
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::Burst(vec![Step::MoveAnswered { id: 0, choice: proto::Clash::Replace }]),
     ]);
 }
