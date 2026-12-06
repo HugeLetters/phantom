@@ -421,9 +421,10 @@ pub(super) struct Torrent {
     pub(super) off_read: BTreeMap<usize, letgo::OffRead>,
     /// Its files set Off being read now, by index.
     pub(super) reading_off: BTreeSet<usize>,
-    /// Its files set Normal again from their stubs with a file at their own paths, by index, until a
-    /// check reads them: each counts as changed since noted (rule 2, #912), its note gone with its stub.
-    /// Memory only: after a restart the strict reading applies.
+    /// Its files set Normal again from their stubs, by index, until a check reads them: each counts as
+    /// changed since noted (rule 2, #912), its note gone with its stub, and an add-back before that check
+    /// reads its pieces again (`recheck_edited`): what the stub held went with it. Memory only: after a
+    /// restart the strict reading applies.
     pub(super) unstubbed: BTreeSet<usize>,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
@@ -1688,8 +1689,11 @@ impl Actor {
         let edited = notes::edited(&record.notes, &gets, &paths);
         // Rule 6 (#942): a file set Off that changed since noted is read too, so a piece it shares with a file
         // the torrent gets that fails is charged to it and not handed back, whether or not rule 6's own read
-        // of it ([`Actor::read_off_files`]) is in yet. Its note and stub stay that read's.
-        let off = letgo::off_to_read(record);
+        // of it ([`Actor::read_off_files`]) is in yet. Its note and stub stay that read's. So is one set
+        // Normal again from its stub, not checked since: what its stub held went with it, and its check
+        // judges it.
+        let unstubbed = &self.torrents[&id].unstubbed;
+        let off: BTreeSet<usize> = letgo::off_to_read(record).union(unstubbed).copied().collect();
         if edited.is_empty() && off.is_empty() {
             return Ok(BTreeSet::new());
         }
@@ -2659,16 +2663,22 @@ impl Actor {
         let mut checks = priority == Priority::Normal && self.normal_again(id, &was_off, back);
         if !unstubbed.is_empty() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
-            let own = torrent.record.own_paths();
-            torrent.unstubbed.extend(unstubbed.iter().filter(|i| own.get(**i).is_some_and(|p| files::stamp(p).is_some())));
-            self.take_out(id).await?;
+            torrent.unstubbed.extend(unstubbed.iter().copied());
             checks |= !unstubbed.is_subset(back);
         }
         self.save();
         // Rule 6: a file set Normal again that isn't at its path checks the torrent, which downloads
         // what's missing.
+        let held = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned();
         if checks && let Err(e) = self.event(id, Event::Command(proto::Action::Check)).await {
             warn!(id, error = ?e, "couldn't check the torrent once a file gone was set Normal again");
+        }
+        // Its stub gone, librqbit's storage reads the file at its own path once it's added again. The
+        // Check's own take-out does that, keeping the pieces a Cancel check puts back (rule 5); still in
+        // librqbit as it was, it's taken out now.
+        let same = |t: &Torrent| t.lib.torrent().zip(held.as_ref()).is_some_and(|(now, was)| Arc::ptr_eq(now, was));
+        if !unstubbed.is_empty() && self.torrents.get(&id).is_some_and(same) {
+            self.take_out(id).await?;
         }
         self.carry_out(id).await
     }
