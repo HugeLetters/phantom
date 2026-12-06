@@ -121,19 +121,8 @@ impl Actor {
         }
         let Some(torrent) = self.torrents.get_mut(&id).filter(|_| !files.is_empty() || !changes.is_empty()) else { return };
         let (Some(info), hash) = (&torrent.record.info, torrent.record.info_hash.clone()) else { return };
-        let had = torrent.lib.torrent().map(|h| h.stats().file_progress).unwrap_or_default();
-        let haves = torrent.lib.torrent().and_then(|h| h.pieces()).unwrap_or_default();
-        let has = |p: u32| haves.get((p / 8) as usize).is_some_and(|byte| byte & (0x80 >> (p % 8)) != 0);
+        let outs: BTreeSet<usize> = changes.iter().filter(|(i, change)| takes_out(torrent, **i, change)).map(|(i, _)| *i).collect();
         let range = |i: usize| (info.files[i].pieces.start, info.files[i].pieces.end);
-        // The files sharing a piece with a file the torrent gets.
-        let sharing: BTreeSet<usize> = (0..info.files.len())
-            .filter(|&i| {
-                let of = &info.files[i].pieces;
-                info.files.iter().enumerate().any(|(j, f)| {
-                    j != i && !f.padding && f.len > 0 && torrent.record.gets(j) && f.pieces.start < of.end && of.start < f.pieces.end
-                })
-            })
-            .collect();
         let failing = |i: usize, read: &OffRead| -> Vec<(u32, u32)> {
             info.files[i].pieces.clone().filter(|p| !read.matching.contains(p)).map(|p| (p, p + 1)).collect()
         };
@@ -145,10 +134,7 @@ impl Actor {
         for (&i, change) in &changes {
             match change {
                 OffChange::Stub(read) => {
-                    // A file read is added back reading its stub; one gone if librqbit has any of it, or may
-                    // write its part of a piece it shares with a file the torrent gets: its storage makes it
-                    // only at its stub (`trashed::Files::write`).
-                    out |= read.is_some() || had.get(i).is_some_and(|had| *had > 0) || sharing.contains(&i);
+                    out |= outs.contains(&i);
                     pieces.extend(read.as_ref().map_or_else(|| vec![range(i)], |read| failing(i, read)));
                     torrent.record.stubs.insert(i);
                     torrent.record.notes.remove(&i);
@@ -158,10 +144,8 @@ impl Actor {
                     stubbed.insert(i);
                 }
                 OffChange::Kept(read) => {
-                    let failing = failing(i, read);
-                    // Added back only without a piece librqbit has that doesn't hash: one it hasn't got stays so.
-                    out |= failing.iter().any(|&(p, _)| has(p));
-                    pieces.extend(failing);
+                    out |= outs.contains(&i);
+                    pieces.extend(failing(i, read));
                     notes::checked(&mut torrent.record.notes, &BTreeMap::from([(i, read.file)]), &BTreeSet::from([i]), &BTreeSet::new());
                     kept.insert(i);
                 }
@@ -279,6 +263,13 @@ impl Actor {
                 .filter(|_| info.files.get(i).is_some_and(|f| !f.padding))
             })
             .collect()
+    }
+
+    /// Whether torrent `id` is to be taken out of librqbit for its files set Off ([`takes_out`]): until it
+    /// is, it isn't started.
+    pub(in super::super) fn off_takes_out(&self, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        self.off_changes(id).iter().any(|(i, change)| takes_out(torrent, *i, change))
     }
 
     /// Reads torrent `id`'s files set Off, not stubbed, that changed since they were noted (or were never
@@ -463,5 +454,32 @@ fn drop_stub(path: Option<&Path>, read: &OffRead) {
         && Identity::at(path).is_some_and(|at| at.is(&stub))
     {
         let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Whether `torrent`'s file `index` set Off, as `change` finds it, takes the torrent out of librqbit to
+/// be added back (rule 6): a file read always (stubbed, its storage reads the stub; or noted anew, without
+/// a piece librqbit has that doesn't hash); one gone if librqbit has any of it, or may write its part of a
+/// piece it shares with a file the torrent gets, which its storage then makes only at its stub
+/// (`trashed::Files::write`). Else its stub is only marked.
+fn takes_out(torrent: &super::Torrent, index: usize, change: &OffChange) -> bool {
+    let Some(info) = &torrent.record.info else { return false };
+    let Some(file) = info.files.get(index) else { return false };
+    let handle = torrent.lib.torrent();
+    let had = || handle.is_some_and(|h| h.stats().file_progress.get(index).is_some_and(|had| *had > 0));
+    let shares = || {
+        let of = &file.pieces;
+        info.files.iter().enumerate().any(|(j, f)| {
+            j != index && !f.padding && f.len > 0 && torrent.record.gets(j) && f.pieces.start < of.end && of.start < f.pieces.end
+        })
+    };
+    match change {
+        OffChange::Stub(Some(_)) => true,
+        OffChange::Stub(None) => had() || shares(),
+        OffChange::Kept(read) => {
+            let haves = handle.and_then(|h| h.pieces()).unwrap_or_default();
+            let has = |p: u32| haves.get((p / 8) as usize).is_some_and(|byte| byte & (0x80 >> (p % 8)) != 0);
+            file.pieces.clone().any(|p| !read.matching.contains(&p) && has(p))
+        }
     }
 }
