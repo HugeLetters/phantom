@@ -115,6 +115,31 @@ proof fn the_grant_is_mays_rows(o: Opened)
 {
 }
 
+/// And the other way: the torrent's own file, of a size it can have, with no other name and no noted
+/// file gone, is written; an empty one no note of its own names is adopted. (Without these, a gate
+/// that writes nothing would pass every lemma above.)
+proof fn its_own_is_written_and_an_empty_one_adopted(o: Opened)
+    requires
+        o.len <= o.size,
+        !o.linked,
+        !o.gone,
+    ensures
+        o.made_now || o.noted == Noted::Same ==> grant(&o) == Grant::Write,
+        !o.made_now && o.noted != Noted::Same && o.len == 0 ==> grant(&o) == Grant::Adopt,
+{
+}
+
+/// The torrent's own is carried and trashed, and vouched for once written (rules 7, 8, 10).
+proof fn its_own_is_carried_trashed_and_vouched(at: There, gone: bool)
+    requires
+        at is File,
+    ensures
+        may(Act::Carry, &File { note: Noted::Same, at, gone }, false) == May::Allow,
+        may(Act::TrashOrRemove, &File { note: Noted::Same, at, gone }, false) == May::Allow,
+        may(Act::Vouch { written: true }, &File { note: Noted::Same, at, gone }, false) == May::Allow,
+{
+}
+
 /// Rule 1: a whole hard link seeds read only; one incomplete is the person's.
 proof fn a_hard_link_is_never_written(o: Opened)
     requires

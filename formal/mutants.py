@@ -212,4 +212,18 @@ GATE = [
         "too_long: len > size,",
         "too_long: len >= size,",
     ),
+    (
+        "whole-link-unnoted",
+        "the whole-hard-link row reads only files noted as the torrent's",
+        G,
+        "(Write | Adopt, _, T::File { linked: L::Whole, .. }) => Deny(S::AsIs),",
+        "(Write | Adopt, N::Same, T::File { linked: L::Whole, .. }) => Deny(S::AsIs),",
+    ),
+    (
+        "resume-away",
+        "resumed without a Check from no pieces, when its destination is away",
+        G,
+        "ResumeWithoutCheck if !torrent.pieces => Deny(S::CheckDue),",
+        "ResumeWithoutCheck if !torrent.pieces && !torrent.away => Deny(S::CheckDue),",
+    ),
 ]
