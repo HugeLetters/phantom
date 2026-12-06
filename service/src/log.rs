@@ -74,12 +74,18 @@ impl Write for Stderr {
     }
 }
 
-/// The targets whose warnings [`Repeats`] logs once: librqbit's UPnP, which retries every minute
-/// (discovery) or half minute (a port mapping) for as long as it fails, and warns each time (#818).
+/// The filter when `RUST_LOG` isn't set. librqbit's UPnP logs at debug what it found: the routers
+/// that answered a search (`discovered N endpoints`) and each port it mapped (`successfully port
+/// forwarded`), so the log says whether UPnP works, not only when it fails (#818). [`Repeats`]
+/// keeps those to one line each.
+pub(crate) const DEFAULT_FILTER: &str = "info,librqbit=warn,librqbit_upnp=debug,librqbit_dht=warn";
+
+/// The targets whose lines [`Repeats`] logs once: librqbit's UPnP, which searches every minute and
+/// maps the port every half minute, and logs the outcome each time (#818).
 const REPEATING: &[&str] = &["librqbit_upnp"];
 
-/// Drops a warning from a [`REPEATING`] target that says what that line last said: logged once,
-/// and again only when it says something else. Other lines pass.
+/// Drops a line from a [`REPEATING`] target that says what that line last said: logged once, and
+/// again only when it says something else. Other lines pass.
 #[derive(Default)]
 pub(crate) struct Repeats {
     /// Each call site's last line, as its fields read.
@@ -89,7 +95,7 @@ pub(crate) struct Repeats {
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Repeats {
     fn event_enabled(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) -> bool {
         let meta = event.metadata();
-        if *meta.level() != tracing::Level::WARN || !REPEATING.iter().any(|t| meta.target().starts_with(t)) {
+        if !REPEATING.iter().any(|t| meta.target().starts_with(t)) {
             return true;
         }
         let mut said = Said(String::new());
@@ -115,7 +121,7 @@ mod tests {
     use std::fs::File;
 
     #[test]
-    fn a_repeated_upnp_warning_is_logged_once_and_again_when_it_changes() {
+    fn a_repeated_upnp_line_is_logged_once_and_again_when_it_changes() {
         use tracing_subscriber::layer::SubscriberExt;
 
         /// What reached the log: each line's target and message.
@@ -134,6 +140,12 @@ mod tests {
         fn forward(error: &str) {
             tracing::warn!(target: "librqbit_upnp", "failed to forward port: {error}");
         }
+        fn found(n: u32) {
+            tracing::debug!(target: "librqbit_upnp", "discovered {n} endpoints");
+        }
+        fn mapped(port: u16) {
+            tracing::debug!(target: "librqbit_upnp", local_ip = "192.168.1.5", port, "successfully port forwarded");
+        }
         fn ours(n: u32) {
             tracing::warn!(n, "ours");
         }
@@ -147,6 +159,12 @@ mod tests {
             // Another call site keeps its own last line.
             forward("500");
             forward("500");
+            // What UPnP found, as often as it finds it: once, and again when it changes.
+            for n in [0, 0, 1, 1] {
+                found(n);
+            }
+            mapped(51413);
+            mapped(51413);
             // Other targets always pass.
             ours(1);
             ours(1);
@@ -159,10 +177,41 @@ mod tests {
                 line("failed to run SSDP/UPNP discovery: refused"),
                 line("failed to run SSDP/UPNP discovery: no route"),
                 line("failed to forward port: 500"),
+                line("discovered 0 endpoints"),
+                line("discovered 1 endpoints"),
+                "librqbit_upnp message=successfully port forwarded;local_ip=\"192.168.1.5\";port=51413;".to_string(),
                 format!("{} message=ours;n=1;", module_path!()),
                 format!("{} message=ours;n=1;", module_path!()),
             ]
         );
+    }
+
+    #[test]
+    fn the_default_filter_shows_what_upnp_found_and_keeps_the_rest_of_librqbit_quiet() {
+        use tracing_subscriber::Layer as _;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        /// The targets and levels of the lines that reached the log.
+        #[derive(Clone, Default)]
+        struct Logged(std::sync::Arc<Mutex<Vec<String>>>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Logged {
+            fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+                let meta = event.metadata();
+                self.0.lock().unwrap().push(format!("{} {}", meta.level(), meta.target()));
+            }
+        }
+
+        let logged = Logged::default();
+        let filter = tracing_subscriber::EnvFilter::new(DEFAULT_FILTER);
+        let subscriber = tracing_subscriber::registry().with(logged.clone().with_filter(filter));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::debug!(target: "librqbit_upnp", "discovered 0 endpoints");
+            tracing::trace!(target: "librqbit_upnp", "AddPortMapping response");
+            tracing::debug!(target: "librqbit", "a peer");
+            tracing::warn!(target: "librqbit", "a torrent");
+            tracing::debug!(target: "librqbit_dht", "a node");
+        });
+        assert_eq!(*logged.0.lock().unwrap(), ["DEBUG librqbit_upnp", "WARN librqbit"]);
     }
 
     fn append(log: &Path) -> File {
