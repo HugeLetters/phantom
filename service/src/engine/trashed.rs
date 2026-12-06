@@ -853,15 +853,36 @@ impl TorrentStorage for Files {
 
 /// How many of this process's open files are the file at `path` now: for tests, which look for a
 /// handle still open on it once it's gone from disk.
+///
+/// A file is known by its inode number, and ext4 (GitHub's Linux runners) gives a freed number to
+/// the next file it makes: a file the engine opened later would count as this one (#861). So each
+/// count holds a handle of its own, which keeps the number taken, and no count includes those.
 #[cfg(test)]
 pub(super) fn open_on(path: &Path) -> impl Fn() -> usize + use<> {
+    use std::os::fd::{AsRawFd, RawFd};
     use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).expect("there to look at");
+    use std::sync::Mutex;
+
+    /// The handles counts hold.
+    static COUNTS: Mutex<Vec<RawFd>> = Mutex::new(Vec::new());
+    struct Own(std::fs::File);
+    impl Drop for Own {
+        fn drop(&mut self) {
+            COUNTS.lock().unwrap().retain(|&fd| fd != self.0.as_raw_fd());
+        }
+    }
+
+    let own = Own(std::fs::File::open(path).expect("there to look at"));
+    COUNTS.lock().unwrap().push(own.0.as_raw_fd());
+    let meta = own.0.metadata().unwrap();
     let (dev, ino) = (meta.dev(), meta.ino());
     move || {
+        let _keeps_the_number = &own;
+        let counts = COUNTS.lock().unwrap();
         // SAFETY: `fstat` only writes into `stat`, and fails on a number that isn't open.
         let max = unsafe { libc::getdtablesize() };
         (0..max)
+            .filter(|fd| !counts.contains(fd))
             .filter(|&fd| unsafe {
                 let mut stat: libc::stat = std::mem::zeroed();
                 libc::fstat(fd, &mut stat) == 0 && stat.st_dev as u64 == dev as u64 && stat.st_ino == ino
