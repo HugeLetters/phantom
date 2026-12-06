@@ -696,6 +696,9 @@ pub struct Watcher {
     /// that sees a path here knows what the watcher reported before it has been sent on).
     #[cfg(test)]
     heard: Arc<Mutex<Vec<PathBuf>>>,
+    /// Whether the thread has a debouncer now, as [`Watching::debouncing`].
+    #[cfg(test)]
+    debouncing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// The folders to watch, from the [`Watcher`] to its thread: only the latest set, as a later one
@@ -733,9 +736,19 @@ impl Wanted {
     }
 }
 
+/// What hears the watched folders' events: it ticks every quarter of [`DEBOUNCE`] on a thread of
+/// its own, so there's one only while a folder is watched (#930).
+type Debounced = Debouncer<RecommendedWatcher, NoCache>;
+
 /// The debouncer and what it watches, on the watcher's thread.
 struct Watching {
-    debouncer: Debouncer<RecommendedWatcher, NoCache>,
+    /// `None` while no folder is watched.
+    debouncer: Option<Debounced>,
+    /// Makes the debouncer when a first folder is to be watched.
+    debounce: Box<dyn Fn() -> notify::Result<Debounced> + Send>,
+    /// Whether there's a debouncer now, for a test.
+    #[cfg(test)]
+    debouncing: Arc<std::sync::atomic::AtomicBool>,
     /// Each watched folder by its real path, which events name: e.g. `/private/var/…` for a
     /// folder watched as `/var/…`, a symbolic link.
     folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
@@ -807,11 +820,21 @@ impl Watcher {
         // No cache of file ids: filling it walks every folder under a watched one (following
         // links), which reads folders that aren't the torrents' at all, such as another app's
         // library under ~/Movies behind a privacy prompt.
-        let debouncer = new_debouncer_opt(DEBOUNCE, None, handler, NoCache, notify::Config::default())?;
+        // Each debouncer made hands its events to the one handler.
+        let handler = Arc::new(Mutex::new(handler));
+        let debounce = move || {
+            let handler = handler.clone();
+            new_debouncer_opt(DEBOUNCE, None, move |result| (*handler.lock().unwrap())(result), NoCache, notify::Config::default())
+        };
         #[cfg(test)]
         let gate = Arc::<Gate>::default();
+        #[cfg(test)]
+        let debouncing = Arc::<std::sync::atomic::AtomicBool>::default();
         let mut on_its_thread = Watching {
-            debouncer,
+            debouncer: None,
+            debounce: Box::new(debounce),
+            #[cfg(test)]
+            debouncing: debouncing.clone(),
             folders: watching,
             watched: BTreeMap::new(),
             own,
@@ -837,7 +860,15 @@ impl Watcher {
             folders: started,
             #[cfg(test)]
             heard,
+            #[cfg(test)]
+            debouncing,
         })
+    }
+
+    /// Whether the thread has a debouncer now: only while it watches a folder.
+    #[cfg(test)]
+    pub fn debouncing(&self) -> bool {
+        self.debouncing.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The folders the thread is watching now, as they were asked for: one is in once its
@@ -870,6 +901,13 @@ impl Drop for Watcher {
 }
 
 impl Watching {
+    /// Keeps `debouncer`, dropping the one before: its thread ends at its next tick.
+    fn debounced(&mut self, debouncer: Option<Debounced>) {
+        #[cfg(test)]
+        self.debouncing.store(debouncer.is_some(), std::sync::atomic::Ordering::SeqCst);
+        self.debouncer = debouncer;
+    }
+
     fn watch(&mut self, folders: &BTreeMap<PathBuf, Depth>) {
         *self.own.lock().unwrap() = folders.iter().filter(|(_, d)| **d == Depth::Recursive).map(|(f, _)| f.clone()).collect();
         // Unwatched: one no longer wanted, wanted at another depth, or another folder at its path.
@@ -882,7 +920,13 @@ impl Watching {
         for path in stale {
             self.watched.remove(&path);
             self.folders.lock().unwrap().retain(|_, watched| *watched != path);
-            let _ = self.debouncer.unwatch(&path);
+            if let Some(debouncer) = &mut self.debouncer {
+                let _ = debouncer.unwatch(&path);
+            }
+        }
+        // None wanted, none left watched (all were stale).
+        if folders.is_empty() {
+            self.debounced(None);
         }
         for (path, depth) in folders {
             if self.watched.contains_key(path) {
@@ -892,7 +936,18 @@ impl Watching {
             self.gate.wait();
             let at = folder(path);
             let Ok(real) = path.canonicalize() else { continue };
-            if self.debouncer.watch(path, depth.mode()).is_ok() {
+            if self.debouncer.is_none() {
+                match (self.debounce)() {
+                    Ok(debouncer) => self.debounced(Some(debouncer)),
+                    // Tried again with the next set: the regular size check sends one.
+                    Err(e) => {
+                        warn!(error = %e, "failed to start the file watcher");
+                        return;
+                    }
+                }
+            }
+            let debouncer = self.debouncer.as_mut().expect("just made");
+            if debouncer.watch(path, depth.mode()).is_ok() {
                 self.folders.lock().unwrap().insert(real, path.clone());
                 self.watched.insert(path.clone(), (*depth, at));
             }
@@ -924,6 +979,45 @@ mod tests {
         }
         // The cases' own temp dirs: APFS on a Mac, ext4 or Btrfs on Linux.
         assert_eq!(tick(&std::env::temp_dir()), Duration::ZERO);
+    }
+
+    /// The debouncer ticks on a thread of its own, so there's one only while a folder is watched
+    /// (#930), and one made again hears the folder as the first did.
+    #[test]
+    fn the_watcher_debounces_only_while_it_watches_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let watcher = Watcher::start(|_| {}).unwrap();
+        let until = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        assert!(!watcher.debouncing(), "nothing watched yet");
+        let mut probes = 0;
+        for round in ["first", "again"] {
+            watcher.watch(BTreeMap::from([(dir.path().to_owned(), Depth::OneLevel)]));
+            until(round, &|| watcher.debouncing());
+            // FSEvents starts watching a moment after it's asked to: a new file each time, kept
+            // (one made and removed may come as no event), until one is heard.
+            let heard = (0..40).any(|_| {
+                probes += 1;
+                let probe = dir.path().join(format!("probe-{probes}"));
+                std::fs::write(&probe, b"").unwrap();
+                let deadline = std::time::Instant::now() + Duration::from_millis(1000);
+                while std::time::Instant::now() < deadline {
+                    if watcher.heard(&probe) {
+                        return true;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                false
+            });
+            assert!(heard, "{round}: the folder is heard");
+            watcher.watch(BTreeMap::new());
+            until(round, &|| !watcher.debouncing());
+        }
     }
 
     fn found(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Found {
