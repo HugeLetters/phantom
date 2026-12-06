@@ -293,19 +293,9 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         match column {
             "path" => cui.cell(cui.cell_text(f.path.to_string_lossy(), Tone::Normal, false), Align::Start),
             "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
-            "progress" => {
-                let shown = if f.mismatched {
-                    cui.cell_text(display::app::doesnt_match(), Tone::Error, false)
-                } else {
-                    // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
-                    cui.progress_bar(Bar::of(f.progress(), pane_status(s)))
-                };
-                // Held back by a piece it shares: an ⓘ after it names the other file.
-                match display::app::shares_piece(f, files(s)) {
-                    Some(hint) => cui.cell(cui.hinted(shown, !f.mismatched, hint, format!("shares-{index}")), Align::Start),
-                    None => cui.cell(shown, Align::Start),
-                }
-            }
+            "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
+            // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
+            "progress" => cui.cell(cui.progress_bar(Bar::of(f.progress(), pane_status(s))), Align::Start),
             "size" => cui.cell(cui.cell_text(display::bytes(f.size_bytes), Tone::Normal, true), Align::End),
             _ => {
                 let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };

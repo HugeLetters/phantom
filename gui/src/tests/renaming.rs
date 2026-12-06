@@ -21,7 +21,6 @@ fn with_a_movie() -> MemoryService {
         missing: false,
         mismatched: false,
         on_disk: false,
-        shares_with: None,
     };
     MemoryService::new()
         .with_torrents(vec![torrent(0, "a"), torrent(1, "Album"), torrent(2, "Movie.mkv")])
@@ -39,7 +38,6 @@ fn with_an_album_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
-        shares_with: None,
     };
     vec![file(0, "01 Intro.flac"), file(1, "02 Song.flac"), file(2, "Cover/front.jpg")]
 }

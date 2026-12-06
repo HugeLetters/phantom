@@ -1654,10 +1654,6 @@ pub struct File {
     /// in the Trash, nor one set Off that was never made, nor one set Off whose torrent's file is a
     /// stub in Phantom's folder (rule 6): what's at its path, if anything, is the person's.
     pub on_disk: bool,
-    /// The file (by `index`) whose part of a piece they share is all that keeps this one from complete,
-    /// or from matching: it's set Off, missing or doesn't match. Display only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shares_with: Option<usize>,
 }
 
 impl File {

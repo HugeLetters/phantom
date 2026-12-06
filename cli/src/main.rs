@@ -521,29 +521,19 @@ fn percent(fraction: Option<f32>) -> String {
 }
 
 fn print_files(details: &Details) {
-    for line in file_lines(details) {
-        println!("{line}");
-    }
-}
-
-/// `phantom files`' lines: the torrent's place, a header, and a row per file, with why a file is held
-/// back by a piece it shares after its path.
-fn file_lines(details: &Details) -> Vec<String> {
-    let mut lines =
-        vec![details.location.display().to_string(), format!("{:>5}  {:>7}  {:>10}  {:<8}  PATH", "INDEX", "DONE", "SIZE", "PRIORITY")];
-    lines.extend(details.files.iter().map(|f| {
+    println!("{}", details.location.display());
+    println!("{:>5}  {:>7}  {:>10}  {:<8}  PATH", "INDEX", "DONE", "SIZE", "PRIORITY");
+    for f in &details.files {
         let done = if f.missing { "missing".into() } else { percent(f.progress()) };
-        let note = display::app::shares_piece_note(f, &details.files).map(|n| format!("  ({n})")).unwrap_or_default();
-        format!(
-            "{:>5}  {:>7}  {:>10}  {:<8}  {}{note}",
+        println!(
+            "{:>5}  {:>7}  {:>10}  {:<8}  {}",
             f.index,
             done,
             display::bytes(f.size_bytes),
             display::priority(f.priority).to_lowercase(),
             f.path.display(),
-        )
-    }));
-    lines
+        );
+    }
 }
 
 #[cfg(test)]
@@ -736,59 +726,5 @@ mod tests {
             };
             prop_assert_eq!(on_off(&format!("{before}{text}")), expected);
         }
-    }
-}
-
-#[cfg(test)]
-mod files_tests {
-    use proto::{AbsolutePath, Details, File, Priority};
-
-    use super::file_lines;
-
-    /// Field notes' files in 16 KiB pieces: README.txt shares a piece with Chapter 1.txt, and
-    /// notes/todo.txt one with notes/ideas.txt.
-    fn files() -> Vec<File> {
-        let f = |index, path: &str, kib: u64| File {
-            index,
-            path: path.into(),
-            size_bytes: kib * 1024,
-            progress_bytes: Some(kib * 1024),
-            priority: Priority::Normal,
-            missing: false,
-            mismatched: false,
-            on_disk: true,
-            shares_with: None,
-        };
-        vec![f(0, "README.txt", 9), f(1, "Chapter 1.txt", 41), f(2, "notes/ideas.txt", 117), f(3, "notes/todo.txt", 12)]
-    }
-
-    fn lines(files: Vec<File>) -> Vec<String> {
-        file_lines(&Details { id: 7, files, location: AbsolutePath::new("/Users/me/Downloads/Field notes").unwrap() })
-    }
-
-    /// The note after a file held back by a piece it shares says why, as the Files pane's ⓘ does: the
-    /// other file is gone (Off, its part of the piece to come into its stub), or it was changed. A
-    /// stubbed Off file reads as any Off file: nothing at its path is the torrent's to show.
-    #[test]
-    fn a_file_held_back_by_a_shared_piece_says_by_which_file_and_why() {
-        let mut trashed = files();
-        trashed[3] = File { priority: Priority::Off, progress_bytes: Some(0), on_disk: false, ..trashed[3].clone() };
-        trashed[2] = File { progress_bytes: Some(103 * 1024), shares_with: Some(3), ..trashed[2].clone() };
-        assert_eq!(
-            lines(trashed)[2..],
-            [
-                "    0   100.0%     9.0 KiB  normal    README.txt",
-                "    1   100.0%    41.0 KiB  normal    Chapter 1.txt",
-                "    2    88.0%   117.0 KiB  normal    notes/ideas.txt  (shares a piece with notes/todo.txt; waiting for that piece from a peer)",
-                "    3     0.0%    12.0 KiB  off       notes/todo.txt",
-            ]
-        );
-        let mut changed = files();
-        changed[0].mismatched = true;
-        changed[1] = File { progress_bytes: Some(32 * 1024), shares_with: Some(0), ..changed[1].clone() };
-        assert_eq!(
-            lines(changed)[3],
-            "    1    78.0%    41.0 KiB  normal    Chapter 1.txt  (shares a piece with README.txt, which was changed)"
-        );
     }
 }

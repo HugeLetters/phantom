@@ -270,7 +270,6 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
-            shares_with: None,
         };
         let more = |id, name: &str| t(id, name, Status::Seeding, 0, 0, 0, 0, 0);
         let service = demo_service().with_torrents(vec![more(5, "Lecture 5"), more(6, "Lecture 6")]).with_not_its_own(4, &[2]);
@@ -296,7 +295,6 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
     ("shared-off-edited", |s| {
         let mut files = field_notes_files();
         files[0].on_disk = false;
-        files[1].shares_with = None;
         let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
         listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
         s.table.select("7");
@@ -307,8 +305,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
     ("shared-trashed", |s| {
         let mut files = field_notes_files();
         files[0].priority = Priority::Normal;
-        files[1].shares_with = None;
-        files[3] = File { progress_bytes: Some(103 * 1024), shares_with: Some(4), ..files[3].clone() };
+        files[3] = File { progress_bytes: Some(103 * 1024), ..files[3].clone() };
         let notes = t(7, "Field notes", Status::Downloading, 0, 0, 0, 0, 0);
         listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
         model::command(&mut *s.service, &[7], proto::TorrentCommand::TrashFiles { files: vec![4] });
@@ -320,7 +317,6 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
     ("shared-trashed-got", |s| {
         let mut files = field_notes_files();
         files[0].priority = Priority::Normal;
-        files[1].shares_with = None;
         files[4] = File { priority: Priority::Off, progress_bytes: Some(0), on_disk: false, ..files[4].clone() };
         let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
         listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
@@ -402,7 +398,6 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
-            shares_with: None,
         };
         listed(s, demo_service().with_files(0, vec![iso]));
         s.table.select("0");
@@ -527,7 +522,6 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
-            shares_with: None,
         };
         let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);
         listed(s, demo_service().with_torrents(vec![long]).with_files(5, vec![iso]));
@@ -1251,7 +1245,6 @@ fn bunny_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
-        shares_with: None,
     };
     vec![
         f(0, "Big Buck Bunny (2008) 1080p.mkv", 1430 * mib, 862 * mib, Priority::Normal),
@@ -1323,7 +1316,6 @@ fn few_rows_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
-        shares_with: None,
     };
     (0..24).map(file).collect()
 }
@@ -1395,10 +1387,10 @@ fn dont_match() -> MemoryService {
     demo_service().with_not_its_own(4, &[2])
 }
 
-/// Field notes' files: README.txt set Off, and Chapter 1 sharing a piece with it.
+/// Field notes' files in 16 KiB pieces: README.txt set Off, sharing a piece with Chapter 1.
 fn field_notes_files() -> Vec<File> {
     let kib = 1024;
-    let f = |index, path: &str, size: u64, priority, shares_with| File {
+    let f = |index, path: &str, size: u64, priority| File {
         index,
         path: path.into(),
         size_bytes: size,
@@ -1407,14 +1399,13 @@ fn field_notes_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: true,
-        shares_with,
     };
     vec![
-        f(0, "README.txt", 9 * kib, Priority::Off, None),
-        f(1, "Chapter 1.txt", 41 * kib, Priority::Normal, Some(0)),
-        f(2, "Chapter 2.txt", 37 * kib, Priority::Normal, None),
-        f(3, "notes/ideas.txt", 117 * kib, Priority::Normal, None),
-        f(4, "notes/todo.txt", 12 * kib, Priority::Normal, None),
+        f(0, "README.txt", 9 * kib, Priority::Off),
+        f(1, "Chapter 1.txt", 41 * kib, Priority::Normal),
+        f(2, "Chapter 2.txt", 37 * kib, Priority::Normal),
+        f(3, "notes/ideas.txt", 117 * kib, Priority::Normal),
+        f(4, "notes/todo.txt", 12 * kib, Priority::Normal),
     ]
 }
 
