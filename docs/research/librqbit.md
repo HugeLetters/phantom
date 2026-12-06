@@ -189,11 +189,14 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   `librqbit-upnp` crate (`crates/upnp/src/lib.rs`): an SSDP search on `239.255.255.250:1900` every
   60 s (10 s for answers), then `AddPortMapping` for each router's `WANIPConnection` every 30 s
   (60 s leases). Nothing typed comes out: a failed search or mapping is only a `warn!`, each time, so
-  one that keeps failing logs every minute; a search no router answers is a `debug!`. *Phantom:*
-  `log::Repeats` logs each of those warnings once, and again when it says something else (#818).
+  one that keeps failing logs every minute. What it found is a `debug!`: `discovered N endpoints` per
+  search (0: no router answered) and `successfully port forwarded` per mapping. *Phantom:* lets
+  `librqbit_upnp` log at debug (`log::DEFAULT_FILTER`), and `log::Repeats` logs each of its lines
+  once, and again when it says something else, so the log says whether UPnP works (#818).
   On macOS 15+ an `EHOSTUNREACH` (`No route to host`, os error 65) on the search's send is Local
-  Network privacy blocking the service: macOS ties the service's sends to the GUI that spawned it (its
-  responsible process) and blocks them once that GUI has quit, even with Phantom allowed (#818).
+  Network privacy blocking the service. The app spawns it as its own responsible process, signed with
+  a fixed identifier, so its Allow is its own, listed as "phantom-service"
+  ([launch-agent.md](launch-agent.md#disclaimed-spawn), #818).
 - **Speed limits swap at once through the session's limiter**, no restart (`Engine::set_limits`,
   `engine/mod.rs`, #124). The options exist (`session.rs:145`, `:291`); that a swap is immediate is
   **unverified**.

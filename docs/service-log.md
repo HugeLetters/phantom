@@ -20,7 +20,7 @@ The path comes from `proto::files::data_dir` (`proto/src/files.rs`). The client 
 
 ## Verbosity
 
-The filter is `RUST_LOG`, default `info,librqbit=warn,librqbit_dht=warn` (`service/src/run.rs:181`). The service inherits the environment of the client that started it, so set `RUST_LOG` on the first client.
+The filter is `RUST_LOG`, default `log::DEFAULT_FILTER`, `info,librqbit=warn,librqbit_upnp=debug,librqbit_dht=warn` (`service/src/log.rs`). The service inherits the environment of the client that started it, so set `RUST_LOG` on the first client.
 
 - `RUST_LOG=info,service=debug`: adds one line per request a client sends (its kind, for a torrent command which one and the ids; nothing it carries), per command and Moves batch reaching the engine (`engine: command`), per torrent phase change (`phase changed id=7 from=Checking to=Ready`) and per service state change. Set it on the first client, as above.
 - `RUST_LOG=info,librqbit=info`: librqbit's own lines, per torrent and per peer; noisy. `librqbit_dht` is the noisiest.
@@ -40,7 +40,8 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 |---|---|---|
 | Start | `service listening socket=/…/service.sock pid=4242` | `service/src/run.rs:213` |
 | Peer port | `peer listener port=51413 upnp=true` | `service/src/run.rs:75` |
-| UPnP failing: each line logged once, and again only when it says something else (`log::Repeats`). `No route to host (os error 65)` on macOS is Local Network privacy blocking the service | `WARN librqbit_upnp: failed to run SSDP/UPNP discovery: …`; `WARN librqbit_upnp: failed to forward port: …` | `service/src/log.rs` |
+| UPnP: what it found, each line once, and again only when it says something else (`log::Repeats`). `discovered 0 endpoints` means no router answered the search (UPnP off on the router, or none on the network); `successfully port forwarded` means the router maps the port | `DEBUG librqbit_upnp: discovered N endpoints`; `DEBUG …manage_port{port=…}: librqbit_upnp: successfully port forwarded local_ip=… port=…` | `service/src/log.rs` |
+| UPnP failing, logged as UPnP's lines above. `No route to host (os error 65)` on macOS is Local Network privacy blocking the service (System Settings ▸ Privacy & Security ▸ Local Network, "phantom-service") | `WARN librqbit_upnp: failed to run SSDP/UPNP discovery: …`; `WARN librqbit_upnp: failed to forward port: …` | `service/src/log.rs` |
 | Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/run.rs:197` |
 | Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/run.rs:256`, `:265` |
 | Stop held: no progress for 10 s (no turn of the engine's stop, no item trashed or put back, no chunk copied) | `WARN … the engine's stop has made no progress for a while secs=10` | `service/src/run.rs:348` |
