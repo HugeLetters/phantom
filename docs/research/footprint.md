@@ -1,0 +1,163 @@
+# Phantom's footprint: memory, idle CPU, wakeups, startup
+
+The measuring half of [#478](https://github.com/HugeLetters/phantom/issues/478): what the service and the GUI cost while they run, and where that goes. The fixes are separate issues; nothing here changes code.
+
+Measured 2026-12-05 on master at `efe9fda4` (librqbit fork rev `2692848`, Rune rev `0e48b55`), release build (`cargo build --release --workspace`, so the GUI's default feature `headless` was on; what users install is built without it).
+
+## Where and how
+
+**The machine is Linux, not macOS:** the Linux laptop (Ubuntu, kernel 7.0, 16 cores, 14 GB, AMD Lucienne, btrfs home). The user's Mac was left alone. The laptop had no logged-in desktop, so the GUI ran in a headless `sway` (`WLR_BACKENDS=headless`, 1920×1080), with no GPU access: Rune painted on the CPU into Wayland shared memory, with lavapipe (Mesa's software Vulkan) loaded. Other agents' test runs shared the laptop (load 3–20 on 16 cores), so the CPU figures carry some noise. The wakeup counts and syscall traces barely depend on load.
+
+Each run had its own temp `PHANTOM_DATA_DIR` and `PHANTOM_DOWNLOAD_DIR`. The GUI was started first, and it started the service. After 30 s to settle, the run took:
+
+- **RSS, PSS, threads:** `/proc/<pid>/status` and `smaps_rollup`, at the start and end of a 60 s window.
+- **CPU%:** `pidstat -u`, 1 s samples over 60 s.
+- **Wakeups/s:** `pidstat -t -w`: voluntary context switches per second, summed over threads. Each one is a sleep that ended, so this stands in for `powermetrics`' idle wakeups.
+- **Where the wakeups come from:** `strace -f -tt` for 20 s (sleep lengths, paths stat'ed and opened) and `perf record -g` for 20 s while downloading.
+- **Startup:** wall time from `exec` to the GUI's window being in sway's tree (`swaymsg -t get_tree`), and of `phantom list` against a stopped service (the CLI spawns it and waits for its answer).
+
+The states:
+
+- **Idle:** 0 torrents.
+- **10 seeding:** 10 single-file torrents of 200 MiB each (256 KiB pieces, random data, marked private, no tracker), added over files already on disk. All 10 seeding, with 0 peers.
+- **1 downloading:** the Debian 13.8 netinst ISO (758 MiB, public swarm) with the download limit at 2 MiB/s, so it stayed downloading for the whole window (35–115 peers). Unthrottled it finished in about 15 s at 58 MiB/s. For CPU per MiB, the Ubuntu 24.04.3 desktop ISO (5.9 GiB) was also profiled unthrottled, at 31–55 MiB/s.
+
+## The numbers
+
+| State | Process | RSS (PSS) | CPU% | Wakeups/s | Threads |
+|---|---|---|---|---|---|
+| Idle, 0 torrents | service | 15.5 MB (15 MB) | 0.15 | 27 | 20 |
+| | GUI | 244–262 MB (233 MB) | 0.00 | 4 | 55 |
+| 10 seeding, 0 peers | service | 24 MB (21 MB) | 1.1 | 163 (+19 involuntary) | 20 |
+| | GUI | 264 MB (251 MB) | 0.02 | 4 | 55 |
+| 1 downloading, 2 MiB/s | service | 36–43 MB (34–40 MB) | 17–20 | 2,450–2,500 | 27–33 |
+| | GUI | 249–263 MB | 0.9–1.2 | 18 | 54 |
+| 1 downloading, unthrottled ~43 MiB/s | service | 57 MB | 109 (one core) | 10,800 | 58 |
+| Just finished (758 MiB), seeding, 0 peers | service | 42–46 MB | 0.7 | 77 | 21 |
+
+Startup (5 runs each, warm page cache):
+
+| What | Time |
+|---|---|
+| `phantom list` with the service stopped: spawn, hello, answer | 0.11–0.13 s (0.28 s and 2.2 s on the first run after a fresh build, cold page cache) |
+| GUI exec to window mapped | 0.13–0.33 s |
+| GUI exec to the service process existing | 0.17–0.53 s |
+
+Binary sizes (release, not stripped, no LTO): `phantom-gui` 61 MB (45.8 MB text), `phantom-service` 32 MB (22.4 MB text), `phantom` 3 MB.
+
+What the figures say:
+
+- **The service is lean in memory:** 15 MB idle, about 0.8 MB more per idle seeding torrent of 800 pieces, 36–57 MB while downloading. It is not lean in wakeups: 27/s with nothing to do, 163/s for 10 torrents that have no peers.
+- **The GUI doesn't redraw while idle.** Its main thread slept through the whole idle and seeding windows. All 4 wakeups/s were two `zbus` worker threads (finding 11). While downloading it redraws about 10 times a second, once per snapshot.
+- **The GUI's memory here is Linux software rendering**, and doesn't predict macOS. Of 262 MB: 140 MB is anonymous unnamed mappings (lavapipe's device memory and per-thread malloc arenas), 49 MB is `libLLVM.so` (lavapipe's JIT), 31 MB is the binary's own code, and 16 MB is the `rune-frame` memfd (the window's shared-memory frames). It stayed flat for 3 minutes idle. In one of two idle runs, RSS fell by itself to 96 MB (anonymous memory 11 MB) after about 90 s. A second 3-minute run didn't repeat it, but it suggests most of the 140 MB can be released.
+- **A 2 MiB/s limit costs more CPU per byte than no limit:** 17–20% at 2 MiB/s (about 9% per MiB/s) against 109% at about 43 MiB/s (about 2.5% per MiB/s). The fixed part is the peers' tasks, the rate limiter (finding 6) and the file system (finding 7).
+- **Fewer runtime threads cost no CPU.** With `TOKIO_WORKER_THREADS=2` (the service's `#[tokio::main]` reads it), seeding and downloading used the same CPU and wakeups as with 16 workers: 1.04% against 1.12%, and 17.3% against 17–20%. The service had 14 fewer threads and 1–5 MB less RSS.
+
+## What wastes the most, ranked
+
+Ranked by what an idle user pays: wakeups and CPU with torrents that do nothing come first, then downloading, then memory and size. "Gain" is measured where a run isolated it, and estimated otherwise (marked ≈).
+
+### 1. Every poll size-checks every torrent, changed or not
+
+Every 500 ms (`POLL_EVERY`, [service/src/engine/mod.rs:96](../../service/src/engine/mod.rs#L96)) the actor polls each torrent ([actor.rs:711](../../service/src/engine/actor.rs#L711), [actor.rs:2100](../../service/src/engine/actor.rs#L2100)). The poll sends `Event::Observed` through `event()`, and after `carry_out` that loop always evaluates `self.size_checked(id)`, even though it uses the result only when the phase moved ([actor.rs:1322](../../service/src/engine/actor.rs#L1322)):
+
+```rust
+match self.size_checked(id) {
+    Some(seen) if moved => event = Event::Observed(seen),
+    _ => return Ok(()),
+}
+```
+
+`size_checked` calls `files::unavailable` twice, once directly and once through `files::seen`. That is a `read_dir` of the destination each time ([files.rs:144](../../service/src/engine/files.rs#L144)), plus one `lstat` per file. `carry_out` can add another full size check through `may_run` → `any_doesnt_match` ([actor.rs:2026](../../service/src/engine/actor.rs#L2026)). With 10 seeding torrents, strace counted, in 20 s, 1,040 opens of the destination folder (52/s) and 88 `statx` of each file (4.4/s each). The periodic size check alone would make 0.6 opens/s per torrent ([actor.rs:713](../../service/src/engine/actor.rs#L713), every 5 s).
+
+The opens wake more than the actor. Each `opendir` of a watched folder is an `IN_OPEN` event for the file watcher (notify 8.2 watches `OPEN`), so the `notify-rs inotify` thread woke 32 times a second (finding 4).
+
+**Fix:** size-check in `event()` only when the phase moved (`if moved { … }`). Separately, have `unavailable` `stat` the folder rather than open it, keeping `read_dir` for the reasons it must tell apart (permission). **Gain:** ≈50 opens/s and ≈40 stats/s less for 10 seeding torrents, and the 32 inotify wakeups/s they cause. That is ≈30% of the seeding service's wakeups, and the same share again per torrent added.
+
+### 2. librqbit samples each live torrent's speed every 100 ms
+
+Each torrent librqbit runs has a `speed_estimator_updater` task: a snapshot of its counters, then `sleep(100 ms)`, for as long as the torrent lives. It doesn't stop while the torrent has no peers and nothing changes ([librqbit `torrent_state/live/mod.rs:308-333`](https://github.com/HugeLetters/rqbit/blob/269284803431aada3eb5b49204d1914eddb6d59a/crates/librqbit/src/torrent_state/live/mod.rs#L308-L333)). For 10 seeding torrents that is 100 timer wakeups/s, which matches the four busiest runtime workers (31.7 + 30.7 + 30.7 + 21.5/s).
+
+**Fix (our fork):** sample at 1 s, which is what Phantom shows. Better, park the task while the torrent has no live peers and wake it on the first connection. **Gain:** ≈90 wakeups/s for 10 idle seeds (≈9 per torrent), about 55% of the seeding service's wakeups. With finding 1, 10 idle seeds would cost about what 0 do.
+
+### 3. The file watcher's debouncer ticks 16 times a second, always
+
+`Watcher` uses `notify_debouncer_full::new_debouncer_opt(DEBOUNCE, None, …)` with a 250 ms timeout ([files.rs:57](../../service/src/engine/files.rs#L57), [files.rs:810](../../service/src/engine/files.rs#L810)). With no tick rate given, the debouncer's thread sleeps a quarter of that, 62.5 ms, in a loop, with or without events or watched folders (notify-debouncer-full 0.6.0 `lib.rs:643-668`). strace shows `clock_nanosleep(62500000)` back to back. That is 16 of the idle service's 27 wakeups/s, in every state.
+
+**Fix:** pass `Some(DEBOUNCE)` as the tick rate (4/s; events then report up to 500 ms after they happen, not 312 ms). Or drop the debouncer: forward raw events to the actor and let it batch them on its own timer, armed only while events are pending, which costs 0/s idle. Create the watcher only once a torrent needs one. **Gain:** 12–16 wakeups/s in every state, ≈60% of the idle service's.
+
+### 4. The watcher hears opens and writes it then ignores (Linux)
+
+notify 8.2's inotify backend watches `OPEN | MODIFY | CLOSE_WRITE | ATTRIB | CREATE | DELETE | MOVED_*` (notify `src/inotify.rs:427-434`). `goes` acts only on removals, renames and metadata changes ([files.rs:627](../../service/src/engine/files.rs#L627)). Every `pwrite` into a downloading file in a watched folder and every `opendir` of one (finding 1) still wakes the inotify thread and fills the debouncer's queue: 131 wakeups/s while downloading at 2 MiB/s and 32/s while seeding. At about 43 MiB/s the inotify thread took 5.7% of the service's CPU samples.
+
+**Fix:** on Linux, watch with the mask `goes` needs: `DELETE | MOVED_FROM | MOVED_TO | DELETE_SELF | MOVE_SELF | ATTRIB`. That means the `inotify` crate directly, or a notify change upstream, since notify 8 can't narrow the mask. FSEvents on macOS doesn't report opens and coalesces writes per latency, so measure it there before acting. **Gain (Linux):** ≈130 wakeups/s and ≈5% of a core's samples while downloading, ≈32 wakeups/s while seeding (0 once finding 1 is fixed).
+
+### 5. Fixed-period ticks with nothing to do
+
+With 0 torrents, three separate 500 ms intervals fire out of phase: the actor's poll ([actor.rs:711](../../service/src/engine/actor.rs#L711)), and `probes::watch` for disk space ([actor.rs:550](../../service/src/engine/actor.rs#L550)) and for the default folder ([actor.rs:561](../../service/src/engine/actor.rs#L561)). Each `probes::watch` ticks even when it has no key to probe ([probes.rs:45](../../service/src/engine/probes.rs#L45)). Each timer wake then hands work across idle runtime workers. strace shows bursts of futex wakes at x.04, x.08 and x.09 every half second, about 11 wakeups/s across 4 workers.
+
+While there are destinations, each probe tick spawns a new OS thread per key ([probes.rs:66](../../service/src/engine/probes.rs#L66)), 2 per second per destination disk and default folder (`clone3` 2.2/s while downloading). Each space probe also `statx`es every ancestor of the destination, up to `/`, twice a second.
+
+**Fix:** poll librqbit only while a torrent is in librqbit. Don't tick a `probes::watch` with an empty `wanted`. Probe space every 5 s, and at once after a write fails or a torrent completes. Keep one long-lived probing thread per key instead of a thread per probe. **Gain:** ≈10 wakeups/s idle. With finding 3, the idle service goes from 27 to ≈1 wakeup/s. Also 4 fewer thread creations/s and ≈8 fewer stats/s per destination while torrents exist.
+
+### 6. A download limit makes every chunk wait on a second timer thread
+
+With a speed limit set, librqbit asks `governor` for tokens on each 16 KiB chunk ([librqbit `limits.rs:34-37`](https://github.com/HugeLetters/rqbit/blob/269284803431aada3eb5b49204d1914eddb6d59a/crates/librqbit/src/limits.rs#L34-L37)). governor sleeps with `futures-timer`, which runs its own thread outside tokio. At 2 MiB/s that thread had 6.9% of the service's CPU samples. Its wakes cross into the runtime: 51,050 `futex` calls in 15 s (3,400/s), and 3.5× the CPU per MiB of an unthrottled download.
+
+**Fix (our fork):** acquire tokens per read rather than per chunk, and wait on tokio's timer, not `futures-timer`'s thread: a small token bucket on `tokio::time` in place of governor. **Gain:** ≈7% of a limited download's CPU directly, plus an unmeasured share of the futex traffic. Measure it again after the fix.
+
+### 7. 16 KiB writes into sparse files (worst on btrfs)
+
+librqbit writes each 16 KiB chunk as it arrives (`pwrite64` of 16,384 bytes, 190/s at 2 MiB/s) into a sparse file, and reads the whole piece back to hash it (`pread64`). On this laptop's btrfs, at 2 MiB/s, 36% of the service's samples were in the btrfs module, the top symbol being `steal_from_bitmap` (free-space allocation for each new extent). At 43 MiB/s that share drops to a few percent; there, `rep_movs` copying and SHA-1 lead.
+
+**Fix (our fork):** keep a piece's chunks in memory and write the piece once, hashed as it's assembled; no read-back. This moves where a crash loses data from a chunk to a piece, so check it against [ADR 0014](../adr/0014-surprises-stop-check-decides.md) and what the engine assumes librqbit has written first. **Gain:** ≈30% of a slow download's CPU on btrfs; unknown on APFS, so measure on macOS before deciding.
+
+### 8. Choosing a piece walks every piece of the file
+
+`ChunkTracker::iter_queued_pieces` builds the order (first piece, last piece, the rest) for each file from scratch and filters the whole range each time a peer reserves its next piece, collecting into a `Vec` ([librqbit `chunk_tracker.rs:236-249`](https://github.com/HugeLetters/rqbit/blob/269284803431aada3eb5b49204d1914eddb6d59a/crates/librqbit/src/chunk_tracker.rs#L236-L249), [`file_info.rs:15-26`](https://github.com/HugeLetters/rqbit/blob/269284803431aada3eb5b49204d1914eddb6d59a/crates/librqbit/src/file_info.rs#L15-L26)). On the 5.9 GiB ISO this was the top user-space symbol: 5.6% of all samples, plus 1.5% in the `Vec<ValidPieceIndex>` collect.
+
+**Fix (our fork):** keep a cursor per file past the pieces already had or reserved, or a set of queued pieces, and don't allocate per reservation. **Gain:** ≈7% of a fast download's CPU; next to nothing for a slow one.
+
+### 9. No release profile: no LTO, symbols kept
+
+The workspace has no `[profile.release]`, and `scripts/package-mac.sh` builds with `cargo build --release --no-default-features`. That means 16 codegen units, no LTO, and symbols not stripped. The GUI binary is 61 MB, and 31 MB of its code was resident in the idle GUI. The service binary is 32 MB, with 14.7 MB resident.
+
+**Fix:** `[profile.release]` with `lto = "fat"`, `codegen-units = 1` and `strip = "symbols"`, keeping symbols separately (dSYM) for crash reports. Weigh against the longer release build: packaging only, CI unaffected. **Gain:** ≈30–40% smaller binaries and ≈10 MB less resident code in the GUI. Measure it. Builds with `headless` off are already smaller, by an amount not measured here.
+
+### 10. 16 runtime workers for a service that needs 2
+
+`#[tokio::main]` ([service/src/run.rs:222](../../service/src/run.rs#L222)) starts a worker per core: 16 here, 8 on the user's Mac. Measured with `TOKIO_WORKER_THREADS=2`: no change in CPU or wakeups, 14 fewer threads, 1–5 MB less RSS. At high download speeds, tokio's blocking pool grew the service to 58 threads; those idle out after 10 s.
+
+**Fix:** `#[tokio::main(flavor = "multi_thread", worker_threads = 2)]`. Check the stalled-drive tests: the engine keeps blocking calls off the actor, but confirm none of them counts on a free worker. **Gain:** ≈3 MB RSS and 14 threads; no CPU.
+
+### 11. GUI: two `zbus` pool threads that never sleep for long (Linux)
+
+The GUI's only idle wakeups, 2 + 2 per second, are the `blocking` crate's threads (`blocking-1`, `blocking-2`, pulled in by `zbus` for the Linux portal and accessibility). An idle thread waits 500 ms at a time and exits only when the pool is over its limit, so these two never exit (`blocking` 1.7.0 `lib.rs:261-309`). Not on macOS.
+
+**Fix:** upstream (`blocking`: retire idle threads), or set `BLOCKING_MAX_THREADS` low at start. **Gain:** 4 wakeups/s, the whole of the Linux GUI's idle wakeups.
+
+### 12. GUI: one redraw per snapshot while downloading
+
+The service sends a changed snapshot at most every 100 ms (`proto::SNAPSHOTS_EVERY`, [proto/src/lib.rs:520](../../proto/src/lib.rs#L520); [service/src/run.rs:644](../../service/src/run.rs#L644)). While anything downloads, the GUI redraws about 10 times a second: 18 wakeups/s and 0.9–1.2% CPU with software painting. What changes on screen is speed, progress and ETA, which people read about once a second.
+
+**Fix:** a user-visible choice (smoothness against cost), so it's for the user. 250 ms or 500 ms would keep the progress bar moving. Also, send nothing while no client's window is visible, which the GUI would have to tell the service. **Gain:** ≈60–80% of the GUI's CPU while downloading. On macOS with the GPU this is smaller in CPU and similar in wakeups.
+
+### 13. GUI threads parked for good (Rune)
+
+Of the GUI's 55 threads, 16 are `rune-gpu-warm` (one per core, from `render/warm.rs:125` and `:157` at Rune rev `0e48b55`), parked after warm-up with 0 wakeups. Another 5 are `rune-cpu-paint-*` and 16 are lavapipe's `llvmpipe-*` (Linux software rendering only). They cost no CPU while parked, but each has a stack and may hold a malloc arena. Those arenas are a likely part of the 140 MB anonymous memory, given that it once fell to 11 MB by itself.
+
+**Fix:** upstream in Rune: end the warm threads once warm-up is done, and size the pool to the work, not the core count. Find out what released the 130 MB in the run where it fell, and whether `malloc_trim` after start does the same. **Gain:** unknown until measured on macOS. The Linux figure isn't representative.
+
+## What would differ on macOS
+
+- **GUI memory:** Metal draws instead of the CPU painter and lavapipe. No `libLLVM` (49 MB), no `llvmpipe` threads, no shared-memory frames, and surfaces count as IOSurface/GPU memory in `phys_footprint`. Measure with `footprint` and `vmmap --summary`, not RSS.
+- **File events:** FSEvents doesn't report opens, and it coalesces writes, so finding 4 shrinks or goes away. Finding 1's opens and stats stay as costs in themselves.
+- **Disk writes:** APFS rather than btrfs, so finding 7's share is unknown.
+- **Runtime size:** 8 workers rather than 16 on the user's Mac.
+- **Timers:** macOS coalesces timers, which makes each wakeup cheaper than on Linux. The counts above still hold: the same timers fire.
+- **GUI wakeups:** no `zbus`, so finding 11 doesn't apply, and the idle GUI should be at about 0.
+- **Startup:** CoreText font loading and code signing checks add to the GUI's start. The service's start should be about the same.
+
+## Not covered yet
+
+From #478's list: memory after a long session, the GUI with its window hidden or closed, the app bundle's size, macOS figures, and comparisons with other clients. The first four need the Mac, and the comparisons need the same torrents run in Transmission and qBittorrent.
