@@ -25,6 +25,9 @@
 //! One asked to stop that says how far its stop has got (a hello's [`Observed::Going`]) has
 //! [`REPLACE_WITHIN`] from the last rise the connection saw (#625): a long stop that goes on is never cut
 //! short, and one that sticks exits by itself before then (`proto::STOP_WITHIN`).
+//!
+//! Tested against fake worlds drawn at random (`tests.rs`) and against every small world, explored
+//! with Stateright (`explore.rs`, #617; [docs/research/formal-checks.md](../../docs/research/formal-checks.md)).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
