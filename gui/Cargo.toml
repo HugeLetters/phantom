@@ -40,8 +40,8 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Rune is pre-release: pin a `dev` rev and bump it deliberately, with the root Cargo.toml's patches.
-rune = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798", features = ["native-file-dialog"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
 
 # The App icon (gui/src/platform/app_icon/appkit.rs).
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -28,14 +28,15 @@ type_complexity = "allow"
 # Rune builds against its own patched copies of these; Cargo doesn't inherit a dependency's `[patch]`,
 # so they're here, at Rune's rev in gui/Cargo.toml (bump both together).
 [patch.crates-io]
-winit = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "0e48b55fc21f394c9f1fb8443323f1521b0bf798" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
 # librqbit 9.1.0 plus three commits (branch `torrent-file-atomic`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), and `<hash>.torrent` is written
