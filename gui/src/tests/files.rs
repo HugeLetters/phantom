@@ -138,10 +138,11 @@ fn expected(
     start: usize,
     len: usize,
 ) -> Vec<Option<(&'static str, Option<String>, Option<bool>)>> {
-    // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent, which Open and
-    // Reveal then don't offer. On disk is what's at a file's path, whatever it downloaded (#276): every
-    // file but the one deleted, Off or not. Open and Reveal act on every selected file: Open needs
-    // one on disk; Reveal, with its destination there, shows the folder of one that isn't.
+    // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent at
+    // Missing files, which Open then doesn't offer, and Reveal does (#611). On disk is what's at a
+    // file's path, whatever it downloaded (#276): every file but the one deleted, Off or not. Open
+    // and Reveal act on every selected file: Open needs one on disk; Reveal, with its destination
+    // there, shows the folder of one that isn't.
     let _ = progress;
     let torrent_missing = missing.is_some_and(|i| !offs[i]);
     let on_disk = |i: usize| missing != Some(i);
@@ -151,9 +152,7 @@ fn expected(
     if !torrent_missing && any_on_disk {
         items.push(Some(("Open", Some(shortcuts::shown("⌘O")), None)));
     }
-    if !torrent_missing {
-        items.extend([Some((REVEAL, Some(shortcuts::shown("⇧⌘O")), None)), None]);
-    }
+    items.extend([Some((REVEAL, Some(shortcuts::shown("⇧⌘O")), None)), None]);
     items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
     // Hidden with no selected file on disk, as Open is.
     if any_on_disk {
