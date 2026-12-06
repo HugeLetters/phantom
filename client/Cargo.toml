@@ -17,4 +17,6 @@ libc = "0.2"
 
 [dev-dependencies]
 proptest = "1.12"
+# Exhaustive exploration of the connection machine (#617): `connection/explore.rs`.
+stateright = "0.31"
 machine = { workspace = true, features = ["harness"] }

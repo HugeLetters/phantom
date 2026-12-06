@@ -46,7 +46,7 @@ pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(2);
 /// `RETRY_AFTER`, so services are never started closer together than that.
 pub(crate) const STABLE_AFTER: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum State {
     /// Saying hello to whatever answers the socket.
     Connecting,
@@ -92,14 +92,14 @@ pub enum State {
 
 /// Where a wait is: acting once (asking the old service to stop, telling it to quit, starting a new
 /// one), then looking at `TICK`s.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
     Act,
     LookAt(Instant),
 }
 
 /// Why the connection is lost; [`crate::display::connection::lost`] words it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Lost {
     /// A service seen stopping didn't go within [`REPLACE_WITHIN`].
     OldDidNotStop,
@@ -117,7 +117,7 @@ pub enum Lost {
 }
 
 /// What the connection couldn't do, with the facts [`crate::display::connection::cant`] words it from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Cant {
     /// `path` can't be read: our build of the service, to know its id, or the data dir's lock.
     Read { path: PathBuf, error: OsError },
@@ -141,7 +141,7 @@ impl std::fmt::Display for Cant {
 impl std::error::Error for Cant {}
 
 /// An error the OS gave: its kind, and its code when it has one, so it reads as the OS says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OsError {
     pub kind: std::io::ErrorKind,
     pub code: Option<i32>,
@@ -160,7 +160,7 @@ impl From<std::io::Error> for OsError {
 }
 
 /// Why the process on the service's socket can't, or mustn't, be told to quit.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TellRefusal {
     /// Which process is at the other end of the socket can't be asked.
     CantName(OsError),
@@ -200,7 +200,7 @@ pub enum Command {
     Retry,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Observed {
     /// A service answered hello, as `build`.
     Hello {
@@ -224,7 +224,7 @@ pub enum Observed {
 }
 
 /// Which build a service that answers hello is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Build {
     /// The `phantom-service` this client hashed when it first looked.
     Ours,
@@ -509,5 +509,7 @@ pub fn settle(mut state: State, world: &mut impl World) -> State {
     state
 }
 
+#[cfg(test)]
+mod explore;
 #[cfg(test)]
 mod tests;
