@@ -881,9 +881,6 @@ async fn a_piece_shared_with_a_file_replaced_by_hand_is_let_go_of_for_the_neighb
     let counted = until_librqbit_counts(&engine, id, small, 0).await;
     assert_eq!(counted[big], 40960 - 8192, "{counted:?}");
     assert_eq!(saved_pieces(dir.path(), &hash), 2, "pieces 2 and 3 only");
-    // Its bytes are all on disk: it's short by that piece alone, which it shares with the one let go of.
-    let files = engine.details(id).await.unwrap().files;
-    assert_eq!((files[big].shares_with, files[small].shares_with), (Some(small), None), "{files:?}");
     engine.stop().await;
 }
 

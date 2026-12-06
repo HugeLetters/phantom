@@ -35,7 +35,6 @@ pub(super) fn album(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>
         missing: false,
         mismatched: false,
         on_disk: false,
-        shares_with: None,
     };
     let service = MemoryService::new().with_torrents(vec![torrent(1, "Album")]).with_files(1, (0..3).map(file).collect());
     match missing {

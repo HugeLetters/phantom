@@ -167,7 +167,6 @@ mod tests {
             missing: false,
             mismatched: false,
             on_disk: true,
-            shares_with: None,
         };
         let mut fake = MemoryService::new()
             .with_torrents(vec![checking])

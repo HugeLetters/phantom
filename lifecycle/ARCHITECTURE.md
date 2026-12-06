@@ -14,7 +14,6 @@ flowchart TD
   seeding["seeding: limits and rounds"]
   disk["disk: what a size check found (data)"]
   counting["counting: what progress counts"]
-  shared["shared: which file holds another back"]
   lib --> disk
   lib --> moving
   lib --> seeding
@@ -32,10 +31,6 @@ A torrent's lifecycle, the engine's and the GUI's fake's: what's wanted, its pha
 ## What progress counts (`counting`)
 
 `counting::counted` (#783): how much of each file is shown had, and the bar, over facts each caller works out as it knows them (`counting::Torrent`: whether it's halted, where its check is, whether librqbit holds it, and per file what librqbit has of it, its priority, where it is and whether its note differs; each required). It counts running torrents only (ADR 0015, rule 3): a stopped one (`State::stopped`: Unchecked, Missing files, Files don't match, Destination unavailable, Error) shows no number, of itself or any file. Of a running one, a file missing, unreadable, not its own or let go of counts none; one whose note differs counts none while librqbit doesn't hold the torrent (ADR 0014: no check read it); any other counts what librqbit says. The engine fills it from its actor, the fake from its pretend disk (no notes: none differs), the engine model from its own facts: the model checks facts, not counts.
-
-## Which file holds another back (`shared`)
-
-`shared::held_by`: for each file, the file whose part of a piece they share is all that keeps it from complete or matching (a neighbour set Off, Missing or not matching), from what librqbit has of each file and the piece length. Display only: the engine sends it as `File::shares_with`, and nothing decides from it.
 
 ## Seeding (`seeding`)
 

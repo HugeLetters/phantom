@@ -88,15 +88,6 @@ impl Ui {
             .help(why)
     }
 
-    /// `content` with a muted ⓘ after it, the two telling `hint` on hover: what a cell shows, where
-    /// its cause is elsewhere. `fill`: `content` takes the room left (a bar), else only its own.
-    /// `key` names the ⓘ.
-    pub fn hinted(&self, content: El, fill: bool, hint: impl Into<String>, key: impl Into<String>) -> El {
-        let mark = icon(self.icon(Icon::Info), 14.0).color(self.table_style().muted).key(key.into());
-        let content = if fill { rune::el().grow(1.0).min_w(0.0).child(content) } else { content };
-        row().w_full().gap(self.spacing.s2).center_y().min_w(0.0).child(content).child(mark).help(hint)
-    }
-
     /// A row's toggle (#33): the icon for what a click does, `pausing` (❚❚) or resuming (▶), in a
     /// small rounded button: the look's neutral button fill at rest, a step stronger on hover,
     /// stronger again pressed. `off` is why it can't be pressed now (a torrent moving), when it can't:
