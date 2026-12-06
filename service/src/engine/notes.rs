@@ -80,6 +80,7 @@ impl Identity {
 
     /// The file at `path`, never through a link; none if something else is there.
     pub fn at(path: &Path) -> Option<Self> {
+        super::drives::stalls(path);
         std::fs::symlink_metadata(path).ok().filter(std::fs::Metadata::is_file).map(|m| Self::of(&m))
     }
 
@@ -123,6 +124,9 @@ pub fn refresh(
 ) -> bool {
     let mut changed = false;
     for (&i, note) in notes.iter_mut() {
+        if let Some(p) = paths.get(i) {
+            super::drives::stalls(p);
+        }
         let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
             continue;
         };
@@ -172,6 +176,9 @@ fn compared(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[Path
     files
         .into_iter()
         .map(|i| {
+            if let Some(p) = paths.get(i) {
+                super::drives::stalls(p);
+            }
             let meta = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file);
             let at = meta.as_ref().map(Identity::of);
             let now = meta.as_ref().zip(at).map(|(m, at)| Stamp { inode: at.ino, len: m.len(), modified: m.modified().ok() });

@@ -3188,37 +3188,125 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
     engine.stop().await;
 }
 
-/// A drive that stops answering without going away (a network volume whose server is paused,
-/// #835), which can't be generated: while every stat of a torrent's files there waits, a command for
-/// a torrent elsewhere is answered, and so is a Pause of the one there (#833).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_drive_that_stops_answering_holds_up_no_command() {
-    let dir = temp();
-    let engine = engine(dir.path()).await;
-    let (stalls, answers) = (dir.path().join("stalls"), dir.path().join("answers"));
+/// Two torrents, each in a folder of its own on a drive of its own, `stalls` and `answers`, their files
+/// made: for a drive that stops answering without going away (#835), which can't be generated.
+async fn on_two_drives(dir: &Path) -> (Engine, PathBuf, u64, u64) {
+    let engine = engine(dir).await;
+    let (stalls, answers) = (dir.join("stalls"), dir.join("answers"));
     for folder in [&stalls, &answers] {
         std::fs::create_dir_all(folder).unwrap();
     }
     let there = add_to(&engine, torrent_file("a.bin"), false, &stalls).await.unwrap().id;
     let elsewhere = add_to(&engine, torrent_file("b.bin"), false, &answers).await.unwrap().id;
+    for id in [there, elsewhere] {
+        granted(&engine, id).await;
+    }
     settled(&engine).await;
+    (engine, stalls, there, elsewhere)
+}
 
-    let stall = super::files::stall(&stalls);
-    // The regular size check reaches the drive.
+/// Stalls the drive under `folder` as a network volume whose server is paused does, waited for as
+/// `patience` says, and waits until the engine is stuck on a question to it.
+async fn stalled(folder: &Path, patience: super::drives::Patience) -> super::drives::Stall {
+    let stall = super::drives::stall(folder, patience);
     for _ in 0..2000 {
         if stall.waiting() {
+            return stall;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("nothing looked at the drive in 10 s");
+}
+
+/// What a person sees of torrent `id`: its status, and which of its files are on disk.
+async fn shown(engine: &Engine, id: u64) -> (Status, Vec<bool>) {
+    (find(engine, id).await.status, engine.details(id).await.unwrap().files.iter().map(|f| f.on_disk).collect())
+}
+
+/// A drive that stops answering holds up the engine at most once, for at most as long as a question is
+/// waited for (2 s): a Pause of a torrent on another drive is answered within that (#835).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_of_a_torrent_on_another_drive_is_answered_while_one_doesnt_answer() {
+    let dir = temp();
+    let (engine, stalls, _, elsewhere) = on_two_drives(dir.path()).await;
+    let patience = super::drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
+    let stall = stalled(&stalls, patience).await;
+    // Sent while the engine may still wait on its first question to the drive.
+    let started = std::time::Instant::now();
+    let paused = tokio::time::timeout(STATUS_WITHIN, engine.command(elsewhere, TorrentCommand::Pause)).await;
+    assert!(matches!(paused, Ok(Ok(()))), "{paused:?}");
+    assert!(started.elapsed() < Duration::from_secs(2), "answered in {:?}", started.elapsed());
+    // Once silent, every later question is answered at once: Pauses come back as fast as ever.
+    for command in [TorrentCommand::Resume, TorrentCommand::Pause] {
+        let started = std::time::Instant::now();
+        engine.command(elsewhere, command).await.unwrap();
+        assert!(started.elapsed() < patience.wait, "not held up again: {:?}", started.elapsed());
+    }
+    assert!(stall.waiting(), "the drive still doesn't answer");
+    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
+    drop(stall);
+    engine.stop().await;
+}
+
+/// A Pause of the torrent on a drive that doesn't answer is answered, and it pauses (#833, #835).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_of_a_torrent_on_a_drive_that_doesnt_answer_is_answered() {
+    let dir = temp();
+    let (engine, stalls, there, _) = on_two_drives(dir.path()).await;
+    let patience = super::drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
+    let stall = stalled(&stalls, patience).await;
+    let paused = tokio::time::timeout(STATUS_WITHIN, engine.command(there, TorrentCommand::Pause)).await;
+    assert!(matches!(paused, Ok(Ok(()))), "{paused:?}");
+    wait_for(&engine, there, Status::Paused).await;
+    assert!(stall.waiting(), "the drive still doesn't answer");
+    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
+    drop(stall);
+    engine.stop().await;
+}
+
+/// A drive silent for as long as `unavailable_after` (10 s) has its torrents' destination unavailable,
+/// as one that can't be opened (rule 3); once it answers they're back as they were, by themselves.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_silent_long_enough_is_unavailable_until_it_answers() {
+    let dir = temp();
+    let (engine, stalls, there, elsewhere) = on_two_drives(dir.path()).await;
+    let (before, other) = (shown(&engine, there).await, shown(&engine, elsewhere).await);
+    let patience = super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(1) };
+    let stall = stalled(&stalls, patience).await;
+    let path = proto::AbsolutePath::new(&stalls).unwrap();
+    wait_for(&engine, there, Status::DestinationUnavailable { reason: proto::Unavailable::CantOpen { path } }).await;
+    assert_eq!(shown(&engine, elsewhere).await, other, "a torrent on another drive is as it was");
+    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
+
+    stall.answers(true);
+    until(&engine, there, |s| *s == before.0).await;
+    for _ in 0..2000 {
+        if shown(&engine, there).await == before {
             break;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    assert!(stall.waiting(), "nothing looked at the drive in 10 s");
-    // The stat never returns while the drive is stalled, so an engine held up by it never answers:
-    // any bound tells that from a slow answer.
-    let other = tokio::time::timeout(STATUS_WITHIN, engine.command(elsewhere, TorrentCommand::Pause)).await;
-    assert!(matches!(other, Ok(Ok(()))), "a command for a torrent elsewhere is answered: {other:?}");
-    let own = tokio::time::timeout(STATUS_WITHIN, engine.command(there, TorrentCommand::Pause)).await;
-    assert!(own.is_ok(), "a Pause of the torrent on the drive is answered");
+    assert_eq!(shown(&engine, there).await, before, "back as it was");
+    drop(stall);
+    engine.stop().await;
+}
 
+/// A drive that doesn't answer for a while, but less than `unavailable_after` (10 s), changes nothing a
+/// person sees: its torrent shows what it last found until it answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_hang_of_a_drive_shows_no_change() {
+    let dir = temp();
+    let (engine, stalls, there, _) = on_two_drives(dir.path()).await;
+    let before = shown(&engine, there).await;
+    let stall = stalled(&stalls, super::drives::PATIENCE).await;
+    // Size checks go on meanwhile, the drive silent once the first look at it isn't waited for.
+    size_checks(&engine, 5).await;
+    assert_eq!(shown(&engine, there).await, before, "as it was while it doesn't answer");
+    assert!(stall.waiting(), "the drive still doesn't answer");
+    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
+    stall.answers(true);
+    settled(&engine).await;
+    assert_eq!(shown(&engine, there).await, before, "as it was once it answers");
     drop(stall);
     engine.stop().await;
 }

@@ -756,6 +756,34 @@ impl Actor {
 
     async fn start_now(&mut self, seq: u64, id: TorrentId) {
         let Some(step) = self.steps.machine().steps.get(&seq).cloned() else { return };
+        // What reads or writes its files waits for no drive that doesn't answer (#835): refused, as for
+        // a destination out of reach, and nothing is written to it. Pause and the rest go on.
+        let (touches, part) = match &step.what {
+            What::Action(parts) => match parts.get(&id) {
+                Some(Part::Doing(running)) => match running.action {
+                    UndoAction::Delete => (Some(proto::Action::Delete), true),
+                    UndoAction::TrashFiles { .. } => (Some(proto::Action::TrashFiles), true),
+                    UndoAction::Rename => (Some(proto::Action::Rename), true),
+                    UndoAction::Remove => (None, true),
+                },
+                Some(Part::Over(_)) | None => (None, true),
+            },
+            What::Undo { .. } => (None, true),
+            What::Command(
+                command @ (TorrentCommand::Move { .. }
+                | TorrentCommand::Replace
+                | TorrentCommand::Resume
+                | TorrentCommand::Check
+                | TorrentCommand::CancelCheck),
+            ) => (Some(command.action()), false),
+            What::Command(_) => (None, false),
+        };
+        if let Some(action) = touches
+            && let Some(reason) = self.silent(id)
+        {
+            let over = if part { Over::Failed } else { Over::Finished(None) };
+            return self.step_ended(seq, id, over, Err(Failure::torrent(id, Refusal::DestinationUnavailable { action, reason })));
+        }
         match step.what {
             What::Action(parts) => match parts.get(&id) {
                 Some(Part::Doing(running)) => match running.action {
@@ -782,6 +810,12 @@ impl Actor {
                 self.answer_step(ended, Outcome::Done(answer));
             }
         }
+    }
+
+    /// Why torrent `id`'s files can't be reached, if its drive doesn't answer now ([`files::sight`]).
+    fn silent(&self, id: TorrentId) -> Option<proto::Unavailable> {
+        let destination = &self.torrents.get(&id)?.record.destination;
+        super::files::sight(destination).err().map(|_| proto::Unavailable::CantOpen { path: destination.clone() })
     }
 
     /// Remove, step `seq`, decided on librqbit and the disk as they are now.

@@ -42,6 +42,7 @@ mod actor;
 mod bencoded;
 mod bitv;
 mod default_folder;
+mod drives;
 mod files;
 mod held;
 mod machine;

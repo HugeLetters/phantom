@@ -41,7 +41,7 @@ What a torrent is doing right now; exactly one of **Fetching info**, **Checking*
 files already on disk), **Unchecked** (a check Phantom started was cancelled), **Downloading**, **Seeding**, **Paused** (incomplete), **Done**
 (complete and paused, or stopped at a seeding limit), **Missing files** (files it had downloaded, or that Phantom made
 or checked, are gone from disk, also when its destination comes back without them; resuming downloads them again; once a file is at each missing one's path, a check reads them: the torrent's own run again, and any other makes it **Files don't match**, as after a restart), **Files don't match** (files at its paths aren't its own), **Destination unavailable** (its destination can't be reached, e.g. the
-drive isn't connected), **Moving** (its files are being moved to a new destination) or **Error**.
+drive isn't connected, or hasn't answered for about 10 s), **Moving** (its files are being moved to a new destination) or **Error**.
 A torrent whose Delete is under way isn't listed: it has no status. While an undo has been putting
 a torrent's files back for half a second, the app shows **Restoring** instead (#468): the app's
 word, which it times, not a status the service lists.
