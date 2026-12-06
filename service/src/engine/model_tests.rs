@@ -1790,8 +1790,15 @@ impl Model {
         if matches!(comes, Comes::Add(_)) {
             self.torrents.remove(&undo.id);
         }
+        // A stub it took is the torrent's own: back with it (rule 8), whether its torrent is listed now or
+        // comes back below, from what it was before the Delete took the stub.
+        let mut stubs_back = Vec::new();
         for &n in undo.items.iter().rev() {
-            self.put_back_item(n);
+            if self.put_back_item(n) == Did::PutBack
+                && let Item::Stub(f) = self.went[&n].item
+            {
+                stubs_back.push(f);
+            }
         }
         // Every undo with items is checked afterwards (rule 9, Q4); a Remove's follows the start's rule.
         let checked = !undo.items.is_empty();
@@ -1809,6 +1816,10 @@ impl Model {
             }
             Comes::Add(Torrent::Magnet) => Torrent::Magnet,
             Comes::Add(Torrent::Pack(mut p)) => {
+                // Back as `put_back_item` puts it: only a file edited to `Junk` leaves a stub with something in it.
+                for &f in &stubs_back {
+                    p.stub[f] = Held::Half;
+                }
                 let disk = &mut self.disk[p.pack];
                 // A check under way when it went is over: it's checked again in full, not as one asked for.
                 let checking = std::mem::take(&mut p.checking);
@@ -7732,5 +7743,23 @@ fn a_moved_stub_holds_no_start_back() {
         Step::Put { pack: 0, file: 1, what: OnDisk::Zeros },
         Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Check(0)]),
         Step::Burst(vec![Step::Check(0), Step::Move(0)]),
+    ]);
+}
+
+/// Rules 8 and 9: a Delete takes a stub as the torrent's own, and its undo puts the stub back. A file
+/// edited while its destination was gone, then set Off, is stubbed; a Delete held at the trash's gate
+/// takes the stub first, and ⌘Z undoes it. The torrent comes back with its stub, so a Delete again takes
+/// the stub first again (Long runs on #908, `cc f9f5e8ea…`).
+#[test]
+fn a_delete_undone_then_asked_again_beside_an_edited_off_file() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::DestinationGone { pack: 0 }]),
+        Step::DestinationBack { pack: 0 },
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
+        Step::Undo,
+        Step::ReleaseTrash,
+        Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
     ]);
 }
