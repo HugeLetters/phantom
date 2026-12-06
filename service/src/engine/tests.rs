@@ -3188,6 +3188,41 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
     engine.stop().await;
 }
 
+/// A drive that stops answering without going away (a network volume whose server is paused,
+/// #835), which can't be generated: while every stat of a torrent's files there waits, a command for
+/// a torrent elsewhere is answered, and so is a Pause of the one there (#833).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_that_stops_answering_holds_up_no_command() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let (stalls, answers) = (dir.path().join("stalls"), dir.path().join("answers"));
+    for folder in [&stalls, &answers] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let there = add_to(&engine, torrent_file("a.bin"), false, &stalls).await.unwrap().id;
+    let elsewhere = add_to(&engine, torrent_file("b.bin"), false, &answers).await.unwrap().id;
+    settled(&engine).await;
+
+    let stall = super::files::stall(&stalls);
+    // The regular size check reaches the drive.
+    for _ in 0..2000 {
+        if stall.waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(stall.waiting(), "nothing looked at the drive in 10 s");
+    // The stat never returns while the drive is stalled, so an engine held up by it never answers:
+    // any bound tells that from a slow answer.
+    let other = tokio::time::timeout(STATUS_WITHIN, engine.command(elsewhere, TorrentCommand::Pause)).await;
+    assert!(matches!(other, Ok(Ok(()))), "a command for a torrent elsewhere is answered: {other:?}");
+    let own = tokio::time::timeout(STATUS_WITHIN, engine.command(there, TorrentCommand::Pause)).await;
+    assert!(own.is_ok(), "a Pause of the torrent on the drive is answered");
+
+    drop(stall);
+    engine.stop().await;
+}
+
 /// Free space follows the disk (#127): generated writes and deletes on a real disk (APFS, so the
 /// torrent's file is sparse and it needs space there all along), and after each the snapshot's
 /// free space for that disk comes to what statfs says.

@@ -70,8 +70,61 @@ pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64]
     Disk { files: files.iter().map(|f| (f.index, found(f))).collect(), as_kept: false, pieces: false }
 }
 
+/// A drive that stops answering without going away, for a test (#835): every stat and read of this
+/// module under a path [`stall`]ed waits, as on a network volume whose server is paused, until it's
+/// dropped.
+#[cfg(test)]
+static STALLED: Mutex<Vec<(PathBuf, Arc<Gate>)>> = Mutex::new(Vec::new());
+
+/// A drive stalled under a path, for a test: answers again as it's dropped.
+#[cfg(test)]
+pub struct Stall {
+    at: Vec<PathBuf>,
+    gate: Arc<Gate>,
+}
+
+#[cfg(test)]
+impl Stall {
+    /// Whether something waits on the stalled drive now.
+    pub fn waiting(&self) -> bool {
+        self.gate.waiting()
+    }
+}
+
+#[cfg(test)]
+impl Drop for Stall {
+    fn drop(&mut self) {
+        STALLED.lock().unwrap().retain(|(at, _)| !self.at.contains(at));
+        self.gate.hold(false);
+    }
+}
+
+/// Stalls the drive under `folder` (as named, and as its links resolve) until the result is dropped.
+#[cfg(test)]
+pub fn stall(folder: &Path) -> Stall {
+    let gate = Arc::new(Gate::default());
+    gate.hold(true);
+    let mut at = vec![folder.to_owned()];
+    at.extend(folder.canonicalize().ok().filter(|c| c != folder));
+    STALLED.lock().unwrap().extend(at.iter().map(|a| (a.clone(), gate.clone())));
+    Stall { at, gate }
+}
+
+/// Waits while the drive under `path` is [`stall`]ed.
+#[cfg(test)]
+fn stalls(path: &Path) {
+    let gate = STALLED.lock().unwrap().iter().find(|(at, _)| path.starts_with(at)).map(|(_, gate)| gate.clone());
+    if let Some(gate) = gate {
+        gate.wait();
+    }
+}
+
+#[cfg(not(test))]
+fn stalls(_: &Path) {}
+
 /// What's at `file`'s path: the file there, its names, or something else, and what `note` says of it.
 fn found(file: &Expected, note: Option<&Note>) -> Found {
+    stalls(&file.path);
     let meta = std::fs::symlink_metadata(&file.path).ok();
     let there = meta.as_ref().filter(|m| m.is_file());
     let at = there.map(|m| Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() });
@@ -93,6 +146,7 @@ pub fn seen(destination: &AbsolutePath, check: impl FnOnce() -> Disk) -> Result<
 
 /// The regular file at `path`, if there is one: a symbolic link there, even to one, isn't (#267).
 pub fn stamp(path: &Path) -> Option<Stamp> {
+    stalls(path);
     let m = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
     Some(Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() })
 }
@@ -141,6 +195,7 @@ pub fn unavailable(destination: &AbsolutePath) -> Option<Unavailable> {
         return Some(Unavailable::DriveNotConnected { name });
     }
     let path = destination.to_owned();
+    stalls(destination);
     match std::fs::read_dir(destination) {
         Ok(_) => None,
         Err(e) => Some(match e.kind() {
