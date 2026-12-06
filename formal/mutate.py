@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -45,10 +46,14 @@ def failed(log):
 
 
 def cargo(name, secs, args):
-    run = subprocess.run(
-        ["scripts/heavy.sh", str(secs), "cargo", "test", *args], cwd=repo, env=env, capture_output=True, text=True
-    )
-    log = run.stdout + run.stderr
+    for _ in range(10):  # a loaded worker's sshd may turn a connection away: try again
+        run = subprocess.run(
+            ["scripts/heavy.sh", str(secs), "cargo", "test", *args], cwd=repo, env=env, capture_output=True, text=True
+        )
+        log = run.stdout + run.stderr
+        if "doesn't answer" not in log and "couldn't push the snapshot" not in log:
+            break
+        time.sleep(30)
     (logs / f"{name}.log").write_text(log)
     if run.returncode != 0 and not failed(log):
         return ["(didn't build or run: see the log)"]
@@ -73,8 +78,12 @@ def verus(name, files):
         source = subprocess.run(
             [sys.executable, str(repo / "formal/gate/extract.py"), tmp], capture_output=True, text=True, check=True
         ).stdout
-    run = subprocess.run([str(repo / "formal/gate/verify.sh"), "-"], input=source, capture_output=True, text=True)
-    log = run.stdout + run.stderr
+    for _ in range(10):
+        run = subprocess.run([str(repo / "formal/gate/verify.sh"), "-"], input=source, capture_output=True, text=True)
+        log = run.stdout + run.stderr
+        if "verification results" in log or "error" in log and "Connection" not in log:
+            break
+        time.sleep(30)
     (logs / f"{name}.verus.log").write_text(log)
     lines = source.splitlines()
     lemmas = set()
