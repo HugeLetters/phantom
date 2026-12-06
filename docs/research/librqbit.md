@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus three commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `torrent-file-atomic` (on `fastresume-mismatch-full-check`, on `session-stop-waits`), rev
-`269284803431aada3eb5b49204d1914eddb6d59a`. The root `Cargo.toml`
+librqbit **9.1.0** plus four commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `speed-sampler-parks` (on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `2806ab2d2324ee0095c24a30f2ad7db3e79eb8b7`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and three commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and four commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -35,8 +35,18 @@ place, then writes it, so a stop aborting an add, or a crash, left it empty (see
 persistence* below). Not reported upstream; offering it there needs the user's OK. **Drop it** when
 upstream writes it atomically.
 
+**A torrent's speed sampled only while it can change** (#928, `2806ab2d`): upstream's
+`speed_estimator_updater` snapshots each live torrent's counters every 100 ms for as long as it lives,
+peers or not: 10 wakeups a second per idle torrent ([footprint](footprint.md), finding 2). The fork
+stops once both speed windows read 0 from equal snapshots and waits for `fetched_bytes` or
+`uploaded_bytes` to grow (a `Notify` told where they're added), then restamps the windows as if it
+had sampled all along. The speeds and time remaining read the same as before at every moment, up to
+the 100 ms grid's phase; the period and window (5 snapshots, so a speed is the average over the last
+0.5 s) are unchanged. Not offered upstream; that needs the user's OK. **Drop it** when upstream stops
+sampling idle torrents.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/2692848/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/2806ab2/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -239,6 +249,7 @@ Each is described above; this is the list to scan, with what removes it.
 | ids come from saved torrents | `preferred_id` from Phantom's ids | not expected |
 | a sampled piece that doesn't match is kept | the fork checks in full; a resume notes nothing | upstream treats a mismatch as broken |
 | `<info hash>.torrent` written in place, an add cut short leaves it empty | the fork writes it atomically | upstream does |
+| each torrent's speed sampled every 100 ms, idle or not | the fork waits while the counters can't move | upstream stops sampling idle torrents |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
@@ -247,6 +258,6 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765) and the in-place `.torrent` (#847) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847) and the idle speed sampling (#928) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.

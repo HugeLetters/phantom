@@ -35,12 +35,13 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "41536036
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "4153603651e1a3f937f3e2f3dce49ab872773af6" }
-# librqbit 9.1.0 plus three commits (branch `torrent-file-atomic`): `Session::stop` waits for the
+# librqbit 9.1.0 plus four commits (branch `speed-sampler-parks`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
-# resumes whose hash doesn't match makes it check every piece (#765), and `<hash>.torrent` is written
-# through a synced temp file renamed into place, so an add cut short never leaves it empty (#847).
+# resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
+# through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
+# and a torrent's speed isn't sampled while its counters can't move (#928).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "269284803431aada3eb5b49204d1914eddb6d59a" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "2806ab2d2324ee0095c24a30f2ad7db3e79eb8b7" }
 
 # No debug info for dependencies: it was most of `target/`, and we don't step into them. Our own
 # crates keep it. To debug into a dependency, build with
