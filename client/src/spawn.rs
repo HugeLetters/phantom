@@ -130,10 +130,20 @@ mod tests {
         assert_eq!(responsible, pid);
     }
 
+    /// Only where the test was attributed to its own parent: started from a tree that attributes
+    /// nothing (an agent's terminal, where even a shell's children are their own responsible
+    /// processes), a plain child is its own as well, and there's nothing to compare (#888).
     #[test]
     fn a_plain_child_is_attributed_to_its_parent() {
+        let me = responsible_for(std::process::id() as libc::pid_t);
+        // SAFETY: a plain syscall.
+        if me != responsible_for(unsafe { libc::getppid() }) {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "CI's runner attributes its children");
+            eprintln!("skipped: this process isn't attributed to its parent's responsible process");
+            return;
+        }
         let (_, responsible) = responsible_for_child(false);
-        assert_eq!(responsible, responsible_for(std::process::id() as libc::pid_t));
+        assert_eq!(responsible, me);
     }
 
     #[test]
