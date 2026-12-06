@@ -411,12 +411,13 @@ impl Model for Link {
                 if quiet { Self::quiet(link, &what, now) } else { (link, now) }
             }
         };
-        if asking(&link) && !asking(&run.link) {
-            if let Some(s) = service.as_mut() {
-                s.asked += 1;
-                if s.asked > 1 {
-                    broke = broke.or(Some(ASKED_ONCE));
-                }
+        if asking(&link)
+            && !asking(&run.link)
+            && let Some(s) = service.as_mut()
+        {
+            s.asked += 1;
+            if s.asked > 1 {
+                broke = broke.or(Some(ASKED_ONCE));
             }
         }
         if matches!(run.link, State::Stuck { .. }) && !matches!(link, State::Stuck { .. }) && heard.is_some() {
