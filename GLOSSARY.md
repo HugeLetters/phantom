@@ -175,8 +175,9 @@ Show a torrent's content in Finder, selected in its folder (⇧⌘O). Reveal act
 torrent or file, in one call, so Finder shows those in one folder in one window. Where a torrent's
 own file or folder isn't on disk (any torrent with nothing on disk), it opens the torrent's
 **destination** folder instead, where the files will go; with the destination gone too (a drive not
-connected) that torrent is skipped, and with all skipped Reveal isn't offered. In the Files list a
-file that isn't on disk shows its folder, else what the torrent's Reveal shows.
+connected) that torrent is skipped, and with all skipped Reveal isn't offered. At Missing files it's
+offered by the same rule, though Open isn't (#611). In the Files list a file that isn't on disk
+shows its folder, else what the torrent's Reveal shows.
 _Avoid_: show, locate
 
 **Remove**:

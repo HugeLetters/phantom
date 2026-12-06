@@ -3,7 +3,7 @@
 //! torrent's folder highlighted if it's there, else the destination folder opened. With the
 //! destination itself gone (an unmounted drive) nothing is offered. The Files list's Reveal follows
 //! the same rule for a file that isn't on disk: its folder if that is there, else what a torrent's
-//! Reveal shows.
+//! Reveal shows. A torrent at Missing files is offered Reveal by the same rule, never Open (#611).
 
 use std::path::{Path, PathBuf};
 
