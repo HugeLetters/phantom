@@ -2152,6 +2152,13 @@ async fn a_replace_of_a_paused_torrent_runs_it() {
     strictly([case]).await;
 }
 
+/// #922, the same rule from a half-downloaded paused torrent: Replace runs it, and it ends Seeding.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replace_of_a_paused_half_downloaded_torrent_runs_it() {
+    let case = Case { start: Start::Half, peer: false, paused: true, before: None, steps: vec![Step::Do(Do::Replace)] };
+    strictly([case]).await;
+}
+
 /// #621: whatever the person puts where a hard link was while the torrent runs, nothing of what was
 /// kept aside of the link is read or written into it.
 #[tokio::test(flavor = "multi_thread")]
