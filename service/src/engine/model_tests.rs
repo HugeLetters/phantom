@@ -3678,7 +3678,14 @@ impl Model {
             // Rule 6, the gate's `Start` row: not while a file set Off that librqbit has is gone (to the
             // Trash, say) or being taken there, till it's let go of (`let_go_off_and_gone`): after a Move
             // to Trash, once it ends.
-            let gone = |f: usize| self.disk[p.pack][f] == OnDisk::Absent || going.contains(&(*id, f));
+            // A stubbed one's file is its stub (rule 6): gone only once it's lost what it held.
+            let gone = |f: usize| {
+                let lost = match p.stubbed[f] {
+                    true => p.have[f] > p.stub[f],
+                    false => self.disk[p.pack][f] == OnDisk::Absent,
+                };
+                lost || going.contains(&(*id, f))
+            };
             if (0..FILES).any(|f| p.off[f] && p.have[f].any() && gone(f)) {
                 continue;
             }
@@ -7710,5 +7717,20 @@ fn a_remove_deletes_a_stub_and_its_undo_checks_what_it_held() {
         Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Remove(0)]),
         Step::Undo,
         Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
+    ]);
+}
+
+/// Rule 6: a file set Off, edited and found not the torrent's, is stubbed with the piece of it that still
+/// matches. A Move carries the stub, so at the new place nothing set Off is gone: the torrent starts there
+/// and gets the file the person's was left behind for.
+#[test]
+fn a_moved_stub_holds_no_start_back() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::Resume(0),
+        Step::Put { pack: 0, file: 1, what: OnDisk::Zeros },
+        Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Check(0)]),
+        Step::Burst(vec![Step::Check(0), Step::Move(0)]),
     ]);
 }
