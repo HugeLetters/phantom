@@ -290,6 +290,18 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.table.select("7");
         s.pane.files.select("1");
     }),
+    // Scenario 1 (#912): README.txt set Off and edited. Its torrent's file is a stub in Phantom's
+    // folder, where its part of the piece it shares with Chapter 1 downloads again: Chapter 1 is
+    // complete, README.txt is Off with no error, and the person's edit stays at its path.
+    ("shared-off-edited", |s| {
+        let mut files = field_notes_files();
+        files[0].on_disk = false;
+        files[1].shares_with = None;
+        let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
+        s.table.select("7");
+        s.pane.files.select("1");
+    }),
     // The same, notes/todo.txt moved to the Trash: the piece it shares with notes/ideas.txt goes
     // with it, so ideas.txt is short of that piece's part, though all its bytes are on disk.
     ("shared-trashed", |s| {
@@ -300,6 +312,18 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         let notes = t(7, "Field notes", Status::Downloading, 0, 0, 0, 0, 0);
         listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
         model::command(&mut *s.service, &[7], proto::TorrentCommand::TrashFiles { files: vec![4] });
+        s.table.select("7");
+        s.pane.files.select("3");
+    }),
+    // Scenario 2, once a peer sent that piece: todo.txt's part of it went into its stub, so ideas.txt
+    // is complete and todo.txt stays gone (Off, nothing at its path).
+    ("shared-trashed-got", |s| {
+        let mut files = field_notes_files();
+        files[0].priority = Priority::Normal;
+        files[1].shares_with = None;
+        files[4] = File { priority: Priority::Off, progress_bytes: Some(0), on_disk: false, ..files[4].clone() };
+        let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
         s.table.select("7");
         s.pane.files.select("3");
     }),
