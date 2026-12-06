@@ -12,6 +12,7 @@ Prints a Markdown table; each run's log goes to $TMPDIR/mutants/.
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -35,13 +36,17 @@ def seeded(path, old, new):
 
 
 def failed(log):
-    """The tests a cargo test log says failed."""
-    return sorted(set(re.findall(r"^test (\S+) \.\.\. FAILED", log, re.M)))
+    """The tests a cargo test log says failed, and those still running when it was cut short (a hang:
+    caught too)."""
+    out = set(re.findall(r"^test (\S+) \.\.\. FAILED", log, re.M))
+    if "killed after" in log:
+        out |= {f"{t} (hung)" for t in re.findall(r"^test (\S+) has been running for over", log, re.M)}
+    return sorted(out)
 
 
-def cargo(name, args):
+def cargo(name, secs, args):
     run = subprocess.run(
-        ["scripts/heavy.sh", "1500", "cargo", "test", *args], cwd=repo, env=env, capture_output=True, text=True
+        ["scripts/heavy.sh", str(secs), "cargo", "test", *args], cwd=repo, env=env, capture_output=True, text=True
     )
     log = run.stdout + run.stderr
     (logs / f"{name}.log").write_text(log)
@@ -89,6 +94,8 @@ def short(names, prefix):
 
 
 def main():
+    # Killed, the file is still put back (`finally`).
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     target, only = sys.argv[1], set(sys.argv[2:])
     mutants = {"link": LINK, "gate": GATE}[target]
     if target == "link":
@@ -101,17 +108,22 @@ def main():
             continue
         text = seeded(path, old, new)
         if target == "link":
-            fails = with_mutant(path, text, lambda: cargo(name, ["-p", "client", "--lib", "connection::"]))
-            model = [f for f in fails if "explore" in f or f.startswith("(")]
-            tests = [f for f in fails if "explore" not in f]
-            # The model's own report names the property: the first line of its panic.
-            log = (logs / f"{name}.log").read_text()
+            model, tests = with_mutant(
+                path,
+                text,
+                lambda: (
+                    cargo(f"{name}.explore", 600, ["-p", "client", "--lib", "connection::explore"]),
+                    cargo(f"{name}.tests", 300, ["-p", "client", "--lib", "connection::tests"]),
+                ),
+            )
+            # The model's report names the property: its panic's first line.
+            log = (logs / f"{name}.explore.log").read_text()
             props = re.findall(r'Unexpected "([^"]+)" counterexample|Expected a "([^"]+)" example', log)
-            caught = "; ".join(a or b for a, b in props) if model else ""
+            caught = "; ".join(a or f"no example of {b}" for a, b in props)
             print(f"| {i} | {says} | {caught or short(model, '')} | {short(tests, 'connection::tests::')} |", flush=True)
         else:
             lemmas = verus(name, {path: text})
-            tests = with_mutant(path, text, lambda: cargo(name, ["-p", "lifecycle", "--lib", "gate::"]))
+            tests = with_mutant(path, text, lambda: cargo(name, 600, ["-p", "lifecycle", "--lib", "gate::"]))
             print(f"| {i} | {says} | {short(lemmas, '')} | {short(tests, 'gate::tests::')} |", flush=True)
 
 
