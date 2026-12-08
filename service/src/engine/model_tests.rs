@@ -4269,6 +4269,30 @@ impl Sut {
         }))
     }
 
+    /// Waits, while file `file` of torrent `id` is set Off and still to be read (rule 6: changed since noted,
+    /// or never noted), until it's read and let go of, or two size checks have passed once a file written
+    /// as the wait began could be read. The model reads such a file as it's set Off, or written while Off;
+    /// the engine doesn't vouch for one written within `files::WRITE_LAG` and reads it at a later pass,
+    /// which setting it Normal at once ends, leaving the person's file unnoted (#773 `c02e4df0`).
+    fn off_read_settled(&self, id: TorrentId, file: usize) {
+        let state = || {
+            self.rt.block_on(self.engine().inspect(move |actor| {
+                let due = actor.torrents.get(&id).is_some_and(|t| super::actor::letgo::off_to_read(&t.record).contains(&file));
+                (due, actor.size_checks)
+            }))
+        };
+        let (lag, deadline) = (Instant::now() + super::files::WRITE_LAG, Instant::now() + SETTLE);
+        let mut start = None;
+        loop {
+            let (due, checks) = state();
+            if !due || (Instant::now() >= lag && checks >= *start.get_or_insert(checks) + 2) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "file {file} of torrent {id}, set Off, wasn't read in {SETTLE:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// Waits, while a torrent free to let go has pieces of a file set Off and gone, until it's let go of
     /// them, or two size checks have passed (a let-go is taken at one): then [`Sut::offered_off_gone`] is
     /// compared every time, not only when the size check comes before the next step.
@@ -4502,6 +4526,7 @@ impl StateMachineTest for EngineModel {
             }
             Step::Delete(id) => ok(sut.call(engine.command(*id, TorrentCommand::Delete))),
             Step::SetPriority { id, file, priority } => {
+                sut.off_read_settled(*id, *file);
                 ok(sut.call(engine.command(*id, TorrentCommand::SetPriority { files: vec![*file], priority: *priority })))
             }
             // Waits at the gate after its first file, as a Delete does.
@@ -4923,6 +4948,22 @@ fn an_off_file_edited_in_place_then_a_restart_is_seen_by_rule_6() {
         Kill,
         Burst(vec![Edit { pack: 1, file: 0 }, Restart]),
     ]);
+}
+
+/// #773 (`cc c02e4df0…`): a file put back by hand, set Off, then Normal at once. Rule 6's read doesn't
+/// vouch for a file written within `files::WRITE_LAG` and reads it at a later pass; a Normal before that
+/// pass leaves the person's file unnoted (rule 1), and a Delete leaves it (rule 8). The model reads it as
+/// it's set Off, so the harness lets that pass come first (`Sut::off_read_settled`). Also a file put back
+/// while Off.
+#[test]
+fn a_file_put_back_then_set_off_and_normal_at_once_is_read_while_off() {
+    use Step::*;
+    let (off, normal) =
+        (SetPriority { id: 0, file: 2, priority: Priority::Off }, SetPriority { id: 0, file: 2, priority: Priority::Normal });
+    let put_back = PutBack { pack: 1, file: 2 };
+    let add = Add { pack: Some(1), paused: true };
+    replay(&[add.clone(), put_back.clone(), off.clone(), normal.clone()]);
+    replay(&[add, off, put_back, normal]);
 }
 
 /// Rule 10 for a destination that comes back: nothing differs from the notes, so the torrent resumes from
