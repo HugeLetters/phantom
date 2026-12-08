@@ -60,7 +60,7 @@ The main window's state, `Phantom` (the service connection, the list, the undo l
 
 `model/renaming.rs`: Rename… (#331): the field in the details pane's header, the name parsed as one a file can have (`proto::FileName`), the Rename sent.
 
-`model/layout.rs`: the main window's layout rules as plain functions of its size (#33): which of the list's columns fit (in the person's order, hiding from the right end, never cut, never all), where a dragged column lands, how tall the details pane is (its content, up to its share, the room a short list leaves or the divider's height), and the columns' order, those hidden, the pane's height and tab kept in `gui.json`.
+`model/layout.rs`: the main window's layout rules as plain functions of its size (#33): which of the list's columns fit (in the person's order, hiding from the right end, never cut, never all), where a dragged column lands, how tall the details pane is (its content, up to its share or the room a short list leaves; once the divider is dragged, as tall as it was dragged to), and the columns' order, those hidden, the pane's height and tab kept in `gui.json`.
 
 ## Windows (`windows.rs`)
 

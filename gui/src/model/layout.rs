@@ -14,8 +14,9 @@
 //! room but the one being dragged.
 //!
 //! **The pane** is as tall as its header, its tabs and its content, up to [`PANE_SHARE`] of the
-//! room, or the room the list's rows leave when that's more (or the height the divider was dragged
-//! to); the list always keeps its header and [`LIST_ROWS`] rows.
+//! room, or the room the list's rows leave when that's more. Once the divider is dragged, the pane
+//! is as tall as it was dragged to, past its content too. Either way the list always keeps its
+//! header and [`LIST_ROWS`] rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -257,9 +258,10 @@ pub fn pane_most(room: f32) -> f32 {
 pub const PANE_LEAST: f32 = HEADER_PAD + NAME_LINE + TABS + TABLE_HEADER + ROW;
 
 /// The pane in `room` points over a list of `rows` rows, holding `content`, and the height its
-/// divider was dragged to, if it was: as tall as its content, up to [`PANE_SHARE`] of the room or
-/// what the list's rows leave, whichever is more (or the dragged height), and never into the list's
-/// least. Where the whole header would leave less than two files showing, it's one line.
+/// divider was dragged to, if it was. Dragged, it's that tall, whatever it holds; else as tall as
+/// its content, up to [`PANE_SHARE`] of the room or what the list's rows leave, whichever is more.
+/// Never into the list's least. Where the whole header would leave less than two files showing,
+/// it's one line.
 pub fn pane(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize) -> Pane {
     let most = pane_most(room);
     // At least a one-line header over two files where the room has it, so a small window still
@@ -270,7 +272,8 @@ pub fn pane(room: f32, content: PaneContent, dragged: Option<f32>, rows: usize) 
     let full = content.height(Header::Whole);
     let shows_two = cap - Header::Whole.height() - TABS - TABLE_HEADER >= 2.0 * ROW;
     let header = if full <= cap || shows_two { Header::Whole } else { Header::OneLine };
-    Pane { height: content.height(header).min(cap), header }
+    let height = if dragged.is_some() { cap } else { content.height(header).min(cap) };
+    Pane { height, header }
 }
 
 /// The details pane's tabs.
@@ -661,19 +664,23 @@ mod tests {
             prop_assert_eq!(prefs.order(), &order, "a cancelled drag puts it back");
         }
 
-        /// The pane is never taller than its content nor than what the list leaves; it's as tall as
-        /// its content when that fits in its share, or in what the list's rows leave; and its header
-        /// is one line only when the whole header would leave fewer than two files showing.
+        /// The pane is never taller than what the list leaves. Dragged, it's as tall as it was dragged
+        /// to; else never taller than its content, and as tall as its content when that fits in its
+        /// share, or in what the list's rows leave. Its header is one line only when the whole header
+        /// would leave fewer than two files showing.
         #[test]
         fn the_pane_is_sized_to_its_content(room in 150.0f32..1600.0, files in proptest::option::of(0usize..40), info in 2usize..4, dragged in proptest::option::of(PANE_LEAST..900.0), rows in 0usize..60) {
             let content = PaneContent { files, info };
             let p = pane(room, content, dragged, rows);
-            prop_assert!(p.height <= content.height(p.header) + 0.01, "no blank under the files");
+            match dragged {
+                Some(d) => prop_assert_eq!(p.height, d.min(pane_most(room)), "where the divider was dragged to"),
+                None => prop_assert!(p.height <= content.height(p.header) + 0.01, "no blank under the files"),
+            }
             prop_assert!(p.height <= pane_most(room) + 0.01, "the list keeps its header and three rows");
             let spare = room - DIVIDER - TABLE_HEADER - rows.max(LIST_ROWS) as f32 * ROW;
-            let share = dragged.unwrap_or((room * PANE_SHARE).max(spare));
+            let share = (room * PANE_SHARE).max(spare);
             let whole = content.height(Header::Whole);
-            if whole <= share.min(pane_most(room)) {
+            if dragged.is_none() && whole <= share.min(pane_most(room)) {
                 prop_assert_eq!(p, Pane { height: whole, header: Header::Whole }, "all of it, when it fits");
             }
             if p.header == Header::OneLine {
