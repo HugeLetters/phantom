@@ -99,6 +99,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    read. If a crash cuts this short, the torrent is added back fresh at the next start and checked. The
    Off file shows Off, with no error, and only what is kept.
 
+   A read doesn't vouch for a file written within half a second (`files::WRITE_LAG`, plus its file
+   system's tick) before the read started: its time may be new with its bytes not all in. It's read
+   again at the next pass (#961).
+
    Setting the file Normal again drops its stub and checks the torrent. A file missing is downloaded;
    one of yours there that changed is Files don't match, and Replace is offered.
 
@@ -159,6 +163,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     runs first. A file that's still the one noted but changed since (edited in place) has only its
     pieces checked again: those that still match are kept, the rest are no longer offered, and the
     file is judged as a Check judges it (rule 2). Another file at its path still gets a Check.
+
+    A note keeps a file as it was **before** the read it vouches for (a Check's, rule 6's, the re-check at
+    an add-back), never as it was after. A file written while it was read differs from its note at the next
+    compare, so a write that raced a read is seen at the next start (#961).
 
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
     is in place, and a Delete cut short is finished. Its undo is on the stack. If it can't finish at start (its drive

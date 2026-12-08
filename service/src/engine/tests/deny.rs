@@ -205,6 +205,44 @@ async fn started(engine: &Engine, id: u64, starts: u32) {
     panic!("never started with its files noted (start {starts})");
 }
 
+/// Rules 6 and 10, #961: a check notes what it read as it was before it read. A file edited in place
+/// while the check ends (its time and bytes new) is noted with the time it had when the check began, so
+/// the next start compares it with its note, finds it differs, and checks the torrent: Files don't
+/// match. Noted as the edit left it, nothing would ever see the edit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_edited_while_a_check_ends_differs_from_its_note_at_the_next_start() {
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.inspect(|a| a.noting_held = true).await;
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    for _ in 0..2000 {
+        if engine.inspect(move |a| a.check_over_unnoted(id)).await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended");
+    // Edited in place after it read, before it's noted: a byte of its second piece (librqbit's look at a few
+    // pieces as it resumes doesn't find it), the size as it was.
+    let edited = [&a[..PIECE], &[!a[PIECE]], &a[PIECE + 1..]].concat();
+    std::fs::write(file(dir.path(), "a.bin"), &edited).unwrap();
+    let (noted, noting) = std::sync::mpsc::channel();
+    engine.inspect(move |a| a.release_noting(id, move || noted.send(()).unwrap())).await;
+    noting.recv().unwrap();
+    engine.stop().await;
+    let again = super::engine(dir.path()).await;
+    wait_for(&again, id, Status::FilesDontMatch).await;
+    assert_eq!(std::fs::read(file(dir.path(), "a.bin")).unwrap(), edited, "the person's file as they left it");
+    again.stop().await;
+}
+
 /// A check ends with librqbit writing a file (its slot busy) as the person's file takes its place:
 /// what's at the path now isn't the file the check read, so it's neither noted nor found not the
 /// torrent's. The next check must clear the bar: holding one piece of three, it doesn't match, and

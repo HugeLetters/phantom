@@ -4879,6 +4879,25 @@ fn a_seeding_torrents_file_edited_then_a_crash_is_checked_at_the_start() {
     replay(&[Add { pack: Some(0), paused: false }, Burst(vec![Edit { pack: 0, file: 2 }, Kill])]);
 }
 
+/// #773 (`cc f3d1b1c5…`, #961): a file set Off and edited in place, then a restart: rule 6's read must
+/// not vouch for a file written just before it, or note the time the edit left (rules 6 and 10), so the
+/// edit is seen and the file is stubbed, not left as the torrent's.
+#[test]
+fn an_off_file_edited_in_place_then_a_restart_is_seen_by_rule_6() {
+    use Step::*;
+    replay(&[
+        Put { pack: 0, file: 0, what: OnDisk::Zeros },
+        Move(0),
+        Resume(0),
+        Kill,
+        Add { pack: Some(1), paused: true },
+        WriteMine { pack: 1 },
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Kill,
+        Burst(vec![Edit { pack: 1, file: 0 }, Restart]),
+    ]);
+}
+
 /// Rule 10 for a destination that comes back: nothing differs from the notes, so the torrent resumes from
 /// the pieces kept aside while it was away, though a Check would hold at its gate.
 #[test]
