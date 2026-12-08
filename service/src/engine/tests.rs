@@ -6044,7 +6044,7 @@ async fn an_add_that_ends_after_its_remove_leaves_nothing_in_librqbit() {
 }
 
 /// Hands the actor the end of add task `task` of torrent `id`, as the task itself would.
-async fn send_end(engine: &Engine, id: u64, task: tokio::task::Id, added: anyhow::Result<librqbit::AddTorrentResponse>) {
+async fn send_end(engine: &Engine, id: u64, task: tokio::task::Id, added: anyhow::Result<super::actor::Fetched>) {
     engine.actor.send(super::actor::Message::AddFinished { id, task, added }).await.unwrap();
     engine.inspect(|_| ()).await;
 }

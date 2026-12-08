@@ -89,7 +89,9 @@ mod undoing;
 
 /// How an add reaches librqbit: [`add_into`], or in tests one whose waits the test controls.
 pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, PathBuf, Guard) -> Adding + Send + Sync>;
-pub(super) type Adding = Pin<Box<dyn Future<Output = Result<AddTorrentResponse>> + Send>>;
+pub(super) type Adding = Pin<Box<dyn Future<Output = Result<Fetched>> + Send>>;
+/// What an add came to: librqbit's answer, and the torrent's files as they were before librqbit read any.
+pub(super) type Fetched = (AddTorrentResponse, notes::Before);
 
 pub(super) enum Message {
     Add {
@@ -127,7 +129,7 @@ pub(super) enum Message {
         /// The task that ended: an id's torrent can be fetched by a later task than this (a Remove,
         /// then its undo), whose end this isn't.
         task: tokio::task::Id,
-        added: Result<AddTorrentResponse>,
+        added: Result<Fetched>,
     },
     /// The watcher saw these paths removed or renamed.
     FilesChanged(Vec<PathBuf>),
@@ -393,7 +395,7 @@ pub(super) struct Unnoted {
 }
 
 impl Unnoted {
-    /// A torrent new to librqbit: nothing had, nothing saved, and no file known before its first check.
+    /// A torrent new to librqbit: nothing had, nothing saved, and no file known until its add brings them.
     pub(super) fn new() -> Self {
         Self { saved: None, asked: false, before: notes::Before::new() }
     }
@@ -2428,10 +2430,10 @@ impl Actor {
 
     /// Torrent `id`'s add task ended with `added`: [`add::decide`], from what the add was when it
     /// ended, says what it came to.
-    async fn add_finished(&mut self, id: TorrentId, task: tokio::task::Id, added: Result<AddTorrentResponse>) {
+    async fn add_finished(&mut self, id: TorrentId, task: tokio::task::Id, added: Result<Fetched>) {
         let added = match added {
-            Ok(AddTorrentResponse::Added(_, t) | AddTorrentResponse::AlreadyManaged(_, t)) => Ok(t),
-            Ok(AddTorrentResponse::ListOnly(_)) => Err(anyhow!("unexpected list-only response")),
+            Ok((AddTorrentResponse::Added(_, t) | AddTorrentResponse::AlreadyManaged(_, t), before)) => Ok((t, before)),
+            Ok((AddTorrentResponse::ListOnly(_), _)) => Err(anyhow!("unexpected list-only response")),
             Err(e) => Err(e),
         };
         // Fetching while its torrent is in the list with this task's add under way; else it was
@@ -2446,8 +2448,8 @@ impl Actor {
         }
         let ended = if added.is_ok() { add::Ended::Added } else { add::Ended::Failed };
         let Ok(stage) = add::decide(&stage, &add::Event::Observed(add::Observed::Ended(ended)));
-        let handle = match (stage, added) {
-            (add::State::Done, Ok(handle)) => handle,
+        let (handle, before) = match (stage, added) {
+            (add::State::Done, Ok(added)) => added,
             (add::State::Failed, Err(e)) => {
                 let torrent = self.torrents.get_mut(&id).expect("it was fetching");
                 torrent.lib = lib::Lib::Out;
@@ -2456,7 +2458,7 @@ impl Actor {
             }
             // Removed while the add finished: take it back out, if librqbit still has this very torrent
             // and none is listed under its id (a Remove's own delete is usually there first).
-            (add::State::Orphan, Ok(handle)) => {
+            (add::State::Orphan, Ok((handle, _))) => {
                 let held = self.session.get(TorrentIdOrHash::Id(handle.id())).is_some_and(|t| Arc::ptr_eq(&t, &handle));
                 let world = add::World { running: false, listed: self.torrents.contains_key(&id), held };
                 if add::next(&stage, &world) == Some(add::Do::TakeBackOut)
@@ -2478,6 +2480,9 @@ impl Actor {
             }
         };
         let torrent = self.torrents.get_mut(&id).expect("it was fetching");
+        if let Some(unnoted) = &mut torrent.unnoted {
+            unnoted.before = before;
+        }
         // Its info is the record's from now on: its .torrent is kept with it, in the same save.
         let info = handle.with_metadata(|m| Info::parse(&m.torrent_bytes)).and_then(|info| info);
         match info {
@@ -3183,7 +3188,7 @@ pub(super) async fn add_into(
     destination: AbsolutePath,
     download_dir: PathBuf,
     guard: Guard,
-) -> Result<AddTorrentResponse> {
+) -> Result<Fetched> {
     add_from(session, id, add, destination, download_dir, guard, Vec::new()).await
 }
 
@@ -3196,7 +3201,7 @@ pub(super) async fn add_from(
     download_dir: PathBuf,
     guard: Guard,
     peers: Vec<std::net::SocketAddr>,
-) -> Result<AddTorrentResponse> {
+) -> Result<Fetched> {
     let list =
         AddTorrentOptions { list_only: true, paused: true, initial_peers: Some(peers).filter(|p| !p.is_empty()), ..Default::default() };
     let listed = session.add_torrent(add, Some(list)).await?;
@@ -3212,8 +3217,11 @@ pub(super) async fn add_from(
     }
     let output_folder = destination.join(own_folder);
     // Never into a place an undo is putting files back to (#371): it waits till that's over.
-    let paths = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
-    guard.places().claim(id, paths).await;
+    let paths: Vec<PathBuf> = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
+    guard.places().claim(id, paths.clone()).await;
+    // Before librqbit's add, which starts its check: what the notes of the files it ends up noting keep
+    // (rule 10).
+    let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
     let all: Vec<usize> = (0..listed.info.iter_file_lengths().count()).collect();
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
@@ -3228,7 +3236,8 @@ pub(super) async fn add_from(
         output_folder: Some(output_folder),
         ..Default::default()
     };
-    session.add_torrent(AddTorrent::from_bytes(listed.torrent_bytes), Some(opts)).await
+    let added = session.add_torrent(AddTorrent::from_bytes(listed.torrent_bytes), Some(opts)).await?;
+    Ok((added, before))
 }
 
 /// How librqbit's error for a torrent breaks it. librqbit hands over only the text, so a full disk
