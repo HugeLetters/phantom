@@ -309,7 +309,11 @@ impl Actor {
             torrent.reading_off.insert(i);
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
+            #[cfg(test)]
+            let gate = self.off_reads.clone();
             tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                gate.wait();
                 let read = read_off(&info, i, &path, now, noted, &paths, &destination, &stub);
                 let _ = inbox.blocking_send(Message::OffRead { id, index: i, read });
             });

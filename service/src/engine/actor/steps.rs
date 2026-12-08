@@ -666,10 +666,16 @@ impl Actor {
         self.go_on_moving();
         // What was held while librqbit sampled its torrent's pieces, or while a move a start
         // finishes moved it, goes on once that's over.
-        let over: Vec<(u64, TorrentId)> = self.held.iter().copied().filter(|(_, id)| !self.holds(*id)).collect();
+        // What was held while its files set Off were read goes on once they're read.
+        let over: Vec<(u64, TorrentId)> = self
+            .held
+            .iter()
+            .copied()
+            .filter(|(seq, id)| !self.holds(*id) && !(self.reading_off(*id) && self.reads_off(*seq, *id)))
+            .collect();
         for (seq, id) in over {
             self.held.remove(&(seq, id));
-            self.start_now(seq, id).await;
+            self.start(seq, id).await;
         }
         while let Some(todo) = self.steps.next() {
             // Killed as a crash: nothing more is carried out, as nothing would be.
@@ -730,12 +736,35 @@ impl Actor {
     /// torrent librqbit is reading the saved pieces of (resuming: at a start, after an undo or a
     /// let-go) is held until that's over, as behind a step running on its lane: it shows done already
     /// (`::undo::view`), and what comes after waits behind it.
+    ///
+    /// One that reads or writes its files decides from which of them are the torrent's, so it waits too for
+    /// the reads of its files set Off (rule 6): its look at them starts any due, and what they found is let
+    /// go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
+    /// doesn't answer: [`Actor::start_now`] refuses it at once (#835).
     async fn start(&mut self, seq: u64, id: TorrentId) {
-        if self.holds(id) {
+        let reads = self.reads_off(seq, id);
+        if reads {
+            self.read_off_files(id);
+        }
+        if !self.holds(id) && reads {
+            self.let_go_of(id, Some(seq)).await;
+        }
+        if self.holds(id) || (reads && self.reading_off(id)) {
             self.held.insert((seq, id));
             return;
         }
         self.start_now(seq, id).await;
+    }
+
+    /// Whether step `seq`'s part on torrent `id` waits for the reads of its files set Off ([`Actor::start`]).
+    fn reads_off(&self, seq: u64, id: TorrentId) -> bool {
+        let Some(step) = self.steps.machine().steps.get(&seq) else { return false };
+        touches(&step.what, id).0.is_some() && self.silent(id).is_none()
+    }
+
+    /// Whether a read of one of torrent `id`'s files set Off is under way.
+    fn reading_off(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| !t.reading_off.is_empty())
     }
 
     /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or a move a
@@ -758,26 +787,7 @@ impl Actor {
         let Some(step) = self.steps.machine().steps.get(&seq).cloned() else { return };
         // What reads or writes its files waits for no drive that doesn't answer (#835): refused, as for
         // a destination out of reach, and nothing is written to it. Pause and the rest go on.
-        let (touches, part) = match &step.what {
-            What::Action(parts) => match parts.get(&id) {
-                Some(Part::Doing(running)) => match running.action {
-                    UndoAction::Delete => (Some(proto::Action::Delete), true),
-                    UndoAction::TrashFiles { .. } => (Some(proto::Action::TrashFiles), true),
-                    UndoAction::Rename => (Some(proto::Action::Rename), true),
-                    UndoAction::Remove => (None, true),
-                },
-                Some(Part::Over(_)) | None => (None, true),
-            },
-            What::Undo { .. } => (None, true),
-            What::Command(
-                command @ (TorrentCommand::Move { .. }
-                | TorrentCommand::Replace
-                | TorrentCommand::Resume
-                | TorrentCommand::Check
-                | TorrentCommand::CancelCheck),
-            ) => (Some(command.action()), false),
-            What::Command(_) => (None, false),
-        };
+        let (touches, part) = touches(&step.what, id);
         if let Some(action) = touches
             && let Some(reason) = self.silent(id)
         {
@@ -1016,5 +1026,30 @@ impl view::Torrents<Running, undo::Entry> for Actor {
             Back::Files { previous, .. } => view::Undoing::Restores { previous: previous.iter().map(|(i, p, _)| (*i, *p)).collect() },
             Back::Renamed { .. } => view::Undoing::Renames,
         }
+    }
+}
+
+/// Whether `what`'s part on torrent `id` reads or writes its files (which action, for a refusal), and
+/// whether it's a part of an action or an undo (else a command).
+fn touches<E>(what: &What<Running, E, TorrentCommand>, id: TorrentId) -> (Option<proto::Action>, bool) {
+    match what {
+        What::Action(parts) => match parts.get(&id) {
+            Some(Part::Doing(running)) => match running.action {
+                UndoAction::Delete => (Some(proto::Action::Delete), true),
+                UndoAction::TrashFiles { .. } => (Some(proto::Action::TrashFiles), true),
+                UndoAction::Rename => (Some(proto::Action::Rename), true),
+                UndoAction::Remove => (None, true),
+            },
+            Some(Part::Over(_)) | None => (None, true),
+        },
+        What::Undo { .. } => (None, true),
+        What::Command(
+            command @ (TorrentCommand::Move { .. }
+            | TorrentCommand::Replace
+            | TorrentCommand::Resume
+            | TorrentCommand::Check
+            | TorrentCommand::CancelCheck),
+        ) => (Some(command.action()), false),
+        What::Command(_) => (None, false),
     }
 }
