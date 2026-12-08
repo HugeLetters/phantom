@@ -1005,7 +1005,18 @@ impl view::Torrents<Running, undo::Entry> for Actor {
                 // Back as it was while what it did is undone: in the phase its Delete came from.
                 let state = self.torrents.get(&running.id).and_then(|t| match &t.lifecycle.phase {
                     lifecycle::Phase::Deleting { .. } => Some(t.lifecycle.as_it_was()),
-                    _ => None,
+                    lifecycle::Phase::FetchingInfo
+                    | lifecycle::Phase::FetchFailed { .. }
+                    | lifecycle::Phase::CheckDue { .. }
+                    | lifecycle::Phase::Checking { .. }
+                    | lifecycle::Phase::Ready
+                    | lifecycle::Phase::Unchecked
+                    | lifecycle::Phase::FilesDontMatch { .. }
+                    | lifecycle::Phase::DestinationUnavailable { .. }
+                    | lifecycle::Phase::Error { .. }
+                    | lifecycle::Phase::DeleteFailed { .. }
+                    | lifecycle::Phase::Deleted
+                    | lifecycle::Phase::Moving { .. } => None,
                 });
                 view::Acting::Leaves { was: running.listed.as_ref().map(|s| view::Was { info: &s.info, state }) }
             }

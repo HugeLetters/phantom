@@ -63,7 +63,7 @@
       full workspace, clippy or the Windows check locally unless CI is down. Only what CI can't do stays local:
       stills and GIFs (step 5), measurements, Linux desktop checks, installing a build.
    1b. *Early feedback, optional:* before pushing, `scripts/heavy.sh --if-free <seconds> cargo nextest
-      run --workspace` (and `cargo clippy --workspace --all-targets`) takes a slot only if one is
+      run --workspace` (and `cargo clippy --workspace --all-targets -- -D warnings`: a warning fails, as in CI) takes a slot only if one is
       free right now; otherwise it exits 75 at once and you rely on CI. A quiet machine finishes the
       suite in about a minute, CI in 5–12. It never replaces CI.
    2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
