@@ -64,11 +64,10 @@ only the phase and is never refused.
 
 **Note**:
 Phantom's record of which file at a path is a torrent's own, and why: Phantom made it, a check
-read it and found enough of it (a piece where none was had, else every piece that was had of it,
-plus any more, whatever their bytes add up to; a piece
-made of zero bytes alone counts for nothing, as any file of zeros holds it, nor does one read from
-what Phantom kept aside of the file where the file itself holds other bytes or none (past its
-end)), or the person chose
+read it and found it the torrent's (no other bytes, and a piece that matches; a piece made of zero
+bytes alone counts for nothing, as any file of zeros holds it, nor does one read from what Phantom
+kept aside of the file where the file itself holds other bytes or none (past its end); ADR 0015), or
+the person chose
 **Replace**. It names the file (its disk, inode and when it was made), not what's in it,
 and keeps its size and modified time as last seen with what the torrent has (a time within its file
 system's tick isn't kept). A torrent's file noted and gone is missing, whatever was had of it; one at

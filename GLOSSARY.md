@@ -66,9 +66,9 @@ _Avoid_: stopped (that's Paused or Done), no progress, unknown, 0%
 
 **Files don't match**:
 A torrent halted because a file at one of its paths isn't its own: Phantom never made it there, and
-the check that read it found too little of it (none of its pieces where the torrent had none of the
-file, else less than it had; a piece made of zero bytes alone counts for nothing, as any file of
-zeros holds it), or it's another file's too (a hard link) while the torrent hasn't all of it. Nothing writes into such a file; only an empty file with nothing known of it is downloaded
+the check that read it found other bytes in it, or, with no note naming it, zeros alone and no piece
+that matches (a piece made of zero bytes alone proves nothing, as any file of zeros holds it; ADR
+0015), or it's another file's too (a hard link) while the torrent hasn't all of it. Nothing writes into such a file; only an empty file with nothing known of it is downloaded
 into. Its Status reads **Files don't match** while any file doesn't, else **Missing files** for
 those gone; the details pane marks each file "Doesn't match" or "Missing". No notice is told, then
 or at a launch: the row and the pane say it. **Check** checks it again, **Replace** puts

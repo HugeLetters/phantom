@@ -2203,7 +2203,8 @@ impl Model {
             p.went_replaced = std::array::from_fn(|f| disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i, _) if i != inodes[f]));
             // Taken out of librqbit, which a partly deleted one isn't: it's stopped there.
             p.out |= !p.delete_failed;
-            // What it had of a missing file stays (shown uncounted): the next check's bar (#767).
+            // What it had of a missing file stays (shown uncounted): some of it was had, so it's still
+            // Missing files once back, as the engine's record keeps it (#767, `lifecycle::disk`).
             p.had_unknown = p.checking;
             p.checking = false;
             // Partly deleted, it stays unchecked while away, and once back (#645).
@@ -2287,8 +2288,8 @@ impl Model {
                 continue;
             }
             // Away: none is counted till it's back and checked, but what it had of the files it gets is
-            // still the next check's bar (#767). Those that weren't its own aren't kept either: the next
-            // Check finds them again (rule 3, #884).
+            // kept, so one gone is still Missing files (#767). Those that weren't its own aren't kept
+            // either: the next Check finds them again (rule 3, #884).
             if p.unavailable {
                 p.reopens = false;
                 p.dont_match.clear();
@@ -2329,7 +2330,7 @@ impl Model {
                 }
                 // Its files that weren't its own are found again by the check, if there's one (#374).
                 p.dont_match.clear();
-                // Not of a file missing: it isn't added, and what it had of it is the next check's bar (#767).
+                // Not of a file missing: it isn't added, and what it had of it keeps it Missing files (#767).
                 if checked {
                     let missing = &p.missing;
                     p.have = std::array::from_fn(|f| if missing.contains(&f) { p.have[f] } else { read[f] });
