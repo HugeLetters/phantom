@@ -153,10 +153,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     of yours beside the files an undone Delete puts back, say) stays yours until the next Check.
 
     Whenever Phantom adds a torrent back with its saved pieces, other than at a start (a cancelled
-    Check, a Move, letting go of an Off file, a drive back, ⌘Z), the same compare runs first. A file
-    that's still the one noted but changed since (edited in place) has only its pieces checked again:
-    those that still match are kept, the rest are no longer offered, and the file is judged as a Check
-    judges it (rule 2). Another file at its path still gets a Check.
+    Check, a Move, a Move to Trash, letting go of an Off file, a drive back, ⌘Z), the same compare
+    runs first. A file that's still the one noted but changed since (edited in place) has only its
+    pieces checked again: those that still match are kept, the rest are no longer offered, and the
+    file is judged as a Check judges it (rule 2). Another file at its path still gets a Check.
 
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
     is in place, and a Delete cut short is finished. Its undo is on the stack. If it can't finish at start (its drive

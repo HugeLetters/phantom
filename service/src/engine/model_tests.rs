@@ -517,7 +517,7 @@ struct Pack {
     /// Added to librqbit in this step, which opens its files afresh.
     reopens: bool,
     /// Out of librqbit since a restart, a Move or its destination going (one partly deleted stays in
-    /// it), until it's checked or added again: a file at its path that isn't the one noted (replaced by
+    /// it), or while its files don't match (#646), until it's checked or added again: a file at its path that isn't the one noted (replaced by
     /// hand since) shows none of what was had of it until a check reads it (the engine's
     /// `Torrent::replaced`, ADR 0014: nothing records which files were missing). Back with files
     /// missing, it stays out (#716). So does one whose destination is away (`unavailable`), partly
@@ -1001,7 +1001,13 @@ impl Pack {
         }
         // Those not its own stay so while they're there (#374); one gone, or set Off, is judged as any.
         let off = self.off;
+        let stopped = !self.dont_match.is_empty();
         self.dont_match.retain(|&f| !off[f] && disk[f] != OnDisk::Absent);
+        // Out of librqbit while its files didn't match (#646): the last one gone or set Off, it's added
+        // back with its saved pieces (rule 10's compare, [`Model::reopen`]).
+        if stopped && self.dont_match.is_empty() {
+            self.out = true;
+        }
         // One never had nor noted isn't missing: it's made as it's let run (#374, #385).
         let gone: Vec<usize> = (0..FILES).filter(|&f| self.gone(disk, f)).collect();
         if self.missing.is_empty() {
@@ -1189,8 +1195,11 @@ impl Model {
                     // free (rule 6, `let_go_off_and_gone`).
                     p.missing.remove(file);
                     // Not its own, set Off: it doesn't get it, so that file no longer stops it (the
-                    // engine's next size check); a Delete still leaves it where it is (`left`).
-                    p.dont_match.remove(file);
+                    // engine's next size check); a Delete still leaves it where it is (`left`). The last
+                    // one, it's added back as by a size check (`Pack::size_check`).
+                    if p.dont_match.remove(file) && p.dont_match.is_empty() {
+                        p.out = true;
+                    }
                 } else {
                     // Its stub goes (rule 6): the file at its own path is its file again.
                     let unstubbed = changed && p.unstub(*file);
@@ -3700,22 +3709,6 @@ impl Model {
             if (0..FILES).any(|f| p.off[f] && p.have[f].any() && gone(f)) {
                 continue;
             }
-            // The file librqbit has open of one it gets is gone from its path (the person's, deleted by
-            // hand, which nothing called missing), or another is there (put there by hand while it was
-            // stopped, its files not matching: #691): the grant finds it isn't the file the check read,
-            // and it's checked again.
-            let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
-            if (0..FILES)
-                .any(|f| !p.off[f] && !p.granted[f] && p.open[f].is_some_and(|open| disk[f] == OnDisk::Absent || open != inodes[f]))
-            {
-                p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held);
-                // Added again, it has its files open as they are; once its check ends it's let run.
-                p.reopens = false;
-                p.open = std::array::from_fn(|f| (self.disk[p.pack][f] != OnDisk::Absent).then_some(self.inodes[p.pack][f]));
-                if !p.runs() {
-                    continue;
-                }
-            }
             // One a note names that's gone isn't made: the grant refuses it, and a size check finds it
             // Missing files (#757).
             if (0..FILES).any(|f| !p.off[f] && self.disk[p.pack][f] == OnDisk::Absent && p.noted[f] != Note::None) {
@@ -5567,6 +5560,26 @@ fn a_torrent_running_again_once_the_persons_file_went_to_the_trash_is_checked_fo
         PutBack { pack: 1, file: 2 },
         TrashFiles { id: 0, files: vec![0] },
         Burst(vec![HoldTrash, Delete(0)]),
+    ]);
+}
+
+/// #773 (`cc c2abe3ae…`): a torrent at Files don't match (file 2 the person's), its file 0, which a
+/// Delete took, put back from the Trash by hand (not the file noted, refused as changed); then file 2
+/// is moved to the Trash. Out of librqbit while its files didn't match, it's added back with its
+/// saved pieces, and rule 10's compare finds file 0 isn't the one noted: a check in full (#393),
+/// which finds it the torrent's own and downloads the rest. The model let it run unchecked, file 0
+/// left as the person's.
+#[test]
+fn a_move_to_trash_while_files_dont_match_checks_a_file_put_back_by_hand() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: true },
+        Add { pack: None, paused: false },
+        Overwrite { pack: 1, file: 2 },
+        Delete(0),
+        Add { pack: Some(1), paused: false },
+        PutBackByHand { pack: 1, file: Some(0) },
+        TrashFiles { id: 2, files: vec![2] },
     ]);
 }
 
