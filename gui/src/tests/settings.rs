@@ -4044,9 +4044,16 @@ fn a_sheets_undo_follows_the_rules(sheet: SheetKind) {
     assert_eq!((sheet.value)(&d), opened, "⌘Z does nothing with no step left");
     assert_eq!((sheet.before_value)(&d), before, "and takes nothing older");
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo", "Edit ▸ Undo names nothing");
+    // The main window's palette offers Undo as ⌘Z would take it, as Edit ▸ Undo does.
+    let listed = |d: &Desk| {
+        let undo = crate::commands::Command::App(crate::commands::InApp::Undo);
+        crate::model::palette::entries(&d.main.state).iter().any(|e| matches!(e.kind, crate::model::palette::Kind::Action(c) if c == undo))
+    };
+    assert!(!listed(&d), "nor does the palette offer it");
     for i in 0..3 {
         (sheet.step)(&mut d, i);
     }
+    assert!(listed(&d), "the palette offers the sheet's own step");
     let after = (sheet.value)(&d);
     (sheet.done)(&mut d);
     assert!(d.settings.find(sheet.key).is_none(), "Done closes it");

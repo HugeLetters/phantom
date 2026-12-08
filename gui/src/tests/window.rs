@@ -764,6 +764,28 @@ fn a_click_on_a_toggle_acts_on_its_torrent_only_and_leaves_the_selection() {
     assert_eq!(crate::model::selected_torrents(&rt.state.table), [2]);
 }
 
+/// A row's toggle is offered as its command is for its torrent alone, as the row menu and Space offer
+/// it: a running torrent whose Delete left some of its files (Error, Not trashed) can't Resume, part
+/// of it being gone, but can Pause, so its ❚❚ pauses it, and then shows ▶, greyed.
+#[test]
+fn a_toggle_is_offered_as_its_command_is_for_its_torrent() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Album")]).trash_partly("Album"));
+    resize(&mut rt, 960.0, 600.0);
+    tap(&mut rt, "rows/0");
+    rt.key(crate::shortcuts::keys(crate::commands::OnTorrents::Delete)[0].event());
+    settle(&mut rt);
+    let t = find_torrent(&rt, 0);
+    assert!(matches!(t.status, Status::Error { failure: TorrentFailure::NotTrashed { .. } }), "{:?}", t.status);
+    assert!(t.actions.does(proto::Action::Pause) && !t.actions.does(proto::Action::Resume), "{:?}", t.actions);
+    assert_eq!(toggle(&rt, 0).as_deref(), Some("Pause"));
+    assert_eq!(button_of(&rt, 0).opacity, 1.0, "not greyed");
+    tap(&mut rt, "rows/0/toggle");
+    let t = find_torrent(&rt, 0);
+    assert!(!t.actions.does(proto::Action::Pause), "paused: {:?}", t.actions);
+    assert_eq!(toggle(&rt, 0).as_deref(), Some("Resume"), "and it shows what it would do next");
+    assert!(button_of(&rt, 0).opacity < 1.0, "greyed: part of it is gone");
+}
+
 /// Where the service lists neither Pause nor Resume (a torrent whose info couldn't be fetched) the
 /// row's toggle is the same button greyed: a click on it does nothing and doesn't select the row, it
 /// has no hover or press state, and its tip is the status word. Its icon is what it would do: ❚❚ where it isn't known stopped.
@@ -777,7 +799,12 @@ fn a_toggle_the_service_lists_no_action_for_is_shown_disabled() {
     resize(&mut rt, 960.0, 600.0);
     tap(&mut rt, "rows/0");
     let neither = rt.state.torrents.iter().find(|t| t.id == 1).unwrap();
-    assert!(crate::model::row_toggle(neither).is_none(), "the service lists neither: {:?}", neither.actions);
+    assert_ne!(
+        crate::commands::row_toggle(&rt.state, neither).1,
+        crate::commands::Offer::Enabled,
+        "the service lists neither: {:?}",
+        neither.actions
+    );
 
     let off = button_of(&rt, 1);
     assert_eq!(off.help.as_deref(), Some("Error"), "its tip says why");

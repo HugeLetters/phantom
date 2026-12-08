@@ -298,6 +298,29 @@ fn space_toggles_the_selection_by_the_focused_torrent() {
     assert!([1, 2, 3].iter().all(|id| status(&rt, *id) != Status::Paused), "nothing selected, nothing done");
 }
 
+/// A torrent another client removed while it was selected: the selection still names it, but no
+/// command is offered for it, so its keys send nothing and Edit ▸ Copy is the plain Copy, greyed, as
+/// the Torrent menu greys Remove: a key and a menu item do what `Command::offer` says.
+#[test]
+fn the_keys_and_edit_copy_offer_nothing_for_a_selected_torrent_gone_from_the_list() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "Album"), torrent(1, "Beta")]);
+    let probe = service.probe();
+    let mut rt = app(service);
+    select(&mut rt, 1);
+    rt.update(|s, _| crate::model::command(&mut *s.service, &[1], proto::TorrentCommand::Remove));
+    settle(&mut rt);
+    assert!(rt.state.torrents.iter().all(|t| t.id != 1), "gone from the list");
+    assert_eq!(crate::model::selected_torrents(&rt.state.table), [1], "and still selected");
+    let sent = probe.commands().len();
+    for command in [OnTorrents::Remove, OnTorrents::Delete, OnTorrents::CopyMagnet] {
+        press(&mut rt, crate::shortcuts::keys(command)[0].event());
+    }
+    assert_eq!(probe.commands()[sent..], [], "no key sent a command");
+    assert!(rt.copy_request.take().is_none(), "nothing copied");
+    assert_eq!(menu(&rt.state, MAIN, "Edit")[2], "Copy  ⌘C  (greyed)");
+    assert!(!enabled(&rt.state, MAIN, "remove"));
+}
+
 #[test]
 fn an_error_counts_as_running() {
     let failure = proto::TorrentFailure::DiskFull;

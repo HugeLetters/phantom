@@ -252,8 +252,18 @@ impl<'a> Context<'a> {
             files: selected_in_pane(&s.table, &s.torrents, &s.pane),
             looked: s.looked.clone(),
             mounted: Some(&s.mounted),
-            undo: s.changes.state.top().is_some(),
+            undo: crate::changes::can_undo(s),
             ..Context::empty(Which::Main, focus)
+        }
+    }
+
+    /// The main window's, as if torrent `t` alone were selected: what its row's toggle acts on.
+    pub fn row(s: &'a Phantom, t: &'a TorrentInfo) -> Context<'a> {
+        Context {
+            selected: Selected { torrents: vec![t] },
+            files: None,
+            put_back: put_back(t).then_some(t.id).into_iter().collect(),
+            ..Context::main(s, Focus::List)
         }
     }
 
@@ -607,6 +617,16 @@ pub fn on_torrents_offered(s: &Phantom) -> Vec<(OnTorrents, Offer)> {
     let ctx = Context::main(s, Focus::List);
     let offered = OnTorrents::ALL.into_iter().map(|c| (c, Command::from(c).offer(&ctx)));
     offered.filter(|(_, offer)| matches!(offer, Offer::Enabled | Offer::PutBack)).collect()
+}
+
+/// What row `t`'s toggle stands for ([`crate::model::toggle_icon`]: Pause or Resume), and how
+/// it's offered for that torrent alone ([`Context::row`]): a click does it only where Enabled.
+pub fn row_toggle(s: &Phantom, t: &TorrentInfo) -> (OnTorrents, Offer) {
+    let command = match crate::model::toggle_icon(t) {
+        Action::Pause => OnTorrents::Pause,
+        _ => OnTorrents::Resume,
+    };
+    (command, Command::from(command).offer(&Context::row(s, t)))
 }
 
 /// What Space and Torrent ▸ Resume or Pause do to the selection, by its focused torrent (the

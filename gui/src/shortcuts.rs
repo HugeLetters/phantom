@@ -36,9 +36,9 @@
 
 use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
-use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, toggle};
+use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, on_torrents, toggle};
 use crate::menu::{Menu, Open};
-use crate::model::{Phantom, look_at_file, remove_selected, selected_torrents};
+use crate::model::{Phantom, look_at_file};
 use crate::overlay::{self, Shortcuts};
 use crate::platform::{Show, open_torrents, press_torrents};
 use crate::ui::Entry;
@@ -308,7 +308,7 @@ pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !TOGGLE_KEY.matches(ev) || overlay::blocks_keys(s, Shortcuts::List) {
         return false;
     }
-    if let Some(command) = toggle(s).filter(|c| s.mounted.offers(*c) && !tx.key_repeat()) {
+    if let Some(command) = toggle(s).filter(|c| on_torrents(s).contains(c) && !tx.key_repeat()) {
         crate::commands::run_on_torrents(s, command, tx);
     }
     true
@@ -330,27 +330,14 @@ pub fn on_file_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// What a torrent command's key does to the selection: Open and Reveal for every one selected,
-/// looking at the disk first, Remove and Delete for every one selected (only where it applies to
-/// them all, as the menu offers it). The others have no key.
+/// What a torrent command's key does to the selection: Open and Reveal looking at the disk first;
+/// each only where it's offered (`Command::offer`), as the row menu offers it.
 fn run(s: &mut Phantom, command: OnTorrents, tx: &mut Tx) {
     match command {
         OnTorrents::Open => press_torrents(s, Show::Open),
         OnTorrents::Reveal => press_torrents(s, Show::Reveal),
-        OnTorrents::Remove => remove_all(s, proto::Action::Remove),
-        OnTorrents::Delete => remove_all(s, proto::Action::Delete),
-        OnTorrents::CopyMagnet => crate::model::copy_magnet(s, tx),
-        other => unreachable!("{other:?} has no key"),
-    }
-}
-
-/// Removes (or deletes) the selection at once, only where `action` applies to every one selected,
-/// as the row menu offers it.
-fn remove_all(s: &mut Phantom, action: proto::Action) {
-    let selected = selected_torrents(&s.table);
-    let all = !selected.is_empty() && s.torrents.iter().filter(|t| selected.contains(&t.id)).all(|t| t.actions.does(action));
-    if all {
-        remove_selected(s, action == proto::Action::Delete);
+        other if on_torrents(s).contains(&other) => crate::commands::run_on_torrents(s, other, tx),
+        _ => {}
     }
 }
 
