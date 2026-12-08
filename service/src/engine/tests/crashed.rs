@@ -82,9 +82,14 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
     }
     let own: Vec<Vec<u8>> = gone.iter().map(|name| std::fs::read(file(dir, name)).unwrap()).collect();
     let remove = |base: &Path| gone.iter().for_each(|name| std::fs::remove_file(base.join("pack").join(name)).unwrap());
+    // A file appears whole: written beside the torrent, then renamed into place. A plain `write` creates
+    // it empty first, and a size check landing in that gap judges an empty file where the own one went
+    // (Files don't match at once, for good: nothing re-judges it), so a wait for its check (#957) never ends.
     let put_there = || {
         for (name, own) in gone.iter().zip(&own) {
-            std::fs::write(file(dir, name), put_bytes(put, own)).unwrap();
+            let staged = dir.join("staged");
+            std::fs::write(&staged, put_bytes(put, own)).unwrap();
+            std::fs::rename(&staged, file(dir, name)).unwrap();
         }
     };
     let is_away = |s: &Status| matches!(s, Status::DestinationUnavailable { .. });
