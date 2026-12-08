@@ -1297,7 +1297,11 @@ impl Sut {
             self.engine().inspect(|actor| under_way(actor).map(|e| (e.info_hash.clone(), e.id, e.put_back.clone(), stash_of(&e)))),
         );
         let told = self.model.values().all(|(_, stage, _)| *stage == Stage::Told);
-        let (Some((hash, id, items, stash)), Some(undoing), true) = (under_way, self.undoing.take(), told) else { return };
+        // The undo's handle is taken only once the kill goes ahead: one that ended on its own before is
+        // left for `undo_ends`, which puts its torrent back in the model (dropping it left the engine
+        // listing a torrent the model had gone without, `the list`, #951).
+        let (Some((hash, id, items, stash)), true) = (under_way, told) else { return };
+        let Some(undoing) = self.undoing.take() else { return };
         // Lost while it was held, or now.
         let lose_stash = lose_stash && stash.is_some() || self.stash_lost.take().is_some();
         let pack = self.hashes.iter().position(|h| *h == hash).expect("a pack's");
