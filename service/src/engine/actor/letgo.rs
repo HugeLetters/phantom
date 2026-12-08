@@ -117,6 +117,13 @@ impl Actor {
         let files = self.off_gone(id);
         let changes = self.off_changes(id);
         #[cfg(test)]
+        crate::engine::probe(format!(
+            "let_go_of id={id} files={files:?} changes={:?} phase={:?} there={:?}",
+            changes.iter().map(|(i, c)| (*i, matches!(c, OffChange::Stub(_)))).collect::<Vec<_>>(),
+            self.torrents[&id].lifecycle.phase,
+            self.torrents[&id].there
+        ));
+        #[cfg(test)]
         if self.letting_go_held {
             return;
         }

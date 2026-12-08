@@ -7926,3 +7926,72 @@ fn probe_loop_a2() {
         150,
     );
 }
+
+#[test]
+fn probe_loop_a2b() {
+    use Step::*;
+    probe_loop(
+        vec![
+            Add { pack: Some(1), paused: true },
+            Add { pack: Some(0), paused: false },
+            PutBack { pack: 1, file: 2 },
+            Check(1),
+            SetPriority { id: 0, file: 1, priority: Priority::Off },
+            Burst(vec![Relocate { pack: 1 }, Put { pack: 1, file: 1, what: OnDisk::Junk }, Move(0)]),
+            Check(0),
+            Put { pack: 0, file: 2, what: OnDisk::Half },
+            Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+            Burst(vec![Edit { pack: 0, file: 1 }, Remove(1)]),
+            Undo,
+            TrashFiles { id: 2, files: vec![0, 1, 2] },
+            Delete(2),
+        ],
+        150,
+    );
+}
+
+#[test]
+fn probe_loop_a2c() {
+    use Step::*;
+    probe_loop(
+        vec![
+            Add { pack: Some(1), paused: true },
+            Add { pack: Some(0), paused: false },
+            PutBack { pack: 1, file: 2 },
+            Check(1),
+            SetPriority { id: 0, file: 1, priority: Priority::Off },
+            Burst(vec![Relocate { pack: 1 }, Put { pack: 1, file: 1, what: OnDisk::Junk }, Move(0)]),
+            Check(0),
+            Put { pack: 0, file: 2, what: OnDisk::Half },
+            Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+            Burst(vec![Edit { pack: 0, file: 1 }, Remove(1)]),
+            Undo,
+            TrashFiles { id: 2, files: vec![0, 1, 2] },
+            Delete(2),
+        ],
+        150,
+    );
+}
+
+#[test]
+fn probe_loop_a2d() {
+    use Step::*;
+    probe_loop(
+        vec![
+            Add { pack: Some(1), paused: true },
+            Add { pack: Some(0), paused: false },
+            PutBack { pack: 1, file: 2 },
+            Check(1),
+            SetPriority { id: 0, file: 1, priority: Priority::Off },
+            Burst(vec![Relocate { pack: 1 }, Put { pack: 1, file: 1, what: OnDisk::Junk }, Move(0)]),
+            Check(0),
+            Put { pack: 0, file: 2, what: OnDisk::Half },
+            Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
+            Burst(vec![Edit { pack: 0, file: 1 }, Remove(1)]),
+            Undo,
+            TrashFiles { id: 2, files: vec![0, 1, 2] },
+            Delete(2),
+        ],
+        150,
+    );
+}
