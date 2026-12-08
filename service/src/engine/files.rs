@@ -152,6 +152,10 @@ pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::d
 }
 
 /// [`unavailable`], asked of the drive itself, however long it takes.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "io::ErrorKind is non-exhaustive, with dozens of kinds; every one but those named means the folder can't be opened"
+)]
 pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
     if let Some(name) = disconnected_drive(destination) {
         return Some(Unavailable::DriveNotConnected { name });
@@ -164,10 +168,6 @@ pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
             std::io::ErrorKind::NotFound => Unavailable::FolderMissing { path },
             std::io::ErrorKind::PermissionDenied => Unavailable::NoPermission { path },
             std::io::ErrorKind::NotADirectory => Unavailable::NotAFolder { path },
-            #[expect(
-                clippy::wildcard_enum_match_arm,
-                reason = "io::ErrorKind is non-exhaustive and has dozens of kinds; every other one means the folder can't be opened"
-            )]
             _ => Unavailable::CantOpen { path },
         }),
     }

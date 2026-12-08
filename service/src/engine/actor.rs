@@ -1012,6 +1012,8 @@ impl Actor {
             | Message::Resume(..)
             | Message::Seeding(_)
             | Message::Undo(_) => {}
+            #[cfg(test)]
+            Message::Inspect(_) | Message::Kill(_) => {}
         }
         match message {
             Message::Add { prepared, paused, reply } => self.add(prepared, paused, reply),

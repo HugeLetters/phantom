@@ -592,13 +592,13 @@ enum NotOpened {
 }
 
 impl From<libsql::Error> for NotOpened {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "libsql::Error is a foreign enum of three dozen variants; all but a damaged database mean it's out of reach"
+    )]
     fn from(e: libsql::Error) -> Self {
         match e {
             libsql::Error::SqliteFailure(code, _) if damaged(code) => Self::Damaged(e.into()),
-            #[expect(
-                clippy::wildcard_enum_match_arm,
-                reason = "libsql::Error is a foreign enum of three dozen variants; all but a damaged database mean it's out of reach"
-            )]
             e => Self::Failed(e.into()),
         }
     }
