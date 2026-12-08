@@ -433,6 +433,43 @@ fn the_divider_drags_and_its_height_is_kept() {
     assert!((rect(&again, "details")[3] - after).abs() < 1.0, "the same after a restart");
 }
 
+/// The divider dragged to the top of the window takes the pane up to what the list keeps (its header
+/// and three rows), whatever the torrent holds: a pane of a few files grows past them. Let go, that
+/// height is kept and shown after a restart.
+#[test]
+fn the_divider_drags_the_pane_up_to_what_the_list_keeps() {
+    let kept = Kept_::new();
+    let service = || long_list(20, 8);
+    let mut rt = app(service());
+    rt.state.prefs = kept.prefs();
+    resize(&mut rt, 960.0, 900.0);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    let room = rect(&rt, "body")[3];
+    let before = rect(&rt, "details")[3];
+    let (x, y) = rt.find("divider").expect("a divider");
+    rt.pointer_down(x, y);
+    for step in 1..=20 {
+        rt.pointer_move(x, y - step as f32 * 50.0);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(x, y - 1000.0);
+    settle(&mut rt);
+    let after = rect(&rt, "details")[3];
+    let most = layout::pane_most(room);
+    assert!((after - most).abs() < 1.0, "dragged to the top: {before} → {after}, the list leaving {most} of {room}");
+    assert!((rect(&rt, "list")[3] - layout::LIST_MIN).abs() < 1.0, "the list keeps its header and three rows");
+    let height = kept.read().pane_height.expect("kept");
+    assert!((height - after).abs() < 1.0, "kept {height}");
+
+    let mut again = app(service());
+    again.state.prefs = kept.prefs();
+    resize(&mut again, 960.0, 900.0);
+    tap(&mut again, "rows/1");
+    settle(&mut again);
+    assert!((rect(&again, "details")[3] - after).abs() < 1.0, "the same after a restart");
+}
+
 /// Over a list of two torrents, a torrent of many files takes the room the list doesn't need, far
 /// past 40 %; over a long list it keeps to its share.
 #[test]
