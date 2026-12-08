@@ -7884,11 +7884,3 @@ fn an_edit_just_after_a_move_comes_after_its_resume() {
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
     ]);
 }
-
-/// PROBE (temporary): the replay above, 300 times, on CI's runners.
-#[test]
-fn probe_loop_b() {
-    for _ in 0..300 {
-        an_edit_just_after_a_move_comes_after_its_resume();
-    }
-}
