@@ -1,8 +1,9 @@
 //! Every command the app offers, each declared once (#33, #486): its name, the icon a theme draws
 //! for it, its keys, its keywords, where it can appear at all ([`Scope`]), when it can be done there
 //! (`when`) and what it does (`run`), in one [`Decl`]. The menu bar (`menu_bar`), the row menu, the
-//! file menu, the command palette, the empty list's hint, the tooltips and the keys (`shortcuts`)
-//! all read it, so a name, an icon, a key or a rule can't differ between two places. A new command
+//! file menu, the command palette, the empty list's hint, the tooltips, the keys (`shortcuts`) and
+//! each row's toggle ([`row_toggle`]) all read it, and each asks [`Command::offer`] whether it can
+//! be done, so a name, an icon, a key or a rule can't differ between two places. A new command
 //! is a variant and its arm in its kind's `decl`; `gui/RECIPES.md` lists the other places it touches.
 //!
 //! There are four kinds, each its own type, so a place offers only its own kind (the row menu holds
@@ -192,7 +193,8 @@ pub struct Context<'a> {
     pub looked: Looked,
     /// The commands the screen shown offers; none: every one.
     pub mounted: Option<&'a Mounted>,
-    /// There's a change to take back.
+    /// There's a change ⌘Z would take back (`changes::can_undo`): with a sheet over Settings open,
+    /// only one of its own steps.
     pub undo: bool,
     /// The window's palette has an entry to offer.
     pub palette: bool,
