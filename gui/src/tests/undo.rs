@@ -658,6 +658,29 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     assert_eq!(crate::commands::on_torrents(&rt.state), before, "back: all on again");
 }
 
+/// While an undo puts the selected torrent back, the menu bar's items for it are greyed and say why
+/// in their tips (on the Mac the menu bar's, elsewhere the main menu's); an enabled one has none.
+#[test]
+fn the_menu_bars_items_say_why_they_are_greyed() {
+    use crate::menu_bar::{Around, Menu, build};
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).undo_takes(1.0));
+    quiet(&mut rt);
+    remove_row(&mut rt, 0);
+    cmd_z(&mut rt);
+    settle(&mut rt);
+    tap(&mut rt, "rows/0");
+    let main = Around { front: Some(Which::Main), panel: false };
+    let item = |rt: &Runtime<Phantom>, id: &str| {
+        build(&rt.state, main).iter().flat_map(Menu::own).find(|o| o.id == id).unwrap_or_else(|| panic!("no {id}")).clone()
+    };
+    let check = item(&rt, "check");
+    assert!(!check.enabled, "greyed while it comes back");
+    assert_eq!(check.why.as_deref(), Some("Coming back from an Undo"));
+    assert_eq!(item(&rt, "add-file").why, None, "an enabled item has no tip");
+    wait(&mut rt, 1.5);
+    assert_eq!(item(&rt, "check").why, None, "back: on again, no tip");
+}
+
 /// #468's review: ⌘Z on a Delete of two torrents, both selected while they're put back. Their row
 /// menu, every item greyed (but Copy magnet link, which takes nothing from the service), stays open, as there's something to
 /// list; once they're back its items are on again.
