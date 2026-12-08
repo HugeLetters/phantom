@@ -7,6 +7,8 @@
 //! are on the same machine, so JSON's simplicity and debuggability win.
 
 pub mod files;
+mod magnet;
+pub use magnet::magnet;
 pub mod tolerant;
 
 use std::num::{NonZeroU16, NonZeroU32};
