@@ -48,7 +48,7 @@ use super::super::reuse;
 use super::super::store::Record;
 use super::super::trashed::Trashed;
 use super::super::undo::Stash;
-use super::{Actor, Message, Notes, Phase, lib};
+use super::{Actor, Event, Message, Notes, Phase, lib};
 
 /// What a read of a file set Off at its own path found (rule 6), off the actor. Memory only: a restart
 /// reads it again.
@@ -109,7 +109,8 @@ impl Actor {
     /// Takes torrent `id` out of librqbit and adds it back without the pieces of its files set Off
     /// and gone ([`Actor::off_gone`]), if it has any and it's free now (`own`: the step on its lane
     /// that lets go, a Move to Trash's, which counts as idle). Found while it isn't free, nothing is
-    /// recorded: the size check after it's free finds them again.
+    /// recorded: the size check after it's free finds them again. Free is judged again once its Off
+    /// files are looked at, so a look at its other files from before them doesn't let it go.
     pub(super) async fn let_go_of(&mut self, id: TorrentId, own: Option<u64>) {
         if !self.free(id, own) {
             return;
@@ -120,7 +121,21 @@ impl Actor {
         if self.letting_go_held {
             return;
         }
-        let Some(torrent) = self.torrents.get_mut(&id).filter(|_| !files.is_empty() || !changes.is_empty()) else { return };
+        if files.is_empty() && changes.is_empty() {
+            return;
+        }
+        // Its other files looked at again, after the Off ones just were: free (rule 3: none missing) as
+        // of a moment no earlier than what's let go of. A folder moved away whole is Missing files, not
+        // an Off file gone beside files still seen there, which an earlier look found (#773 3734cab8).
+        if let Some(seen) = self.size_checked(id)
+            && let Err(e) = self.event(id, Event::Observed(seen)).await
+        {
+            warn!(id, error = ?e, "failed to follow the torrent's files");
+        }
+        if !self.free(id, own) {
+            return;
+        }
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
         // A read gone stale (its file went since) made a stub that isn't the torrent's: it goes.
         for (&i, change) in &changes {
             if !matches!(change, OffChange::Stub(Some(_))) {
