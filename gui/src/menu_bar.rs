@@ -151,7 +151,7 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
                 ),
             ],
         },
-        edit(s, field, live, settings),
+        edit(s, &ctx, field, settings),
         torrent(s, &ctx, main && s.screen.files_focused && s.mounted.offers(commands::OnFiles::MoveToTrash)),
         view(s, live, around),
         Menu {
@@ -214,14 +214,17 @@ fn main_field(s: &Phantom) -> bool {
     s.palette.is_open() || (s.rename.id.is_some() && s.rename.field.focused) || s.magnet.focused || clash.is_some_and(|n| n.field.focused)
 }
 
-fn edit(s: &Phantom, field: bool, live: bool, settings: bool) -> Menu {
-    let selected = !selected_torrents(&s.table).is_empty() && s.mounted.offers(OnTorrents::CopyMagnet);
-    let copies = live && !field && selected;
+/// ⌘C and ⌘Z are a field's while one has the focus; else Copy is Copy Magnet Link and Undo the
+/// app's, as `Command::offer` offers them.
+fn edit(s: &Phantom, ctx: &Context, field: bool, settings: bool) -> Menu {
+    let live = ctx.live();
+    let offered = |c: Command| c.offer(ctx) == Offer::Enabled;
+    let copies = !field && offered(OnTorrents::CopyMagnet.into());
     let list = live && !field;
     // A main window's field has its own undo; Settings' only while it's edited (`menu_title`).
     let undo = if field && !settings { client::display::app::undo().to_owned() } else { crate::changes::menu_title(s) };
-    let undoes = field || (live || settings) && crate::changes::can_undo(s);
-    let copy = if copies { title_case(client::display::app::copy_magnet_choice(selected_torrents(&s.table).len())) } else { "Copy".into() };
+    let undoes = field || (live || settings) && offered(InApp::Undo.into());
+    let copy = if copies { title_case(client::display::app::copy_magnet_choice(ctx.selected.torrents.len())) } else { "Copy".into() };
     let redo = chord(Named::Letter('z'), true, true);
     Menu {
         name: "Edit",

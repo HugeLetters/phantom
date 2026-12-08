@@ -298,6 +298,20 @@ fn space_toggles_the_selection_by_the_focused_torrent() {
     assert!([1, 2, 3].iter().all(|id| status(&rt, *id) != Status::Paused), "nothing selected, nothing done");
 }
 
+/// A torrent another client removed while it was selected: the selection still names it, but no
+/// command is offered for it, so Edit ▸ Copy is the plain Copy, greyed, as the Torrent menu greys
+/// Remove (its keys: `menu_keys`).
+#[test]
+fn edit_copy_offers_nothing_for_a_selected_torrent_gone_from_the_list() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Album"), torrent(1, "Beta")]));
+    select(&mut rt, 1);
+    rt.update(|s, _| crate::model::command(&mut *s.service, &[1], proto::TorrentCommand::Remove));
+    settle(&mut rt);
+    assert!(rt.state.torrents.iter().all(|t| t.id != 1), "gone from the list");
+    assert_eq!(menu(&rt.state, MAIN, "Edit")[2], "Copy  ⌘C  (greyed)");
+    assert!(!enabled(&rt.state, MAIN, "remove"));
+}
+
 #[test]
 fn an_error_counts_as_running() {
     let failure = proto::TorrentFailure::DiskFull;

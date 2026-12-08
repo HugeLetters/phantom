@@ -1337,8 +1337,11 @@ impl StateMachineTest for Screen {
                 // A note open by Add covers the window: the person closes it first.
                 close_notes(rt);
                 let torrent = rt.state.torrents.iter().find(|t| t.id == *id).cloned();
-                let toggle = torrent.as_ref().and_then(crate::model::row_toggle);
-                if rows.clash.is_none() && toggle == Some(Do::Resume) && on_screen(rt, &key) {
+                let toggle = torrent.as_ref().map(|t| crate::commands::row_toggle(&rt.state, t));
+                if rows.clash.is_none()
+                    && toggle == Some((crate::commands::OnTorrents::Resume, crate::commands::Offer::Enabled))
+                    && on_screen(rt, &key)
+                {
                     resumed = vec![*id];
                 }
                 press(rt, &key);
@@ -1786,7 +1789,7 @@ impl StateMachineTest for Screen {
         assert!(drawn_menu(rt, "row-menu").is_none(), "no menu is drawn");
 
         // A row's toggle says what a click does: Pause while the service lists it, else Resume; where
-        // it lists neither it's the same button disabled, its tip the status word.
+        // that isn't offered for its torrent it's the same button disabled, its tip the status word.
         for t in &s.torrents {
             let button = els
                 .iter()
@@ -1795,7 +1798,7 @@ impl StateMachineTest for Screen {
                 let button = button.unwrap_or_else(|| panic!("torrent {} has a toggle", t.id));
                 let icon = crate::model::toggle_icon(t);
                 assert_eq!(button.label.as_deref(), Some(if icon == Do::Pause { "Pause" } else { "Resume" }), "torrent {}'s toggle", t.id);
-                let off = crate::model::row_toggle(t).is_none();
+                let off = crate::commands::row_toggle(s, t).1 != crate::commands::Offer::Enabled;
                 assert_eq!(
                     button.help.as_deref() == Some(client::display::status(&t.status)),
                     off,
