@@ -639,8 +639,9 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     assert_eq!(crate::commands::on_torrents(&rt.state), on, "the palette and the keys leave the rest out");
     let drawn: Vec<String> = drawn_menu(&rt, "row-menu").expect("a row menu").into_iter().flatten().collect();
     assert_eq!(drawn.len(), items.len(), "the row menu draws them, greyed: {drawn:?}");
-    let tips = rt.elements().into_iter().filter(|e| !e.exiting && e.help.as_deref() == Some("Coming back from an Undo")).count();
-    assert_eq!(tips, off.len(), "each greyed one says why in its tip");
+    let tip = |e: &rune::ElementInfo| e.help.as_deref() == Some("Coming back from an Undo");
+    let tips = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() != Some("toggle-button") && tip(e)).count();
+    assert_eq!(tips, off.len(), "each greyed one says why in its tip, as the row's toggle does");
     escape(&mut rt);
     let refused: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
     let answer = refused.clone();
