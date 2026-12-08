@@ -774,13 +774,13 @@ fn a_toggle_is_offered_as_its_command_is_for_its_torrent() {
     tap(&mut rt, "rows/0");
     rt.key(crate::shortcuts::keys(crate::commands::OnTorrents::Delete)[0].event());
     settle(&mut rt);
-    let t = find_torrent(&rt, 0);
+    let t = rt.state.torrents.iter().find(|t| t.id == 0).expect("listed");
     assert!(matches!(t.status, Status::Error { failure: TorrentFailure::NotTrashed { .. } }), "{:?}", t.status);
     assert!(t.actions.does(proto::Action::Pause) && !t.actions.does(proto::Action::Resume), "{:?}", t.actions);
     assert_eq!(toggle(&rt, 0).as_deref(), Some("Pause"));
     assert_eq!(button_of(&rt, 0).opacity, 1.0, "not greyed");
     tap(&mut rt, "rows/0/toggle");
-    let t = find_torrent(&rt, 0);
+    let t = rt.state.torrents.iter().find(|t| t.id == 0).expect("listed");
     assert!(!t.actions.does(proto::Action::Pause), "paused: {:?}", t.actions);
     assert_eq!(toggle(&rt, 0).as_deref(), Some("Resume"), "and it shows what it would do next");
     assert!(button_of(&rt, 0).opacity < 1.0, "greyed: part of it is gone");

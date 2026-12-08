@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 
 use client::display;
-use proto::{Action, Status, TorrentInfo};
+use proto::{Status, TorrentInfo};
 use rune::{Align, Cursor, Drag, El, Phase, Tx, el, row};
 
 use super::{columns_menu, row_menu, space, speed, status_reason};
