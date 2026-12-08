@@ -1679,15 +1679,15 @@ impl Actor {
     /// ([`reuse::Layout::recheck`](super::reuse::Layout::recheck)): `saved` has those that hash now and
     /// none that don't, as a check of them would find, so librqbit's sample always passes, and the file is
     /// judged as a check's end judges it (rule 2). Its own is noted as it is now; one that isn't loses its note, and those it
-    /// gets are returned: they stop it. A file set Off that changed since noted has its pieces read too
-    /// (rule 6, #942), and only dropped where they fail: it's judged by rule 6's own read. Nothing
+    /// gets are returned: they stop it. A file set Off that isn't as noted (changed, or gone) has its
+    /// pieces read too (rule 6, #942), and only dropped where they fail: it's judged by rule 6's own read. Nothing
     /// changed, nothing's read.
     async fn recheck_edited(&mut self, id: TorrentId, saved: &Path) -> Result<BTreeSet<usize>> {
         let record = &self.torrents.get(&id).context("not in the list")?.record;
         let gets: BTreeSet<usize> = record.normal().into_iter().collect();
         let paths = record.paths();
         let edited = notes::edited(&record.notes, &gets, &paths);
-        // Rule 6 (#942): a file set Off that changed since noted is read too, so a piece it shares with a file
+        // Rule 6 (#942): a file set Off that changed since noted, or is gone, is read too, so a piece it shares with a file
         // the torrent gets that fails is charged to it and not handed back, whether or not rule 6's own read
         // of it ([`Actor::read_off_files`]) is in yet. Its note and stub stay that read's. So is one set
         // Normal again from its stub, not checked since: what its stub held went with it, and its check
@@ -1703,7 +1703,7 @@ impl Actor {
         let recheck = tokio::task::spawn_blocking(move || layout.recheck(&files, &at)).await.map_err(|e| anyhow!("re-checking: {e}"))?;
         bitv::mark(saved, &recheck.hashes, &recheck.fails).context("failed to keep what the re-check found")?;
         if edited.is_empty() {
-            tracing::info!(id, ?off, fails = ?recheck.fails, "checked again the pieces of files set Off that changed since they were noted");
+            tracing::info!(id, ?off, fails = ?recheck.fails, "checked again the pieces of files set Off that aren't as noted");
             self.polled_as_saved(id);
             return Ok(BTreeSet::new());
         }

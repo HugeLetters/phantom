@@ -7807,3 +7807,18 @@ fn a_check_cancelled_at_once_beside_an_off_file_just_replaced_checks_nothing_in_
         Step::Burst(vec![Step::Put { pack: 0, file: 0, what: OnDisk::Half }, Step::HoldChecks, Step::Check(0), Step::CancelCheck(0)]),
     ]);
 }
+
+/// Rule 6 (Long runs `cc 76a356ec`): a file of a seeding torrent is deleted by hand, the engine crashes, and
+/// the file is set Off. Added back, it resumes without that file's pieces, as the gone file holds none: librqbit's
+/// sample passes, and it checks nothing in full.
+#[test]
+fn a_file_gone_before_a_crash_then_set_off_checks_nothing_in_full() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: false },
+        Step::DeleteFile { pack: 1, file: 2 },
+        Step::Kill,
+        Step::HoldChecks,
+        Step::SetPriority { id: 0, file: 2, priority: Priority::Off },
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Normal },
+    ]);
+}
