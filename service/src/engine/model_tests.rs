@@ -7775,6 +7775,25 @@ fn a_remove_deletes_a_stub_and_its_undo_checks_what_it_held() {
     ]);
 }
 
+/// Rules 3 and 6 (#773 `cc 3734cab8…`): the folder of a torrent with a file set Off moved away in Finder,
+/// then a file of the person's put at the Off file's path. The torrent is Missing files, so nothing is let
+/// go of: the Off file isn't stubbed, and the person's file shows on disk at its path. The engine let go of
+/// it when a size check saw its other files still there and the let-go's own look, just after, found the
+/// Off file gone; it looks at them again now. Failed on CI's runners only, under load (#969's probe:
+/// 2 of 4 loops of 150 replays, none with the fix).
+#[test]
+fn an_off_file_gone_with_its_folder_is_missing_files_not_let_go() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: true },
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 1, file: 2 },
+        Check(1),
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        Burst(vec![Relocate { pack: 1 }, Put { pack: 1, file: 1, what: OnDisk::Junk }, Move(0)]),
+    ]);
+}
+
 /// Rule 6: a file set Off, edited and found not the torrent's, is stubbed with the piece of it that still
 /// matches. A Move carries the stub, so at the new place nothing set Off is gone: the torrent starts there
 /// and gets the file the person's was left behind for.
