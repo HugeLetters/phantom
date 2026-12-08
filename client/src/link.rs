@@ -55,8 +55,8 @@ pub fn parse_link(text: &str) -> Result<Link, LinkProblem> {
 /// was accepted here; a .torrent URL to download.
 pub fn add_source(text: &str) -> Result<AddSource, LinkProblem> {
     Ok(match parse_link(text)? {
-        Link::Magnet { info_hash, name, trackers } => AddSource::Magnet(magnet(&info_hash, name.as_deref(), &trackers)),
-        Link::InfoHash(hash) => AddSource::Magnet(magnet(&hash, None, &[])),
+        Link::Magnet { info_hash, name, trackers } => AddSource::Magnet(proto::magnet(&info_hash, name.as_deref(), &trackers)),
+        Link::InfoHash(hash) => AddSource::Magnet(proto::magnet(&hash, None, &[])),
         Link::Url(url) => AddSource::TorrentUrl(url),
     })
 }
@@ -79,29 +79,7 @@ fn is_info_hash(h: &str) -> bool {
 pub fn magnet_link(torrent: &TorrentInfo) -> String {
     // Its info's own name, not one a Rename gave it here (#331): the link is the torrent's.
     let name = torrent.original_name.as_deref().or(torrent.name.as_deref());
-    magnet(&torrent.info_hash, name, &torrent.trackers)
-}
-
-fn magnet(info_hash: &str, name: Option<&str>, trackers: &[String]) -> String {
-    let mut link = format!("magnet:?xt=urn:btih:{info_hash}");
-    if let Some(name) = name {
-        link.push_str("&dn=");
-        percent_encode(name, &mut link);
-    }
-    for tracker in trackers.iter().filter(|t| !t.trim().is_empty()) {
-        link.push_str("&tr=");
-        percent_encode(tracker, &mut link);
-    }
-    link
-}
-
-fn percent_encode(text: &str, out: &mut String) {
-    for b in text.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
+    proto::magnet(&torrent.info_hash, name, &torrent.trackers)
 }
 
 /// `%XX` escapes, and `+` for a space, as magnet links in the wild have it.

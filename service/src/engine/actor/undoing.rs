@@ -164,7 +164,7 @@ impl Actor {
         let source = match (&record.stash, record.info.is_some()) {
             (Some(stash), _) => Source::Stash(stash.clone()),
             (None, true) => Source::Stash(self.stash_of(id)?),
-            (None, false) => Source::Magnet(undo::magnet(&record.info_hash, torrent.name().as_deref(), &record.trackers)),
+            (None, false) => Source::Magnet(proto::magnet(&record.info_hash, torrent.name().as_deref(), &record.trackers)),
         };
         let back = Back::Gone { saved: torrent.kept(), source };
         Some(Entry {
@@ -405,7 +405,7 @@ impl Actor {
         // list to add again. Its info's own name, as the app's Copy magnet link has it, not one a
         // Rename gave it.
         let off = matches!(entry.back, Back::Gone { .. }) && self.by_hash(&entry.info_hash).is_none();
-        let magnet = off.then(|| undo::magnet(&entry.info_hash, record.name.as_deref(), &record.trackers));
+        let magnet = off.then(|| proto::magnet(&entry.info_hash, record.name.as_deref(), &record.trackers));
         Some(CantUndo::AnotherHasFiles { other: proto::Named { id: other, name }, path: absolute(clash), magnet })
     }
 
