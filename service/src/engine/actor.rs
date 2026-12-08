@@ -992,8 +992,6 @@ impl Actor {
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
             Message::FilesChanged(paths) => {
-                #[cfg(test)]
-                crate::engine::probe(format!("files_changed {paths:?}"));
                 self.files_changed(&paths).await;
                 #[cfg(test)]
                 self.changed.extend(paths);
@@ -1302,15 +1300,11 @@ impl Actor {
                 && !ending
             {
                 let added = torrent.unnoted.take().expect("just seen");
-                #[cfg(test)]
-                crate::engine::probe(format!("check_over id={id} full={full} phase={:?}", torrent.lifecycle.phase));
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
                     let found = found(&session, &torrent.record, &std::mem::take(&mut torrent.unstubbed), self.guard.trashed());
                     let theirs = note_checked(torrent, self.guard.trashed(), &found, added.asked);
                     // What it read is noted as it is now (rule 10).
                     keep_notes(torrent, self.coarse, Notes::All);
-                    #[cfg(test)]
-                    crate::engine::probe(format!("check_over noted id={id} theirs={theirs:?} notes={:?}", torrent.record.notes));
                     #[cfg(test)]
                     if let Some(noted) = self.on_noted.take() {
                         noted();
@@ -1459,8 +1453,6 @@ impl Actor {
         if !refused.is_empty() {
             warn!(id, ?refused, "its files aren't the ones its check read, or not its own to write");
         }
-        #[cfg(test)]
-        crate::engine::probe(format!("grant id={id} refused={refused:?}"));
         // Its destination gone as they were granted, the gate's row for it answers, as before the grant
         // (`may_start`): what's refused is the size check's, which finds it Destination unavailable, not a
         // file changed, so nothing of it is checked while it can't be read (#890).
@@ -1635,11 +1627,6 @@ impl Actor {
         let record = &self.torrents[&id].record;
         // Nothing saved, librqbit checks it all: a check like any.
         let resumes = !checks && saved.exists();
-        #[cfg(test)]
-        crate::engine::probe(format!(
-            "add_to_librqbit id={id} checks={checks} replaced={replaced} theirs={theirs:?} resumes={resumes} notes={:?}",
-            record.notes
-        ));
         let added = self.add_from_record(record).await;
         // Once librqbit is done reading it (its saved pieces, or a check), that's followed at once,
         // not at the next poll.
@@ -1930,11 +1917,6 @@ impl Actor {
         let kept = drives::ask(&destination, move || {
             files::reachable(&at).is_none().then(|| (keep_notes_of(&mut notes, &paths, &at, coarse, which), notes))
         });
-        #[cfg(test)]
-        crate::engine::probe(format!(
-            "refresh_notes id={id} kept={:?}",
-            kept.as_ref().ok().map(|k| k.as_ref().map(|(c, n)| (*c, n.clone())))
-        ));
         let Ok(Some((true, notes))) = kept else { return false };
         self.torrents.get_mut(&id).expect("just found").record.notes = notes;
         true
@@ -2879,11 +2861,7 @@ pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailabl
         }
         let (gets, notes, paths): (BTreeSet<usize>, _, _) = (record.normal().into_iter().collect(), record.notes.clone(), record.paths());
         // On its drive's thread, waited for only so long (#835): one that doesn't answer is checked.
-        #[cfg(test)]
-        let noted = notes.clone();
         let checks = drives::ask(&record.destination, move || notes::start_checks(&notes, &gets, &paths)).unwrap_or(true);
-        #[cfg(test)]
-        crate::engine::probe(format!("start hash={} checks={checks} notes={noted:?}", record.info_hash));
         let pieces = bitv::path(session, &record.info_hash);
         if notes::resumes(!checks, pieces.exists()) != gate::May::Allow {
             bitv::forget(&pieces);

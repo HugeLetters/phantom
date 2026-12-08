@@ -4290,18 +4290,26 @@ impl Sut {
     }
 
     /// Waits for the engine to show what the model says, and fails with the difference if it
-    /// doesn't in time.
+    /// doesn't in time. Not while librqbit still reads the saved pieces of a torrent added back with
+    /// them (`Lib::Resuming`, whose row stays as it was), unless checks are held: the step is over
+    /// only once that read is. A file edited after it is the next step's (#773 `cc 16bcbbc3…`).
     fn settle(&self, model: &Model) {
         let deadline = Instant::now() + SETTLE;
+        let resuming = || {
+            self.rt.block_on(
+                self.engine().inspect(|actor| actor.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)))),
+            )
+        };
         loop {
             let seen = self.view();
             let want = model.view_beside(&seen);
-            if seen == want {
+            if seen == want && (model.checks_held || !resuming()) {
                 self.published_is_current();
                 return;
             }
             if Instant::now() > deadline {
                 assert_eq!(seen, want, "the engine didn't settle where the model says in {SETTLE:?}");
+                panic!("librqbit still reads a torrent's saved pieces after {SETTLE:?}");
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -7853,93 +7861,34 @@ fn a_delete_just_after_an_off_file_is_put_back_waits_for_its_read() {
     ]);
 }
 
-/// PROBE (temporary, #773): replays `steps` up to `n` times one after another; the first failure
-/// fails with what the engine did.
-fn probe_loop(steps: Vec<Step>, n: usize) {
-    for k in 0..n {
-        crate::engine::PROBE.lock().unwrap().clear();
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            replay_with(&steps, |n, _| crate::engine::probe(format!("STEP {n} {:?}", steps[n])))
-        }));
-        if let Err(e) = r {
-            let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-            let log = crate::engine::PROBE.lock().unwrap().join("\n");
-            panic!("PROBEFAIL at run {k}: {msg}\nPROBELOG\n{log}");
-        }
-    }
-}
-
+/// #773 `cc 16bcbbc3…` (Long runs on #954): a Move adds the torrent back with its saved pieces, and
+/// librqbit reads a few of them after the step looks over (its row stays as it was). A file edited in
+/// place before that read fails it, so librqbit checks every piece and the engine stops at Files don't
+/// match (rule 2) while the model, edit unseen until a Check, says Seeding. The step waits for that
+/// read (`Sut::settle`), so the edit comes after it, as the model has it. Failed on CI's runners only
+/// (#959's probe: 2 of 300 on macOS).
 #[test]
-fn probe_loop_a1() {
-    probe_loop(
-        vec![
-            Step::Add { pack: Some(1), paused: true },
-            Step::WriteMine { pack: 1 },
-            Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
-            Step::Kill,
-            Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Restart]),
-        ],
-        150,
-    );
+fn an_edit_just_after_a_move_comes_after_its_resume() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Delete(1),
+        Burst(vec![HoldTrash, Delete(0)]),
+        Restart,
+        UndoCutShort,
+        HoldChecks,
+        ReleaseChecks,
+        Undo,
+        Burst(vec![Check(0), Move(0)]),
+        WriteMine { pack: 0 },
+        Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
+    ]);
 }
 
-#[test]
-fn probe_loop_a1_full() {
-    probe_loop(
-        vec![
-            Step::Put { pack: 0, file: 0, what: OnDisk::Zeros },
-            Step::Move(0),
-            Step::Resume(0),
-            Step::Kill,
-            Step::Add { pack: Some(1), paused: true },
-            Step::WriteMine { pack: 1 },
-            Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
-            Step::Kill,
-            Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Restart]),
-        ],
-        150,
-    );
-}
-
+/// PROBE (temporary): the replay above, 300 times, on CI's runners.
 #[test]
 fn probe_loop_b() {
-    probe_loop(
-        vec![
-            Step::Add { pack: Some(0), paused: false },
-            Step::Delete(1),
-            Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
-            Step::Restart,
-            Step::UndoCutShort,
-            Step::HoldChecks,
-            Step::ReleaseChecks,
-            Step::Undo,
-            Step::Burst(vec![Step::Check(0), Step::Move(0)]),
-            Step::WriteMine { pack: 0 },
-            Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Check(0)]),
-        ],
-        150,
-    );
-}
-
-#[test]
-fn probe_loop_a2() {
-    use Step::*;
-    probe_loop(
-        vec![
-            Add { pack: Some(1), paused: true },
-            Add { pack: Some(0), paused: false },
-            PutBack { pack: 1, file: 2 },
-            Check(1),
-            SetPriority { id: 0, file: 1, priority: Priority::Off },
-            Burst(vec![Relocate { pack: 1 }, Put { pack: 1, file: 1, what: OnDisk::Junk }, Move(0)]),
-            Check(0),
-            Put { pack: 0, file: 2, what: OnDisk::Half },
-            Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
-            Burst(vec![Edit { pack: 0, file: 1 }, Remove(1)]),
-            Undo,
-            TrashFiles { id: 2, files: vec![0, 1, 2] },
-            Delete(2),
-        ],
-        150,
-    );
+    for _ in 0..300 {
+        an_edit_just_after_a_move_comes_after_its_resume();
+    }
 }
