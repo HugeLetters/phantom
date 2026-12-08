@@ -73,8 +73,9 @@ async fn a_pieces_file_saved_late_in_place_is_no_check() {
     let noted = engine.inspect(move |a| a.torrents[&id].record.notes.get(&file).map(|n| n.file)).await;
     assert!(!noted.is_some_and(|n| n.is(&person)), "the start resumed it, and noted the person's file");
 
+    // Set Normal, it's checked (its stub dropped, rule 6); a Resume once that's found it asks first.
     engine.command(id, TorrentCommand::SetPriority { files: vec![file], priority: Priority::Normal }).await.unwrap();
-    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    let _ = engine.command(id, TorrentCommand::Resume).await;
     wait_for(&engine, id, Status::FilesDontMatch).await;
     settled(&engine).await;
     assert_eq!(std::fs::read(&path).unwrap(), theirs, "the person's bytes were written over");

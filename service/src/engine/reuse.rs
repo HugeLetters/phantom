@@ -6,6 +6,10 @@
 //! downloaded. A line added at a file's end costs nothing, one cut short only its tail, an edit in
 //! the middle the pieces from it on. The person's copy is only read, and goes to the Trash whole.
 //!
+//! The same reading tells which pieces of a file set Off that changed since it was noted still hash
+//! ([`Layout::read_off`], rule 6): those stay had, and a stub in Phantom's folder gets their bytes if the
+//! file isn't the torrent's any more.
+//!
 //! A piece shared with other files is kept only if every byte of it comes from files being
 //! replaced (their person's copies) or files at their paths (the torrent's own, read, never
 //! written); padding is zeros. Anything else (a neighbour gone, cut short, unreadable) leaves it to
@@ -14,7 +18,8 @@
 //! The same hashing re-checks a file changed since Phantom noted it, as its torrent is added back with
 //! the pieces librqbit saved (rules 5 and 10, [`Layout::recheck`]): only that file's pieces are read,
 //! and those that don't hash any more are dropped from what's handed back, so librqbit's own sample of
-//! them always passes.
+//! them always passes. A file set Off that changed is read so too (rule 6, #942): a piece it shares with
+//! a file the torrent gets that fails is charged to it, and isn't handed back.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -117,6 +122,37 @@ impl Layout {
     pub fn matching(&self, theirs: &BTreeMap<usize, File>, paths: &[PathBuf]) -> BTreeSet<u64> {
         let pieces: BTreeSet<u64> = theirs.keys().flat_map(|&i| self.pieces_of(i)).collect();
         pieces.into_iter().filter(|&p| self.read(p, theirs, paths).is_some_and(|bytes| self.hashes(p, &bytes))).collect()
+    }
+
+    /// What a check reads of file `index` as the person's copy `theirs` holds it (its neighbours read at
+    /// their `paths`), by rule 2: the pieces of it that hash, and what they come to ([`gate::Found`]), its
+    /// own bytes counted 16 KiB block by block as librqbit writes them. Longer than the torrent's file,
+    /// it's other bytes (#903).
+    pub fn read_off(&self, index: usize, theirs: &File, paths: &[PathBuf]) -> (BTreeSet<u64>, lifecycle::gate::Found) {
+        use lifecycle::gate::{Found, Piece};
+        const BLOCK: u64 = 16 << 10;
+        let Some(&(start, len, _)) = self.files.get(index) else { return Default::default() };
+        let opened: BTreeMap<usize, File> = theirs.try_clone().map(|f| BTreeMap::from([(index, f)])).unwrap_or_default();
+        let matching = self.matching(&opened, paths);
+        let mut found = Found { other: theirs.metadata().map_or(true, |m| m.len() > len), ..Found::default() };
+        for piece in self.pieces_of(index) {
+            let (from, to) = self.piece(piece);
+            let (a, b) = (from.max(start), to.min(start + len));
+            let mut own = vec![0; (b - a) as usize];
+            let read = theirs.read_exact_at(&mut own, a - start).is_ok();
+            found.add(if matching.contains(&piece) {
+                Piece::Hashes { nonzero: own.iter().any(|b| *b != 0) }
+            } else {
+                // Every block of the piece that has bytes of it holds one of them other than zero.
+                let filled = read
+                    && (0..(to - from).div_ceil(BLOCK)).all(|k| {
+                        let (x, y) = ((from + k * BLOCK).max(a), (from + (k + 1) * BLOCK).min(b));
+                        x >= y || own[(x - a) as usize..(y - a) as usize].iter().any(|b| *b != 0)
+                    });
+                Piece::Fails { filled, held: filled }
+            });
+        }
+        (matching, found)
     }
 
     /// Copies file `index`'s bytes in each of `pieces` from the person's copy `from` into `into`, the

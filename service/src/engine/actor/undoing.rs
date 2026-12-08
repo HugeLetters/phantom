@@ -123,7 +123,14 @@ impl Actor {
             Some(entry) => self.end(seq, id, Over::Finished(Some(entry.clone()))),
             None => self.end(seq, id, Over::Failed),
         };
-        (ended, self.take_off_for(id, entry.as_ref()).await)
+        let record = self.torrents.get(&id).map(|t| t.record.clone());
+        let taken = self.take_off_for(id, entry.as_ref()).await;
+        // A Remove deletes its stubs (rule 6): Phantom's own, they go with it; its undo checks what they held.
+        if let Some(record) = record.filter(|_| action == UndoAction::Remove && taken.is_ok()) {
+            record.stubs.iter().for_each(|&i| super::delete_stub(&record, i));
+            super::drop_unrecorded_stubs(&record);
+        }
+        (ended, taken)
     }
 
     /// Stops librqbit running torrent `id`.
@@ -322,8 +329,9 @@ impl Actor {
                 ::undo::files_back(there.map(|t| &t.lifecycle))?;
                 // Moved since (#24): an undo pressed while a Move of it waited its turn comes after
                 // it. Its files' paths aren't the ones they went to the Trash from any more, even
-                // where the new destination holds the old one.
-                let paths = there.map(|t| t.record.paths()).unwrap_or_default();
+                // where the new destination holds the old one. Their own paths: one stubbed since it
+                // went is still at its path to the person.
+                let paths = there.map(|t| t.record.own_paths()).unwrap_or_default();
                 if previous.iter().any(|(i, _, path)| paths.get(*i) != Some(path)) {
                     return Err(CantUndo::Moved);
                 }
@@ -549,6 +557,13 @@ impl Actor {
         back: &[Trashed],
     ) -> Result<(), Failure> {
         self.event(id, super::Event::Command(proto::Action::SetPriority)).await?;
+        // A file back from the Trash at its path is the torrent's file again, not its stub (rule 6).
+        let returned: std::collections::BTreeSet<usize> =
+            previous.iter().filter(|(_, _, path)| back.iter().any(|t| path.starts_with(&t.from))).map(|(i, _, _)| *i).collect();
+        if !self.unstub(id, &returned).is_empty() {
+            // Read at its path once it's added again: the check after the undo.
+            self.take_out(id).await?;
+        }
         // What the put-back says is back, and what never moved: a file at an emptied one's path isn't
         // it coming back.
         let at_its_path =
@@ -629,6 +644,9 @@ impl Actor {
             asked: false,
             aside: None,
             before_check: None,
+            off_read: Default::default(),
+            reading_off: Default::default(),
+            unstubbed: Default::default(),
             record,
             #[cfg(test)]
             added: 0,

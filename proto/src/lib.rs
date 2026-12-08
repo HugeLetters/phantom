@@ -1651,7 +1651,8 @@ pub struct File {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mismatched: bool,
     /// At its path, as the service last looked: what Open, Reveal and Move to Trash act on. Not one
-    /// in the Trash, nor one set Off that was never made.
+    /// in the Trash, nor one set Off that was never made, nor one set Off whose torrent's file is a
+    /// stub in Phantom's folder (rule 6): what's at its path, if anything, is the person's.
     pub on_disk: bool,
 }
 

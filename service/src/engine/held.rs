@@ -68,6 +68,26 @@ impl Held {
         written
     }
 
+    /// The files of `off` (set Off) librqbit has more of than this last said: a piece under way as it was
+    /// set Off, finished since (rule 6). What it has of those is what the next call compares with.
+    pub fn grew(&self, off: &BTreeSet<usize>) -> BTreeSet<usize> {
+        if self.torrent.live().is_none() {
+            return BTreeSet::new();
+        }
+        self.baseline();
+        let Some(now) = self.reported() else { return BTreeSet::new() };
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(seen) = seen.as_mut() else { return BTreeSet::new() };
+        let grew: BTreeSet<usize> =
+            off.iter().copied().filter(|&i| now.get(i).is_some_and(|&had| seen.get(i).is_some_and(|&was| had > was))).collect();
+        for &i in &grew {
+            if let (Some(was), Some(had)) = (seen.get_mut(i), now.get(i)) {
+                *was = *had;
+            }
+        }
+        grew
+    }
+
     /// What it has of each file, once librqbit says: not while it reads what it has (a check, or
     /// sampling its saved pieces), nor once it failed.
     fn reported(&self) -> Option<Vec<u64>> {

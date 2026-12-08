@@ -83,7 +83,8 @@ impl Actor {
         let there = self.torrents.get(&id).map(|t| t.there.clone()).unwrap_or_default();
         let previous: Vec<(usize, Priority, PathBuf)> = listed
             .iter()
-            .filter(|f| indices.contains(&f.index) && there.contains(&f.index))
+            // A stubbed file isn't at its path: its stub is Phantom's.
+            .filter(|f| indices.contains(&f.index) && there.contains(&f.index) && !record.stubs.contains(&f.index))
             .filter_map(|f| Some((f.index, f.priority, paths.get(f.index)?.clone())))
             .collect();
         let notes = record.notes.iter().filter(|(i, _)| previous.iter().any(|(p, _, _)| p == *i)).map(|(&i, n)| (i, *n)).collect();

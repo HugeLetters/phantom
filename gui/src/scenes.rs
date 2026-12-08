@@ -278,6 +278,51 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.table.select("4");
         model::replacing::resume(s, &[4, 5, 6]);
     }),
+    // A piece shared by two files (16 KiB pieces): README.txt, edited, doesn't match, and the piece it
+    // shares with Chapter 1 is charged to it alone (#912): Chapter 1 is only short of that piece.
+    ("shared-changed", |s| {
+        let mut files = field_notes_files();
+        files[0].priority = Priority::Normal;
+        files[1].progress_bytes = Some(32 * 1024);
+        let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).with_not_its_own(7, &[0]));
+        s.table.select("7");
+        s.pane.files.select("1");
+    }),
+    // Scenario 1 (#912): README.txt set Off and edited. Its torrent's file is a stub in Phantom's
+    // folder, where its part of the piece it shares with Chapter 1 downloads again: Chapter 1 is
+    // complete, README.txt is Off with no error, and the person's edit stays at its path.
+    ("shared-off-edited", |s| {
+        let mut files = field_notes_files();
+        files[0].on_disk = false;
+        let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
+        s.table.select("7");
+        s.pane.files.select("1");
+    }),
+    // The same, notes/todo.txt moved to the Trash: the piece it shares with notes/ideas.txt goes
+    // with it, so ideas.txt is short of that piece's part, though all its bytes are on disk.
+    ("shared-trashed", |s| {
+        let mut files = field_notes_files();
+        files[0].priority = Priority::Normal;
+        files[3] = File { progress_bytes: Some(103 * 1024), ..files[3].clone() };
+        let notes = t(7, "Field notes", Status::Downloading, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
+        model::command(&mut *s.service, &[7], proto::TorrentCommand::TrashFiles { files: vec![4] });
+        s.table.select("7");
+        s.pane.files.select("3");
+    }),
+    // Scenario 2, once a peer sent that piece: todo.txt's part of it went into its stub, so ideas.txt
+    // is complete and todo.txt stays gone (Off, nothing at its path).
+    ("shared-trashed-got", |s| {
+        let mut files = field_notes_files();
+        files[0].priority = Priority::Normal;
+        files[4] = File { priority: Priority::Off, progress_bytes: Some(0), on_disk: false, ..files[4].clone() };
+        let notes = t(7, "Field notes", Status::Seeding, 0, 0, 0, 0, 0);
+        listed(s, MemoryService::new().with_torrents(vec![notes]).with_files(7, files).stalled());
+        s.table.select("7");
+        s.pane.files.select("3");
+    }),
     // The same, ☰ ▸ Torrent open.
     ("dont-match-main-menu-torrent", |s| {
         band_scene(s, "appmenu:close");
@@ -1340,6 +1385,28 @@ fn slow_adds() -> MemoryService {
 /// path (a file gone beside it would make it Missing files, rule 3).
 fn dont_match() -> MemoryService {
     demo_service().with_not_its_own(4, &[2])
+}
+
+/// Field notes' files in 16 KiB pieces: README.txt set Off, sharing a piece with Chapter 1.
+fn field_notes_files() -> Vec<File> {
+    let kib = 1024;
+    let f = |index, path: &str, size: u64, priority| File {
+        index,
+        path: path.into(),
+        size_bytes: size,
+        progress_bytes: Some(size),
+        priority,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+    };
+    vec![
+        f(0, "README.txt", 9 * kib, Priority::Off),
+        f(1, "Chapter 1.txt", 41 * kib, Priority::Normal),
+        f(2, "Chapter 2.txt", 37 * kib, Priority::Normal),
+        f(3, "notes/ideas.txt", 117 * kib, Priority::Normal),
+        f(4, "notes/todo.txt", 12 * kib, Priority::Normal),
+    ]
 }
 
 /// An app talking to `service`, its list in already: what a scene acts on at once.

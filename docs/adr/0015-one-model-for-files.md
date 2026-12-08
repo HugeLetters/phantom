@@ -54,6 +54,22 @@ downloading into place is never confused with an old one. librqbit itself would 
 deleted Off file's pieces and drop each peer that asked; the user chose not to offer what Phantom
 can't serve, and not to change the fork.
 
+**An Off file that isn't the torrent's has a stub (amended 2026-12-05, #912).** Whenever the file at an
+Off file's path isn't the torrent's (changed since noted, gone, or never there), its torrent's file is
+a stub in Phantom's folder (`.phantom`, hidden, in the torrent's own folder, or for a torrent of one file
+`<destination>/.phantom/<info hash>/`): librqbit reads and writes the stub, so the Off file's part of a
+piece it shares with a Normal file is downloaded there, and the person's file is never touched. A file
+that changed is read piece by piece first: the pieces that still match stay offered (copied into the
+stub), the rest are let go of; one that still reads as the torrent's stays where it is, noted anew. The
+record keeps which files are stubbed (`stubs`), the only new stored data. Setting the file Normal again,
+or ⌘Z of its Move to Trash, drops the stub; a Remove deletes the torrent's stubs. *Replaces the stub
+made at the file's own path (#852).*
+
+**A piece shared with a file that changed since noted is charged to that file (2026-12-05, #912).** A
+Check that finds such a piece not matching marks it against the changed file alone; its neighbours
+read it as not downloaded yet. With no note to compare, Q1's strict reading stays. Before, an Off
+neighbour's edit made a Normal file that never changed Files don't match, and Replace trashed it.
+
 **Undo survives restarts and is safe to repeat.** The stack stays in `undo.json`. An undo puts back
 what's in the Trash, leaves what's already back (recognised by its note), and leaves in the Trash
 anything whose path is now taken, saying so. An undo cut short by a crash isn't resumed: it stays on
@@ -92,8 +108,8 @@ rollback, and `parts/` for Off and not-yet-granted files.
 - A file missing only through a drive hiccup stays behind on a Move.
 - A crash mid-download Checks only the torrents written after their last note. Untouched torrents
   start at once, after a quit or a crash.
-- **Stored data:** the record gains a modified time per file, and loses `had_pieces`, `theirs` and
-  `off_had`. The let-go's record becomes one flag. Under the no-migration rule, records an older build
+- **Stored data:** the record gains a modified time per file and, for the stub, which files are stubbed,
+  and loses `had_pieces`, `theirs` and `off_had`. The let-go's record becomes one flag. Under the no-migration rule, records an older build
   wrote may not load; nothing reads the old format.
 
 **What it removes:** the bar and its zero-piece and hard-link rules, `had_pieces`, persistent

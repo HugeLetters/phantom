@@ -74,7 +74,9 @@ and keeps its size and modified time as last seen with what the torrent has (a t
 system's tick isn't kept). A torrent's file noted and gone is missing, whatever was had of it; one at
 its path that isn't the noted file makes the torrent checked in full before it resumes from the
 pieces librqbit saved, and at a start so does one not of the size and time its note keeps (rule 10). A file moved
-to the Trash, or set Off and gone, has none.
+to the Trash, or set Off and gone, has none; a stubbed one's note names its stub. A file changed since
+noted is another one than its note names, or the one it names of another size or settled modified time:
+a piece that doesn't match, shared with such a file, is charged to it alone (rule 2, #912).
 _Avoid_: mark, stamp (a size check's), fingerprint
 
 **Gate**:

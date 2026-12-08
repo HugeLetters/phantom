@@ -130,6 +130,7 @@ impl Actor {
     /// Move step `seq` of torrent `id` into `to`: its step runs until the move is over, and its
     /// client hears how it went then. Refused, or moving nowhere, it's over at once.
     pub(super) async fn start_move(&mut self, seq: u64, id: TorrentId, to: AbsolutePath, clash: Option<Answered>, name: Option<FileName>) {
+        self.drop_unrecorded_stubs(id);
         // A Remove or a Delete came for it while it waited its turn: it's cancelled, as one under way.
         if self.removed_behind(seq, id) {
             let name = self.torrents.get(&id).map_or_else(|| format!("torrent {id}"), |t| name_of(&t.record));
