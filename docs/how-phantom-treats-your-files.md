@@ -79,7 +79,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 5. **A Check decides from what it reads now.** It remembers nothing per file from earlier checks.
    Cancelling a Check puts the torrent back as it was before, unless a file changed since Phantom
    noted it; then that file's pieces are checked again. If it was Unchecked before, it stays
-   Unchecked, and Move is refused until a Check.
+   Unchecked, and Move is refused until a Check. For this the pieces from before the Check are held
+   in memory (`before_check`): the Check replaces the saved ones, and notes hold none.
 
 6. **Off means not downloaded.** Phantom never makes or writes a file at an Off file's path. Whenever
    the file there isn't the torrent's (it changed since Phantom noted it, it's gone, or it was never
@@ -175,7 +176,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
 ## What goes from today's model
 
-- the "bar" (every piece that was had, plus one), `had_pieces`, and the zero-piece rule
+- the "bar" (every piece that was had, plus one), `had_pieces`, and the bar's zero-piece rule
+  (rule 2's exception stays: a piece of zeros that matches counts as zeros, or Phantom would download
+  into your blank disk image)
 - persistent `theirs` and `off_had`
 - the let-go's step-by-step record and its resume at start
 - undo progress written ahead, its resume after a crash, and the crash-only refusals (#722, #739)

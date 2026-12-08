@@ -112,10 +112,16 @@ rollback, and `parts/` for Off and not-yet-granted files.
   and loses `had_pieces`, `theirs` and `off_had`. The let-go's record becomes one flag. Under the no-migration rule, records an older build
   wrote may not load; nothing reads the old format.
 
-**What it removes:** the bar and its zero-piece and hard-link rules, `had_pieces`, persistent
+**What it removes:** the bar and the bar's zero-piece and hard-link rules, `had_pieces`, persistent
 `theirs`, `off_had`, the let-go's and undo's write-ahead and their resumption at start, the crash-only
 undo refusals (#722, #739), Download Over Them in the menus, #633's refusal and #517's exception, and
 counting for halted torrents. Four progress-count cases still failing in #773 go with it.
+
+Two things that look like the bar stay:
+- **A piece of zeros that matches still counts as zeros:** else a blank or sparse file of the person's
+  with no note would read as the torrent's and be downloaded into.
+- **`before_check`, now the pieces held in memory for Cancel check:** the Check replaces the saved
+  pieces and notes hold none, so without it the state from before couldn't be restored.
 
 ## Considered options
 
