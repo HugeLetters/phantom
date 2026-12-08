@@ -4293,18 +4293,26 @@ impl Sut {
     }
 
     /// Waits for the engine to show what the model says, and fails with the difference if it
-    /// doesn't in time.
+    /// doesn't in time. Not while librqbit still reads the saved pieces of a torrent added back with
+    /// them (`Lib::Resuming`, whose row stays as it was), unless checks are held: the step is over
+    /// only once that read is. A file edited after it is the next step's (#773 `cc 16bcbbc3…`).
     fn settle(&self, model: &Model) {
         let deadline = Instant::now() + SETTLE;
+        let resuming = || {
+            self.rt.block_on(
+                self.engine().inspect(|actor| actor.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)))),
+            )
+        };
         loop {
             let seen = self.view();
             let want = model.view_beside(&seen);
-            if seen == want {
+            if seen == want && (model.checks_held || !resuming()) {
                 self.published_is_current();
                 return;
             }
             if Instant::now() > deadline {
                 assert_eq!(seen, want, "the engine didn't settle where the model says in {SETTLE:?}");
+                panic!("librqbit still reads a torrent's saved pieces after {SETTLE:?}");
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -7853,5 +7861,29 @@ fn a_delete_just_after_an_off_file_is_put_back_waits_for_its_read() {
         Step::HoldTrash,
         Step::PutBack { pack: 0, file: 0 },
         Step::Delete(0),
+    ]);
+}
+
+/// #773 `cc 16bcbbc3…` (Long runs on #954): a Move adds the torrent back with its saved pieces, and
+/// librqbit reads a few of them after the step looks over (its row stays as it was). A file edited in
+/// place before that read fails it, so librqbit checks every piece and the engine stops at Files don't
+/// match (rule 2) while the model, edit unseen until a Check, says Seeding. The step waits for that
+/// read (`Sut::settle`), so the edit comes after it, as the model has it. Failed on CI's runners only
+/// (#959's probe: 2 of 300 on macOS).
+#[test]
+fn an_edit_just_after_a_move_comes_after_its_resume() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Delete(1),
+        Burst(vec![HoldTrash, Delete(0)]),
+        Restart,
+        UndoCutShort,
+        HoldChecks,
+        ReleaseChecks,
+        Undo,
+        Burst(vec![Check(0), Move(0)]),
+        WriteMine { pack: 0 },
+        Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
     ]);
 }
