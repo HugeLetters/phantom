@@ -137,7 +137,7 @@ impl Actor {
     async fn stop_writing(&mut self, id: TorrentId) {
         if let Some(lib::Lib::In(handle)) = self.torrents.get(&id).map(|t| &t.lib)
             && matches!(handle.stats().state, TorrentStatsState::Live)
-            && let Err(e) = self.session.pause(&handle).await
+            && let Err(e) = self.session.pause(handle).await
         {
             warn!(id, error = %e, "failed to stop the torrent before removing it");
         }

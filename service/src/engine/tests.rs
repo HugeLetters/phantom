@@ -1608,7 +1608,7 @@ async fn checking_torrent(engine: &Engine, dir: &Path) -> u64 {
     .into_bytes();
     file.extend(vec![7; 20 * PIECES]);
     file.extend(b"ee");
-    let added = add(&engine, &dir.join("downloads"), AddSource::TorrentFile(file), false).await.unwrap();
+    let added = add(engine, &dir.join("downloads"), AddSource::TorrentFile(file), false).await.unwrap();
     wait_for(engine, added.id, Status::Checking).await;
     added.id
 }
@@ -1657,7 +1657,7 @@ async fn a_file_emptied_from_the_trash_stays_gone_and_the_rest_comes_back() {
     assert_eq!(stayed_of(engine.undo().await), [("a.bin".to_owned(), proto::Stayed::Emptied)]);
     assert!(!file(dir.path(), "a.bin").exists() && file(dir.path(), "b.bin").exists() && file(dir.path(), "c.bin").exists());
     until(&engine, id, |s| *s != Status::Checking).await;
-    assert!(matches!(find(&engine, id).await.status, Status::MissingFiles { .. }), "{:?}", find(&engine, id).await.status);
+    assert!(matches!(find(&engine, id).await.status, Status::MissingFiles), "{:?}", find(&engine, id).await.status);
     engine.stop().await;
 }
 
@@ -2409,14 +2409,14 @@ async fn a_torrent_missing_files_is_checking_after_resume_before_it_downloads() 
 
 /// Removes or deletes the torrent, adds it again, and checks it's listed and takes commands.
 async fn removed_then_added_again(engine: &Engine, dir: &Path, source: impl Fn() -> AddSource, delete: bool) -> Added {
-    let first = add(&engine, &dir.join("downloads"), source(), false).await.unwrap();
+    let first = add(engine, &dir.join("downloads"), source(), false).await.unwrap();
     if delete {
         engine.command(first.id, TorrentCommand::Delete).await.unwrap();
     } else {
         engine.command(first.id, TorrentCommand::Remove).await.unwrap();
     }
     assert!(engine.listing().await.is_empty());
-    let again = add(&engine, &dir.join("downloads"), source(), false).await.unwrap();
+    let again = add(engine, &dir.join("downloads"), source(), false).await.unwrap();
     assert!(!again.already_existed);
     assert_ne!(again.id, first.id, "a re-added torrent is a new one");
     assert_eq!(find(engine, again.id).await.id, again.id, "it's listed");
@@ -3909,7 +3909,7 @@ async fn remove_or_delete_three_then_one_undo_brings_all_three_back() {
         assert!(listed_now(&engine).await.is_empty(), "{action:?}: none listed");
         let one = proto::Undoable { seq: 0, action, torrents: ids.iter().map(|&id| proto::Named { id, name: "pack".into() }).collect() };
         let stack = engine.subscribe().borrow().snapshot.undo.clone();
-        assert_eq!(stack.into_iter().map(unnumbered).collect::<Vec<_>>(), [one.clone()], "{action:?}: one press, one entry");
+        assert_eq!(stack.into_iter().map(unnumbered).collect::<Vec<_>>(), std::slice::from_ref(&one), "{action:?}: one press, one entry");
 
         // The answer lists them as each came back, which no order rules: by id.
         let mut undone = unnumbered(engine.undo().await.unwrap());
@@ -5510,7 +5510,11 @@ async fn a_file_in_the_trash_set_normal_again_is_got_again_at_its_path() {
     let before = std::fs::read(&first).unwrap();
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
     let trashed: Vec<PathBuf> = std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| e.path()).collect();
-    assert_eq!(trashed.iter().map(|p| std::fs::read(p).unwrap()).collect::<Vec<_>>(), [before.clone()], "in the Trash as it went");
+    assert_eq!(
+        trashed.iter().map(|p| std::fs::read(p).unwrap()).collect::<Vec<_>>(),
+        std::slice::from_ref(&before),
+        "in the Trash as it went"
+    );
     // The let-go forgot the piece it shares with the second file, which is got again: its part of
     // it goes into its stub, holding none of the first's own piece, and nothing is at its path.
     let stub = dir.path().join("downloads/pack/.phantom").join(files[0].path.file_name().unwrap());

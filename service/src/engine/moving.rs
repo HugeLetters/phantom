@@ -140,7 +140,7 @@ impl Plan {
         self.from.join(&item.path)
     }
 
-    fn new(&self, item: &Item) -> PathBuf {
+    fn arrival(&self, item: &Item) -> PathBuf {
         self.to.join(item.at_new())
     }
 
@@ -151,7 +151,7 @@ impl Plan {
     /// Every path its files are at while it moves: in the old destination, in staging and in the new
     /// one (under its new name, if it's given one).
     pub fn paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
-        self.items.iter().flat_map(|i| [self.old(i), self.staged(i), self.new(i)])
+        self.items.iter().flat_map(|i| [self.old(i), self.staged(i), self.arrival(i)])
     }
 
     /// The files, by index, it takes that were in the new destination already: they're checked
@@ -495,7 +495,7 @@ pub fn stage(
                 }
                 Err(Copy::Stopped) => return Err(Stop::Stopped),
                 Err(Copy::Read(e)) => return Err(Stop::Failed(NotMoved::Failed { detail: e.to_string() })),
-                Err(Copy::Create(e) | Copy::Write(e)) => return Err(fail(&e, &plan.new(item))),
+                Err(Copy::Create(e) | Copy::Write(e)) => return Err(fail(&e, &plan.arrival(item))),
             }
         }
         staged.push(item);
@@ -508,7 +508,7 @@ pub fn stage(
         let len = item.source.map(|(_, len)| len);
         match meta(&plan.staged(item)).filter(|m| m.file_type().is_file() && Some(m.len()) == len) {
             Some(m) => found.push((item.index, Ino::of(&m))),
-            None => return Err(Stop::Failed(at_path(&plan.new(item), |path| NotMoved::CopyGone { path }))),
+            None => return Err(Stop::Failed(at_path(&plan.arrival(item), |path| NotMoved::CopyGone { path }))),
         }
     }
     let mut folders: BTreeSet<PathBuf> = plan
@@ -633,7 +633,7 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
                 break;
             }
         }
-        if !between(&plan.new(item)) {
+        if !between(&plan.arrival(item)) {
             return Err(NotMoved::Interrupted);
         }
     }
@@ -642,14 +642,14 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
     // leaves its path free for the torrent's own copy ([`remove_old`]).
     if blocked.is_none() {
         blocked = plan.items.iter().filter(|i| i.kept).find_map(|item| {
-            let new = plan.new(item);
+            let new = plan.arrival(item);
             let changed = meta(&new).is_some_and(|m| !item.replaces.is_some_and(|s| s.is(&m)));
             changed.then(|| at_path(&new, |path| NotMoved::Taken { path }))
         });
     }
     if blocked.is_none() {
         let moved = plan.items.iter().filter(|i| !i.kept && i.staged.is_some());
-        let mut parents: BTreeSet<PathBuf> = moved.filter_map(|i| plan.new(i).parent().map(Path::to_owned)).collect();
+        let mut parents: BTreeSet<PathBuf> = moved.filter_map(|i| plan.arrival(i).parent().map(Path::to_owned)).collect();
         parents.insert(plan.staging.clone());
         blocked = parents.iter().find_map(|dir| sync_dir(dir).err().map(|e| not_moved(&e, &plan.to, dir)));
     }
@@ -665,7 +665,7 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
 pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) {
     for item in plan.items.iter().rev().filter(|i| landed.items.contains(&i.index)) {
         progress.made();
-        let (at, new) = (plan.staged(item), plan.new(item));
+        let (at, new) = (plan.staged(item), plan.arrival(item));
         // Landed by copy: its staged name is still here, and only the copy goes.
         if landing_note(plan, item).exists() {
             drop_landing(plan, item);
@@ -685,7 +685,7 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
     // What a run a crash cut short sent to the Trash for Replace stays there: that run logged
     // where it went.
     for item in plan.items.iter().filter(|i| !i.kept && i.replaces.is_some()) {
-        let new = plan.new(item);
+        let new = plan.arrival(item);
         if !landed.trashed.iter().any(|(p, _)| *p == new) && ino(&new) != item.replaces.map(|s| s.ino) && ino(&new) != item.staged {
             tracing::warn!(
                 path = %new.display(),
@@ -713,7 +713,7 @@ pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String
         progress.made();
         let old = plan.old(item);
         let Some(m) = reached(&plan.from, &item.path) else { continue };
-        let new = plan.new(item);
+        let new = plan.arrival(item);
         // The same file: the old destination is the new one (never so, but never removed).
         if ino(&new) == Some(Ino::of(&m)) {
             continue;
@@ -759,7 +759,7 @@ fn place(
     made: &mut Vec<PathBuf>,
     trashed: &mut Vec<(PathBuf, Option<PathBuf>)>,
 ) -> Result<(), NotMoved> {
-    let (at, new) = (plan.staged(item), plan.new(item));
+    let (at, new) = (plan.staged(item), plan.arrival(item));
     // What's at its new path, as the gate's PlaceOver rows read it: the staged file itself is its own
     // once its staged name is gone (the rename landed); while that name is here, another name of it is
     // the person's (#863). A Move judges no size.
@@ -858,7 +858,7 @@ fn land_by_copy(plan: &Plan, item: &Item, at: &Path, new: &Path) -> std::io::Res
 fn drop_landing(plan: &Plan, item: &Item) {
     let note = landing_note(plan, item);
     let Ok(text) = std::fs::read_to_string(&note) else { return };
-    let new = plan.new(item);
+    let new = plan.arrival(item);
     let ours = match text.split_once(':').and_then(|(d, i)| Some(Ino { dev: d.parse().ok()?, ino: i.parse().ok()? })) {
         Some(noted) => ino(&new) == Some(noted),
         None => meta(&new).is_some_and(|m| m.file_type().is_file() && m.len() == 0),
@@ -878,7 +878,7 @@ pub fn copied_by_landing(plan: &Plan) -> BTreeMap<usize, Ino> {
         let text = std::fs::read_to_string(landing_note(plan, item)).ok()?;
         let (d, i) = text.split_once(':')?;
         let noted = Ino { dev: d.parse().ok()?, ino: i.parse().ok()? };
-        (ino(&plan.new(item)) == Some(noted) && ino(&plan.staged(item)) == item.staged).then_some(noted)
+        (ino(&plan.arrival(item)) == Some(noted) && ino(&plan.staged(item)) == item.staged).then_some(noted)
     };
     plan.items.iter().filter_map(|item| Some((item.index, noted(item)?))).collect()
 }
@@ -889,7 +889,7 @@ fn finish_landing(plan: &Plan, item: &Item) {
     let Ok(text) = std::fs::read_to_string(&note) else { return };
     let noted = text.split_once(':').and_then(|(d, i)| Some(Ino { dev: d.parse().ok()?, ino: i.parse().ok()? }));
     let staged = plan.staged(item);
-    if noted.is_some() && noted == ino(&plan.new(item)) && ino(&staged) == item.staged {
+    if noted.is_some() && noted == ino(&plan.arrival(item)) && ino(&staged) == item.staged {
         let _ = std::fs::remove_file(&staged);
     }
     let _ = std::fs::remove_file(&note);
@@ -899,7 +899,7 @@ fn finish_landing(plan: &Plan, item: &Item) {
 /// only the file the plan found there, as it was. Something else there blocks it, as in [`place`].
 fn clear(plan: &Plan, item: &Item, trash: &Trash, trashed: &mut Vec<(PathBuf, Option<PathBuf>)>) -> Result<(), NotMoved> {
     let Some(seen) = item.replaces else { return Ok(()) };
-    let new = plan.new(item);
+    let new = plan.arrival(item);
     match meta(&new) {
         None => Ok(()),
         Some(m) if seen.is(&m) => match trash.take(&new) {

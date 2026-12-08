@@ -54,7 +54,7 @@ async fn removed_then(dir: &Path, engine: &Engine, delete: bool, other: Other) -
         Other::Stopped => until(engine, b, |s| matches!(s, Status::Done { .. })).await,
     }
     if matches!(other, Other::InsideItsFolder) {
-        until(engine, b, |s| matches!(s, Status::Downloading { .. })).await;
+        until(engine, b, |s| matches!(s, Status::Downloading)).await;
     }
     (b, name, a, hash)
 }
@@ -589,7 +589,7 @@ async fn a_partial_deletes_undo_refused_after_a_crash_keeps_its_torrent_listed_a
     let trash = bytes_in(&dir.path().join("trash"));
     assert_eq!(trash.len(), 2, "partly deleted");
     let b = add(&engine, &pack, torrent_file("b.bin"), false).await.unwrap().id;
-    until(&engine, b, |s| matches!(s, Status::Downloading { .. })).await;
+    until(&engine, b, |s| matches!(s, Status::Downloading)).await;
     engine.inspect(move |actor| actor.save_undoing_taking_out(a)).await;
     engine.kill().await;
 
@@ -651,7 +651,7 @@ async fn an_undo_a_crash_cut_short_before_its_check_whose_torrent_was_added_agai
     let trash = bytes_in(&dir.path().join("trash"));
     let again = add(&engine, &downloads, source, false).await.unwrap().id;
     assert_ne!(again, a);
-    until(&engine, again, |s| matches!(s, Status::Downloading { .. })).await;
+    until(&engine, again, |s| matches!(s, Status::Downloading)).await;
     engine.inspect(|actor| actor.save_undoing_unchecked()).await;
     engine.kill().await;
 

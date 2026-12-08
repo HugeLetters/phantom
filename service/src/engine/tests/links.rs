@@ -28,7 +28,7 @@ fn still_a_link(dir: &Path, target: &Path) {
 /// and two size checks have run since, the second one starting after the first was done: one that
 /// found it missing, if it was to be.
 async fn settled(engine: &Engine, id: u64) -> Status {
-    until(engine, id, |s| !matches!(s, Status::Checking { .. } | Status::FetchingInfo)).await;
+    until(engine, id, |s| !matches!(s, Status::Checking | Status::FetchingInfo)).await;
     size_checks(engine, 2).await;
     find(engine, id).await.status
 }

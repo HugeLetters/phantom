@@ -2070,7 +2070,7 @@ fn a_move_held_mid_copy_ends_in_exactly_one_destination_however_it_ends() {
         let held = Move { pack: 0, held: true, copies };
         for then in [&[MoveEnds][..], &[Remove { pack: 0, delete: false }], &[Remove { pack: 0, delete: true }], &[Restart], &[KillMidMove]]
         {
-            run(&[&arrived[..], &[held.clone()], then].concat());
+            run(&[&arrived[..], std::slice::from_ref(&held), then].concat());
         }
         // A crash once its first file took its place: the start finishes it; and back again.
         run(&[&arrived[..], &[KillAfterPlaced { pack: 0, copies }, KillAfterPlaced { pack: 0, copies }]].concat());

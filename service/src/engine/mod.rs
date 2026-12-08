@@ -16,28 +16,6 @@
 //!
 //! [ADR 0006]: ../../../docs/adr/0006-torrent-lifecycle-as-an-actor.md
 
-// Clippy's fixes in the engine wait until the gate lands (#494/#511): both PRs rewrite this code,
-// and a fix here now would only conflict with them. Clippy part 2 removes this block (#586).
-#![allow(
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_if,
-    clippy::let_and_return,
-    clippy::match_result_ok,
-    clippy::needless_borrow,
-    clippy::needless_borrows_for_generic_args,
-    clippy::needless_range_loop,
-    clippy::new_ret_no_self,
-    clippy::obfuscated_if_else,
-    clippy::precedence,
-    clippy::redundant_closure,
-    clippy::unit_arg,
-    clippy::unnecessary_cast,
-    clippy::unnecessary_get_then_check,
-    clippy::unneeded_struct_pattern,
-    clippy::useless_conversion,
-    clippy::wrong_self_convention
-)]
-
 mod actor;
 mod bencoded;
 mod bitv;

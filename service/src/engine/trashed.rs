@@ -907,7 +907,7 @@ pub(super) fn open_on(path: &Path) -> impl Fn() -> usize + use<> {
             .filter(|fd| !counts.contains(fd))
             .filter(|&fd| unsafe {
                 let mut stat: libc::stat = std::mem::zeroed();
-                libc::fstat(fd, &mut stat) == 0 && stat.st_dev as u64 == dev as u64 && stat.st_ino == ino
+                libc::fstat(fd, &mut stat) == 0 && stat.st_dev as u64 == dev && stat.st_ino == ino
             })
             .count()
     }
@@ -1240,7 +1240,7 @@ mod tests {
         let gate = Arc::new(super::super::files::Gate::default());
         let trashed = Trashed::default().with_hook(Arc::new({
             let gate = gate.clone();
-            move |at| (at == At::Length).then(|| gate.wait()).unwrap_or_default()
+            move |at| if at == At::Length { gate.wait() } else { Default::default() }
         }));
         let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
         files.files = trashed

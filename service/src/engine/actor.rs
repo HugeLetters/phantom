@@ -529,7 +529,16 @@ impl Actor {
             // known of what it has until it's checked.
             let polled = match phase {
                 Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { .. } | Phase::Deleting { .. } => Polled::default(),
-                _ => Polled::kept(&record, had),
+                Phase::FetchingInfo
+                | Phase::FetchFailed { .. }
+                | Phase::CheckDue { .. }
+                | Phase::Checking { .. }
+                | Phase::Ready
+                | Phase::Unchecked
+                | Phase::FilesDontMatch { .. }
+                | Phase::Error { .. }
+                | Phase::Deleted
+                | Phase::Moving { .. } => Polled::kept(&record, had),
             };
             let mut torrent = Torrent {
                 id,
@@ -1246,7 +1255,17 @@ impl Actor {
             let (kept, deleting) = match &torrent.lifecycle.phase {
                 Phase::DeleteFailed { kept, .. } => (kept.clone(), false),
                 Phase::Deleting { .. } => (Vec::new(), true),
-                _ => (Vec::new(), false),
+                Phase::FetchingInfo
+                | Phase::FetchFailed { .. }
+                | Phase::CheckDue { .. }
+                | Phase::Checking { .. }
+                | Phase::Ready
+                | Phase::Unchecked
+                | Phase::FilesDontMatch { .. }
+                | Phase::DestinationUnavailable { .. }
+                | Phase::Error { .. }
+                | Phase::Deleted
+                | Phase::Moving { .. } => (Vec::new(), false),
             };
             // What Undo needs of a Delete is kept until it's over: a Delete that moved nothing
             // leaves nothing to undo.
@@ -1489,10 +1508,10 @@ impl Actor {
             return Ok(false);
         }
         // One gone too: the size check finds it Missing files (#757).
-        if any(Refused::NotItsOwn) || any(Refused::Gone) {
-            if let Some(inbox) = self.inbox.upgrade() {
-                let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
-            }
+        if (any(Refused::NotItsOwn) || any(Refused::Gone))
+            && let Some(inbox) = self.inbox.upgrade()
+        {
+            let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
         }
         // One busy is granted at the next event: the size checks' come every few seconds.
         Ok(refused.is_empty())
@@ -1783,7 +1802,19 @@ impl Actor {
         // Out for the person's Check of it Ready: the pieces it has, for a Cancel check to put back.
         let before_check = match &self.torrents[&id].lifecycle.phase {
             Phase::CheckDue { was } if **was == Phase::Ready => handle.pieces(),
-            _ => None,
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::CheckDue { .. }
+            | Phase::Checking { .. }
+            | Phase::Ready
+            | Phase::Unchecked
+            | Phase::FilesDontMatch { .. }
+            | Phase::DestinationUnavailable { .. }
+            | Phase::Error { .. }
+            | Phase::DeleteFailed { .. }
+            | Phase::Deleting { .. }
+            | Phase::Deleted
+            | Phase::Moving { .. } => None,
         };
         // Out because its destination is away: its pieces are kept aside, as librqbit has them, for
         // when it's back and its files are as noted (rule 10). librqbit's last save lands in the stash,
@@ -2408,7 +2439,7 @@ impl Actor {
         };
         let torrent = self.torrents.get_mut(&id).expect("it was fetching");
         // Its info is the record's from now on: its .torrent is kept with it, in the same save.
-        let info = handle.with_metadata(|m| Info::parse(&m.torrent_bytes)).map_err(anyhow::Error::from).and_then(|info| info);
+        let info = handle.with_metadata(|m| Info::parse(&m.torrent_bytes)).and_then(|info| info);
         match info {
             Ok(info) => {
                 torrent.record.name = handle.name().or(torrent.record.name.take());
@@ -2468,7 +2499,19 @@ impl Actor {
         // and one undo covers all (one partly deleted before already has its entry).
         let earlier = match &torrent.lifecycle.phase {
             Phase::Deleting { was } if !matches!(**was, Phase::DeleteFailed { .. }) => torrent.record.trashed.len(),
-            _ => 0,
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::CheckDue { .. }
+            | Phase::Checking { .. }
+            | Phase::Ready
+            | Phase::Unchecked
+            | Phase::FilesDontMatch { .. }
+            | Phase::DestinationUnavailable { .. }
+            | Phase::Error { .. }
+            | Phase::DeleteFailed { .. }
+            | Phase::Deleting { .. }
+            | Phase::Deleted
+            | Phase::Moving { .. } => 0,
         };
         // Written ahead: a crash from here on comes back as what's left of it, never as a torrent
         // whose files librqbit makes again.
@@ -3187,7 +3230,16 @@ fn missing(phase: &Phase) -> BTreeSet<usize> {
         Phase::FilesDontMatch { gone, .. } => gone.keys().copied().collect(),
         // As it was, until the trash says how it went, or the move ends.
         Phase::Deleting { was } | Phase::Moving { was, .. } => missing(was),
-        _ => BTreeSet::new(),
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::CheckDue { .. }
+        | Phase::Checking { .. }
+        | Phase::Ready
+        | Phase::Unchecked
+        | Phase::DestinationUnavailable { .. }
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleted => BTreeSet::new(),
     }
 }
 
@@ -3198,7 +3250,7 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
         Phase::CheckDue { .. } | Phase::DeleteFailed { .. } | Phase::DestinationUnavailable { .. } => uncounted.extend(missing(before)),
         // An Error is no check's end: a file's bytes are as unreadable as they were.
         Phase::Checking { .. } | Phase::Unchecked | Phase::Deleting { .. } | Phase::Moving { .. } | Phase::Error { .. } => {}
-        _ => uncounted.clear(),
+        Phase::FetchingInfo | Phase::FetchFailed { .. } | Phase::Ready | Phase::FilesDontMatch { .. } | Phase::Deleted => uncounted.clear(),
     }
 }
 
@@ -3350,7 +3402,18 @@ fn expected(torrent: &Torrent) -> Vec<Expected> {
     let paths = torrent.record.paths();
     let had = match torrent.lifecycle.phase {
         Phase::DestinationUnavailable { .. } => torrent.record.had.clone(),
-        _ => progress(torrent),
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::CheckDue { .. }
+        | Phase::Checking { .. }
+        | Phase::Ready
+        | Phase::Unchecked
+        | Phase::FilesDontMatch { .. }
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleting { .. }
+        | Phase::Deleted
+        | Phase::Moving { .. } => progress(torrent),
     };
     had_of(&torrent.record, &had)
         .into_iter()
