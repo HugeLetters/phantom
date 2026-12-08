@@ -264,8 +264,8 @@ else (Phantom's own new download there too) stays in the Trash, as does one empt
 undo says so; a folder whose path holds another folder goes back into it file by file. Then the
 torrent is checked (a Remove's isn't, as nothing was put back). Cut short by a crash, an undo is back
 on the stack, and ⌘Z runs it again. Of a Rename: it's renamed back, as a Rename is (never
-over something at its old name, nor while it moves to another folder, nor while files of it are
-missing: "Check first"). The last
+over something at its old name, nor while it moves to another folder, nor while it's Unchecked: "Check
+first". A file of it that's missing is nothing to carry, not a refusal). The last
 20 Removes, Deletes, Moves to Trash and Renames can be undone, last first; Pause, Resume, a priority, Add
 and Check aren't undone, and there's no redo. Refused, with why, when
 it can't be done now (nothing of it is in the Trash any more, the drive isn't connected, the torrent
@@ -292,10 +292,10 @@ settings undo` takes. A default folder that can't be reached any more goes back 
 **Move to…**:
 Change the destination of the selected torrents (the row menu's **Move to ▸**, or `phantom move`), downloading or after: its
 files go into the new folder, renamed on the same drive or copied to another, then the originals
-go; it keeps what it had, without a full check, its id and its row. Refused while any file it gets
-is missing on disk, whatever it's doing ("Some of its files are missing: Check first", or during a
-check "Its files are being checked: wait for the check to finish"): a Check says what's there
-first. It's **Moving** meanwhile,
+go; it keeps what it had, without a full check, its id and its row. Refused while it's Unchecked ("Its
+files haven't been checked: Check first", as nothing says which files are its own) or during a check from
+Unchecked ("Its files are being checked: wait for the check to finish"). A file of it that's missing
+is nothing to carry: it stays missing at the new place, and never refuses the Move. It's **Moving** meanwhile,
 with how much is copied. Where files of the torrent's are already, it asks first: **Use existing**
 (they're kept and checked; the torrent's own copies of them go to the Trash), **Replace** (those go
 to the Trash and the torrent's take their place; other files there stay), **Cancel**; each
