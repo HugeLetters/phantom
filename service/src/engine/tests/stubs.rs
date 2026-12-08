@@ -316,3 +316,45 @@ async fn a_delete_while_an_off_file_is_read_waits_for_the_read() {
     assert_eq!(went, whole);
     engine.stop().await;
 }
+
+/// Waits up to 10 seconds for `reads` reads of files set Off to have come back to the actor.
+async fn until_read(engine: &Engine, reads: usize) {
+    for _ in 0..1000 {
+        if engine.inspect(|a| a.off_read_came).await >= reads {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{reads} reads never came back");
+}
+
+/// Rule 6, #961 (#773 `f3d1b1c5`): a read doesn't vouch for a file set Off written within
+/// `files::WRITE_LAG` before it started. README.txt's edit is under way as it's read: its time is new,
+/// its bytes aren't in yet, so the read finds them the torrent's. The bytes land at once after it,
+/// the time as it was (a write in the same tick). Vouched for, the file would be noted as the torrent's
+/// with that time, and nothing would ever see the edit; not, it's read again, and stubbed.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_off_file_written_just_before_its_read_started_is_read_again() {
+    let dir = temp();
+    let Pack { _seeder: _kept, engine, id, readme, .. } = pack(dir.path()).await;
+    let reads = engine.inspect(|a| a.off_reads.clone()).await;
+    reads.hold(true);
+    let path = file(dir.path(), "README.txt");
+    let set_modified = |at: std::time::SystemTime| std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();
+    set_modified(std::time::SystemTime::now());
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    for _ in 0..2000 {
+        if reads.waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(reads.waiting(), "README.txt was never read");
+    reads.hold(false);
+    until_read(&engine, 1).await;
+    std::fs::write(&path, edit()).unwrap();
+    set_modified(modified);
+    until_stubbed(&engine, id, readme).await;
+    assert_eq!(std::fs::read(&path).unwrap(), edit(), "the person's file stays");
+    engine.stop().await;
+}

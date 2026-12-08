@@ -108,19 +108,30 @@ pub fn noted(note: Option<&Note>, at: Option<&Identity>) -> Noted {
 /// by `tick`: its modified time only once `tick` has passed since it (git's "racy clean"), so no
 /// later write can share it. A time ahead of `now` (a clock set back) isn't kept either.
 pub fn seen(meta: &std::fs::Metadata, now: SystemTime, tick: Duration) -> Kept {
-    let modified = meta.modified().ok().filter(|m| now.duration_since(*m).is_ok_and(|since| since >= tick));
-    Kept { len: meta.len(), modified }
+    kept_of(meta.len(), meta.modified().ok(), now, tick)
 }
+
+/// [`seen`] of a size and modified time already taken.
+fn kept_of(len: u64, modified: Option<SystemTime>, now: SystemTime, tick: Duration) -> Kept {
+    let modified = modified.filter(|m| now.duration_since(*m).is_ok_and(|since| since >= tick));
+    Kept { len, modified }
+}
+
+/// What a file looked like before the read that a note is to vouch for (rules 6 and 10), by index: a
+/// note keeps this, never what the file looks like once the read is over. A file written while it was
+/// read then differs from its note at the next compare, instead of being taken for what was read.
+pub type Before = BTreeMap<usize, Stamp>;
 
 /// Keeps anew what `notes` keep of their files, those of `which` (by index) at their paths
 /// (`paths`, by index) that are still the file noted, seen at `now` (see [`seen`]). Whether any
-/// changed.
+/// changed. A file in `before` keeps that, if it's still the same file.
 pub fn refresh(
     notes: &mut BTreeMap<usize, Note>,
     which: impl Fn(usize) -> bool,
     paths: &[PathBuf],
     now: SystemTime,
     tick: Duration,
+    before: &Before,
 ) -> bool {
     let mut changed = false;
     for (&i, note) in notes.iter_mut() {
@@ -134,7 +145,11 @@ pub fn refresh(
         if gate::may(Act::Vouch { written: which(i) }, &file, false) != May::Allow {
             continue;
         }
-        let kept = Some(seen(&meta, now, tick));
+        // The very file that was read keeps what it looked like before the read; another at its path, as it is.
+        let kept = Some(match before.get(&i).filter(|b| b.inode == meta.ino()) {
+            Some(b) => kept_of(b.len, b.modified, now, tick),
+            None => seen(&meta, now, tick),
+        });
         changed |= note.kept != kept;
         note.kept = kept;
     }
@@ -304,14 +319,14 @@ mod tests {
         assert!(start_checks(&notes, &gets, &paths), "nothing kept yet");
         assert!(edited_only(&notes), "nothing kept yet, added back but at a start: only its pieces are checked again");
         let now = SystemTime::now() + std::time::Duration::from_secs(1);
-        assert!(refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO));
+        assert!(refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO, &Before::new()));
         assert!(!start_checks(&notes, &gets, &paths), "b isn't there: made as it starts");
         assert!(edited(&notes, &gets, &paths).is_empty(), "as kept");
-        assert!(!refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO), "as it was");
+        assert!(!refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO, &Before::new()), "as it was");
         std::fs::OpenOptions::new().append(true).open(&paths[0]).unwrap().set_len(4).unwrap();
         assert!(start_checks(&notes, &gets, &paths), "written since");
         assert!(edited_only(&notes), "written since, added back but at a start: only its pieces are checked again");
-        refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO);
+        refresh(&mut notes, |_| true, &paths, now, std::time::Duration::ZERO, &Before::new());
         std::fs::write(&paths[1], b"theirs").unwrap();
         assert!(start_checks(&notes, &gets, &paths), "one it gets, with no note");
         assert!(back_checks(&notes, &gets, &paths), "one it gets, with no note, added back");

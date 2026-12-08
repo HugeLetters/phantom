@@ -161,7 +161,15 @@ impl Actor {
         }
         let noted: BTreeSet<usize> = stubbed.iter().chain(&kept).copied().collect();
         if !noted.is_empty() {
-            self.refresh_notes(id, Notes::Of(noted));
+            // A file read and found the torrent's keeps what it was before the read (rule 10).
+            let before: notes::Before = changes
+                .iter()
+                .filter_map(|(&i, change)| match change {
+                    OffChange::Kept(read) => Some((i, read.stamp)),
+                    OffChange::Stub(_) => None,
+                })
+                .collect();
+            self.refresh_notes_from(id, Notes::Of(noted), &before);
         }
         if !out {
             self.save();
@@ -293,7 +301,7 @@ impl Actor {
         if files::unavailable(&torrent.record.destination).is_some() {
             return;
         }
-        let (own, paths, record) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone());
+        let (own, paths, record, coarse) = (torrent.record.own_paths(), torrent.record.paths(), torrent.record.clone(), self.coarse);
         for i in off_files(&record).collect::<Vec<_>>() {
             let Some(path) = own.get(i).cloned() else { continue };
             let Some(now) = files::stamp(&path) else { continue };
@@ -315,7 +323,8 @@ impl Actor {
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 gate.wait();
-                let read = read_off(&info, i, &path, now, noted, &paths, &destination, &stub);
+                let racy = coarse.unwrap_or_else(|| files::tick(&path)) + files::WRITE_LAG;
+                let read = read_off(&info, i, &path, now, noted, racy, &paths, &destination, &stub);
                 let _ = inbox.blocking_send(Message::OffRead { id, index: i, read });
             });
         }
@@ -332,6 +341,10 @@ impl Actor {
         };
         torrent.reading_off.remove(&index);
         drop_off_read(torrent, index);
+        #[cfg(test)]
+        {
+            self.off_read_came += 1;
+        }
         // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
         if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.file_trashes.contains_key(&id) {
             if let Some(read) = &read {
@@ -429,14 +442,21 @@ fn read_off(
     path: &Path,
     now: Stamp,
     noted: lifecycle::disk::Noted,
+    racy: std::time::Duration,
     paths: &[std::path::PathBuf],
     destination: &Path,
     stub: &Path,
 ) -> Option<OffRead> {
+    let started = std::time::SystemTime::now();
     let file = reuse::open(path)?;
     let layout = reuse::Layout::of(info)?;
     let (matching, found) = layout.read_off(index, &file, paths);
     if files::stamp(path) != Some(now) {
+        return None;
+    }
+    // A file written within `racy` before this read started may have been read half written, with its time
+    // already new: it isn't vouched for, and is read again at the next pass.
+    if now.modified.is_some_and(|m| started.duration_since(m).is_ok_and(|since| since < racy)) {
         return None;
     }
     let empty = file.metadata().ok()?.len() == 0;
