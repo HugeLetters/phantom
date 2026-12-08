@@ -185,6 +185,7 @@ fn items(menu: &menu_bar::Menu, subs: &Subs) -> Vec<Entry> {
             hint: None,
             icon: None,
             checked: None,
+            why: None,
         }),
         Item::Submenu { title, enabled: true, items } => {
             let id = format!("{SUB}{}:{title}", menu.name);
@@ -193,9 +194,9 @@ fn items(menu: &menu_bar::Menu, subs: &Subs) -> Vec<Entry> {
             Some(Entry::Sub { id: id.into(), label: (*title).into(), icon: None, entries, open })
         }
         Item::Standard { shown: false, .. } | Item::Standard { elsewhere: Elsewhere::MacOnly, .. } => None,
-        Item::Standard { action, title, keys, enabled, .. } => Some(choice(action, title, Some(keys.hint()), *enabled, None, None)),
+        Item::Standard { action, title, keys, enabled, .. } => Some(choice(action, title, Some(keys.hint()), *enabled, None, None, None)),
         Item::System { elsewhere: Elsewhere::MacOnly, .. } => None,
-        Item::System { title, keys, .. } => Some(choice(title, title, keys.map(|k| k.hint()), true, None, None)),
+        Item::System { title, keys, .. } => Some(choice(title, title, keys.map(|k| k.hint()), true, None, None, None)),
     });
     tidy(entries.collect())
 }
@@ -211,7 +212,7 @@ fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
         Some(on) => on.then_some(Icon::Check),
         None => own.icon,
     };
-    choice(&own.id, &own.title, hint, own.enabled, icon, checked)
+    choice(&own.id, &own.title, hint, own.enabled, icon, checked, own.why.clone())
 }
 
 /// The room after a key hint, so that it ends where a submenu row's arrow does: the kit draws the
@@ -220,12 +221,21 @@ fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
 pub const HINT_END: char = '\u{2009}';
 const HINT_ROOM: usize = 3;
 
-fn choice(id: &str, label: &str, hint: Option<String>, enabled: bool, icon: Option<Icon>, checked: Option<bool>) -> Entry {
+/// `why`: a greyed one's tip.
+fn choice(
+    id: &str,
+    label: &str,
+    hint: Option<String>,
+    enabled: bool,
+    icon: Option<Icon>,
+    checked: Option<bool>,
+    why: Option<String>,
+) -> Entry {
     let hint = hint.map(|h| h + &HINT_END.to_string().repeat(HINT_ROOM));
     let (id, label) = (id.to_owned().into(), label.to_owned());
     match enabled {
         true => Entry::Choice { id, label, hint, icon, checked },
-        false => Entry::Disabled { id, label, hint, icon, checked },
+        false => Entry::Disabled { id, label, hint, icon, checked, why },
     }
 }
 

@@ -788,7 +788,7 @@ fn a_toggle_is_offered_as_its_command_is_for_its_torrent() {
 
 /// Where the service lists neither Pause nor Resume (a torrent whose info couldn't be fetched) the
 /// row's toggle is the same button greyed: a click on it does nothing and doesn't select the row, it
-/// has no hover or press state, and its tip is the status word. Its icon is what it would do: ❚❚ where it isn't known stopped.
+/// has no hover or press state, and its tip says why, as the service does. Its icon is what it would do: ❚❚ where it isn't known stopped.
 #[test]
 fn a_toggle_the_service_lists_no_action_for_is_shown_disabled() {
     let failed = TorrentInfo {
@@ -807,7 +807,7 @@ fn a_toggle_the_service_lists_no_action_for_is_shown_disabled() {
     );
 
     let off = button_of(&rt, 1);
-    assert_eq!(off.help.as_deref(), Some("Error"), "its tip says why");
+    assert_eq!(off.help.as_deref(), Some("No info: fetching it failed"), "its tip says why, as the service does");
     assert!(off.opacity < 1.0 && off.fill.a > 0.0, "the same button, greyed: {} {:?}", off.opacity, off.fill);
     assert_eq!(button_of(&rt, 0).opacity, 1.0, "a torrent that can act isn't");
     assert_eq!(toggle(&rt, 1), Some("Pause".into()), "it isn't known stopped: ❚❚");

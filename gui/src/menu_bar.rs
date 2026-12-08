@@ -16,7 +16,7 @@
 use proto::TorrentId;
 use rune::Tx;
 
-use crate::commands::{self, Command, Context, Focus, InApp, Offer, OnTorrents, Spec, TOGGLE_KEY};
+use crate::commands::{self, Command, Context, Focus, InApp, OnTorrents, Spec, TOGGLE_KEY};
 use crate::model::layout::Column;
 use crate::model::{Phantom, selected_torrents};
 use crate::overlay::{self, Overlay};
@@ -88,6 +88,9 @@ pub struct Own {
     pub enabled: bool,
     pub checked: bool,
     pub pick: Pick,
+    /// Why it's greyed, as its tip says (`commands::Offer::why`): the service's answer, where
+    /// that's what stops it.
+    pub why: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -218,7 +221,7 @@ fn main_field(s: &Phantom) -> bool {
 /// app's, as `Command::offer` offers them.
 fn edit(s: &Phantom, ctx: &Context, field: bool, settings: bool) -> Menu {
     let live = ctx.live();
-    let offered = |c: Command| c.offer(ctx) == Offer::Enabled;
+    let offered = |c: Command| c.offer(ctx).enabled();
     let copies = !field && offered(OnTorrents::CopyMagnet.into());
     let list = live && !field;
     // A main window's field has its own undo; Settings' only while it's edited (`menu_title`).
@@ -248,9 +251,10 @@ fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
         // ⌫ and ⌘⌫ are the file list's while it has the focus, so the items showing them show no
         // key then (and AppKit matches none), but still work picked.
         let keys = if files && matches!(c, Remove | Delete) { None } else { keys };
-        let enabled = Command::from(c).offer(ctx) == Offer::Enabled;
+        let offer = Command::from(c).offer(ctx);
         let Spec { id, name, icon, .. } = c.spec();
-        let item = own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), enabled, Pick::Torrents(c, ids.clone()), icon);
+        let item = own(id, &title_case(name), keys.map_or(Keys::None, Keys::Shown), offer.enabled(), Pick::Torrents(c, ids.clone()), icon);
+        let item = saying(item, offer.why());
         // Cancel Check and the like are left out while they don't apply ([`Command::listed_in_bar`]).
         Command::from(c).listed_in_bar(ctx).then_some(item)
     };
@@ -287,6 +291,7 @@ fn view(s: &Phantom, live: bool, around: Around) -> Menu {
         enabled,
         checked,
         pick,
+        why: None,
     };
     let sorted = s.table.sort().map(|(c, _)| c.to_owned());
     let sorts = columns.iter().map(|&(c, _)| tick("sort", c, live, sorted.as_deref() == Some(c.id()), Pick::Sort(c))).collect();
@@ -375,13 +380,23 @@ fn letter(c: char) -> Chord {
 }
 
 fn own(id: &str, title: &str, keys: Keys, enabled: bool, pick: Pick, icon: Option<Icon>) -> Item {
-    Item::Own(Own { id: id.into(), title: title.into(), icon, keys, enabled, checked: false, pick })
+    Item::Own(Own { id: id.into(), title: title.into(), icon, keys, enabled, checked: false, pick, why: None })
+}
+
+/// `item`, greyed, with `why` as its tip.
+fn saying(item: Item, why: Option<String>) -> Item {
+    match item {
+        Item::Own(own) if !own.enabled => Item::Own(Own { why, ..own }),
+        other => other,
+    }
 }
 
 fn app(command: InApp, ctx: &Context) -> Item {
     let Spec { id, name, keys, icon, .. } = command.spec();
-    let enabled = Command::from(command).offer(ctx) == Offer::Enabled;
-    own(id, &title_case(name), keys.first().map_or(Keys::None, |k| Keys::Matched(*k)), enabled, Pick::App(command), icon)
+    let offer = Command::from(command).offer(ctx);
+    let item =
+        own(id, &title_case(name), keys.first().map_or(Keys::None, |k| Keys::Matched(*k)), offer.enabled(), Pick::App(command), icon);
+    saying(item, offer.why())
 }
 
 /// One of Edit's: where AppKit isn't, its key goes to the window.

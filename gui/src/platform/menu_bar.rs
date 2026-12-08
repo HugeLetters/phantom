@@ -1,6 +1,7 @@
 //! Shows the menu bar `menu_bar` builds. Phantom's own items are Rune's custom ones
 //! (`AppHandle::set_menu`); what Rune's menus don't cover is AppKit's beside it ([`appkit`]): the
-//! standard items' titles, greying and leaving out, keys shown but not matched, the Help menu.
+//! standard items' titles, greying and leaving out, keys shown but not matched, a greyed item's tip,
+//! the Help menu.
 //!
 //! While a menu is open Phantom's own items stay as they were; the change shows once it's closed,
 //! a frame later, so a pick made in it runs first.
@@ -57,6 +58,11 @@ pub fn sync(s: &Phantom, tx: &mut Tx) {
             if let menu_bar::Item::Standard { action, title, enabled, shown, .. } = item {
                 appkit::standard(action, title, *enabled, *shown);
             }
+        }
+        // A greyed item says why in its tip.
+        for menu in &menus {
+            let tips: Vec<(&str, Option<&str>)> = menu.own().map(|o| (o.title.as_str(), o.why.as_deref())).collect();
+            appkit::tips(menu.name, &tips);
         }
     }
     #[cfg(target_os = "macos")]
