@@ -595,6 +595,10 @@ impl From<libsql::Error> for NotOpened {
     fn from(e: libsql::Error) -> Self {
         match e {
             libsql::Error::SqliteFailure(code, _) if damaged(code) => Self::Damaged(e.into()),
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "libsql::Error is a foreign enum of three dozen variants; all but a damaged database mean it's out of reach"
+            )]
             e => Self::Failed(e.into()),
         }
     }
@@ -670,7 +674,7 @@ impl Store {
             while let Some(row) = rows.next().await? {
                 let torrent = match row.get_value(2)? {
                     libsql::Value::Blob(bytes) => Some(bytes),
-                    _ => None,
+                    libsql::Value::Null | libsql::Value::Integer(_) | libsql::Value::Real(_) | libsql::Value::Text(_) => None,
                 };
                 read.push((row.get::<String>(0)?, row.get::<String>(1)?, torrent));
             }
@@ -905,7 +909,7 @@ async fn first(conn: &libsql::Connection, sql: &str) -> libsql::Result<Option<li
 fn text(value: Option<libsql::Value>) -> Option<String> {
     match value? {
         libsql::Value::Text(text) => Some(text),
-        _ => None,
+        libsql::Value::Null | libsql::Value::Integer(_) | libsql::Value::Real(_) | libsql::Value::Blob(_) => None,
     }
 }
 

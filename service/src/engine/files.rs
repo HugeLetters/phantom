@@ -164,6 +164,10 @@ pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
             std::io::ErrorKind::NotFound => Unavailable::FolderMissing { path },
             std::io::ErrorKind::PermissionDenied => Unavailable::NoPermission { path },
             std::io::ErrorKind::NotADirectory => Unavailable::NotAFolder { path },
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "io::ErrorKind is non-exhaustive and has dozens of kinds; every other one means the folder can't be opened"
+            )]
             _ => Unavailable::CantOpen { path },
         }),
     }

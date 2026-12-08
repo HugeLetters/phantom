@@ -998,7 +998,20 @@ impl Actor {
         match &message {
             Message::Command { ids, command, .. } => debug!(?ids, command = %kind(command), "engine: command"),
             Message::Moves { moves, .. } => debug!(count = moves.len(), "engine: moves"),
-            _ => {}
+            Message::Add { .. }
+            | Message::Clashes { .. }
+            | Message::FreeName { .. }
+            | Message::AddFinished { .. }
+            | Message::FilesChanged(_)
+            | Message::OffRead { .. }
+            | Message::Initialized(_)
+            | Message::Space(_)
+            | Message::DefaultFolder(..)
+            | Message::DefaultFolderProbe(_)
+            | Message::Stop(..)
+            | Message::Resume(..)
+            | Message::Seeding(_)
+            | Message::Undo(_) => {}
         }
         match message {
             Message::Add { prepared, paused, reply } => self.add(prepared, paused, reply),
@@ -2877,7 +2890,17 @@ impl Torrent {
             Phase::CheckDue { .. } | Phase::Checking { .. } => Vec::new(),
             phase if phase.unchecked() => Vec::new(),
             // librqbit says nothing while it checks, nor the last poll of one away at a start.
-            _ => Some(progress(self)).filter(|p| !p.is_empty()).unwrap_or_else(|| self.record.had.clone()),
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::Ready
+            | Phase::Unchecked
+            | Phase::FilesDontMatch { .. }
+            | Phase::DestinationUnavailable { .. }
+            | Phase::Error { .. }
+            | Phase::DeleteFailed { .. }
+            | Phase::Deleting { .. }
+            | Phase::Deleted
+            | Phase::Moving { .. } => Some(progress(self)).filter(|p| !p.is_empty()).unwrap_or_else(|| self.record.had.clone()),
         };
         self.record.had = had;
     }
@@ -3279,8 +3302,24 @@ fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Sh
     // Out of librqbit, but not as a Move takes it out, which adds it back with its pieces.
     let librqbit = match phase {
         Phase::Moving { .. } => counting::Held::Holds,
-        _ if matches!(t.lib, lib::Lib::Out) => counting::Held::Out,
-        _ => counting::Held::Holds,
+        Phase::FetchingInfo
+        | Phase::FetchFailed { .. }
+        | Phase::CheckDue { .. }
+        | Phase::Checking { .. }
+        | Phase::Ready
+        | Phase::Unchecked
+        | Phase::FilesDontMatch { .. }
+        | Phase::DestinationUnavailable { .. }
+        | Phase::Error { .. }
+        | Phase::DeleteFailed { .. }
+        | Phase::Deleting { .. }
+        | Phase::Deleted => {
+            if matches!(t.lib, lib::Lib::Out) {
+                counting::Held::Out
+            } else {
+                counting::Held::Holds
+            }
+        }
     };
     let at = |i: usize| match () {
         () if missing.contains(&i) => counting::At::Missing,
