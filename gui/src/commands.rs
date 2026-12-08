@@ -1254,6 +1254,49 @@ mod tests {
         }
     }
 
+    /// A command that can't be done carries the service's answer where that's what stops it: of the
+    /// selected torrents that don't do it, the answer most have, a refusal first; "being put back"
+    /// where it would be on once they're back; none where something else stops it.
+    #[test]
+    fn an_offer_off_carries_the_services_answer_where_that_is_what_stops_it() {
+        use proto::{TorrentRefusal as R, Why};
+        let with = |id, answer: fn(Action) -> Answer| TorrentInfo { actions: proto::Actions::new(answer), ..torrent(id, &[]) };
+        let offer = |c: OnTorrents, torrents: &[&TorrentInfo], focus| {
+            let ctx = Context { selected: Selected { torrents: torrents.to_vec() }, ..Context::empty(Which::Main, focus) };
+            Command::from(c).offer(&ctx)
+        };
+        let (a, b) = (torrent(0, &[Action::Resume]), torrent(1, &[Action::Resume]));
+        let paused = Offer::Disabled(Some(Answer::DoesNothing { why: Why::AlreadyStopped }));
+        assert_eq!(offer(OnTorrents::Pause, &[&a, &b], Focus::List), paused);
+        assert_eq!(paused.why().as_deref(), Some("Already paused"));
+        assert!(!paused.comes_back());
+        assert_eq!(offer(OnTorrents::Pause, &[&a, &b], Focus::Modal), Offer::Disabled(None), "a dialog stops it, not the service");
+        let (c, d) = (torrent(2, &[Action::Rename]), torrent(3, &[Action::Rename]));
+        assert_eq!(offer(OnTorrents::Rename, &[&c, &d], Focus::List), Offer::Disabled(None), "two selected stop it");
+
+        let deleting = with(4, |a| if a == Action::Remove { Answer::Refused { why: R::Deleting } } else { Answer::Does });
+        let removes = torrent(5, &[Action::Remove]);
+        let refused = offer(OnTorrents::Remove, &[&removes, &deleting], Focus::List);
+        assert_eq!(refused, Offer::Disabled(Some(Answer::Refused { why: R::Deleting })), "the one that doesn't, of all");
+
+        let checking = |id| with(id, |_| Answer::DoesNothing { why: Why::AlreadyChecking });
+        let moving = with(6, |_| Answer::Refused { why: R::Moving });
+        let (e, f) = (checking(7), checking(8));
+        let most = offer(OnTorrents::Check, &[&e, &moving, &f], Focus::List);
+        assert_eq!(most.why().as_deref(), Some("Already being checked"), "the answer most have");
+
+        let back = with(9, |_| Answer::Refused { why: R::BeingPutBack });
+        let ctx = Context {
+            selected: Selected { torrents: vec![&back, &a] },
+            put_back: [back.id].into(),
+            ..Context::empty(Which::Main, Focus::List)
+        };
+        let off = Command::from(OnTorrents::Resume).offer(&Context { selected: Selected { torrents: vec![&back] }, ..ctx.clone() });
+        assert!(off.comes_back(), "{off:?}");
+        assert_eq!(off.why().as_deref(), Some("Coming back from an Undo"));
+        assert_eq!(Command::from(OnTorrents::Remove).offer(&ctx).why().as_deref(), Some("Coming back from an Undo"), "off for it alone");
+    }
+
     /// With nothing selected no torrent command is offered.
     #[test]
     fn nothing_selected_offers_no_torrent_command() {

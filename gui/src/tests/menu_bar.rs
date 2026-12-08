@@ -138,6 +138,21 @@ fn the_menus_with_a_torrent_selected() {
     assert!(menu(s, MAIN, "Help").is_empty(), "macOS's search only");
 }
 
+/// A greyed item says why in its tip, as the service answers: here, while an undo puts the selected
+/// torrent back (#468). An enabled one has none.
+#[test]
+fn a_greyed_item_says_why() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Album")]).undo_takes(1.0));
+    select(&mut rt, 0);
+    pick(&mut rt, "remove");
+    press(&mut rt, cmd('z'));
+    select(&mut rt, 0);
+    let check = item(&rt.state, MAIN, "check");
+    assert!(!check.enabled, "greyed while it comes back");
+    assert_eq!(check.why.as_deref(), Some("Coming back from an Undo"));
+    assert_eq!(item(&rt.state, MAIN, "add-file").why, None);
+}
+
 #[test]
 fn the_edit_menu_by_context() {
     let mut rt = three();
