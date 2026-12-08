@@ -40,14 +40,12 @@ flowchart TD
   settings --> machine
   gui --> machine
   service --> machine
-  client --> proto
-  lifecycle --> proto
   service -. tests .-> client
   service -. tests .-> cases
 ```
 
 An arrow means "imports". A dotted arrow is a dev-dependency (only tests use it) or, marked headless, an optional one: only `gui`'s feature `headless` (its fake service, demo scenes and headless runs; on by default, off in what users install) imports it. Every crate but
-`machine` and `cases` imports `proto`; only two of those arrows are drawn. Clients never import
+`machine` and `cases` imports `proto`, so those arrows aren't drawn (`scripts/check-crate-map.sh`, run by CI's Lint job, fails when this diagram and the Cargo.toml files disagree). Clients never import
 `service`. Only `service` uses librqbit (our fork: [docs/research/librqbit.md](docs/research/librqbit.md)).
 
 | Crate | Owns | Read next |
