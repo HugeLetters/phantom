@@ -295,7 +295,8 @@ pub fn apply(kit: &mut Kit, values: &Values) -> Resolved {
             }
         }
     }
-    let states: [(Base, Color, fn(&mut Palette) -> &mut StateColors); 3] = [
+    type State = (Base, Color, fn(&mut Palette) -> &mut StateColors);
+    let states: [State; 3] = [
         (Base::Danger, danger, |p| &mut p.danger),
         (Base::Warning, warning, |p| &mut p.warning),
         (Base::Success, success, |p| &mut p.success),

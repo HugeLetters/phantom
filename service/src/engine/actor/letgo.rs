@@ -100,7 +100,7 @@ pub(super) fn watch(
     every: Duration,
     listening: impl Fn() -> bool + Send + Sync + 'static,
 ) {
-    let probe: Arc<dyn Fn(&String, &BTreeSet<usize>) -> BTreeSet<usize> + Send + Sync> =
+    let probe: probes::Probe<String, BTreeSet<usize>, BTreeSet<usize>> =
         Arc::new(move |hash, closable| trashed.close_deleted(hash, closable));
     probes::watch(probe, wanted, every, move |_, _| listening());
 }
