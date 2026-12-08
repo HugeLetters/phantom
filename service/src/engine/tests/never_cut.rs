@@ -249,7 +249,7 @@ async fn a_file_cut_off_as_its_drive_went_doesnt_match_and_replace_keeps_what_ma
         let asked = engine.command(id, TorrentCommand::Resume).await.unwrap_err();
         assert_eq!(super::deny::refusal_of(asked), TorrentRefusal::AsksFirst, "{case}: no resume by itself");
         engine.command(id, TorrentCommand::Replace).await.unwrap();
-        assert_eq!(super::deny::trashed(dir), [cut.clone()], "{case}: the cut file, whole, in the Trash");
+        assert_eq!(super::deny::trashed(dir), std::slice::from_ref(&cut), "{case}: the cut file, whole, in the Trash");
         wait_for(&engine, id, Status::Seeding).await;
         for (i, name) in ["a.bin", "b.bin", "c.bin"].iter().enumerate() {
             assert!(std::fs::read(file(dir, name)).unwrap() == whole(i + 1), "{case}: {name}");

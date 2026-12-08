@@ -770,7 +770,10 @@ impl Store {
             #[cfg(test)]
             let mut statement = || match statements.as_mut() {
                 Some(0) => Err(anyhow::anyhow!("the disk is full")),
-                Some(n) => Ok(*n -= 1),
+                Some(n) => {
+                    *n -= 1;
+                    Ok(())
+                }
                 None => Ok(()),
             };
             begin(&self.conn).await?;
@@ -884,10 +887,10 @@ async fn commit(conn: &libsql::Connection) -> libsql::Result<()> {
 /// inside the actor; here it's told, and the next [`begin`] tries again: the save that asked for
 /// this has failed already.
 async fn rollback(conn: &libsql::Connection) {
-    if !conn.is_autocommit() {
-        if let Err(e) = conn.execute("ROLLBACK", ()).await {
-            warn!(error = %e, "the records' transaction can't be rolled back: tried again by the next save");
-        }
+    if !conn.is_autocommit()
+        && let Err(e) = conn.execute("ROLLBACK", ()).await
+    {
+        warn!(error = %e, "the records' transaction can't be rolled back: tried again by the next save");
     }
 }
 

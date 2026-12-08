@@ -1840,6 +1840,7 @@ impl Model {
                 p.granted = [false; FILES];
                 // A note holds only of the file it names: one whose path holds another file now (an item
                 // that stayed in the Trash) goes; one whose file is gone stays (ADR 0015).
+                #[expect(clippy::needless_range_loop, reason = "f indexes four arrays")]
                 for f in 0..FILES {
                     if disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i, _) if i != self.inodes[p.pack][f]) {
                         p.noted[f] = Note::None;
@@ -3467,6 +3468,7 @@ impl ReferenceStateMachine for EngineModel {
             }
         };
         // A folder made during the step is another than any before, but one put back from the Trash.
+        #[expect(clippy::needless_range_loop, reason = "k indexes four arrays")]
         for k in 0..PACKS {
             if model.folder[k] && !folders_before[k] && !model.folder_back[k] {
                 model.folder_ids[k] = model.made.other();
@@ -3597,6 +3599,7 @@ impl Model {
         let Model { torrents, inodes, stamps, .. } = self;
         for t in torrents.values_mut() {
             let Torrent::Pack(p) = t else { continue };
+            #[expect(clippy::needless_range_loop, reason = "f indexes two arrays")]
             for f in 0..FILES {
                 if p.noted[f] == Note::Read {
                     let inode = inodes[p.pack][f];

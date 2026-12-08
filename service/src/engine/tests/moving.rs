@@ -1311,7 +1311,7 @@ async fn a_command_for_a_torrent_waiting_to_move_is_carried_out_at_once() {
 
     let paused = tokio::time::timeout(Duration::from_secs(10), engine.command(b, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "answered while A still copies: {paused:?}");
-    assert!(engine.inspect(move |actor| actor.steps.machine().lanes.get(&b).is_none()).await, "nothing left on B's lane");
+    assert!(engine.inspect(move |actor| !actor.steps.machine().lanes.contains_key(&b)).await, "nothing left on B's lane");
     let waiting = find(&engine, b).await;
     assert_eq!(waiting.status, Status::WaitingToMove);
     assert_eq!(waiting.actions.get(Action::Resume), &proto::Answer::Does, "paused already");

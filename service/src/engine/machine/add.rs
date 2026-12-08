@@ -290,6 +290,6 @@ mod tests {
                 then: |_, _, d| d.is_none(),
             },
         ];
-        table(|s, w| next(s, w), &todo, &[]);
+        table(next, &todo, &[]);
     }
 }

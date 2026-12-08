@@ -486,10 +486,10 @@ fn make_stub(
 
 /// Forgets what a read of file `index` found, and the stub it made if it isn't the torrent's yet.
 fn drop_off_read(torrent: &mut super::Torrent, index: usize) {
-    if let Some(read) = torrent.off_read.remove(&index) {
-        if !torrent.record.stubs.contains(&index) {
-            drop_stub(&read);
-        }
+    if let Some(read) = torrent.off_read.remove(&index)
+        && !torrent.record.stubs.contains(&index)
+    {
+        drop_stub(&read);
     }
 }
 

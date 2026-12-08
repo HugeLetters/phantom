@@ -694,6 +694,7 @@ impl World {
         if there > 0 {
             std::fs::create_dir_all(&world.folder).unwrap();
         }
+        #[expect(clippy::needless_range_loop, reason = "file is a file's number, and indexes NAMES")]
         for file in 0..there {
             std::fs::write(world.folder.join(NAMES[file]), own(file)).unwrap();
         }
@@ -1236,7 +1237,7 @@ impl World {
             }
             Do::Rename => {
                 self.renames += 1;
-                TorrentCommand::Rename { name: proto::FileName::new(&format!("pack{}", self.renames)).unwrap(), clash: None }
+                TorrentCommand::Rename { name: proto::FileName::new(format!("pack{}", self.renames)).unwrap(), clash: None }
             }
             Do::Remove => TorrentCommand::Remove,
             Do::Delete => TorrentCommand::Delete,

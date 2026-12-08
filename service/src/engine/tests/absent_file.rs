@@ -92,6 +92,7 @@ async fn files_absent_as_its_destination_is_back_are_missing_files_and_nothing_m
         let files = files_on(&engine, id).await;
         let missing: Vec<usize> = (0..3).filter(|&f| files[f].2).collect();
         assert_eq!(missing, absent, "{case}: exactly the absent ones are listed");
+        #[expect(clippy::needless_range_loop, reason = "f is a file's number, and indexes NAMES")]
         for f in 0..3 {
             assert_eq!(file(dir, NAMES[f]).exists(), !absent.contains(&f), "{case}: {} isn't made", NAMES[f]);
         }

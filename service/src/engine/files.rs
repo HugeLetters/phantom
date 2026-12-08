@@ -1333,7 +1333,12 @@ mod tests {
         let mut storage = Untouchable { storage: on_disk(), untouched: guard.untouched_of("hash") };
         guard.keep_untouched("hash", true);
         let mut created = false;
-        storage.init_with(|_| Ok(created = true)).unwrap();
+        storage
+            .init_with(|_| {
+                created = true;
+                Ok(())
+            })
+            .unwrap();
         assert!(!created, "no file created");
         guard.keep_untouched("hash", false);
         let before = crate::engine::trash::identity(&path);
@@ -1341,7 +1346,12 @@ mod tests {
         assert_eq!(crate::engine::trash::identity(&path), before);
 
         let mut storage = Untouchable { storage: on_disk(), untouched: guard.untouched_of("hash") };
-        storage.init_with(|_| Ok(created = true)).unwrap();
+        storage
+            .init_with(|_| {
+                created = true;
+                Ok(())
+            })
+            .unwrap();
         assert!(created, "while touched, its files are created");
     }
 

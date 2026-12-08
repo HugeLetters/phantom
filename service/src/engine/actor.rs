@@ -1489,10 +1489,10 @@ impl Actor {
             return Ok(false);
         }
         // One gone too: the size check finds it Missing files (#757).
-        if any(Refused::NotItsOwn) || any(Refused::Gone) {
-            if let Some(inbox) = self.inbox.upgrade() {
-                let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
-            }
+        if (any(Refused::NotItsOwn) || any(Refused::Gone))
+            && let Some(inbox) = self.inbox.upgrade()
+        {
+            let _ = inbox.try_send(Message::FilesChanged(vec![destination]));
         }
         // One busy is granted at the next event: the size checks' come every few seconds.
         Ok(refused.is_empty())
@@ -2408,7 +2408,7 @@ impl Actor {
         };
         let torrent = self.torrents.get_mut(&id).expect("it was fetching");
         // Its info is the record's from now on: its .torrent is kept with it, in the same save.
-        let info = handle.with_metadata(|m| Info::parse(&m.torrent_bytes)).map_err(anyhow::Error::from).and_then(|info| info);
+        let info = handle.with_metadata(|m| Info::parse(&m.torrent_bytes)).and_then(|info| info);
         match info {
             Ok(info) => {
                 torrent.record.name = handle.name().or(torrent.record.name.take());
