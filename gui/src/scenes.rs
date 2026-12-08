@@ -128,6 +128,15 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
         s.menu = menu::Menu::Open(menu::Open::Main);
         s.screen.main_menu = views::main_menu::Subs::at("Torrent");
     }),
+    // Its Torrent ▸ for a torrent whose destination is away: what can't be done greyed, each saying
+    // why in its tip (hover one with a script).
+    ("main-menu-torrent-away", |s| {
+        band_scene(s, "appmenu:close");
+        s.service = Box::new(states());
+        s.table.select("8");
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::at("Torrent");
+    }),
     // Its View ▸ Columns: a ✓ by each column shown.
     ("main-menu-columns", |s| {
         band_scene(s, "appmenu:close");
