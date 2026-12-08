@@ -99,6 +99,10 @@ pub enum Clock {
     Until(f64),
 }
 
+/// A notice and its clock.
+#[cfg(test)]
+type Timed = (NoticeId, Clock);
+
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub id: NoticeId,
@@ -671,7 +675,7 @@ mod tests {
 
     /// What time `now` makes of the notices, worked out the long way round: each timed one with a
     /// clock running out by `now` is gone, each still waiting to start runs `BRIEF_SECS` from `now`.
-    fn passed(s: &State, now: f64) -> (Vec<(NoticeId, Clock)>, Vec<(NoticeId, Clock)>) {
+    fn passed(s: &State, now: f64) -> (Vec<Timed>, Vec<Timed>) {
         let of = |v: &[Entry]| {
             v.iter()
                 .filter_map(|x| match x.clock {
@@ -684,7 +688,7 @@ mod tests {
         (of(&s.entries), of(&s.hidden))
     }
 
-    fn clocks(s: &State) -> (Vec<(NoticeId, Clock)>, Vec<(NoticeId, Clock)>) {
+    fn clocks(s: &State) -> (Vec<Timed>, Vec<Timed>) {
         let of = |v: &[Entry]| v.iter().map(|x| (x.id, x.clock)).collect();
         (of(&s.entries), of(&s.hidden))
     }

@@ -144,10 +144,13 @@ fn reset_parts(name: &str) -> Option<(Option<String>, Option<String>)> {
     Some((Some(preset), what))
 }
 
+/// Keeps the list where it lasts.
+type Keep = Box<dyn FnMut(&[SavedPreset])>;
+
 /// The saved presets, each change kept through `keep`.
 pub struct Saved {
     list: Vec<SavedPreset>,
-    keep: Box<dyn FnMut(&[SavedPreset])>,
+    keep: Keep,
     /// The list as it was last kept, which [`Self::release`] compares with.
     kept: Vec<SavedPreset>,
     /// How many sheets are open over the list: while any is, a change is shown but not kept.

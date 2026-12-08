@@ -26,10 +26,13 @@ pub enum Probed<T> {
     Stalled,
 }
 
+/// What reads one watched thing `K` (with what's wanted of it, `I`), and says what it found, `T`.
+pub type Probe<K, I, T> = Arc<dyn Fn(&K, &I) -> T + Send + Sync>;
+
 /// Probes each key `wanted` says (with the input to probe with) as above. Ends when `wanted`'s
 /// sender goes, or `report` says nobody's listening (`false`). `report` must not block.
 pub fn watch<K, I, T>(
-    probe: Arc<dyn Fn(&K, &I) -> T + Send + Sync>,
+    probe: Probe<K, I, T>,
     mut wanted: channel::Receiver<BTreeMap<K, I>>,
     every: Duration,
     report: impl Fn(K, Probed<T>) -> bool + Send + Sync + 'static,

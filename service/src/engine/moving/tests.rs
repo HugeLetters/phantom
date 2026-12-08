@@ -630,7 +630,8 @@ fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() 
 /// refuses the plan, whatever the choice, naming that path; one of them gone since is no clash.
 #[test]
 fn an_answer_holds_only_for_the_files_it_was_given_as_they_were() {
-    let changes: [(&str, fn(&Path)); 4] = [
+    type Change = (&'static str, fn(&Path));
+    let changes: [Change; 4] = [
         ("a new file at another path", |to| std::fs::write(to.join("t/c.bin"), b"new").unwrap()),
         ("another file swapped in", |to| {
             std::fs::write(to.join("t/swapped"), b"theirs").unwrap();

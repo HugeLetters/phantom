@@ -16,8 +16,11 @@ use crate::theme::saved;
 
 use super::*;
 
+/// A scene: its name, and what sets it up in a window `W`.
+type Scene<W> = (&'static str, fn(&mut W));
+
 /// The main window's scenes.
-pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
+pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("demo", |s| {
         s.service = Box::new(demo_service());
         s.table.select("0");
@@ -926,7 +929,7 @@ pub(crate) const MAIN: &[(&str, fn(&mut Phantom))] = &[
 ];
 
 /// The Settings window's scenes, shown open on a tab, as already answered (`--window settings --scene settings-network`).
-pub(crate) const SETTINGS: &[(&str, fn(&mut SettingsWindow))] = &[
+pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     ("settings", |s| settings_scene(s, Tab::General, demo_settings(false))),
     // The default folder is on a drive that isn't connected: the row says so.
     ("settings-folder-gone", |s| {

@@ -178,24 +178,31 @@ impl Notice {
     }
 }
 
+/// What a press on a [`NoticeAction`] does.
+type Run = Rc<dyn Fn(&mut Phantom, &mut Tx, NoticeId)>;
+/// What a [`NoticeAction`] says of itself, as the app is now: its hint, or why it's off; nothing, if there's none.
+type Words = Rc<dyn Fn(&Phantom) -> Option<String>>;
+/// Whether a [`NoticeAction`] is offered, as the app is now.
+type Check = Rc<dyn Fn(&Phantom) -> bool>;
+
 /// A button under a notice in the list, pressed like any button.
 #[derive(Clone)]
 pub struct NoticeAction {
     pub title: String,
     /// What a press does, given the notice it's pressed under.
-    pub run: Rc<dyn Fn(&mut Phantom, &mut Tx, NoticeId)>,
+    pub run: Run,
     /// Pressing it takes its notice out of the list (Try again: pressed twice runs once; what it
     /// runs may tell a notice of its own).
     pub once: bool,
     /// Its shortcut, from the table, shown inside it, muted, while it's that key's.
-    pub hint: Option<Rc<dyn Fn(&Phantom) -> Option<String>>>,
+    pub hint: Option<Words>,
     /// Why it's off now, if it is: then it's drawn disabled, and a press on it says why, as a
     /// disabled button does (#89).
-    pub off: Option<Rc<dyn Fn(&Phantom) -> Option<String>>>,
+    pub off: Option<Words>,
     /// It's an action's Undo, which the bar offers too, after its line.
     pub undo: bool,
     /// Whether it's offered now: `None`, always. Reveal in Finder is, while what it shows is on disk.
-    pub shown: Option<Rc<dyn Fn(&Phantom) -> bool>>,
+    pub shown: Option<Check>,
     /// Text it puts on the clipboard when pressed (`run` tells so): a magnet link.
     pub copy: Option<String>,
 }

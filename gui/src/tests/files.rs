@@ -129,15 +129,12 @@ fn has_title(rt: &Runtime<Phantom>, title: &str) -> bool {
     elements.iter().any(|e| !e.exiting && e.path.starts_with(&inside) && e.text.as_deref() == Some(title))
 }
 
+/// A menu item as the test compares it: its label, its hint and its check.
+type Wanted<'a> = (&'a str, Option<String>, Option<bool>);
+
 /// What the menu must offer, from the files and the selection alone: items with their hints and
 /// checks, `None` for a separator. A priority is checked only while every selected file has it.
-fn expected(
-    offs: [bool; 3],
-    progress: [bool; 3],
-    missing: Option<usize>,
-    start: usize,
-    len: usize,
-) -> Vec<Option<(&'static str, Option<String>, Option<bool>)>> {
+fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start: usize, len: usize) -> Vec<Option<Wanted<'static>>> {
     // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent at
     // Missing files, which Open then doesn't offer, and Reveal does (#611). On disk is what's at a
     // file's path, whatever it downloaded (#276): every file but the one deleted, Off or not. Open
@@ -187,7 +184,7 @@ proptest! {
         right_click_file(&mut rt, start);
         let menu = drawn(&rt);
         let want = expected(offs, progress, missing, start, len);
-        let shown: Vec<Option<(&str, Option<String>, Option<bool>)>> =
+        let shown: Vec<Option<Wanted>> =
             menu.iter().map(|i| i.as_ref().map(|(l, h, c)| (l.as_str(), h.clone(), *c))).collect();
         prop_assert_eq!(shown, want);
         prop_assert!(has_title(&rt, "Priority"), "the priorities sit under their title");

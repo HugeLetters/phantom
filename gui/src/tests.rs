@@ -42,6 +42,9 @@ use crate::{on_key, poll, views};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// A way to leave something in a test: its name, and what does it.
+type Route = (&'static str, fn(&mut Runtime<Phantom>));
+
 const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000aa&dn=Big+Buck+Bunny";
 const FRAME: f64 = 1.0 / 60.0;
 /// Reveal's name on this platform: Reveal in Finder on macOS, Show in Files elsewhere.
@@ -2101,7 +2104,7 @@ fn ten_torrents_open_without_asking() {
 #[test]
 fn eleven_torrents_ask_before_opening_and_cancel_opens_nothing() {
     let (mut rt, shown) = all_selected(11);
-    let routes: [(&str, fn(&mut Runtime<Phantom>)); 3] = [
+    let routes: [Route; 3] = [
         ("Return", |rt| {
             rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
             settle(rt);
@@ -2678,7 +2681,7 @@ fn what_leaves_with_the_focus_hands_it_to_no_neighbour() {
     }
 
     // The palette, after a Tab in it: back where the focus was, or nowhere.
-    let leave: [(&str, fn(&mut Runtime<Phantom>)); 3] = [
+    let leave: [Route; 3] = [
         ("Escape", |rt| rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() })),
         ("Return", |rt| rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() })),
         ("a click outside", |rt| {

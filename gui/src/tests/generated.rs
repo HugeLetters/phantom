@@ -448,6 +448,9 @@ struct Landed {
     said: Said,
 }
 
+/// A row an Undo brings back, and the link it was added by, if any.
+type Brought = (TorrentId, Option<Link>);
+
 #[derive(Debug, Clone)]
 struct Rows {
     setup: Setup,
@@ -480,7 +483,7 @@ struct Rows {
     frame_of_landing: u64,
     /// The rows removed or deleted, oldest first, by press, as Undo brings them back: one press,
     /// one entry.
-    removed: Vec<(Press, Vec<(TorrentId, Option<Link>)>)>,
+    removed: Vec<(Press, Vec<Brought>)>,
     /// What the last Undo did: the rows it brought back, how many it couldn't, and how many of those
     /// because another torrent has its files (#371), the rest because it was added again; nothing,
     /// with nothing to undo.

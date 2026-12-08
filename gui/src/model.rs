@@ -879,6 +879,9 @@ fn add_again(s: &mut Phantom, adds: Vec<Asked>) {
     }
 }
 
+/// Hears which entry the service took, if it names one.
+pub type Took = Box<dyn FnOnce(&mut Phantom, Option<crate::changes::machine::Entry>, &mut Tx) + Send>;
+
 /// Asks the service to undo its top torrent action, for the entry `seq` ⌘Z or its notice's Undo
 /// took (`crate::changes`): the service takes the top step at once, whatever runs (#190), and the
 /// list shows it undone in the next snapshot, behind Settings if it's open. The notice of that
@@ -886,7 +889,7 @@ fn add_again(s: &mut Phantom, adds: Vec<Asked>) {
 /// came back, selected in the list, or why it couldn't. A selection's Remove or Delete is one entry:
 /// all of it comes back (#235). `took` hears which entry the service took, undone or refused, if
 /// it names one.
-pub fn ask_undo(s: &mut Phantom, seq: u64, took: Box<dyn FnOnce(&mut Phantom, Option<crate::changes::machine::Entry>, &mut Tx) + Send>) {
+pub fn ask_undo(s: &mut Phantom, seq: u64, took: Took) {
     s.bar.undoing(vec![seq]);
     s.service.undo(Box::new(move |s: &mut Phantom, answer: Result<proto::Undone, client::Failure>, tx: &mut Tx| {
         let entry = taken_entry(&answer);

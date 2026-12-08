@@ -190,6 +190,13 @@ pub(super) struct Setup {
     pub undo: ::undo::State<undo::Running, undo::Entry, TorrentCommand>,
 }
 
+/// A test's hook, run on the actor.
+#[cfg(test)]
+pub(super) type Hook = Box<dyn FnMut(&mut Actor) + Send + Sync>;
+
+/// An add waiting on a torrent something runs on: what to add, whether paused, and who hears how it went.
+pub(super) type Waiting = (Prepared, bool, oneshot::Sender<Result<Added, Failure>>);
+
 pub(super) struct Actor {
     pub(super) session: Arc<Session>,
     data_dir: PathBuf,
@@ -292,9 +299,9 @@ pub(super) struct Actor {
     pub(super) pause_once_back: Option<TorrentId>,
     /// A test's hook, run as a Move to Trash has polled its torrent, before it sets the files Off.
     #[cfg(test)]
-    pub(super) before_off: Option<Box<dyn FnMut(&mut Actor) + Send + Sync>>,
+    pub(super) before_off: Option<Hook>,
     /// Adds of a torrent something runs on (an undo bringing it back, its Delete), until it's over.
-    pub(super) adds_waiting: Vec<(Prepared, bool, oneshot::Sender<Result<Added, Failure>>)>,
+    pub(super) adds_waiting: Vec<Waiting>,
     /// Where a test kills it: as the last of torrents `.0` to be taken off the list is, before its
     /// record goes (after what undoes it is kept), whichever that is; `.1` says it did.
     #[cfg(test)]
