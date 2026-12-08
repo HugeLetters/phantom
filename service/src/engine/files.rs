@@ -107,6 +107,14 @@ pub fn tick(path: &Path) -> Duration {
     tick_of(crate::platform::fs_kind(path).as_deref())
 }
 
+/// How long after a write to a file set Off a read of it doesn't vouch for it (rule 6): git's "racy clean"
+/// for a read. A write's time is set before its bytes are all in (the trace of #961 saw 6 ms between
+/// the two on a loaded runner), and a later write in the same tick leaves the time as it was, so a
+/// read that starts within this of the file's time, plus its file system's [`tick`], may have seen the
+/// file half written, and it's read again at the next pass. Half a second is 80 times the lag seen, and
+/// costs a file edited a moment ago one more read.
+pub const WRITE_LAG: Duration = Duration::from_millis(500);
+
 fn tick_of(kind: Option<&str>) -> Duration {
     match kind {
         Some("apfs" | "ext4" | "tmpfs" | "btrfs" | "xfs") => Duration::ZERO,
@@ -152,6 +160,10 @@ pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::d
 }
 
 /// [`unavailable`], asked of the drive itself, however long it takes.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "io::ErrorKind is non-exhaustive, with dozens of kinds; every one but those named means the folder can't be opened"
+)]
 pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
     if let Some(name) = disconnected_drive(destination) {
         return Some(Unavailable::DriveNotConnected { name });

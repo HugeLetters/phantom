@@ -289,29 +289,6 @@ pub fn stash(data_dir: &Path, info_hash: &str, torrent: &[u8], files: &[PathBuf]
     Ok(Stash { dir, files })
 }
 
-/// The magnet link of a torrent without info.
-pub fn magnet(info_hash: &str, name: Option<&str>, trackers: &[String]) -> String {
-    let mut link = format!("magnet:?xt=urn:btih:{info_hash}");
-    let mut push = |key: &str, value: &str| link += &format!("&{key}={}", urlencode(value));
-    if let Some(name) = name {
-        push("dn", name);
-    }
-    for tracker in trackers {
-        push("tr", tracker);
-    }
-    link
-}
-
-fn urlencode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// The stack as kept, loaded at start: never failing, as Undo is a convenience and the service
 /// must start. A file that isn't JSON is no stack; an entry that doesn't read (a newer build's, say)
 /// is dropped alone. Whenever something is dropped, the file is kept beside it as
@@ -456,7 +433,7 @@ mod tests {
     #[test]
     fn a_magnet_link_names_the_hash_name_and_trackers() {
         let hash = "00000000000000000000000000000000000000ab";
-        let link = magnet(hash, Some("Big Buck"), &["http://t/announce".into()]);
+        let link = proto::magnet(hash, Some("Big Buck"), &["http://t/announce".into()]);
         assert_eq!(link, format!("magnet:?xt=urn:btih:{hash}&dn=Big%20Buck&tr=http%3A%2F%2Ft%2Fannounce"));
         let parsed = librqbit::Magnet::parse(&link).unwrap();
         assert_eq!((parsed.name.as_deref(), parsed.trackers), (Some("Big Buck"), vec!["http://t/announce".to_owned()]));

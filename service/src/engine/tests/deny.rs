@@ -110,7 +110,7 @@ async fn engine_seeing_adds_checked(dir: &Path) -> Engine {
     let add_into: super::super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
         Box::pin(async move {
             let added = super::super::actor::add_into(session, id, add, destination, download_dir, guard).await?;
-            if let librqbit::AddTorrentResponse::Added(_, handle) = &added {
+            if let librqbit::AddTorrentResponse::Added(_, handle) = &added.0 {
                 let deadline = std::time::Instant::now() + Duration::from_secs(20);
                 while matches!(handle.stats().state, librqbit::TorrentStatsState::Initializing { .. }) {
                     assert!(std::time::Instant::now() < deadline, "librqbit's check never ended");
@@ -203,6 +203,54 @@ async fn started(engine: &Engine, id: u64, starts: u32) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("never started with its files noted (start {starts})");
+}
+
+/// Rules 6 and 10, #961: a check notes what it read as it was before it read, a new torrent's first
+/// check at its add too. A file whose time changes while the check ends is noted with the time it had
+/// when the check began, so the next start compares it with its note, finds it differs, and checks the
+/// torrent. Noted as the write left it, nothing would ever see the write. Its bytes are left as they
+/// were: librqbit samples pieces at random as it resumes, which would find an edited one by chance.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_written_while_a_check_ends_differs_from_its_note_at_the_next_start() {
+    side_by_side(2, [false, true], |at_add| async move {
+        let case = format!("at its add {at_add}");
+        let dir = temp();
+        let (_seeder, source, a, b) = pack(dir.path()).await;
+        let downloads = dir.path().join("downloads");
+        std::fs::create_dir_all(downloads.join("pack")).unwrap();
+        std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
+        std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+        let engine = engine(dir.path()).await;
+        engine.inspect(move |a| a.noting_held = at_add).await;
+        let id = add(&engine, &downloads, source, false).await.unwrap().id;
+        if !at_add {
+            wait_for(&engine, id, Status::Seeding).await;
+            engine.inspect(|a| a.noting_held = true).await;
+            engine.command(id, TorrentCommand::Check).await.unwrap();
+        }
+        for _ in 0..2000 {
+            if engine.inspect(move |a| a.check_over_unnoted(id)).await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended, {case}");
+        // Written after it read, before it's noted. A time in the past: one ahead of the clock is never kept.
+        let written = std::fs::OpenOptions::new().write(true).open(file(dir.path(), "a.bin")).unwrap();
+        written.set_modified(written.metadata().unwrap().modified().unwrap() - Duration::from_secs(60)).unwrap();
+        let (noted, noting) = std::sync::mpsc::channel();
+        engine.inspect(move |a| a.release_noting(id, move || noted.send(()).unwrap())).await;
+        noting.recv().unwrap();
+        engine.stop().await;
+        let gate = Arc::new(super::super::files::Gate::default());
+        gate.hold(true);
+        let again = super::start::engine_at(dir.path(), &gate, super::start::Ticks::Usual).await;
+        wait_for(&again, id, Status::Checking).await;
+        gate.hold(false);
+        wait_for(&again, id, Status::Seeding).await;
+        again.stop().await;
+    })
+    .await;
 }
 
 /// A check ends with librqbit writing a file (its slot busy) as the person's file takes its place:
