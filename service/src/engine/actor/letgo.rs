@@ -10,7 +10,8 @@
 //! downloaded there, and the person's file is never touched. A file changed since noted is read first,
 //! off the actor ([`OffRead`], memory only): the pieces of it that still hash stay had (copied into its
 //! stub, if it gets one), and only those that don't go. Read and found the torrent's after all, it stays
-//! where it is, noted anew.
+//! where it is, noted anew. A command that reads or writes the torrent's files waits for these reads,
+//! and for what they found to be let go of, before it starts (`steps.rs`, `Actor::start`).
 //!
 //! Nothing is stored of which files are to be let go of: [`Actor::off_gone`] and [`Actor::off_changes`]
 //! read it from the files, the reads and librqbit each time. The let-go itself is one go on the actor,
@@ -309,7 +310,11 @@ impl Actor {
             torrent.reading_off.insert(i);
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
+            #[cfg(test)]
+            let gate = self.off_reads.clone();
             tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                gate.wait();
                 let read = read_off(&info, i, &path, now, noted, &paths, &destination, &stub);
                 let _ = inbox.blocking_send(Message::OffRead { id, index: i, read });
             });

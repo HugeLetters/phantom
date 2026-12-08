@@ -309,6 +309,10 @@ pub(super) struct Actor {
     /// librqbit as it is, until the test opens it.
     #[cfg(test)]
     pub(super) letting_go_held: bool,
+    /// A test's gate on rule 6's reads of files set Off ([`Actor::read_off_files`]): while it's held, each
+    /// read waits at it before it reads.
+    #[cfg(test)]
+    pub(super) off_reads: Arc<super::files::Gate>,
     /// A test's fault: the next let-go fails to put back the pieces it kept aside.
     #[cfg(test)]
     pub(super) fail_letting_go: bool,
@@ -650,6 +654,8 @@ impl Actor {
             crash_letting_go: None,
             #[cfg(test)]
             letting_go_held: false,
+            #[cfg(test)]
+            off_reads: Arc::default(),
             #[cfg(test)]
             fail_letting_go: false,
             #[cfg(test)]

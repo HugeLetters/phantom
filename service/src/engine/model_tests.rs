@@ -7835,3 +7835,20 @@ fn a_file_gone_before_a_crash_then_set_off_checks_nothing_in_full() {
         Step::SetPriority { id: 0, file: 0, priority: Priority::Normal },
     ]);
 }
+
+/// #773 `6923947b`, rule 6: a file set Off, empty when its torrent was added, put back by hand, then the
+/// torrent deleted at once. The Delete waits for the read of the file set Off that its look at the files
+/// starts, and decides on what the read found, as the model does: the read isn't cut short by the Delete,
+/// and the Delete never decides from what was there before (Long runs on #908, `cc 6923947b…`).
+#[test]
+fn a_delete_just_after_an_off_file_is_put_back_waits_for_its_read() {
+    replay(&[
+        Step::Put { pack: 0, file: 0, what: OnDisk::Empty },
+        Step::WriteLitter { pack: 0 },
+        Step::Add { pack: Some(0), paused: true },
+        Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Step::HoldTrash,
+        Step::PutBack { pack: 0, file: 0 },
+        Step::Delete(0),
+    ]);
+}
