@@ -137,7 +137,8 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
 }
 
 /// The menu's entries for `n` torrents selected: the items, a separator between groups, those an
-/// undo putting the selection back keeps off greyed (`Offer::PutBack`, #468); Move to with its
+/// undo putting the selection back keeps off greyed, saying so in their tip
+/// (`Offer::comes_back`, #468); Move to with its
 /// submenu of `folders`, open if `sub`.
 pub fn entries(items: &[(OnTorrents, Offer)], n: usize, folders: &[recent::Offered], sub: bool) -> Vec<Entry> {
     let can_delete = items.iter().any(|(item, _)| *item == OnTorrents::Delete);
@@ -152,8 +153,8 @@ pub fn entries(items: &[(OnTorrents, Offer)], n: usize, folders: &[recent::Offer
             item => item.wording(n, can_delete),
         };
         entries.push(match (item, offer) {
-            (_, Offer::PutBack | Offer::Disabled | Offer::Hidden) => {
-                Entry::Disabled { id: spec.id.into(), label, hint: None, icon: spec.icon, checked: None }
+            (_, Offer::Disabled(_) | Offer::Hidden) => {
+                Entry::Disabled { id: spec.id.into(), label, hint: None, icon: spec.icon, checked: None, why: offer.why() }
             }
             (OnTorrents::MoveTo, Offer::Enabled) => {
                 Entry::Sub { id: spec.id.into(), label, icon: spec.icon, entries: move_to_entries(folders), open: sub }

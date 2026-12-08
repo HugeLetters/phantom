@@ -632,7 +632,7 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     right_click_row(&mut rt, 0);
     let items = crate::commands::on_torrents_offered(&rt.state);
     let on: Vec<OnTorrents> = items.iter().filter(|(_, o)| *o == Offer::Enabled).map(|(c, _)| *c).collect();
-    let off: Vec<OnTorrents> = items.iter().filter(|(_, o)| *o == Offer::PutBack).map(|(c, _)| *c).collect();
+    let off: Vec<OnTorrents> = items.iter().filter(|(_, o)| o.comes_back()).map(|(c, _)| *c).collect();
     let touching: Vec<OnTorrents> = before.iter().copied().filter(|c| c.action().is_some()).collect();
     assert_eq!(off, touching, "each that would act on it is greyed");
     assert!(on.iter().all(|c| c.action().is_none()), "only what touches nothing of it stays on: {on:?}");
@@ -674,7 +674,7 @@ fn the_row_menu_of_a_selection_being_put_back_stays_open_greyed() {
     right_click_row(&mut rt, 0);
     assert_eq!(rt.state.table.selected_len(), 2, "the menu is of both");
     let offered = crate::commands::on_torrents_offered(&rt.state);
-    let greyed = |(c, o): &(OnTorrents, Offer)| *o == Offer::PutBack || (*c == OnTorrents::CopyMagnet && *o == Offer::Enabled);
+    let greyed = |(c, o): &(OnTorrents, Offer)| o.comes_back() || (*c == OnTorrents::CopyMagnet && *o == Offer::Enabled);
     assert!(!offered.is_empty() && offered.iter().all(greyed), "every item greyed: {offered:?}");
     wait(&mut rt, 0.1);
     assert!(matches!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Row { .. })), "the menu stays open");

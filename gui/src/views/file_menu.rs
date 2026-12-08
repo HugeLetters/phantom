@@ -41,11 +41,11 @@ pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
 /// The menu's entries: Open and Reveal, then the priorities under their title, then Move to Trash,
 /// a separator between the groups that are there. The current priority is checked: a check in the
 /// icon gutter, left of its label (the priorities keep the gutter, `ui::menu::gutter`). Those an undo putting the torrent back keeps off are greyed
-/// (`Offer::PutBack`, #468).
+/// and say so in their tip (`Offer::comes_back`, #468).
 pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Entry> {
     let mut entries = Vec::new();
     for group in 0..3u8 {
-        let in_group: Vec<(OnFiles, Offer)> = items.iter().copied().filter(|(i, _)| i.group() == group).collect();
+        let in_group: Vec<(OnFiles, Offer)> = items.iter().filter(|(i, _)| i.group() == group).cloned().collect();
         if in_group.is_empty() {
             continue;
         }
@@ -70,7 +70,7 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Ent
             };
             entries.push(match offer {
                 Offer::Enabled => Entry::Choice { id, label, hint: spec.hint(), icon, checked },
-                Offer::PutBack | Offer::Disabled | Offer::Hidden => Entry::Disabled { id, label, hint: None, icon, checked },
+                Offer::Disabled(_) | Offer::Hidden => Entry::Disabled { id, label, hint: None, icon, checked, why: offer.why() },
             });
         }
     }

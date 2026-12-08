@@ -2184,7 +2184,7 @@ fn a_torrents_commands_are_off_while_cmd_z_rolls_back_its_delete() {
     assert_eq!(find_torrent(&rt, 0).status, was, "back as it was");
     right_click_row(&mut rt, 0);
     let offered = crate::commands::on_torrents_offered(&rt.state);
-    let greyed = |c| offered.contains(&(c, crate::commands::Offer::PutBack));
+    let greyed = |c| offered.iter().any(|(x, o)| *x == c && o.comes_back());
     assert!([OnTorrents::Pause, OnTorrents::Check, OnTorrents::Remove, OnTorrents::Delete].into_iter().all(greyed), "{offered:?}");
     assert!(!crate::commands::on_torrents(&rt.state).contains(&OnTorrents::Pause), "not in the palette");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });

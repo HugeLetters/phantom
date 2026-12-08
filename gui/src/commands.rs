@@ -19,18 +19,21 @@
 //! Where a command is offered is graded ([`Command::offer`], an [`Offer`]) from the [`Context`] a
 //! surface is in:
 //!
-//! | `scope` holds | `when` holds                         | Offer      | Palette | Menu bar | Row and file menus |
-//! |---------------|--------------------------------------|------------|---------|----------|--------------------|
-//! | no            |                                      | `Hidden`   | –       | –        | –                  |
-//! | yes           | no                                   | `Disabled` | –       | greyed*  | –                  |
-//! | yes           | only with its torrents back (#468)   | `PutBack`  | –       | greyed   | greyed             |
-//! | yes           | yes, or none                         | `Enabled`  | listed  | enabled  | listed             |
+//! | `scope` holds | `when` holds | Offer           | Palette | Menu bar | Row and file menus  |
+//! |---------------|---------------|-----------------|---------|----------|---------------------|
+//! | no            |               | `Hidden`        | –       | –        | –                   |
+//! | yes           | no            | `Disabled(why)` | –       | greyed*  | greyed if it [comes back](Offer::comes_back), else – |
+//! | yes           | yes, or none  | `Enabled`       | listed  | enabled  | listed              |
 //!
 //! \* Left out instead for a command that [`Decl::hide_when_off`] (Cancel Check and Cancel Move), in the menu bar and the main menu ([`Command::listed_in_bar`]).
 //!
-//! `PutBack` is for the selected torrents an undo is putting back ([`Context::put_back`]): the
-//! service refuses their commands until they're back (nothing waits behind a put-back), so what
-//! they'd do shows greyed where the menus list it, and comes on by itself once they're back.
+//! `why` is the service's answer for the torrents it can't be done to, where that's what stops it
+//! ([`Command::offer`]), and none where something else does (nothing selected, a dialog up, a rule
+//! of its own). A surface that greys a command says it in the item's tip, in `client::display`'s
+//! words ([`Offer::why`]). One answer is the app's to act on: an undo putting the selected torrents
+//! back (#468, [`Context::put_back`]). The service refuses their commands until they're back
+//! (nothing waits behind a put-back), so what they'd do shows greyed where the menus list it, and
+//! comes on by itself once they're back.
 //!
 //! `when` rests on three things: the part of the screen that offers it being shown ([`Mounted`]:
 //! each view registers its commands as it's built, so a theme's screen that leaves one out leaves it
@@ -148,16 +151,47 @@ impl Scope {
 }
 
 /// How a surface offers a command in a context ([`Command::offer`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offer {
     /// Out of its scope: shown nowhere.
     Hidden,
-    /// In its scope, but it can't be done now: the menu bar greys it, the rest leave it out.
-    Disabled,
-    /// It could be done but for an undo putting its torrents back (#468): the menu bar and the
-    /// row and file menus grey it, the palette leaves it out.
-    PutBack,
+    /// In its scope, but it can't be done now: the menu bar greys it, the palette leaves it out, and
+    /// the row and file menus grey it if it [comes back](Offer::comes_back), else leave it out.
+    /// With the service's answer that stops it, where one does.
+    Disabled(Option<Answer>),
     Enabled,
+}
+
+impl Offer {
+    /// Why it can't be done now, as a greyed item's tip says it (`client::display`): the service's
+    /// answer, "Already paused", "Coming back from an Undo"; none where it isn't the service's.
+    pub fn why(&self) -> Option<String> {
+        match self {
+            Offer::Disabled(Some(answer)) => client::display::torrents::why_off(&[answer]),
+            Offer::Disabled(None) | Offer::Hidden | Offer::Enabled => None,
+        }
+    }
+
+    /// It's off only while an undo puts its torrents back (#468): it comes on by itself, so the
+    /// row and file menus list it greyed.
+    pub fn comes_back(&self) -> bool {
+        matches!(self, Offer::Disabled(Some(answer)) if coming_back(answer))
+    }
+
+    pub fn enabled(&self) -> bool {
+        *self == Offer::Enabled
+    }
+}
+
+/// What `when` is asked as if, to find why a command is off ([`Command::offer`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Assume {
+    /// Things as they are.
+    Nothing,
+    /// The torrents an undo is putting back were back.
+    Back,
+    /// Every torrent did what the service says it doesn't.
+    Done,
 }
 
 /// What has the keyboard, as the menu bar sees it; the palette and the menus, which are what has
@@ -202,9 +236,8 @@ pub struct Context<'a> {
     pub look: Option<LookSheet>,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
     pub put_back: BTreeSet<TorrentId>,
-    /// `when` is asked as if those were back: whether a command is off only for them. Set only in
-    /// the copy [`Command::offer`] asks that of.
-    pub(crate) as_back: bool,
+    /// What `when` is asked as if: set only in the copies [`Command::offer`] asks why of.
+    pub(crate) assume: Assume,
 }
 
 /// Whether an undo is putting torrent `t` back (#468): the service refuses what it would do, as
@@ -241,7 +274,7 @@ impl<'a> Context<'a> {
             palette: false,
             look: None,
             put_back: BTreeSet::new(),
-            as_back: false,
+            assume: Assume::Nothing,
         }
     }
 
@@ -309,13 +342,18 @@ impl<'a> Context<'a> {
     }
 
     /// Whether torrent `t` does command `c`: as the service lists its actions; asked as if the
-    /// torrents being put back were back, what it would do once it is.
+    /// torrents being put back were back, what it would do once it is; asked as if every one did
+    /// it, whether only the service's answers stop it.
     fn does(&self, t: &TorrentInfo, c: OnTorrents) -> bool {
         c.action().is_none_or(|a| self.acts(t, a))
     }
 
     fn acts(&self, t: &TorrentInfo, a: Action) -> bool {
-        t.actions.does(a) || (self.as_back && coming_back(t.actions.get(a)))
+        match self.assume {
+            Assume::Nothing => t.actions.does(a),
+            Assume::Back => t.actions.does(a) || coming_back(t.actions.get(a)),
+            Assume::Done => true,
+        }
     }
 
     /// Some selected file is on disk (#276: what's at its path, not what it downloaded) and was at
@@ -610,15 +648,15 @@ impl<'a> Selected<'a> {
 /// The torrent commands available for the selection, in the list's order: those Enabled in the
 /// window's list.
 pub fn on_torrents(s: &Phantom) -> Vec<OnTorrents> {
-    on_torrents_offered(s).into_iter().filter(|(_, offer)| *offer == Offer::Enabled).map(|(c, _)| c).collect()
+    on_torrents_offered(s).into_iter().filter(|(_, offer)| offer.enabled()).map(|(c, _)| c).collect()
 }
 
 /// The torrent commands the row menu lists, in the list's order, each with how: Enabled, or
-/// greyed while an undo puts the selection back (`PutBack`, #468).
+/// greyed while an undo puts the selection back ([`Offer::comes_back`], #468).
 pub fn on_torrents_offered(s: &Phantom) -> Vec<(OnTorrents, Offer)> {
     let ctx = Context::main(s, Focus::List);
     let offered = OnTorrents::ALL.into_iter().map(|c| (c, Command::from(c).offer(&ctx)));
-    offered.filter(|(_, offer)| matches!(offer, Offer::Enabled | Offer::PutBack)).collect()
+    offered.filter(|(_, offer)| offer.enabled() || offer.comes_back()).collect()
 }
 
 /// What row `t`'s toggle stands for ([`crate::model::toggle_icon`]: Pause or Resume), and how
@@ -786,15 +824,15 @@ impl OnFiles {
 /// The file commands available for the selected files of the torrent the pane shows, in the list's
 /// order: those Enabled; none with no file selected.
 pub fn on_files(s: &Phantom) -> Vec<OnFiles> {
-    on_files_offered(s).into_iter().filter(|(_, offer)| *offer == Offer::Enabled).map(|(c, _)| c).collect()
+    on_files_offered(s).into_iter().filter(|(_, offer)| offer.enabled()).map(|(c, _)| c).collect()
 }
 
 /// The file commands the file menu lists, in the list's order, each with how: Enabled, or greyed
-/// while an undo puts the pane's torrent back (`PutBack`, #468).
+/// while an undo puts the pane's torrent back ([`Offer::comes_back`], #468).
 pub fn on_files_offered(s: &Phantom) -> Vec<(OnFiles, Offer)> {
     let ctx = Context::main(s, Focus::List);
     let offered = OnFiles::ALL.into_iter().map(|c| (c, Command::from(c).offer(&ctx)));
-    offered.filter(|(_, offer)| matches!(offer, Offer::Enabled | Offer::PutBack)).collect()
+    offered.filter(|(_, offer)| offer.enabled() || offer.comes_back()).collect()
 }
 
 listed_enum! {
@@ -1040,8 +1078,13 @@ impl Command {
         }
     }
 
-    /// How it's offered in `ctx`: Hidden out of its scope, Disabled where its `when` doesn't hold,
-    /// PutBack where it holds only as if the torrents being put back were back, else Enabled.
+    /// How it's offered in `ctx`: Hidden out of its scope, Enabled where its `when` holds, else
+    /// Disabled, with why where the service's answers are what stops it:
+    ///
+    /// - "being put back", where it holds as if the torrents an undo puts back were back;
+    /// - else, where it holds as if every torrent did it, the answer of those that don't, the one
+    ///   `client::display::torrents::why_off` words (the most common, a refusal first);
+    /// - else none: something else stops it (nothing selected, a dialog, the disk, its own rule).
     pub fn offer(self, ctx: &Context) -> Offer {
         let when = |ctx: &Context| match self {
             Command::Torrents(c) => graded(c.decl(), c, ctx),
@@ -1050,13 +1093,30 @@ impl Command {
             Command::Sheet(c) => graded(c.decl(), c, ctx),
         };
         let (scope, now) = when(ctx);
-        let once_back = || when(&Context { as_back: true, ..ctx.clone() }).1;
+        let holds = |assume| when(&Context { assume, ..ctx.clone() }).1;
         match (scope.holds(ctx.window, ctx.sheet), now) {
             (false, _) => Offer::Hidden,
             (true, true) => Offer::Enabled,
-            (true, false) if !ctx.put_back.is_empty() && once_back() => Offer::PutBack,
-            (true, false) => Offer::Disabled,
+            (true, false) if !ctx.put_back.is_empty() && holds(Assume::Back) => {
+                Offer::Disabled(Some(Answer::Refused { why: TorrentRefusal::BeingPutBack }))
+            }
+            (true, false) if holds(Assume::Done) => Offer::Disabled(self.answer(ctx)),
+            (true, false) => Offer::Disabled(None),
         }
+    }
+
+    /// The answer the service gives for this command on the torrents it acts on in `ctx` that don't
+    /// do it, the one [`client::display::torrents::why_off`] words; none for the app's and the
+    /// sheet's, which aren't the service's.
+    fn answer(self, ctx: &Context) -> Option<Answer> {
+        let (action, torrents) = match self {
+            Command::Torrents(c) => (c.action()?, ctx.selected.torrents.clone()),
+            Command::Files(c) => (c.action(), ctx.files.iter().map(|(t, _)| *t).collect()),
+            Command::App(_) | Command::Sheet(_) => return None,
+        };
+        let off: Vec<&Answer> = torrents.iter().map(|t| t.actions.get(action)).filter(|a| **a != Answer::Does).collect();
+        let why = client::display::torrents::why_off(&off)?;
+        off.into_iter().find(|a| client::display::torrents::why_off(&[a]).as_deref() == Some(why.as_str())).cloned()
     }
 
     /// Whether the menu bar and the main menu list it in `ctx`: not for a command that hides when
@@ -1069,7 +1129,8 @@ impl Command {
             Command::App(c) => c.decl().hide_when_off,
             Command::Sheet(c) => c.decl().hide_when_off,
         };
-        !hides || self.offer(&Context { focus: Focus::List, ..ctx.clone() }) != Offer::Disabled
+        let offer = self.offer(&Context { focus: Focus::List, ..ctx.clone() });
+        !hides || !matches!(offer, Offer::Disabled(_)) || offer.comes_back()
     }
 
     /// Every command, each kind in its list's order.
@@ -1201,7 +1262,7 @@ mod tests {
             looked: Looked::found([0], [0]),
             ..Context::empty(Which::Main, Focus::List)
         };
-        assert!(OnTorrents::ALL.iter().all(|c| Command::from(*c).offer(&ctx) == Offer::Disabled));
+        assert!(OnTorrents::ALL.iter().all(|c| Command::from(*c).offer(&ctx) == Offer::Disabled(None)));
     }
 
     /// Every command has a name, and no two that can be offered in the same window with the same
