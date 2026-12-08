@@ -300,6 +300,14 @@ impl Actor {
             let at = Identity::at(&path);
             let note = record.notes.get(&i);
             let noted = notes::noted(note, at.as_ref());
+            #[cfg(test)]
+            crate::engine::probe(format!(
+                "read_off_files id={id} i={i} noted={noted:?} kept={:?} now={now:?} off={:?} reading={} off_read={:?}",
+                note.and_then(|n| n.kept),
+                gate::off(noted, note.and_then(|n| n.kept), Some(&now)),
+                torrent.reading_off.contains(&i),
+                torrent.off_read.get(&i).map(|r| (r.stamp, r.off.clone()))
+            ));
             if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || torrent.reading_off.contains(&i) {
                 continue;
             }
@@ -331,6 +339,12 @@ impl Actor {
             return;
         };
         torrent.reading_off.remove(&index);
+        #[cfg(test)]
+        crate::engine::probe(format!(
+            "off_read id={id} i={index} phase={:?} read={:?}",
+            torrent.lifecycle.phase,
+            read.as_ref().map(|r| (r.stamp, r.off.clone(), r.matching.clone(), r.stub.is_some()))
+        ));
         drop_off_read(torrent, index);
         // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
         if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.file_trashes.contains_key(&id) {

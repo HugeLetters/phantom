@@ -7852,3 +7852,71 @@ fn a_delete_just_after_an_off_file_is_put_back_waits_for_its_read() {
         Step::Delete(0),
     ]);
 }
+
+/// PROBE (temporary, #773): replays `steps` up to `n` times one after another; the first failure
+/// fails with what the engine did.
+fn probe_loop(steps: Vec<Step>, n: usize) {
+    for k in 0..n {
+        crate::engine::PROBE.lock().unwrap().clear();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            replay_with(&steps, |n, _| crate::engine::probe(format!("STEP {n} {:?}", steps[n])))
+        }));
+        if let Err(e) = r {
+            let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            let log = crate::engine::PROBE.lock().unwrap().join("\n");
+            panic!("PROBEFAIL at run {k}: {msg}\nPROBELOG\n{log}");
+        }
+    }
+}
+
+#[test]
+fn probe_loop_a1() {
+    probe_loop(
+        vec![
+            Step::Add { pack: Some(1), paused: true },
+            Step::WriteMine { pack: 1 },
+            Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+            Step::Kill,
+            Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Restart]),
+        ],
+        150,
+    );
+}
+
+#[test]
+fn probe_loop_a1_full() {
+    probe_loop(
+        vec![
+            Step::Put { pack: 0, file: 0, what: OnDisk::Zeros },
+            Step::Move(0),
+            Step::Resume(0),
+            Step::Kill,
+            Step::Add { pack: Some(1), paused: true },
+            Step::WriteMine { pack: 1 },
+            Step::SetPriority { id: 0, file: 0, priority: Priority::Off },
+            Step::Kill,
+            Step::Burst(vec![Step::Edit { pack: 1, file: 0 }, Step::Restart]),
+        ],
+        150,
+    );
+}
+
+#[test]
+fn probe_loop_b() {
+    probe_loop(
+        vec![
+            Step::Add { pack: Some(0), paused: false },
+            Step::Delete(1),
+            Step::Burst(vec![Step::HoldTrash, Step::Delete(0)]),
+            Step::Restart,
+            Step::UndoCutShort,
+            Step::HoldChecks,
+            Step::ReleaseChecks,
+            Step::Undo,
+            Step::Burst(vec![Step::Check(0), Step::Move(0)]),
+            Step::WriteMine { pack: 0 },
+            Step::Burst(vec![Step::Edit { pack: 0, file: 0 }, Step::Check(0)]),
+        ],
+        150,
+    );
+}

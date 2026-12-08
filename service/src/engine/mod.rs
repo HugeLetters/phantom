@@ -810,3 +810,14 @@ fn forget_librqbits_list(session_folder: &std::path::Path) {
 fn id20(hash: &str) -> Result<Id20> {
     Id20::from_str(hash).with_context(|| format!("bad info hash {hash}"))
 }
+
+/// PROBE (temporary, #773): what the engine did, for a replay that fails on CI only.
+#[cfg(test)]
+pub(crate) static PROBE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// PROBE (temporary, #773).
+#[cfg(test)]
+pub(crate) fn probe(s: String) {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    PROBE.lock().unwrap().push(format!("{}.{:09} {s}", t.as_secs(), t.subsec_nanos()));
+}
