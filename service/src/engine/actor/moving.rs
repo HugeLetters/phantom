@@ -816,6 +816,18 @@ impl Actor {
                 here || old(i).is_none_or(|old| std::fs::symlink_metadata(old).is_err())
             });
         }
+        #[cfg(test)]
+        crate::engine::probe(format!(
+            "move_ended id={id} restoring={restoring} left={left:?} adopted={adopted:?} items={:?} notes={:?} stubs={:?} own_paths={:?}",
+            plan.as_ref().map(|p| p
+                .items
+                .iter()
+                .map(|it| (it.index, it.staged.is_some(), it.kept, it.source.is_some(), it.path.clone()))
+                .collect::<Vec<_>>()),
+            torrent.record.notes,
+            torrent.record.stubs,
+            torrent.record.own_paths()
+        ));
         // Added back as at a start (rule 10, as a destination back is): with the pieces it had, unless a
         // file of it isn't the one its note names (one taken as it was there, one put back at the old place
         // meanwhile), or it left one where it was: then it's checked in full. One edited in place before it

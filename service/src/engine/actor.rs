@@ -2068,6 +2068,19 @@ impl Actor {
             Err(_) => (None, None),
         };
         let torrent = self.torrents.get_mut(&id).expect("just found");
+        #[cfg(test)]
+        crate::engine::probe(format!(
+            "size_check_files id={id} seen={} there={there:?} stubs={:?} notes={:?} dest={:?} paths={:?}",
+            match seen {
+                Some(Observation::Files(_)) => "files",
+                Some(_) => "other",
+                None => "none",
+            },
+            torrent.record.stubs,
+            torrent.record.notes,
+            torrent.record.destination,
+            torrent.record.paths()
+        ));
         if let Some(there) = there {
             torrent.there = there;
         }
