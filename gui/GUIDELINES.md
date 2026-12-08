@@ -117,6 +117,12 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   with nothing on one side goes with them. The rule is one flag in the command's declaration
   (`hide_when_off`, `commands.rs`), so the surfaces can't differ; behind a dialog they stay listed,
   greyed, as everything else. Enforced: `gui/src/tests/menu_hide.rs`.
+- **A greyed command says why in its tip, where the service's answer is why**: the menu bar's
+  and the main menu's items, the row and file menus' (greyed while an undo puts the torrent back),
+  and the row's toggle. The words are `client::display`'s, the ones the CLI uses ("Already paused",
+  "Drive MyDisk isn't connected", "Coming back from an Undo"). Where something else stops it
+  (nothing selected, a dialog up, the command's own rule) there's no tip; the toggle falls back to
+  the status word (`commands::Offer::why`).
 - **A key an open menu shows runs its item**, as AppKit's menus do: on the menu's selection, closing
   the menu (the row, file and main menus; the main menu's submenus too, as the menu bar's keys work
   while one of its menus is open). Other shortcuts wait until the menu is closed; the palette and
