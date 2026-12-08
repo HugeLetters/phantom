@@ -1642,6 +1642,7 @@ impl Model {
         // Nor one stubbed: its own path isn't the torrent's.
         let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent && !p.stubbed[f]).collect();
         let files = &files[..];
+        let held = self.held && !files.is_empty();
         let previous: Vec<(usize, bool)> = files.iter().map(|&f| (f, p.off[f])).collect();
         let live = matches!(p.status(), Status::Seeding | Status::Downloading);
         let changed = files.iter().any(|&f| !p.off[f]);
@@ -1651,6 +1652,12 @@ impl Model {
             p.off[f] = true;
             // Missing, set Off: no longer missing, as by a priority.
             p.missing.remove(&f);
+            // Not its own, set Off: it no longer stops the torrent, as by a priority (#973). The last
+            // one, it's added back: at once, or by the let-go at the end of a held trash, librqbit
+            // holding it till then.
+            if p.dont_match.remove(&f) && p.dont_match.is_empty() && !held {
+                p.out = true;
+            }
         }
         // Set Off as a priority is (#477): running, the new choice is handed to librqbit once its files
         // are granted, and one a file replaced by hand isn't the one its check read, so it's checked again.
@@ -3640,9 +3647,11 @@ impl Model {
     /// now; one missing is closed. One whose files don't match stays out: stopped till Check or
     /// Resume (ADR 0014, #646, #691).
     fn reopen(&mut self, only: Option<TorrentId>) {
+        // A held Move to Trash: its torrent is added back by the let-go at its end (rule 6, #973).
+        let trashing: BTreeSet<TorrentId> = self.pending.iter().filter(|w| w.trash.is_some()).map(|w| w.id).collect();
         for (id, t) in &mut self.torrents {
             let Torrent::Pack(p) = t else { continue };
-            if only.is_some_and(|only| only != *id) {
+            if only.is_some_and(|only| only != *id) || trashing.contains(id) {
                 continue;
             }
             let k = p.pack;
@@ -4869,6 +4878,24 @@ fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
         sut = <EngineModel as StateMachineTest>::apply(sut, &model, step.clone());
     }
     <EngineModel as StateMachineTest>::teardown(sut, model);
+}
+
+/// #973 (`cc 770a5be3…`): a torrent at Files don't match for file 0, edited in place while its
+/// destination was away, has file 1 replaced by hand, then file 0 moved to a held Trash. Set Off,
+/// file 0 no longer stops it, as with a priority set Off: it waits for the let-go that adds it back,
+/// whose compare then checks it in full for file 1 (rule 10). The model kept it at Files
+/// don't match till the trash ended.
+#[test]
+fn a_move_to_trash_of_the_file_that_didnt_match_frees_the_torrent_before_the_trash_ends() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 0 }, DestinationGone { pack: 0 }]),
+        Burst(vec![HoldTrash, Delete(0)]),
+        DestinationBack { pack: 0 },
+        Overwrite { pack: 0, file: 1 },
+        TrashFiles { id: 0, files: vec![0] },
+    ]);
 }
 
 /// Rule 10: a file of a seeding torrent edited in place, then a crash: nothing noted the edit, so the
