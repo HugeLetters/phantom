@@ -1546,7 +1546,7 @@ fn a_torrent_whose_destination_is_away_can_be_paused_but_its_toggle_is_then_disa
     assert_eq!(toggle(&rt, 1).as_deref(), Some("Resume"), "it can't start while away: the toggle shows ▶, disabled");
     let off =
         rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains("/rows/1/")).unwrap();
-    assert_eq!(off.help.as_deref(), Some("Destination unavailable"), "and says why");
+    assert_eq!(off.help.as_deref(), Some("Drive MyDisk isn't connected"), "and says why, as the service does");
     tap(&mut rt, "rows/1/toggle");
     assert_eq!(find_torrent(&rt, 1).status, Status::DestinationUnavailable { reason: drive_gone() });
 }

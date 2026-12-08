@@ -1789,7 +1789,8 @@ impl StateMachineTest for Screen {
         assert!(drawn_menu(rt, "row-menu").is_none(), "no menu is drawn");
 
         // A row's toggle says what a click does: Pause while the service lists it, else Resume; where
-        // that isn't offered for its torrent it's the same button disabled, its tip the status word.
+        // that isn't offered for its torrent it's the same button disabled, its tip why: the service's
+        // answer, else the status word.
         for t in &s.torrents {
             let button = els
                 .iter()
@@ -1798,13 +1799,9 @@ impl StateMachineTest for Screen {
                 let button = button.unwrap_or_else(|| panic!("torrent {} has a toggle", t.id));
                 let icon = crate::model::toggle_icon(t);
                 assert_eq!(button.label.as_deref(), Some(if icon == Do::Pause { "Pause" } else { "Resume" }), "torrent {}'s toggle", t.id);
-                let off = crate::commands::row_toggle(s, t).1 != crate::commands::Offer::Enabled;
-                assert_eq!(
-                    button.help.as_deref() == Some(client::display::status(&t.status)),
-                    off,
-                    "torrent {}: disabled only when it can't act",
-                    t.id
-                );
+                let offer = crate::commands::row_toggle(s, t).1;
+                let tip = (!offer.enabled()).then(|| offer.why().unwrap_or_else(|| client::display::status(&t.status).to_owned()));
+                assert_eq!(button.help.is_some() && button.help == tip, tip.is_some(), "torrent {}: disabled only when it can't act", t.id);
             }
         }
 
