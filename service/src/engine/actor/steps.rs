@@ -541,14 +541,34 @@ impl Actor {
                     TorrentCommand::Rename { name, clash } => {
                         Some(undo::Renaming { to: name.to_string(), clash: clash.clone(), was: None })
                     }
-                    _ => None,
+                    TorrentCommand::Pause
+                    | TorrentCommand::Resume
+                    | TorrentCommand::Check
+                    | TorrentCommand::CancelCheck
+                    | TorrentCommand::Remove
+                    | TorrentCommand::Delete
+                    | TorrentCommand::SetPriority { .. }
+                    | TorrentCommand::TrashFiles { .. }
+                    | TorrentCommand::Move { .. }
+                    | TorrentCommand::CancelMove
+                    | TorrentCommand::Replace => None,
                 };
                 let parts: BTreeMap<TorrentId, Running> = doing
                     .iter()
                     .map(|(id, own)| {
                         let asked = match own {
                             TorrentCommand::TrashFiles { files } => files.clone(),
-                            _ => Vec::new(),
+                            TorrentCommand::Pause
+                            | TorrentCommand::Resume
+                            | TorrentCommand::Check
+                            | TorrentCommand::CancelCheck
+                            | TorrentCommand::Remove
+                            | TorrentCommand::Delete
+                            | TorrentCommand::SetPriority { .. }
+                            | TorrentCommand::Move { .. }
+                            | TorrentCommand::Rename { .. }
+                            | TorrentCommand::CancelMove
+                            | TorrentCommand::Replace => Vec::new(),
                         };
                         (*id, Running { renaming: renaming.clone(), ..self.running(*id, action, asked) })
                     })

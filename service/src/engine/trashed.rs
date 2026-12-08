@@ -576,7 +576,7 @@ impl Files {
         }
         self.files.read(index, |_, opened| match opened {
             Opened::Open(f) => Ok(write_at(f, offset, bufs)?),
-            _ => bail!("file {index} was handed on"),
+            Opened::Closed(_) | Opened::HandedOn => bail!("file {index} was handed on"),
         })
     }
 

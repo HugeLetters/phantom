@@ -207,7 +207,7 @@ impl Actor {
                         let why = ::undo::rename_undo_refused(id, why);
                         Failure::Refused(proto::Refusal::Undo { undo: entry.undoable(of), why })
                     }
-                    other => other,
+                    other @ (Failure::Refused(_) | Failure::Error(_)) => other,
                 });
                 self.undo_ended(seq, id, answer);
             }

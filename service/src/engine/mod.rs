@@ -16,6 +16,9 @@
 //!
 //! [ADR 0006]: ../../../docs/adr/0006-torrent-lifecycle-as-an-actor.md
 
+// Tests may match "anything else": the lint is for the engine's own decisions.
+#![cfg_attr(not(test), deny(clippy::wildcard_enum_match_arm))]
+
 mod actor;
 mod bencoded;
 mod bitv;
