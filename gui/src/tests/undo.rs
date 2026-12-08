@@ -632,13 +632,16 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     right_click_row(&mut rt, 0);
     let items = crate::commands::on_torrents_offered(&rt.state);
     let on: Vec<OnTorrents> = items.iter().filter(|(_, o)| *o == Offer::Enabled).map(|(c, _)| *c).collect();
-    let off: Vec<OnTorrents> = items.iter().filter(|(_, o)| *o == Offer::PutBack).map(|(c, _)| *c).collect();
+    let off: Vec<OnTorrents> = items.iter().filter(|(_, o)| o.comes_back()).map(|(c, _)| *c).collect();
     let touching: Vec<OnTorrents> = before.iter().copied().filter(|c| c.action().is_some()).collect();
     assert_eq!(off, touching, "each that would act on it is greyed");
     assert!(on.iter().all(|c| c.action().is_none()), "only what touches nothing of it stays on: {on:?}");
     assert_eq!(crate::commands::on_torrents(&rt.state), on, "the palette and the keys leave the rest out");
     let drawn: Vec<String> = drawn_menu(&rt, "row-menu").expect("a row menu").into_iter().flatten().collect();
     assert_eq!(drawn.len(), items.len(), "the row menu draws them, greyed: {drawn:?}");
+    let tip = |e: &rune::ElementInfo| e.help.as_deref() == Some("Coming back from an Undo");
+    let tips = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() != Some("toggle-button") && tip(e)).count();
+    assert_eq!(tips, off.len(), "each greyed one says why in its tip, as the row's toggle does");
     escape(&mut rt);
     let refused: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
     let answer = refused.clone();
@@ -653,6 +656,29 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     wait(&mut rt, 1.5);
     right_click_row(&mut rt, 0);
     assert_eq!(crate::commands::on_torrents(&rt.state), before, "back: all on again");
+}
+
+/// While an undo puts the selected torrent back, the menu bar's items for it are greyed and say why
+/// in their tips (on the Mac the menu bar's, elsewhere the main menu's); an enabled one has none.
+#[test]
+fn the_menu_bars_items_say_why_they_are_greyed() {
+    use crate::menu_bar::{Around, Menu, build};
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).undo_takes(1.0));
+    quiet(&mut rt);
+    remove_row(&mut rt, 0);
+    cmd_z(&mut rt);
+    settle(&mut rt);
+    tap(&mut rt, "rows/0");
+    let main = Around { front: Some(Which::Main), panel: false };
+    let item = |rt: &Runtime<Phantom>, id: &str| {
+        build(&rt.state, main).iter().flat_map(Menu::own).find(|o| o.id == id).unwrap_or_else(|| panic!("no {id}")).clone()
+    };
+    let check = item(&rt, "check");
+    assert!(!check.enabled, "greyed while it comes back");
+    assert_eq!(check.why.as_deref(), Some("Coming back from an Undo"));
+    assert_eq!(item(&rt, "add-file").why, None, "an enabled item has no tip");
+    wait(&mut rt, 1.5);
+    assert_eq!(item(&rt, "check").why, None, "back: on again, no tip");
 }
 
 /// #468's review: ⌘Z on a Delete of two torrents, both selected while they're put back. Their row
@@ -674,7 +700,7 @@ fn the_row_menu_of_a_selection_being_put_back_stays_open_greyed() {
     right_click_row(&mut rt, 0);
     assert_eq!(rt.state.table.selected_len(), 2, "the menu is of both");
     let offered = crate::commands::on_torrents_offered(&rt.state);
-    let greyed = |(c, o): &(OnTorrents, Offer)| *o == Offer::PutBack || (*c == OnTorrents::CopyMagnet && *o == Offer::Enabled);
+    let greyed = |(c, o): &(OnTorrents, Offer)| o.comes_back() || (*c == OnTorrents::CopyMagnet && *o == Offer::Enabled);
     assert!(!offered.is_empty() && offered.iter().all(greyed), "every item greyed: {offered:?}");
     wait(&mut rt, 0.1);
     assert!(matches!(rt.state.menu, crate::menu::Menu::Open(crate::menu::Open::Row { .. })), "the menu stays open");

@@ -28,13 +28,14 @@ pub enum Entry {
         checked: Option<bool>,
     },
     /// A choice that can't be picked now: drawn dimmed, its shortcut too, `checked` as
-    /// [`Entry::Choice`]'s.
+    /// [`Entry::Choice`]'s; `why`, its tip, says why it can't (`commands::Offer::why`).
     Disabled {
         id: Cow<'static, str>,
         label: String,
         hint: Option<String>,
         icon: Option<Icon>,
         checked: Option<bool>,
+        why: Option<String>,
     },
     /// A choice that opens more to its right while `open` (Move to ▸): picking it calls the pick's
     /// handler with `id`, to open or close it, or in a [`Ui::pull_down`] its submenu handler; its
@@ -194,8 +195,11 @@ impl Ui {
                     None => item,
                 }
             }
-            Entry::Disabled { checked, hint, .. } => {
+            Entry::Disabled { checked, hint, why, .. } => {
                 let mut item = item.disabled(true);
+                if let Some(why) = why {
+                    item = item.help(why);
+                }
                 if let Some(hint) = hint {
                     item = item.shortcut(hint);
                 }

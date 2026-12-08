@@ -287,7 +287,7 @@ cases::proptest! {
                         std::fs::write(&at, b"appeared").unwrap();
                         blocks = plan.items[n].staged.is_some() || plan.items[n].kept || clears(n);
                     }
-                    Some(Appears::Link) if meta(&to.join(new_path(1)).parent().unwrap()).is_none() => {
+                    Some(Appears::Link) if meta(to.join(new_path(1)).parent().unwrap()).is_none() => {
                         let sub = to.join(new_path(1)).parent().unwrap().to_owned();
                         std::fs::create_dir_all(sub.parent().unwrap()).unwrap();
                         std::os::unix::fs::symlink(&elsewhere, sub).unwrap();
@@ -610,7 +610,7 @@ fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() 
         let (mut plan, trash, _) = set_up(dir.path(), Some(Clash::UseExisting), Some(b"theirs"), renames);
         staged(&mut plan);
         let folder = plan.to.join("t");
-        let last = plan.new(&plan.items[2]);
+        let last = plan.arrival(&plan.items[2]);
         let locked = |at: &Path| {
             if at == last {
                 std::fs::remove_file(folder.join("a.bin")).unwrap();
@@ -630,7 +630,8 @@ fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() 
 /// refuses the plan, whatever the choice, naming that path; one of them gone since is no clash.
 #[test]
 fn an_answer_holds_only_for_the_files_it_was_given_as_they_were() {
-    let changes: [(&str, fn(&Path)); 4] = [
+    type Change = (&'static str, fn(&Path));
+    let changes: [Change; 4] = [
         ("a new file at another path", |to| std::fs::write(to.join("t/c.bin"), b"new").unwrap()),
         ("another file swapped in", |to| {
             std::fs::write(to.join("t/swapped"), b"theirs").unwrap();
@@ -789,10 +790,10 @@ fn a_landing_by_copy_never_overwrites_what_is_at_the_new_path() {
     std::fs::create_dir_all(plan.to.join("t")).unwrap();
     std::fs::write(plan.to.join("t/a.bin"), b"mine").unwrap();
     let item = plan.items.iter().find(|i| i.index == 0).unwrap();
-    let e = land_by_copy(&plan, item, &plan.staged(item), &plan.new(item)).unwrap_err();
+    let e = land_by_copy(&plan, item, &plan.staged(item), &plan.arrival(item)).unwrap_err();
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert_eq!(e.raw_os_error(), Some(libc::EEXIST));
-    assert!(matches!(not_moved(&e, &plan.to, &plan.new(item)), NotMoved::Taken { .. }));
+    assert!(matches!(not_moved(&e, &plan.to, &plan.arrival(item)), NotMoved::Taken { .. }));
     assert_eq!(std::fs::read(plan.to.join("t/a.bin")).unwrap(), b"mine");
     assert!(!landing_note(&plan, item).exists(), "nothing of Phantom's was made, so nothing is noted");
     assert!(holds(&plan.staged(item), &bytes(0)));
@@ -808,7 +809,7 @@ fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not
     let (plan, trash) = staged_on_exfat(dir.path(), None);
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     let item = plan.items.iter().find(|i| i.index == 0).unwrap();
-    let (at, new, note) = (plan.staged(item), plan.new(item), landing_note(&plan, item));
+    let (at, new, note) = (plan.staged(item), plan.arrival(item), landing_note(&plan, item));
     make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
 
     // Cut short mid-copy: the file is made and noted (by inode), a few bytes in.
@@ -858,7 +859,7 @@ fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() 
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     unland(&plan, &trash, &Progress::default(), &landed);
     for item in &plan.items {
-        assert!(!plan.new(item).exists(), "{:?}", plan.new(item));
+        assert!(!plan.arrival(item).exists(), "{:?}", plan.arrival(item));
         assert!(holds(&plan.staged(item), &bytes(item.index)));
     }
 }

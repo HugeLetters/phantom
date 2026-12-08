@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 
 use client::display;
-use proto::{Action, Status, TorrentInfo};
+use proto::{Status, TorrentInfo};
 use rune::{Align, Cursor, Drag, El, Phase, Tx, el, row};
 
 use super::{columns_menu, row_menu, space, speed, status_reason};
@@ -163,20 +163,20 @@ fn hover(id: proto::TorrentId) -> impl Fn(&mut Phantom, bool) -> bool + 'static 
 }
 
 /// A row's toggle: what a click on it does to its torrent alone, strong while its row is selected
-/// or hovered. Where the service lists neither Pause nor Resume (a torrent whose info couldn't be fetched) it's shown
-/// disabled, the icon of what it would do, its tip why ([`toggle_off_tip`]).
+/// or hovered. Where its command isn't offered for that torrent (`commands::row_toggle`: a
+/// torrent whose info couldn't be fetched, one an undo is putting back) it's shown disabled, the
+/// icon of what it would do, its tip why ([`toggle_off_tip`]).
 fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
     let id = t.id;
     let strong = s.screen.hot == Some(id) || s.table.is_selected(&id.to_string());
-    let next = crate::model::row_toggle(t);
-    let button = match next {
-        Some(action) => {
-            ui.row_toggle(action == Action::Pause, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id))
+    let (command, offer) = crate::commands::row_toggle(s, t);
+    let pausing = command == crate::commands::OnTorrents::Pause;
+    let button = match offer {
+        crate::commands::Offer::Enabled => {
+            ui.row_toggle(pausing, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id))
         }
         // A press on it is taken, so it doesn't reach the row and select it.
-        None => {
-            ui.row_toggle(crate::model::toggle_icon(t) == Action::Pause, strong, Some(&toggle_off_tip(t))).on_press(|_: &mut Phantom| {})
-        }
+        _ => ui.row_toggle(pausing, strong, Some(&toggle_off_tip(t, &offer))).on_press(|_: &mut Phantom| {}),
     };
     row().w_full().h_full().center().child(button)
 }
@@ -187,15 +187,10 @@ fn status_word(s: &Phantom, t: &TorrentInfo) -> &'static str {
     if s.restoring.shows(t.id) { display::torrents::restoring() } else { display::status(&t.status) }
 }
 
-/// The tip of a toggle shown disabled: why, while an undo puts its torrent back ("Coming back from
-/// an Undo", #468), else its status word.
-pub(crate) fn toggle_off_tip(t: &TorrentInfo) -> String {
-    if crate::commands::put_back(t) {
-        let coming_back = proto::Answer::Refused { why: proto::TorrentRefusal::BeingPutBack };
-        display::torrents::why_off(&[&coming_back]).unwrap_or_default()
-    } else {
-        display::status(&t.status).to_owned()
-    }
+/// The tip of a toggle shown disabled: why, as the service answers its command for its torrent
+/// ("Coming back from an Undo", #468; "Already paused"), else its status word.
+pub(crate) fn toggle_off_tip(t: &TorrentInfo, offer: &crate::commands::Offer) -> String {
+    offer.why().unwrap_or_else(|| display::status(&t.status).to_owned())
 }
 
 /// How far a press travels before it's a drag of its column, not a click that sorts.

@@ -144,7 +144,8 @@ fn stayed_why(why: &proto::Stayed) -> String {
 /// the Trash, under why, a path a line.
 pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
     let mut lines = Vec::new();
-    let groups: [(&str, fn(&proto::Stayed) -> bool); 3] = [
+    type Group = (&'static str, fn(&proto::Stayed) -> bool);
+    let groups: [Group; 3] = [
         ("Stayed in the Trash: something is already at its path", |w| matches!(w, proto::Stayed::Taken | proto::Stayed::NotAFolder)),
         ("Not in the Trash any more", |w| matches!(w, proto::Stayed::Emptied)),
         ("Stayed in the Trash: it couldn't go back", |w| matches!(w, proto::Stayed::Failed { .. })),

@@ -279,3 +279,40 @@ async fn an_edited_off_file_set_normal_again_doesnt_match() {
     assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "the person's file stays");
     engine.stop().await;
 }
+
+/// #773 `6923947b`, rule 6: a Delete that comes while a file set Off is being read waits for the read.
+/// README.txt, set Off, is replaced by hand with a copy of the torrent's own: read, it's the torrent's,
+/// noted anew, so the Delete takes it, and the folder whole, to the Trash. Decided before the read, it
+/// took only chapter1.txt, and README.txt stayed as the person's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_while_an_off_file_is_read_waits_for_the_read() {
+    let dir = temp();
+    let Pack { _seeder: _kept, engine, id, bytes: (readme, chapter), .. } = pack(dir.path()).await;
+    let reads = engine.inspect(|a| a.off_reads.clone()).await;
+    reads.hold(true);
+    // Another file than the one noted, with the torrent's bytes.
+    let path = file(dir.path(), "README.txt");
+    let copy = path.with_extension("copy");
+    std::fs::write(&copy, &readme).unwrap();
+    std::fs::rename(&copy, &path).unwrap();
+    let delete = engine.sent(id, TorrentCommand::Delete).await;
+    // Handled: the Delete started, or waits.
+    engine.inspect(|_| ()).await;
+    // Its look at the files started the read, if a size check didn't first.
+    for _ in 0..2000 {
+        if reads.waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(reads.waiting(), "README.txt was never read");
+    reads.hold(false);
+    delete.await.unwrap();
+    assert!(!dir.path().join("downloads/pack").exists(), "README.txt and the folder went too");
+    let mut went = trashed(dir.path());
+    went.sort();
+    let mut whole = vec![readme, chapter];
+    whole.sort();
+    assert_eq!(went, whole);
+    engine.stop().await;
+}

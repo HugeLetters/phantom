@@ -609,7 +609,8 @@ mod tests {
             s.spawn(move || {
                 old.change(0, |_, _| {
                     begun_tx.send(()).unwrap();
-                    Ok(go_rx.recv().unwrap())
+                    go_rx.recv().unwrap();
+                    Ok(())
                 })
                 .unwrap()
             });

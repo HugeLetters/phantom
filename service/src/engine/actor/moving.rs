@@ -619,7 +619,7 @@ impl Actor {
     /// their places; one that failed is undone; one blocked from its place names the old one again,
     /// and is undone; once finished or undone the move is over.
     pub(super) async fn move_task_ended(&mut self, id: TorrentId, ended: Moved) {
-        if let Some(first) = self.copied.try_recv().ok() {
+        if let Ok(first) = self.copied.try_recv() {
             self.move_copied(first).await;
         }
         if let Some(mover) = self.moves.get_mut(&id) {

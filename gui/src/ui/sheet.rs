@@ -42,6 +42,9 @@ const STROKE: f32 = GLYPH / 12.0;
 const IN_USE: f32 = 3.0;
 const IN_USE_GAP: f32 = 2.0;
 
+/// What a sheet runs on a press, on its state `S`.
+type OnSheet<S> = Box<dyn Fn(&mut S)>;
+
 /// What a chip of a Look Preset's half, or of both, shows ([`Ui::look_chip`]): the look itself,
 /// no theme name.
 pub struct LookChip {
@@ -360,7 +363,7 @@ impl Ui {
     /// `on_apply`, if there's one, makes it a button, a press calling it; in use it's outlined in
     /// the half's accent and a press does nothing. Without `on_apply` it only shows. Either way its
     /// hover reads `help`. `first_focus`: first in the Tab order.
-    pub fn look_chip<S: 'static>(&self, key: String, chip: LookChip, first_focus: bool, on_apply: Option<Box<dyn Fn(&mut S)>>) -> El {
+    pub fn look_chip<S: 'static>(&self, key: String, chip: LookChip, first_focus: bool, on_apply: Option<OnSheet<S>>) -> El {
         let k = &self.k;
         let c = &k.c;
         let glyph =
@@ -469,7 +472,7 @@ impl Ui {
         body: El,
         on_escape: impl Fn(&mut S) + 'static,
         leading: Option<El>,
-        on_cancel: Option<Box<dyn Fn(&mut S)>>,
+        on_cancel: Option<OnSheet<S>>,
         on_done: impl Fn(&mut S) + 'static,
     ) -> Vec<El> {
         let k = &self.k;

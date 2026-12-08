@@ -183,6 +183,23 @@ pub fn arrange(menu: &str, keys: Vec<ShownKey>) {
     }
 }
 
+/// Phantom's own items of `menu`, by their titles, each with its tip: why it's greyed, or none.
+/// Rune's items have no tip of their own, so it's set here on what Rune made, every frame, as Rune
+/// makes them anew; not while a menu is open, whose items stay as they were.
+pub fn tips(menu: &str, tips: &[(&str, Option<&str>)]) {
+    let Some((_, _, root)) = bar() else { return };
+    if tracking() {
+        return;
+    }
+    let Some(submenu) = items(&root).find(|top| top.title().to_string() == menu).and_then(|top| top.submenu()) else { return };
+    for item in items(&submenu) {
+        let Some((_, tip)) = tips.iter().find(|(title, _)| item.title().to_string() == *title) else { continue };
+        if item.toolTip().map(|t| t.to_string()).as_deref() != *tip {
+            item.setToolTip(tip.map(NSString::from_str).as_deref());
+        }
+    }
+}
+
 /// The standard item whose action is `action`: its title, whether it's greyed, whether it's there.
 /// Compared with the item's own, which AppKit and Rune retitle meanwhile.
 pub fn standard(action: &str, title: &str, enabled: bool, shown: bool) {

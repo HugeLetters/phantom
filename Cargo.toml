@@ -22,8 +22,6 @@ anyhow = "1"
 # Failure and message types carry detail on purpose; boxing them would hide it.
 result_large_err = "allow"
 large_enum_variant = "allow"
-# To revisit: name the repeated shapes as type aliases, then drop this.
-type_complexity = "allow"
 
 # Rune builds against its own patched copies of these; Cargo doesn't inherit a dependency's `[patch]`,
 # so they're here, at Rune's rev in gui/Cargo.toml (bump both together).

@@ -66,6 +66,27 @@ fn a_key_the_file_menu_shows_runs_its_item_on_its_file() {
     assert!(menu_closed(&rt, "file-menu"), "the menu closes");
 }
 
+/// A torrent another client removed while it was selected: the selection still names it, but no
+/// command is offered for it (`Command::offer`), so ⌫, ⌘⌫ and ⌘C send and copy nothing, as the row
+/// menu and the palette offer nothing.
+#[test]
+fn the_keys_offer_nothing_for_a_selected_torrent_gone_from_the_list() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B")]);
+    let probe = service.probe();
+    let mut rt = app(service);
+    tap(&mut rt, "rows/1");
+    rt.update(|s, _| crate::model::command(&mut *s.service, &[1], proto::TorrentCommand::Remove));
+    settle(&mut rt);
+    assert!(rt.state.torrents.iter().all(|t| t.id != 1), "gone from the list");
+    assert_eq!(crate::model::selected_torrents(&rt.state.table), [1], "and still selected");
+    let sent = probe.commands().len();
+    for command in [OnTorrents::Remove, OnTorrents::Delete, OnTorrents::CopyMagnet] {
+        shortcut(&mut rt, command);
+    }
+    assert_eq!(probe.commands()[sent..], [], "no key sent a command");
+    assert!(rt.copy_request.take().is_none(), "nothing copied");
+}
+
 /// With the clash dialog up, no shortcut runs: ⌘C copies nothing.
 #[test]
 fn with_the_clash_dialog_open_no_shortcut_runs() {

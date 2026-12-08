@@ -42,6 +42,9 @@ use crate::{on_key, poll, views};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// A way to leave something in a test: its name, and what does it.
+type Route = (&'static str, fn(&mut Runtime<Phantom>));
+
 const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000aa&dn=Big+Buck+Bunny";
 const FRAME: f64 = 1.0 / 60.0;
 /// Reveal's name on this platform: Reveal in Finder on macOS, Show in Files elsewhere.
@@ -1546,7 +1549,7 @@ fn a_torrent_whose_destination_is_away_can_be_paused_but_its_toggle_is_then_disa
     assert_eq!(toggle(&rt, 1).as_deref(), Some("Resume"), "it can't start while away: the toggle shows ▶, disabled");
     let off =
         rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains("/rows/1/")).unwrap();
-    assert_eq!(off.help.as_deref(), Some("Destination unavailable"), "and says why");
+    assert_eq!(off.help.as_deref(), Some("Drive MyDisk isn't connected"), "and says why, as the service does");
     tap(&mut rt, "rows/1/toggle");
     assert_eq!(find_torrent(&rt, 1).status, Status::DestinationUnavailable { reason: drive_gone() });
 }
@@ -2101,7 +2104,7 @@ fn ten_torrents_open_without_asking() {
 #[test]
 fn eleven_torrents_ask_before_opening_and_cancel_opens_nothing() {
     let (mut rt, shown) = all_selected(11);
-    let routes: [(&str, fn(&mut Runtime<Phantom>)); 3] = [
+    let routes: [Route; 3] = [
         ("Return", |rt| {
             rt.key(shortcuts::keys(OnTorrents::Open)[1].event());
             settle(rt);
@@ -2184,7 +2187,7 @@ fn a_torrents_commands_are_off_while_cmd_z_rolls_back_its_delete() {
     assert_eq!(find_torrent(&rt, 0).status, was, "back as it was");
     right_click_row(&mut rt, 0);
     let offered = crate::commands::on_torrents_offered(&rt.state);
-    let greyed = |c| offered.contains(&(c, crate::commands::Offer::PutBack));
+    let greyed = |c| offered.iter().any(|(x, o)| *x == c && o.comes_back());
     assert!([OnTorrents::Pause, OnTorrents::Check, OnTorrents::Remove, OnTorrents::Delete].into_iter().all(greyed), "{offered:?}");
     assert!(!crate::commands::on_torrents(&rt.state).contains(&OnTorrents::Pause), "not in the palette");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -2678,7 +2681,7 @@ fn what_leaves_with_the_focus_hands_it_to_no_neighbour() {
     }
 
     // The palette, after a Tab in it: back where the focus was, or nowhere.
-    let leave: [(&str, fn(&mut Runtime<Phantom>)); 3] = [
+    let leave: [Route; 3] = [
         ("Escape", |rt| rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() })),
         ("Return", |rt| rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() })),
         ("a click outside", |rt| {

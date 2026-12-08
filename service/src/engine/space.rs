@@ -113,7 +113,7 @@ pub fn needs(files: impl IntoIterator<Item = (u64, Option<u64>)>) -> Option<u64>
 /// ([`super::probes::watch`]), and tells `report` what it found: while a probe has taken longer than
 /// [`STALLED_AFTER`], that it's stalled.
 pub fn watch(probe: Probe, wanted: channel::Receiver<Wanted>, every: Duration, report: impl Fn(Report) -> bool + Send + Sync + 'static) {
-    let probe: Arc<dyn Fn(&AbsolutePath, &BTreeSet<PathBuf>) -> Reading + Send + Sync> =
+    let probe: super::probes::Probe<AbsolutePath, BTreeSet<PathBuf>, Reading> =
         Arc::new(move |destination, files| probe(destination, files));
     super::probes::watch(probe, wanted, every, move |destination, found| {
         let found = match found {
@@ -297,6 +297,7 @@ mod tests {
                 prop_assert_eq!(&holding[0].mount, &disks[&destinations[d]].mount);
                 prop_assert_eq!(holding[0].too_big(id as TorrentId), (bytes > free[on[d]]).then_some(bytes));
             }
+            #[expect(clippy::needless_range_loop, reason = "disk is a number too: a mount's name and a key of on")]
             for disk in 0..3 {
                 let total: u64 = needs.iter().filter(|(d, _)| on[*d] == disk).map(|(_, b)| b).sum();
                 let mount = AbsolutePath::new(format!("/m{disk}")).unwrap();

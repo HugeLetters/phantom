@@ -825,7 +825,7 @@ fn restore_defaults_button(preset: &LookPreset, editor: &Editor, ui: &Ui, layer:
     let trigger = button.disabled(!any).on_press(|s: &mut SettingsWindow| toggle_menu(s, RESTORE, Side::Both)).build();
     let entry = |id: &'static str, label: &str, side: Side| match restorable(preset, side) {
         true => Entry::Choice { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None },
-        false => Entry::Disabled { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None },
+        false => Entry::Disabled { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None, why: None },
     };
     let entries = vec![entry("light", "Light", light), entry("dark", "Dark", dark), entry("both", "Both", Side::Both)];
     ui.menu_at_least(

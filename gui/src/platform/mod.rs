@@ -354,10 +354,13 @@ impl Finder for SystemFinder {
     }
 }
 
+/// A show of several paths at once, and the paths.
+type Together = (Show, Vec<PathBuf>);
+
 /// Opens nothing and remembers what it was asked, in order, for tests and headless runs. Clones
 /// share the record.
 #[derive(Clone, Default)]
-pub struct Shown(Arc<Mutex<Vec<(PathBuf, Show)>>>, Arc<Mutex<Vec<PathBuf>>>, Arc<Mutex<Vec<(Show, Vec<PathBuf>)>>>);
+pub struct Shown(Arc<Mutex<Vec<(PathBuf, Show)>>>, Arc<Mutex<Vec<PathBuf>>>, Arc<Mutex<Vec<Together>>>);
 
 impl Shown {
     /// The disk it stands for has nothing at `path` from now on; before, everything is there.

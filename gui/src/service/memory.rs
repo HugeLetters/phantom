@@ -70,6 +70,13 @@ const SEED_SPEED: u64 = MIB;
 /// How long a check takes.
 const CHECK_SECS: f64 = 1.0;
 
+/// What the fake last published: the torrents, the watched ones' details, the ones still waiting for
+/// details, what Undo would undo, what was left, the default folder's trouble, and the version.
+type Published = (Vec<TorrentInfo>, Vec<Details>, BTreeSet<TorrentId>, Vec<Undoable>, Vec<proto::Left>, Option<Unavailable>, u64);
+
+/// A client waiting for an Undo, and what the action was when the Undo came.
+type UndoReply = (Done<Result<proto::Undone, Failure>>, Option<Undoable>);
+
 pub struct MemoryService {
     torrents: Vec<TorrentInfo>,
     /// Each torrent's files, once its info is in, with what the pretend librqbit has of each.
@@ -101,7 +108,7 @@ pub struct MemoryService {
     version: u64,
     /// The torrents as of `version`, the watched ones whose details are still on their way, and
     /// what Undo would undo.
-    published: Option<(Vec<TorrentInfo>, Vec<Details>, BTreeSet<TorrentId>, Vec<Undoable>, Vec<proto::Left>, Option<Unavailable>, u64)>,
+    published: Option<Published>,
     /// Seconds a command's own snapshot and answer take, in turn: as with the real service, whose
     /// commands each run on a connection of their own, so they can land after newer snapshots
     /// from the stream, and out of order.
@@ -188,7 +195,7 @@ pub struct MemoryService {
     next_batch: usize,
     /// The client waiting for each Undo, by the action it takes back, with what that action was when
     /// the Undo came.
-    undo_replies: BTreeMap<u64, (Done<Result<proto::Undone, Failure>>, Option<Undoable>)>,
+    undo_replies: BTreeMap<u64, UndoReply>,
     /// How each part of an undo went so far, by the action it takes back.
     tallies: BTreeMap<u64, steps::Tally>,
     /// Each step's part under way: when on the app clock it ends.
@@ -374,16 +381,14 @@ struct Late {
     after: f64,
 }
 
+/// A command the fake was sent: the torrents it was for, and what it was.
+type Sent = (Vec<TorrentId>, TorrentCommand);
+
 /// The newest snapshot the fake sent, on its stream or with a command's answer, the commands it was
 /// sent, how often it was asked to try again, and what its stream did, for tests to compare the
 /// app with.
 #[derive(Clone, Default)]
-pub struct Probe(
-    Arc<Mutex<Option<Snapshot>>>,
-    Arc<Mutex<Vec<(Vec<TorrentId>, TorrentCommand)>>>,
-    Arc<std::sync::atomic::AtomicUsize>,
-    Arc<Mutex<Stream>>,
-);
+pub struct Probe(Arc<Mutex<Option<Snapshot>>>, Arc<Mutex<Vec<Sent>>>, Arc<std::sync::atomic::AtomicUsize>, Arc<Mutex<Stream>>);
 
 /// What the fake's stream did by the last poll.
 #[derive(Clone, Copy, Default)]

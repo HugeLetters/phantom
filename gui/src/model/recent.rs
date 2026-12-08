@@ -17,12 +17,15 @@ pub const SETTING: &str = "recent_folders";
 /// The most recent folders kept, and offered.
 const MOST: usize = 5;
 
+/// Keeps the list where it lasts.
+type Keep = Box<dyn Fn(&[AbsolutePath])>;
+
 /// The folders torrents were last moved to, newest first, at most [`MOST`], each once.
 #[derive(Default)]
 pub struct RecentFolders {
     list: Vec<AbsolutePath>,
     /// Keeps the list where it lasts, after each change.
-    keep: Option<Box<dyn Fn(&[AbsolutePath])>>,
+    keep: Option<Keep>,
 }
 
 impl RecentFolders {

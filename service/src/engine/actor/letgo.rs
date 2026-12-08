@@ -10,7 +10,8 @@
 //! downloaded there, and the person's file is never touched. A file changed since noted is read first,
 //! off the actor ([`OffRead`], memory only): the pieces of it that still hash stay had (copied into its
 //! stub, if it gets one), and only those that don't go. Read and found the torrent's after all, it stays
-//! where it is, noted anew.
+//! where it is, noted anew. A command that reads or writes the torrent's files waits for these reads,
+//! and for what they found to be let go of, before it starts (`steps.rs`, `Actor::start`).
 //!
 //! Nothing is stored of which files are to be let go of: [`Actor::off_gone`] and [`Actor::off_changes`]
 //! read it from the files, the reads and librqbit each time. The let-go itself is one go on the actor,
@@ -99,7 +100,7 @@ pub(super) fn watch(
     every: Duration,
     listening: impl Fn() -> bool + Send + Sync + 'static,
 ) {
-    let probe: Arc<dyn Fn(&String, &BTreeSet<usize>) -> BTreeSet<usize> + Send + Sync> =
+    let probe: probes::Probe<String, BTreeSet<usize>, BTreeSet<usize>> =
         Arc::new(move |hash, closable| trashed.close_deleted(hash, closable));
     probes::watch(probe, wanted, every, move |_, _| listening());
 }
@@ -309,7 +310,11 @@ impl Actor {
             torrent.reading_off.insert(i);
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
+            #[cfg(test)]
+            let gate = self.off_reads.clone();
             tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                gate.wait();
                 let read = read_off(&info, i, &path, now, noted, &paths, &destination, &stub);
                 let _ = inbox.blocking_send(Message::OffRead { id, index: i, read });
             });
@@ -481,10 +486,10 @@ fn make_stub(
 
 /// Forgets what a read of file `index` found, and the stub it made if it isn't the torrent's yet.
 fn drop_off_read(torrent: &mut super::Torrent, index: usize) {
-    if let Some(read) = torrent.off_read.remove(&index) {
-        if !torrent.record.stubs.contains(&index) {
-            drop_stub(&read);
-        }
+    if let Some(read) = torrent.off_read.remove(&index)
+        && !torrent.record.stubs.contains(&index)
+    {
+        drop_stub(&read);
     }
 }
 

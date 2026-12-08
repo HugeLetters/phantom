@@ -85,7 +85,9 @@ fn settings_opens_and_closes_as_main_wires_it() {
         {"t": 1.0, "type": "key", "name": "Enter"}
     ]"#;
     let reopen = format!(r#"[{OPEN}, {CLOSE}, {{"t": 1.2, "type": "key", "name": ",", "cmd": true}}]"#);
-    let cases: Vec<(&str, String, f64, Vec<(&str, bool)>)> = vec![
+    // A case: its name, the script, when to look, and each window and whether it's open.
+    type Case = (&'static str, String, f64, Vec<(&'static str, bool)>);
+    let cases: Vec<Case> = vec![
         ("at launch", "[]".into(), 0.5, vec![("main", true)]),
         ("⌘,", format!("[{OPEN}]"), 0.8, vec![("main", false), ("settings", true)]),
         ("its close button", format!("[{OPEN}, {CLOSE}]"), 1.4, vec![("main", true)]),

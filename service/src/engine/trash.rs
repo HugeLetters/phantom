@@ -473,7 +473,7 @@ impl Bin for Folder {
         if self.abandoned() || !wait_before(&self.gate, path) {
             return Err(KeptWhy::Interrupted);
         }
-        let moved = (|| {
+        (|| {
             if self.refusing.lock().unwrap().iter().any(|r| r == path) {
                 return Err(KeptWhy::Failed { detail: "locked".into() });
             }
@@ -483,8 +483,7 @@ impl Bin for Folder {
             let to = self.dir.join(name);
             std::fs::rename(path, &to).map_err(|e| KeptWhy::Failed { detail: e.to_string() })?;
             Ok(Some(to))
-        })();
-        moved
+        })()
     }
 
     fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {

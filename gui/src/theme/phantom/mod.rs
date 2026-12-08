@@ -206,9 +206,10 @@ mod tests {
                 _ => "follow",
             })
         ));
+        type Seen = (Rc<Look>, Rc<Cell<Option<bool>>>);
         let seen = Rc::new(Cell::new(None));
         let state = (Rc::new(Look::build(&look)), seen.clone());
-        let view = |s: &(Rc<Look>, Rc<Cell<Option<bool>>>), cx: &mut rune::Cx<(Rc<Look>, Rc<Cell<Option<bool>>>)>| {
+        let view = |s: &Seen, cx: &mut rune::Cx<Seen>| {
             s.0.ui.motion(cx);
             s.1.set(Some(cx.is_reduced_motion()));
             rune::el()
@@ -241,9 +242,10 @@ mod tests {
         for system in [false, true] {
             assert_eq!(Motion::Follow.reduced(system), system);
             let look = theme_look(false);
+            type Seen = (Rc<Look>, Rc<Cell<Option<bool>>>);
             let seen = Rc::new(Cell::new(None));
             let state = (Rc::new(Look::build(&look)), seen.clone());
-            let view = |s: &(Rc<Look>, Rc<Cell<Option<bool>>>), cx: &mut rune::Cx<(Rc<Look>, Rc<Cell<Option<bool>>>)>| {
+            let view = |s: &Seen, cx: &mut rune::Cx<Seen>| {
                 s.0.ui.motion(cx);
                 s.1.set(Some(cx.is_reduced_motion()));
                 rune::el()
