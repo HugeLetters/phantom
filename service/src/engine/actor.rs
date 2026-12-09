@@ -59,7 +59,7 @@ use proto::{
     AbsolutePath, Added, Content, Details, File, Kept, KeptWhy, Priority, Status, TorrentCommand, TorrentId, TorrentInfo, Unavailable,
 };
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::{JoinHandle, JoinSet};
+use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
 use super::bitv;
@@ -82,12 +82,15 @@ use lifecycle::{counting, gate};
 mod filetrash;
 #[cfg(test)]
 mod hooks;
+mod inflight;
 pub(super) mod letgo;
 pub(super) mod moving;
 mod over;
 mod steps;
 pub use steps::Carried;
 mod undoing;
+
+use inflight::InFlight;
 
 #[cfg(test)]
 use hooks::Hooks;
@@ -234,23 +237,6 @@ pub(super) struct Actor {
     /// Reports of the probes of disks and of the default folder handled so far, for tests to wait on.
     pub(super) probes_reported: u64,
     add_into: AddInto,
-    /// Delete's trashing, a blocking task per torrent [`Phase::Deleting`]: how it went, of how
-    /// many items it planned.
-    trashing: JoinSet<(TorrentId, trash::Carried, usize)>,
-    /// Each item a trashing moves, as it goes, so a crash still knows where it went.
-    went: mpsc::UnboundedReceiver<(TorrentId, Trashed)>,
-    went_tx: mpsc::UnboundedSender<(TorrentId, Trashed)>,
-    /// Each torrent being deleted: its step, the client waiting, and what aborts it.
-    deletes: BTreeMap<TorrentId, Deleting>,
-    /// Moving files to the Trash (`filetrash.rs`), a blocking task per torrent in `file_trashes`.
-    file_trashing: JoinSet<filetrash::Ended>,
-    /// Each torrent whose files are being trashed: its step, the client waiting, the priorities
-    /// they had, and what aborts it.
-    file_trashes: BTreeMap<TorrentId, filetrash::Pending>,
-    /// Replace's trashing and making again (`over.rs`), a blocking task per torrent.
-    over_trashing: JoinSet<over::Ended>,
-    /// Each torrent whose files a Replace is trashing: its step.
-    overs: BTreeMap<TorrentId, u64>,
     /// Each item a Move to Trash moves, by step, as it goes: written ahead into the step.
     /// The disk of each destination, as the last probe found it; not those that can't be reached.
     pub(super) disks: BTreeMap<AbsolutePath, space::Known>,
@@ -273,17 +259,10 @@ pub(super) struct Actor {
     /// Undo's machine: the undo stack and each torrent's lane of steps, and the clients waiting on
     /// them (`steps.rs`, `undoing.rs`).
     pub(super) steps: steps::Steps,
-    /// Each undo putting files back, by step: what it did with each item.
-    putting_back: JoinSet<(u64, TorrentId, PutBack)>,
-    /// The steps held, by step and torrent, while librqbit reads the pieces it saved of their torrent
-    /// ([`lib::Lib::Resuming`]): started once it's done (`steps.rs`).
-    held: BTreeSet<(u64, TorrentId)>,
-    /// The undos' parts whose files are back but whose torrent, to run, hasn't started yet
-    /// ([`Actor::start_put_off`], #468's review), by step and torrent: over once it starts (or is no
-    /// longer to), so no command overtakes the start meanwhile ([`Actor::end_started`]).
-    starting: BTreeMap<(u64, TorrentId), (proto::Undoable, Vec<proto::InTrash>)>,
     /// A stop has begun: an undo's part ends as its files are back, whatever its start.
     ending: bool,
+    /// The work under way off the actor's own turn, and what waits on it ([`InFlight`]).
+    work: InFlight,
     /// What tests hold and read in the actor ([`Hooks`]).
     #[cfg(test)]
     pub(super) hooks: Hooks,
@@ -295,12 +274,6 @@ pub(super) struct Actor {
     /// How coarse the modified times of every destination are, for a test of a coarse file system;
     /// `None`: as each file system says ([`files::tick`]).
     pub(super) coarse: Option<std::time::Duration>,
-    /// Each move under way (`moving.rs`), by torrent, and the tasks moving their files.
-    moves: BTreeMap<TorrentId, moving::Mover>,
-    move_tasks: JoinSet<(TorrentId, moving::Moved)>,
-    /// What each copy copied so far, by torrent: done and total bytes.
-    copied: mpsc::UnboundedReceiver<(TorrentId, u64, u64)>,
-    copied_tx: mpsc::UnboundedSender<(TorrentId, u64, u64)>,
 }
 
 /// Why the engine stops: the service stops, or the engine starts again with new settings (the
@@ -536,8 +509,6 @@ impl Actor {
             torrent.keep_had();
             torrents.insert(id, torrent);
         }
-        let (went_tx, went) = mpsc::unbounded_channel();
-        let (copied_tx, copied) = mpsc::unbounded_channel();
         let watcher_inbox = inbox.clone();
         let watcher = Watcher::start(move |paths| {
             // A full inbox drops the news; the regular size check catches it.
@@ -586,14 +557,6 @@ impl Actor {
             changes_seen: 0,
             probes_reported: 0,
             add_into,
-            trashing: JoinSet::new(),
-            went,
-            went_tx,
-            deletes: BTreeMap::new(),
-            file_trashing: JoinSet::new(),
-            file_trashes: BTreeMap::new(),
-            over_trashing: JoinSet::new(),
-            overs: BTreeMap::new(),
             disks: BTreeMap::new(),
             allocated: BTreeMap::new(),
             space,
@@ -603,19 +566,13 @@ impl Actor {
             default_unavailable: None,
             seeding,
             steps: steps::Steps::new(undo),
-            putting_back: JoinSet::new(),
-            held: BTreeSet::new(),
-            starting: BTreeMap::new(),
             ending: false,
+            work: InFlight::new(),
             #[cfg(test)]
             hooks: Hooks::default(),
             adds_waiting: Vec::new(),
             unasked: false,
             coarse: None,
-            moves: BTreeMap::new(),
-            move_tasks: JoinSet::new(),
-            copied,
-            copied_tx,
         };
         let mut actor = actor;
         actor.save();
@@ -713,33 +670,33 @@ impl Actor {
                     // The engine is gone without stopping: as if the service crashed.
                     None => return,
                 },
-                Some(done) = self.trashing.join_next(), if !self.trashing.is_empty() => {
+                Some(done) = self.work.trashing.join_next(), if !self.work.trashing.is_empty() => {
                     let Some((id, carried, planned)) = came_to(done) else { return };
                     self.trashed(id, carried, planned).await;
                     self.run_steps().await;
                 }
-                Some(done) = self.file_trashing.join_next(), if !self.file_trashing.is_empty() => {
+                Some(done) = self.work.file_trashing.join_next(), if !self.work.file_trashing.is_empty() => {
                     let Some(ended) = came_to(done) else { return };
                     self.files_trashed(ended).await;
                     self.run_steps().await;
                 }
-                Some(done) = self.over_trashing.join_next(), if !self.over_trashing.is_empty() => {
+                Some(done) = self.work.over_trashing.join_next(), if !self.work.over_trashing.is_empty() => {
                     let Some(ended) = came_to(done) else { return };
                     self.over_ended(ended).await;
                     self.run_steps().await;
                 }
-                Some((id, moved)) = self.went.recv() => self.went(id, moved),
-                Some(done) = self.putting_back.join_next(), if !self.putting_back.is_empty() => {
+                Some((id, moved)) = self.work.went.recv() => self.went(id, moved),
+                Some(done) = self.work.putting_back.join_next(), if !self.work.putting_back.is_empty() => {
                     let Some((seq, id, put)) = came_to(done) else { return };
                     self.put_back_ended(seq, id, put).await;
                     self.run_steps().await;
                 }
-                Some(done) = self.move_tasks.join_next(), if !self.move_tasks.is_empty() => {
+                Some(done) = self.work.move_tasks.join_next(), if !self.work.move_tasks.is_empty() => {
                     let Some((id, moved)) = came_to(done) else { return };
                     self.move_task_ended(id, moved).await;
                     self.run_steps().await;
                 }
-                Some(copied) = self.copied.recv() => {
+                Some(copied) = self.work.copied.recv() => {
                     self.move_copied(copied).await;
                     self.run_steps().await;
                 }
@@ -764,7 +721,7 @@ impl Actor {
                 return;
             }
             // An undo's part held for its torrent's start is over once it has started.
-            if !self.starting.is_empty() {
+            if !self.work.starting.is_empty() {
                 self.end_started();
                 self.run_steps().await;
             }
@@ -775,7 +732,7 @@ impl Actor {
     /// Whether the poll has anything to follow: with no torrent listed it doesn't tick, and the
     /// actor sleeps.
     pub(super) fn polling(&self) -> bool {
-        !self.torrents.is_empty() || !self.held.is_empty()
+        !self.torrents.is_empty() || !self.work.held.is_empty()
     }
 
     /// The snapshots this actor publishes, from the last one.
@@ -1034,36 +991,36 @@ impl Actor {
                     return Default::default();
                 }
                 // The runtime ending cancelled a task: nothing more is saved, as at a crash.
-                Some(done) = self.trashing.join_next(), if !self.trashing.is_empty() => {
+                Some(done) = self.work.trashing.join_next(), if !self.work.trashing.is_empty() => {
                     let Some((id, carried, planned)) = came_to(done) else { return Default::default() };
                     self.trashed(id, carried, planned).await;
                     self.run_steps().await;
                 }
                 // Each item a trashing moves is saved as it goes, as before the stop: a stop cut
                 // short (past its deadline, a power cut) still knows where it went.
-                Some((id, moved)) = self.went.recv(), if !self.trashing.is_empty() => self.went(id, moved),
-                Some(done) = self.file_trashing.join_next(), if !self.file_trashing.is_empty() => {
+                Some((id, moved)) = self.work.went.recv(), if !self.work.trashing.is_empty() => self.went(id, moved),
+                Some(done) = self.work.file_trashing.join_next(), if !self.work.file_trashing.is_empty() => {
                     let Some(ended) = came_to(done) else { return Default::default() };
                     self.files_trashed(ended).await;
                     self.run_steps().await;
                 }
-                Some(done) = self.over_trashing.join_next(), if !self.over_trashing.is_empty() => {
+                Some(done) = self.work.over_trashing.join_next(), if !self.work.over_trashing.is_empty() => {
                     let Some(ended) = came_to(done) else { return Default::default() };
                     self.over_ended(ended).await;
                     self.run_steps().await;
                 }
-                Some(done) = self.putting_back.join_next(), if !self.putting_back.is_empty() => {
+                Some(done) = self.work.putting_back.join_next(), if !self.work.putting_back.is_empty() => {
                     let Some((seq, id, put)) = came_to(done) else { return Default::default() };
                     self.put_back_ended(seq, id, put).await;
                     self.run_steps().await;
                 }
-                Some(done) = self.move_tasks.join_next(), if !self.move_tasks.is_empty() => {
+                Some(done) = self.work.move_tasks.join_next(), if !self.work.move_tasks.is_empty() => {
                     let Some((id, moved)) = came_to(done) else { return Default::default() };
                     self.move_task_ended(id, moved).await;
                     self.run_steps().await;
                 }
                 // A restart waits for a move's copy: what it copied still shows.
-                Some(copied) = self.copied.recv(), if !self.move_tasks.is_empty() => {
+                Some(copied) = self.work.copied.recv(), if !self.work.move_tasks.is_empty() => {
                     self.move_copied(copied).await;
                     self.publish();
                 }
@@ -1079,11 +1036,11 @@ impl Actor {
                     // A safety net: every arm above runs what its end let start already.
                     self.run_steps().await;
                     self.start_held().await;
-                    if self.trashing.is_empty()
-                        && self.file_trashing.is_empty()
-                        && self.over_trashing.is_empty()
-                        && self.putting_back.is_empty()
-                        && self.held.is_empty()
+                    if self.work.trashing.is_empty()
+                        && self.work.file_trashing.is_empty()
+                        && self.work.over_trashing.is_empty()
+                        && self.work.putting_back.is_empty()
+                        && self.work.held.is_empty()
                         && !self.moving()
                     {
                         break;
@@ -1140,11 +1097,11 @@ impl Actor {
 
     /// Whether a task of the stop's waits runs: a trashing, a put-back, a move's.
     fn tasks_running(&self) -> bool {
-        !(self.trashing.is_empty()
-            && self.file_trashing.is_empty()
-            && self.over_trashing.is_empty()
-            && self.putting_back.is_empty()
-            && self.move_tasks.is_empty())
+        !(self.work.trashing.is_empty()
+            && self.work.file_trashing.is_empty()
+            && self.work.over_trashing.is_empty()
+            && self.work.putting_back.is_empty()
+            && self.work.move_tasks.is_empty())
     }
 
     /// The pieces librqbit has of each torrent (by info hash), which its save as it stops holds.
@@ -2512,12 +2469,12 @@ impl Actor {
             self.save();
         }
         let trash = self.trash.clone();
-        let went = self.went_tx.clone();
+        let went = self.work.went_tx.clone();
         let guard = self.guard.clone();
         let stop = Arc::new(AtomicBool::new(false));
-        self.deletes.insert(id, Deleting { seq, stop: stop.clone() });
+        self.work.deletes.insert(id, Deleting { seq, stop: stop.clone() });
         // What goes is decided there too: it reads the folder, which may be slow to.
-        self.trashing.spawn_blocking(move || {
+        self.work.trashing.spawn_blocking(move || {
             // First, nothing of librqbit's touches the files: this waits for a write under way,
             // which a stalled drive can make last, so here and not on the actor. Meanwhile the
             // torrent is Deleting, which no new storage of it is made in.
@@ -2549,7 +2506,7 @@ impl Actor {
     /// was, or waiting with what's left. Its step is done with what moved, or gone if nothing did.
     /// The client hears which; one an Undo aborted hears it was undone, and what moved is put back.
     async fn trashed(&mut self, id: TorrentId, carried: trash::Carried, planned: usize) {
-        let Some(Deleting { seq, .. }) = self.deletes.remove(&id) else { return };
+        let Some(Deleting { seq, .. }) = self.work.deletes.remove(&id) else { return };
         let trash::Carried { moved: went, kept } = carried;
         for item in went {
             self.went(id, item);
@@ -3710,7 +3667,7 @@ mod runtime_end_tests {
                     break;
                 }
             }
-            actor.putting_back.spawn_blocking(|| unreachable!("cancelled before it starts"));
+            actor.work.putting_back.spawn_blocking(|| unreachable!("cancelled before it starts"));
         };
         engine.actor.try_send(Message::Inspect(Box::new(put_back_as_it_ends))).unwrap();
         entered.recv().unwrap();

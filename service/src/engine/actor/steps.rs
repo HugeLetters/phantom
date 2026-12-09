@@ -677,13 +677,14 @@ impl Actor {
         // finishes moved it, goes on once that's over.
         // What was held while its files set Off were read goes on once they're read.
         let over: Vec<(u64, TorrentId)> = self
+            .work
             .held
             .iter()
             .copied()
             .filter(|(seq, id)| !self.holds(*id) && !(self.reading_off(*id) && self.reads_off(*seq, *id)))
             .collect();
         for (seq, id) in over {
-            self.held.remove(&(seq, id));
+            self.work.held.remove(&(seq, id));
             self.start(seq, id).await;
         }
         while let Some(todo) = self.steps.next() {
@@ -759,7 +760,7 @@ impl Actor {
             self.let_go_of(id, Some(seq)).await;
         }
         if self.holds(id) || (reads && self.reading_off(id)) {
-            self.held.insert((seq, id));
+            self.work.held.insert((seq, id));
             return;
         }
         self.start_now(seq, id).await;
@@ -786,7 +787,7 @@ impl Actor {
 
     /// Starts what [`Actor::start`] held, whatever librqbit is doing: the service stops.
     pub(super) async fn start_held(&mut self) {
-        for (seq, id) in std::mem::take(&mut self.held) {
+        for (seq, id) in std::mem::take(&mut self.work.held) {
             self.progress.made();
             self.start_now(seq, id).await;
         }
@@ -914,14 +915,14 @@ impl Actor {
     /// A part held while librqbit samples its torrent's pieces never started: it's over at once,
     /// having changed nothing, as one that waited its turn is dropped.
     fn abort(&mut self, seq: u64) {
-        let held: Vec<(u64, TorrentId)> = self.held.iter().copied().filter(|(s, _)| *s == seq).collect();
+        let held: Vec<(u64, TorrentId)> = self.work.held.iter().copied().filter(|(s, _)| *s == seq).collect();
         for (seq, id) in held {
-            self.held.remove(&(seq, id));
+            self.work.held.remove(&(seq, id));
             let ended = self.end(seq, id, Over::Finished(None));
             self.answer_step(ended, Outcome::Done(Ok(())));
         }
-        let deletes = self.deletes.values().filter(|d| d.seq == Some(seq)).map(|d| &d.stop);
-        for stop in deletes.chain(self.file_trashes.values().filter(|f| f.seq == seq).map(|f| &f.stop)) {
+        let deletes = self.work.deletes.values().filter(|d| d.seq == Some(seq)).map(|d| &d.stop);
+        for stop in deletes.chain(self.work.file_trashes.values().filter(|f| f.seq == seq).map(|f| &f.stop)) {
             stop.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }

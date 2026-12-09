@@ -44,7 +44,7 @@ impl Actor {
             self.step_ended(seq, id, Over::Finished(None), Err(e));
             return;
         }
-        self.overs.insert(id, seq);
+        self.work.overs.insert(id, seq);
     }
 
     async fn start_replace(&mut self, id: TorrentId) -> Result<(), Failure> {
@@ -62,7 +62,7 @@ impl Actor {
         let ToTrash { location, files: paths, single, .. } = to_trash(record).context("a torrent with info has its files")?;
         let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
         let (trash, storage) = (self.trash.clone(), self.guard.storage().clone());
-        self.over_trashing.spawn_blocking(move || {
+        self.work.over_trashing.spawn_blocking(move || {
             // The person's copies, open before they go: what still hashes of them is kept (#903).
             let theirs: BTreeMap<usize, std::fs::File> = files.iter().filter_map(|(i, path)| Some((*i, reuse::open(path)?))).collect();
             let matching = layout.as_ref().map(|l| l.matching(&theirs, &paths)).unwrap_or_default();
@@ -99,7 +99,7 @@ impl Actor {
     /// the next size check, or a press, finds the rest; else it's checked. Then its lane goes on.
     pub(super) async fn over_ended(&mut self, ended: Ended) {
         let Ended { id, kept, made } = ended;
-        let Some(seq) = self.overs.remove(&id) else { return };
+        let Some(seq) = self.work.overs.remove(&id) else { return };
         let answer = self.noted_over(id, kept, made).await;
         self.poll_torrent(id).await;
         self.step_ended(seq, id, Over::Finished(None), answer);
@@ -146,7 +146,7 @@ impl Actor {
 
     /// Whether a Replace of torrent `id` is under way.
     pub(super) fn downloading_over(&self, id: TorrentId) -> bool {
-        self.overs.contains_key(&id)
+        self.work.overs.contains_key(&id)
     }
 }
 

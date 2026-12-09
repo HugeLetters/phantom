@@ -39,7 +39,7 @@ impl Actor {
 
     /// Records every move a trashing reported so far; then `message`.
     pub(super) fn went_so_far<T>(&mut self, message: T) -> T {
-        while let Ok((id, moved)) = self.went.try_recv() {
+        while let Ok((id, moved)) = self.work.went.try_recv() {
             self.went(id, moved);
         }
         message
@@ -266,7 +266,7 @@ impl Actor {
             && !self.ending
             && self.start_put_off(id)
         {
-            self.starting.insert((seq, id), back.clone());
+            self.work.starting.insert((seq, id), back.clone());
             return;
         }
         // Failed for no reason of Undo's: still refused, with the failure as its reason (#200).
@@ -292,9 +292,10 @@ impl Actor {
     /// started, or not to start any more (paused by its lifecycle, Missing files, out of reach);
     /// every one once a stop has begun.
     pub(super) fn end_started(&mut self) {
-        let over: Vec<(u64, TorrentId)> = self.starting.keys().copied().filter(|(_, id)| self.ending || !self.start_put_off(*id)).collect();
+        let over: Vec<(u64, TorrentId)> =
+            self.work.starting.keys().copied().filter(|(_, id)| self.ending || !self.start_put_off(*id)).collect();
         for (seq, id) in over {
-            if let Some(back) = self.starting.remove(&(seq, id)) {
+            if let Some(back) = self.work.starting.remove(&(seq, id)) {
                 self.undo_ended(seq, id, Ok(back));
             }
         }
@@ -454,7 +455,7 @@ impl Actor {
             Back::Files { .. } | Back::Renamed { .. } => self.by_hash(&entry.info_hash).map(|t| t.record.destination.to_path_buf()),
         };
         let (items, trash) = (entry.put_back, self.trash.clone());
-        self.putting_back.spawn_blocking(move || {
+        self.work.putting_back.spawn_blocking(move || {
             let stays = |detail: &str| {
                 items.iter().map(|t| (t.clone(), ::undo::Item::Stays(proto::Stayed::Failed { detail: detail.into() }))).collect()
             };
