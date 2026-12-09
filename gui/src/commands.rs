@@ -50,7 +50,7 @@ use rune_kit::TableState;
 
 use crate::listed::listed_enum;
 use crate::model::settings::{SettingsWindow, Side, Tab};
-use crate::model::zoom::{Current, FULL, Step, Zoom};
+use crate::model::zoom::{Step, Zoom};
 use crate::model::{Looked, Phantom, details_torrent, on_disk, selected_in_pane, selected_torrents};
 use crate::shortcuts::{Chord, Keys, Named, PLATFORM, chord};
 use crate::theme::preset::{Appearance, LookPreset};
@@ -234,7 +234,7 @@ pub struct Context<'a> {
     /// The window's palette has an entry to offer.
     pub palette: bool,
     /// The zoom of every window.
-    pub zoom: Current,
+    pub zoom: Zoom,
     /// The Look sheet's preset and rows, while it's open.
     pub look: Option<LookSheet>,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
@@ -275,7 +275,7 @@ impl<'a> Context<'a> {
             mounted: None,
             undo: false,
             palette: false,
-            zoom: Current { zoom: Zoom::ACTUAL, range: FULL },
+            zoom: Zoom::ACTUAL,
             look: None,
             put_back: BTreeSet::new(),
             assume: Assume::Nothing,
@@ -292,7 +292,7 @@ impl<'a> Context<'a> {
             looked: s.looked.clone(),
             mounted: Some(&s.mounted),
             undo: crate::changes::can_undo(s),
-            zoom: s.zoom.borrow().current(),
+            zoom: s.zoom.borrow().get(),
             ..Context::empty(Which::Main, focus)
         }
     }
@@ -938,7 +938,7 @@ impl InApp {
                 keys: ACTUAL_SIZE_KEYS,
                 keywords: &["reset", "default", "100", "scale", "text"],
                 scope: Scope::MAIN,
-                when: Some(|ctx, _| ctx.zoom_open() && !ctx.zoom.is_actual()),
+                when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom != Zoom::ACTUAL),
                 run: |s, _, tx| crate::model::zoom::apply(s, Step::Actual, tx),
             },
         }

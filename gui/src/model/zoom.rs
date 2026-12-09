@@ -9,15 +9,8 @@
 //! zoom kept is unchanged by this: the same window made larger shows it in full. (Rune can't
 //! raise a window's minimum size once it's open, so growing the minimum with the zoom isn't an
 //! option.)
-//!
-//! Each theme declares the range of zooms it supports ([`crate::theme::Theme::zoom_range`]): a
-//! window shows the zoom clamped to the active theme's range and then to the cap, whichever is
-//! tighter. The zoom kept never changes with either, so switching to a theme with another range
-//! clamps differently and nothing more. The steps offered (⌘+, ⌘−, the View menu, the palette,
-//! Settings) are [`STEPS`] within the range, and the items grey out at its ends.
 
 use std::cell::Cell;
-use std::ops::RangeInclusive;
 use std::path::Path;
 
 use rune::Tx;
@@ -32,13 +25,6 @@ pub const SETTING: &str = "zoom";
 
 /// The zooms ⌘+ and ⌘− step through, in percent: a browser's.
 pub const STEPS: [u16; 9] = [50, 75, 90, 100, 110, 125, 150, 175, 200];
-
-/// A range of zooms, in percent. Its ends are [`STEPS`], and it holds 100% ([`Zoom::ACTUAL`]): ⌘0
-/// must always have somewhere to go.
-pub type Range = RangeInclusive<u16>;
-
-/// Every step: what a theme that declares no range supports.
-pub const FULL: Range = RangeInclusive::new(50, 200);
 
 /// The main window's smallest size, in window points: what its layout supports.
 pub const MAIN_MIN: (f32, f32) = (640.0, 320.0);
@@ -82,31 +68,26 @@ impl Zoom {
         f32::from(self.0) / 100.0
     }
 
-    /// This zoom as `range` shows it: itself if it's inside, else the range's nearest end.
-    pub fn within(self, range: &Range) -> Zoom {
-        Zoom(self.0.clamp(*range.start(), *range.end()))
+    fn index(self) -> usize {
+        STEPS.iter().position(|p| *p == self.0).expect("a zoom is a step")
     }
 
-    /// The next step up within `range` (from this zoom as it shows there); none at the top.
-    pub fn zoomed_in(self, range: &Range) -> Option<Zoom> {
-        let shown = self.within(range).0;
-        STEPS.iter().find(|p| **p > shown && range.contains(p)).map(|p| Zoom(*p))
+    /// The next step up; none at the top.
+    pub fn zoomed_in(self) -> Option<Zoom> {
+        STEPS.get(self.index() + 1).map(|p| Zoom(*p))
     }
 
-    /// The next step down within `range`; none at the bottom.
-    pub fn zoomed_out(self, range: &Range) -> Option<Zoom> {
-        let shown = self.within(range).0;
-        STEPS.iter().rev().find(|p| **p < shown && range.contains(p)).map(|p| Zoom(*p))
+    /// The next step down; none at the bottom.
+    pub fn zoomed_out(self) -> Option<Zoom> {
+        self.index().checked_sub(1).map(|i| Zoom(STEPS[i]))
     }
 
     /// The factor a window of `window` points shows (`min`: the smallest window its layout
-    /// supports): this zoom within `range`, but no more than leaves the view at least `min` across
-    /// and tall, whichever is tighter. Never below the zoom itself when that's below 1: zooming out
-    /// is never held back by the window.
-    pub fn shown(self, window: (f32, f32), min: (f32, f32), range: &Range) -> f32 {
-        let factor = self.within(range).factor();
+    /// supports): this zoom, but no more than leaves the view at least `min` across and tall. Never
+    /// below the zoom itself when that's below 1: zooming out is never held back.
+    pub fn shown(self, window: (f32, f32), min: (f32, f32)) -> f32 {
         let room = (window.0 / min.0).min(window.1 / min.1);
-        if room.is_nan() { factor } else { factor.min(room.max(1.0)) }
+        if room.is_nan() { self.factor() } else { self.factor().min(room.max(1.0)) }
     }
 }
 
@@ -120,54 +101,25 @@ pub enum Step {
 
 impl Step {
     /// What `zoom` becomes, if it changes.
-    pub fn of(self, zoom: Zoom, range: &Range) -> Option<Zoom> {
+    pub fn of(self, zoom: Zoom) -> Option<Zoom> {
         match self {
-            Step::In => zoom.zoomed_in(range),
-            Step::Out => zoom.zoomed_out(range),
-            Step::Actual => Some(Zoom::ACTUAL).filter(|a| *a != zoom.within(range)),
+            Step::In => zoom.zoomed_in(),
+            Step::Out => zoom.zoomed_out(),
+            Step::Actual => Some(Zoom::ACTUAL).filter(|a| *a != zoom),
         }
     }
 }
 
-/// The zoom a window shows and the range it's in: what the commands, the menu and Settings read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Current {
-    /// The zoom kept, within `range`.
-    pub zoom: Zoom,
-    pub range: Range,
-}
-
-impl Current {
-    pub fn zoomed_in(&self) -> Option<Zoom> {
-        self.zoom.zoomed_in(&self.range)
-    }
-
-    pub fn zoomed_out(&self) -> Option<Zoom> {
-        self.zoom.zoomed_out(&self.range)
-    }
-
-    pub fn is_actual(&self) -> bool {
-        self.zoom == Zoom::ACTUAL
-    }
-}
-
 /// The zoom, and the way it's kept: shared by both windows, each change kept in `gui.json`.
+#[derive(Default)]
 pub struct Zooms {
     zoom: Zoom,
-    /// The active theme's range, as the last frame drawn said ([`Applied::factor`]).
-    range: Range,
     keep: Option<Box<dyn Fn(Zoom)>>,
-}
-
-impl Default for Zooms {
-    fn default() -> Self {
-        Zooms { zoom: Zoom::default(), range: FULL, keep: None }
-    }
 }
 
 impl Zooms {
     pub fn new(zoom: Option<Zoom>, keep: impl Fn(Zoom) + 'static) -> Self {
-        Zooms { zoom: zoom.unwrap_or_default(), keep: Some(Box::new(keep)), ..Zooms::default() }
+        Zooms { zoom: zoom.unwrap_or_default(), keep: Some(Box::new(keep)) }
     }
 
     /// The zoom the `gui.json` at `path` keeps (an invalid one is none), each change kept there.
@@ -178,38 +130,16 @@ impl Zooms {
 
     /// As [`Self::kept_in`], and a change kept nowhere: a headless run shows what the file has.
     pub fn read_in(path: &Path) -> Self {
-        Zooms { zoom: file::read_at(path, SETTING).unwrap_or_default(), ..Zooms::default() }
+        Zooms { zoom: file::read_at(path, SETTING).unwrap_or_default(), keep: None }
     }
 
-    /// The zoom as kept, whatever the theme's range.
-    #[cfg(test)]
-    pub fn kept(&self) -> Zoom {
+    pub fn get(&self) -> Zoom {
         self.zoom
     }
 
-    /// The zoom kept, as the active theme's range shows it.
-    pub fn get(&self) -> Zoom {
-        self.zoom.within(&self.range)
-    }
-
-    /// What the commands and the menu read: the zoom shown and the range it's in.
-    pub fn current(&self) -> Current {
-        Current { zoom: self.get(), range: self.range.clone() }
-    }
-
-    /// The active theme's range, which every step stays within.
-    pub fn fit(&mut self, range: Range) {
-        self.range = range;
-    }
-
-    /// The factor a window of `window` points shows ([`Zoom::shown`]).
-    pub fn shown(&self, window: (f32, f32), min: (f32, f32)) -> f32 {
-        self.zoom.shown(window, min, &self.range)
-    }
-
-    /// Takes `step` within the range, kept; whether it changed anything.
+    /// Takes `step`, kept; whether it changed anything.
     pub fn step(&mut self, step: Step) -> bool {
-        let Some(zoom) = step.of(self.zoom, &self.range) else { return false };
+        let Some(zoom) = step.of(self.zoom) else { return false };
         self.zoom = zoom;
         if let Some(keep) = &self.keep {
             keep(zoom);
@@ -242,12 +172,10 @@ pub fn step_of(command: crate::commands::Command) -> Option<Step> {
 pub struct Applied(Cell<Option<f32>>);
 
 impl Applied {
-    /// The factor for the window whose view is `view` points across, in the active theme's
-    /// `range`, kept for the next frame.
-    pub fn factor(&self, zooms: &Shared<Zooms>, view: (f32, f32), min: (f32, f32), range: Range) -> f32 {
+    /// The factor for the window whose view is `view` points across, kept for the next frame.
+    pub fn factor(&self, zooms: &Shared<Zooms>, view: (f32, f32), min: (f32, f32)) -> f32 {
         let was = self.0.get().unwrap_or(1.0);
-        zooms.borrow_mut().fit(range);
-        let k = zooms.borrow().shown((view.0 * was, view.1 * was), min);
+        let k = zooms.borrow().get().shown((view.0 * was, view.1 * was), min);
         self.0.set(Some(k));
         k
     }
@@ -275,69 +203,19 @@ mod tests {
     fn zooming_steps_through_the_ends_and_stops_there() {
         let mut zoom = Zoom::ACTUAL;
         let mut seen = vec![zoom.percent()];
-        while let Some(next) = zoom.zoomed_in(&FULL) {
+        while let Some(next) = zoom.zoomed_in() {
             zoom = next;
             seen.push(zoom.percent());
         }
         assert_eq!(seen, [100, 110, 125, 150, 175, 200]);
-        assert_eq!(zoom.zoomed_in(&FULL), None, "200% is the top");
-        while let Some(next) = zoom.zoomed_out(&FULL) {
+        assert_eq!(zoom.zoomed_in(), None, "200% is the top");
+        while let Some(next) = zoom.zoomed_out() {
             zoom = next;
         }
         assert_eq!(zoom.percent(), 50);
-        assert_eq!(zoom.zoomed_out(&FULL), None, "50% is the bottom");
-        assert_eq!(Step::Actual.of(at(150), &FULL), Some(Zoom::ACTUAL));
-        assert_eq!(Step::Actual.of(Zoom::ACTUAL, &FULL), None, "already actual size");
-    }
-
-    const PHANTOM: Range = 75..=200;
-
-    #[test]
-    fn the_steps_stay_within_the_range_and_stop_at_its_ends() {
-        let mut zoom = Zoom::ACTUAL;
-        while let Some(next) = zoom.zoomed_out(&PHANTOM) {
-            zoom = next;
-        }
-        assert_eq!(zoom.percent(), 75, "the bottom is the range's");
-        assert_eq!(zoom.zoomed_out(&PHANTOM), None);
-        assert_eq!(zoom.zoomed_in(&PHANTOM), Some(at(90)));
-        let narrow = 90..=125;
-        assert_eq!(at(125).zoomed_in(&narrow), None, "the top is the range's");
-        assert_eq!(at(110).zoomed_in(&narrow), Some(at(125)));
-        assert_eq!(Step::Actual.of(at(125), &narrow), Some(Zoom::ACTUAL), "every range holds 100%");
-        // A zoom kept outside the range is shown at its end, and steps from there.
-        assert_eq!(at(50).within(&PHANTOM), at(75));
-        assert_eq!(at(200).within(&narrow), at(125));
-        assert_eq!(at(50).zoomed_out(&PHANTOM), None, "nothing below what's shown");
-        assert_eq!(at(50).zoomed_in(&PHANTOM), Some(at(90)));
-        assert_eq!(at(200).zoomed_in(&narrow), None);
-        assert_eq!(at(200).zoomed_out(&narrow), Some(at(110)));
-        assert_eq!(Step::Actual.of(at(50), &PHANTOM), Some(Zoom::ACTUAL), "75% shown is not actual size");
-    }
-
-    #[test]
-    fn a_zoom_shows_the_tighter_of_the_theme_and_the_window() {
-        let big = (2000.0, 1200.0);
-        assert_eq!(at(50).shown(big, MAIN_MIN, &PHANTOM), 0.75, "the theme's floor");
-        assert_eq!(at(50).shown(big, MAIN_MIN, &FULL), 0.5);
-        assert_eq!(at(200).shown(big, MAIN_MIN, &(75..=150)), 1.5, "the theme's top");
-        assert_eq!(at(200).shown((960.0, 480.0), MAIN_MIN, &(75..=175)), 1.5, "the window's cap, tighter than the theme's 1.75");
-        assert_eq!(at(200).shown((1280.0, 640.0), MAIN_MIN, &(75..=175)), 1.75, "the theme's, tighter than the window's 2");
-        assert_eq!(at(50).shown(MAIN_MIN, MAIN_MIN, &PHANTOM), 0.75, "a small window doesn't hold the floor back");
-    }
-
-    #[test]
-    fn a_zooms_current_follows_the_range_it_was_fitted_to() {
-        let mut zooms = Zooms::default();
-        while zooms.step(Step::Out) {}
-        assert_eq!(zooms.get().percent(), 50);
-        zooms.fit(PHANTOM);
-        assert_eq!((zooms.get().percent(), zooms.kept().percent()), (75, 50), "clamped when shown, kept as it was");
-        let now = zooms.current();
-        assert!(now.zoomed_out().is_none() && now.zoomed_in().is_some() && !now.is_actual());
-        assert!(!zooms.step(Step::Out), "nothing below the floor");
-        zooms.fit(FULL);
-        assert_eq!(zooms.get().percent(), 50, "and back");
+        assert_eq!(zoom.zoomed_out(), None, "50% is the bottom");
+        assert_eq!(Step::Actual.of(at(150)), Some(Zoom::ACTUAL));
+        assert_eq!(Step::Actual.of(Zoom::ACTUAL), None, "already actual size");
     }
 
     #[test]
@@ -345,22 +223,22 @@ mod tests {
         let min = MAIN_MIN;
         // At its minimum a window shows no zoom in, whatever is kept.
         for p in STEPS.iter().filter(|p| **p >= 100) {
-            assert_eq!(at(*p).shown(min, min, &FULL), 1.0, "{p}%");
+            assert_eq!(at(*p).shown(min, min), 1.0, "{p}%");
         }
         // Half as large again as the minimum: up to 150%.
-        assert_eq!(at(200).shown((960.0, 480.0), min, &FULL), 1.5);
-        assert_eq!(at(125).shown((960.0, 480.0), min, &FULL), 1.25);
+        assert_eq!(at(200).shown((960.0, 480.0), min), 1.5);
+        assert_eq!(at(125).shown((960.0, 480.0), min), 1.25);
         // The height limits too.
-        assert_eq!(at(200).shown((1280.0, 400.0), min, &FULL), 1.25);
+        assert_eq!(at(200).shown((1280.0, 400.0), min), 1.25);
         // Large enough for it: shown in full.
-        assert_eq!(at(200).shown((1280.0, 640.0), min, &FULL), 2.0);
+        assert_eq!(at(200).shown((1280.0, 640.0), min), 2.0);
         // Zooming out is never held back, nor is a window not yet laid out (no size).
-        assert_eq!(at(50).shown(min, min, &FULL), 0.5);
-        assert_eq!(at(75).shown((0.0, 0.0), min, &FULL), 0.75);
+        assert_eq!(at(50).shown(min, min), 0.5);
+        assert_eq!(at(75).shown((0.0, 0.0), min), 0.75);
         // Whatever the window and zoom, the view keeps at least the minimum, or the window is below it already.
         for p in STEPS {
             for (w, h) in [(640.0, 320.0), (700.0, 900.0), (1000.0, 340.0), (2000.0, 1200.0)] {
-                let k = at(p).shown((w, h), min, &FULL);
+                let k = at(p).shown((w, h), min);
                 assert!(w / k >= min.0 - 0.01 && h / k >= min.1 - 0.01 || k <= 1.0, "{p}% in {w}x{h}");
             }
         }
@@ -372,9 +250,9 @@ mod tests {
         let zooms: Shared<Zooms> = Shared::default();
         while zooms.borrow_mut().step(Step::In) {}
         let applied = Applied::default();
-        let first = applied.factor(&zooms, (960.0, 600.0), MAIN_MIN, FULL);
+        let first = applied.factor(&zooms, (960.0, 600.0), MAIN_MIN);
         assert_eq!(first, 1.5, "the first frame is unzoomed: the view is the window");
-        let next = applied.factor(&zooms, (960.0 / first, 600.0 / first), MAIN_MIN, FULL);
+        let next = applied.factor(&zooms, (960.0 / first, 600.0 / first), MAIN_MIN);
         assert_eq!(next, first, "and it holds as the view shrinks to what the zoom leaves");
     }
 

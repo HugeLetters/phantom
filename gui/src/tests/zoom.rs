@@ -69,7 +69,7 @@ fn the_keys_step_the_zoom_and_actual_size_returns_to_100() {
     for _ in 0..12 {
         key(&mut rt, cmd('-'));
     }
-    assert_eq!(percent(&rt), 75, "stops at Phantom's bottom, 75%");
+    assert_eq!(percent(&rt), 50, "stops at the bottom");
     for _ in 0..12 {
         key(&mut rt, cmd('='));
     }
@@ -91,10 +91,10 @@ fn the_view_menu_has_the_three_items_greyed_at_the_ends() {
     }
     assert!(!item(&rt.state, MAIN, "zoom-in").enabled, "no Zoom In at 200%");
     assert!(item(&rt.state, MAIN, "zoom-out").enabled && item(&rt.state, MAIN, "actual-size").enabled);
-    while percent(&rt) > 75 {
+    while percent(&rt) > 50 {
         key(&mut rt, cmd('-'));
     }
-    assert!(!item(&rt.state, MAIN, "zoom-out").enabled, "no Zoom Out at 75%, Phantom's bottom");
+    assert!(!item(&rt.state, MAIN, "zoom-out").enabled, "no Zoom Out at 50%");
     assert!(item(&rt.state, MAIN, "zoom-in").enabled);
     // Also with Settings in front, where the keys work too.
     assert!(item(&rt.state, SETTINGS, "zoom-in").enabled);
@@ -118,57 +118,6 @@ fn the_palette_lists_the_zoom_commands_that_can_change_it() {
     key(&mut rt, cmd('='));
     let ctx = crate::commands::Context::main(&rt.state, crate::commands::Focus::List);
     assert!(Command::App(InApp::ActualSize).offer(&ctx).enabled());
-}
-
-/// A theme declares its zoom range: Phantom's is 75–200%, a theme that says nothing has every step.
-/// The zoom kept doesn't move when the theme changes; the window shows it clamped, and the steps,
-/// the menu and ⌘0 follow what's shown.
-#[test]
-fn a_theme_declares_the_zooms_it_supports() {
-    use crate::theme::preset::Appearance;
-    use crate::theme::tests::SAMPLE;
-    use crate::theme::{Theme, ThemeLook, phantom::PHANTOM};
-    assert_eq!(PHANTOM.zoom_range(), 75..=200);
-    assert_eq!(SAMPLE.zoom_range(), crate::model::zoom::FULL, "the default is every step");
-
-    let mut rt = app(MemoryService::new());
-    let retheme = |rt: &mut Runtime<Phantom>, theme: &'static dyn Theme| {
-        rt.update(move |s, _| s.looks.borrow_mut().set(Appearance::Dark, ThemeLook::defaults(theme)));
-        settle(rt);
-        settle(rt);
-    };
-    retheme(&mut rt, &SAMPLE);
-    for _ in 0..12 {
-        key(&mut rt, cmd('-'));
-    }
-    assert_eq!(percent(&rt), 50, "a theme with every step goes to 50%");
-    assert_eq!(rt.zoom(), 0.5);
-
-    // Phantom shows 75% and keeps 50%: the floor, Zoom Out greyed, ⌘− does nothing.
-    retheme(&mut rt, &PHANTOM);
-    assert_eq!(percent(&rt), 75, "shown clamped");
-    assert_eq!(rt.state.zoom.borrow().kept().percent(), 50, "the zoom kept stays");
-    assert_eq!(rt.zoom(), 0.75);
-    assert!(!item(&rt.state, MAIN, "zoom-out").enabled, "no Zoom Out at the theme's bottom");
-    assert!(item(&rt.state, MAIN, "zoom-in").enabled && item(&rt.state, MAIN, "actual-size").enabled);
-    key(&mut rt, cmd('-'));
-    assert_eq!(rt.state.zoom.borrow().kept().percent(), 50, "⌘− at the floor changes nothing");
-    // Zoom In steps from what's shown: 75 → 90.
-    key(&mut rt, cmd('='));
-    assert_eq!(percent(&rt), 90);
-
-    // Back to a theme with every step, nothing was lost.
-    key(&mut rt, cmd('0'));
-    assert_eq!(percent(&rt), 100, "⌘0 is 100% in every theme");
-    retheme(&mut rt, &SAMPLE);
-    for _ in 0..12 {
-        key(&mut rt, cmd('-'));
-    }
-    assert_eq!(rt.state.zoom.borrow().kept().percent(), 50);
-    retheme(&mut rt, &PHANTOM);
-    assert_eq!(rt.zoom(), 0.75, "Phantom shows it clamped");
-    retheme(&mut rt, &SAMPLE);
-    assert_eq!(rt.zoom(), 0.5, "and the theme with every step shows the zoom kept");
 }
 
 /// The view is laid out in the window's points over the zoom: at 150% a 960x540 window is a 640x360 view.
@@ -235,18 +184,6 @@ fn settings_appearance_shows_and_steps_the_zoom() {
     d.settle();
     assert_eq!(text(&d).as_deref(), Some("110%"));
     assert_eq!(d.main.state.zoom.borrow().get().percent(), 110, "the main window's too");
-    tap(&mut d.settings, "zoom-actual");
-    d.settle();
-    for _ in 0..6 {
-        tap(&mut d.settings, "zoom-out");
-        d.settle();
-    }
-    assert_eq!(text(&d).as_deref(), Some("75%"), "Phantom's bottom");
-    tap(&mut d.settings, "zoom-out");
-    d.settle();
-    assert_eq!(text(&d).as_deref(), Some("75%"), "the − of Settings' row is off at the bottom");
-    tap(&mut d.settings, "zoom-in");
-    d.settle();
     tap(&mut d.settings, "zoom-actual");
     d.settle();
     assert_eq!(text(&d).as_deref(), Some("100%"));

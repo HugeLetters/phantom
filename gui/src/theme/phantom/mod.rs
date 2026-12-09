@@ -136,11 +136,6 @@ impl Theme for Phantom {
     fn icons(&self) -> &'static [super::icon::ThemeIcon] {
         &app_icon::ICONS
     }
-
-    /// 75–200%.
-    fn zoom_range(&self) -> crate::model::zoom::Range {
-        75..=200
-    }
 }
 
 /// How Phantom draws `icon`: every one.

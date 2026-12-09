@@ -75,7 +75,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let ui = &look.ui;
     cx.help_look(ui.help_look());
     ui.motion(cx);
-    cx.zoom(s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN, look.zoom.clone()));
+    cx.zoom(s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN));
     let Some(sheet) = &s.sheet else {
         return ui.root(ui.window_page("settings", "Settings", el(), None, |_: &mut SettingsWindow| {}), Vec::new());
     };
@@ -157,8 +157,7 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
 /// Zoom (#1018): the one zoom of every window, with the same steps ⌘+, ⌘− and ⌘0 take.
 fn zoom_row(s: &SettingsWindow, ui: &Ui) -> El {
     use crate::model::zoom::Step;
-    let current = s.zoom.borrow().current();
-    let zoom = current.zoom;
+    let zoom = s.zoom.borrow().get();
     let press = |step: Step| {
         move |s: &mut SettingsWindow| {
             if s.zoom.borrow_mut().step(step) {
@@ -169,10 +168,15 @@ fn zoom_row(s: &SettingsWindow, ui: &Ui) -> El {
     let controls = row()
         .gap(ui.spacing().s3)
         .center_y()
-        .child(ui.button("zoom-out", "−").disabled(current.zoomed_out().is_none()).on_press(press(Step::Out)).build())
+        .child(ui.button("zoom-out", "−").disabled(zoom.zoomed_out().is_none()).on_press(press(Step::Out)).build())
         .child(ui.caption(format!("{}%", zoom.percent())).key("zoom-value"))
-        .child(ui.button("zoom-in", "+").disabled(current.zoomed_in().is_none()).on_press(press(Step::In)).build())
-        .child(ui.button("zoom-actual", display::app::actual_size()).disabled(current.is_actual()).on_press(press(Step::Actual)).build());
+        .child(ui.button("zoom-in", "+").disabled(zoom.zoomed_in().is_none()).on_press(press(Step::In)).build())
+        .child(
+            ui.button("zoom-actual", display::app::actual_size())
+                .disabled(zoom == crate::model::zoom::Zoom::ACTUAL)
+                .on_press(press(Step::Actual))
+                .build(),
+        );
     ui.setting_row("zoom", display::settings::setting_label(crate::model::zoom::SETTING), controls, Vec::new())
 }
 
