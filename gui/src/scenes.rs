@@ -140,6 +140,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.menu = menu::Menu::Open(menu::Open::Main);
         s.screen.main_menu = views::main_menu::Subs::at("Torrent");
     }),
+    // Its View ▸, with the zoom items (#1018): at Phantom's bottom, 75%, Zoom Out is greyed.
+    ("main-menu-view", |s| {
+        band_scene(s, "appmenu:close");
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::at("View");
+    }),
     // Its View ▸ Columns: a ✓ by each column shown.
     ("main-menu-columns", |s| {
         band_scene(s, "appmenu:close");
