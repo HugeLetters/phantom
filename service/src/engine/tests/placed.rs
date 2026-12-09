@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use proto::FilePath;
 
-use super::moving::{move_to, moved};
+use super::moving::{PER_FILE, move_to, moved};
 use super::*;
 
 /// The complete pack, seeding, with its b.bin moved by hand to `Season 1/b.bin` and the record's map
@@ -101,5 +101,231 @@ async fn a_move_a_delete_and_its_undo_carry_a_placed_file_along() {
     wait_for(&engine, id, Status::Seeding).await;
     assert!(placed.exists(), "back at its place");
     assert_eq!(listed(&engine, id).await, ["Season 1/b.bin", "a.bin", "c.bin"]);
+    engine.stop().await;
+}
+
+fn place(to: &[(usize, &str)]) -> TorrentCommand {
+    TorrentCommand::PlaceFiles { to: to.iter().map(|(i, p)| (*i, FilePath::new(*p).unwrap())).collect(), clash: None }
+}
+
+/// The complete pack, seeding in the test's downloads, with b.bin's and c.bin's indices.
+async fn seeding(engine: &Engine, dir: &Path) -> (u64, usize, usize) {
+    seeding_from(engine, dir, complete_torrent(dir).await).await
+}
+
+/// [`seeding`], of the pack `source` makes.
+async fn seeding_from(engine: &Engine, dir: &Path, source: AddSource) -> (u64, usize, usize) {
+    let id = add(engine, &dir.join("downloads"), source, false).await.unwrap().id;
+    wait_for(engine, id, Status::Seeding).await;
+    (id, index_of(engine, id, "b.bin").await, index_of(engine, id, "c.bin").await)
+}
+
+/// #358: Move to Folder… and Rename… of files, as one Place: each renamed where it goes in the own folder
+/// (a folder made for it), listed there with its info's path as its original, and seeding with what it
+/// had, sampled, not checked in full; a restart keeps it so. One ⌘Z puts both back, the folder the
+/// Place made goes (`rmdir`), and the files are where their info puts them, not placed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_moves_files_in_their_folder_keeps_what_they_had_and_undoes_back() {
+    let dir = temp();
+    let pack = dir.path().join("downloads/pack");
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (id, before) = {
+        let engine = super::letgo::engine_counting(dir.path(), reads.clone()).await;
+        let (id, b, c) = seeding_from(&engine, dir.path(), super::moving::many_pieces(dir.path()).await).await;
+        let before = super::moving::bytes_in(&pack);
+        reads.store(0, std::sync::atomic::Ordering::SeqCst);
+        engine.command(id, place(&[(b, "Season 1/b.bin"), (c, "c2.bin")])).await.unwrap();
+        moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
+        let read = reads.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(read < 3 * PER_FILE / 2, "sampled, not checked in full: {read} reads");
+        let files = engine.details(id).await.unwrap().files;
+        assert_eq!(files[b].original, Some(PathBuf::from("b.bin")));
+        assert!(files.iter().filter(|f| f.index != b && f.index != c).all(|f| f.original.is_none()), "a.bin isn't placed");
+        assert_eq!(super::stack(&engine).await, [proto::UndoAction::PlaceFiles { count: 2 }]);
+        engine.stop().await;
+        (id, before)
+    };
+    let engine = engine(dir.path()).await;
+    sampled(&engine, id).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(listed(&engine, id).await, ["Season 1/b.bin", "a.bin", "c2.bin"]);
+    let placed = super::moving::bytes_in(&pack);
+    assert_eq!(placed[Path::new("Season 1/b.bin")], before[Path::new("b.bin")]);
+    assert_eq!(placed[Path::new("c2.bin")], before[Path::new("c.bin")]);
+    assert_eq!(placed.len(), 3, "nothing left at the old paths");
+    assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, Some((3 * PER_FILE * PIECE) as u64));
+
+    engine.undo().await.unwrap();
+    moved(&engine, id).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(super::moving::bytes_in(&pack), before, "back where they were");
+    assert!(!pack.join("Season 1").exists(), "the folder it emptied goes");
+    assert_eq!(listed(&engine, id).await, ["a.bin", "b.bin", "c.bin"]);
+    assert!(engine.inspect(move |a| a.torrents[&id].record.layout.is_empty()).await, "nothing placed");
+    assert!(super::stack(&engine).await.is_empty());
+    engine.stop().await;
+}
+
+/// Each refusal before anything moves: a torrent of one file; onto another file's path, in a swap, or
+/// where a folder on another's way is; its own path in another case (on every drive). Nothing moves, nothing is on the
+/// stack. A file sent where it is does nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_that_would_make_two_files_meet_is_refused_and_nothing_moves() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let (id, b, c) = seeding(&engine, dir.path()).await;
+    let pack = dir.path().join("downloads/pack");
+    let before = super::moving::bytes_in(&pack);
+    let path = |p: &str| FilePath::new(p).unwrap();
+    for (to, want) in [
+        (place(&[(b, "c.bin")]), proto::NotPlaced::SamePath { path: path("c.bin") }),
+        // A swap: the first of the two, by index, lands on the other.
+        (place(&[(b, "c.bin"), (c, "b.bin")]), proto::NotPlaced::SamePath { path: path(if b < c { "c.bin" } else { "b.bin" }) }),
+        (place(&[(b, "c.bin/b.bin")]), proto::NotPlaced::OnTheWay { path: path("c.bin/b.bin") }),
+    ] {
+        let (who, why) = refusal(engine.command(id, to.clone()).await);
+        assert!(who == id && matches!(&why, TorrentRefusal::NotPlaced { why, .. } if *why == want), "{to:?}: {why:?}");
+    }
+    // On every drive: a case-only rename of a file is refused, as Finder's drives ignore case.
+    let (_, why) = refusal(engine.command(id, place(&[(b, "B.bin")])).await);
+    assert_eq!(why, TorrentRefusal::OnlyCase);
+    engine.command(id, place(&[(b, "b.bin")])).await.unwrap();
+    assert_eq!(super::moving::bytes_in(&pack), before, "nothing moved");
+    assert!(super::stack(&engine).await.is_empty(), "nothing to undo");
+
+    let one = add(&engine, &dir.path().join("downloads"), super::renaming::one_file(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, one, Status::Seeding).await;
+    let (_, why) = refusal(engine.command(one, place(&[(0, "x/one.bin")])).await);
+    assert!(matches!(why, TorrentRefusal::NotPlaced { why: proto::NotPlaced::OneFile, .. }), "{why:?}");
+    engine.stop().await;
+}
+
+/// Rule 7 at a new path: the person's file there is a clash, asked about; Replace sends it to the
+/// Trash and places the torrent's. Nothing is overwritten or erased.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_file_at_a_new_path_asks_and_replace_sends_it_to_the_trash() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let (id, b, _) = seeding(&engine, dir.path()).await;
+    let pack = dir.path().join("downloads/pack");
+    std::fs::create_dir(pack.join("S1")).unwrap();
+    std::fs::write(pack.join("S1/b.bin"), b"mine").unwrap();
+    let b_bin = std::fs::read(pack.join("b.bin")).unwrap();
+    let (_, TorrentRefusal::Clash { files }) = refusal(engine.command(id, place(&[(b, "S1/b.bin")])).await) else { panic!("a clash") };
+    assert_eq!(std::fs::read(pack.join("S1/b.bin")).unwrap(), b"mine", "nothing moved");
+    let answered = TorrentCommand::PlaceFiles {
+        to: [(b, FilePath::new("S1/b.bin").unwrap())].into(),
+        clash: Some(proto::Answered { choice: proto::Clash::Replace, found: files }),
+    };
+    engine.command(id, answered).await.unwrap();
+    moved(&engine, id).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(std::fs::read(pack.join("S1/b.bin")).unwrap(), b_bin, "the torrent's own there");
+    let trashed: Vec<Vec<u8>> = super::moving::bytes_in(&dir.path().join("trash")).into_values().collect();
+    assert_eq!(trashed, [b"mine".to_vec()], "theirs in the Trash, not erased");
+    engine.stop().await;
+}
+
+/// The Finder reconciliation (#358, Q2): a file moved by hand is missing at its path; a Place to where
+/// it is now finds it by its note and uses it as it is, moving nothing, and the torrent seeds again
+/// without a check. A missing file placed elsewhere is still missing, at its new path.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_moved_by_hand_is_used_where_it_is_once_placed_there() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let (id, b, c) = seeding(&engine, dir.path()).await;
+    let pack = dir.path().join("downloads/pack");
+    std::fs::create_dir(pack.join("S1")).unwrap();
+    std::fs::rename(pack.join("b.bin"), pack.join("S1/b.bin")).unwrap();
+    std::fs::remove_file(pack.join("c.bin")).unwrap();
+    wait_for(&engine, id, Status::MissingFiles).await;
+    engine.command(id, place(&[(b, "S1/b.bin"), (c, "S1/c.bin")])).await.unwrap();
+    moved(&engine, id).await;
+    wait_for(&engine, id, Status::MissingFiles).await;
+    let missing: Vec<_> = engine.details(id).await.unwrap().files.into_iter().filter(|f| f.missing).map(|f| f.path).collect();
+    assert_eq!(missing, [PathBuf::from("S1/c.bin")], "b.bin found where it is; c.bin missing at its new path");
+    engine.stop().await;
+}
+
+/// Q4: a Place drops every Move to Trash entry of its torrent, as a Rename does: they'd put files back at
+/// paths the torrent no longer has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_drops_the_undo_of_a_move_to_trash_before_it() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let (id, b, c) = seeding(&engine, dir.path()).await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![c] }).await.unwrap();
+    engine.command(id, place(&[(b, "S1/b.bin")])).await.unwrap();
+    moved(&engine, id).await;
+    assert_eq!(super::stack(&engine).await, [proto::UndoAction::PlaceFiles { count: 1 }]);
+    engine.stop().await;
+}
+
+/// A crash at each point a Place writes ahead, as a Rename's: before the torrent is taken out of
+/// librqbit, the next start puts its files back and nothing is on the stack; once they're in place,
+/// before the record says it's over, the next start finishes it, and ⌘Z puts them back. Either way the
+/// map is the one where its files are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_mid_place_is_put_back_or_finished_at_the_start() {
+    for once_moved in [false, true] {
+        let dir = temp();
+        let pack = dir.path().join("downloads/pack");
+        let (id, before) = {
+            let engine = engine(dir.path()).await;
+            let (id, b, _) = seeding(&engine, dir.path()).await;
+            let before = super::moving::bytes_in(&pack);
+            let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let hold = crashed.clone();
+            match once_moved {
+                false => engine.inspect(move |a| a.hooks.move_hold.crash_before_take_out = Some(hold)).await,
+                true => engine.inspect(move |a| a.hooks.move_hold.crash_once_moved = Some(hold)).await,
+            }
+            super::moving::crashes(&engine, id, place(&[(b, "S1/b.bin")]), &crashed).await;
+            (id, before)
+        };
+        let engine = engine(dir.path()).await;
+        moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
+        let want: &[&str] = if once_moved { &["S1/b.bin", "a.bin", "c.bin"] } else { &["a.bin", "b.bin", "c.bin"] };
+        assert_eq!(listed(&engine, id).await, want, "once moved {once_moved}");
+        assert_eq!(super::moving::bytes_in(&pack).len(), 3, "once moved {once_moved}");
+        assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, Some(6 * PIECE as u64), "once moved {once_moved}");
+        match once_moved {
+            false => assert!(super::stack(&engine).await.is_empty(), "put back: nothing to undo"),
+            true => {
+                assert_eq!(super::stack(&engine).await, [proto::UndoAction::PlaceFiles { count: 1 }]);
+                engine.undo().await.unwrap();
+                moved(&engine, id).await;
+                assert_eq!(super::moving::bytes_in(&pack), before, "placed back");
+                assert!(!pack.join("S1").exists());
+            }
+        }
+        engine.stop().await;
+    }
+}
+
+/// Q3 and rule 9: a folder the Place empties keeps anything else in it (Finder's `.DS_Store`); and the
+/// undo of a Place whose file was placed again since is refused as moved, nothing moving.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emptied_folder_with_litter_stays_and_an_undo_after_a_newer_place_is_refused() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let (id, b, _) = seeding(&engine, dir.path()).await;
+    let pack = dir.path().join("downloads/pack");
+    engine.command(id, place(&[(b, "S1/b.bin")])).await.unwrap();
+    moved(&engine, id).await;
+    std::fs::write(pack.join("S1/.DS_Store"), b"finder").unwrap();
+    engine.command(id, place(&[(b, "S2/b.bin")])).await.unwrap();
+    moved(&engine, id).await;
+    assert!(pack.join("S1/.DS_Store").exists(), "kept, with its folder");
+    assert!(pack.join("S2/b.bin").exists());
+    // The newer one's undo is refused for the person's file at its old path: it leaves the stack.
+    std::fs::write(pack.join("S1/b.bin"), b"mine").unwrap();
+    let refused = engine.undo().await.unwrap_err();
+    assert!(format!("{refused:?}").contains("PathTaken"), "{refused:?}");
+    let refused = engine.undo().await.unwrap_err();
+    assert!(format!("{refused:?}").contains("Moved"), "{refused:?}");
+    assert!(pack.join("S2/b.bin").exists() && std::fs::read(pack.join("S1/b.bin")).unwrap() == b"mine", "nothing moved");
     engine.stop().await;
 }

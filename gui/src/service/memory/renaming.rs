@@ -142,6 +142,7 @@ mod tests {
             actions: proto::Actions::default(),
         };
         let file = |index, path: &str| File {
+            original: None,
             index,
             path: path.into(),
             size_bytes: 1 << 19,

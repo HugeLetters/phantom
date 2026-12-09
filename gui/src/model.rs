@@ -1101,6 +1101,7 @@ fn command_holding(
                 | Action::SetPriority
                 | Action::TrashFiles
                 | Action::Remove
+                | Action::PlaceFiles
                 | Action::Move
                 | Action::CancelMove
                 | Action::Open
@@ -1310,7 +1311,7 @@ fn tell_happened(s: &mut Phantom, happened: Happened, action: proto::UndoAction,
     }));
     undo.off = Some(Rc::new(move |s: &Phantom| off.off(&s.undo, &s.undos).map(|why| display::undo::undo_off(&why, &named(&s.torrents)))));
     let count = match action {
-        proto::UndoAction::TrashFiles { count } => count,
+        proto::UndoAction::TrashFiles { count } | proto::UndoAction::PlaceFiles { count } => count,
         proto::UndoAction::Remove | proto::UndoAction::Delete | proto::UndoAction::Rename => names.len(),
     };
     undo.undo = true;

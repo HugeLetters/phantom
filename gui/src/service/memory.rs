@@ -726,6 +726,7 @@ impl MemoryService {
             if let Some(content) = t.content {
                 let name = t.name.clone().unwrap_or_default();
                 let file = File {
+                    original: None,
                     index: 0,
                     path: name.into(),
                     size_bytes: content.size_bytes,
@@ -1621,6 +1622,8 @@ impl MemoryService {
             | TorrentCommand::CancelMove => {
                 unreachable!("a step of its lane is `steps.rs`'s, or answered as it comes")
             }
+            // The fake's Place comes with #358's PR 3, with the CLI: no client sends one yet.
+            TorrentCommand::PlaceFiles { .. } => {}
             TorrentCommand::Pause
             | TorrentCommand::Resume
             | TorrentCommand::Check
@@ -1997,6 +2000,7 @@ impl MemoryService {
 fn start_downloading(t: &mut TorrentInfo) -> Vec<File> {
     let name = t.display_name().to_owned();
     let files = vec![File {
+        original: None,
         index: 0,
         path: name.into(),
         size_bytes: NEW_TORRENT_SIZE,

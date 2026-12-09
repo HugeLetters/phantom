@@ -190,6 +190,7 @@ fn the_arrows_move_the_highlight_and_wrap_around_at_the_ends() {
 #[test]
 fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
     let file = |index, path: &str| proto::File {
+        original: None,
         index,
         path: path.into(),
         size_bytes: 100 * MIB,

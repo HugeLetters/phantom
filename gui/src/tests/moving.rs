@@ -728,6 +728,7 @@ fn rename_selects_the_stem_of_a_single_file_and_all_of_a_folders_name_in_either_
             .into_iter()
             .enumerate()
             .map(|(i, p)| proto::File {
+                original: None,
                 index: i,
                 path: p.into(),
                 size_bytes: 100,
@@ -976,6 +977,7 @@ fn return_uses_what_is_there() {
 #[test]
 fn several_files_show_three_paths_then_how_many_more() {
     let file = |index, path: &str| proto::File {
+        original: None,
         index,
         path: path.into(),
         size_bytes: 1 << 20,
@@ -1196,6 +1198,7 @@ fn a_clashing_path_too_long_for_a_line_wraps_whole() {
 /// A clash dialog of an album with `n` files, open.
 fn album_clash(n: usize) -> Runtime<Phantom> {
     let file = |index| proto::File {
+        original: None,
         index,
         path: format!("0{index} Song.flac").into(),
         size_bytes: 1 << 20,

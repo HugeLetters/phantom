@@ -199,6 +199,17 @@ pub struct Moving {
     /// before (none: its info's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<Names>,
+    /// Where its files are placed in its own folder before and after, when the move places them (a
+    /// Place, #358): the record's `layout` is `now` from where `placed` is saved, `was` before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layouts: Option<Layouts>,
+}
+
+/// The maps a Place takes a torrent's files from and to ([`Record::layout`]'s).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Layouts {
+    pub was: BTreeMap<usize, FilePath>,
+    pub now: BTreeMap<usize, FilePath>,
 }
 
 /// The names on disk a move takes a torrent from and to ([`Record::on_disk`]'s: none is its info's).

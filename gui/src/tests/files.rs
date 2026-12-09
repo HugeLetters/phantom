@@ -27,6 +27,7 @@ const NAMES: [&str; 3] = ["01 Intro.flac", "02 Song.flac", "Cover/front.jpg"];
 /// The album, its files with these priorities, one of them maybe missing (which stops the torrent).
 pub(super) fn album(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>) -> MemoryService {
     let file = |index: usize| File {
+        original: None,
         index,
         path: NAMES[index].into(),
         size_bytes: (index as u64 + 1) * 100 * MIB,

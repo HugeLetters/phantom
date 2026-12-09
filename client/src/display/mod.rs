@@ -8,9 +8,9 @@ use std::num::NonZeroU16;
 use std::time::Duration;
 
 use proto::{
-    AbsolutePath, Action, Added, Answer, CantUndo, Direction, Found, Kept, KeptWhy, LimitProblem, ListenPort, NotMoved, Priority, Ratio,
-    Reached, Refusal, SeedTime, SeedingLimit, ServiceError, SpeedLimit, Status, TorrentFailure, TorrentRefusal, Unavailable, UndoAction,
-    Undoable, Volume, Why as AnswerWhy,
+    AbsolutePath, Action, Added, Answer, CantUndo, Direction, Found, Kept, KeptWhy, LimitProblem, ListenPort, NotMoved, NotPlaced,
+    Priority, Ratio, Reached, Refusal, SeedTime, SeedingLimit, ServiceError, SpeedLimit, Status, TorrentFailure, TorrentRefusal,
+    Unavailable, UndoAction, Undoable, Volume, Why as AnswerWhy,
 };
 
 use crate::connection::{Cant, Lost, OsError, State, TellRefusal};

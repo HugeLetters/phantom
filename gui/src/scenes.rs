@@ -274,6 +274,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // The same for three torrents: "· 1 of 3" and "Apply to the remaining 2".
     ("resume-asks-several", |s| {
         let lone = |id| File {
+            original: None,
             index: 0,
             path: format!("Lecture {id}.mkv").into(),
             size_bytes: 300 * MIB,
@@ -402,6 +403,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // A torrent of one file: the part before its extension selected.
     ("rename-file", |s| {
         let iso = File {
+            original: None,
             index: 0,
             path: "debian-13.7.0-amd64-netinst.iso".into(),
             size_bytes: 756 * MIB,
@@ -526,6 +528,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // (`moves-recent`, for a script to open the row menu's).
     ("rename-long", |s| {
         let iso = File {
+            original: None,
             index: 0,
             path: LONG_ISO.into(),
             size_bytes: 6100 * MIB,
@@ -1269,6 +1272,7 @@ fn bunny_files() -> Vec<File> {
     let mib = MIB;
     let kib = 1024;
     let f = |index, path: &str, size, progress, priority| File {
+        original: None,
         index,
         path: path.into(),
         size_bytes: size,
@@ -1340,6 +1344,7 @@ fn few_rows() -> MemoryService {
 /// 24 files, every seventh Off.
 fn few_rows_files() -> Vec<File> {
     let file = |index: usize| File {
+        original: None,
         index,
         path: format!("Big Buck Bunny (2008)/Frames/{:03}-{:03}.png", index * 100, index * 100 + 99).into(),
         size_bytes: (40 + index as u64 * 3) * MIB,
@@ -1423,6 +1428,7 @@ fn dont_match() -> MemoryService {
 fn field_notes_files() -> Vec<File> {
     let kib = 1024;
     let f = |index, path: &str, size: u64, priority| File {
+        original: None,
         index,
         path: path.into(),
         size_bytes: size,

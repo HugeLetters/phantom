@@ -12,6 +12,8 @@ pub fn happened(action: UndoAction, torrents: usize) -> String {
         UndoAction::TrashFiles { count: 1 } => return "Moved a file to the Trash".into(),
         UndoAction::TrashFiles { count } => return format!("Moved {count} files to the Trash"),
         UndoAction::Rename => "Renamed",
+        UndoAction::PlaceFiles { count: 1 } => return "Moved a file".into(),
+        UndoAction::PlaceFiles { count } => return format!("Moved {count} files"),
     };
     match torrents {
         1 => done.into(),
@@ -27,7 +29,7 @@ pub fn happened_listing(action: UndoAction, count: usize, names: &[String]) -> L
         (UndoAction::Delete, 1) => "Its files are in the Trash.",
         (UndoAction::Delete, _) => "Their files are in the Trash.",
         (UndoAction::TrashFiles { .. }, _) => "Set to Off",
-        (UndoAction::Remove | UndoAction::Rename, _) => "",
+        (UndoAction::Remove | UndoAction::Rename | UndoAction::PlaceFiles { .. }, _) => "",
     };
     Listing::new(&names_listed(names), note)
 }
@@ -80,6 +82,7 @@ pub(super) fn undo_action(action: UndoAction) -> &'static str {
         UndoAction::Delete => "Delete",
         UndoAction::TrashFiles { .. } => "Move to Trash",
         UndoAction::Rename => "Rename",
+        UndoAction::PlaceFiles { .. } => "Move of files",
     }
 }
 
@@ -94,6 +97,8 @@ pub fn undone(undo: &Undoable) -> String {
         (UndoAction::TrashFiles { count: 1 }, _) => format!("A file of {name} is back from the Trash"),
         (UndoAction::TrashFiles { count }, _) => format!("{count} files of {name} are back from the Trash"),
         (UndoAction::Rename, _) => format!("{name} has its old name back"),
+        (UndoAction::PlaceFiles { count: 1 }, _) => format!("A file of {name} is back where it was"),
+        (UndoAction::PlaceFiles { count }, _) => format!("{count} files of {name} are back where they were"),
     }
 }
 
@@ -171,6 +176,8 @@ pub fn undone_line(undo: &Undoable) -> String {
         (UndoAction::TrashFiles { count: 1 }, _) => "A file is back from the Trash".into(),
         (UndoAction::TrashFiles { count }, _) => format!("{count} files are back from the Trash"),
         (UndoAction::Rename, _) => "Renamed back".into(),
+        (UndoAction::PlaceFiles { count: 1 }, _) => "A file is back where it was".into(),
+        (UndoAction::PlaceFiles { count }, _) => format!("{count} files are back where they were"),
     }
 }
 

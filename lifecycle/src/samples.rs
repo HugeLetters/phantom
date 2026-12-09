@@ -168,6 +168,7 @@ pub fn actions() -> Vec<Action> {
             | Action::Delete
             | Action::Move
             | Action::Rename
+            | Action::PlaceFiles
             | Action::CancelMove
             | Action::Replace
             | Action::Open
@@ -185,6 +186,7 @@ pub fn actions() -> Vec<Action> {
         Action::Delete,
         Action::Move,
         Action::Rename,
+        Action::PlaceFiles,
         Action::CancelMove,
         Action::Replace,
         Action::Open,

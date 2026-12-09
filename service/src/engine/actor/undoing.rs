@@ -77,7 +77,7 @@ impl Actor {
                 // Listed as before its first Delete: a partial one's, if it takes its place.
                 let partial = self.steps.machine().stack().iter().filter_map(|p| p.done.as_ref()?.get(&id)).find_map(|e| match e.action {
                     UndoAction::Delete => e.listed.clone(),
-                    UndoAction::Remove | UndoAction::TrashFiles { .. } | UndoAction::Rename => None,
+                    UndoAction::Remove | UndoAction::TrashFiles { .. } | UndoAction::Rename | UndoAction::PlaceFiles { .. } => None,
                 });
                 let partial = partial.or_else(|| self.action_part(seq?, id)?.listed.clone());
                 Some(Entry { action: UndoAction::Delete, name, info_hash: hash, id, back, put_back, listed: partial })
@@ -232,6 +232,21 @@ impl Actor {
             }
             return self.start_rename(id, name, None, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
+        // A Place's places them back, as a Place does (#358), judged on the record's map, not the disk:
+        // run again after a crash that cut it short, it finds them back, and is done.
+        if let Back::Placed { was, now } = &entry.back {
+            let layout = self.torrents.get(&id).map(|t| t.record.layout.clone()).unwrap_or_default();
+            let at = |places: &undo::Places| places.iter().all(|(i, p)| layout.get(i) == p.as_ref());
+            if at(was) {
+                return self.undo_ended(seq, id, Ok((entry.undoable(of), Vec::new())));
+            }
+            // Placed since: a file isn't where this Place put it.
+            if !at(now) {
+                return self.undo_ended(seq, id, Err(refused(entry.undoable(of), CantUndo::Moved)));
+            }
+            let was = was.clone();
+            return self.start_place(id, was, None, super::moving::StepOf::Undo { seq, of, entry }).await;
+        }
         // Kept for it from before it's checked till it's over, whatever comes meanwhile (#371).
         self.reserve(&entry);
         // A file its storage made since it last asked (a stub a write made of a trashed file) is
@@ -305,7 +320,7 @@ impl Actor {
     fn can_undo(&self, entry: &Entry) -> Result<(), CantUndo> {
         let kept = match &entry.back {
             Back::Gone { source: Source::Stash(stash), .. } | Back::InList { stash } => Some(stash),
-            Back::Gone { source: Source::Magnet(_), .. } | Back::Files { .. } | Back::Renamed { .. } => None,
+            Back::Gone { source: Source::Magnet(_), .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => None,
         };
         if kept.is_some_and(|stash| !stash.readable()) {
             return Err(CantUndo::NotKept);
@@ -352,7 +367,7 @@ impl Actor {
                 Some((_, _)) => return Err(CantUndo::Deleting),
             },
             // Renamed back as a Rename is (`start_undo`), never put back from the Trash.
-            Back::Renamed { .. } => in_list.map(|t| t.record.destination.clone()),
+            Back::Renamed { .. } | Back::Placed { .. } => in_list.map(|t| t.record.destination.clone()),
         };
         // Without one, nothing says which folders it may make.
         let Some(destination) = destination else { return Err(CantUndo::NoDestination) };
@@ -379,7 +394,7 @@ impl Actor {
                 Some(Record::parse(&entry.info_hash, saved.clone(), Some(info)))
             }
             Back::InList { .. } => Some(self.torrents.get(&entry.id)?.record.clone()),
-            Back::Gone { source: Source::Magnet(_), .. } | Back::Files { .. } | Back::Renamed { .. } => None,
+            Back::Gone { source: Source::Magnet(_), .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => None,
         }
     }
 
@@ -427,7 +442,7 @@ impl Actor {
                 stash
             }
             Back::Gone { source: Source::Stash(stash), .. } if self.torrents.contains_key(&entry.id) && !self.back_already(entry) => stash,
-            Back::Gone { .. } | Back::Files { .. } | Back::Renamed { .. } => return Ok(()),
+            Back::Gone { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => return Ok(()),
         };
         let pieces = self.pieces(entry.id);
         self.take_off_list(entry.id).await?;
@@ -452,7 +467,9 @@ impl Actor {
         let destination = match &entry.back {
             Back::Gone { saved, .. } => Some(saved.destination.to_path_buf()),
             Back::InList { .. } => None,
-            Back::Files { .. } | Back::Renamed { .. } => self.by_hash(&entry.info_hash).map(|t| t.record.destination.to_path_buf()),
+            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => {
+                self.by_hash(&entry.info_hash).map(|t| t.record.destination.to_path_buf())
+            }
         };
         let (items, trash) = (entry.put_back, self.trash.clone());
         self.work.putting_back.spawn_blocking(move || {
@@ -486,7 +503,9 @@ impl Actor {
             Back::Gone { .. } if self.back_already(&entry) => Ok(()),
             Back::Gone { saved, source } => self.add_back(entry.id, &entry.info_hash, saved.clone(), source.clone()).await,
             Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
-            Back::Renamed { .. } => Err(anyhow!("a Rename's undo puts nothing back from the Trash").into()),
+            Back::Renamed { .. } | Back::Placed { .. } => {
+                Err(anyhow!("a Rename's or a Place's undo puts nothing back from the Trash").into())
+            }
             Back::Files { previous, notes } => {
                 let restored = self.restore_priorities(entry.id, previous, &entry.put_back, &back).await;
                 if restored.is_ok() {
@@ -509,7 +528,7 @@ impl Actor {
             let why = match &entry.back {
                 Back::Files { .. } => CantUndo::PriorityFailed { detail },
                 Back::Gone { .. } | Back::InList { .. } => CantUndo::AddFailed { detail },
-                Back::Renamed { .. } => CantUndo::Failed { detail },
+                Back::Renamed { .. } | Back::Placed { .. } => CantUndo::Failed { detail },
             };
             refused(entry.undoable(of), why)
         });
@@ -703,6 +722,27 @@ impl Actor {
                             listed: None,
                         })),
                         (None, _) | (Some(_), false) => Over::Failed,
+                    };
+                    let ended = self.end(seq, r.id, over);
+                    self.steps.unanswered(ended);
+                }
+                // A Place (#358) whose record has its files where it put them placed them, or will once
+                // a start finishes its move; any other went back, or never began.
+                UndoAction::PlaceFiles { .. } => {
+                    let placing = r.placing.as_ref();
+                    let layout = self.torrents.get(&r.id).map(|t| t.record.layout.clone()).unwrap_or_default();
+                    let at = |places: &undo::Places| places.iter().all(|(i, p)| layout.get(i) == p.as_ref());
+                    let over = match placing.and_then(|p| Some((p.was.clone()?, p.to.clone()))) {
+                        Some((was, now)) if at(&now) => Over::Finished(Some(Entry {
+                            action: r.action,
+                            name: self.torrents.get(&r.id).map_or(r.name, super::undoing::name_of),
+                            info_hash: r.info_hash,
+                            id: r.id,
+                            back: Back::Placed { was, now },
+                            put_back: Vec::new(),
+                            listed: None,
+                        })),
+                        Some(_) | None => Over::Failed,
                     };
                     let ended = self.end(seq, r.id, over);
                     self.steps.unanswered(ended);

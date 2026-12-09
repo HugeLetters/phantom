@@ -374,6 +374,7 @@ const MIB: u64 = 1 << 20;
 /// Torrent 0 ("a", one file) and torrent 1 ("Album", three files of 100, 200 and 300 MiB).
 fn with_an_album() -> MemoryService {
     let file = |index, path: &str, mib: u64| File {
+        original: None,
         index,
         path: path.into(),
         size_bytes: mib * MIB,

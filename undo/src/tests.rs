@@ -1677,6 +1677,11 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::OnlyNormalization, None),
         (R::ClashChanged { path: path("/to/t") }, None),
         (R::NotWaitingToMove, None),
+        (
+            R::NotPlaced { files: vec!["a".into()], why: proto::NotPlaced::Failed { why: NotMoved::Taken { path: path("/to/t/a") } } },
+            Some(CantUndo::PathTaken { path: path("/to/t/a") }),
+        ),
+        (R::NotPlaced { files: vec!["a".into()], why: proto::NotPlaced::SamePath { path: proto::FilePath::new("a").unwrap() } }, None),
     ];
     // Every refusal has a row: a new one is a new arm here, then a new row.
     fn kind(why: &R) -> u8 {
@@ -1710,10 +1715,11 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             R::NotRenamed { .. } => 26,
             R::AsksFirst => 27,
             R::Checking => 28,
+            R::NotPlaced { .. } => 29,
         }
     }
     let kinds: BTreeSet<u8> = rows.iter().map(|(why, _)| kind(why)).collect();
-    assert_eq!(kinds, (0..=28).collect(), "a row for every refusal");
+    assert_eq!(kinds, (0..=29).collect(), "a row for every refusal");
     for (why, want) in rows {
         let want = want.unwrap_or_else(|| CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id: 7, why: why.clone() }) });
         assert_eq!(rename_undo_refused(7, why.clone()), want, "{why:?}");

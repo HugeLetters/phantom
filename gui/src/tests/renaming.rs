@@ -13,6 +13,7 @@ const RENAME: &str = "Rename…";
 /// The album (torrent 1, a folder of three files) and torrent 2, one file, `Movie.mkv`.
 fn with_a_movie() -> MemoryService {
     let movie = File {
+        original: None,
         index: 0,
         path: "Movie.mkv".into(),
         size_bytes: 700 * MIB,
@@ -30,6 +31,7 @@ fn with_a_movie() -> MemoryService {
 
 fn with_an_album_files() -> Vec<File> {
     let file = |index, path: &str| File {
+        original: None,
         index,
         path: path.into(),
         size_bytes: 100 * MIB,
