@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus four commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `speed-sampler-parks` (on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `2806ab2d2324ee0095c24a30f2ad7db3e79eb8b7`. The root `Cargo.toml`
+librqbit **9.1.0** plus five commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `stop-waits-for-torrent-write` (on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `5497e49e88651cc6a37040097904ee06490375af`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and four commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and five commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -34,6 +34,12 @@ upstream treats a mismatch as broken data.
 place, then writes it, so a stop aborting an add, or a crash, left it empty (see *The session and
 persistence* below). Not reported upstream; offering it there needs the user's OK. **Drop it** when
 upstream writes it atomically.
+
+**`Session::stop` waits for the `<hash>.torrent` write** (#773, `5497e49e`): upstream (and #847's version) wrote it on a
+detached `spawn_blocking`, which ends even after its add was aborted, so a copy could land after the stop returned,
+and after the next start read its records. The write is now a task of the session's tracker, which `stop` waits
+for; Phantom's stop awaits the add tasks it aborts first (`Actor::stop`), so once `stop` returns the copy is on disk or
+never will be. Not reported upstream. **Drop it** with #847's, when upstream writes it atomically and tracked.
 
 **A torrent's speed sampled only while it can change** (#928, `2806ab2d`): upstream's
 `speed_estimator_updater` snapshots each live torrent's counters every 100 ms for as long as it lives,

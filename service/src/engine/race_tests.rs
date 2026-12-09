@@ -2159,6 +2159,26 @@ fn a_crashed_delete_of_a_paused_torrent() {
     run(&[Add { pack: 1, paused: true }, Arrive { pack: 1 }, CrashAsRemoved { pack: 1, delete: true, both: false, held: false }]);
 }
 
+/// #773 (cc cad88710…, PR #1026's Long runs): a torrent added and still fetching its info at a restart is
+/// dropped, whenever librqbit's `.torrent` copy of it lands: the next start doesn't list it, and a
+/// later add of the same hash isn't given the copy.
+#[test]
+fn an_add_under_way_at_a_restart_is_dropped_and_leaves_no_copy_for_the_next_add_of_its_hash() {
+    run(&[
+        Add { pack: 0, paused: true },
+        MoveEnds,
+        CancelCheck { pack: 0 },
+        Open { pack: 0 },
+        Restart,
+        Add { pack: 0, paused: false },
+        Restart,
+        Open { pack: 1 },
+        Move { pack: 1, held: true, copies: false },
+        Move { pack: 1, held: false, copies: false },
+        ReleaseChecks,
+    ]);
+}
+
 /// #773 (entry 6): the pack's destination goes as the librqbit put-back of a Move cancelled by a
 /// Remove creates its files: the files are whole where the drive's contents went, not at the path.
 #[test]

@@ -35,13 +35,14 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "343b3048
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
-# librqbit 9.1.0 plus four commits (branch `speed-sampler-parks`): `Session::stop` waits for the
+# librqbit 9.1.0 plus five commits (branch `stop-waits-for-torrent-write`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
 # through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
-# and a torrent's speed isn't sampled while its counters can't move (#928).
+# a torrent's speed isn't sampled while its counters can't move (#928), and that write is a task
+# of the session's, which its stop waits for (#773).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "2806ab2d2324ee0095c24a30f2ad7db3e79eb8b7" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "5497e49e88651cc6a37040097904ee06490375af" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,
