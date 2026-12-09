@@ -5,7 +5,7 @@
 //! moment its command came, and its torrent's other commands wait on its lane. What moved is one
 //! entry that puts the files back and each file's priority as it was ([`Back::Files`]).
 //!
-//! Each file is closed as it moves (`Trashed::take`), and its pieces are let go of before the step
+//! Each file is closed as it moves (`Storage::take`), and its pieces are let go of before the step
 //! ends (`letgo.rs`, rule 6): nothing reads or seeds it from the Trash, and an undo of it waits for
 //! that. ⌘Z while it runs waits for it to end, then puts back what it moved (`::undo::Runs`). Nothing
 //! of it is written ahead but the priorities it set Off: a crash in between drops it from the stack,
@@ -98,13 +98,13 @@ impl Actor {
         self.set_priority(id, &chosen_indices, Priority::Off).await?;
         let (trash, progress) = (self.trash.clone(), self.progress.clone());
         // librqbit may be checking it, or still writing: each file moves with none of that under way,
-        // and is closed as it goes (`Trashed::take`), so nothing reaches it in the Trash.
-        let trashed = self.guard.trashed().clone();
+        // and is closed as it goes (`Storage::take`), so nothing reaches it in the Trash.
+        let storage = self.guard.storage().clone();
         let files: Vec<(usize, PathBuf)> = previous.iter().map(|(i, _, path)| (*i, path.clone())).collect();
         self.file_trashing.spawn_blocking(move || {
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let plan = trash::plan_files(&location, &chosen, single);
-                trashed.take(&hash, &plan, &files, &trash, |_| progress.made(), &stop)
+                storage.take(&hash, &plan, &files, &trash, |_| progress.made(), &stop)
             }));
             let failed = |path: &PathBuf| (path.clone(), KeptWhy::Failed { detail: "trashing stopped".into() });
             let carried = carried.unwrap_or_else(|_| trash::Carried { moved: Vec::new(), kept: chosen.iter().map(failed).collect() });

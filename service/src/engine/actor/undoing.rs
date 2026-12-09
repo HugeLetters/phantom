@@ -780,7 +780,7 @@ impl Actor {
             self.torrents.values().filter_map(|t| t.aside.as_ref()),
         );
         let listed = self.torrents.values().map(|t| t.record.info_hash.clone()).collect();
-        self.guard.trashed().keep_parts_of(self.steps.machine(), &listed);
+        self.guard.storage().keep_parts_of(self.steps.machine(), &listed);
     }
 }
 

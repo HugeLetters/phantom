@@ -84,6 +84,14 @@ writing only if its note names it, or nothing is at its path and it's made now, 
 no note. Anything else is the person's: the torrent's **Files don't match**.
 _Avoid_: lock, guard (for this rule)
 
+**Storage**:
+The gate's state (#530): every torrent's open files, and what librqbit's storage of them has read
+and written since it opened them (what a check found of each file's own bytes, the pieces read from
+what's kept aside, the files Phantom made). One `Storage` is shared by the actor and every librqbit
+storage; the actor alone grants, closes and notes through it, and librqbit's threads only read and
+write through the storage they were given. Not the gate (the rule), and not a torrent's destination.
+_Avoid_: trashed (its old name, from a Move to Trash's hold, which is now `hold.rs`)
+
 **Disk probe**:
 A timed read of a disk (its free space, a file's size or allocation) made off the actor, so it
 never blocks it; one that takes too long is stalled, and its answer is unknown.

@@ -277,11 +277,11 @@ async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(engine.inspect(move |a| a.check_over_unnoted(id)).await, "librqbit's check never ended");
-    let trashed = engine.inspect(move |a| (a.guard.trashed().clone(), a.torrents[&id].record.info_hash.clone())).await;
+    let storage = engine.inspect(move |a| (a.guard.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
     let (writing, held) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let busy = std::thread::spawn(move || {
-        trashed.0.writing(&trashed.1, || {
+        storage.0.writing(&storage.1, || {
             writing.send(()).unwrap();
             let _ = released.recv();
         })

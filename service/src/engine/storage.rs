@@ -1,19 +1,15 @@
-//! librqbit's storage of every torrent ([`Files`], #374), and a Move to Trash's hold on it (#151,
-//! [ADR 0014]).
+//! The gate's state: librqbit's storage of every torrent ([`Files`], #374) and what the actor shares with
+//! it, one [`Storage`] for all of them (#530).
 //!
-//! - A Move to Trash [takes](Trashed::take) each file with librqbit's changes to the torrent's files
-//!   held still around it, and closes it as it goes: librqbit's storage has nothing of it open once
-//!   it's in the Trash, so nothing reads it, writes it or seeds it from there, and whatever was kept
-//!   aside of it goes. The actor then lets go of its pieces (`actor/letgo.rs`). Its undo puts it
-//!   back and checks the torrent, which reads it at its path.
-//! - A file deleted by hand while librqbit has it open is [closed](Trashed::close_deleted) off the actor, so
-//!   its space is freed (#244).
+//! The actor writes it, and only through [`Storage`]'s calls: [`grant`](Storage::grant) opens files for
+//! writing as it lets a torrent run, `take_made`, `identities`, `marks` and `lent` read what the storage
+//! saw (a note, a check's judge), [`close_deleted`](Storage::close_deleted) frees the space of a file
+//! deleted by hand (#244) off the actor, `keep_parts_of` forgets what's kept aside of a torrent that's
+//! gone. librqbit's threads only read and write through the [`Files`] they were given. A Move to Trash's
+//! hold on it is in `hold.rs` ([`Storage::take`]).
 //!
-//! [ADR 0014]: ../../../docs/adr/0014-surprises-stop-check-decides.md
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{Context, Result, bail};
@@ -24,12 +20,11 @@ use tracing::warn;
 use super::notes::Identity;
 use super::parts::Parts;
 use super::slots::{Granting, Handle, Opened, Refused, Slots};
-use super::trash::{self, Carried, Plan, Trash};
 use super::undo::{Entry, Running};
 
-/// The open files of every torrent, shared by the actor and every storage librqbit gets.
+/// The gate's state: the open files of every torrent, shared by the actor and every storage librqbit gets.
 #[derive(Clone, Default)]
-pub struct Trashed {
+pub struct Storage {
     torrents: Arc<Mutex<HashMap<String, Arc<Torrent>>>>,
     /// Where what librqbit writes into a file it may not is kept (`parts::dir`), so it outlasts a
     /// restart: none in a test that doesn't say, which keeps nothing aside.
@@ -51,7 +46,7 @@ pub enum At {
     Length,
     /// A read with its file in hand, as one from a disk that doesn't answer holds it.
     Reading,
-    /// A probe closing a file deleted by hand ([`Trashed::close_deleted`]), off the actor.
+    /// A probe closing a file deleted by hand ([`Storage::close_deleted`]), off the actor.
     Close,
 }
 
@@ -65,13 +60,13 @@ pub type ReadsOf = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// A torrent's open files, shared by every storage of it.
 #[derive(Default)]
-struct Torrent {
+pub(super) struct Torrent {
     /// Held to read by each change librqbit makes to a file while it makes it, to write while a
     /// file moves to the Trash: a move waits for the change under way, and none reaches the file
     /// meanwhile.
-    changes: RwLock<()>,
+    pub(super) changes: RwLock<()>,
     /// Its open files, which every storage of it has a handle of.
-    slots: Arc<Slots>,
+    pub(super) slots: Arc<Slots>,
     /// What its storage kept of what it read and wrote since it was last opened.
     shown: Mutex<Shown>,
 }
@@ -265,7 +260,7 @@ impl Marks {
     }
 }
 
-impl Trashed {
+impl Storage {
     /// Keeping what librqbit writes into a file it may not in `dir` (`parts::dir`).
     pub fn keeping_parts_in(self, dir: PathBuf) -> Self {
         Self { parts: Some(dir), ..self }
@@ -287,33 +282,6 @@ impl Trashed {
     #[cfg(test)]
     pub fn hook(&self) -> Option<Hook> {
         self.hook.clone()
-    }
-
-    /// Moves `plan`'s items of torrent `info_hash` to the Trash, its files `files` (by index and
-    /// path), telling `went` of each that goes, until `stop`: [`trash::carry_out_until`], each item
-    /// moving with librqbit's changes to the torrent's files held still, and closed as it goes, so
-    /// nothing of librqbit's reaches it in the Trash. A read under way is waited for. On the blocking
-    /// task that moves it, never the actor's.
-    pub fn take(
-        &self,
-        info_hash: &str,
-        plan: &Plan,
-        files: &[(usize, PathBuf)],
-        trash: &Trash,
-        went: impl FnMut(&trash::Trashed),
-        stop: &AtomicBool,
-    ) -> Carried {
-        let torrent = self.torrent(info_hash);
-        trash::carry_out_holding(plan, trash, went, stop, |take| {
-            // Poisoned only by a panic while a move held it: it guards no data, so that means nothing.
-            let _held = torrent.changes.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let taken = take();
-            if let Ok(item) = &taken {
-                let moved: BTreeSet<usize> = files.iter().filter(|(_, path)| *path == item.from).map(|(i, _)| *i).collect();
-                torrent.close(&moved);
-            }
-            taken
-        })
     }
 
     /// What's kept aside of each torrent neither in `listed` (by info hash) nor named by the undo
@@ -386,7 +354,7 @@ impl Trashed {
     }
 
     /// The pieces, by file, whose bytes of it its storage read from what's kept aside since it was
-    /// last opened, the file holding other bytes there or none: one bit each, as [`Trashed::shown`]. A
+    /// last opened, the file holding other bytes there or none: one bit each, as [`Storage::shown`]. A
     /// check didn't find them in the file (#621).
     pub fn lent(&self, info_hash: &str) -> BTreeMap<usize, Vec<u8>> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeMap::new() };
@@ -407,7 +375,7 @@ impl Trashed {
     }
 
     /// librqbit's storage of torrent `info_hash`'s files, laid out as `layout`, in `destination`.
-    pub(super) fn storage(&self, info_hash: &str, layout: Layout, destination: PathBuf) -> Files {
+    pub(super) fn files(&self, info_hash: &str, layout: Layout, destination: PathBuf) -> Files {
         Files {
             layout,
             destination,
@@ -422,7 +390,7 @@ impl Trashed {
     }
 
     /// The torrent's open files, made once, with what was kept of them before a restart.
-    fn torrent(&self, info_hash: &str) -> Arc<Torrent> {
+    pub(super) fn torrent(&self, info_hash: &str) -> Arc<Torrent> {
         let mut torrents = self.torrents.lock().unwrap();
         if let Some(torrent) = torrents.get(info_hash) {
             return torrent.clone();
@@ -435,19 +403,6 @@ impl Trashed {
 
     fn parts_of(&self, info_hash: &str) -> Option<PathBuf> {
         self.parts.as_ref().map(|p| p.join(info_hash))
-    }
-}
-
-impl Torrent {
-    /// Closes the files `files` (by index), just moved to the Trash: waits for a read under way
-    /// (a change waits for the move), and what was kept aside of them goes.
-    fn close(&self, files: &BTreeSet<usize>) {
-        self.slots.each(|index, _, file| {
-            if files.contains(&index) {
-                *file.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Opened::Closed(None);
-                self.slots.parts().forget(index);
-            }
-        });
     }
 }
 
@@ -517,7 +472,7 @@ impl Layout {
 /// a file set Off only at its stub in Phantom's folder (rule 6: [`Layout::stubbed`]), never at its own path. Nothing is ever
 /// removed but what librqbit asks.
 ///
-/// A file a Move to Trash took is closed as it goes ([`Trashed::take`]): from then on it's one that
+/// A file a Move to Trash took is closed as it goes ([`Storage::take`]): from then on it's one that
 /// isn't there. A write through a storage already taken is refused, as for every other file:
 /// librqbit asks for the piece again.
 pub(super) struct Files {
@@ -915,13 +870,16 @@ pub(super) fn open_on(path: &Path) -> impl Fn() -> usize + use<> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use proto::KeptWhy;
 
+    use super::super::trash::{self, Plan, Trash};
     use super::*;
 
     /// Keeping parts in `dir`, as the engine does in its data dir.
-    fn kept(dir: &Path) -> Trashed {
-        Trashed::default().keeping_parts_in(dir.join("parts"))
+    fn kept(dir: &Path) -> Storage {
+        Storage::default().keeping_parts_in(dir.join("parts"))
     }
 
     /// A trash into a folder of its own, as the engine's tests have.
@@ -930,23 +888,23 @@ mod tests {
     }
 
     /// Storage of one file at `path`, opened, of torrent "t".
-    fn storage(trashed: &Trashed, dir: &Path, path: &Path) -> Files {
-        let mut files = trashed.storage("t", Layout::new(dir.to_owned(), None), dir.to_owned());
-        files.files = trashed.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open(path, false).unwrap()))]);
+    fn storage(store: &Storage, dir: &Path, path: &Path) -> Files {
+        let mut files = store.files("t", Layout::new(dir.to_owned(), None), dir.to_owned());
+        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open(path, false).unwrap()))]);
         files
     }
 
     /// A Move to Trash of the file at `path`, of torrent "t", as file 0: where it went.
-    fn take(trashed: &Trashed, trash: &Trash, dir: &Path, path: &Path) -> trash::Trashed {
+    fn take(store: &Storage, trash: &Trash, dir: &Path, path: &Path) -> trash::Trashed {
         let plan = Plan { location: dir.to_owned(), items: vec![path.to_owned()] };
-        let carried = trashed.take("t", &plan, &[(0, path.to_owned())], trash, |_| {}, &AtomicBool::new(false));
+        let carried = store.take("t", &plan, &[(0, path.to_owned())], trash, |_| {}, &AtomicBool::new(false));
         carried.moved.into_iter().next().expect("moved")
     }
 
     /// #376: storage of one file at `path`, which isn't there, set Off.
-    fn absent(trashed: &Trashed, dir: &Path, path: &Path) -> Files {
-        let mut files = trashed.storage("t", Layout::new(dir.to_owned(), None), dir.to_owned());
-        files.files = trashed.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Closed(None))]);
+    fn absent(store: &Storage, dir: &Path, path: &Path) -> Files {
+        let mut files = store.files("t", Layout::new(dir.to_owned(), None), dir.to_owned());
+        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Closed(None))]);
         files
     }
 
@@ -956,23 +914,23 @@ mod tests {
     #[test]
     fn a_file_a_move_to_trash_takes_is_closed_as_it_goes() {
         let dir = tempfile::tempdir().unwrap();
-        let (trashed, trash) = (kept(dir.path()), bin(dir.path()));
+        let (store, trash) = (kept(dir.path()), bin(dir.path()));
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
-        files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
+        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         files.pwrite_all(0, 0, &[7; 10]).unwrap();
-        assert!(trashed.torrent("t").slots.parts().has(0), "kept aside while it's closed");
-        let away = take(&trashed, &trash, dir.path(), &path).to.unwrap();
+        assert!(store.torrent("t").slots.parts().has(0), "kept aside while it's closed");
+        let away = take(&store, &trash, dir.path(), &path).to.unwrap();
         let open = open_on(&away);
         assert_eq!(open(), 0, "closed as it went");
-        assert!(!trashed.torrent("t").slots.parts().has(0), "and what was kept of it goes");
+        assert!(!store.torrent("t").slots.parts().has(0), "and what was kept of it goes");
         assert!(files.pread_exact(0, 0, &mut [0; 10]).is_err(), "nothing to read of it");
         files.ensure_file_length(0, 150).unwrap();
         files.pwrite_all(0, 20, &[2; 10]).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), [[0u8; 20].as_slice(), &[2; 10]].concat(), "made anew at its path");
         assert_eq!(std::fs::read(&away).unwrap(), [1; 100], "the one in the Trash as it went");
-        let made = trashed.take_made("t");
+        let made = store.take_made("t");
         assert_eq!(made.keys().copied().collect::<Vec<_>>(), [0], "Phantom's own, to be noted Made");
         assert!(made[&0].is(&Identity::at(&path).unwrap()), "the one at its path");
     }
@@ -982,13 +940,13 @@ mod tests {
     #[test]
     fn a_granted_file_a_move_to_trash_takes_is_never_written_in_the_trash() {
         let dir = tempfile::tempdir().unwrap();
-        let (trashed, trash) = (kept(dir.path()), bin(dir.path()));
+        let (store, trash) = (kept(dir.path()), bin(dir.path()));
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
-        files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap()))]);
+        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap()))]);
         let late = files.take().unwrap();
-        let away = take(&trashed, &trash, dir.path(), &path).to.unwrap();
+        let away = take(&store, &trash, dir.path(), &path).to.unwrap();
         assert_eq!(open_on(&away)(), 0, "closed as it went");
         let _ = late.pwrite_all(0, 0, &[9; 10]);
         let _ = files.pwrite_all(0, 10, &[9; 10]);
@@ -1003,11 +961,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");
         std::fs::create_dir(&data).unwrap();
-        let trashed = kept(&data);
+        let store = kept(&data);
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), Some(&[])), dir.path().to_owned());
-        files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
+        let mut files = store.files("t", Layout::new(dir.path().to_owned(), Some(&[])), dir.path().to_owned());
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         let mode = std::fs::metadata(&data).unwrap().permissions();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
         let wrote = files.pwrite_all(0, 4, &[2; 10]);
@@ -1023,12 +981,12 @@ mod tests {
     #[test]
     fn a_piece_read_from_whats_kept_aside_is_lent_only_where_the_file_holds_other_bytes() {
         let dir = tempfile::tempdir().unwrap();
-        let trashed = kept(&dir.path().join("data"));
+        let store = kept(&dir.path().join("data"));
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
-        files.files = trashed.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
-        *trashed.torrent("t").shown.lock().unwrap() =
+        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
+        *store.torrent("t").shown.lock().unwrap() =
             Shown { piece_length: 16, pieces: 7, starts: vec![0], lent: BTreeMap::new(), marks: Marks::default() };
         files.pwrite_all(0, 16, &[2; 8]).unwrap();
         files.pwrite_all(0, 48, &[1; 8]).unwrap();
@@ -1038,7 +996,7 @@ mod tests {
         assert_eq!((buf[16], buf[48], buf[100]), (2, 1, 3), "what's kept, over the file");
         assert_eq!(std::fs::read(&path).unwrap(), [1; 100], "the file as it was");
         assert_eq!(
-            trashed.lent("t"),
+            store.lent("t"),
             BTreeMap::from([(0, vec![0b0100_0010])]),
             "pieces 1 (other bytes) and 6 (past its end), not 3 (the same)"
         );
@@ -1046,14 +1004,14 @@ mod tests {
 
     /// Storage of `files` (each opened for reading, closed if `kept`; its path and the length the
     /// torrent says it has), of torrent "t" with pieces of `piece_length`, its marks as `init` makes them.
-    fn marked(trashed: &Trashed, dir: &Path, piece_length: u64, files: &[(&Path, u64)], kept: bool) -> Files {
-        let mut storage = trashed.storage("t", Layout::new(dir.to_owned(), if kept { Some(&[]) } else { None }), dir.to_owned());
+    fn marked(store: &Storage, dir: &Path, piece_length: u64, files: &[(&Path, u64)], kept: bool) -> Files {
+        let mut storage = store.files("t", Layout::new(dir.to_owned(), if kept { Some(&[]) } else { None }), dir.to_owned());
         let opened = |path: &Path| match std::fs::File::open(path) {
             Ok(file) if kept => Opened::Closed(Some(file)),
             Ok(file) => Opened::Open(file),
             Err(_) => Opened::Closed(None),
         };
-        storage.files = trashed.torrent("t").slots.open(files.iter().map(|(path, _)| (Some(path.to_path_buf()), opened(path))).collect());
+        storage.files = store.torrent("t").slots.open(files.iter().map(|(path, _)| (Some(path.to_path_buf()), opened(path))).collect());
         let mut start = 0;
         let starts: Vec<(u64, u64)> = files
             .iter()
@@ -1063,7 +1021,7 @@ mod tests {
             })
             .collect();
         let pieces = start.div_ceil(piece_length);
-        *trashed.torrent("t").shown.lock().unwrap() = Shown {
+        *store.torrent("t").shown.lock().unwrap() = Shown {
             piece_length,
             starts: starts.iter().map(|(s, _)| *s).collect(),
             pieces,
@@ -1083,11 +1041,11 @@ mod tests {
         let mut bytes = vec![1; 2 * 4 * block];
         bytes[5 * block..6 * block].fill(0); // the second block of piece 1
         std::fs::write(&path, &bytes).unwrap();
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), 4 * BLOCK, &[(&path, bytes.len() as u64)], false);
-        assert!(!trashed.marks("t").holds(0, 0), "nothing read yet");
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 4 * BLOCK, &[(&path, bytes.len() as u64)], false);
+        assert!(!store.marks("t").holds(0, 0), "nothing read yet");
         files.pread_exact(0, 0, &mut vec![0; bytes.len()]).unwrap();
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, true), "every block of piece 0 holds a byte");
         assert_eq!((marks.holds(0, 1), marks.filled(0, 1)), (true, false), "piece 1 has a block of zeros");
         assert_eq!((marks.holds(0, 2), marks.filled(0, 2)), (false, false), "no piece 2 in it");
@@ -1100,10 +1058,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.bin");
         std::fs::write(&path, vec![0; 2 * BLOCK as usize]).unwrap();
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&path, 2 * BLOCK)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 2 * BLOCK, &[(&path, 2 * BLOCK)], false);
         files.pread_exact(0, 0, &mut vec![0; 2 * BLOCK as usize]).unwrap();
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (false, false));
     }
 
@@ -1115,25 +1073,25 @@ mod tests {
         let path = dir.path().join("a.bin");
         let block = BLOCK as usize;
         std::fs::write(&path, vec![1; 2 * block + 8]).unwrap();
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), 4 * BLOCK, &[(&path, 4 * BLOCK)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 4 * BLOCK, &[(&path, 4 * BLOCK)], false);
         assert!(files.pread_exact(0, 0, &mut vec![0; 4 * block]).is_err(), "ends before the piece does");
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "its last 8 bytes mark block 2, block 3 isn't there");
         assert!(!marks.is_unreadable(0), "at its end isn't a failed read");
         // The last bytes of a piece cut short in its one block don't make it filled.
         let short = dir.path().join("short.bin");
         std::fs::write(&short, [1; 100]).unwrap();
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), BLOCK, &[(&short, BLOCK)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), BLOCK, &[(&short, BLOCK)], false);
         assert!(files.pread_exact(0, 0, &mut vec![0; block]).is_err());
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "a block with a file's cut in it is not downloaded yet");
         // A read of only the tail: its bytes are seen all the same.
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), 4 * BLOCK, &[(&path, 4 * BLOCK)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 4 * BLOCK, &[(&path, 4 * BLOCK)], false);
         assert!(files.pread_exact(0, 2 * BLOCK, &mut vec![0; 2 * block]).is_err());
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false));
     }
 
@@ -1143,14 +1101,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.bin");
         std::fs::write(&path, vec![0; 2 * BLOCK as usize]).unwrap();
-        let trashed = kept(&dir.path().join("data"));
-        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&path, 2 * BLOCK)], true);
+        let store = kept(&dir.path().join("data"));
+        let files = marked(&store, dir.path(), 2 * BLOCK, &[(&path, 2 * BLOCK)], true);
         files.pwrite_all(0, 0, &vec![7; 2 * BLOCK as usize]).unwrap();
         let mut buf = vec![0; 2 * BLOCK as usize];
         files.pread_exact(0, 0, &mut buf).unwrap();
         assert!(buf.iter().all(|b| *b == 7), "what's kept, over the file");
-        assert_eq!(trashed.lent("t"), BTreeMap::from([(0, vec![0b1000_0000])]), "lent: the file holds none of it");
-        assert!(!trashed.marks("t").holds(0, 0), "the file's own are zeros");
+        assert_eq!(store.lent("t"), BTreeMap::from([(0, vec![0b1000_0000])]), "lent: the file holds none of it");
+        assert!(!store.marks("t").holds(0, 0), "the file's own are zeros");
     }
 
     /// A read that fails other than at the file's end marks the file unreadable; one of its neighbours
@@ -1161,11 +1119,11 @@ mod tests {
         let (readable, unreadable) = (dir.path().join("a.bin"), dir.path().join("folder"));
         std::fs::write(&readable, vec![1; BLOCK as usize]).unwrap();
         std::fs::create_dir(&unreadable).unwrap(); // opens, reads as EISDIR
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&readable, BLOCK), (&unreadable, BLOCK)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 2 * BLOCK, &[(&readable, BLOCK), (&unreadable, BLOCK)], false);
         files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
         assert!(files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).is_err());
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.is_unreadable(0), marks.is_unreadable(1)), (false, true));
     }
 
@@ -1177,28 +1135,28 @@ mod tests {
         let (a, b) = (dir.path().join("a.bin"), dir.path().join("b.bin"));
         std::fs::write(&a, vec![1; BLOCK as usize]).unwrap();
         std::fs::write(&b, vec![0; BLOCK as usize]).unwrap();
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&a, BLOCK), (&b, BLOCK)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 2 * BLOCK, &[(&a, BLOCK), (&b, BLOCK)], false);
         files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
         files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).unwrap();
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.holds(0, 0), marks.filled(0, 0)), (true, false), "the first file's block: the other is zeros");
         assert_eq!((marks.holds(1, 0), marks.filled(1, 0)), (false, false), "the second's is zeros");
         // A block the neighbour shares, absent: not filled for the file that holds all of its half of it.
         let absent = dir.path().join("absent.bin");
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), BLOCK, &[(&a, BLOCK / 2), (&absent, BLOCK / 2)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), BLOCK, &[(&a, BLOCK / 2), (&absent, BLOCK / 2)], false);
         files.pread_exact(0, 0, &mut vec![0; BLOCK as usize / 2]).unwrap();
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert!(!marks.filled(0, 0), "its neighbour's half of the block is nowhere");
         assert!(marks.held(0, 0), "strict: its own half of the block holds a byte, whoever's it is (#858)");
         // The second holds bytes too, as a neighbour that's there does.
         std::fs::write(&b, vec![1; BLOCK as usize]).unwrap();
-        let trashed = Trashed::default();
-        let files = marked(&trashed, dir.path(), 2 * BLOCK, &[(&a, BLOCK), (&b, BLOCK)], false);
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 2 * BLOCK, &[(&a, BLOCK), (&b, BLOCK)], false);
         files.pread_exact(0, 0, &mut vec![0; BLOCK as usize]).unwrap();
         files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).unwrap();
-        let marks = trashed.marks("t");
+        let marks = store.marks("t");
         assert_eq!((marks.filled(0, 0), marks.filled(1, 0)), (true, true), "every block of the piece holds a byte");
     }
 
@@ -1208,7 +1166,7 @@ mod tests {
     fn a_write_of_nothing_makes_no_file_nor_folder() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("folder/deeper/off.bin");
-        let files = absent(&Trashed::default(), dir.path(), &path);
+        let files = absent(&Storage::default(), dir.path(), &path);
         files.pwrite_all(0, 0, &[]).unwrap();
         files.pwrite_all(0, 7, &[]).unwrap();
         assert_eq!(files.pwrite_all_vectored(0, 0, [std::io::IoSlice::new(&[]), std::io::IoSlice::new(&[])]).unwrap(), 0);
@@ -1220,7 +1178,7 @@ mod tests {
     fn a_vectored_write_of_one_empty_slice_and_one_not_is_made() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("folder/off.bin");
-        let files = absent(&Trashed::default(), dir.path(), &path);
+        let files = absent(&Storage::default(), dir.path(), &path);
         let n = files.pwrite_all_vectored(0, 2, [std::io::IoSlice::new(&[]), std::io::IoSlice::new(b"ab")]).unwrap();
         assert_eq!(n, 2);
         assert_eq!(std::fs::read(&path).unwrap(), b"\0\0ab");
@@ -1238,12 +1196,12 @@ mod tests {
         let (path, absent) = (dir.path().join("a.bin"), dir.path().join("folder/b.bin"));
         std::fs::write(&path, [1; 10]).unwrap();
         let gate = Arc::new(super::super::files::Gate::default());
-        let trashed = Trashed::default().with_hook(Arc::new({
+        let store = Storage::default().with_hook(Arc::new({
             let gate = gate.clone();
             move |at| if at == At::Length { gate.wait() } else { Default::default() }
         }));
-        let mut files = trashed.storage("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
-        files.files = trashed
+        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        files.files = store
             .torrent("t")
             .slots
             .open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap())), (Some(absent.clone()), Opened::Closed(None))]);
@@ -1313,16 +1271,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let trashed = kept(dir.path());
-        let files = storage(&trashed, dir.path(), &path);
+        let store = kept(dir.path());
+        let files = storage(&store, dir.path(), &path);
         let panics: Trash = Arc::new(Panics);
-        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| take(&trashed, &panics, dir.path(), &path)));
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| take(&store, &panics, dir.path(), &path)));
         assert!(panicked.is_err());
         // The storage, and the next move, go on.
         files.pwrite_all(0, 0, &[2; 10]).unwrap();
         files.ensure_file_length(0, 100).unwrap();
         assert_eq!(std::fs::read(&path).unwrap()[..10], [2; 10]);
-        take(&trashed, &bin(dir.path()), dir.path(), &path);
+        take(&store, &bin(dir.path()), dir.path(), &path);
         assert!(!path.exists());
     }
 }

@@ -45,8 +45,8 @@ use super::super::files;
 use super::super::notes::{self, Identity};
 use super::super::probes;
 use super::super::reuse;
+use super::super::storage::Storage;
 use super::super::store::Record;
-use super::super::trashed::Trashed;
 use super::super::undo::Stash;
 use super::{Actor, Event, Message, Notes, Phase, lib};
 
@@ -95,13 +95,13 @@ pub(in super::super) type Wanted = BTreeMap<String, BTreeSet<usize>>;
 /// closes the files the torrent is missing that were deleted by hand, there and
 /// then, so their space is freed at once, and the actor never touches the disk for it.
 pub(super) fn watch(
-    trashed: Trashed,
+    storage: Storage,
     wanted: tokio::sync::watch::Receiver<Wanted>,
     every: Duration,
     listening: impl Fn() -> bool + Send + Sync + 'static,
 ) {
     let probe: probes::Probe<String, BTreeSet<usize>, BTreeSet<usize>> =
-        Arc::new(move |hash, closable| trashed.close_deleted(hash, closable));
+        Arc::new(move |hash, closable| storage.close_deleted(hash, closable));
     probes::watch(probe, wanted, every, move |_, _| listening());
 }
 
@@ -506,7 +506,7 @@ fn make_stub(
     if pieces.is_empty() {
         return None;
     }
-    super::super::trashed::make_folders(destination, stub.parent()?).ok()?;
+    super::super::storage::make_folders(destination, stub.parent()?).ok()?;
     if std::fs::symlink_metadata(stub).is_ok_and(|m| m.is_file()) {
         std::fs::remove_file(stub).ok()?;
     }
@@ -546,7 +546,7 @@ fn drop_stub(read: &OffRead) {
 /// be added back (rule 6): a file read always (stubbed, its storage reads the stub; or noted anew, without
 /// a piece librqbit has that doesn't hash); one gone if librqbit has any of it, or may write its part of a
 /// piece it shares with a file the torrent gets, which its storage then makes only at its stub
-/// (`trashed::Files::write`). Else its stub is only marked.
+/// (`storage::Files::write`). Else its stub is only marked.
 fn takes_out(torrent: &super::Torrent, index: usize, change: &OffChange) -> bool {
     let Some(info) = &torrent.record.info else { return false };
     let Some(file) = info.files.get(index) else { return false };

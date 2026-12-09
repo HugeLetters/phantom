@@ -26,6 +26,7 @@ mod default_folder;
 mod drives;
 mod files;
 mod held;
+mod hold;
 mod machine;
 #[cfg(test)]
 mod model_tests;
@@ -40,9 +41,9 @@ mod reuse;
 mod slots;
 mod snapshot;
 mod space;
+mod storage;
 mod store;
 mod trash;
-mod trashed;
 mod undo;
 
 pub use trash::{Trash, system as system_trash};
@@ -225,7 +226,7 @@ impl Engine {
         }
         let guard = guard.keeping_parts_in(parts::dir(&data_dir));
         // What's kept aside of a torrent neither listed nor on the stack goes.
-        guard.trashed().keep_parts_of(&undo, &records.iter().map(|r| r.info_hash.clone()).collect());
+        guard.storage().keep_parts_of(&undo, &records.iter().map(|r| r.info_hash.clone()).collect());
         let unavailable = unavailable_at_start(&records);
         actor::checks_at_start(&mut records, &session_folder, &unavailable);
         let session = Session::new_with_opts(

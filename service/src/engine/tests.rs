@@ -6186,11 +6186,11 @@ async fn a_file_deleted_by_hand_is_closed_at_once_off_the_actor() {
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     let deleted = file(dir.path(), "b.bin");
-    let open = super::trashed::open_on(&deleted);
+    let open = super::storage::open_on(&deleted);
     assert!(open() > 0, "librqbit has it open");
     // Another moved elsewhere by hand: missing too, but its space is where it went.
     let (moved, away) = (file(dir.path(), "c.bin"), dir.path().join("c-moved.bin"));
-    let open_moved = super::trashed::open_on(&moved);
+    let open_moved = super::storage::open_on(&moved);
     gate.hold(true);
     std::fs::rename(&moved, &away).unwrap();
     std::fs::remove_file(&deleted).unwrap();

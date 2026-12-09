@@ -207,11 +207,11 @@ async fn moved_by_hand_in_use_as_its_set_normal_while_running() {
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until(&engine, id, |s| *s == Status::Seeding).await;
     engine.inspect(|a| a.letting_go_held = true).await;
-    let trashed = engine.inspect(move |a| (a.guard.trashed().clone(), a.torrents[&id].record.info_hash.clone())).await;
+    let storage = engine.inspect(move |a| (a.guard.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
     let (in_use, held) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let using = std::thread::spawn(move || {
-        trashed.0.in_use(&trashed.1, || {
+        storage.0.in_use(&storage.1, || {
             in_use.send(()).unwrap();
             let _ = released.recv();
         })
