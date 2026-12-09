@@ -219,7 +219,9 @@ impl Service {
     }
 }
 
-#[tokio::main]
+// Two workers, not one per core (#937): more cost threads and memory and saved no CPU. Anything that
+// waits on the disk steps off its worker (`block_in_place`, `spawn_blocking`, a drive's own thread).
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 pub async fn main() -> Result<()> {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
