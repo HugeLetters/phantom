@@ -862,6 +862,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
                 .with_actions(vec![model::retry::restart()]),
         );
     }),
+    // Before #367's second part: Open settings alone.
+    ("notice-setting-failed-before", |s| {
+        s.service = Box::new(demo_service());
+        let list = display::notice::Listing::new("Listen port", display::sentence("the torrents didn't start again"));
+        s.bar.tell(
+            Notice::error(display::settings::setting_not_changed())
+                .with_listing(list)
+                .with_actions(vec![model::retry::open_settings("listen_port")]),
+        );
+    }),
     ("notice-setting-failed", |s| {
         s.service = Box::new(demo_service());
         let list = display::notice::Listing::new("Listen port", display::sentence("the torrents didn't start again"));
@@ -874,7 +884,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-delete-no-trash", |s| no_trash_notice(s, true)),
     ("notice-delete-no-trash-before", |s| no_trash_notice(s, false)),
     // An undo the connection failed: Try again; the -before one has none.
-    ("notice-undo-failed", |s| undo_failed_notice(s, true)),
+    // Remove, then press the bar's Undo and the notice: the connection fails the undo (a script does the presses).
+    ("notice-undo-failed", |s| {
+        listed(s, demo_service().losing_undos(1));
+        s.table.select("4");
+        model::remove_selected(s, false);
+    }),
     ("notice-undo-failed-before", |s| undo_failed_notice(s, false)),
     // A failed Open of a file of torrent 1: Show folder, then Check.
     ("notice-open-check", |s| {
@@ -1570,9 +1585,9 @@ fn no_trash_notice(s: &mut Phantom, buttons: bool) {
 /// An undo whose connection failed, with Try again or without. The entry is the app's own, listed.
 fn undo_failed_notice(s: &mut Phantom, buttons: bool) {
     listed(s, demo_service());
-    s.table.select("4");
-    model::remove_selected(s, false);
-    let seq = s.undo.iter().map(|u| u.seq).max().unwrap_or(1);
+    // A Remove of its own on the stack, whose undo the lost connection didn't reach.
+    let seq = 99;
+    s.changes.state.list.push(crate::changes::machine::Change::Action { seq, press: crate::changes::machine::Press::No });
     let list = notice::Listing::new("", display::sentence("the connection to the service was lost"));
     let actions = if buttons { vec![model::retry::undo(seq)] } else { Vec::new() };
     s.bar.tell(Notice::error(display::undo::undo_failed()).with_listing(list).with_actions(actions));
