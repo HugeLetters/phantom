@@ -44,9 +44,9 @@ pub enum UndoOff {
     PastLimit,
     /// Its undo was refused, for this reason.
     Refused(CantUndo),
-    /// A Move to Trash whose torrent moved to another folder since (#24): its files stay in the
-    /// Trash.
-    Moved,
+    /// A Move or a Replace of its torrent came since (#1032), or its undo was refused as its files'
+    /// paths changed: what's in the Trash stays there.
+    Changed,
 }
 
 /// `torrents` are the ones the app knows by name, for a refusal about one.
@@ -57,7 +57,7 @@ pub fn undo_off(why: &UndoOff, torrents: &[proto::Named]) -> String {
             format!("Only the last {} Removes, Deletes, Moves to Trash and Renames can be undone", proto::UNDO_DEPTH)
         }
         UndoOff::Refused(why) => couldnt_undo(&cant_undo_why(why, torrents)),
-        UndoOff::Moved => "Moved to another folder since".into(),
+        UndoOff::Changed => "Changed since".into(),
     }
 }
 
@@ -256,8 +256,7 @@ pub(super) fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> String
         CantUndo::NotInTrash { path } => format!("{} isn't in the Trash any more", path.display()),
         CantUndo::PathTaken { path } => format!("something else is at {} now", path.display()),
         CantUndo::NotAFolder { path } => format!("{} isn't a folder: a link or a file is there now", path.display()),
-        CantUndo::Moved => "it moved to another folder since".into(),
-        CantUndo::Busy => "it's being moved to another folder now".into(),
+        CantUndo::Changed => "something changed since".into(),
         CantUndo::NoDestination => "Phantom doesn't know where its files go".into(),
         CantUndo::NotKept => "what Phantom kept of it can't be read".into(),
         CantUndo::AddFailed { detail } => format!("adding it again failed ({detail})"),

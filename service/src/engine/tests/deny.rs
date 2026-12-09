@@ -505,6 +505,35 @@ async fn replace_moves_the_persons_file_to_the_trash_and_downloads_the_torrents(
     engine.stop().await;
 }
 
+/// #1032: a torrent's undo entries are a chain, and Replace ends it: as it comes, it drops every entry
+/// of its torrent (changed), and nothing else's.
+#[tokio::test(flavor = "multi_thread")]
+async fn replace_drops_every_undo_entry_of_its_torrent_and_nothing_else() {
+    let dir = temp();
+    let (_seeder, source, _, b) = pack(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/a.bin"), bytes(3 * PIECE, 0x5a)).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source, false).await.unwrap().id;
+    let other = add(&engine, &downloads, torrent_file("other.bin"), true).await.unwrap().id;
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let ib = index_of(&engine, id, "b.bin").await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![ib] }).await.unwrap();
+    engine.command(other, TorrentCommand::Remove).await.unwrap();
+    let stack = super::seqs(&engine);
+    assert_eq!(stack.len(), 2, "the Move to Trash and the Remove");
+    let [trashed, removed] = [stack[0], stack[1]];
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+
+    engine.command(id, TorrentCommand::Replace).await.unwrap();
+    assert_eq!(super::seqs(&engine), [removed], "only its torrent's left");
+    let left = super::left(&engine);
+    assert!(left.contains(&proto::Left { seq: trashed, why: proto::Leave::Changed }), "{left:?}");
+    engine.stop().await;
+}
+
 /// Resume at Files don't match asks first (rule 4): a bare Resume is refused with `AsksFirst`, whatever
 /// is wanted, and moves nothing; Replace, which answers yes, also sets it running: one the person paused
 /// downloads the torrent's files, where a Replace used to keep it paused.

@@ -32,7 +32,6 @@ struct Entry {
     items: u8,
     partial: bool,
     files: bool,
-    renames: bool,
 }
 
 impl Undoes for Entry {
@@ -41,22 +40,22 @@ impl Undoes for Entry {
     }
 
     fn named(&self) -> (proto::UndoAction, proto::Named) {
-        let action = if self.renames { proto::UndoAction::Rename } else { proto::UndoAction::Delete };
-        (action, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
-    }
-
-    fn files(&self) -> bool {
-        self.files
+        (proto::UndoAction::Delete, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
     }
 }
 
-/// A command waiting its turn: `Cmd(2)` runs alone, as a Move does (#270).
+/// A command waiting its turn: `Cmd(2)` runs alone, as a Move does (#270); it and `Cmd(3)`, as
+/// Replace does, end their torrent's chain (#1032).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Cmd(u8);
 
 impl Serial for Cmd {
     fn serial(&self) -> bool {
         self.0 == 2
+    }
+
+    fn ends_chain(&self) -> bool {
+        matches!(self.0, 2 | 3)
     }
 }
 
@@ -86,12 +85,17 @@ fn alone(torrent: TorrentId) -> E {
     Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, Cmd(2)) })
 }
 
+/// A Replace of `torrent`: it ends its chain, and waits its turn as any command.
+fn replace(torrent: TorrentId) -> E {
+    Event::Observed(Observed::Arrived { seq: 0, what: Arrival::Command(torrent, Cmd(3)) })
+}
+
 fn dequeue(torrent: TorrentId) -> E {
     Event::Command(Command::Dequeue(torrent))
 }
 
 fn entry(torrent: TorrentId, items: u8) -> Entry {
-    Entry { torrent, items, partial: false, files: false, renames: false }
+    Entry { torrent, items, partial: false, files: false }
 }
 
 fn finished(seq: u64, t: TorrentId, items: u8) -> E {
@@ -112,10 +116,6 @@ fn rewritten(seq: u64, torrent: TorrentId) -> E {
 
 const UNDO: E = Event::Command(Command::Undo);
 const RESTARTING: E = Event::Observed(Observed::Restarting);
-
-fn refuse() -> E {
-    Event::Command(Command::Refuse(CantUndo::Busy))
-}
 
 /// The state `events` make from none.
 fn after(events: &[E]) -> S {
@@ -186,7 +186,7 @@ fn torrent() -> impl Strategy<Value = TorrentId> {
 
 fn entries(torrent: TorrentId) -> impl Strategy<Value = Option<Entry>> {
     prop_oneof![1 => Just(None), 4 => (1..=3u8, any::<bool>(), any::<bool>()).prop_map(move |(items, partial, files)| {
-        Some(Entry { torrent, items, partial: partial && !files, files, renames: false })
+        Some(Entry { torrent, items, partial: partial && !files, files })
     })]
 }
 
@@ -209,9 +209,8 @@ fn generated_events() -> impl Strategy<Value = E> {
 
 every!(Event<Run, Entry, Cmd> {
     Event::Command(Command::Undo) => [UNDO],
-    Event::Command(Command::Refuse(_)) => [refuse()],
     Event::Command(Command::Dequeue(_)) => [1, 2, 3].map(dequeue),
-    Event::Observed(Observed::Arrived { .. }) => [action(&[1]), action(&[1, 2]), action(&[]), command(2), alone(1), alone(2)],
+    Event::Observed(Observed::Arrived { .. }) => [action(&[1]), action(&[1, 2]), action(&[]), command(2), alone(1), alone(2), replace(1), replace(2)],
     Event::Observed(Observed::Moved(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Moved(seq, t, Run(1, false))))),
     Event::Observed(Observed::Rewritten { .. }) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| rewritten(seq, t))),
     Event::Observed(Observed::Finished(..)) => [1, 2, 3, 4, 99]
@@ -225,7 +224,6 @@ every!(Event<Run, Entry, Cmd> {
     Event::Observed(Observed::Back { .. }) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| {
         [1, 2].map(|torrent| Event::Observed(Observed::Back { seq, torrent, stayed: stayed(torrent) }))
     }),
-    Event::Observed(Observed::Moving(_)) => [1, 2].map(|t| Event::Observed(Observed::Moving(t))),
     Event::Observed(Observed::Stopping) => [Event::Observed(Observed::Stopping)],
     Event::Observed(Observed::Restarting) => [RESTARTING],
     Event::Observed(Observed::Restarted { .. }) => [on(&[]), on(&[1]), on(&[2, 3])].map(|touched| Event::Observed(Observed::Restarted { touched })),
@@ -378,22 +376,6 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "⌘Z refused at once on a committed action (its undo can't run now: #331) takes it off the stack, refused for why; \
-                   nothing else changes",
-            when: |s, e| *e == refuse() && s.top().is_some_and(|p| p.done.is_some()),
-            then: |s, _, out| {
-                let (Ok(out), Some(top)) = (out, s.top()) else { return false };
-                out.stack[..] == s.stack[..s.stack.len() - 1]
-                    && out.steps == s.steps
-                    && new_left(s, out) == [left(top.seq, Leave::Refused { why: CantUndo::Busy })]
-            },
-        },
-        Row {
-            says: "⌘Z refused at once on anything but a committed action is an Undo",
-            when: |s, e| *e == refuse() && !s.top().is_some_and(|p| p.done.is_some()),
-            then: |s, _, out| *out == decide(s, &UNDO),
-        },
-        Row {
             says: "⌘Z on an action queued drops it: off the stack and its lanes",
             when: |s, e| *e == UNDO && s.top().is_some_and(|p| s.steps.get(&p.seq).is_some_and(|st| st.phase == StepPhase::Queued)),
             then: |s, _, out| {
@@ -429,7 +411,8 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             then: |_, _, out| *out == Err(Refusal::NotWaiting),
         },
         Row {
-            says: "a step arrives at the end of each of its lanes, a part per torrent; an action on top of the stack too, one entry",
+            says: "a step arrives at the end of each of its lanes, a part per torrent; an action on top of the stack too, one entry; \
+                   a command that ends its torrent's chain (a Move, a Replace) takes every entry of that torrent off the stack, changed (#1032)",
             when: |_, e| match e {
                 Event::Observed(Observed::Arrived { what: Arrival::Action(parts), .. }) => !parts.is_empty(),
                 Event::Observed(Observed::Arrived { what: Arrival::Command(..), .. }) => true,
@@ -446,7 +429,16 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                             out.top().is_some_and(|p| p.seq == seq && p.done.is_none() && p.torrents == parts.keys().copied().collect());
                         (fresh && out.steps[&seq].what == What::Action(doing), parts.keys().copied().collect())
                     }
-                    Arrival::Command(t, _) => (out.stack == s.stack, on(&[*t])),
+                    Arrival::Command(t, c) => {
+                        let kept = s.stack.iter().filter(|p| !c.ends_chain() || !p.torrents.contains(t));
+                        (out.stack.iter().eq(kept), on(&[*t]))
+                    }
+                };
+                let changed: Vec<Left> = match what {
+                    Arrival::Command(t, c) if c.ends_chain() => {
+                        s.stack.iter().filter(|p| p.torrents.contains(t)).map(|p| left(p.seq, Leave::Changed)).collect()
+                    }
+                    Arrival::Command(..) | Arrival::Action(_) => Vec::new(),
                 };
                 // One that runs alone joins its lane only at its turn: none other before it, no restart.
                 let lanes = match what {
@@ -457,7 +449,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 let pushed = usize::from(matches!(what, Arrival::Action(_)));
                 let over = (s.stack.len() + pushed).saturating_sub(DEPTH);
                 let aged: Vec<Left> = s.stack.iter().take(over).map(|p| left(p.seq, Leave::Aged)).collect();
-                stacked && new_left(s, out) == aged && out.steps[&seq].torrents == torrents && lanes
+                stacked && new_left(s, out) == [aged, changed].concat() && out.steps[&seq].torrents == torrents && lanes
             },
         },
         Row {
@@ -680,33 +672,6 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             then: |s, _, out| out.as_ref() == Ok(s),
         },
         Row {
-            says: "a torrent's files moving drop the parts of committed entries that put files of it back from the Trash; an entry left with none leaves, moved; nothing else changes",
-            when: |_, e| matches!(e, Event::Observed(Observed::Moving(_))),
-            then: |s, e, out| {
-                let (Event::Observed(Observed::Moving(t)), Ok(out)) = (e, out) else { return false };
-                let mut moved = Vec::new();
-                let want: Stacked = s
-                    .stack
-                    .iter()
-                    .filter_map(|p| match &p.done {
-                        Some(done) if done.get(t).is_some_and(|e| e.files) => {
-                            let kept: BTreeMap<TorrentId, Entry> = done.iter().filter(|(u, _)| *u != t).map(|(u, e)| (*u, *e)).collect();
-                            if kept.is_empty() {
-                                moved.push(left(p.seq, Leave::Moved));
-                                return None;
-                            }
-                            Some((p.seq, kept.keys().copied().collect(), Some(kept)))
-                        }
-                        _ => Some((p.seq, p.torrents.clone(), p.done.clone())),
-                    })
-                    .collect();
-                out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
-                    && out.steps == s.steps
-                    && out.lanes == s.lanes
-                    && new_left(s, out) == moved
-            },
-        },
-        Row {
             says: "a restart for new settings begun: Moves that haven't started leave their lanes and wait; nothing else changes but what runs",
             when: |_, e| *e == RESTARTING,
             then: |s, _, out| {
@@ -835,7 +800,7 @@ fn decide_always() -> Vec<DecideRow<M>> {
         }),
         Row::always("what's on the stack stays, or leaves with a reason: no entry just goes", |s, e, out| {
             let Ok(out) = out else { return true };
-            let undid = matches!(e, Event::Command(Command::Undo | Command::Refuse(_)));
+            let undid = *e == UNDO;
             s.stack.iter().all(|p| {
                 out.stack.iter().any(|q| q.seq == p.seq)
                     || out.left.iter().any(|l| l.seq == p.seq)
@@ -843,8 +808,18 @@ fn decide_always() -> Vec<DecideRow<M>> {
                     || (undid && s.top().is_some_and(|t| t.seq == p.seq))
             })
         }),
+        Row::always("an entry leaves changed only as a Move or a Replace of one of its torrents arrives (#1032)", |s, e, out| {
+            let Ok(out) = out else { return true };
+            let changed = new_left(s, out).iter().filter(|l| l.why == Leave::Changed).count();
+            match e {
+                Event::Observed(Observed::Arrived { what: Arrival::Command(t, c), .. }) if c.ends_chain() => {
+                    changed == s.stack.iter().filter(|p| p.torrents.contains(t)).count()
+                }
+                _ => changed == 0,
+            }
+        }),
         Row::always("⌘Z takes the newest action left, all of it", |s, e, out| match (e, out) {
-            (Event::Command(Command::Undo | Command::Refuse(_)), Ok(out)) => {
+            (Event::Command(Command::Undo), Ok(out)) => {
                 out.stack.iter().map(|p| p.seq).eq(s.stack[..s.stack.len() - 1].iter().map(|p| p.seq))
             }
             _ => true,
@@ -949,6 +924,8 @@ enum Op {
     Restart,
     /// A Move of the torrent, which runs alone (#270).
     Alone(TorrentId),
+    /// A Replace of the torrent: like a Move, it ends its chain (#1032).
+    Replace(TorrentId),
     /// Cancel move of the torrent.
     Dequeue(TorrentId),
     /// An engine restart for new settings begins.
@@ -1042,6 +1019,7 @@ impl Sim {
             Op::Trash(t) => self.arrive(Arrival::Action(BTreeMap::from([(*t, Run(0, true))]))),
             Op::Command(t) => self.arrive(Arrival::Command(*t, Cmd(0))),
             Op::Alone(t) => self.arrive(Arrival::Command(*t, Cmd(2))),
+            Op::Replace(t) => self.arrive(Arrival::Command(*t, Cmd(3))),
             Op::Dequeue(t) => self.apply(&dequeue(*t)),
             Op::Restarting => self.apply(&RESTARTING),
             Op::Undo => self.apply(&UNDO),
@@ -1066,14 +1044,6 @@ impl Sim {
                     _ => self.ends(seq, t, true),
                 }
             }
-        }
-    }
-
-    /// Every part under way moves an item and ends, until none is left.
-    fn drain_moving(&mut self) {
-        while let Some(&(seq, t)) = self.underway().first() {
-            self.moves(seq, t);
-            self.ends(seq, t, false);
         }
     }
 
@@ -1310,11 +1280,13 @@ proptest! {
     }
 }
 
-/// Moves among everything else: where Cancel move and a Rename's Undo have something to decide.
+/// Moves among everything else: where Cancel move has something to decide, and chains end.
 fn around_moves() -> impl Strategy<Value = Vec<Op>> {
     prop::collection::vec(
         prop_oneof![
             4 => (0u64..3).prop_map(Op::Alone),
+            1 => (0u64..3).prop_map(Op::Replace),
+            1 => (0u64..3).prop_map(Op::Dequeue),
             4 => (0usize..6).prop_map(Op::End),
             2 => torrents().prop_map(Op::Action),
             1 => (0u64..3).prop_map(Op::Trash),
@@ -1351,41 +1323,25 @@ proptest! {
         };
         prop_assert_eq!(view::cancel_move_refusal(&s, listed, torrent), want, "{:?}", s);
     }
+}
 
-    /// A Rename's Undo would wait just when its torrent is moving, or the undo, if it ran, would
-    /// queue behind a Move on its lane. No other action's Undo is refused for it.
+proptest! {
+    /// A torrent's entries are a chain (#1032): after any sequence, no entry on the stack has a
+    /// Move or a Replace of one of its torrents arriving after it, the Move cancelled or not.
     #[test]
-    fn a_rename_would_wait_when_its_undo_would_queue_behind_a_move(
-        before in around_moves(),
-        acted in torrents(),
-        since in prop::collection::vec(
-            prop_oneof![3 => (0u64..3).prop_map(Op::Alone), 1 => (0u64..3).prop_map(Op::Command), 2 => (0usize..6).prop_map(Op::End)],
-            0..6,
-        ),
-        renames in any::<bool>(),
-        moving in prop_oneof![3 => Just(BTreeSet::new()), 1 => torrents()],
-    ) {
-        // An action that moved something, then what came for the torrents since.
+    fn no_entry_stays_behind_a_move_or_a_replace_of_its_torrents(ops in around_moves()) {
         let mut sim = Sim::default();
-        before.iter().for_each(|op| sim.run(op));
-        sim.run(&Op::Action(acted));
-        sim.drain_moving();
-        since.iter().for_each(|op| sim.run(op));
-        let mut s = sim.state;
-        let Some(done) = s.stack.last_mut().and_then(|p| p.done.as_mut()) else {
-            prop_assert!(!rename_would_wait(&s, |_| true), "nothing committed on top: {:?}", s);
-            return Ok(());
-        };
-        done.values_mut().for_each(|e| e.renames = renames);
-        let torrents: Vec<TorrentId> = done.keys().copied().collect();
-        let undone = decide(&s, &UNDO).unwrap();
-        let undo = *undone.steps.keys().last().unwrap();
-        let behind = torrents.iter().any(|t| {
-            let ahead = undone.lanes[t].iter().take_while(|seq| **seq != undo);
-            ahead.into_iter().any(|seq| undone.steps[seq].alone())
-        });
-        let want = renames && (behind || torrents.iter().any(|t| moving.contains(t)));
-        prop_assert_eq!(rename_would_wait(&s, |t| moving.contains(&t)), want, "{:?}", s);
+        let mut ends: Vec<(u64, TorrentId)> = Vec::new();
+        for op in &ops {
+            sim.run(op);
+            if let Op::Alone(t) | Op::Replace(t) = op {
+                ends.push((sim.state.last_seq(), *t));
+            }
+        }
+        for p in &sim.state.stack {
+            let after = ends.iter().find(|(seq, t)| *seq > p.seq && p.torrents.contains(t));
+            prop_assert!(after.is_none(), "entry {} on {:?} behind {:?}: {:?}", p.seq, p.torrents, after, sim.state);
+        }
     }
 }
 
@@ -1563,17 +1519,19 @@ fn a_torrent_back_is_free_while_another_part_of_its_undo_runs() {
     assert!(view::put_back_why(&s, 2).is_some() && !view::put_back_why(&s, 1).is_some());
 }
 
-/// #468's review: ⌘Z on a Move to Trash while a Move of its torrent runs. Its undo waits behind the
-/// Move on the lane, and the torrent's commands are refused as the Move's (Moving), not as being put
-/// back: at its turn the undo is refused as moved. Once the Move is over, the undo runs, and they're
-/// refused as being put back.
+/// #468's review, #1032: a Move to Trash that came while a Move of its torrent waited its turn behind
+/// another's ran first, and stays: the Move came before it. ⌘Z on it once that Move runs: its undo
+/// waits behind the Move on the lane, and the torrent's commands are refused as the Move's (Moving),
+/// not as being put back. Once the Move is over, the undo runs (the actor refuses it, its files' paths
+/// changed), and they're refused as being put back.
 #[test]
 fn an_undo_behind_a_move_of_its_torrent_refuses_as_the_move() {
-    let s = after(&[action(&[1]), trashed(1, 1), alone(1), UNDO]);
-    assert_eq!(s.steps[&2].phase, StepPhase::Running, "the Move runs");
-    assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![2, 3]), "the undo behind it");
+    let before = [alone(2), alone(1), to_trash(1), trashed(3, 1), finished(1, 2, 0), UNDO];
+    let s = after(&before);
+    assert_eq!(s.steps[&2].phase, StepPhase::Running, "the Move of 1 runs");
+    assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![2, 4]), "the undo behind it");
     assert_eq!(view::put_back_why(&s, 1), Some(proto::TorrentRefusal::Moving));
-    let s = after(&[action(&[1]), trashed(1, 1), alone(1), UNDO, finished(2, 1, 0)]);
+    let s = after(&[&before[..], &[finished(2, 1, 0)]].concat());
     assert_eq!(view::put_back_why(&s, 1), Some(proto::TorrentRefusal::BeingPutBack), "the Move over, the undo runs");
 }
 
@@ -1659,8 +1617,8 @@ fn a_file_trash_is_undone_only_where_trashing_files_would_do_something() {
 
 /// A Rename's undo refused as a Rename is says why in Undo's words, one row per refusal (and per
 /// reason a Rename isn't done): a name or a path taken (the person's file at one of its paths: an
-/// undo asks nothing, Q2 of ADR 0015's step 5), the torrent busy, its destination away; the rest as
-/// the refusal itself.
+/// undo asks nothing, Q2 of ADR 0015's step 5), its destination away; the rest as the refusal
+/// itself.
 #[test]
 fn a_renames_undo_refused_says_why_in_undos_words() {
     use proto::{Action, Kept, KeptWhy, Named, NotMoved, TorrentRefusal as R, Unavailable};
@@ -1683,9 +1641,6 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
             Some(CantUndo::Destination { reason: reason.clone() }),
         ),
         (not_renamed(NotMoved::Unavailable { reason: reason.clone() }), Some(CantUndo::Destination { reason })),
-        (R::Moving, Some(CantUndo::Busy)),
-        (R::WaitingToMove, Some(CantUndo::Busy)),
-        (R::BeingPutBack, Some(CantUndo::Busy)),
         (not_renamed(NotMoved::NotAFolder { path: path("/to/t") }), Some(CantUndo::NotAFolder { path: path("/to/t") })),
         // As the refusal itself.
         (not_renamed(NotMoved::Cancelled), None),
@@ -1707,6 +1662,11 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
         (R::OnlyNormalization, None),
         (R::ClashChanged { path: path("/to/t") }, None),
         (R::NotWaitingToMove, None),
+        // Never met: its undo runs on the lane before a Move of it, which dropped its entry as it
+        // came (#1032), and no two steps of a torrent run at once.
+        (R::Moving, None),
+        (R::WaitingToMove, None),
+        (R::BeingPutBack, None),
         (
             R::NotPlaced { files: vec!["a".into()], why: proto::NotPlaced::Failed { why: NotMoved::Taken { path: path("/to/t/a") } } },
             Some(CantUndo::PathTaken { path: path("/to/t/a") }),

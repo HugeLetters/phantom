@@ -198,13 +198,12 @@ pub enum Back {
         notes: BTreeMap<usize, Note>,
     },
     /// A Rename (#331): the torrent never left the list, and its undo renames it back to `name` on
-    /// disk, where it is then, as a Rename does: never over anything at that name. It does so only
-    /// while the torrent has the name `now` that this Rename gave it: one renamed since (and that
-    /// newer Rename's undo refused) is refused as moved.
-    Renamed { name: String, now: String },
-    /// A Place (#358): its undo places the files back where they `was`, as a Place does, asking no
-    /// clash, only while each is where this Place put it (`now`): one placed since is refused as moved.
-    Placed { was: Places, now: Places },
+    /// disk, from where it is and whatever name it has then (#1032), as a Rename does: never over
+    /// anything at that name.
+    Renamed { name: String },
+    /// A Place (#358): its undo places the files back where they `was`, from wherever they are then
+    /// (#1032), as a Place does, asking no clash.
+    Placed { was: Places },
 }
 
 /// What a torrent is added again from.

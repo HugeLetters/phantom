@@ -84,9 +84,6 @@ struct Tally {
 pub(super) enum Fact {
     /// Running action `seq` moved an item of torrent `id`: that part holds this now.
     Moved(u64, TorrentId, Running),
-    /// Torrent `id`'s files start moving to another destination (#24): what would put files of it
-    /// back from the Trash leaves the stack.
-    Moving(TorrentId),
     /// The service is stopping: what waits doesn't start, but the undos.
     Stopping,
     /// An engine restart for new settings begins: no Move waiting its turn starts.
@@ -213,7 +210,6 @@ impl Steps {
     pub(super) fn report(&mut self, fact: Fact) -> Vec<Answer> {
         let (observed, stopping) = match fact {
             Fact::Moved(seq, id, running) => (Observed::Moved(seq, id, running), false),
-            Fact::Moving(id) => (Observed::Moving(id), false),
             Fact::Stopping => (Observed::Stopping, true),
             Fact::Restarting => (Observed::Restarting, false),
             Fact::Restarted(touched) => (Observed::Restarted { touched }, false),
@@ -358,16 +354,6 @@ impl Steps {
                 Vec::new()
             }
         }
-    }
-
-    /// ⌘Z on a committed action whose undo can't run now and won't wait, for `why` (#331): it
-    /// leaves the stack refused, and the Undo's client hears why. On any other top, as [`Steps::undo`].
-    pub(super) fn refuse(&mut self, reply: UndoReply, why: proto::CantUndo) -> Vec<Answer> {
-        let Some(undo) = self.machine.top().filter(|p| p.done.is_some()).and_then(|p| undo::undoable(&self.machine, p.seq)) else {
-            return self.undo(reply);
-        };
-        self.decide(::undo::Event::Command(Command::Refuse(why.clone())));
-        vec![Answer::Undo(reply, Err(proto::Refusal::Undo { undo, why }.into()))]
     }
 
     /// What the actor starts or aborts now; it carries it out from then on.
@@ -914,14 +900,9 @@ impl Actor {
         }
     }
 
-    /// Undo ([`Steps::undo`]): the client hears once it's back, or why not. A Rename's whose
-    /// torrent is moving to another folder now is refused rather than wait for the move (#331).
+    /// Undo ([`Steps::undo`]): the client hears once it's back, or why not.
     pub(super) async fn undo(&mut self, reply: UndoReply) {
-        let moving = |id| self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. }));
-        let answers = match ::undo::rename_would_wait(self.steps.machine(), moving) {
-            true => self.steps.refuse(reply, proto::CantUndo::Busy),
-            false => self.steps.undo(reply),
-        };
+        let answers = self.steps.undo(reply);
         self.save_undo();
         self.deliver(answers);
         self.run_steps().await;

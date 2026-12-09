@@ -132,8 +132,6 @@ impl MemoryService {
         let adopted = self.files.get(&id).into_iter().flatten().filter(|_| adopts).map(|f| f.index).collect();
         self.moving
             .insert(id, Moving { seq, to: to.clone(), name: new_name.map(String::from), adopted, leaves: BTreeSet::new(), since: None });
-        // Undo can't put files of it back from the Trash any more: they'd go to the old destination.
-        self.decide(::undo::Observed::Moving(id));
         self.event(id, Event::Observed(Observation::MoveStarted { to: to.clone() }));
         if let Some(m) = self.machines.get_mut(&id) {
             m.librqbit = Pretend::Stopped;
@@ -482,7 +480,7 @@ mod tests {
         assert_eq!(row(&fake).location, Some(to("/Films/Album")), "moved, files of it in the Trash or not");
         let latest = fake.probe().latest().unwrap();
         assert!(latest.undo.is_empty(), "the Move to Trash left the stack");
-        assert_eq!(latest.left.last(), Some(&proto::Left { seq: trashed, why: proto::Leave::Moved }));
+        assert_eq!(latest.left.last(), Some(&proto::Left { seq: trashed, why: proto::Leave::Changed }));
         send(&mut fake, TorrentCommand::Move { to: AbsolutePath::new(super::super::downloads()).unwrap(), clash: None, name: None });
         fake.poll(4.1);
         fake.poll(7.0);

@@ -261,10 +261,6 @@ impl ::undo::Undoes for Left {
     fn named(&self) -> (UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.info.id, name: self.info.display_name().to_owned() })
     }
-
-    fn files(&self) -> bool {
-        self.trashed.is_some()
-    }
 }
 
 impl Left {
