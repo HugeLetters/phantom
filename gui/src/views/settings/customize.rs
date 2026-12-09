@@ -8,12 +8,12 @@
 
 use rune::{El, col, el, row};
 
-use super::HEX_WIDTH;
 use crate::model::settings::customize::{
     self, Customize, can_follow, close_picker, escape_picker, follow, open_picker, original, pick, shown, shown_on, submit_hex,
 };
 use crate::model::settings::{SettingsWindow, Side};
 use crate::theme::icon::{IconSetting, ThemeIcon, Tint, find};
+use crate::theme::oklab::Gamut;
 use crate::theme::preset::Appearance;
 use crate::ui::{FIELD_HEIGHT, Fit, Halves, PopupParts, Ui};
 
@@ -139,7 +139,6 @@ fn swatch(
         .text_field(control.clone(), &picker.field, &format!("{label} hex"))
         .on_edit(customize::field)
         .on_submit(|s: &mut SettingsWindow, _| submit_hex(s))
-        .width(HEX_WIDTH)
         .height(FIELD_HEIGHT)
         .build();
     // One that can't follow holds the button off for the row.
@@ -163,11 +162,13 @@ fn swatch(
         Some(half) => row().key(format!("{control}-follow-why")).help(not_followed(half)).child(follow_button),
     };
     let buttons = row().gap(ui.spacing().s3).child(original_button).child(follow_button);
-    let parts = PopupParts { field, button: buttons, lines: Vec::new(), most: Vec::new() };
+    let parts = PopupParts { field, switch: None, button: buttons, lines: Vec::new(), most: Vec::new() };
     ui.color_popup(
         &control,
         &swatch_key,
         picker.at,
+        // The icon is an sRGB picture: its colors are picked in sRGB on every screen.
+        Gamut::Srgb,
         parts,
         |s: &mut SettingsWindow, p| pick(s, p),
         close_picker,

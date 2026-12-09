@@ -361,9 +361,9 @@ mod tests {
                     expected.app_icon_settings = IconSettings::new();
                     TINTS.to_owned()
                 }
-                // A P3 tint past its range, as an older build reads one it can't (#470).
+                // A tint an older build wrote, a bare `[r, g, b]`: no migration, so it's reset.
                 16 => {
-                    file[TINTS] = json!({"phantom": {"dark": {"tile": {"display_p3": [0, 1.5, 0]}}}});
+                    file[TINTS] = json!({"phantom": {"dark": {"tile": [0, 150, 0]}}});
                     expected.app_icon_settings = IconSettings::new();
                     TINTS.to_owned()
                 }

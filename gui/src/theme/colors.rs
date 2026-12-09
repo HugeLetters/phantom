@@ -88,10 +88,11 @@ impl Colors {
 
 /// `color` as it looks over the opaque `behind`, in sRGB as Rune blends. For an edge: Rune draws a
 /// translucent border over its own element's fill, so one that's to take in what's around it is
-/// made opaque first.
+/// made opaque first. A channel past sRGB (a P3 color) keeps its sign through the curve, as Rune's
+/// wide-color window blends it.
 pub(crate) fn opaque_over(color: Color, behind: Color) -> Color {
-    let encode = |c: f32| if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    let decode = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let encode = |c: f32| c.signum() * if c.abs() <= 0.0031308 { c.abs() * 12.92 } else { 1.055 * c.abs().powf(1.0 / 2.4) - 0.055 };
+    let decode = |c: f32| c.signum() * if c.abs() <= 0.04045 { c.abs() / 12.92 } else { ((c.abs() + 0.055) / 1.055).powf(2.4) };
     let mix = |top: f32, under: f32| decode(encode(top) * color.a + encode(under) * (1.0 - color.a));
     Color { r: mix(color.r, behind.r), g: mix(color.g, behind.g), b: mix(color.b, behind.b), a: 1.0 }
 }

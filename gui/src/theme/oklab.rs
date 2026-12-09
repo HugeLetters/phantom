@@ -2,7 +2,8 @@
 //! Okhsl for the picker, WCAG 2 contrast, and the translucent ink that gives a picked color over a
 //! surface.
 //!
-//! A `rune::Color` holds linear sRGB; [`Rgb`] holds the color a person picks, sRGB bytes or a
+//! A `rune::Color` holds linear sRGB, extended: a color past sRGB (Display P3's) has channels past
+//! 0–1, which a wide-color window shows. [`Rgb`] holds the color a person picks, sRGB bytes or a
 //! Display P3 color past sRGB.
 
 use rune::Color;
@@ -20,10 +21,28 @@ pub fn decode(x: f32) -> f32 {
 }
 
 impl Rgb {
-    /// The bytes nearest `color`, opaque.
+    /// The color nearest `color`, opaque: its sRGB bytes when it fits sRGB (to half a byte), else
+    /// the Display P3 color nearest it, clipped to P3.
     pub fn of(color: Color) -> Rgb {
+        if !fits_srgb(color) {
+            let p3 = times(SRGB_TO_P3, [color.r, color.g, color.b].map(f64::from)).map(|c| encode_extended(c.clamp(0.0, 1.0)));
+            if let Some(rgb) = Rgb::display_p3(p3) {
+                return rgb;
+            }
+        }
         Rgb::Srgb([color.r, color.g, color.b].map(|c| (encode(c.clamp(0.0, 1.0)) * 255.0).round() as u8))
     }
+
+    /// The color as linear Display P3, each channel 0 to 1.
+    pub fn linear_p3(self) -> [f64; 3] {
+        let c = self.color();
+        times(SRGB_TO_P3, [c.r, c.g, c.b].map(f64::from)).map(|c| c.clamp(0.0, 1.0))
+    }
+}
+
+/// Whether `color` (linear sRGB, extended) is in sRGB: each channel's byte within 0–255.
+pub fn fits_srgb(color: Color) -> bool {
+    [color.r, color.g, color.b].iter().all(|c| (-0.5..255.5).contains(&(encode_extended(f64::from(*c)) * 255.0)))
 }
 
 /// The sRGB transfer, keeping the sign, so a channel past 0 or 1 (a color outside sRGB) encodes
@@ -62,7 +81,6 @@ pub fn p3_to_srgb(p3: [f64; 3]) -> [f64; 3] {
     times(P3_TO_SRGB, p3.map(decode_extended)).map(encode_extended)
 }
 
-#[cfg(test)]
 /// Encoded sRGB channels as encoded Display P3 ones.
 pub fn srgb_to_p3(srgb: [f64; 3]) -> [f64; 3] {
     times(SRGB_TO_P3, srgb.map(decode_extended)).map(encode_extended)
@@ -73,11 +91,20 @@ pub fn over(color: Color, under: Color) -> Color {
     super::colors::opaque_over(color, under)
 }
 
-/// `t` of the way from `a` to `b` in OKLab, opaque.
+/// `t` of the way from `a` to `b` in OKLab, opaque, clipped to Display P3. Two colors in sRGB
+/// mix as they always have, clipped to sRGB: every default is one, and stays bit for bit.
 pub fn lerp_oklab(a: Color, b: Color, t: f32) -> Color {
-    let ([la, aa, ba, _], [lb, ab, bb, _]) = (a.to_oklab(), b.to_oklab());
-    let m = |x: f32, y: f32| x + (y - x) * t;
-    Color::from_oklab([m(la, lb), m(aa, ab), m(ba, bb), 1.0])
+    if fits_srgb(a) && fits_srgb(b) {
+        let ([la, aa, ba, _], [lb, ab, bb, _]) = (a.to_oklab(), b.to_oklab());
+        let m = |x: f32, y: f32| x + (y - x) * t;
+        return Color::from_oklab([m(la, lb), m(aa, ab), m(ba, bb), 1.0]);
+    }
+    let lab = |c: Color| linear_to_lab(f64::from(c.r), f64::from(c.g), f64::from(c.b));
+    let (x, y) = (lab(a), lab(b));
+    let m = |i: usize| x[i] + (y[i] - x[i]) * f64::from(t);
+    let p3 = times(SRGB_TO_P3, lab_to_linear(m(0), m(1), m(2))).map(|c| c.clamp(0.0, 1.0));
+    let [r, g, b] = times(P3_TO_SRGB, p3).map(|c| c as f32);
+    Color { r, g, b, a: 1.0 }
 }
 
 /// OKLCH of `color`: lightness 0..1, chroma, hue in degrees 0..360.
@@ -97,6 +124,9 @@ pub fn contrast(fg: Color, bg: Color) -> f32 {
 /// `surface` as far as sRGB goes, at the least opacity that reaches it. How a translucent token
 /// (a hairline, a hover) is picked: as it looks on the Surface, then drawn over whatever it's on.
 pub fn ink_over(seen: Color, surface: Color) -> Color {
+    if !fits_srgb(seen) || !fits_srgb(surface) {
+        return p3_ink_over(seen, surface);
+    }
     let (s, v) = ([surface.r, surface.g, surface.b].map(encode), [seen.r, seen.g, seen.b].map(encode));
     let need = |i: usize| {
         let d = v[i] - s[i];
@@ -109,6 +139,30 @@ pub fn ink_over(seen: Color, surface: Color) -> Color {
     }
     let ink = |i: usize| decode((s[i] + (v[i] - s[i]) / alpha).clamp(0.0, 1.0));
     Color { r: ink(0), g: ink(1), b: ink(2), a: alpha.min(1.0) }
+}
+
+/// [`ink_over`] for a color past sRGB: the color past `seen` from `surface` as far as Display P3
+/// goes. Rune blends in encoded sRGB (extended), so the ink is on the line from the surface through
+/// `seen` there, as far out as P3 holds it: found by halving, as P3 isn't a box in those channels.
+fn p3_ink_over(seen: Color, surface: Color) -> Color {
+    let enc = |c: Color| [c.r, c.g, c.b].map(|x| encode_extended(f64::from(x)));
+    let (s, v) = (enc(surface), enc(seen));
+    let at = |k: f64| [0, 1, 2].map(|i| s[i] + (v[i] - s[i]) * k);
+    let in_p3 = |e: [f64; 3]| times(SRGB_TO_P3, e.map(decode_extended)).iter().all(|c| (-1e-9..=1.0 + 1e-9).contains(c));
+    if (0..3).all(|i| (v[i] - s[i]).abs() < 1e-7) {
+        return Color { a: 0.0, ..surface };
+    }
+    // k = 1 / alpha: 1 is `seen` itself, opaque, which P3 holds.
+    let (mut inside, mut outside) = (1.0f64, 2.0f64);
+    while in_p3(at(outside)) && outside < 1e6 {
+        (inside, outside) = (outside, outside * 2.0);
+    }
+    for _ in 0..48 {
+        let mid = 0.5 * (inside + outside);
+        if in_p3(at(mid)) { inside = mid } else { outside = mid }
+    }
+    let ink = at(inside).map(|e| decode_extended(e) as f32);
+    Color { r: ink[0], g: ink[1], b: ink[2], a: (1.0 / inside) as f32 }
 }
 
 /// The OKLab distance of two opaque colors, ×100: under about 1 they're the same color, under 2
@@ -167,10 +221,10 @@ const fn product(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
 
 /// The gamut Okhsl's saturation is measured against: 1 is its edge. sRGB's edge comes from
 /// Ottosson's fits (with the ease at pure blue); Display P3's is found numerically, exact.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code, reason = "the picker moves to P3 in #470's next step"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Gamut {
     Srgb,
+    #[default]
     P3,
 }
 
@@ -497,6 +551,23 @@ impl Okhsl {
         lab_to_linear_in(gamut.rows(), big_l, c * a, c * b).map(|x| x.clamp(0.0, 1.0))
     }
 
+    /// The color a pick here stores, measured against `gamut`: sRGB bytes, or a P3 color past sRGB.
+    pub fn rgb(self, gamut: Gamut) -> Rgb {
+        match gamut {
+            Gamut::Srgb => Rgb::of(self.color()),
+            Gamut::P3 => Rgb::display_p3(self.linear(Gamut::P3).map(encode_extended)).expect("each channel is 0 to 1"),
+        }
+    }
+
+    /// Where `rgb` sits in a picker measured against `gamut`: in sRGB's, a P3 color past it sits at
+    /// its sRGB bytes ([`Rgb::srgb`]).
+    pub fn of_rgb(gamut: Gamut, rgb: Rgb) -> Okhsl {
+        match gamut {
+            Gamut::Srgb => Okhsl::of(Rgb::Srgb(rgb.srgb()).color()),
+            Gamut::P3 => Okhsl::of_linear(Gamut::P3, rgb.linear_p3()),
+        }
+    }
+
     /// `color`'s Okhsl, measured against sRGB. A gray has no hue: 0.
     pub fn of(color: Color) -> Okhsl {
         Okhsl::of_linear(Gamut::Srgb, [color.r as f64, color.g as f64, color.b as f64])
@@ -737,6 +808,63 @@ mod tests {
                 prop_assert!((*a as i32 - b as i32).abs() <= 1, "{seen:?} over {surface:?} came back {:?}", back.srgb());
             }
         }
+    }
+
+    /// A P3 color's ink over a surface looks like it there, and is as faint as P3 lets it be: on
+    /// P3's edge (a channel at 0 or 1), or opaque.
+    #[test]
+    fn a_p3_ink_over_a_surface_looks_like_what_was_picked() {
+        let orange = Rgb::display_p3([1.0, 0.4, 0.05]).unwrap();
+        for surface in [[255, 255, 255], [0, 0, 0], [0x2a, 0x2a, 0x2c], [0xf0, 0xe0, 0xd0]] {
+            let surface = Rgb::Srgb(surface).color();
+            let ink = ink_over(orange.color(), surface);
+            assert_eq!(Rgb::of(over(ink, surface)), orange, "over {surface:?}: {ink:?}");
+            let p3 = times(SRGB_TO_P3, [ink.r, ink.g, ink.b].map(f64::from));
+            assert!(p3.iter().all(|c| (-1e-6..=1.0 + 1e-6).contains(c)), "in P3: {p3:?}");
+            let on_edge = p3.iter().any(|c| c.abs() < 1e-6 || (c - 1.0).abs() < 1e-6);
+            assert!(on_edge || ink.a >= 1.0 - 1e-6, "as faint as P3 lets it be: {p3:?} at {}", ink.a);
+        }
+    }
+
+    /// Contrast and luminance hold past sRGB: a P3 color's is measured from its own light.
+    #[test]
+    fn contrast_is_measured_against_p3() {
+        let green = Rgb::display_p3([0.0, 1.0, 0.0]).unwrap();
+        // Display P3 green's luminance, Y of its primary (CSS Color 4's matrix to XYZ).
+        let y = 0.691_738_5_f32;
+        assert!((contrast(green.color(), Color::BLACK) - (y + 0.05) / 0.05).abs() < 1e-3);
+    }
+
+    /// Two sRGB colors mix as before P3; a P3 one mixes in OKLab, clipped to P3, from one end to
+    /// the other.
+    #[test]
+    fn lerp_oklab_clips_to_p3() {
+        let (a, b) = (Rgb::Srgb([0x20, 0x10, 0x40]).color(), Rgb::Srgb([0xff; 3]).color());
+        let ([la, aa, ba, _], [lb, ab, bb, _]) = (a.to_oklab(), b.to_oklab());
+        assert_eq!(lerp_oklab(a, b, 0.3), Color::from_oklab([la + (lb - la) * 0.3, aa + (ab - aa) * 0.3, ba + (bb - ba) * 0.3, 1.0]));
+        let green = Rgb::display_p3([0.0, 1.0, 0.0]).unwrap();
+        assert_eq!(Rgb::of(lerp_oklab(green.color(), b, 0.0)), green, "from the P3 end");
+        assert_eq!(Rgb::of(lerp_oklab(green.color(), b, 1.0)), Rgb::Srgb([0xff; 3]), "to the sRGB one");
+        for t in (0..=10).map(|i| i as f32 / 10.0) {
+            let c = lerp_oklab(green.color(), Rgb::Srgb([0x20, 0x10, 0x40]).color(), t);
+            let p3 = times(SRGB_TO_P3, [c.r, c.g, c.b].map(f64::from));
+            assert!(p3.iter().all(|x| (-1e-6..=1.0 + 1e-6).contains(x)), "{t}: {p3:?} in P3");
+        }
+        assert!(!Rgb::of(lerp_oklab(green.color(), b, 0.2)).fits_srgb(), "a fifth of the way to white, still past sRGB");
+    }
+
+    /// Okhsl against P3 stores a P3 color, and places one where it came from; against sRGB, a P3
+    /// color sits at its sRGB bytes' place.
+    #[test]
+    fn a_p3_pick_round_trips_through_its_place() {
+        let at = Okhsl { h: 0.4, s: 0.98, l: 0.7 };
+        let rgb = at.rgb(Gamut::P3);
+        assert!(!rgb.fits_srgb(), "{rgb:?} is past sRGB");
+        let back = Okhsl::of_rgb(Gamut::P3, rgb);
+        assert!((back.h - at.h).abs() < 2e-3 && (back.s - at.s).abs() < 2e-3 && (back.l - at.l).abs() < 2e-3, "{back:?}");
+        assert_eq!(Okhsl::of_rgb(Gamut::Srgb, rgb), Okhsl::of(Rgb::Srgb(rgb.srgb()).color()));
+        let srgb = Rgb::Srgb([0x3f, 0x7e, 0xd0]);
+        assert_eq!(Okhsl::of_rgb(Gamut::Srgb, srgb), Okhsl::of(srgb.color()), "an sRGB color sits where it always has");
     }
 
     /// Black on white is 21:1, a color on itself 1:1.

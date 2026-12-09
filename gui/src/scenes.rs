@@ -232,7 +232,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.pane.files.select("1");
         for (half, hex) in [(preset::Appearance::Light, "#c2410c"), (preset::Appearance::Dark, "#fb923c")] {
             let mut look = s.looks.borrow().preset().get(half).clone();
-            look.settings.set("accent", theme::setting::Value::Color(theme::setting::Rgb::parse(hex)));
+            look.settings.set("accent", theme::setting::Value::Color(theme::setting::Rgb::parse(hex, theme::setting::Space::Srgb)));
             s.looks.borrow_mut().set(half, look);
         }
     }),
@@ -1103,6 +1103,30 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::presets::edit_active(s);
         model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
     }),
+    // The pure blue Accent's picker on an sRGB screen: the picker as it was before P3 (#470).
+    ("settings-blue-picker-srgb-screen", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(s, &[(preset::Appearance::Light, "accent", "#0000ff")]);
+        s.screen = theme::oklab::Gamut::Srgb;
+        model::settings::presets::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+    }),
+    // A P3 orange past sRGB as the Accent in Light's half: the picker on P3, the switch on P3 and
+    // the field its P3 hex (#470).
+    ("settings-p3-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(s, &[(preset::Appearance::Light, "accent", P3_ORANGE)]);
+        model::settings::presets::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+    }),
+    // The same on an sRGB screen: the sRGB picker, the color at its nearest sRGB place (#470).
+    ("settings-p3-picker-srgb-screen", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(s, &[(preset::Appearance::Light, "accent", P3_ORANGE)]);
+        s.screen = theme::oklab::Gamut::Srgb;
+        model::settings::presets::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+    }),
     // The same, the picker still closed: for a script to scroll to the swatch and open it.
     ("settings-faint-sheet", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -1534,7 +1558,12 @@ fn band_scene(s: &mut Phantom, layout: &str) {
 fn set_colors(s: &mut SettingsWindow, colors: &[(preset::Appearance, &str, &str)]) {
     for (half, key, hex) in colors {
         let mut look = s.looks.borrow().preset().get(*half).clone();
-        look.settings.set(key, theme::setting::Value::Color(theme::setting::Rgb::parse(hex)));
+        // `p3:#rrggbb` is a hex in P3's space.
+        let (space, hex) = match hex.strip_prefix("p3:") {
+            Some(hex) => (theme::setting::Space::P3, hex),
+            None => (theme::setting::Space::Srgb, *hex),
+        };
+        look.settings.set(key, theme::setting::Value::Color(theme::setting::Rgb::parse(hex, space)));
         s.looks.borrow_mut().set(*half, look);
     }
 }
@@ -1552,6 +1581,9 @@ fn split_open(s: &mut SettingsWindow, half: preset::Appearance) {
     model::settings::customize::split(s, theme::phantom::app_icon::TILE);
     model::settings::customize::open_picker(s, model::settings::Side::Only(half), theme::phantom::app_icon::TILE);
 }
+
+/// An orange past sRGB (a hex in P3's space), which only a wide-color screen shows.
+const P3_ORANGE: &str = "p3:#ff660d";
 
 /// A blue for the scenes' Tile set by hand.
 const BLUE: theme::setting::Rgb = theme::setting::Rgb::Srgb([0x3f, 0x7e, 0xd0]);

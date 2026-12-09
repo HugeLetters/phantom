@@ -104,129 +104,128 @@ pub struct Choice {
     pub label: &'static str,
 }
 
-/// A color a person picks: sRGB bytes when it fits sRGB, else a Display P3 color. One color has
-/// one spelling: a P3 color that fits sRGB is the nearest sRGB bytes ([`Rgb::display_p3`]).
+/// A color a person picks, as bytes in the space they were picked in: sRGB, or Display P3 for a
+/// color only P3 has. One color has one spelling: one that fits sRGB is always `Srgb` ([`Rgb::p3`]
+/// and [`Rgb::display_p3`] make it so where a pick becomes a color; reading keeps what's stored).
 ///
-/// Stored as `[r, g, b]`, each 0 to 255, or past sRGB as `{"display_p3": [r, g, b]}`, each 0 to 1
-/// (encoded, as CSS's `color(display-p3 …)`). Text (`#rrggbb`, `color(display-p3 r g b)`) is only
-/// how the hex field shows and takes it.
+/// Stored as `{"srgb": [r, g, b]}` or `{"display_p3": [r, g, b]}`, each 0 to 255. Its text is
+/// always hex, `#rrggbb`, in the space the field says ([`Space`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Stored", into = "Stored")]
+#[serde(rename_all = "snake_case")]
 pub enum Rgb {
     Srgb([u8; 3]),
-    P3(P3),
+    DisplayP3([u8; 3]),
 }
 
-/// A Display P3 color outside sRGB, each channel in ten-thousandths: what [`Rgb::display_p3`] makes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct P3([u16; 3]);
-
-/// The steps of a P3 channel: four decimals, finer than a byte's 1/255.
-const P3_STEPS: f64 = 10_000.0;
-
-impl P3 {
-    /// The encoded P3 channels, 0 to 1.
-    pub fn channels(self) -> [f64; 3] {
-        self.0.map(|c| f64::from(c) / P3_STEPS)
-    }
+/// The space a hex is in: what the picker's `sRGB | P3` switch says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Space {
+    #[default]
+    Srgb,
+    P3,
 }
 
-/// [`Rgb`] as `gui.json` keeps it.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-enum Stored {
-    Srgb([u8; 3]),
-    P3(StoredP3),
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredP3 {
-    display_p3: [f64; 3],
-}
-
-impl TryFrom<Stored> for Rgb {
-    type Error = String;
-
-    fn try_from(stored: Stored) -> Result<Rgb, String> {
-        match stored {
-            Stored::Srgb(bytes) => Ok(Rgb::Srgb(bytes)),
-            Stored::P3(StoredP3 { display_p3 }) => {
-                Rgb::display_p3(display_p3).ok_or_else(|| format!("{display_p3:?}: each channel is 0 to 1"))
-            }
-        }
-    }
-}
-
-impl From<Rgb> for Stored {
-    fn from(rgb: Rgb) -> Stored {
-        match rgb {
-            Rgb::Srgb(bytes) => Stored::Srgb(bytes),
-            Rgb::P3(p3) => Stored::P3(StoredP3 { display_p3: p3.channels() }),
-        }
-    }
+/// Encoded Display P3 channels, 0 to 1, of a byte triple.
+fn channels(bytes: [u8; 3]) -> [f64; 3] {
+    bytes.map(|c| f64::from(c) / 255.0)
 }
 
 impl Rgb {
-    /// The encoded Display P3 color `channels`, each 0 to 1 (else `None`), to four decimals: the
-    /// nearest sRGB bytes when those are within half a byte of it, else P3.
+    /// The Display P3 color of the bytes `p3`: the nearest sRGB bytes when those are within half a
+    /// byte of it, else P3.
+    pub fn p3(p3: [u8; 3]) -> Rgb {
+        let srgb = super::oklab::p3_to_srgb(channels(p3)).map(|c| (c * 255.0).round());
+        if srgb.iter().all(|c| (0.0..=255.0).contains(c)) { Rgb::Srgb(srgb.map(|c| c as u8)) } else { Rgb::DisplayP3(p3) }
+    }
+
+    /// The encoded Display P3 color `channels`, each 0 to 1 (else `None`), to the nearest byte, as
+    /// [`Rgb::p3`].
     pub fn display_p3(channels: [f64; 3]) -> Option<Rgb> {
         if !channels.iter().all(|c| (0.0..=1.0).contains(c)) {
             return None;
         }
-        let p3 = P3(channels.map(|c| (c * P3_STEPS).round() as u16));
-        let srgb = super::oklab::p3_to_srgb(p3.channels()).map(|c| (c * 255.0).round());
-        Some(if srgb.iter().all(|c| (0.0..=255.0).contains(c)) { Rgb::Srgb(srgb.map(|c| c as u8)) } else { Rgb::P3(p3) })
+        Some(Rgb::p3(channels.map(|c| (c * 255.0).round() as u8)))
     }
 
-    /// `#rrggbb` or `color(display-p3 r g b)`, either case, each P3 channel a number 0 to 1;
-    /// anything else is `None`.
-    pub fn parse(text: &str) -> Option<Rgb> {
-        let text = text.trim();
-        if let Some(hex) = text.strip_prefix('#') {
-            let hex = Some(hex).filter(|h| h.len() == 6 && h.is_ascii())?;
-            let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-            return Some(Rgb::Srgb([byte(0)?, byte(2)?, byte(4)?]));
+    /// `#rrggbb`, either case, read in `space`; anything else is `None`.
+    pub fn parse(text: &str, space: Space) -> Option<Rgb> {
+        let hex = text.trim().strip_prefix('#')?;
+        let hex = Some(hex).filter(|h| h.len() == 6 && h.is_ascii())?;
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+        let bytes = [byte(0)?, byte(2)?, byte(4)?];
+        Some(match space {
+            Space::Srgb => Rgb::Srgb(bytes),
+            Space::P3 => Rgb::p3(bytes),
+        })
+    }
+
+    /// The space it's spelled in.
+    pub fn space(self) -> Space {
+        match self {
+            Rgb::Srgb(_) => Space::Srgb,
+            Rgb::DisplayP3(_) => Space::P3,
         }
-        let lower = text.to_ascii_lowercase();
-        let inner = lower.strip_prefix("color(")?.strip_suffix(')')?.trim_start().strip_prefix("display-p3")?;
-        let numbers: Vec<f64> = inner
-            .split_ascii_whitespace()
-            .map(|n| n.parse::<f64>().ok().filter(|_| n.bytes().all(|b| b.is_ascii_digit() || b == b'.')))
-            .collect::<Option<_>>()?;
-        Rgb::display_p3(numbers.try_into().ok()?)
     }
 
-    /// What the hex field shows: `#rrggbb`, or `color(display-p3 r g b)` past sRGB.
+    /// Its bytes in Display P3.
+    pub fn p3_bytes(self) -> [u8; 3] {
+        match self {
+            Rgb::Srgb(bytes) => super::oklab::srgb_to_p3(channels(bytes)).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
+            Rgb::DisplayP3(bytes) => bytes,
+        }
+    }
+
+    /// What the hex field shows: `#rrggbb` of it in `space` (in sRGB, a P3 color clipped to it).
+    pub fn hex_in(self, space: Space) -> String {
+        let [r, g, b] = match space {
+            Space::Srgb => self.srgb(),
+            Space::P3 => self.p3_bytes(),
+        };
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+
+    /// What a line says of it (a swatch's hover, the palette): its hex in its own space, and
+    /// "(P3)" after one in P3.
     pub fn text(self) -> String {
         match self {
             Rgb::Srgb(_) => self.hex(),
-            Rgb::P3(p3) => {
-                let [r, g, b] = p3.channels();
-                format!("color(display-p3 {r} {g} {b})")
-            }
+            Rgb::DisplayP3(_) => format!("{} (P3)", self.hex_in(Space::P3)),
         }
     }
 
-    /// The sRGB bytes it draws as for now: a P3 color clipped to sRGB, each channel alone.
+    /// Its sRGB bytes: a P3 color clipped to sRGB, each channel alone (how an sRGB screen's picker
+    /// places it, and the `#rrggbb` of an SVG).
     pub fn srgb(self) -> [u8; 3] {
         match self {
             Rgb::Srgb(bytes) => bytes,
-            Rgb::P3(p3) => super::oklab::p3_to_srgb(p3.channels()).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
+            Rgb::DisplayP3(bytes) => super::oklab::p3_to_srgb(channels(bytes)).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
         }
     }
 
     /// `#rrggbb` of [`srgb`](Self::srgb).
     pub fn hex(self) -> String {
-        let [r, g, b] = self.srgb();
-        format!("#{r:02x}{g:02x}{b:02x}")
+        self.hex_in(Space::Srgb)
     }
 
-    /// The color as Rune holds it: linear, decoded from the sRGB bytes as Rune's `hex` does (a P3
-    /// color clipped to sRGB first: [`srgb`](Self::srgb)).
+    /// The color as Rune holds it: linear sRGB, decoded from the sRGB bytes as Rune's `hex` does;
+    /// a P3 color past sRGB has channels past 0–1 (extended), which a wide-color window shows.
     pub fn color(self) -> rune::Color {
-        let [r, g, b] = self.srgb().map(|c| super::oklab::decode(f32::from(c) / 255.0));
-        rune::Color { r, g, b, a: 1.0 }
+        match self {
+            Rgb::Srgb(bytes) => {
+                let [r, g, b] = bytes.map(|c| super::oklab::decode(f32::from(c) / 255.0));
+                rune::Color { r, g, b, a: 1.0 }
+            }
+            Rgb::DisplayP3(bytes) => {
+                let [r, g, b] = super::oklab::times(super::oklab::P3_TO_SRGB, channels(bytes).map(super::oklab::decode_extended));
+                rune::Color { r: r as f32, g: g as f32, b: b as f32, a: 1.0 }
+            }
+        }
+    }
+
+    /// Whether it's in sRGB: a P3 color never is.
+    #[cfg(test)]
+    pub fn fits_srgb(self) -> bool {
+        matches!(self, Rgb::Srgb(_))
     }
 }
 
@@ -424,98 +423,88 @@ pub(crate) mod tests {
         }
     }
 
-    /// A color is stored as `[r, g, b]`, as before P3 (#470); the hex string it used to be, a P3
-    /// color's CSS text, a channel past its range, and anything else, is no color.
+    /// A color is stored as a tagged union, `{"srgb": [r, g, b]}` or `{"display_p3": [r, g, b]}`, bytes
+    /// in both, and reads back as itself; anything else (the old bare `[r, g, b]`, a hex string,
+    /// a byte past 255, another tag) is no color.
     #[test]
-    fn a_color_is_stored_as_three_numbers() {
+    fn a_color_is_stored_as_its_space_and_bytes() {
         let kind = Kind::Color { follows: None };
-        assert_eq!(Value::Color(Some(Rgb::Srgb([47, 127, 227]))).json(), Some(json!([47, 127, 227])));
-        assert_eq!(kind.read(&json!([47, 127, 227])), Some(Value::Color(Some(Rgb::Srgb([47, 127, 227])))));
+        let blue = Rgb::Srgb([47, 127, 227]);
+        let green = Rgb::display_p3([0.0, 1.0, 0.0]).unwrap();
+        assert_eq!(green, Rgb::DisplayP3([0, 255, 0]), "P3's green is past sRGB");
+        assert_eq!(Value::Color(Some(blue)).json(), Some(json!({"srgb": [47, 127, 227]})));
+        assert_eq!(Value::Color(Some(green)).json(), Some(json!({"display_p3": [0, 255, 0]})));
+        for rgb in [blue, green] {
+            assert_eq!(kind.read(&Value::Color(Some(rgb)).json().unwrap()), Some(Value::Color(Some(rgb))));
+        }
         for bad in [
+            json!([47, 127, 227]),
             json!("#2f7fe3"),
-            json!([47, 127, 256]),
-            json!([47, 127, -1]),
-            json!([47, 127]),
-            json!([1, 2, 3, 4]),
+            json!("color(display-p3 0 1 0)"),
+            json!({"srgb": [47, 127, 256]}),
+            json!({"srgb": [47, 127, -1]}),
+            json!({"srgb": [47, 127]}),
+            json!({"srgb": [1, 2, 3, 4]}),
+            json!({"srgb": [1.5, 2, 3]}),
+            json!({"display_p3": [0, 256, 0]}),
+            json!({"display_p3": [0, 255, 0], "srgb": [0, 255, 0]}),
+            json!({"p3": [0, 255, 0]}),
             json!(3),
             json!({}),
             json!(null),
-            json!([1.5, 2, 3]),
-            json!("color(display-p3 0 1 0)"),
-            json!({"display_p3": [0, 1.01, 0]}),
-            json!({"display_p3": [0, 1, -0.01]}),
-            json!({"display_p3": [0, 1]}),
-            json!({"display_p3": [0, 1, 0, 1]}),
-            json!({"display_p3": [0, 1, 0], "alpha": 1}),
-            json!({"display_p3": "0 1 0"}),
-            json!({"srgb": [0, 1, 0]}),
         ] {
             assert_eq!(kind.read(&bad), None, "{bad}");
         }
     }
 
-    /// A P3 color past sRGB is stored as `{"display_p3": [r, g, b]}`, each 0 to 1, and reads back
-    /// as itself.
+    /// One color, one spelling: where a pick or a typed hex becomes a color, one that sRGB holds is
+    /// its sRGB bytes, whichever space it came in; one only P3 has is P3.
     #[test]
-    fn a_p3_color_is_stored_as_its_channels() {
-        let kind = Kind::Color { follows: None };
-        let green = Rgb::display_p3([0.0, 1.0, 0.0]).unwrap();
-        assert!(matches!(green, Rgb::P3(_)), "P3's green is past sRGB");
-        assert_eq!(Value::Color(Some(green)).json(), Some(json!({"display_p3": [0.0, 1.0, 0.0]})));
-        assert_eq!(kind.read(&json!({"display_p3": [0, 1, 0]})), Some(Value::Color(Some(green))));
-        let odd = Rgb::display_p3([0.1234, 0.9876, 0.05]).unwrap();
-        assert_eq!(Value::Color(Some(odd)).json(), Some(json!({"display_p3": [0.1234, 0.9876, 0.05]})));
-        assert_eq!(kind.read(&json!({"display_p3": [0.12341, 0.98759, 0.05]})), Some(Value::Color(Some(odd))), "to four decimals");
+    fn a_color_has_one_spelling() {
+        assert_eq!(Rgb::p3([255, 255, 255]), Rgb::Srgb([255, 255, 255]));
+        assert_eq!(Rgb::p3([0, 0, 0]), Rgb::Srgb([0, 0, 0]));
+        assert_eq!(Rgb::parse("#333333", Space::P3), Some(Rgb::Srgb([51, 51, 51])), "gray is the same in both");
+        assert_eq!(Rgb::parse("#00ff00", Space::P3), Some(Rgb::DisplayP3([0, 255, 0])));
+        assert_eq!(Rgb::parse("#00ff00", Space::Srgb), Some(Rgb::Srgb([0, 255, 0])));
+        assert_eq!(Rgb::display_p3([0.2, 0.2, 0.2]), Some(Rgb::Srgb([51, 51, 51])));
     }
 
-    /// One color, one spelling: a P3 color sRGB holds is the nearest sRGB bytes, as stored and as typed.
+    /// A P3 color draws past sRGB, as Rune's `Color::p3` makes it, and reads back as itself; its
+    /// sRGB bytes are it clipped to sRGB, each channel alone (#470).
     #[test]
-    fn a_p3_color_that_fits_srgb_is_its_srgb_bytes() {
-        let kind = Kind::Color { follows: None };
-        assert_eq!(kind.read(&json!({"display_p3": [1, 1, 1]})), Some(Value::Color(Some(Rgb::Srgb([255, 255, 255])))));
-        assert_eq!(kind.read(&json!({"display_p3": [0, 0, 0]})), Some(Value::Color(Some(Rgb::Srgb([0, 0, 0])))));
-        assert_eq!(Rgb::parse("color(display-p3 0.2 0.2 0.2)"), Some(Rgb::Srgb([51, 51, 51])));
-    }
-
-    /// For now a P3 color draws clipped to sRGB, each channel alone (#470).
-    #[test]
-    fn a_p3_color_draws_clipped_to_srgb() {
+    fn a_p3_color_draws_past_srgb() {
         let green = Rgb::display_p3([0.0, 1.0, 0.0]).unwrap();
+        let c = green.color();
+        let p3 = rune::Color::p3(0.0, 1.0, 0.0);
+        for (a, b) in [(c.r, p3.r), (c.g, p3.g), (c.b, p3.b)] {
+            assert!((a - b).abs() < 1e-5, "{c:?} is P3's green, {p3:?}");
+        }
+        assert!(c.r < 0.0 && c.g > 1.0, "past sRGB: {c:?}");
+        assert_eq!(Rgb::of(c), green, "and reads back as itself");
         assert_eq!(green.srgb(), [0, 255, 0]);
-        assert_eq!(green.color(), Rgb::Srgb([0, 255, 0]).color());
         assert_eq!(green.hex(), "#00ff00");
-        assert_eq!(green.text(), "color(display-p3 0 1 0)");
+        assert_eq!(green.hex_in(Space::P3), "#00ff00");
+        assert_eq!(green.text(), "#00ff00 (P3)");
     }
 
-    /// The hex field takes `#rrggbb` or CSS's `color(display-p3 r g b)`, numbers 0 to 1 only.
+    /// The hex field is always `#rrggbb`, read in the space it's in; nothing else is a color.
     #[test]
-    fn the_field_takes_hex_or_a_p3_color() {
-        let green = Rgb::display_p3([0.0, 1.0, 0.0]);
-        for text in ["color(display-p3 0 1 0)", "  COLOR(Display-P3   0.0 1 0.00) ", "color(display-p3 0 1.0 0)"] {
-            assert_eq!(Rgb::parse(text), green, "{text}");
+    fn the_field_takes_hex_only() {
+        for text in ["#00ff00", "  #00FF00 "] {
+            assert_eq!(Rgb::parse(text, Space::Srgb), Some(Rgb::Srgb([0, 255, 0])), "{text}");
+            assert_eq!(Rgb::parse(text, Space::P3), Some(Rgb::DisplayP3([0, 255, 0])), "{text}");
         }
-        for text in [
-            "color(display-p3 0 1)",
-            "color(display-p3 0 1 0 1)",
-            "color(display-p3 0 1.1 0)",
-            "color(display-p3 0 -1 0)",
-            "color(display-p3 0 100% 0)",
-            "color(display-p3 0 none 0)",
-            "color(display-p3 0 1e0 0)",
-            "color(srgb 0 1 0)",
-            "color(display-p3 0 1 0",
-            "display-p3 0 1 0",
-            "#00ff0",
-        ] {
-            assert_eq!(Rgb::parse(text), None, "{text}");
+        for text in ["color(display-p3 0 1 0)", "00ff00", "#00ff0", "#00ff000", "#00ff0g", "#ééé", "rgb(0 255 0)", ""] {
+            assert_eq!(Rgb::parse(text, Space::Srgb), None, "{text}");
+            assert_eq!(Rgb::parse(text, Space::P3), None, "{text}");
         }
     }
 
-    /// An old `"#rrggbb"`, and a P3 color past its range, are reset, named, to the base's color.
+    /// An old bare `[r, g, b]` (or a hex string) is reset, named, to the base's color.
     #[test]
-    fn an_old_hex_string_or_a_bad_p3_color_is_reset_and_named() {
+    fn an_old_bare_array_is_reset_and_named() {
         let base = Values::defaults(&SAMPLE);
-        for bad in [json!("#2f7fe3"), json!({"display_p3": [0, 2, 0]}), json!("color(display-p3 0 1 0)")] {
+        for bad in [json!([47, 127, 227]), json!("#2f7fe3"), json!({"display_p3": [0, 300, 0]})] {
             let (read, reset) = Values::read(&base, json!({"accent": bad}).as_object().unwrap());
             assert_eq!(read, base);
             assert_eq!(reset, ["accent"]);
@@ -524,11 +513,7 @@ pub(crate) mod tests {
 
     /// Any color: sRGB bytes, or a P3 color (one sRGB holds is its bytes).
     pub fn rgb() -> BoxedStrategy<Rgb> {
-        prop_oneof![
-            any::<[u8; 3]>().prop_map(Rgb::Srgb),
-            [0..=10_000u16, 0..=10_000u16, 0..=10_000u16].prop_map(|c| Rgb::display_p3(c.map(|c| f64::from(c) / 10_000.0)).unwrap()),
-        ]
-        .boxed()
+        prop_oneof![any::<[u8; 3]>().prop_map(Rgb::Srgb), any::<[u8; 3]>().prop_map(Rgb::p3)].boxed()
     }
 
     /// One setting of every kind.
@@ -662,34 +647,27 @@ pub(crate) mod tests {
             prop_assert_eq!(set, expected);
         }
 
-        /// What the field shows of a color reads back as it, in either case.
+        /// What the field shows of a color, in its own space, reads back as it, in either case.
         #[test]
         fn a_color_reads_back_from_its_text(rgb in rgb()) {
-            prop_assert_eq!(Rgb::parse(&rgb.text()), Some(rgb));
-            prop_assert_eq!(Rgb::parse(&rgb.text().to_uppercase()), Some(rgb));
+            let hex = rgb.hex_in(rgb.space());
+            prop_assert_eq!(Rgb::parse(&hex, rgb.space()), Some(rgb));
+            prop_assert_eq!(Rgb::parse(&hex.to_uppercase(), rgb.space()), Some(rgb));
         }
 
-        /// A color reads back from what's stored of it: `[r, g, b]` for sRGB, as ever.
+        /// A color reads back from what's stored of it.
         #[test]
         fn a_color_reads_back_from_its_json(rgb in rgb()) {
             let json = serde_json::to_value(rgb).unwrap();
-            prop_assert_eq!(json.is_array(), matches!(rgb, Rgb::Srgb(_)));
+            prop_assert_eq!(json.as_object().map(|o| o.keys().next().cloned()), Some(Some(match rgb { Rgb::Srgb(_) => "srgb", Rgb::DisplayP3(_) => "display_p3" }.to_owned())));
             prop_assert_eq!(serde_json::from_value::<Rgb>(json).unwrap(), rgb);
         }
 
-        /// Every sRGB color, given as P3, is its own bytes: one color, one spelling.
-        #[test]
-        fn every_srgb_color_as_p3_is_its_bytes(bytes in any::<[u8; 3]>()) {
-            let p3 = super::super::oklab::srgb_to_p3(bytes.map(|b| f64::from(b) / 255.0));
-            prop_assert_eq!(Rgb::display_p3(p3.map(|c| c.clamp(0.0, 1.0))), Some(Rgb::Srgb(bytes)));
-            prop_assert_eq!(serde_json::from_value::<Rgb>(json!({"display_p3": p3.map(|c| c.clamp(0.0, 1.0))})).unwrap(), Rgb::Srgb(bytes));
-        }
-
-        /// A P3 color is past sRGB: drawn as it is for now, it's clipped.
+        /// A P3 color is past sRGB: drawn as sRGB, it's clipped.
         #[test]
         fn a_p3_color_is_past_srgb(rgb in rgb()) {
-            if let Rgb::P3(p3) = rgb {
-                let srgb = super::super::oklab::p3_to_srgb(p3.channels()).map(|c| (c * 255.0).round());
+            if let Rgb::DisplayP3(bytes) = rgb {
+                let srgb = super::super::oklab::p3_to_srgb(bytes.map(|c| f64::from(c) / 255.0)).map(|c| (c * 255.0).round());
                 prop_assert!(srgb.iter().any(|c| !(0.0..=255.0).contains(c)), "{rgb:?} as sRGB is {srgb:?}");
             }
         }

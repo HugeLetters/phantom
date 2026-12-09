@@ -1,17 +1,20 @@
 //! A color setting's swatch, and the popup picker it opens beside it: an Okhsl square (hue across,
 //! lightness down) and a bar of saturation beside it, each drawn as an image generated for what it
 //! shows and kept until that changes, so a gradient never bands; under them a hex field and a
-//! button, then lines of warnings. Dragging in the square or the bar picks as it goes; arrows nudge
-//! a focused one; a press outside or Escape closes it.
+//! button, then lines of warnings, which scroll when the window is too short for the popup.
+//!
+//! Okhsl is measured against the gamut the window's screen shows ([`Gamut`]): on a wide-color
+//! screen Display P3's, on an sRGB screen sRGB's, as before P3. Dragging in the square or the bar
+//! picks as it goes; arrows nudge a focused one; a press outside or Escape closes it.
 
 use std::cell::RefCell;
 
-use rune::{Align, Drag, El, Key, KeyEvent, Phase, Side, Tx, col, el, row, text};
+use rune::{Align, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
 use rune_kit::{Placement, popover};
 
 use super::{Tone, Ui};
-use crate::theme::oklab::Okhsl;
-use crate::theme::setting::Rgb;
+use crate::theme::oklab::{Gamut, Okhsl, encode_extended};
+use crate::theme::setting::{Rgb, Space};
 
 /// How big a swatch is, and its ring's width and its gap off the swatch.
 pub(super) const SWATCH: f32 = 22.0;
@@ -56,6 +59,8 @@ pub enum Pick {
 pub struct PopupParts {
     /// The hex field.
     pub field: El,
+    /// The `sRGB | P3` switch beside it ([`Ui::space_switch`]), on a wide screen.
+    pub switch: Option<El>,
     /// Follow <Base> or Reset.
     pub button: El,
     /// Lines under them, each in its tone, and its key: the warnings.
@@ -100,8 +105,57 @@ impl Ui {
         row().size(SWATCH + 2.0 * (RING + RING_GAP), SWATCH + 2.0 * (RING + RING_GAP)).center().child(swatch)
     }
 
-    /// The picker of `at`, in a popup beside the element keyed `anchor` (its swatch), keyed
-    /// `<key>-popup`; it goes into `layer`, modal. `on_pick` hears what's picked, `on_close` a press
+    /// The `sRGB | P3` switch beside a picker's hex field, keyed `key`: which space the hex is in,
+    /// `space` shown, a press on the other calling `on_pick`. Small, as tall as the field; each
+    /// segment is keyed `<key>-srgb` and `<key>-p3`.
+    pub fn space_switch<S: 'static>(&self, key: &str, space: Space, on_pick: impl Fn(&mut S, Space) + Clone + 'static) -> El {
+        let k = &self.k;
+        let c = &k.c;
+        let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
+        let mut group = row()
+            .key(key.to_owned())
+            .role("radiogroup")
+            .focus_group()
+            .label("Hex is in".to_owned())
+            .h(FIELD_HEIGHT)
+            .center_y()
+            .radius(k.radius.md)
+            .fill(c.layer_01)
+            .box_shadow(rune::Shadow { spread: 0.5, color: c.border_base, ..Default::default() });
+        for (i, (name, this)) in [("sRGB", Space::Srgb), ("P3", Space::P3)].into_iter().enumerate() {
+            let on = this == space;
+            let mut label = text(name.to_owned()).key("label").font(font).color(if on { c.text_base } else { c.text_muted }).a11y_hidden();
+            if !on {
+                label = label.group_color(c.text_base);
+            }
+            let on_pick = on_pick.clone();
+            let segment = row()
+                .key(format!("{key}-{}", name.to_lowercase()))
+                .role("radio")
+                .focusable(true)
+                .focus_selected(on)
+                .focus_ring(2.0, 1.0, c.border_focus)
+                .label(name.to_owned())
+                .position_in_set(i + 1, 2)
+                .h(FIELD_HEIGHT)
+                .px(self.spacing.s3)
+                .center()
+                .radius(k.radius.md)
+                .child(label)
+                .on_press(move |s: &mut S| on_pick(s, this));
+            let mut segment = super::tab_stop(segment);
+            if on {
+                segment = segment.fill(c.bg_base).box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() });
+            } else {
+                segment = segment.hover(c.hover).press(self.colors.pressed_over_hover);
+            }
+            group = group.child(segment);
+        }
+        group
+    }
+
+    /// The picker of `at`, measured against `gamut`, in a popup beside the element keyed `anchor`
+    /// (its swatch), keyed `<key>-popup`; it goes into `layer`, modal. `on_pick` hears what's picked, `on_close` a press
     /// outside, `on_escape` Escape. The square is keyed `<key>-square`, the bar `<key>-bar`.
     #[allow(clippy::too_many_arguments)]
     pub fn color_popup<S: 'static>(
@@ -109,6 +163,7 @@ impl Ui {
         key: &str,
         anchor: &str,
         at: Okhsl,
+        gamut: Gamut,
         parts: PopupParts,
         on_pick: impl Fn(&mut S, Pick) + Clone + 'static,
         on_close: impl Fn(&mut S) + 'static,
@@ -117,8 +172,8 @@ impl Ui {
     ) {
         let k = &self.k;
         let (w, h) = SQUARE;
-        let square_px = image("square", (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
-        let bar_px = image("bar", (BAR as u32, h as u32), (quantized(at.h), quantized(at.l), 1), bar_at(at));
+        let square_px = image("square", gamut, (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
+        let bar_px = image("bar", gamut, (BAR as u32, h as u32), (quantized(at.h), quantized(at.l), 1), bar_at(at));
         let mark = |e: El| {
             e.border(MARK_RING_WIDTH, MARK_RING)
                 .box_shadow(rune::Shadow { spread: 1.0, color: rune::Color::BLACK.alpha(MARK_SHADOW), ..Default::default() })
@@ -188,17 +243,30 @@ impl Ui {
                 true
             })
             .child(mark(el().absolute(2.0, (1.0 - at.s) * h - 3.0).size(BAR - 4.0, 6.0).radius(3.0)));
-        let PopupParts { field, button, lines, most } = parts;
+        let PopupParts { field, switch, button, lines, most } = parts;
         let line = |line: String| text(line).font(k.ty.text_small).wrap();
+        // The field takes the row's room after the buttons, which keep their size.
+        let field = field.grow(1.0).min_w(0.0);
         let mut body = col()
             .key(format!("{key}-content"))
             .w(POPUP_WIDTH)
             .padding(PAD)
             .gap(GAP + 2.0)
             .child(row().gap(GAP + GAP).child(square).child(bar))
-            .child(row().gap(GAP).items_stretch().child(field).child(button));
-        for (text, tone, line_key) in lines {
-            body = body.child(line(text).key(line_key).color(self.tone_color(tone)));
+            .child(row().gap(GAP).items_stretch().child(field).children(switch).child(button));
+        // The lines under the picker scroll where the window is too short for them: the popup
+        // keeps its margin off the window's edges, and the square and the field stay.
+        let window = rune::memo::window_layout(&format!("{key}-layer"));
+        if !lines.is_empty() {
+            let fixed = 2.0 * PAD + SQUARE.1 + FIELD_HEIGHT + 2.0 * (GAP + 2.0) + 2.0;
+            let mut list = col().key(format!("{key}-lines")).gap(GAP + 2.0);
+            for (text, tone, line_key) in lines {
+                list = list.child(line(text).key(line_key).color(self.tone_color(tone)));
+            }
+            if let Some(w) = window {
+                list = list.shrink().min_h(0.0).max_h((w[3] - 2.0 * WINDOW_MARGIN - fixed).max(FIELD_HEIGHT));
+            }
+            body = body.child(list.scroll(ScrollSpec { stick_bottom: false }));
         }
         let surface = popover::raised(k, body, k.radius.md)
             .border(1.0, self.colors.border_on_page)
@@ -312,13 +380,18 @@ fn quantized(x: f32) -> u32 {
 }
 
 /// The RGBA bytes of an image of `size` pixels whose pixel at fraction (x, y) from the top left is
-/// `at(x, y)`: each the bytes `Rgb::of` makes of the color, as a pick's `#rrggbb` is.
-fn rgba(size: (u32, u32), at: impl Fn(f32, f32) -> Okhsl) -> Vec<u8> {
+/// `at(x, y)`: in sRGB, each the bytes `Rgb::of` makes of the color, as a pick's `#rrggbb` is; in
+/// Display P3, its encoded P3 channels.
+fn rgba(size: (u32, u32), gamut: Gamut, at: impl Fn(f32, f32) -> Okhsl) -> Vec<u8> {
     let (w, h) = size;
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
-            let [r, g, b] = Rgb::of(at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32).color()).srgb();
+            let okhsl = at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let [r, g, b] = match gamut {
+                Gamut::Srgb => Rgb::of(okhsl.color()).srgb(),
+                Gamut::P3 => okhsl.linear(Gamut::P3).map(|c| (encode_extended(c) * 255.0).round() as u8),
+            };
             rgba.extend_from_slice(&[r, g, b, 255]);
         }
     }
@@ -326,20 +399,24 @@ fn rgba(size: (u32, u32), at: impl Fn(f32, f32) -> Okhsl) -> Vec<u8> {
 }
 
 /// An image of `size` pixels whose pixel at fraction (x, y) from the top left is `at(x, y)`,
-/// generated once for `inputs` and kept while they're the same: the last few of each `what`.
-fn image(what: &'static str, size: (u32, u32), inputs: (u32, u32, u8), at: impl Fn(f32, f32) -> Okhsl) -> rune::Pixels {
-    type Kept = Vec<((&'static str, (u32, u32, u8)), rune::Pixels)>;
+/// measured against `gamut`, generated once for `inputs` and kept while they're the same: the
+/// last few of each `what`.
+fn image(what: &'static str, gamut: Gamut, size: (u32, u32), inputs: (u32, u32, u8), at: impl Fn(f32, f32) -> Okhsl) -> rune::Pixels {
+    type Kept = Vec<((&'static str, Gamut, (u32, u32, u8)), rune::Pixels)>;
     thread_local! {
         static KEPT: RefCell<Kept> = const { RefCell::new(Vec::new()) };
     }
-    let id = (what, inputs);
+    let id = (what, gamut, inputs);
     if let Some(p) = KEPT.with(|k| k.borrow().iter().find(|(i, _)| *i == id).map(|(_, p)| p.clone())) {
         return p;
     }
     let (w, h) = size;
-    let rgba = rgba(size, at);
+    let rgba = rgba(size, gamut, at);
     let pixels = rune::Pixels::new();
-    pixels.set(w, h, rgba);
+    match gamut {
+        Gamut::Srgb => pixels.set(w, h, rgba),
+        Gamut::P3 => pixels.set_gamut(w, h, rgba, rune::ColorGamut::DisplayP3),
+    }
     KEPT.with(|k| {
         let mut k = k.borrow_mut();
         k.push((id, pixels.clone()));
@@ -372,11 +449,11 @@ mod tests {
         let mut h = 0xcbf2_9ce4_8422_2325;
         let size = ((SQUARE.0 * 2.0) as u32, (SQUARE.1 * 2.0) as u32);
         for s in (0..=20).map(|i| i as f32 / 20.0).chain(SATURATIONS) {
-            h = fnv(h, &rgba(size, square_at(s)));
+            h = fnv(h, &rgba(size, Gamut::Srgb, square_at(s)));
         }
         for hue in (0..24).map(|i| i as f32 / 24.0) {
             for l in (0..=10).map(|i| i as f32 / 10.0) {
-                h = fnv(h, &rgba(((BAR * 2.0) as u32, size.1), bar_at(Okhsl { h: hue, s: 0.5, l })));
+                h = fnv(h, &rgba(((BAR * 2.0) as u32, size.1), Gamut::Srgb, bar_at(Okhsl { h: hue, s: 0.5, l })));
             }
         }
         assert_eq!(h, 2_744_965_027_777_189_292, "the picker's pixels");
@@ -390,7 +467,7 @@ mod tests {
         let (w, h) = SQUARE;
         let size = (w as u32, h as u32);
         for s in SATURATIONS {
-            let rgba = rgba(size, square_at(s));
+            let rgba = rgba(size, Gamut::Srgb, square_at(s));
             // Every 3rd column and 2nd row, and every column of the band around pure blue
             // (hue about 0.73).
             for px in (0..size.0).filter(|px| px % 3 == 0 || (200..250).contains(px)) {
@@ -403,12 +480,37 @@ mod tests {
         }
     }
 
+    /// On a wide-color screen the square shows, at each pixel, the P3 color a click there stores.
+    #[test]
+    fn the_p3_square_shows_what_a_click_sets() {
+        let (w, h) = SQUARE;
+        let size = (w as u32, h as u32);
+        for s in [0.1, 0.5, 0.9, 1.0] {
+            let rgba = rgba(size, Gamut::P3, square_at(s));
+            for px in (0..size.0).step_by(3) {
+                for py in (0..size.1).step_by(2) {
+                    let picked = square_pick(s, (px as f32 + 0.5, py as f32 + 0.5), SQUARE);
+                    let i = ((py * size.0 + px) * 4) as usize;
+                    let shown = [rgba[i], rgba[i + 1], rgba[i + 2]];
+                    let stored = picked.rgb(Gamut::P3);
+                    let want = stored.p3_bytes().map(i32::from);
+                    for (a, b) in shown.iter().zip(want) {
+                        assert!(
+                            (i32::from(*a) - b).abs() <= 2,
+                            "square at ({px}, {py}), saturation {s}: {shown:?}, a click stores {stored:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_bar_shows_what_a_click_in_it_sets() {
         let size = (BAR as u32, SQUARE.1 as u32);
         for (h, l) in [(0.0, 0.5), (0.73, 0.45), (0.73, 0.3), (0.7, 0.6), (0.73, 0.9), (0.9, 0.1), (0.5, 1.0)] {
             let at = Okhsl { h, s: 0.5, l };
-            let rgba = rgba(size, bar_at(at));
+            let rgba = rgba(size, Gamut::Srgb, bar_at(at));
             for py in 0..size.1 {
                 let picked = bar_pick(at, py as f32 + 0.5, SQUARE.1);
                 for px in [0, size.0 - 1] {
