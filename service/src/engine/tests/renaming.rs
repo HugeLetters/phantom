@@ -347,7 +347,7 @@ async fn undo_of_a_rename_whose_torrent_is_moving_is_refused_rather_than_wait() 
     engine
         .inspect({
             let gate = gate.clone();
-            move |a| a.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
+            move |a| a.hooks.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
         })
         .await;
     super::super::trash::hold(&gate, true);
@@ -384,8 +384,8 @@ async fn a_crash_mid_rename_is_put_back_or_finished_at_the_start() {
             let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let hold = crashed.clone();
             match once_moved {
-                false => engine.inspect(move |a| a.move_hold.crash_before_take_out = Some(hold)).await,
-                true => engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await,
+                false => engine.inspect(move |a| a.hooks.move_hold.crash_before_take_out = Some(hold)).await,
+                true => engine.inspect(move |a| a.hooks.move_hold.crash_once_moved = Some(hold)).await,
             }
             super::moving::crashes(&engine, id, rename("New"), &crashed).await;
             (id, find(&engine, id).await.info_hash, before)
@@ -453,7 +453,7 @@ async fn undo_while_a_rename_runs_puts_it_back() {
     engine
         .inspect({
             let gate = gate.clone();
-            move |a| a.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
+            move |a| a.hooks.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
         })
         .await;
     super::super::trash::hold(&gate, true);
@@ -561,7 +561,7 @@ async fn a_folder_made_at_the_new_name_while_it_renames_is_merged_into_unless_a_
         engine
             .inspect({
                 let gate = gate.clone();
-                move |a| a.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
+                move |a| a.hooks.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
             })
             .await;
         super::super::trash::hold(&gate, true);

@@ -67,7 +67,7 @@ impl Actor {
         // As any command: decided on librqbit and the disk as they are now.
         self.poll_torrent(id).await;
         #[cfg(test)]
-        if let Some(mut hook) = self.before_off.take() {
+        if let Some(mut hook) = self.hooks.before_off.take() {
             hook(self);
         }
         self.size_check(id).await;
@@ -134,7 +134,7 @@ impl Actor {
         self.let_go_of(id, Some(seq)).await;
         // Killed as a crash: nothing more is carried out, as nothing would be.
         #[cfg(test)]
-        if self.killed {
+        if self.hooks.killed {
             return;
         }
         let aborted = self.steps.machine().step(seq).is_some_and(|s| s.phase == ::undo::StepPhase::Aborting);

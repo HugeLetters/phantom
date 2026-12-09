@@ -279,10 +279,10 @@ impl Actor {
         self.answer_step(ended, super::steps::Outcome::Undone(answer));
         // A test's Pause, as a client's sent right after the put-back: next in the inbox.
         #[cfg(test)]
-        if self.pause_once_back == Some(id)
+        if self.hooks.pause_once_back == Some(id)
             && let Some(inbox) = self.inbox.upgrade()
         {
-            self.pause_once_back = None;
+            self.hooks.pause_once_back = None;
             let (reply, _) = tokio::sync::oneshot::channel();
             let _ = inbox.try_send(super::Message::Command { ids: vec![id], command: proto::TorrentCommand::Pause, reply });
         }

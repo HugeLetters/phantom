@@ -48,7 +48,7 @@ async fn an_unrelated_files_churn_under_a_destination_reaches_nothing() {
     // Reported after the churn, so anything it made has been reported by then.
     reported_in(&engine, &dir.path().join("downloads")).await;
 
-    let changed = engine.inspect(|a| a.changed.clone()).await;
+    let changed = engine.inspect(|a| a.hooks.changed.clone()).await;
     let reached: Vec<&PathBuf> = changed.iter().filter(|p| p.starts_with(&other) && **p != other).collect();
     assert!(reached.is_empty(), "nothing under an unrelated folder reaches the engine: {reached:?}");
     assert_eq!(find(&engine, id).await.status, Status::Seeding);

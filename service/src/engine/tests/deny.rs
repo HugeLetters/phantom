@@ -221,11 +221,11 @@ async fn a_file_written_while_a_check_ends_differs_from_its_note_at_the_next_sta
         std::fs::write(downloads.join("pack/a.bin"), &a).unwrap();
         std::fs::write(downloads.join("pack/b.bin"), &b).unwrap();
         let engine = engine(dir.path()).await;
-        engine.inspect(move |a| a.noting_held = at_add).await;
+        engine.inspect(move |a| a.hooks.noting_held = at_add).await;
         let id = add(&engine, &downloads, source, false).await.unwrap().id;
         if !at_add {
             wait_for(&engine, id, Status::Seeding).await;
-            engine.inspect(|a| a.noting_held = true).await;
+            engine.inspect(|a| a.hooks.noting_held = true).await;
             engine.command(id, TorrentCommand::Check).await.unwrap();
         }
         for _ in 0..2000 {
@@ -268,7 +268,7 @@ async fn a_file_busy_as_a_check_ends_is_judged_by_the_next_check() {
     let engine = engine(dir.path()).await;
     let id = add(&engine, &downloads, source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
-    engine.inspect(|a| a.noting_held = true).await;
+    engine.inspect(|a| a.hooks.noting_held = true).await;
     engine.command(id, TorrentCommand::Check).await.unwrap();
     for _ in 0..2000 {
         if engine.inspect(move |a| a.check_over_unnoted(id)).await {
@@ -1009,7 +1009,7 @@ async fn a_crash_mid_move_of_a_torrent_whose_files_dont_match_leaves_the_persons
         let (seeder, engine, id, theirs, a, b) = not_matching(dir.path()).await;
         let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hold = crashed.clone();
-        engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await;
+        engine.inspect(move |a| a.hooks.move_hold.crash_once_moved = Some(hold)).await;
         super::moving::crashes(&engine, id, super::moving::move_to(&elsewhere), &crashed).await;
         (seeder, id, theirs, a, b)
     };

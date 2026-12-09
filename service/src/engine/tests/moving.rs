@@ -12,7 +12,7 @@ use super::*;
 /// Holds the engine's moves: copies even on the same drive, and each copy waits at `gate` after
 /// each chunk while it's held.
 pub(super) async fn holding(engine: &Engine, copies: bool, gate: Option<super::super::trash::Gate>) {
-    engine.inspect(move |a| a.move_hold = Hold { gate, copies, ..Hold::default() }).await;
+    engine.inspect(move |a| a.hooks.move_hold = Hold { gate, copies, ..Hold::default() }).await;
 }
 
 /// Waits until torrent `id` is done moving: back in librqbit, past sampling, or out of it for good.
@@ -250,7 +250,7 @@ async fn a_move_that_cant_be_written_ahead_doesnt_happen() {
     let before = bytes_in(&dir.path().join("downloads"));
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
-    engine.inspect(|a| a.move_hold.saves_fail = true).await;
+    engine.inspect(|a| a.hooks.move_hold.saves_fail = true).await;
     let (_, why) = refusal(engine.command(id, move_to(&elsewhere)).await);
     assert!(matches!(why, TorrentRefusal::NotMoved { why: proto::NotMoved::Failed { .. }, .. }), "{why:?}");
     assert_eq!(bytes_in(&dir.path().join("downloads")), before);
@@ -273,7 +273,7 @@ async fn a_crash_after_a_move_is_written_ahead_is_put_back_at_the_start() {
         let before = bytes_in(&dir.path().join("downloads"));
         let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hold = crashed.clone();
-        engine.inspect(move |a| a.move_hold.crash_before_take_out = Some(hold)).await;
+        engine.inspect(move |a| a.hooks.move_hold.crash_before_take_out = Some(hold)).await;
         crashes(&engine, id, move_to(&elsewhere), &crashed).await;
         (id, before)
     };
@@ -302,7 +302,7 @@ async fn a_crash_once_the_old_files_are_gone_finishes_the_move_at_the_start() {
         let before = bytes_in(&downloads);
         let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hold = crashed.clone();
-        engine.inspect(move |a| a.move_hold.crash_once_moved = Some(hold)).await;
+        engine.inspect(move |a| a.hooks.move_hold.crash_once_moved = Some(hold)).await;
         crashes(&engine, id, move_to(&elsewhere), &crashed).await;
         (id, find(&engine, id).await.info_hash, before)
     };
@@ -338,7 +338,7 @@ async fn a_move_whose_landing_cant_be_written_ahead_goes_back_with_every_origina
         wait_for(&engine, id, Status::Seeding).await;
         let before = bytes_in(&downloads);
         holding(&engine, copies, None).await;
-        engine.inspect(|a| a.move_hold.landed_save_fails = true).await;
+        engine.inspect(|a| a.hooks.move_hold.landed_save_fails = true).await;
         let (_, why) = refusal(engine.command(id, move_to(&elsewhere)).await);
         assert!(matches!(why, TorrentRefusal::NotMoved { why: proto::NotMoved::Failed { .. }, .. }), "copies {copies}: {why:?}");
         moved(&engine, id).await;
@@ -1788,7 +1788,7 @@ async fn a_persons_hard_link_put_at_a_new_path_during_a_move_stays_when_the_move
     super::super::trash::hold(&gate, true);
     let _opens = OpensTrash(gate.clone());
     let held = gate.clone();
-    engine.inspect(move |a| a.move_hold = Hold { finish_gate: Some(held), ..Hold::default() }).await;
+    engine.inspect(move |a| a.hooks.move_hold = Hold { finish_gate: Some(held), ..Hold::default() }).await;
 
     let answer = tokio::spawn(engine.command_later(id, move_to(&elsewhere)));
     // Held just after the first file took its place: the other two are staged, not yet placed.

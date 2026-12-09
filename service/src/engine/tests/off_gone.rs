@@ -179,10 +179,10 @@ async fn in_the_trash_set_normal_off_and_normal_again() {
         let (_seeder, engine, id, file, b) = stopped_pack(dir).await;
         engine.command(id, TorrentCommand::TrashFiles { files: vec![file] }).await.unwrap();
         // Off before the let-go is looked at.
-        engine.inspect(|a| a.letting_go_held = true).await;
+        engine.inspect(|a| a.hooks.letting_go_held = true).await;
         set(&engine, id, file, Priority::Normal).await;
         set(&engine, id, file, Priority::Off).await;
-        engine.inspect(|a| a.letting_go_held = false).await;
+        engine.inspect(|a| a.hooks.letting_go_held = false).await;
         size_checks(&engine, checks).await;
         set(&engine, id, file, Priority::Normal).await;
         engine.command(id, TorrentCommand::Resume).await.unwrap();
@@ -206,7 +206,7 @@ async fn moved_by_hand_in_use_as_its_set_normal_while_running() {
     let before = std::fs::read(&theirs).unwrap();
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until(&engine, id, |s| *s == Status::Seeding).await;
-    engine.inspect(|a| a.letting_go_held = true).await;
+    engine.inspect(|a| a.hooks.letting_go_held = true).await;
     let storage = engine.inspect(move |a| (a.guard.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
     let (in_use, held) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
@@ -222,7 +222,7 @@ async fn moved_by_hand_in_use_as_its_set_normal_while_running() {
     using.join().unwrap();
     normal.await.unwrap();
     assert!(std::fs::read(&theirs).unwrap() == before, "downloaded into the file that was moved away");
-    engine.inspect(|a| a.letting_go_held = false).await;
+    engine.inspect(|a| a.hooks.letting_go_held = false).await;
     for _ in 0..1000 {
         if std::fs::read(&path).ok().as_ref() == Some(&b) {
             break;

@@ -650,7 +650,8 @@ impl Sut {
         let new = bytes_under(&to.join(format!("pack{pack}")));
         let gate = self.move_gate.clone();
         self.rt.block_on(
-            self.engine().inspect(move |a| a.move_hold = super::actor::moving::Hold { gate: Some(gate), copies, ..Default::default() }),
+            self.engine()
+                .inspect(move |a| a.hooks.move_hold = super::actor::moving::Hold { gate: Some(gate), copies, ..Default::default() }),
         );
         match held {
             true => super::trash::hold_under(&self.move_gate, &to),
@@ -761,7 +762,8 @@ impl Sut {
         let finish_gate = super::trash::Gate::default();
         super::trash::hold_under(&finish_gate, &to);
         let gate = finish_gate.clone();
-        let hold = move |a: &mut Actor| a.move_hold = super::actor::moving::Hold { finish_gate: Some(gate), copies, ..Default::default() };
+        let hold =
+            move |a: &mut Actor| a.hooks.move_hold = super::actor::moving::Hold { finish_gate: Some(gate), copies, ..Default::default() };
         self.rt.block_on(self.engine().inspect(hold));
         let command = self.rt.block_on(self.engine().move_answering(id, AbsolutePath::new(&to).unwrap(), proto::Clash::Replace));
         let answer = self.rt.spawn(self.engine().command_later(id, command));
@@ -928,7 +930,7 @@ impl Sut {
                 // The crash comes at the part that ends last, whichever: the others are done.
                 let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let (armed, ids_of_press) = (crashed.clone(), ids.iter().copied().collect::<BTreeSet<_>>());
-                self.rt.block_on(self.engine().inspect(move |actor| actor.crash_before_forgetting = Some((ids_of_press, armed))));
+                self.rt.block_on(self.engine().inspect(move |actor| actor.hooks.crash_before_forgetting = Some((ids_of_press, armed))));
                 // The first's trashing held before its first item, until the other's part is over.
                 let held = (held && delete && packs.len() == 2).then(|| (packs[0], packs[1].1));
                 if let Some(((first_pack, first), _)) = held {
@@ -969,7 +971,7 @@ impl Sut {
                 let _ = self.call(async { pressed.await.expect("the press") });
                 if !crashed.load(std::sync::atomic::Ordering::SeqCst) {
                     // Refused: nothing was taken off the list.
-                    self.rt.block_on(self.engine().inspect(|actor| actor.crash_before_forgetting = None));
+                    self.rt.block_on(self.engine().inspect(|actor| actor.hooks.crash_before_forgetting = None));
                     for (pack, _) in &packs {
                         self.removed(*pack, delete, &disk);
                     }

@@ -1141,14 +1141,14 @@ async fn a_pause_the_moment_a_put_back_is_over_doesnt_overtake_a_start_put_off()
     engine
         .inspect(move |actor| {
             // More than the Pause's own handling tries again, so it would find one still busy.
-            actor.busy_grants = 6;
-            actor.pause_once_back = Some(id);
+            actor.hooks.busy_grants = 6;
+            actor.hooks.pause_once_back = Some(id);
         })
         .await;
     engine.undo().await.unwrap();
     // Complete, it shows Done once paused.
     wait_for(&engine, id, Status::Done { reached: None }).await;
-    let (started, busy) = engine.inspect(move |actor| (actor.torrents[&id].started, actor.busy_grants)).await;
+    let (started, busy) = engine.inspect(move |actor| (actor.torrents[&id].started, actor.hooks.busy_grants)).await;
     assert_eq!((started, busy), (1, 0), "it started, each grant busy tried again first, before the Pause");
     engine.stop().await;
 }
@@ -1373,7 +1373,7 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
             let trashing = tokio::spawn(engine.command_later(id, command));
             held_at_the_gate(&gate).await;
             let (die, dies) = tokio::sync::oneshot::channel();
-            engine.inspect(move |actor| actor.dies_while_stopping = Some(dies)).await;
+            engine.inspect(move |actor| actor.hooks.dies_while_stopping = Some(dies)).await;
             let stopping = tokio::spawn({
                 let engine = engine.clone();
                 async move { engine.stop().await }
