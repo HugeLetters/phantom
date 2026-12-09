@@ -368,6 +368,8 @@ the undo crate, and PR 2 needs `PlaceFiles` on the stack. Each PR changes ADR 00
    `Unremoved`, `drop_removes_cut_short`, `back_already`, the test hooks and `decode`'s repair;
    drops the touched torrents' entries at the start. About −450 code, −600 tests. Rule 9's "also
    after a restart" and rule 10's "Its undo is on the stack" change here.
+   *Built in #1035, but `Rewritten`: it also lists a partial Delete's torrent as it'll come back
+   while its undo puts it back (1.10), so it goes with `Back::InList` in PR 5.*
 2. **The chain** (§3.2, first half). Only a Move… of the whole torrent and Replace drop. Removes
    `Moving`, `files`, `Moved`, `CantUndo::Moved`, `Renamed::now`, `rename_would_wait`,
    `Busy`. About −200 code, −8 tests.
