@@ -289,6 +289,9 @@ struct Torrent {
     /// The files at their paths that are the person's, not the torrent's (#374): a check finds too
     /// little of each, and nothing writes into them, as the engine's gate.
     theirs: BTreeSet<usize>,
+    /// What was at each file's path as the last check of it read it, as the engine's `last_read` (rule 2):
+    /// empty until one has.
+    last_read: BTreeMap<usize, Option<Stamp>>,
     /// Why its destination can't be reached, while it can't.
     unavailable: Option<Unavailable>,
     /// Its seeding round, and the pretend librqbit's upload counter, which starts again with it.
@@ -714,7 +717,16 @@ impl MemoryService {
             let on_disk = BTreeMap::new();
             self.machines.insert(
                 t.id,
-                Torrent { state, librqbit, on_disk, theirs: BTreeSet::new(), unavailable, meter: Meter::default(), live_uploaded: 0 },
+                Torrent {
+                    state,
+                    librqbit,
+                    on_disk,
+                    theirs: BTreeSet::new(),
+                    last_read: BTreeMap::new(),
+                    unavailable,
+                    meter: Meter::default(),
+                    live_uploaded: 0,
+                },
             );
             let id = t.id;
             self.torrents.push(t);
@@ -748,6 +760,7 @@ impl MemoryService {
     /// just ended found too little of them (#374): its files don't match, as with the real service.
     pub fn with_not_its_own(mut self, id: TorrentId, indices: &[usize]) -> Self {
         self.change(DiskChange::FilesReplaced { id, files: indices.to_vec() });
+        self.keep_read(id);
         let judged = lifecycle::gate::judged(&self.read(id));
         self.event(id, Event::Observed(Observation::DontMatch { files: judged.dont_match }));
         self.refresh(id);
@@ -771,6 +784,8 @@ impl MemoryService {
         let id = match change {
             DiskChange::Restarted => {
                 self.started();
+                // Nothing was read this run (rule 2).
+                self.machines.values_mut().for_each(|m| m.last_read.clear());
                 self.epoch += 1;
                 (self.version, self.published) = (0, None);
                 self.changed = true;
@@ -1105,7 +1120,8 @@ impl MemoryService {
                 Some(Some(_)) => lifecycle::disk::Noted::Same,
                 Some(None) => lifecycle::disk::Noted::Differs,
             };
-            (f.index, lifecycle::disk::Found { noted, ..found })
+            let changed = m.last_read.get(&f.index).is_some_and(|read| *read != found.at);
+            (f.index, lifecycle::disk::Found { noted, changed, ..found })
         });
         // No edit in place while away, no pieces kept aside: a destination back is checked, as before.
         Some(Observation::Files(Found { files: found.collect(), as_kept: false, pieces: false }))
@@ -1221,6 +1237,12 @@ impl MemoryService {
         if restarted {
             self.change(DiskChange::Restarted);
         }
+    }
+
+    /// A check of torrent `id` just read what's at each of its files' paths.
+    fn keep_read(&mut self, id: TorrentId) {
+        let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get(&id)) else { return };
+        m.last_read = files.iter().map(|f| (f.index, m.on_disk.get(&f.index).copied().flatten())).collect();
     }
 
     /// The files of torrent `id` it has found missing, by index.
@@ -1473,6 +1495,7 @@ impl MemoryService {
         for id in ended {
             let have = self.files.get(&id).map(|files| files.iter().map(|f| f.progress_bytes.unwrap_or(0)).collect()).unwrap_or_default();
             self.event(id, Event::Observed(Observation::Idle { have }));
+            self.keep_read(id);
             // As the engine's: what the check found other bytes in, or no piece of, at its path, isn't its own (#374).
             let judged = lifecycle::gate::judged(&self.read(id));
             self.event(id, Event::Observed(Observation::DontMatch { files: judged.dont_match }));
@@ -1701,6 +1724,7 @@ impl MemoryService {
             librqbit: Pretend::Stopped,
             on_disk: BTreeMap::new(),
             theirs: BTreeSet::new(),
+            last_read: BTreeMap::new(),
             unavailable: None,
             meter: Meter::default(),
             live_uploaded: 0,
@@ -1748,6 +1772,7 @@ impl MemoryService {
             librqbit: Pretend::Stopped,
             on_disk: BTreeMap::new(),
             theirs: BTreeSet::new(),
+            last_read: BTreeMap::new(),
             unavailable: None,
             meter: Meter::default(),
             live_uploaded: 0,

@@ -70,7 +70,7 @@ pub fn checked_from() -> Vec<Phase> {
         Phase::Unchecked,
         Phase::Ready,
         Phase::missing(gone()),
-        Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
+        Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new(), resume_checks: false },
         Phase::Error { failure: Broke::DiskFull },
     ]
 }
@@ -91,8 +91,10 @@ every!(Phase {
         Phase::missing(gone()),
         Phase::missing([(0, gone_as()), (1, gone_as())].into()),
         // Files there that aren't its own (#374): one alone, and beside one missing.
-        Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
-        Phase::FilesDontMatch { files: [1].into(), gone: gone() },
+        Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new(), resume_checks: false },
+        Phase::FilesDontMatch { files: [1].into(), gone: gone(), resume_checks: false },
+        // One changed since read, at full size: Resume checks it.
+        Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new(), resume_checks: true },
     ],
     Phase::DestinationUnavailable { .. } => [
         Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: BTreeMap::new() },
@@ -118,7 +120,7 @@ every!(Phase {
             Phase::Checking { was: Box::new(Phase::Ready) },
             Phase::Unchecked,
             Phase::missing(gone()),
-            Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new() },
+            Phase::FilesDontMatch { files: [1].into(), gone: BTreeMap::new(), resume_checks: false },
         ];
         let at = |stage: Stage| from.clone().into_iter().map(move |was| Phase::Moving { to: elsewhere(), stage: stage.clone(), was: Box::new(was) });
         stages().into_iter().flat_map(at).collect::<Vec<_>>()
@@ -228,6 +230,9 @@ every!(Observation {
                 as_kept: false,
                 pieces: false,
             },
+            // Changed since read, at full size and short: a Resume at Files don't match checks the first.
+            Disk { files: [(1, Found { changed: true, ..found(1, fits).1 })].into(), as_kept: false, pieces: false },
+            Disk { files: [(1, Found { changed: true, ..found(1, Some(stamp(OTHER, 2))).1 })].into(), as_kept: false, pieces: false },
             // Each file as its note has it (rule 10), its pieces at hand or not (#906).
             Disk { as_kept: true, pieces: true, ..disk([(0, fits), (1, fits)]) },
             Disk { as_kept: true, pieces: true, ..disk([(0, None), (1, fits)]) },

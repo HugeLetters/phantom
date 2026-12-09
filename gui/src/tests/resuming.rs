@@ -7,6 +7,7 @@ use proto::{File, Priority, Status, TorrentCommand, TorrentId};
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
+use crate::service::DiskChange;
 
 const QUESTION: &str = "Replace your files with the torrent's? Yours go to the Trash.";
 
@@ -66,11 +67,12 @@ fn resume_at_files_dont_match_asks_and_replace_answers_yes() {
     row_pick(&mut rt, 1, "Resume");
     assert_eq!(title(&rt).as_deref(), Some(QUESTION), "it asks, with no counter for one");
     assert!(rt.find("replace-apply-to-rest").is_none(), "nothing more to ask");
-    assert!(resume_sent(&probe).is_empty() && replace_sent(&probe).is_empty(), "nothing is sent before the answer");
+    assert_eq!(resume_sent(&probe), [vec![1]], "the service was asked, and refused");
+    assert!(replace_sent(&probe).is_empty(), "nothing is replaced before the answer");
     tap(&mut rt, "replace-replace");
     assert!(rt.find("replace-dialog").is_none(), "answered");
     assert_eq!(replace_sent(&probe), [vec![1]]);
-    assert!(resume_sent(&probe).is_empty(), "Replace, not Resume");
+    assert_eq!(resume_sent(&probe).len(), 1, "Replace, not another Resume");
     wait(&mut rt, 1.5);
     assert_eq!(find_torrent(&rt, 1).status, Status::Downloading, "Replace runs it");
 }
@@ -85,7 +87,7 @@ fn cancel_sends_nothing_and_the_torrent_stays() {
     assert!(rt.find("replace-dialog").is_some());
     tap(&mut rt, "replace-cancel");
     assert!(rt.find("replace-dialog").is_none(), "closed");
-    assert!(resume_sent(&probe).is_empty() && replace_sent(&probe).is_empty(), "{:?}", probe.commands());
+    assert!(replace_sent(&probe).is_empty(), "{:?}", probe.commands());
     assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch);
     // Escape is Cancel too.
     row_pick(&mut rt, 1, "Resume");
@@ -139,6 +141,26 @@ fn apply_to_the_remaining_answers_the_rest() {
     assert!((1..=3).all(|id| find_torrent(&rt, id).status == Status::FilesDontMatch));
 }
 
+/// At Files don't match with a file changed since it was last read, now the torrent's full size, Resume
+/// checks and asks nothing (rule 2).
+#[test]
+fn resume_checks_a_file_changed_since_read_and_asks_nothing() {
+    let service = mismatched();
+    let disk = service.disk();
+    let mut rt = app(service);
+    disk.change(DiskChange::FilesReplaced { id: 1, files: vec![0] });
+    wait(&mut rt, 1.5);
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch, "nothing by itself");
+    tap(&mut rt, "rows/1");
+    row_pick(&mut rt, 1, "Resume");
+    assert!(rt.find("replace-dialog").is_none(), "no question");
+    assert_eq!(find_torrent(&rt, 1).status, Status::Checking);
+    wait(&mut rt, 3.0);
+    assert_eq!(find_torrent(&rt, 1).status, Status::FilesDontMatch, "the Check decides: still theirs");
+    row_pick(&mut rt, 1, "Resume");
+    assert!(rt.find("replace-dialog").is_some(), "that Check read it: Resume asks");
+}
+
 /// A selection with torrents that aren't at Files don't match: those resume at once, the others are asked.
 #[test]
 fn the_others_resume_at_once() {
@@ -150,7 +172,7 @@ fn the_others_resume_at_once() {
     assert_eq!(find_torrent(&rt, 0).status, Status::Paused);
     select_rows(&mut rt, 0, 1);
     row_pick(&mut rt, 0, "Resume");
-    assert_eq!(resume_sent(&probe), [vec![0]], "the paused one resumed, with no question");
+    assert_eq!(resume_sent(&probe), [vec![0, 1]], "one Resume for both");
     assert_eq!(find_torrent(&rt, 0).status, Status::Downloading);
     assert_eq!(title(&rt).as_deref(), Some(QUESTION), "one asked about: no counter");
 }

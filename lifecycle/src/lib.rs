@@ -81,8 +81,10 @@ pub enum Phase {
     /// Files it's getting (by index) aren't its own as they must be (#374): `files`, at their paths,
     /// aren't the torrent's (a check found too little of them in each, or nothing writes into them),
     /// and `gone` are gone from disk. Stopped in librqbit, which still holds the old files open. Its
-    /// Status is Files don't match while there are `files`, else Missing files.
-    FilesDontMatch { files: BTreeSet<usize>, gone: BTreeMap<usize, Gone> },
+    /// Status is Files don't match while there are `files`, else Missing files. `resume_checks`: the last
+    /// size check found one of either [changed since read, at full size](Found::changed_to_full_size),
+    /// so a Resume checks instead of asking.
+    FilesDontMatch { files: BTreeSet<usize>, gone: BTreeMap<usize, Gone>, resume_checks: bool },
     /// Its destination can't be reached; stopped in librqbit. `gone`: the files known missing as it
     /// went, which it learns nothing of while it's away: once it's back they're
     /// judged as missing files are, not checked as its own (#464). `files`: those it gets that weren't
@@ -136,7 +138,7 @@ impl Phase {
 
     /// Missing files `gone`, every file there its own.
     pub fn missing(gone: BTreeMap<usize, Gone>) -> Phase {
-        Phase::FilesDontMatch { files: BTreeSet::new(), gone }
+        Phase::FilesDontMatch { files: BTreeSet::new(), gone, resume_checks: false }
     }
 
     /// Whether its check was cancelled and nothing has checked it since, a Delete under way or
@@ -462,12 +464,13 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // Files found not its own (#374) stop it: a check's end and the gate say so of a torrent
         // that's Ready, or whose files don't match already. A stale word anywhere else.
         (P::Ready, Observed(O::DontMatch { files })) if !files.is_empty() => {
-            phase(P::FilesDontMatch { files: files.clone(), gone: BTreeMap::new() })
+            phase(P::FilesDontMatch { files: files.clone(), gone: BTreeMap::new(), resume_checks: false })
         }
-        (P::FilesDontMatch { files: were, gone }, Observed(O::DontMatch { files })) => {
+        // A read just said so: nothing's changed since it, until a size check finds otherwise.
+        (P::FilesDontMatch { files: were, gone, .. }, Observed(O::DontMatch { files })) => {
             let files: BTreeSet<usize> = were.union(files).copied().collect();
             let gone = gone.iter().filter(|(i, _)| !files.contains(i)).map(|(&i, g)| (i, g.clone())).collect();
-            phase(P::FilesDontMatch { files, gone })
+            phase(P::FilesDontMatch { files, gone, resume_checks: false })
         }
         (
             P::FetchingInfo
@@ -813,8 +816,9 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::FilesDontMatch { .. }, Command(C::Pause)) => pause(),
         // A check is the way back into librqbit: it opens the files afresh, keeps what's valid,
         // and then it downloads the rest.
-        // A Resume there asks first (rule 4): only Replace answers it. With nothing listed, nothing is asked.
-        (P::FilesDontMatch { files, .. }, Command(C::Resume)) if !files.is_empty() => Err(Refusal::AsksFirst),
+        // A Resume there asks first (rule 4): only Replace answers it. Not once a listed or missing file
+        // changed since read and is full size: that's checked (rule 2). With nothing listed, nothing is asked.
+        (P::FilesDontMatch { files, resume_checks: false, .. }, Command(C::Resume)) if !files.is_empty() => Err(Refusal::AsksFirst),
         (P::FilesDontMatch { .. }, Command(C::Resume)) => to(Wants::Run, asked(&s.phase)),
         (P::FilesDontMatch { .. }, Command(C::Check)) => phase(asked(&s.phase)),
         (P::FilesDontMatch { .. }, Command(C::CancelCheck)) => Err(Refusal::NotChecking),
@@ -833,10 +837,10 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
                 | O::LimitReached(_),
             ),
         ) => stays(),
-        (P::FilesDontMatch { files, gone }, Observed(O::Files(disk))) => phase(dont_match(files, gone, disk)),
+        (P::FilesDontMatch { files, gone, .. }, Observed(O::Files(disk))) => phase(dont_match(files, gone, disk)),
         // What was missing is out of reach too: it's checked once the destination is back, which
         // finds again the files that aren't its own.
-        (P::FilesDontMatch { files, gone }, Observed(O::DestinationGone { reason })) => phase(away(reason, files, gone)),
+        (P::FilesDontMatch { files, gone, .. }, Observed(O::DestinationGone { reason })) => phase(away(reason, files, gone)),
 
         // Its files are out of reach; once they're back it runs again if it's wanted to.
         (P::DestinationUnavailable { .. }, Command(C::Pause)) => pause(),
@@ -912,7 +916,7 @@ fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSe
         Phase::CheckDue { .. } | Phase::Checking { .. } => check_due(),
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
-        Phase::FilesDontMatch { files, gone } if files.is_empty() && !adopted => match here {
+        Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && !adopted => match here {
             Some(disk) if disk.as_kept => added_back(files, &BTreeMap::new(), disk),
             Some(disk) => added_back(files, &not_left(gone, left), disk),
             None => was.clone(),
@@ -1034,7 +1038,9 @@ fn dont_match(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk
         return missing_files(gone, &rest);
     }
     // Not checked while any doesn't match: a file at a missing one's path waits for that check too.
-    Phase::FilesDontMatch { files, gone: still_missing(gone, &rest) }
+    let gone = still_missing(gone, &rest);
+    let resume_checks = files.iter().chain(gone.keys()).any(|i| disk.files.get(i).is_some_and(Found::changed_to_full_size));
+    Phase::FilesDontMatch { files, gone, resume_checks }
 }
 
 /// What makes librqbit, doing `lib`, match `s`. A check due is entered by adding the torrent
@@ -1217,7 +1223,7 @@ mod tests {
 
     /// Resume where files don't match: refused as a command until asked, offered as an action.
     fn asks(s: &State, a: &Action) -> bool {
-        *a == Action::Resume && matches!(&s.phase, Phase::FilesDontMatch { files, .. } if !files.is_empty())
+        *a == Action::Resume && matches!(&s.phase, Phase::FilesDontMatch { files, resume_checks: false, .. } if !files.is_empty())
     }
 
     fn becomes(s: &State, r: &Decided, phase: Phase) -> bool {
@@ -1279,8 +1285,10 @@ mod tests {
         let rest = |i: &usize| !still.contains(i);
         let kept = gone.iter().filter(|(i, _)| rest(i) && disk.files.contains_key(i)).map(|(&i, g)| (i, g.clone()));
         let more = disk.files.iter().filter(|(i, f)| rest(i) && !gone.contains_key(i) && f.is_missing()).map(|(&i, f)| (i, Gone::found(f)));
-        let gone = kept.chain(more).collect();
-        Phase::FilesDontMatch { files: still, gone }
+        let gone: BTreeMap<usize, Gone> = kept.chain(more).collect();
+        let full = |f: &Found| f.at.is_some_and(|at| at.len == f.file.size_bytes);
+        let resume_checks = disk.files.iter().any(|(i, f)| (still.contains(i) || gone.contains_key(i)) && f.changed && full(f));
+        Phase::FilesDontMatch { files: still, gone, resume_checks }
     }
 
     fn rows() -> Vec<Row> {
@@ -1303,12 +1311,12 @@ mod tests {
                     let Some(Observation::DontMatch { files }) = observed(e) else { unreachable!() };
                     match &s.phase {
                         Phase::Ready if !files.is_empty() => {
-                            becomes(s, r, Phase::FilesDontMatch { files: files.clone(), gone: BTreeMap::new() })
+                            becomes(s, r, Phase::FilesDontMatch { files: files.clone(), gone: BTreeMap::new(), resume_checks: false })
                         }
-                        Phase::FilesDontMatch { files: were, gone } => {
+                        Phase::FilesDontMatch { files: were, gone, .. } => {
                             let all: BTreeSet<usize> = were.union(files).copied().collect();
                             let gone = gone.iter().filter(|(i, _)| !all.contains(i)).map(|(&i, g)| (i, g.clone())).collect();
-                            becomes(s, r, Phase::FilesDontMatch { files: all, gone })
+                            becomes(s, r, Phase::FilesDontMatch { files: all, gone, resume_checks: false })
                         }
                         _ => stays(s, r),
                     }
@@ -1341,11 +1349,11 @@ mod tests {
                 then: |s, _, r| *r == Ok(State::new(paused(s.wants), s.phase.clone())),
             },
             Row {
-                says: "Resume runs it, checking one Missing files, Unchecked or in Error (the way back into librqbit); refused while its destination is unavailable, and at Files don't match, where it asks first (Replace answers)",
+                says: "Resume runs it, checking one Missing files, Unchecked or in Error (the way back into librqbit); refused while its destination is unavailable, and at Files don't match, where it asks first (Replace answers) unless a listed or missing file changed since read and is full size: that's checked",
                 when: |s, e| is(Action::Resume)(s, e) && !partly(&s.phase),
                 then: |s, e, r| match &s.phase {
                     Phase::DestinationUnavailable { .. } => unavailable(s, e, r),
-                    Phase::FilesDontMatch { files, .. } if !files.is_empty() => *r == Err(Refusal::AsksFirst),
+                    Phase::FilesDontMatch { files, resume_checks: false, .. } if !files.is_empty() => *r == Err(Refusal::AsksFirst),
                     Phase::FilesDontMatch { .. } | Phase::Unchecked | Phase::Error { .. } => {
                         *r == Ok(State::new(Wants::Run, Phase::CheckDue { was: Box::new(s.phase.clone()) }))
                     }
@@ -1521,7 +1529,7 @@ mod tests {
                         Phase::DestinationUnavailable { .. } => {
                             becomes(s, r, rule_10(judged_now(&BTreeSet::new(), &BTreeMap::new(), disk), disk))
                         }
-                        Phase::FilesDontMatch { files, gone } => becomes(s, r, judged_now(files, gone, disk)),
+                        Phase::FilesDontMatch { files, gone, .. } => becomes(s, r, judged_now(files, gone, disk)),
                         // A file found missing now is what's there now: it isn't back.
                         _ => match judged_now(&BTreeSet::new(), &BTreeMap::new(), disk) {
                             Phase::Ready => stays(s, r),
@@ -1537,7 +1545,7 @@ mod tests {
                 then: |s, e, r| {
                     let Some(Observation::DestinationGone { reason }) = observed(e) else { unreachable!() };
                     let (files, gone) = match &s.phase {
-                        Phase::FilesDontMatch { files, gone } | Phase::DestinationUnavailable { files, gone, .. } => {
+                        Phase::FilesDontMatch { files, gone, .. } | Phase::DestinationUnavailable { files, gone, .. } => {
                             (files.clone(), gone.clone())
                         }
                         _ => (BTreeSet::new(), BTreeMap::new()),
@@ -1623,7 +1631,7 @@ mod tests {
                                 Phase::Checking { .. } | Phase::CheckDue { .. } => check_due(),
                                 Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
                                 Phase::Error { .. } if finished => check_due(),
-                                Phase::FilesDontMatch { files, gone } if files.is_empty() && adopted.is_empty() => match event {
+                                Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && adopted.is_empty() => match event {
                                     moving::Event::Ended { here: Some(disk), .. } if disk.as_kept => {
                                         rule_10(judged_now(files, &BTreeMap::new(), disk), disk)
                                     }
@@ -1794,7 +1802,7 @@ mod tests {
     /// end of a Move doesn't turn it into Missing files (it's due a check at the new place).
     #[test]
     fn files_dont_match_wins_over_a_gone_file_and_a_move_doesnt_change_that() {
-        let was = Phase::FilesDontMatch { files: BTreeSet::from([0]), gone: BTreeMap::from([(1, gone_as())]) };
+        let was = Phase::FilesDontMatch { files: BTreeSet::from([0]), gone: BTreeMap::from([(1, gone_as())]), resume_checks: true };
         let state = State::new(Wants::Run, was.clone());
         assert_eq!(state.status(false), Some(Status::FilesDontMatch));
         let finished = moving::Stage::RemovingOld { adopted: BTreeSet::new() };
@@ -1823,7 +1831,13 @@ mod tests {
     }
 
     fn files_seen() -> impl Strategy<Value = Event> {
-        proptest::collection::btree_map(0..3usize, at(), 0..=3).prop_map(|files| Event::Observed(Observation::Files(disk(files))))
+        proptest::collection::btree_map(0..3usize, (at(), any::<bool>()), 0..=3).prop_map(|files| {
+            let mut found = disk(files.iter().map(|(&i, &(at, _))| (i, at)));
+            for (i, f) in &mut found.files {
+                f.changed = files[i].1;
+            }
+            Event::Observed(Observation::Files(found))
+        })
     }
 
     proptest! {
@@ -1877,7 +1891,7 @@ mod tests {
         // Left behind, file 0 has no note and nothing had: not missing by itself.
         let mut here = disk([(0, None), (1, Some(stamp(OTHER, 10))), (2, None)]);
         here.files.get_mut(&0).unwrap().file.progress_bytes = 0;
-        let Phase::FilesDontMatch { files, gone } = moved(&was, &finished, Some(&here), &BTreeSet::from([0])) else {
+        let Phase::FilesDontMatch { files, gone, .. } = moved(&was, &finished, Some(&here), &BTreeSet::from([0])) else {
             panic!("Missing files")
         };
         assert_eq!((files, gone.into_keys().collect::<Vec<_>>()), (BTreeSet::new(), vec![2]));
@@ -1932,7 +1946,7 @@ mod tests {
                 then: |_, _, r| *r == Answer::DoesNothing { why: Why::NoFilesYet },
             },
             AnswerRow {
-                says: "Resume where files don't match does something: it's offered, and asks (rule 4)",
+                says: "Resume where files don't match does something: it's offered, and asks (rule 4) or checks (rule 2)",
                 when: |s, a| asks(s, a),
                 then: |_, _, r| *r == Answer::Does,
             },

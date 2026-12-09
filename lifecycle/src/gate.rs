@@ -782,7 +782,7 @@ mod tests {
     /// it's refused, naming the first, and takes none.
     #[test]
     fn replace_takes_the_files_that_dont_match_unless_another_torrent_uses_one() {
-        let phase = Phase::FilesDontMatch { files: BTreeSet::from([0, 2]), gone: BTreeMap::new() };
+        let phase = Phase::FilesDontMatch { files: BTreeSet::from([0, 2]), gone: BTreeMap::new(), resume_checks: false };
         assert_eq!(over(&phase, &BTreeMap::new()), Ok(BTreeSet::from([0, 2])));
         let named = |id| (proto::Named { id, name: format!("t{id}") }, proto::AbsolutePath::new(format!("/d/{id}")).unwrap());
         let others = BTreeMap::from([(1, named(7)), (2, named(8)), (3, named(9))]);
@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(takes(&Phase::Ready, &set(&[1]), &noted), Takes::All, "a noted one gone: nothing of the person's");
         assert_eq!(takes(&Phase::Ready, &set(&[0, 1, 2]), &noted), Takes::Only(noted.clone()), "one there isn't noted: the person's");
         assert_eq!(takes(&Phase::Ready, &set(&[]), &set(&[])), Takes::All, "nothing there");
-        let dont_match = Phase::FilesDontMatch { files: set(&[0]), gone: BTreeMap::new() };
+        let dont_match = Phase::FilesDontMatch { files: set(&[0]), gone: BTreeMap::new(), resume_checks: false };
         assert_eq!(takes(&dont_match, &set(&[1, 2]), &noted), Takes::Only(noted.clone()));
         let deleting = Phase::Deleting { was: Box::new(dont_match) };
         assert_eq!(takes(&deleting, &set(&[1, 2]), &noted), Takes::Only(noted), "as it was");

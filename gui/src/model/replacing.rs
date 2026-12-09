@@ -1,6 +1,7 @@
 //! Resume at Files don't match asks first (ADR 0015, rule 4): "Replace your files with the
-//! torrent's? Yours go to the Trash." A Resume of a selection resumes at once the torrents that
-//! aren't at Files don't match, and asks about those that are, one dialog after another in the
+//! torrent's? Yours go to the Trash." Every Resume is sent as it is, and the service refuses those
+//! that ask first: not one at Files don't match with a file changed since read, which it checks
+//! (rule 2). So a Resume of a selection resumes at once what it can, and asks about the rest, one dialog after another in the
 //! list's order, "· 1 of 3" in the title; "Apply to the remaining N" gives the rest the same
 //! answer. Replace is that torrent's yes, Cancel its no (and Escape): nothing is sent for it, and it
 //! stays where it was. Once every torrent is answered, one Replace goes to those that said yes (the
@@ -12,7 +13,7 @@
 
 use std::collections::VecDeque;
 
-use proto::{Status, TorrentCommand, TorrentId};
+use proto::{TorrentCommand, TorrentId};
 
 use super::Phantom;
 use crate::overlay::Overlay;
@@ -68,15 +69,31 @@ pub fn shown(s: &Phantom) -> Option<&Ask> {
     s.replacing.dialog().filter(|_| crate::overlay::up(s) == Some(Overlay::Replace))
 }
 
-/// Resume `ids`: those at Files don't match are asked about, the others resume now.
+/// Resume `ids`. The service decides each on its files as they are now: those it refuses as asking
+/// first are asked about, in the order sent.
 pub fn resume(s: &mut Phantom, ids: &[TorrentId]) {
-    let asks = |t: &proto::TorrentInfo| t.status == Status::FilesDontMatch;
-    let (ask, now): (Vec<_>, Vec<_>) = ids.iter().filter_map(|id| s.torrents.iter().find(|t| t.id == *id)).partition(|t| asks(t));
-    let now: Vec<TorrentId> = now.iter().map(|t| t.id).collect();
-    let ask: Vec<(TorrentId, String)> = ask.iter().map(|t| (t.id, t.display_name().to_owned())).collect();
-    if !now.is_empty() {
-        super::command(&mut *s.service, &now, TorrentCommand::Resume);
-    }
+    super::command_holding(
+        &mut *s.service,
+        None,
+        ids,
+        TorrentCommand::Resume,
+        |_, _| {},
+        |s, failed| {
+            let asked: Vec<TorrentId> = failed.iter().filter(|(_, e)| asks_first(e)).map(|(id, _)| *id).collect();
+            failed.retain(|(_, e)| !asks_first(e));
+            ask(s, &asked);
+        },
+    );
+}
+
+fn asks_first(failure: &client::Failure) -> bool {
+    matches!(failure, client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::AsksFirst, .. }))
+}
+
+/// Opens the dialog about `ids`, or adds them to the one open.
+fn ask(s: &mut Phantom, ids: &[TorrentId]) {
+    let named = |id: &TorrentId| s.torrents.iter().find(|t| t.id == *id).map(|t| (t.id, t.display_name().to_owned()));
+    let ask: Vec<(TorrentId, String)> = ids.iter().filter_map(named).collect();
     if ask.is_empty() {
         return;
     }

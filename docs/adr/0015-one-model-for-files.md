@@ -39,7 +39,8 @@ the piece-wide reading let a neighbour's download write over a person's file (#8
 draws it. The shared counting rule (`lifecycle::counting`, #822) counts running torrents only.
 
 **Resume at Files don't match asks "Download over them?"** Download Over Them leaves the menus and
-the palette. It stays in the Move clash dialog.
+the palette. It stays in the Move clash dialog. Amended (#974): once a file that didn't match, or a
+missing one, changed since it was last read and is full size, Resume checks instead of asking.
 
 **A Move or Rename decides file by file:** it carries the torrent's own files, carries nothing for a
 missing one, leaves the person's, and asks through the clash dialog for anything at the target that

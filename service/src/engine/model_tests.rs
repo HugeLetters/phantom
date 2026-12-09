@@ -562,6 +562,21 @@ struct Pack {
     /// What each stub holds: the pieces of the person's file that still hashed as it was stubbed,
     /// copied in (the model's files share no piece, so nothing else is ever written into one).
     stub: [Held; FILES],
+    /// What the last check of each file found at its path, this run (rule 2, #974).
+    last_read: [LastRead; FILES],
+}
+
+/// A file as the last check of it read it, for Resume at Files don't match (rule 2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum LastRead {
+    /// Not read since the service started.
+    Never,
+    /// Nothing there, or an empty file Phantom has given its length since: whatever is there now differs.
+    Nothing,
+    /// Just read: the file there once the step settles.
+    Now,
+    /// This file (`Model::inodes`), with its stamp then (`Model::stamps`).
+    Of(u32, u32),
 }
 
 /// Where a check comes from (rule 5, written out, not `lifecycle::check_from`): the person's Check or
@@ -704,6 +719,22 @@ impl Pack {
         (0..FILES).all(|f| self.off[f] || self.have[f] == Held::Whole)
     }
 
+    /// Rule 2 (#974), written out (not a call to `Found::changed_to_full_size`): a file not its own, or
+    /// missing, is at its path at its full size, and isn't as the last check read it: Resume checks it
+    /// instead of asking.
+    fn resume_checks(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
+        (0..FILES).any(|f| {
+            (self.dont_match.contains(&f) || self.missing.contains(&f))
+                && !self.off[f]
+                && !matches!(disk[f], OnDisk::Absent | OnDisk::Empty)
+                && match self.last_read[f] {
+                    LastRead::Never | LastRead::Now => false,
+                    LastRead::Nothing => true,
+                    LastRead::Of(i, then) => i != inodes[f] || then != stamp(stamps, i),
+                }
+        })
+    }
+
     /// What it still needs on its disk: while it's wanted running and its destination can be
     /// reached and no Delete under way or failed, the files it gets (not those Off) that take no space there yet, whatever it has
     /// of them; `None` when that's nothing. Checks don't change it.
@@ -790,6 +821,7 @@ impl Pack {
         let noted = self.noted;
         self.dont_match.clear();
         for f in 0..FILES {
+            self.last_read[f] = if disk[f] == OnDisk::Absent { LastRead::Nothing } else { LastRead::Now };
             // The check reads its stub, Phantom's own: its note, if any, stays.
             if self.stubbed[f] {
                 continue;
@@ -842,6 +874,7 @@ impl Pack {
     /// read; else no note, and one it gets stops it.
     fn recheck(&mut self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) {
         for f in self.edited(disk, inodes, stamps) {
+            self.last_read[f] = LastRead::Now;
             self.have[f] = disk[f].held();
             let (_, other, _) = disk[f].read();
             self.noted[f] = if other { Note::None } else { Note::Read };
@@ -1089,6 +1122,7 @@ impl Model {
                     cut_short: false,
                     stubbed: [false; FILES],
                     stub: [Held::No; FILES],
+                    last_read: [LastRead::Never; FILES],
                 };
                 // Its folder is made with its files, once it's let run (#374).
                 p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
@@ -1157,8 +1191,11 @@ impl Model {
         match step {
             // Its files are out of reach.
             Step::Resume(_) | Step::Check(_) | Step::Delete(_) if p.unavailable => return Answer::Err,
-            // Files that don't match: Resume asks first (rule 4), so a bare one is refused.
-            Step::Resume(_) if matches!(p.status(), Status::FilesDontMatch) => return Answer::Err,
+            // Files that don't match: Resume asks first (rule 4), so a bare one is refused, unless a file
+            // changed since it was read (rule 2).
+            Step::Resume(_) if matches!(p.status(), Status::FilesDontMatch) && !p.resume_checks(&disk[pack], &inodes[pack], stamps) => {
+                return Answer::Err;
+            }
             // Only a check under way is cancelled.
             Step::CancelCheck(_) if !p.checking => return Answer::Err,
             Step::CancelCheck(_) => p.cancel(&mut disk[pack], &mut folder[pack], &inodes[pack], stamps, held),
@@ -1841,6 +1878,7 @@ impl Model {
                 let checking = std::mem::take(&mut p.checking);
                 p.asked = false;
                 p.reopens = true;
+                p.last_read = [LastRead::Never; FILES];
                 // Added again, it has no file open. One it had made or noted, gone since, is Missing
                 // files: an undo isn't the person's check, and a file that went is a surprise (#757,
                 // #688's decision). It was made again as it started (#374).
@@ -2278,6 +2316,7 @@ impl Model {
         for t in self.torrents.values_mut() {
             let Torrent::Pack(p) = t else { continue };
             p.uncounted.clear();
+            p.last_read = [LastRead::Never; FILES];
             // What the person asked of a check isn't kept (#757).
             p.asked = false;
             p.open = [None; FILES];
@@ -3609,6 +3648,10 @@ impl Model {
             let Torrent::Pack(p) = t else { continue };
             #[allow(clippy::needless_range_loop, reason = "f indexes two arrays")]
             for f in 0..FILES {
+                if p.last_read[f] == LastRead::Now {
+                    let inode = inodes[p.pack][f];
+                    p.last_read[f] = LastRead::Of(inode, stamp(stamps, inode));
+                }
                 if p.noted[f] == Note::Read {
                     let inode = inodes[p.pack][f];
                     p.noted[f] = Note::Of(inode, stamp(stamps, inode));
@@ -3743,6 +3786,9 @@ impl Model {
             }
             for f in emptied {
                 *self.stamps.entry(self.inodes[p.pack][f]).or_default() += 1;
+                if p.last_read[f] == LastRead::Now {
+                    p.last_read[f] = LastRead::Nothing;
+                }
             }
             for f in theirs {
                 p.granted[f] = false;
@@ -7573,6 +7619,23 @@ fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_pla
         Add { pack: Some(0), paused: false },
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 1 }, DeleteFile { pack: 0, file: 2 }, PutBack { pack: 0, file: 2 }, Resume(0), Move(0)]),
+    ]);
+}
+
+/// Rule 2 (#974): Resume at Files don't match checks once a file not its own is replaced at full size,
+/// asks before that, and asks again once that check read it. A restart forgets what was read.
+#[test]
+fn resume_at_files_dont_match_checks_a_file_changed_since_read() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
+        Resume(0),
+        Overwrite { pack: 0, file: 0 },
+        Resume(0),
+        Resume(0),
+        PutBack { pack: 0, file: 0 },
+        Resume(0),
     ]);
 }
 
