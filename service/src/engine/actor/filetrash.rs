@@ -137,7 +137,7 @@ impl Actor {
         if self.killed {
             return;
         }
-        let aborted = self.steps.machine().steps.get(&seq).is_some_and(|s| s.phase == ::undo::StepPhase::Aborting);
+        let aborted = self.steps.machine().step(seq).is_some_and(|s| s.phase == ::undo::StepPhase::Aborting);
         let name = self.torrents.get(&id).map(name_of);
         let over = match (name.clone(), self.torrents.get(&id).map(|t| t.record.info_hash.clone()), running) {
             (Some(name), Some(info_hash), Some(running)) if aborted || !moved.is_empty() => {

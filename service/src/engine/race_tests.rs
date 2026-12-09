@@ -936,7 +936,7 @@ impl Sut {
                 }
                 // The entries on the stack before the press: an earlier press's, of these torrents or others.
                 let earlier: BTreeSet<u64> =
-                    self.rt.block_on(self.engine().inspect(|actor| actor.steps.machine().stack.iter().map(|p| p.seq).collect()));
+                    self.rt.block_on(self.engine().inspect(|actor| actor.steps.machine().stack().iter().map(|p| p.seq).collect()));
                 let command = if delete { TorrentCommand::Delete } else { TorrentCommand::Remove };
                 let pressed = self.rt.block_on(self.engine().sent_all(ids.clone(), command));
                 let pressed = self.rt.spawn(pressed);
@@ -1006,7 +1006,7 @@ impl Sut {
                     (
                         machine.top().filter(new).and_then(ids_of),
                         machine
-                            .stack
+                            .stack()
                             .iter()
                             .filter(new)
                             .filter(|p| ids_of(p).is_some_and(|ids| ids.iter().any(|id| press.contains(id))))
@@ -1345,7 +1345,7 @@ impl Sut {
             let machine = actor.steps.machine();
             super::undo::undoing(machine).next().is_none()
                 && machine
-                    .stack
+                    .stack()
                     .iter()
                     .any(|p| super::undo::undoable(machine, p.seq).is_some_and(|u| u.torrents.iter().any(|t| t.id == id)))
         }));

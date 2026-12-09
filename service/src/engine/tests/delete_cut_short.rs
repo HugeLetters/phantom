@@ -13,8 +13,10 @@ fn bytes_of(pack: &Path) -> Vec<(&'static str, Vec<u8>)> {
 
 /// Waits until the start has ended what the crash cut short: nothing runs, and no torrent is left.
 async fn finished(engine: &Engine) {
-    until_actor(engine, "the Delete the crash cut short is finished", |a| a.steps.machine().steps.is_empty() && a.torrents.is_empty())
-        .await;
+    until_actor(engine, "the Delete the crash cut short is finished", |a| {
+        a.steps.machine().steps().next().is_none() && a.torrents.is_empty()
+    })
+    .await;
 }
 
 /// Waits until torrent `id` is listed with a status `want` holds of: it isn't while its Delete runs.

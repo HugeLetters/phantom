@@ -1376,7 +1376,7 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
         }
         assert!(!pack.join("a.bin").exists() && !pack.join("b.bin").exists() && pack.join("c.bin").exists(), "delete: {delete}");
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-        until_actor(&engine, "what the exit cut short ends", |actor| actor.steps.machine().steps.is_empty()).await;
+        until_actor(&engine, "what the exit cut short ends", |actor| actor.steps.machine().steps().next().is_none()).await;
         if !delete {
             assert_eq!(stack(&engine).await, [], "a Move to Trash cut short is dropped");
             engine.stop().await;
@@ -5123,7 +5123,7 @@ async fn a_crash_while_a_move_to_trash_runs_drops_its_undo_its_files_in_the_tras
             id
         };
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-        until_actor(&engine, "what the crash cut short ends", |actor| actor.steps.machine().steps.is_empty()).await;
+        until_actor(&engine, "what the crash cut short ends", |actor| actor.steps.machine().steps().next().is_none()).await;
         assert_eq!(stack(&engine).await, [], "undone: {undone}: dropped");
         assert!(!pack.join("a.bin").exists() && pack.join("b.bin").exists() && pack.join("c.bin").exists(), "undone: {undone}");
         assert_eq!(priorities(&engine, id).await, vec![Priority::Off; 3], "undone: {undone}: Off, as set before the first moved");
@@ -5145,7 +5145,7 @@ async fn cmd_z_waits_for_a_move_to_trash_still_running_then_puts_back_every_file
     let trashing = tokio::spawn(engine.command_later(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }));
     held_at_the_gate(&gate).await;
     let undo = tokio::spawn(engine.undo_sent().await);
-    until_actor(&engine, "⌘Z took it", |a| a.steps.machine().steps.values().any(|s| s.phase == ::undo::StepPhase::Aborting)).await;
+    until_actor(&engine, "⌘Z took it", |a| a.steps.machine().steps().any(|(_, s)| s.phase == ::undo::StepPhase::Aborting)).await;
     assert_eq!(stack(&engine).await, [], "off the stack at once");
     // Held again after its last file: it went on.
     super::trash::hold_under(&gate, &pack.join("c.bin"));

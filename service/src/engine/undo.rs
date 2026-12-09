@@ -108,13 +108,13 @@ impl Running {
 
 /// What clients see of the undo stack, oldest first: each action, running or done.
 pub fn stacked(state: &::undo::State<Running, Entry, TorrentCommand>) -> Vec<Undoable> {
-    state.stack.iter().filter_map(|p| undoable(state, p.seq)).collect()
+    state.stack().iter().filter_map(|p| undoable(state, p.seq)).collect()
 }
 
 /// The undos under way: what each part puts back.
 #[cfg(test)]
 pub fn undoing(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = &Entry> {
-    state.steps.values().flat_map(|s| match &s.what {
+    state.steps().flat_map(|(_, s)| match &s.what {
         ::undo::What::Undo { parts, .. } => parts.values().filter_map(Part::doing).collect(),
         ::undo::What::Action(_) | ::undo::What::Command(_) => Vec::new(),
     })
@@ -123,8 +123,8 @@ pub fn undoing(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl It
 /// What clients see of action `seq` on the stack, running or done: its torrents, but those whose
 /// part changed nothing.
 pub fn undoable(state: &::undo::State<Running, Entry, TorrentCommand>, seq: u64) -> Option<Undoable> {
-    let done = state.stack.iter().find(|p| p.seq == seq).and_then(|p| p.done.as_ref());
-    let parts: Vec<Undoable> = match (done, state.steps.get(&seq).map(|s| &s.what)) {
+    let done = state.stack().iter().find(|p| p.seq == seq).and_then(|p| p.done.as_ref());
+    let parts: Vec<Undoable> = match (done, state.step(seq).map(|s| &s.what)) {
         (Some(done), _) => done.values().map(|e| e.undoable(seq)).collect(),
         (None, Some(::undo::What::Action(parts))) => parts
             .values()
@@ -319,7 +319,7 @@ fn decode(bytes: &[u8]) -> (::undo::State<Running, Entry, TorrentCommand>, usize
     use serde_json::Value;
     let Ok(Value::Object(mut fields)) = serde_json::from_slice::<Value>(bytes) else { return (::undo::State::default(), 1) };
     let mut dropped = 0;
-    let mut state = ::undo::State::default();
+    let (mut stack, mut steps, mut left) = (Vec::new(), BTreeMap::new(), Vec::new());
     let list = |value: Option<Value>| match value {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(values)) => values,
@@ -327,39 +327,27 @@ fn decode(bytes: &[u8]) -> (::undo::State<Running, Entry, TorrentCommand>, usize
     };
     for value in list(fields.remove("stack")) {
         match serde_json::from_value::<::undo::Pressed<Entry>>(value) {
-            Ok(pressed) => state.stack.push(pressed),
+            Ok(pressed) => stack.push(pressed),
             Err(_) => dropped += 1,
         }
     }
-    if let Some(Value::Object(steps)) = fields.remove("steps") {
-        for (seq, value) in steps {
+    if let Some(Value::Object(kept)) = fields.remove("steps") {
+        for (seq, value) in kept {
             match (seq.parse::<u64>(), serde_json::from_value::<::undo::Step<Running, Entry, TorrentCommand>>(value)) {
-                (Ok(seq), Ok(step)) => drop(state.steps.insert(seq, step)),
+                (Ok(seq), Ok(step)) => drop(steps.insert(seq, step)),
                 _ => dropped += 1,
             }
         }
     }
-    // Each step in the lanes of its torrents, in the order they came: an undo's only where its part
-    // isn't over.
-    for (seq, step) in &state.steps {
-        for t in step.in_lanes() {
-            state.lanes.entry(t).or_default().push_back(*seq);
-        }
-    }
-    // Why entries left: each on its own, like the rest; the newest kept.
+    // Why entries left: each on its own, like the rest.
     for value in list(fields.remove("left")) {
         match serde_json::from_value::<proto::Left>(value) {
-            Ok(left) => state.left.push_back(left),
+            Ok(why) => left.push(why),
             Err(_) => dropped += 1,
         }
     }
-    while state.left.len() > proto::Left::KEPT {
-        state.left.pop_front();
-    }
-    state.last = fields.remove("last").and_then(|v| v.as_u64()).unwrap_or(0).max(state.last_seq());
-    let over = state.stack.len().saturating_sub(::undo::DEPTH);
-    state.stack.drain(..over);
-    (state, dropped)
+    let last = fields.remove("last").and_then(|v| v.as_u64()).unwrap_or(0);
+    (::undo::State::restored(stack, steps, left, last), dropped)
 }
 
 pub fn save(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>) -> Result<()> {
@@ -384,9 +372,9 @@ pub fn ids(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterat
 
 /// Every entry on the stack, and of the steps under way, an undo's or an action's part over.
 fn entries(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = &Entry> {
-    let done = state.stack.iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values());
+    let done = state.stack().iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values());
     // An action's parts over hold what undoes them until the action is committed.
-    let undoing = state.steps.values().flat_map(|s| match &s.what {
+    let undoing = state.steps().flat_map(|(_, s)| match &s.what {
         ::undo::What::Undo { parts, .. } => parts.values().filter_map(Part::doing).collect(),
         ::undo::What::Action(parts) => parts
             .values()
@@ -456,9 +444,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("undo.json");
         let good = machine::sample_state();
-        let good_json: Vec<serde_json::Value> = good.stack.iter().map(|e| serde_json::to_value(e).unwrap()).collect();
+        let good_json: Vec<serde_json::Value> = good.stack().iter().map(|e| serde_json::to_value(e).unwrap()).collect();
         let mixed = serde_json::json!({"stack": [good_json[0], {"action": "move"}, good_json[1]]});
-        let want = ::undo::State { stack: good.stack[..2].to_vec(), last: 2, ..Default::default() };
+        let want = ::undo::State::restored(good.stack()[..2].to_vec(), Default::default(), [], 2);
         for (bytes, want) in [
             (b"not json".to_vec(), ::undo::State::default()),
             (b"[1, 2]".to_vec(), ::undo::State::default()),
@@ -481,7 +469,7 @@ mod tests {
         entry.back = Back::InList { stash: kept.clone() };
         let one = std::iter::once(entry.id).collect();
         let done = Some(BTreeMap::from([(entry.id, entry)]));
-        let state = ::undo::State { stack: vec![::undo::Pressed { seq: 1, torrents: one, done }], ..Default::default() };
+        let state = ::undo::State::restored(vec![::undo::Pressed { seq: 1, torrents: one, done }], Default::default(), [], 1);
         let destination = proto::AbsolutePath::new("/x").unwrap();
         let mut record = Record::new("bb".into(), 1, None, destination, Vec::new(), Default::default());
         record.stash = Some(named_by_a_record.clone());

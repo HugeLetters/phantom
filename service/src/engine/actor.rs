@@ -914,7 +914,7 @@ impl Actor {
             details,
             volumes,
             undo: undo::stacked(self.steps.machine()),
-            left: self.steps.machine().left.iter().cloned().collect(),
+            left: self.steps.machine().why_left().cloned().collect(),
             default_unavailable: self.default_unavailable.clone(),
         }
     }

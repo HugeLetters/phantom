@@ -97,7 +97,7 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
     let back = |was: Option<Was<'a>>| {
         was.map(|w| Shown { was: Some(w.info), priorities: BTreeMap::new(), state: w.state, waiting: false, put_back: None })
     };
-    for step in machine.lanes.get(&id).into_iter().flatten().filter_map(|seq| machine.steps.get(seq)) {
+    for (_, step) in machine.lane(id) {
         match (&step.what, step.phase) {
             (What::Action(parts), phase) => match (parts.get(&id), phase) {
                 (Some(Part::Doing(action)), phase) => match (torrents.acting(action), phase) {
@@ -163,7 +163,7 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
 /// waits there), for as long as the Move runs.
 pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: TorrentId) -> Option<TorrentRefusal> {
     let mut moving = None;
-    for step in machine.lanes.get(&id).into_iter().flatten().filter_map(|seq| machine.steps.get(seq)) {
+    for (_, step) in machine.lane(id) {
         let putting_back = match (&step.what, step.phase) {
             (What::Undo { parts, .. }, _) => matches!(parts.get(&id), Some(Part::Doing(_))),
             (What::Action(parts), StepPhase::Aborting) => matches!(parts.get(&id), Some(Part::Doing(_) | Part::Over(Some(_)))),

@@ -40,13 +40,14 @@
 //! | none of the torrent's waiting | Dequeue | refused: NotWaiting |
 //! | any | Arrived | queued in each of its lanes (an action on the stack too, past [`DEPTH`] the oldest off it), running if first in all; an action of no torrent is nothing; a command that runs alone, on no lane till its turn |
 //! | an action's part running or aborting | Moved(r) | that part holding `r` |
+//! | an undo's part running | Rewritten(e) | that part holding `e` |
 //! | an action's part running or aborting | Finished(e), Failed | that part over, with `e` (Failed: none) |
 //! | an action running, every part over | | committed with what its parts hold, in its place on the stack, without the parts of older entries they absorb (an entry left with none: absorbed); none: gone (left: dropped) |
 //! | an action aborting, every part over | | rolled back: its undo, of what its parts hold, running in its place, under its seq, without the parts of older entries they absorb; none: gone (left: undone) |
 //! | an undo's part running | Finished, Back(stayed), Refused(why), Failed | that part over: back (but what stayed in the Trash), refused for `why`, failed; out of its torrent's lane, so what's next there runs (#468) |
 //! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235, and what stayed in the Trash), else refused for the first part's `why`, else dropped |
 //! | a command running | Finished, Failed | over |
-//! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Refused) | Moved, Finished, Failed, Refused | as it was |
+//! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Rewritten, Refused) | Moved, Rewritten, Finished, Failed, Refused | as it was |
 //! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) (a Move or a Rename of t begins) | without that part; left with none, off the stack (left: moved) |
 //! | an action committed with a part for torrent t | Unremoved(seq, t) (a start finds its Remove cut short before t left the list: nothing of it took effect) | without that part; left with none, off the stack (left: dropped) |
 //! | any | Stopping | the actions and commands queued gone |
@@ -244,18 +245,18 @@ pub struct Pressed<E> {
 )]
 pub struct State<R, E, C> {
     /// The actions, oldest first, in the order their commands came.
-    pub stack: Vec<Pressed<E>>,
+    pub(crate) stack: Vec<Pressed<E>>,
     /// Every step not over, by seq: an action's seq is its place on the stack.
-    pub steps: BTreeMap<u64, Step<R, E, C>>,
+    pub(crate) steps: BTreeMap<u64, Step<R, E, C>>,
     /// Each torrent's steps, in the order they came: the first runs.
-    pub lanes: BTreeMap<TorrentId, VecDeque<u64>>,
+    pub(crate) lanes: BTreeMap<TorrentId, VecDeque<u64>>,
     /// The last seq given: none is given twice.
-    pub last: u64,
+    pub(crate) last: u64,
     /// Why the entries that left the stack did, oldest first, the last [`Left::KEPT`].
-    pub left: VecDeque<Left>,
+    pub(crate) left: VecDeque<Left>,
     /// An engine restart for new settings is under way: it waits only for what's under way, so no
     /// command that runs alone joins its lane till the engine starts again (ADR 0008).
-    pub restarting: bool,
+    pub(crate) restarting: bool,
 }
 
 impl<R, E, C> Default for State<R, E, C> {
@@ -265,6 +266,72 @@ impl<R, E, C> Default for State<R, E, C> {
 }
 
 impl<R, E, C> State<R, E, C> {
+    /// The state kept across a start: the actions and the steps not over, each step in the lanes of
+    /// its torrents in the order they came (an undo's only where its part isn't over), why entries
+    /// left, and the last seq given, or a later one on the stack or a step. Past [`DEPTH`] and
+    /// [`Left::KEPT`] the oldest are dropped.
+    pub fn restored(stack: Vec<Pressed<E>>, steps: BTreeMap<u64, Step<R, E, C>>, left: impl IntoIterator<Item = Left>, last: u64) -> Self {
+        let left = left.into_iter().collect();
+        let mut state = Self { stack, steps, lanes: BTreeMap::new(), last, left, restarting: false };
+        for (seq, step) in &state.steps {
+            for t in step.in_lanes() {
+                state.lanes.entry(t).or_default().push_back(*seq);
+            }
+        }
+        while state.left.len() > Left::KEPT {
+            state.left.pop_front();
+        }
+        state.last = state.last_seq();
+        let over = state.stack.len().saturating_sub(DEPTH);
+        state.stack.drain(..over);
+        state
+    }
+
+    /// The actions, oldest first.
+    pub fn stack(&self) -> &[Pressed<E>] {
+        &self.stack
+    }
+
+    /// Step `seq`, while it isn't over.
+    pub fn step(&self, seq: u64) -> Option<&Step<R, E, C>> {
+        self.steps.get(&seq)
+    }
+
+    /// Every step not over, by seq.
+    pub fn steps(&self) -> impl Iterator<Item = (u64, &Step<R, E, C>)> {
+        self.steps.iter().map(|(seq, step)| (*seq, step))
+    }
+
+    /// The steps on torrent `t`'s lane, in their turn: the first runs.
+    pub fn lane(&self, t: TorrentId) -> impl Iterator<Item = (u64, &Step<R, E, C>)> {
+        self.lanes.get(&t).into_iter().flatten().filter_map(|seq| Some((*seq, self.steps.get(seq)?)))
+    }
+
+    /// Whether no step is on torrent `t`'s lane.
+    pub fn idle(&self, t: TorrentId) -> bool {
+        !self.lanes.contains_key(&t)
+    }
+
+    /// The torrents with a step on their lane.
+    pub fn busy(&self) -> impl Iterator<Item = TorrentId> + '_ {
+        self.lanes.keys().copied()
+    }
+
+    /// Why the entries that left the stack did, oldest first.
+    pub fn why_left(&self) -> impl Iterator<Item = &Left> {
+        self.left.iter()
+    }
+
+    /// Whether an action that `removes` torrent `t` waits behind step `seq` on its lane (a Move
+    /// joins its lane at its turn, so by place, not by seq): a Move or a Rename waiting for it is
+    /// cancelled. The engine's and the fake's.
+    pub fn removed_behind(&self, seq: u64, t: TorrentId, removes: impl Fn(&R) -> bool) -> bool {
+        self.lane(t).skip_while(|(s, _)| *s != seq).skip(1).any(|(_, step)| match &step.what {
+            What::Action(parts) => parts.get(&t).and_then(Part::doing).is_some_and(&removes),
+            What::Undo { .. } | What::Command(_) => false,
+        })
+    }
+
     /// What a ⌘Z would take now.
     pub fn top(&self) -> Option<&Pressed<E>> {
         self.stack.last()
@@ -600,6 +667,9 @@ pub enum Observed<R, E, C> {
     Arrived { seq: u64, what: Arrival<R, C> },
     /// Running action `seq` moved an item of torrent `t`: that part holds `R` now, written ahead.
     Moved(u64, TorrentId, R),
+    /// What undo step `seq`'s part on `torrent` puts back is `entry` now, written ahead: a partial
+    /// Delete's, once its torrent is taken out of the list, puts back one gone.
+    Rewritten { seq: u64, torrent: TorrentId, entry: E },
     /// Step `seq`'s part on torrent `t` ended: an action's that changed something, with what undoes
     /// it (none: it changed nothing), an undo's carried out, a command done.
     Finished(u64, TorrentId, Option<E>),
@@ -635,7 +705,7 @@ impl<R, E, C> Observed<R, E, C> {
     /// The part it's news of, and whether it's that part's end.
     fn part(&self) -> Option<(u64, TorrentId, bool)> {
         match self {
-            Observed::Moved(seq, t, _) => Some((*seq, *t, false)),
+            Observed::Moved(seq, t, _) | Observed::Rewritten { seq, torrent: t, .. } => Some((*seq, *t, false)),
             Observed::Finished(seq, t, _)
             | Observed::Failed(seq, t)
             | Observed::Back { seq, torrent: t, .. }
@@ -755,6 +825,11 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                 parts.insert(*t, Part::Doing(r.clone()));
             }
         }
+        (Event::Observed(Observed::Rewritten { seq, torrent, entry }), Some(What::Undo { .. })) => {
+            if let Some(Step { what: What::Undo { parts, .. }, .. }) = next.steps.get_mut(seq) {
+                parts.insert(*torrent, Part::Doing(entry.clone()));
+            }
+        }
         (Event::Observed(Observed::Finished(seq, t, entry)), Some(What::Action(_))) => next.action_part_over(*seq, *t, entry.clone()),
         (Event::Observed(Observed::Failed(seq, t)), Some(What::Action(_))) => next.action_part_over(*seq, *t, None),
         (Event::Observed(Observed::Finished(seq, t, _)), Some(What::Undo { .. })) => {
@@ -776,6 +851,7 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
         }
         (Event::Observed(Observed::Finished(seq, ..) | Observed::Failed(seq, _)), Some(What::Command(_))) => next.leave(*seq),
         (Event::Observed(Observed::Moved(..)), Some(What::Undo { .. } | What::Command(_)) | None)
+        | (Event::Observed(Observed::Rewritten { .. }), Some(What::Action(_) | What::Command(_)) | None)
         | (Event::Observed(Observed::Finished(..) | Observed::Failed(..) | Observed::Back { .. } | Observed::Refused { .. }), None)
         | (Event::Observed(Observed::Back { .. } | Observed::Refused { .. }), Some(What::Action(_) | What::Command(_))) => {}
         (Event::Observed(Observed::Moving(t)), _) => {
@@ -924,10 +1000,10 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
 /// The engine's and the fake's.
 pub fn rename_would_wait<R, E: Undoes, C: Serial>(state: &State<R, E, C>, moving: impl Fn(TorrentId) -> bool) -> bool {
     let Some(done) = state.top().and_then(|p| p.done.as_ref()) else { return false };
-    done.values().map(Undoes::named).filter(|(action, _)| *action == proto::UndoAction::Rename).any(|(_, torrent)| {
-        let lane = state.lanes.get(&torrent.id).into_iter().flatten().filter_map(|s| state.steps.get(s));
-        moving(torrent.id) || lane.into_iter().any(|s| matches!(&s.what, What::Command(c) if c.serial()))
-    })
+    done.values()
+        .map(Undoes::named)
+        .filter(|(action, _)| *action == proto::UndoAction::Rename)
+        .any(|(_, torrent)| moving(torrent.id) || state.lane(torrent.id).any(|(_, s)| matches!(&s.what, What::Command(c) if c.serial())))
 }
 
 /// Whether the files a Move to Trash moved can be put back into a torrent that's `torrent` now

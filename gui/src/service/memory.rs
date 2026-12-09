@@ -1118,7 +1118,7 @@ impl MemoryService {
         let torrents = self.listing();
         let all = torrents.iter().filter_map(|t| self.details(t.id)).collect();
         let undo = self.stacked();
-        let left: Vec<proto::Left> = self.undo.left.iter().cloned().collect();
+        let left: Vec<proto::Left> = self.undo.why_left().cloned().collect();
         let unavailable = self.default_unavailable();
         let now = Some((
             torrents.clone(),

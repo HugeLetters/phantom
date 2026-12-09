@@ -8,7 +8,6 @@
 
 use std::path::{Path, PathBuf};
 
-use ::undo::{Part, What};
 use lifecycle::Event;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, ladder};
@@ -113,11 +112,7 @@ impl MemoryService {
     /// Whether a Remove or a Delete of torrent `id` waits behind step `seq`: a Rename waiting for it
     /// is cancelled, as a Move is.
     pub(super) fn removed_behind(&self, seq: u64, id: TorrentId) -> bool {
-        let behind = self.undo.lanes.get(&id).into_iter().flatten().filter(|s| **s > seq).filter_map(|s| self.undo.steps.get(s));
-        behind.into_iter().any(|s| {
-            matches!(&s.what, What::Action(parts)
-                if matches!(parts.get(&id), Some(Part::Doing(r)) if matches!(r.action, proto::UndoAction::Remove | proto::UndoAction::Delete)))
-        })
+        self.undo.removed_behind(seq, id, |r| matches!(r.action, proto::UndoAction::Remove | proto::UndoAction::Delete))
     }
 }
 

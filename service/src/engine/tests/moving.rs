@@ -742,7 +742,7 @@ async fn a_move_waiting_behind_an_aborted_move_to_trash_is_refused_for_the_undos
 /// Waits until `n` steps are on torrent `id`'s lane.
 async fn on_its_lane(engine: &Engine, id: u64, n: usize) {
     for _ in 0..500 {
-        if engine.inspect(move |a| a.steps.machine().lanes.get(&id).map_or(0, |l| l.len())).await == n {
+        if engine.inspect(move |a| a.steps.machine().lane(id).count()).await == n {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -753,7 +753,7 @@ async fn on_its_lane(engine: &Engine, id: u64, n: usize) {
 /// Waits until a step newer than `seq` has arrived.
 async fn until_step_after(engine: &Engine, seq: u64) {
     for _ in 0..500 {
-        if engine.inspect(|a| a.steps.machine().last).await > seq {
+        if engine.inspect(|a| a.steps.machine().last_seq()).await > seq {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -835,7 +835,7 @@ async fn moves_run_one_after_another_in_the_order_asked_the_rest_waiting_to_move
     super::super::trash::hold_under(&gate, &to_b);
     let mut answers = Vec::new();
     for (id, to) in [(a, &to_a), (b, &to_b), (c, &to_c)] {
-        let before = engine.inspect(|a| a.steps.machine().last).await;
+        let before = engine.inspect(|a| a.steps.machine().last_seq()).await;
         answers.push(tokio::spawn(engine.command_later(id, move_to(to))));
         // Arrived: a step is numbered for it (a Move waiting its turn is on no lane).
         until_step_after(&engine, before).await;
@@ -1311,7 +1311,7 @@ async fn a_command_for_a_torrent_waiting_to_move_is_carried_out_at_once() {
 
     let paused = tokio::time::timeout(Duration::from_secs(10), engine.command(b, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "answered while A still copies: {paused:?}");
-    assert!(engine.inspect(move |actor| !actor.steps.machine().lanes.contains_key(&b)).await, "nothing left on B's lane");
+    assert!(engine.inspect(move |actor| actor.steps.machine().idle(b)).await, "nothing left on B's lane");
     let waiting = find(&engine, b).await;
     assert_eq!(waiting.status, Status::WaitingToMove);
     assert_eq!(waiting.actions.get(Action::Resume), &proto::Answer::Does, "paused already");

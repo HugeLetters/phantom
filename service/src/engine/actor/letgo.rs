@@ -399,7 +399,7 @@ impl Actor {
             | Phase::Deleted
             | Phase::Moving { .. } => false,
         };
-        let idle = self.steps.machine().lanes.get(&id).is_none_or(|lane| lane.iter().all(|seq| Some(*seq) == own));
+        let idle = self.steps.machine().lane(id).all(|(seq, _)| Some(seq) == own);
         in_librqbit && phase && idle
     }
 
