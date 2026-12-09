@@ -10,9 +10,10 @@
 //! Every step is on the stack from the moment its command comes (#190), running ([`Running`]) until
 //! it ends with what reverses it, an [`Entry`].
 //!
-//! Kept in the data dir, next to the store: `undo.json`, the stack and the undos under way (one cut
-//! short by a crash is back on the stack at the next start, and ⌘Z runs it again: ADR 0015), and
-//! `undo/`, a folder per stash. A stash goes once neither the stack nor a torrent's record names it.
+//! Kept in the data dir, next to the store: `undo.json`, the stack and the steps under way (what a
+//! crash cut short is dropped at the next start, with the entries of the torrents it touched: rule
+//! 9), and `undo/`, a folder per stash. A stash goes once neither the stack nor a torrent's record
+//! names it.
 //!
 //! [ADR 0008]: ../../../docs/adr/0008-undo-is-inverse-commands-in-the-service.md
 
@@ -327,9 +328,9 @@ pub fn found(data_dir: &Path, info_hash: &str) -> Option<Stash> {
 }
 
 /// The stack as kept, loaded at start: never failing, as Undo is a convenience and the service
-/// must start. A file that isn't JSON is no stack; an entry that doesn't read (a newer build's, say)
-/// is dropped alone. Whenever something is dropped, the file is kept beside it as
-/// `undo.invalid.json`, as a bad `settings.json` is, before the next save writes over it.
+/// must start. A file that doesn't read whole (not JSON, or an older or newer build's) is no stack:
+/// it's kept beside it as `undo.invalid.json`, as a bad `settings.json` is, before the next save
+/// writes over it. Nothing in it is repaired.
 pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
     let path = dir.join(FILE);
     let bytes = match std::fs::read(&path) {
@@ -340,51 +341,25 @@ pub fn load(dir: &Path) -> ::undo::State<Running, Entry, TorrentCommand> {
             return ::undo::State::default();
         }
     };
-    let (state, dropped) = decode(&bytes);
-    if dropped > 0 {
-        warn!(dropped, "{FILE} had what this build can't read: dropped, the file kept as undo.invalid.json");
-        if let Err(e) = std::fs::write(proto::files::invalid_copy(&path), &bytes) {
-            warn!(error = %e, "failed to keep the invalid {FILE}");
+    match serde_json::from_slice::<Kept>(&bytes) {
+        Ok(kept) => ::undo::State::restored(kept.stack, kept.steps, kept.left, kept.last),
+        Err(e) => {
+            warn!(error = %e, "{FILE} doesn't read: nothing to undo, the file kept as undo.invalid.json");
+            if let Err(e) = std::fs::write(proto::files::invalid_copy(&path), &bytes) {
+                warn!(error = %e, "failed to keep the invalid {FILE}");
+            }
+            ::undo::State::default()
         }
     }
-    state
 }
 
-/// The stack in `bytes`, and how many parts of it were dropped: each action on the stack and each
-/// step on its own.
-fn decode(bytes: &[u8]) -> (::undo::State<Running, Entry, TorrentCommand>, usize) {
-    use serde_json::Value;
-    let Ok(Value::Object(mut fields)) = serde_json::from_slice::<Value>(bytes) else { return (::undo::State::default(), 1) };
-    let mut dropped = 0;
-    let (mut stack, mut steps, mut left) = (Vec::new(), BTreeMap::new(), Vec::new());
-    let list = |value: Option<Value>| match value {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(values)) => values,
-        Some(other) => vec![other],
-    };
-    for value in list(fields.remove("stack")) {
-        match serde_json::from_value::<::undo::Pressed<Entry>>(value) {
-            Ok(pressed) => stack.push(pressed),
-            Err(_) => dropped += 1,
-        }
-    }
-    if let Some(Value::Object(kept)) = fields.remove("steps") {
-        for (seq, value) in kept {
-            match (seq.parse::<u64>(), serde_json::from_value::<::undo::Step<Running, Entry, TorrentCommand>>(value)) {
-                (Ok(seq), Ok(step)) => drop(steps.insert(seq, step)),
-                _ => dropped += 1,
-            }
-        }
-    }
-    // Why entries left: each on its own, like the rest.
-    for value in list(fields.remove("left")) {
-        match serde_json::from_value::<proto::Left>(value) {
-            Ok(why) => left.push(why),
-            Err(_) => dropped += 1,
-        }
-    }
-    let last = fields.remove("last").and_then(|v| v.as_u64()).unwrap_or(0);
-    (::undo::State::restored(stack, steps, left, last), dropped)
+/// What `undo.json` holds: the stack, the steps under way, why entries left, the last seq given.
+#[derive(Deserialize)]
+struct Kept {
+    stack: Vec<::undo::Pressed<Entry>>,
+    steps: BTreeMap<u64, ::undo::Step<Running, Entry, TorrentCommand>>,
+    left: Vec<proto::Left>,
+    last: u64,
 }
 
 pub fn save(dir: &Path, state: &::undo::State<Running, Entry, TorrentCommand>) -> Result<()> {
@@ -474,24 +449,19 @@ mod tests {
         assert!(!dir.path().join("undo.invalid.json").exists(), "nothing dropped, nothing kept aside");
     }
 
-    /// Whatever is in the file, the stack loads: what doesn't read goes, each entry on its own, and
-    /// the file is kept aside when anything went.
+    /// A file that doesn't read whole is no stack, however much of it would: nothing is repaired
+    /// (no migration code), and the file is kept aside.
     #[test]
-    fn a_bad_stack_loads_as_what_can_be_read() {
+    fn a_stack_that_doesnt_read_whole_is_reset_and_kept_aside() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("undo.json");
-        let good = machine::sample_state();
-        let good_json: Vec<serde_json::Value> = good.stack().iter().map(|e| serde_json::to_value(e).unwrap()).collect();
-        let mixed = serde_json::json!({"stack": [good_json[0], {"action": "move"}, good_json[1]]});
-        let want = ::undo::State::restored(good.stack()[..2].to_vec(), Default::default(), [], 2);
-        for (bytes, want) in [
-            (b"not json".to_vec(), ::undo::State::default()),
-            (b"[1, 2]".to_vec(), ::undo::State::default()),
-            (serde_json::to_vec(&mixed).unwrap(), want),
-        ] {
+        let good = serde_json::to_value(machine::sample_state()).unwrap();
+        let mut one_bad = good.clone();
+        one_bad["stack"].as_array_mut().unwrap().insert(1, serde_json::json!({"action": "move"}));
+        for bytes in [b"not json".to_vec(), b"[1, 2]".to_vec(), serde_json::to_vec(&one_bad).unwrap()] {
             std::fs::write(&path, &bytes).unwrap();
             let _ = std::fs::remove_file(dir.path().join("undo.invalid.json"));
-            assert_eq!(load(dir.path()), want);
+            assert_eq!(load(dir.path()), ::undo::State::default());
             assert_eq!(std::fs::read(dir.path().join("undo.invalid.json")).unwrap(), bytes, "kept aside");
         }
     }

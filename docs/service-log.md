@@ -53,8 +53,8 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 | Speed limits set | `speed limits download_bps=… upload_bps=…` | `service/src/engine/mod.rs:561` |
 | Settings file reset | `invalid settings reset to their defaults reset=…` | `service/src/settings.rs:38` |
 | A check, after a Delete's undo | `its files changed since it was kept aside: checked in full id=7`, or `a file it has pieces of is gone: checked in full id=7` | `service/src/engine/actor/undoing.rs:670`, `:673` |
-| Delete, undo, put back failing | `failed to keep the torrent aside for Undo`, `its Delete can't be undone`, `failed to finish a Remove cut short`, `failed to finish an undo cut short`, `failed to finish a Delete a start ran again`, `failed to save the undo stack` | `undoing.rs:178`, `:66`, `:735`, `actor/steps.rs:326`, `undoing.rs:867` |
-| `undo.json` unreadable | `can't read undo.json: nothing to undo`; `… had what this build can't read: dropped, the file kept as undo.invalid.json` | `service/src/engine/undo.rs:357`, `:363` |
+| Delete, undo, put back failing | `failed to keep the torrent aside for Undo`, `its Delete can't be undone`, `failed to finish an undo cut short`, `failed to finish a Delete a start ran again`, `failed to save the undo stack` | `undoing.rs:178`, `:66`, `:735`, `actor/steps.rs:326`, `undoing.rs:867` |
+| `undo.json` unreadable | `can't read undo.json: nothing to undo`; `undo.json doesn't read: nothing to undo, the file kept as undo.invalid.json` | `service/src/engine/undo.rs:357`, `:363` |
 | Records unreadable | `the torrents' records can't be read: kept aside …`; `a torrent's record can't be read: left out of the list …` | `service/src/engine/store.rs:599`, `:670` |
 | A move left files behind | `a move left something behind id=7 warning=…` | `service/src/engine/actor/moving.rs:633` |
 | The gate (files open for writing) refused or deferred | `a write into file 3, which the torrent gets, before it was granted: kept aside`; `its files aren't the ones its check read, or not its own to write id=7 refused=…` | `service/src/engine/trashed.rs:418`, `service/src/engine/actor.rs:1177` |

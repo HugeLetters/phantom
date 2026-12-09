@@ -368,9 +368,9 @@ async fn undo_of_a_rename_whose_torrent_is_moving_is_refused_rather_than_wait() 
 }
 
 /// A crash at each point a rename writes ahead: before the torrent is taken out of librqbit, the
-/// next start puts it back under its old name, nothing staged, and nothing is on the stack to
-/// undo; once its files are in place, before the record says it's over, the next start finishes
-/// it under the new name, and ⌘Z renames it back.
+/// next start puts it back under its old name, nothing staged; once its files are in place, before
+/// the record says it's over, the next start finishes it under the new name. Either way nothing is
+/// on the stack to undo (rule 9).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crash_mid_rename_is_put_back_or_finished_at_the_start() {
     for once_moved in [false, true] {
@@ -400,15 +400,7 @@ async fn a_crash_mid_rename_is_put_back_or_finished_at_the_start() {
         assert_eq!(bytes_in(&downloads.join(name)), before, "once moved {once_moved}");
         assert!(!downloads.join(other).exists(), "once moved {once_moved}");
         assert_eq!(t.content.unwrap().progress_bytes, Some(3 * FULL), "once moved {once_moved}");
-        match once_moved {
-            false => assert!(super::stack(&engine).await.is_empty(), "put back: nothing to undo"),
-            true => {
-                assert_eq!(super::stack(&engine).await, [UndoAction::Rename]);
-                engine.undo().await.unwrap();
-                moved(&engine, id).await;
-                assert_eq!(bytes_in(&downloads.join("pack")), before, "renamed back");
-            }
-        }
+        assert!(super::stack(&engine).await.is_empty(), "once moved {once_moved}: nothing to undo");
         engine.stop().await;
     }
 }

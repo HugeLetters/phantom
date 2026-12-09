@@ -226,10 +226,9 @@ every!(Event<Run, Entry, Cmd> {
         [1, 2].map(|torrent| Event::Observed(Observed::Back { seq, torrent, stayed: stayed(torrent) }))
     }),
     Event::Observed(Observed::Moving(_)) => [1, 2].map(|t| Event::Observed(Observed::Moving(t))),
-    Event::Observed(Observed::Unremoved(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Unremoved(seq, t)))),
     Event::Observed(Observed::Stopping) => [Event::Observed(Observed::Stopping)],
     Event::Observed(Observed::Restarting) => [RESTARTING],
-    Event::Observed(Observed::Restarted) => [Event::Observed(Observed::Restarted)],
+    Event::Observed(Observed::Restarted { .. }) => [on(&[]), on(&[1]), on(&[2, 3])].map(|touched| Event::Observed(Observed::Restarted { touched })),
 }, generated: generated_events());
 
 /// The part an event is news of: its step's seq and torrent, and whether it ends it.
@@ -708,33 +707,6 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "a Remove found cut short drops its part of a committed entry; an entry left with none leaves, dropped; nothing else changes",
-            when: |_, e| matches!(e, Event::Observed(Observed::Unremoved(..))),
-            then: |s, e, out| {
-                let (Event::Observed(Observed::Unremoved(seq, t)), Ok(out)) = (e, out) else { return false };
-                let mut dropped = Vec::new();
-                let want: Stacked = s
-                    .stack
-                    .iter()
-                    .filter_map(|p| match &p.done {
-                        Some(done) if p.seq == *seq && done.contains_key(t) => {
-                            let kept: BTreeMap<TorrentId, Entry> = done.iter().filter(|(u, _)| *u != t).map(|(u, e)| (*u, *e)).collect();
-                            if kept.is_empty() {
-                                dropped.push(left(p.seq, Leave::Dropped));
-                                return None;
-                            }
-                            Some((p.seq, kept.keys().copied().collect(), Some(kept)))
-                        }
-                        _ => Some((p.seq, p.torrents.clone(), p.done.clone())),
-                    })
-                    .collect();
-                out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
-                    && out.steps == s.steps
-                    && out.lanes == s.lanes
-                    && new_left(s, out) == dropped
-            },
-        },
-        Row {
             says: "a restart for new settings begun: Moves that haven't started leave their lanes and wait; nothing else changes but what runs",
             when: |_, e| *e == RESTARTING,
             then: |s, _, out| {
@@ -759,29 +731,49 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "a start drops them too, and the commands running; an undo, queued or cut short, is back on the stack as its action at its seq, with the parts not over (ADR 0015: never resumed); the actions that ran stay, to be ended",
-            when: |_, e| *e == Event::Observed(Observed::Restarted),
-            then: |s, _, out| {
-                let Ok(out) = out else { return false };
+            says: "a start drops them too, and the commands running; an undo, queued or cut short, is gone, its action dropped; each committed entry loses its parts on the torrents touched or under way in an action or an undo, one left with none dropped (rule 9: nothing is resumed); the actions that ran stay, to be ended",
+            when: |_, e| matches!(e, Event::Observed(Observed::Restarted { .. })),
+            then: |s, e, out| {
+                let (Event::Observed(Observed::Restarted { touched }), Ok(out)) = (e, out) else { return false };
                 let kept = s.steps.iter().all(|(seq, st)| {
                     let stays = matches!(st.what, What::Action(_)) && st.phase != StepPhase::Queued;
                     out.steps.contains_key(seq) == stays
                 });
-                // Each undo's action, as it'd be committed with what's left to put back.
-                let restacked = s.steps.values().all(|st| match &st.what {
-                    What::Undo { of, parts } => {
-                        let left: BTreeMap<TorrentId, Entry> = parts.iter().filter_map(|(t, p)| Some((*t, *p.doing()?))).collect();
-                        let aged = out.left.iter().any(|l| l.seq == *of && l.why == Leave::Aged);
-                        left.is_empty() || aged || out.stack.iter().any(|p| p.seq == *of && p.done.as_ref() == Some(&left))
-                    }
-                    What::Action(_) | What::Command(_) => true,
-                });
-                let dropped_or_aged = new_left(s, out).iter().all(|l| match l.why {
-                    Leave::Dropped => s.stack.iter().any(|p| p.seq == l.seq),
-                    Leave::Aged => true,
-                    _ => false,
-                });
-                kept && restacked && dropped_or_aged && !out.restarting
+                let under_way = s.steps.values().filter(|st| !matches!(st.what, What::Command(_))).flat_map(|st| st.underway());
+                let cut: BTreeSet<TorrentId> = touched.iter().copied().chain(under_way).collect();
+                let mut dropped: BTreeSet<u64> = s
+                    .steps
+                    .iter()
+                    .filter_map(|(seq, st)| match st.what {
+                        What::Undo { of, .. } => Some(of),
+                        What::Action(_) if st.phase == StepPhase::Queued => Some(*seq),
+                        What::Action(_) | What::Command(_) => None,
+                    })
+                    .collect();
+                let want: Stacked = s
+                    .stack
+                    .iter()
+                    .filter(|p| !dropped.contains(&p.seq))
+                    .filter_map(|p| match &p.done {
+                        Some(done) => {
+                            let kept: BTreeMap<TorrentId, Entry> =
+                                done.iter().filter(|(t, _)| !cut.contains(t)).map(|(t, e)| (*t, *e)).collect();
+                            (!kept.is_empty()).then(|| (p.seq, kept.keys().copied().collect(), Some(kept)))
+                        }
+                        None => Some((p.seq, p.torrents.clone(), None)),
+                    })
+                    .collect();
+                dropped.extend(s.stack.iter().map(|p| p.seq).filter(|seq| !want.iter().any(|w| w.0 == *seq)));
+                // Each action that left says dropped: a queued one only if it was on the stack.
+                let said: BTreeSet<u64> = new_left(s, out).iter().filter(|l| l.why == Leave::Dropped).map(|l| l.seq).collect();
+                let on_stack_or_undone = |seq: &u64| {
+                    s.stack.iter().any(|p| p.seq == *seq)
+                        || s.steps.values().any(|st| matches!(st.what, What::Undo { of, .. } if of == *seq))
+                };
+                kept && out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
+                    && said == dropped.into_iter().filter(on_stack_or_undone).collect()
+                    && new_left(s, out).iter().all(|l| l.why == Leave::Dropped)
+                    && !out.restarting
             },
         },
     ]
@@ -931,6 +923,9 @@ struct Sim {
     /// The seqs of the commands that run alone, in the order they started.
     alone: Vec<u64>,
     actions: usize,
+    /// The torrents a restart cut an action or an undo short on, or dropped an undo of: what they
+    /// moved may stay away (rule 9).
+    lost: BTreeSet<TorrentId>,
 }
 
 /// What the generated sequences do.
@@ -1052,8 +1047,12 @@ impl Sim {
             Op::Undo => self.apply(&UNDO),
             Op::Stop => self.apply(&Event::Observed(Observed::Stopping)),
             Op::Restart => {
+                let undos =
+                    self.state.steps.values().filter(|st| matches!(st.what, What::Undo { .. })).flat_map(|st| st.torrents.iter().copied());
+                let lost: Vec<TorrentId> = undos.chain(self.underway().into_iter().map(|(_, t)| t)).collect();
+                self.lost.extend(lost);
                 self.world = World::default();
-                self.apply(&Event::Observed(Observed::Restarted));
+                self.apply(&Event::Observed(Observed::Restarted { touched: BTreeSet::new() }));
             }
             Op::Move(n) | Op::End(n) | Op::Fail(n) => {
                 let underway = self.underway();
@@ -1141,9 +1140,9 @@ proptest! {
 
     /// Any actions, selections among them, with moves and ends among them, then as many ⌘Z, with
     /// more moves and ends among those (so ⌘Z meets actions queued, running, part done and done),
-    /// then every step ending, and ⌘Z again for each undo a restart put back on the stack:
-    /// everything is back where it was, and nothing is left on the stack. One ⌘Z brings back a
-    /// whole selection.
+    /// then every step ending, and ⌘Z again for what's still on the stack: everything is back where
+    /// it was but what a restart cut short (rule 9), and nothing is left on the stack. One ⌘Z brings
+    /// back a whole selection.
     #[test]
     fn as_many_undos_as_actions_bring_back_the_start(
         before in prop::collection::vec(op().prop_filter("no ⌘Z", |o| !matches!(o, Op::Undo)), 0..30),
@@ -1168,7 +1167,7 @@ proptest! {
             sim.run(&op);
         }
         sim.drain(None);
-        // An undo a restart cut short is back on the stack (ADR 0015): ⌘Z runs it again.
+        // What ran again after a restart is on the stack too.
         for _ in 0..DEPTH {
             if sim.state.stack.is_empty() {
                 break;
@@ -1176,7 +1175,7 @@ proptest! {
             sim.run(&Op::Undo);
             sim.drain(None);
         }
-        prop_assert!(sim.away.values().all(|n| *n == 0), "not all back: {:?}", sim.away);
+        prop_assert!(sim.away.iter().all(|(t, n)| *n == 0 || sim.lost.contains(t)), "not all back: {:?} ({:?} cut short)", sim.away, sim.lost);
         prop_assert!(sim.state.stack.is_empty() && sim.state.steps.is_empty(), "{:?}", sim.state);
     }
 }
@@ -1402,10 +1401,41 @@ proptest! {
             let came = |s: &S| s.lane(t).filter(|(_, st)| !st.alone()).map(|(seq, _)| seq).collect::<Vec<_>>();
             prop_assert_eq!(came(&restored), came(&s), "{:?}", s);
         }
-        let restarted = |s| decide(&s, &Event::Observed(Observed::Restarted)).unwrap();
+        let restarted = |s| decide(&s, &Event::Observed(Observed::Restarted { touched: BTreeSet::new() })).unwrap();
         let (restored, s) = (restarted(restored), restarted(S { restarting: false, ..s }));
         prop_assert_eq!(restored, s);
     }
+}
+
+/// A crash mid-action and mid-undo (rule 9): at the next start the entries of the torrents they
+/// were under way on go, each part on its own, and so do those of a torrent the actor says it
+/// touched; the other torrents' stay, and nothing is put back on the stack.
+#[test]
+fn a_crash_drops_the_entries_of_the_torrents_it_touched_and_keeps_the_others() {
+    let mut sim = Sim::default();
+    // 1: a selection of 1 and 4, committed; 2: of 2, committed; 3: of 3, committed; 4: of 5, committed.
+    for t in [vec![1, 4], vec![2], vec![3], vec![5]] {
+        sim.run(&Op::Action(on(&t)));
+        let seq = sim.state.top().unwrap().seq;
+        for t in t {
+            sim.moves(seq, t);
+            sim.ends(seq, t, false);
+        }
+    }
+    // ⌘Z on 4: its undo runs on 5. Then a Delete of 1 runs, and a crash cuts both short.
+    sim.run(&Op::Undo);
+    sim.run(&Op::Action(on(&[1])));
+    sim.moves(6, 1);
+    assert_eq!(sim.underway(), [(5, 5), (6, 1)]);
+    let s = decide(&sim.state, &Event::Observed(Observed::Restarted { touched: on(&[3]) })).unwrap();
+    let stack: Vec<(u64, BTreeSet<TorrentId>)> = s.stack.iter().map(|p| (p.seq, p.torrents.clone())).collect();
+    assert_eq!(
+        stack,
+        [(1, on(&[4])), (2, on(&[2])), (6, on(&[1]))],
+        "1 loses its part on 1, 3 and 4 go; the Delete running stays, to be ended"
+    );
+    assert_eq!(new_left(&sim.state, &s), [left(4, Leave::Dropped), left(3, Leave::Dropped)]);
+    assert!(s.steps.values().all(|st| matches!(st.what, What::Action(_))), "the undo is gone: {:?}", s.steps);
 }
 
 /// Past 20 actions the oldest is off the stack, and those left come off newest first.

@@ -263,18 +263,17 @@ async fn a_place_drops_the_undo_of_a_move_to_trash_before_it() {
 }
 
 /// A crash at each point a Place writes ahead, as a Rename's: before the torrent is taken out of
-/// librqbit, the next start puts its files back and nothing is on the stack; once they're in place,
-/// before the record says it's over, the next start finishes it, and ⌘Z puts them back. Either way the
-/// map is the one where its files are.
+/// librqbit, the next start puts its files back; once they're in place, before the record says it's
+/// over, the next start finishes it. Either way the map is the one where its files are, and nothing is
+/// on the stack to undo (rule 9).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crash_mid_place_is_put_back_or_finished_at_the_start() {
     for once_moved in [false, true] {
         let dir = temp();
         let pack = dir.path().join("downloads/pack");
-        let (id, before) = {
+        let id = {
             let engine = engine(dir.path()).await;
             let (id, b, _) = seeding(&engine, dir.path()).await;
-            let before = super::moving::bytes_in(&pack);
             let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let hold = crashed.clone();
             match once_moved {
@@ -282,7 +281,7 @@ async fn a_crash_mid_place_is_put_back_or_finished_at_the_start() {
                 true => engine.inspect(move |a| a.hooks.move_hold.crash_once_moved = Some(hold)).await,
             }
             super::moving::crashes(&engine, id, place(&[(b, "S1/b.bin")]), &crashed).await;
-            (id, before)
+            id
         };
         let engine = engine(dir.path()).await;
         moved(&engine, id).await;
@@ -291,16 +290,7 @@ async fn a_crash_mid_place_is_put_back_or_finished_at_the_start() {
         assert_eq!(listed(&engine, id).await, want, "once moved {once_moved}");
         assert_eq!(super::moving::bytes_in(&pack).len(), 3, "once moved {once_moved}");
         assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, Some(6 * PIECE as u64), "once moved {once_moved}");
-        match once_moved {
-            false => assert!(super::stack(&engine).await.is_empty(), "put back: nothing to undo"),
-            true => {
-                assert_eq!(super::stack(&engine).await, [proto::UndoAction::PlaceFiles { count: 1 }]);
-                engine.undo().await.unwrap();
-                moved(&engine, id).await;
-                assert_eq!(super::moving::bytes_in(&pack), before, "placed back");
-                assert!(!pack.join("S1").exists());
-            }
-        }
+        assert!(super::stack(&engine).await.is_empty(), "once moved {once_moved}: nothing to undo");
         engine.stop().await;
     }
 }
