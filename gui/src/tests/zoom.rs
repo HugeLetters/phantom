@@ -132,7 +132,7 @@ fn a_theme_declares_the_zooms_it_supports() {
     assert_eq!(SAMPLE.zoom_range(), crate::model::zoom::FULL, "the default is every step");
 
     let mut rt = app(MemoryService::new());
-    let mut retheme = |rt: &mut Runtime<Phantom>, theme: &'static dyn Theme| {
+    let retheme = |rt: &mut Runtime<Phantom>, theme: &'static dyn Theme| {
         rt.update(move |s, _| s.looks.borrow_mut().set(Appearance::Dark, ThemeLook::defaults(theme)));
         settle(rt);
         settle(rt);
