@@ -1180,19 +1180,19 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     // The tile in a few colors set by hand, the same in both halves.
     ("settings-customize-orange", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        let c = Tint::Color(theme::setting::Rgb([0xa7, 0x58, 0x31]));
+        let c = Tint::Color(theme::setting::Rgb::Srgb([0xa7, 0x58, 0x31]));
         tint(s, &[(preset::Appearance::Light, c), (preset::Appearance::Dark, c)]);
         model::settings::customize::open(s);
     }),
     ("settings-customize-purple", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        let c = Tint::Color(theme::setting::Rgb([0x69, 0x33, 0xc2]));
+        let c = Tint::Color(theme::setting::Rgb::Srgb([0x69, 0x33, 0xc2]));
         tint(s, &[(preset::Appearance::Light, c), (preset::Appearance::Dark, c)]);
         model::settings::customize::open(s);
     }),
     ("settings-customize-green", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        let c = Tint::Color(theme::setting::Rgb([0x2f, 0x9e, 0x6a]));
+        let c = Tint::Color(theme::setting::Rgb::Srgb([0x2f, 0x9e, 0x6a]));
         tint(s, &[(preset::Appearance::Light, c), (preset::Appearance::Dark, c)]);
         model::settings::customize::open(s);
     }),
@@ -1522,7 +1522,7 @@ fn split_open(s: &mut SettingsWindow, half: preset::Appearance) {
 }
 
 /// A blue for the scenes' Tile set by hand.
-const BLUE: theme::setting::Rgb = theme::setting::Rgb([0x3f, 0x7e, 0xd0]);
+const BLUE: theme::setting::Rgb = theme::setting::Rgb::Srgb([0x3f, 0x7e, 0xd0]);
 
 /// The Active look's Dark half the stand-in theme, in a debug build; unchanged in a release one,
 /// which has no stand-in.

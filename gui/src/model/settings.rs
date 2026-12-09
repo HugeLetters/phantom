@@ -429,7 +429,7 @@ impl SettingsSheet {
     fn stored_text(&self, row: Row, looks: &Looks, saved: &Saved) -> Option<String> {
         if let Row::Color(side, key) = row {
             let presets = Presets::of(looks, saved);
-            return shown_color(presets.get(self.target()?)?, side, key).map(Rgb::hex);
+            return shown_color(presets.get(self.target()?)?, side, key).map(Rgb::text);
         }
         let settings = self.service.as_ref()?;
         match row {
@@ -845,7 +845,7 @@ fn apply(s: &mut SettingsWindow, row: Row, change: Change) {
                 sheet.refused.retain(|r| r.row != row);
                 if let Some(editor) = sheet.editor_mut() {
                     if let Some(field) = editor.color_mut(side, key) {
-                        field.text = TextEdit::new(rgb.hex());
+                        field.text = TextEdit::new(rgb.text());
                     }
                     if let Some(picker) = editor.picker.as_mut().filter(|p| p.side == side && p.key == key) {
                         picker.at = Okhsl::of(rgb.color());

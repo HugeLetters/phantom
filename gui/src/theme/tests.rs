@@ -70,7 +70,7 @@ impl Theme for Sample {
 }
 
 /// Sample's Accent until one is picked.
-pub const SAMPLE_ACCENT: super::setting::Rgb = super::setting::Rgb([0x33, 0x66, 0xff]);
+pub const SAMPLE_ACCENT: super::setting::Rgb = super::setting::Rgb::Srgb([0x33, 0x66, 0xff]);
 
 /// A theme in a generated chain: what it draws itself, and its parent.
 struct Link {
@@ -299,6 +299,79 @@ fn a_fresh_install_shows_phantom_light_in_light_and_dark_in_dark() {
         assert_eq!(look.ui.tokens().dark, dark);
     }
     assert_eq!(looks.app_icons(), crate::platform::app_icon::Icons::One { icon: "phantom".into() });
+}
+
+/// Every theme's resolved tokens, bit for bit, at every combination of its choices (Tone among
+/// them, so both Appearances), with its colors following and with each set by hand to a fixed
+/// byte pattern: one line per combination in `tokens.golden`, a hash of every token's exact value
+/// (`f32`'s `Debug` is its shortest exact form). A change that should move a color reblesses it
+/// with `PHANTOM_BLESS=1`; one that shouldn't (P3 storage, #470) leaves it as it is. Linux only:
+/// the math goes through the platform's `powf` and `cbrt`, whose last bit may differ on macOS.
+#[cfg(target_os = "linux")]
+#[test]
+fn every_themes_tokens_are_as_they_were() {
+    /// FNV-1a: stable across builds, unlike std's hasher.
+    fn fnv(text: &str) -> u64 {
+        text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    }
+    let mut dump = String::new();
+    for theme in themes() {
+        let mut combos: Vec<Values> = vec![Values::defaults(theme.settings())];
+        for setting in theme.settings() {
+            if let Kind::Choice { choices, .. } = setting.kind {
+                combos = combos
+                    .iter()
+                    .flat_map(|v| {
+                        choices.iter().map(move |c| {
+                            let mut v = v.clone();
+                            assert!(v.set(setting.key, Value::Choice(c.id)));
+                            v
+                        })
+                    })
+                    .collect();
+            }
+        }
+        for by_hand in [false, true] {
+            for values in &combos {
+                let mut values = values.clone();
+                if by_hand {
+                    for (i, setting) in theme.settings().iter().enumerate() {
+                        if let Kind::Color { .. } = setting.kind {
+                            let n = i as u8;
+                            let rgb = super::setting::Rgb::Srgb([
+                                n.wrapping_mul(37),
+                                n.wrapping_mul(91).wrapping_add(40),
+                                255 - n.wrapping_mul(13),
+                            ]);
+                            assert!(values.set(setting.key, Value::Color(Some(rgb))));
+                        }
+                    }
+                }
+                let choices: Vec<_> = values.iter().filter(|(s, _)| matches!(s.kind, Kind::Choice { .. })).map(|(_, v)| v).collect();
+                let built = theme.build(&values);
+                let k = &built.tokens;
+                let resolved: Vec<_> = theme.settings().iter().filter_map(|s| Some((s.key, built.resolved.color(s.key)?.hex()))).collect();
+                let tokens = format!(
+                    "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {resolved:?} {:?}",
+                    k.dark,
+                    k.c,
+                    k.elevation,
+                    k.blend_over,
+                    k.forced,
+                    k.roles,
+                    built.colors,
+                    built.resolved.every_warning()
+                );
+                dump.push_str(&format!("{} {choices:?} by_hand={by_hand} {:016x}\n", theme.id(), fnv(&tokens)));
+            }
+        }
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/theme/tokens.golden");
+    if std::env::var_os("PHANTOM_BLESS").is_some() {
+        std::fs::write(path, &dump).unwrap();
+    }
+    let golden = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(golden == dump, "tokens.golden differs; what it would hold:\n<<<golden\n{dump}golden>>>");
 }
 
 /// Any theme with any values for its settings.

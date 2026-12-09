@@ -629,9 +629,9 @@ fn theme_control(
         (Kind::Color { follows }, Value::Color(set)) => {
             let Some(rgb) = set.or_else(|| half.resolved.color(key)) else { return el() };
             let help = match (set, follows) {
-                (Some(_), _) => format!("{} · set by hand", rgb.hex()),
-                (None, Some(base)) => format!("{} · follows {}", rgb.hex(), of.iter().find(|s| s.key == *base).map_or(*base, |s| s.label)),
-                (None, None) => format!("{} · theme default", rgb.hex()),
+                (Some(_), _) => format!("{} · set by hand", rgb.text()),
+                (None, Some(base)) => format!("{} · follows {}", rgb.text(), of.iter().find(|s| s.key == *base).map_or(*base, |s| s.label)),
+                (None, None) => format!("{} · theme default", rgb.text()),
             };
             let swatch_key = format!("{control_key}-swatch");
             let swatch =

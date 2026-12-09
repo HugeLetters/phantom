@@ -850,7 +850,7 @@ impl Model {
     /// The hex a color's field shows for what's stored.
     fn color_hex(&self, side: Side, key: &str) -> String {
         match self.shown_value(side, key) {
-            Value::Color(Some(rgb)) => rgb.hex(),
+            Value::Color(Some(rgb)) => rgb.text(),
             _ => unreachable!("a color shows one"),
         }
     }
@@ -2702,7 +2702,7 @@ fn close_other_picker(d: &mut Desk, step: &Step) {
             let w = &d.settings.state;
             let preset = w.sheet.as_ref().and_then(|s| s.target()).and_then(|t| Presets::of(&w.looks.borrow(), &w.saved).get(t).cloned());
             let text = w.sheet.as_ref().and_then(|s| s.editor()).and_then(|e| e.color(side, key)).map(|f| f.text.text.clone());
-            let stored = preset.and_then(|p| crate::model::settings::shown_color(&p, side, key)).map(|rgb| rgb.hex());
+            let stored = preset.and_then(|p| crate::model::settings::shown_color(&p, side, key)).map(|rgb| rgb.text());
             text != stored
         }
         // Steps that don't press in Settings: what happens to the picker is the app's.
@@ -3500,7 +3500,7 @@ fn accent_sheet() -> Desk {
 /// [`accent_sheet`], each Look Preset kept through `keep`.
 fn accent_sheet_keeping(keep: impl FnMut(&LookPreset) + 'static) -> Desk {
     let mut look = crate::theme::ThemeLook::defaults(crate::theme::find("sample").unwrap());
-    let _ = look.settings.set("accent", Value::Color(Some(Rgb([0, 0, 0]))));
+    let _ = look.settings.set("accent", Value::Color(Some(Rgb::Srgb([0, 0, 0]))));
     let mut d = desk(MemoryService::new());
     *d.main.state.looks.borrow_mut() = Looks::new(LookPreset { light: look.clone(), dark: look }, keep);
     d.main.set_viewport((960.0, 900.0), 2.0);
@@ -3536,7 +3536,7 @@ fn split_applies_the_color_being_typed_first() {
     let mut d = accent_sheet();
     type_into(&mut d, "edit-accent-both", "#3366ff");
     press(&mut d, "edit-accent-split");
-    let blue = Some(Value::Color(Some(Rgb([0x33, 0x66, 0xff]))));
+    let blue = Some(Value::Color(Some(Rgb::Srgb([0x33, 0x66, 0xff]))));
     assert_eq!(accents(&d), [blue, blue], "both halves");
     assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Accent Change");
 }
@@ -3548,12 +3548,12 @@ fn join_applies_the_color_being_typed_first() {
     press(&mut d, "edit-accent-split");
     type_into(&mut d, "edit-accent-light", "#3366ff");
     press(&mut d, "edit-accent-join");
-    let blue = Some(Value::Color(Some(Rgb([0x33, 0x66, 0xff]))));
+    let blue = Some(Value::Color(Some(Rgb::Srgb([0x33, 0x66, 0xff]))));
     assert_eq!(accents(&d), [blue, blue], "the Light half's, in both");
     d.settings.update(|_, tx| tx.blur());
     d.key(cmd('z'));
     d.settle();
-    assert_eq!(accents(&d), [blue, Some(Value::Color(Some(Rgb([0, 0, 0]))))], "⌘Z: the join's copy undone, the color typed kept");
+    assert_eq!(accents(&d), [blue, Some(Value::Color(Some(Rgb::Srgb([0, 0, 0]))))], "⌘Z: the join's copy undone, the color typed kept");
 }
 
 /// A refusal goes with its field: Split, pressed while text that's no color is typed into the field
@@ -3574,7 +3574,7 @@ fn a_refusal_goes_with_the_field_a_split_takes_away() {
     assert!(!refused(&d), "the two new fields were refused nothing");
     press(&mut d, "edit-accent-join");
     assert!(!refused(&d), "nor was the new field for both");
-    let black = Some(Value::Color(Some(Rgb([0, 0, 0]))));
+    let black = Some(Value::Color(Some(Rgb::Srgb([0, 0, 0]))));
     assert_eq!(accents(&d), [black, black], "nothing changed");
 }
 
@@ -4128,7 +4128,7 @@ fn key_now(d: &mut Desk, key: KeyEvent) {
 
 /// An edit of Night's Accent, as the Look sheet's color field makes it, with no frame run.
 fn set_night_accent(d: &mut Desk) -> Value {
-    let value = Value::Color(Some(Rgb([1, 2, 3])));
+    let value = Value::Color(Some(Rgb::Srgb([1, 2, 3])));
     let set = value;
     d.settings.update(move |s, _| crate::model::settings::set_theme(s, Side::Both, "accent", set));
     value
@@ -5331,7 +5331,7 @@ fn reset_and_escape() {
     type_into(&mut d, "edit-accent-dark", "#ff8000");
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();
-    let orange = Some(Value::Color(Some(Rgb([0xff, 0x80, 0x00]))));
+    let orange = Some(Value::Color(Some(Rgb::Srgb([0xff, 0x80, 0x00]))));
     assert_eq!(color_of(&d, Appearance::Dark, "accent"), orange);
     let says = d.settings.elements().into_iter().filter(|e| e.path.contains("edit-accent-dark-follow")).find_map(|e| e.text);
     assert_eq!(says.as_deref(), Some("Reset"));
@@ -5385,7 +5385,7 @@ fn after_reset_and_a_tone_switch_the_picker_shows_the_color_and_sets_nothing() {
     let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
     let picker = editor.picker.as_ref().expect("the picker");
     assert_eq!(Rgb::of(picker.at.color()), dark_accent, "the square shows the Dark Tone's accent");
-    assert_eq!(editor.color(Side::Only(light), "accent").map(|f| f.text.text.clone()), Some(dark_accent.hex()), "and its field");
+    assert_eq!(editor.color(Side::Only(light), "accent").map(|f| f.text.text.clone()), Some(dark_accent.text()), "and its field");
     d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settle();
     assert!(d.settings.state.sheet.as_ref().and_then(|s| s.editor()).is_some_and(|e| e.picker.is_none()), "closed");

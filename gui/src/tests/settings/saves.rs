@@ -196,7 +196,7 @@ fn pick(d: &mut Desk) {
     d.settings.pointer_down(x, y);
     d.settings.pointer_up(x, y);
     d.settle();
-    assert!(matches!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), Tint::Color(Rgb(_))), "shown");
+    assert!(matches!(d.settings.state.app_icon.tint("phantom", Appearance::Light, "tile"), Tint::Color(_)), "shown");
 }
 
 fn kept_tints(path: &Path) -> Option<IconSettings> {
@@ -358,7 +358,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
                 press_now(&mut d, "edit-done");
                 d.settings.frame(super::super::FRAME);
                 d.settle();
-                assert_eq!(shown_accent(&d), "Color(Some(Rgb([255, 0, 0])))", "Done keeps the edit");
+                assert_eq!(shown_accent(&d), "Color(Some(Srgb([255, 0, 0])))", "Done keeps the edit");
                 assert_ne!(std::fs::read(&path).unwrap(), file, "in gui.json too");
                 assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "Night is as it was");
                 assert_eq!(steps(&d), steps_after_save + 1, "one step: the Active look's edit");
@@ -369,7 +369,7 @@ fn the_sheet_that_opens_in_another_ones_place_starts_clean_at_once() {
                 continue;
             }
             d.settle();
-            assert_eq!(shown_accent(&d), "Color(Some(Rgb([255, 0, 0])))", "the edit is kept as it's made");
+            assert_eq!(shown_accent(&d), "Color(Some(Srgb([255, 0, 0])))", "the edit is kept as it's made");
             assert_eq!(d.settings.state.saved.list(), saved.as_slice(), "the edit is the Active look's alone");
             d.settings.key(super::cmd('z'));
             d.settle();
@@ -452,7 +452,7 @@ fn done_in_the_sheet_reopened_before_the_next_frame_keeps_its_edit() {
         press_now(&mut d, "edit-done");
         d.settings.frame(super::super::FRAME);
         d.settle();
-        assert_eq!(shown_accent(&d), "Color(Some(Rgb([255, 0, 0])))", "undo first {undo_first}: Done keeps the edit");
+        assert_eq!(shown_accent(&d), "Color(Some(Srgb([255, 0, 0])))", "undo first {undo_first}: Done keeps the edit");
         assert_ne!(kept_accents(&path), kept_before, "undo first {undo_first}: in gui.json too");
         assert_eq!(steps(&d), 1, "undo first {undo_first}: one step");
         assert_eq!(crate::changes::menu_title(&d.main.state), "Undo Edit of the Active look");
@@ -467,7 +467,7 @@ fn done_in_the_sheet_reopened_before_the_next_frame_keeps_its_edit() {
 #[test]
 fn done_in_the_customize_sheet_reopened_before_the_next_frame_keeps_its_color() {
     use crate::model::settings::customize as cz;
-    let red = Tint::Color(Rgb([0xff, 0, 0]));
+    let red = Tint::Color(Rgb::Srgb([0xff, 0, 0]));
     let set = |d: &mut Desk, hex: &'static str| {
         d.settings.update(move |s, _| {
             cz::open_picker(s, crate::model::settings::Side::Only(Appearance::Light), "tile");
