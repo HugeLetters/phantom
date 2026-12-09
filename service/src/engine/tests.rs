@@ -3223,8 +3223,9 @@ async fn shown(engine: &Engine, id: u64) -> (Status, Vec<bool>) {
     (find(engine, id).await.status, engine.details(id).await.unwrap().files.iter().map(|f| f.on_disk).collect())
 }
 
-/// A drive that stops answering holds up the engine at most once, for at most as long as a question is
-/// waited for (2 s): a Pause of a torrent on another drive is answered within that (#835).
+/// A drive that stops answering holds up the engine at most once, for as long as a question is waited
+/// for: a Pause of a torrent on another drive is answered, and no later question waits (#835). Counted,
+/// not timed: a Pause's own save can take over a second on a loaded machine (#833).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pause_of_a_torrent_on_another_drive_is_answered_while_one_doesnt_answer() {
     let dir = temp();
@@ -3232,16 +3233,13 @@ async fn a_pause_of_a_torrent_on_another_drive_is_answered_while_one_doesnt_answ
     let patience = super::drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
     let stall = stalled(&stalls, patience).await;
     // Sent while the engine may still wait on its first question to the drive.
-    let started = std::time::Instant::now();
-    let paused = tokio::time::timeout(STATUS_WITHIN, engine.command(elsewhere, TorrentCommand::Pause)).await;
-    assert!(matches!(paused, Ok(Ok(()))), "{paused:?}");
-    assert!(started.elapsed() < Duration::from_secs(2), "answered in {:?}", started.elapsed());
-    // Once silent, every later question is answered at once: Pauses come back as fast as ever.
-    for command in [TorrentCommand::Resume, TorrentCommand::Pause] {
-        let started = std::time::Instant::now();
-        engine.command(elsewhere, command).await.unwrap();
-        assert!(started.elapsed() < patience.wait, "not held up again: {:?}", started.elapsed());
+    // The first may come while the engine still waits on its first question to the drive; once silent,
+    // every later question is answered at once.
+    for command in [TorrentCommand::Pause, TorrentCommand::Resume, TorrentCommand::Pause] {
+        let answer = tokio::time::timeout(STATUS_WITHIN, engine.command(elsewhere, command)).await;
+        assert!(matches!(answer, Ok(Ok(()))), "{answer:?}");
     }
+    assert_eq!(stall.waited_out(), 1, "held up once, by the question that found it silent");
     assert!(stall.waiting(), "the drive still doesn't answer");
     assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
     drop(stall);
