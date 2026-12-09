@@ -356,6 +356,26 @@ mod tests {
         Rgb::Srgb([rgba[i], rgba[i + 1], rgba[i + 2]]).hex()
     }
 
+    /// The square and the bar, every pixel at 2x, as they were before P3 Okhsl (#470): one hash
+    /// over the square at every twentieth of saturation and those [`SATURATIONS`] tries, and the bar at a grid of hues and
+    /// lightnesses. Linux only: the math goes through the platform's `powf` and `cbrt`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_pickers_pixels_are_as_they_were() {
+        let fnv = |h: u64, bytes: &[u8]| bytes.iter().fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
+        let mut h = 0xcbf2_9ce4_8422_2325;
+        let size = ((SQUARE.0 * 2.0) as u32, (SQUARE.1 * 2.0) as u32);
+        for s in (0..=20).map(|i| i as f32 / 20.0).chain(SATURATIONS) {
+            h = fnv(h, &rgba(size, square_at(s)));
+        }
+        for hue in (0..24).map(|i| i as f32 / 24.0) {
+            for l in (0..=10).map(|i| i as f32 / 10.0) {
+                h = fnv(h, &rgba(((BAR * 2.0) as u32, size.1), bar_at(Okhsl { h: hue, s: 0.5, l })));
+            }
+        }
+        assert_eq!(h, 2_744_965_027_777_189_292, "the picker's pixels");
+    }
+
     /// The saturations tried, the eased band round pure blue among the hues.
     const SATURATIONS: [f32; 8] = [0.0, 0.1, 0.5, 0.79, 0.8, 0.95, 0.999, 1.0];
 
