@@ -828,7 +828,7 @@ impl Actor {
                     self.move_copied(copied).await;
                     self.run_steps().await;
                 }
-                _ = poll.tick() => {
+                _ = poll.tick(), if self.polling() => {
                     self.poll_librqbit().await;
                     // A torrent librqbit is done sampling: what was held for it goes on.
                     self.run_steps().await;
@@ -855,6 +855,12 @@ impl Actor {
             }
             self.publish();
         }
+    }
+
+    /// Whether the poll has anything to follow: with no torrent listed it doesn't tick, and the
+    /// actor sleeps.
+    pub(super) fn polling(&self) -> bool {
+        !self.torrents.is_empty() || !self.held.is_empty()
     }
 
     /// The snapshots this actor publishes, from the last one.
