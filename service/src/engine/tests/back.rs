@@ -99,10 +99,10 @@ async fn a_torrent_removed_while_away_leaves_no_pieces_kept_aside() {
     engine.stop().await;
 }
 
-/// The pieces kept aside are not kept across a start: the next one finds none, and the torrent is
-/// checked once it's back.
+/// A restart while it's away keeps its pieces aside (found again by its hash): once it's back, it
+/// resumes with no check, as without the restart (rule 10; #993).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_start_clears_the_pieces_kept_aside() {
+async fn a_restart_while_away_keeps_the_pieces_aside_so_it_resumes_without_a_check() {
     let dir = temp();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
@@ -110,9 +110,59 @@ async fn a_start_clears_the_pieces_kept_aside() {
     let (engine, _, seeding) = held(dir, &gate).await;
     away(&engine, seeding, &dir.join("two")).await;
     assert_eq!(stashes(dir), 1);
-    engine.kill().await;
+    engine.stop().await;
     let engine = start::engine_at(dir, &gate, start::Ticks::Usual).await;
     until(&engine, seeding, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
-    assert_eq!(stashes(dir), 0);
+    assert_eq!(stashes(dir), 1, "the pieces kept aside outlast the restart");
+    gate.hold(true);
+    bring_back(&dir.join("two"));
+    wait_for(&engine, seeding, Status::Seeding).await;
+    settled(&engine).await;
+    assert_eq!(find(&engine, seeding).await.status, Status::Seeding, "resumed, no check");
+    engine.stop().await;
+}
+
+/// With no stash at the start (none was kept, or it's gone), it's checked in full once it's back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_with_no_stash_checks_the_torrent_once_its_destination_is_back() {
+    stash_at_start_is_untrusted(|dir| std::fs::remove_dir_all(dir.join("data/undo")).unwrap()).await;
+}
+
+/// A stash whose pieces can't be read is none: never trusted, so the Check runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_with_a_stash_whose_pieces_cant_be_read_checks_the_torrent_once_its_destination_is_back() {
+    stash_at_start_is_untrusted(|dir| {
+        let bitv = only_stash(dir).join("bitv");
+        std::fs::remove_file(&bitv).unwrap();
+        std::fs::create_dir(&bitv).unwrap();
+    })
+    .await;
+}
+
+/// A stash whose .torrent is damaged is none, as is one whose .torrent is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_with_a_stash_whose_torrent_is_damaged_checks_the_torrent_once_its_destination_is_back() {
+    stash_at_start_is_untrusted(|dir| std::fs::write(only_stash(dir).join("torrent"), b"not a torrent").unwrap()).await;
+}
+
+fn only_stash(dir: &Path) -> PathBuf {
+    std::fs::read_dir(dir.join("data/undo")).unwrap().flatten().next().unwrap().path()
+}
+
+/// A torrent away at a restart whose stash `spoil` makes unusable: back, it's Checking at the held gate.
+async fn stash_at_start_is_untrusted(spoil: impl FnOnce(&Path)) {
+    let dir = temp();
+    let dir = dir.path();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let (engine, _, seeding) = held(dir, &gate).await;
+    away(&engine, seeding, &dir.join("two")).await;
+    engine.stop().await;
+    spoil(dir);
+    let engine = start::engine_at(dir, &gate, start::Ticks::Usual).await;
+    until(&engine, seeding, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+    gate.hold(true);
+    bring_back(&dir.join("two"));
+    until(&engine, seeding, |s| matches!(s, Status::Checking)).await;
     engine.stop().await;
 }

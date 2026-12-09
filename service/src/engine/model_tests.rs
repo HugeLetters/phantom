@@ -5059,6 +5059,14 @@ fn a_destination_back_with_every_file_as_noted_resumes_without_a_check() {
     replay(&[Add { pack: Some(0), paused: false }, HoldChecks, DestinationGone { pack: 0 }, DestinationBack { pack: 0 }]);
 }
 
+/// Rule 10 for a destination that comes back after a restart while it was away (#993, #773's
+/// `54b07fcf`): the pieces kept aside outlast the restart, so the torrent resumes, with no Check.
+#[test]
+fn a_destination_back_after_a_restart_while_away_resumes_without_a_check() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, DestinationGone { pack: 0 }, Restart, HoldChecks, DestinationBack { pack: 0 }]);
+}
+
 /// Rule 10 for a destination that comes back: a file edited in place before it went differs from its
 /// note, and only its pieces are checked again (#910), with no check in full (which would hold at its
 /// gate): its edit is other bytes, Files don't match.
