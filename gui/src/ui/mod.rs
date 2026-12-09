@@ -61,6 +61,15 @@ pub struct Ui {
     motion: Motion,
 }
 
+/// How round the App icon's picture is, as a share of its side: the icon's own squircle, the same
+/// whatever Corners says (the shipped picture and any added image are drawn that shape).
+const ICON_SQUIRCLE: f32 = 0.22;
+
+/// The corner radius of an App icon's picture `side` wide.
+pub fn icon_radius(side: f32) -> f32 {
+    side * ICON_SQUIRCLE
+}
+
 impl Ui {
     /// The look of `tokens` and `blocks`, as a theme resolved them, moving as `motion` says.
     pub fn new(tokens: Kit, colors: Colors, spacing: Spacing, blocks: Blocks, motion: Motion) -> Self {

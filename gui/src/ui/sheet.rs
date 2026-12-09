@@ -864,7 +864,7 @@ impl Ui {
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
         let k = &self.k;
-        let picture = el().size(PICTURE, PICTURE).radius(PICTURE * 0.22);
+        let picture = el().size(PICTURE, PICTURE).radius(super::icon_radius(PICTURE));
         let picture = match image {
             Some(image) => picture.pixels(image.pixels()),
             None => picture.fill(k.c.layer_04),
@@ -967,8 +967,8 @@ impl Ui {
             );
         let both = el()
             .size(PICTURE, PICTURE)
-            .radius(PICTURE * 0.22)
-            .clip_rounded(PICTURE * 0.22)
+            .radius(super::icon_radius(PICTURE))
+            .clip_rounded(super::icon_radius(PICTURE))
             .child(picture(light, k.c.layer_04).key("light").absolute(0.0, 0.0))
             .child(dark_half)
             .a11y_hidden();
@@ -1044,7 +1044,7 @@ impl Ui {
     pub fn icon_preview(&self, sides: &[(Option<&rune::Image>, Option<bool>)], faces: [(rune::Color, rune::Color); 2]) -> El {
         let k = &self.k;
         let drawings = sides.iter().map(|(image, half)| {
-            let tile = el().key("icon").absolute(0.0, 0.0).size(PREVIEW, PREVIEW).radius(PREVIEW * 0.22);
+            let tile = el().key("icon").absolute(0.0, 0.0).size(PREVIEW, PREVIEW).radius(super::icon_radius(PREVIEW));
             let tile = match image {
                 Some(image) => tile.pixels(image.pixels()),
                 None => tile.fill(k.c.layer_04),
