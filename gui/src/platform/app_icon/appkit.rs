@@ -2,7 +2,8 @@
 //! `NSApplication.applicationIconImage`, and on the bundle through `NSWorkspace.setIcon`, which
 //! Finder, Spotlight, Launchpad and launchers read. Both are applied once the app finishes
 //! launching (AppKit shows the bundle's icon over an earlier one) and when the choice changes.
-//! An icon drawn from the tints kept ([`drawn`]) shows in the Dock alone, drawn at 1024 px off the
+//! An icon drawn from the tints kept ([`drawn`]) shows in the Dock alone (a drawing that keeps
+//! Display P3, [`super::wide`], as a PNG tagged Display P3), drawn at 1024 px off the
 //! main thread; the bundle keeps that icon's own picture.
 //! When the effective Appearance changes only the Dock swaps a pair's sides: the bundle keeps the
 //! side from launch, since each write is a main-thread stall of some 50-100 ms that rewrites the
