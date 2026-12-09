@@ -160,6 +160,7 @@ fn on_reopen(s: &mut Phantom, _: bool, _: &mut Tx) -> bool {
 /// lost the focus applies its text, and the main window hears what it should know of Settings.
 fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     let posted = Inbox::run(s, |s| &s.inbox, tx);
+    let screen = model::settings::follow_screen(s);
     model::settings::follow_focus(s);
     model::settings::tell(s);
     // An image file added as an icon that's been read.
@@ -169,7 +170,18 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     offer_dock(s);
     s.size.settle(tx.clock());
-    posted || loaded || drawn
+    posted || loaded || drawn || screen
+}
+
+/// Settings moved, resized or changed screens: an open color picker follows the screen's gamut.
+fn settings_placed(s: &mut SettingsWindow, _: rune::WindowPlacement, _: &mut Tx) -> bool {
+    model::settings::follow_screen(s)
+}
+
+/// Wide color on (#470): a color past sRGB is drawn as Display P3 shows it, on a screen that can.
+/// Blending stays in encoded sRGB, so every translucent color looks as it did.
+fn wide<S: 'static>(app: App<S>) -> App<S> {
+    app.wide_color(true).wide_color_blend(rune::WideColorBlend::Srgb)
 }
 
 /// Linux: the dock's icon follows what the App icon shows with the tints kept (`dock_icon`).
@@ -421,7 +433,7 @@ fn main() {
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
-    let main_app = platform::band::os().install(App::new(spec()), theme::Spacing::phantom().toolbar);
+    let main_app = platform::band::os().install(wide(App::new(spec())), theme::Spacing::phantom().toolbar);
     let mut app = main_app
         .standard_menus()
         .keep_running()
@@ -445,12 +457,19 @@ fn main() {
     {
         spec.size = settings_size.opening(SETTINGS_SIZE, SETTINGS_MIN);
     }
-    let settings_app = App::new(spec)
+    // The window itself, once it's made: which screen it's on, for the color picker.
+    let settings_native: Rc<RefCell<Option<rune::WindowHandle>>> = Rc::default();
+    let native = settings_native.clone();
+    let settings_app = wide(App::new(spec))
         .chrome(rune::Chrome { traffic_lights: Some(ui::TRAFFIC_LIGHTS), ..rune::Chrome::DEFAULT })
         .on_close(settings_on_close)
-        .on_focus(settings_on_focus);
-    #[cfg(target_os = "macos")]
-    let settings_app = settings_app.on_window(|window| platform::remember_frame(window, "Settings"));
+        .on_focus(settings_on_focus)
+        .on_placement(settings_placed)
+        .on_window(move |window| {
+            #[cfg(target_os = "macos")]
+            platform::remember_frame(window, "Settings");
+            *native.borrow_mut() = Some(window.clone());
+        });
     // Linux: Settings' window is made the first time it opens, not hidden at launch. Wayland has
     // no hidden toplevel: Rune's hidden one is a toplevel without a buffer, which GNOME counts as
     // an open window (a second dot under the dock icon). Closing it destroys it there (Rune).
@@ -461,7 +480,8 @@ fn main() {
     let (to_main, main_inbox) = windows::link(move || main_wake.wake());
     let (settings_wake, settings_open) = (settings_handle.clone(), settings_handle.clone());
     let (to_settings, settings_inbox) = windows::link(move || settings_wake.wake());
-    let settings_window = Window::new(move || settings_open.open(), move || settings_handle.close());
+    let settings_window = Window::new(move || settings_open.open(), move || settings_handle.close())
+        .with_screen(move || Some(settings_native.borrow().as_ref()?.display()?.wide_color()));
     let looks = Rc::new(RefCell::new(looks));
     let shared = looks.clone();
     let settings_app = settings_app.init(move || {

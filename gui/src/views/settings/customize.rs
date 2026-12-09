@@ -14,6 +14,7 @@ use crate::model::settings::customize::{
 };
 use crate::model::settings::{SettingsWindow, Side};
 use crate::theme::icon::{IconSetting, ThemeIcon, Tint, find};
+use crate::theme::oklab::Gamut;
 use crate::theme::preset::Appearance;
 use crate::ui::{FIELD_HEIGHT, Fit, Halves, PopupParts, Ui};
 
@@ -168,6 +169,8 @@ fn swatch(
         &control,
         &swatch_key,
         picker.at,
+        // The icon is an sRGB picture: its colors are picked in sRGB on every screen.
+        Gamut::Srgb,
         parts,
         |s: &mut SettingsWindow, p| pick(s, p),
         close_picker,

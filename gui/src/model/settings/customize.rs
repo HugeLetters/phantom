@@ -13,7 +13,7 @@ use rune::TextEdit;
 use super::{Over, SettingsSheet, SettingsWindow, Side, follow_focus};
 use crate::changes::Was;
 use crate::theme::icon::{IconSettings, ThemeIcon, Tint, find, of_theme};
-use crate::theme::oklab::Okhsl;
+use crate::theme::oklab::{Gamut, Okhsl};
 use crate::theme::preset::Appearance;
 use crate::theme::setting::Rgb;
 use crate::ui::Pick;
@@ -151,7 +151,7 @@ pub fn open_picker(s: &mut SettingsWindow, half: Side, key: &'static str) {
     let mut field = TextEdit::new(rgb.text());
     field.focused = true;
     if let Some(open) = open_sheet(s) {
-        open.picker = Some(TintPicker { half, key, at: Okhsl::of(rgb.color()), field, drag: None });
+        open.picker = Some(TintPicker { half, key, at: Okhsl::of_rgb(Gamut::Srgb, rgb), field, drag: None });
     }
 }
 
@@ -254,7 +254,7 @@ fn show_color(s: &mut SettingsWindow, at: Option<Okhsl>) {
     let Some((icon, half, key)) = picker(s) else { return };
     let rgb = shown_on(s, icon, half, key);
     if let (Some(picker), Some(rgb)) = (open_sheet(s).and_then(|o| o.picker.as_mut()), rgb) {
-        picker.at = at.unwrap_or_else(|| Okhsl::of(rgb.color()));
+        picker.at = at.unwrap_or_else(|| Okhsl::of_rgb(Gamut::Srgb, rgb));
         let focused = picker.field.focused;
         picker.field = TextEdit::new(rgb.text());
         picker.field.focused = focused;

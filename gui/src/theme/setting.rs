@@ -208,7 +208,8 @@ impl Rgb {
         }
     }
 
-    /// The sRGB bytes it draws as for now: a P3 color clipped to sRGB, each channel alone.
+    /// Its sRGB bytes: a P3 color clipped to sRGB, each channel alone (how an sRGB screen's picker
+    /// places it, and the `#rrggbb` the swatch's hover gives).
     pub fn srgb(self) -> [u8; 3] {
         match self {
             Rgb::Srgb(bytes) => bytes,
@@ -222,11 +223,24 @@ impl Rgb {
         format!("#{r:02x}{g:02x}{b:02x}")
     }
 
-    /// The color as Rune holds it: linear, decoded from the sRGB bytes as Rune's `hex` does (a P3
-    /// color clipped to sRGB first: [`srgb`](Self::srgb)).
+    /// The color as Rune holds it: linear sRGB, decoded from the sRGB bytes as Rune's `hex` does;
+    /// a P3 color past sRGB has channels past 0–1 (extended), which a wide-color window shows.
     pub fn color(self) -> rune::Color {
-        let [r, g, b] = self.srgb().map(|c| super::oklab::decode(f32::from(c) / 255.0));
-        rune::Color { r, g, b, a: 1.0 }
+        match self {
+            Rgb::Srgb(bytes) => {
+                let [r, g, b] = bytes.map(|c| super::oklab::decode(f32::from(c) / 255.0));
+                rune::Color { r, g, b, a: 1.0 }
+            }
+            Rgb::P3(p3) => {
+                let [r, g, b] = super::oklab::times(super::oklab::P3_TO_SRGB, p3.channels().map(super::oklab::decode_extended));
+                rune::Color { r: r as f32, g: g as f32, b: b as f32, a: 1.0 }
+            }
+        }
+    }
+
+    /// Whether it's in sRGB: a P3 color never is.
+    pub fn fits_srgb(self) -> bool {
+        matches!(self, Rgb::Srgb(_))
     }
 }
 
@@ -477,12 +491,19 @@ pub(crate) mod tests {
         assert_eq!(Rgb::parse("color(display-p3 0.2 0.2 0.2)"), Some(Rgb::Srgb([51, 51, 51])));
     }
 
-    /// For now a P3 color draws clipped to sRGB, each channel alone (#470).
+    /// A P3 color draws past sRGB, as Rune's `Color::p3` makes it, and reads back as itself; its
+    /// sRGB bytes are it clipped to sRGB, each channel alone (#470).
     #[test]
-    fn a_p3_color_draws_clipped_to_srgb() {
+    fn a_p3_color_draws_past_srgb() {
         let green = Rgb::display_p3([0.0, 1.0, 0.0]).unwrap();
+        let c = green.color();
+        let p3 = rune::Color::p3(0.0, 1.0, 0.0);
+        for (a, b) in [(c.r, p3.r), (c.g, p3.g), (c.b, p3.b)] {
+            assert!((a - b).abs() < 1e-5, "{c:?} is P3's green, {p3:?}");
+        }
+        assert!(c.r < 0.0 && c.g > 1.0, "past sRGB: {c:?}");
+        assert_eq!(Rgb::of(c), green, "and reads back as itself");
         assert_eq!(green.srgb(), [0, 255, 0]);
-        assert_eq!(green.color(), Rgb::Srgb([0, 255, 0]).color());
         assert_eq!(green.hex(), "#00ff00");
         assert_eq!(green.text(), "color(display-p3 0 1 0)");
     }

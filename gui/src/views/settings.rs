@@ -25,6 +25,7 @@ use crate::model::settings::{
 use crate::model::settings::{Field, SERVICE, ServiceSetting};
 use crate::model::settings::{Held, THEME, ThemeRow, ThemeRows, focused_side, join_row, split_row, theme_rows};
 use crate::model::settings::{close_picker, escape_picker, follow_color, follow_label, open_picker, pick, toggle_section};
+use crate::theme::oklab::Gamut;
 use crate::theme::preset::{Appearance, LookPreset};
 use crate::theme::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::ui::{At as MenuAt, Entry, FIELD_HEIGHT, Halves, Icon, LookChip, PopupParts, Tone, Ui};
@@ -656,19 +657,25 @@ fn theme_control(
                     .tab_stop()
                     .on_press(move |s: &mut SettingsWindow| follow_color(s, side, key))
                     .build();
-                let lines = half
+                // A color past sRGB, on a screen that shows it: said so, as an sRGB screen won't.
+                let wide = picker.gamut == Gamut::P3;
+                let outside =
+                    (wide && !rgb.fits_srgb()).then(|| (OUTSIDE_SRGB.to_owned(), Tone::Muted, format!("{control_key}-outside-srgb")));
+                let warnings = half
                     .resolved
                     .warnings(key)
                     .into_iter()
                     .enumerate()
-                    .map(|(i, w)| (w.to_owned(), Tone::Warning, format!("{control_key}-warning-{i}")))
-                    .collect();
-                let most = half.resolved.room(key).into_iter().map(str::to_owned).collect();
+                    .map(|(i, w)| (w.to_owned(), Tone::Warning, format!("{control_key}-warning-{i}")));
+                let lines = outside.into_iter().chain(warnings).collect();
+                let room = half.resolved.room(key).into_iter().map(str::to_owned);
+                let most = wide.then(|| OUTSIDE_SRGB.to_owned()).into_iter().chain(room).collect();
                 let parts = PopupParts { field, button, lines, most };
                 ui.color_popup(
                     &control_key,
                     &swatch_key,
                     picker.at,
+                    picker.gamut,
                     parts,
                     |s: &mut SettingsWindow, p| pick(s, p),
                     close_picker,
@@ -849,6 +856,9 @@ const SAVE_AS_WIDTH: f32 = 160.0;
 
 /// How tall Save as…'s line is, its field or its question: a field and the line's padding under it.
 const SAVE_AS_HEIGHT: f32 = 32.0;
+
+/// Under a color picker's field, while its color is past sRGB on a wide-color screen.
+const OUTSIDE_SRGB: &str = "Outside sRGB: shown only on wide-color screens";
 
 /// How wide a color picker's hex field is: "#rrggbb" and its padding.
 const HEX_WIDTH: f32 = 96.0;

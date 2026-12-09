@@ -1097,6 +1097,30 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::presets::edit_active(s);
         model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
     }),
+    // The pure blue Accent's picker on an sRGB screen: the picker as it was before P3 (#470).
+    ("settings-blue-picker-srgb-screen", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(s, &[(preset::Appearance::Light, "accent", "#0000ff")]);
+        s.screen = theme::oklab::Gamut::Srgb;
+        model::settings::presets::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+    }),
+    // A P3 orange past sRGB as the Accent in Light's half: sRGB's edge in the square, the bar's
+    // tick, and the line under the field (#470).
+    ("settings-p3-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(s, &[(preset::Appearance::Light, "accent", P3_ORANGE)]);
+        model::settings::presets::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+    }),
+    // The same on an sRGB screen: the sRGB picker, the color at its nearest sRGB place (#470).
+    ("settings-p3-picker-srgb-screen", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        set_colors(s, &[(preset::Appearance::Light, "accent", P3_ORANGE)]);
+        s.screen = theme::oklab::Gamut::Srgb;
+        model::settings::presets::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(preset::Appearance::Light), "accent");
+    }),
     // The same, the picker still closed: for a script to scroll to the swatch and open it.
     ("settings-faint-sheet", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -1546,6 +1570,9 @@ fn split_open(s: &mut SettingsWindow, half: preset::Appearance) {
     model::settings::customize::split(s, theme::phantom::app_icon::TILE);
     model::settings::customize::open_picker(s, model::settings::Side::Only(half), theme::phantom::app_icon::TILE);
 }
+
+/// An orange past sRGB, which only a wide-color screen shows.
+const P3_ORANGE: &str = "color(display-p3 1 0.4 0.05)";
 
 /// A blue for the scenes' Tile set by hand.
 const BLUE: theme::setting::Rgb = theme::setting::Rgb::Srgb([0x3f, 0x7e, 0xd0]);

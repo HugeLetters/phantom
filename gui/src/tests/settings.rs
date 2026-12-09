@@ -5384,12 +5384,68 @@ fn after_reset_and_a_tone_switch_the_picker_shows_the_color_and_sets_nothing() {
     press(&mut d, "edit-accent-light-swatch");
     let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
     let picker = editor.picker.as_ref().expect("the picker");
-    assert_eq!(Rgb::of(picker.at.color()), dark_accent, "the square shows the Dark Tone's accent");
+    assert_eq!(picker.at, crate::theme::oklab::Okhsl::of_rgb(picker.gamut, dark_accent), "the square shows the Dark Tone's accent");
     assert_eq!(editor.color(Side::Only(light), "accent").map(|f| f.text.text.clone()), Some(dark_accent.text()), "and its field");
     d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settle();
     assert!(d.settings.state.sheet.as_ref().and_then(|s| s.editor()).is_some_and(|e| e.picker.is_none()), "closed");
     assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(None)), "closing set nothing by hand");
+}
+
+/// On an sRGB screen the picker is sRGB's (#470): a P3 color sits at its sRGB bytes' place, with no
+/// line about it, and stays P3 until a pick there, which stores sRGB. On a wide-color screen the
+/// picker is P3's, and says the color is outside sRGB; it follows the window from one to the other
+/// while it's open.
+#[test]
+fn an_srgb_screens_picker_keeps_a_p3_color_until_a_pick() {
+    use crate::theme::oklab::{Gamut, Okhsl};
+    let mut d = colors_sheet(960.0);
+    let light = Appearance::Light;
+    let orange = Rgb::parse("color(display-p3 1 0.4 0.05)").expect("a P3 color");
+    assert!(!orange.fits_srgb());
+    type_into(&mut d, "edit-accent-light", "color(display-p3 1 0.4 0.05)");
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
+    assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(Some(orange))));
+    d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    d.settle();
+    let picker = |d: &Desk| {
+        let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
+        editor.picker.as_ref().map(|p| (p.gamut, p.at))
+    };
+    let said = |d: &Desk| d.settings.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some("edit-accent-light-outside-srgb"));
+    assert_eq!(picker(&d), None, "closed");
+
+    d.settings.update(|s, _| {
+        crate::model::settings::to_screen(s, Gamut::Srgb);
+    });
+    press(&mut d, "edit-accent-light-swatch");
+    let nearest = Okhsl::of(Rgb::Srgb(orange.srgb()).color());
+    assert_eq!(picker(&d), Some((Gamut::Srgb, nearest)), "at the nearest sRGB color's place");
+    assert!(!said(&d), "no line on an sRGB screen");
+
+    d.settings.update(|s, _| {
+        crate::model::settings::to_screen(s, Gamut::P3);
+    });
+    d.settle();
+    assert_eq!(picker(&d), Some((Gamut::P3, Okhsl::of_rgb(Gamut::P3, orange))), "moved to a wide-color screen");
+    assert!(said(&d), "outside sRGB, said under the field");
+    d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    d.settle();
+    assert_eq!(picker(&d), None, "closed");
+    assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(Some(orange))), "untouched, still P3");
+
+    d.settings.update(|s, _| {
+        crate::model::settings::to_screen(s, Gamut::Srgb);
+    });
+    press(&mut d, "edit-accent-light-swatch");
+    let square = super::generated::rect_of(&d.settings, "edit-accent-light-square").expect("the square");
+    let (x, y) = (square[0] + square[2] * 0.1, square[1] + square[3] * 0.4);
+    d.settings.pointer_down(x, y);
+    d.settings.pointer_up(x, y);
+    d.settle();
+    let Some(Value::Color(Some(picked))) = color_of(&d, light, "accent") else { panic!("set by hand") };
+    assert!(picked.fits_srgb(), "a pick on an sRGB screen stores sRGB: {picked:?}");
 }
 
 /// With Full Keyboard Access off, as macOS has it by default, Tab still reaches every color: each

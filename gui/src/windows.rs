@@ -44,11 +44,23 @@ type Task<S> = Box<dyn FnOnce(&mut S, &mut Tx)>;
 pub struct Window {
     raise: Rc<dyn Fn()>,
     close: Rc<dyn Fn()>,
+    wide: Rc<dyn Fn() -> Option<bool>>,
 }
 
 impl Window {
     pub fn new(raise: impl Fn() + 'static, close: impl Fn() + 'static) -> Self {
-        Self { raise: Rc::new(raise), close: Rc::new(close) }
+        Self { raise: Rc::new(raise), close: Rc::new(close), wide: Rc::new(|| None) }
+    }
+
+    /// Whether the screen it's on shows Display P3 is `wide()`: `None` while that's unknown
+    /// (the window isn't open, a headless run).
+    pub fn with_screen(self, wide: impl Fn() -> Option<bool> + 'static) -> Self {
+        Self { wide: Rc::new(wide), ..self }
+    }
+
+    /// Whether the screen it's on shows Display P3, if that's known.
+    pub fn wide(&self) -> Option<bool> {
+        (self.wide)()
     }
 
     pub fn none() -> Self {

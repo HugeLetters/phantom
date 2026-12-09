@@ -1,7 +1,12 @@
 //! A color setting's swatch, and the popup picker it opens beside it: an Okhsl square (hue across,
 //! lightness down) and a bar of saturation beside it, each drawn as an image generated for what it
 //! shows and kept until that changes, so a gradient never bands; under them a hex field and a
-//! button, then lines of warnings. Dragging in the square or the bar picks as it goes; arrows nudge
+//! button, then lines of warnings.
+//!
+//! Okhsl is measured against the gamut the window's screen shows ([`Gamut`]): on a wide-color
+//! screen Display P3's, with sRGB's edge drawn into the square as a hairline (white, shadowed like
+//! the markers) and a tick across the bar where it leaves sRGB; on an sRGB screen sRGB's, as before
+//! P3. Dragging in the square or the bar picks as it goes; arrows nudge
 //! a focused one; a press outside or Escape closes it.
 
 use std::cell::RefCell;
@@ -10,7 +15,7 @@ use rune::{Align, Drag, El, Key, KeyEvent, Phase, Side, Tx, col, el, row, text};
 use rune_kit::{Placement, popover};
 
 use super::{Tone, Ui};
-use crate::theme::oklab::Okhsl;
+use crate::theme::oklab::{Gamut, Okhsl, encode_extended, p3_fits_srgb};
 use crate::theme::setting::Rgb;
 
 /// How big a swatch is, and its ring's width and its gap off the swatch.
@@ -100,8 +105,8 @@ impl Ui {
         row().size(SWATCH + 2.0 * (RING + RING_GAP), SWATCH + 2.0 * (RING + RING_GAP)).center().child(swatch)
     }
 
-    /// The picker of `at`, in a popup beside the element keyed `anchor` (its swatch), keyed
-    /// `<key>-popup`; it goes into `layer`, modal. `on_pick` hears what's picked, `on_close` a press
+    /// The picker of `at`, measured against `gamut`, in a popup beside the element keyed `anchor`
+    /// (its swatch), keyed `<key>-popup`; it goes into `layer`, modal. `on_pick` hears what's picked, `on_close` a press
     /// outside, `on_escape` Escape. The square is keyed `<key>-square`, the bar `<key>-bar`.
     #[allow(clippy::too_many_arguments)]
     pub fn color_popup<S: 'static>(
@@ -109,6 +114,7 @@ impl Ui {
         key: &str,
         anchor: &str,
         at: Okhsl,
+        gamut: Gamut,
         parts: PopupParts,
         on_pick: impl Fn(&mut S, Pick) + Clone + 'static,
         on_close: impl Fn(&mut S) + 'static,
@@ -117,8 +123,8 @@ impl Ui {
     ) {
         let k = &self.k;
         let (w, h) = SQUARE;
-        let square_px = image("square", (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
-        let bar_px = image("bar", (BAR as u32, h as u32), (quantized(at.h), quantized(at.l), 1), bar_at(at));
+        let square_px = image("square", gamut, (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
+        let bar_px = image("bar", gamut, (BAR as u32, h as u32), (quantized(at.h), quantized(at.l), 1), bar_at(at));
         let mark = |e: El| {
             e.border(MARK_RING_WIDTH, MARK_RING)
                 .box_shadow(rune::Shadow { spread: 1.0, color: rune::Color::BLACK.alpha(MARK_SHADOW), ..Default::default() })
@@ -312,34 +318,80 @@ fn quantized(x: f32) -> u32 {
 }
 
 /// The RGBA bytes of an image of `size` pixels whose pixel at fraction (x, y) from the top left is
-/// `at(x, y)`: each the bytes `Rgb::of` makes of the color, as a pick's `#rrggbb` is.
-fn rgba(size: (u32, u32), at: impl Fn(f32, f32) -> Okhsl) -> Vec<u8> {
+/// `at(x, y)`: in sRGB, each the bytes `Rgb::of` makes of the color, as a pick's `#rrggbb` is; in
+/// Display P3, its encoded P3 channels, with sRGB's edge drawn over them ([`hairline`]).
+fn rgba(size: (u32, u32), gamut: Gamut, at: impl Fn(f32, f32) -> Okhsl) -> Vec<u8> {
     let (w, h) = size;
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    let mut in_srgb = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         for x in 0..w {
-            let [r, g, b] = Rgb::of(at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32).color()).srgb();
+            let okhsl = at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let [r, g, b] = match gamut {
+                Gamut::Srgb => Rgb::of(okhsl.color()).srgb(),
+                Gamut::P3 => {
+                    let linear = okhsl.linear(Gamut::P3);
+                    in_srgb.push(p3_fits_srgb(linear));
+                    linear.map(|c| (encode_extended(c) * 255.0).round() as u8)
+                }
+            };
             rgba.extend_from_slice(&[r, g, b, 255]);
         }
+    }
+    if gamut == Gamut::P3 {
+        hairline(&mut rgba, size, &in_srgb);
     }
     rgba
 }
 
+/// sRGB's edge over the pixels of `rgba`, as `in_srgb` says where sRGB is: a line a pixel wide (a
+/// point: the images are drawn a pixel per point) along the last pixels inside it, white, with a
+/// shadow a pixel wide either side, black at the markers' .45.
+fn hairline(rgba: &mut [u8], (w, h): (u32, u32), in_srgb: &[bool]) {
+    let (w, h) = (w as i64, h as i64);
+    let at = |x: i64, y: i64| (x >= 0 && y >= 0 && x < w && y < h).then(|| (y * w + x) as usize);
+    let edge: Vec<bool> = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let i = at(x, y).expect("inside");
+            in_srgb[i] && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| at(x + dx, y + dy).is_some_and(|j| !in_srgb[j]))
+        })
+        .collect();
+    let shade = |c: u8| (f32::from(c) * 0.55).round() as u8;
+    for y in 0..h {
+        for x in 0..w {
+            let i = at(x, y).expect("inside");
+            let px = &mut rgba[i * 4..i * 4 + 3];
+            if edge[i] {
+                px.copy_from_slice(&[255; 3]);
+            } else if (-1..=1).any(|dy| (-1..=1).any(|dx| at(x + dx, y + dy).is_some_and(|j| edge[j]))) {
+                for c in px.iter_mut() {
+                    *c = shade(*c);
+                }
+            }
+        }
+    }
+}
+
 /// An image of `size` pixels whose pixel at fraction (x, y) from the top left is `at(x, y)`,
-/// generated once for `inputs` and kept while they're the same: the last few of each `what`.
-fn image(what: &'static str, size: (u32, u32), inputs: (u32, u32, u8), at: impl Fn(f32, f32) -> Okhsl) -> rune::Pixels {
-    type Kept = Vec<((&'static str, (u32, u32, u8)), rune::Pixels)>;
+/// measured against `gamut`, generated once for `inputs` and kept while they're the same: the
+/// last few of each `what`.
+fn image(what: &'static str, gamut: Gamut, size: (u32, u32), inputs: (u32, u32, u8), at: impl Fn(f32, f32) -> Okhsl) -> rune::Pixels {
+    type Kept = Vec<((&'static str, Gamut, (u32, u32, u8)), rune::Pixels)>;
     thread_local! {
         static KEPT: RefCell<Kept> = const { RefCell::new(Vec::new()) };
     }
-    let id = (what, inputs);
+    let id = (what, gamut, inputs);
     if let Some(p) = KEPT.with(|k| k.borrow().iter().find(|(i, _)| *i == id).map(|(_, p)| p.clone())) {
         return p;
     }
     let (w, h) = size;
-    let rgba = rgba(size, at);
+    let rgba = rgba(size, gamut, at);
     let pixels = rune::Pixels::new();
-    pixels.set(w, h, rgba);
+    match gamut {
+        Gamut::Srgb => pixels.set(w, h, rgba),
+        Gamut::P3 => pixels.set_gamut(w, h, rgba, rune::ColorGamut::DisplayP3),
+    }
     KEPT.with(|k| {
         let mut k = k.borrow_mut();
         k.push((id, pixels.clone()));
@@ -372,11 +424,11 @@ mod tests {
         let mut h = 0xcbf2_9ce4_8422_2325;
         let size = ((SQUARE.0 * 2.0) as u32, (SQUARE.1 * 2.0) as u32);
         for s in (0..=20).map(|i| i as f32 / 20.0).chain(SATURATIONS) {
-            h = fnv(h, &rgba(size, square_at(s)));
+            h = fnv(h, &rgba(size, Gamut::Srgb, square_at(s)));
         }
         for hue in (0..24).map(|i| i as f32 / 24.0) {
             for l in (0..=10).map(|i| i as f32 / 10.0) {
-                h = fnv(h, &rgba(((BAR * 2.0) as u32, size.1), bar_at(Okhsl { h: hue, s: 0.5, l })));
+                h = fnv(h, &rgba(((BAR * 2.0) as u32, size.1), Gamut::Srgb, bar_at(Okhsl { h: hue, s: 0.5, l })));
             }
         }
         assert_eq!(h, 2_744_965_027_777_189_292, "the picker's pixels");
@@ -390,7 +442,7 @@ mod tests {
         let (w, h) = SQUARE;
         let size = (w as u32, h as u32);
         for s in SATURATIONS {
-            let rgba = rgba(size, square_at(s));
+            let rgba = rgba(size, Gamut::Srgb, square_at(s));
             // Every 3rd column and 2nd row, and every column of the band around pure blue
             // (hue about 0.73).
             for px in (0..size.0).filter(|px| px % 3 == 0 || (200..250).contains(px)) {
@@ -403,12 +455,77 @@ mod tests {
         }
     }
 
+    /// On a wide-color screen the square shows, at each pixel off sRGB's edge, the P3 color a click
+    /// there stores; the hairline runs along the last pixels inside sRGB, white, shadowed either
+    /// side; and at a low saturation, all inside sRGB, there's none.
+    #[test]
+    fn the_p3_square_shows_what_a_click_sets_and_srgbs_edge() {
+        let (w, h) = SQUARE;
+        let size = (w as u32, h as u32);
+        let inside = |p: Okhsl| crate::theme::oklab::p3_fits_srgb(p.linear(Gamut::P3));
+        for s in [0.1, 0.5, 0.9, 1.0] {
+            // P3 holds about a quarter more chroma than sRGB: up to half saturation, all of it is
+            // in sRGB.
+            let rgba = rgba(size, Gamut::P3, square_at(s));
+            let mut white = 0;
+            for px in (0..size.0).step_by(3) {
+                for py in (0..size.1).step_by(2) {
+                    let picked = square_pick(s, (px as f32 + 0.5, py as f32 + 0.5), SQUARE);
+                    let near_edge = (-2i32..=2).any(|dx| {
+                        (-2i32..=2).any(|dy| {
+                            let (x, y) = (px as i32 + dx, py as i32 + dy);
+                            let n = square_pick(s, (x as f32 + 0.5, y as f32 + 0.5), SQUARE);
+                            (0..size.0 as i32).contains(&x) && (0..size.1 as i32).contains(&y) && inside(n) != inside(picked)
+                        })
+                    });
+                    let i = ((py * size.0 + px) * 4) as usize;
+                    let shown = [rgba[i], rgba[i + 1], rgba[i + 2]];
+                    if near_edge {
+                        white += usize::from(shown == [255; 3] && inside(picked));
+                        continue;
+                    }
+                    let stored = picked.rgb(Gamut::P3);
+                    let want = stored.linear_p3().map(|c| (encode_extended(c) * 255.0).round() as i32);
+                    for (a, b) in shown.iter().zip(want) {
+                        assert!(
+                            (i32::from(*a) - b).abs() <= 1,
+                            "square at ({px}, {py}), saturation {s}: {shown:?}, a click stores {stored:?}"
+                        );
+                    }
+                }
+            }
+            if s <= 0.5 {
+                assert_eq!(white, 0, "saturation {s}: all of it in sRGB, no edge");
+            } else {
+                assert!(white > 0, "saturation {s}: sRGB's edge is drawn");
+            }
+        }
+    }
+
+    /// On a wide-color screen the bar has a tick where it leaves sRGB: a white row, the rows either
+    /// side shadowed; the bar of a gray (all of it in sRGB) has none.
+    #[test]
+    fn the_p3_bar_has_a_tick_where_it_leaves_srgb() {
+        let size = (BAR as u32, SQUARE.1 as u32);
+        let white_rows = |at: Okhsl| {
+            let rgba = rgba(size, Gamut::P3, bar_at(at));
+            (0..size.1).filter(|y| (0..size.0).all(|x| rgba[((y * size.0 + x) * 4) as usize..][..3] == [255; 3])).collect::<Vec<_>>()
+        };
+        let orange = Okhsl { h: 0.15, s: 0.5, l: 0.65 };
+        let rows = white_rows(orange);
+        assert_eq!(rows.len(), 1, "one tick: {rows:?}");
+        let y = rows[0];
+        let fits = |y: u32| crate::theme::oklab::p3_fits_srgb(bar_at(orange)(0.5, (y as f32 + 0.5) / SQUARE.1).linear(Gamut::P3));
+        assert!(fits(y) && !fits(y - 1), "the tick is the last row in sRGB, under the first past it");
+        assert!(white_rows(Okhsl { h: 0.15, s: 0.0, l: 0.0 }).is_empty(), "black's bar is black");
+    }
+
     #[test]
     fn the_bar_shows_what_a_click_in_it_sets() {
         let size = (BAR as u32, SQUARE.1 as u32);
         for (h, l) in [(0.0, 0.5), (0.73, 0.45), (0.73, 0.3), (0.7, 0.6), (0.73, 0.9), (0.9, 0.1), (0.5, 1.0)] {
             let at = Okhsl { h, s: 0.5, l };
-            let rgba = rgba(size, bar_at(at));
+            let rgba = rgba(size, Gamut::Srgb, bar_at(at));
             for py in 0..size.1 {
                 let picked = bar_pick(at, py as f32 + 0.5, SQUARE.1);
                 for px in [0, size.0 - 1] {

@@ -39,7 +39,7 @@ use super::Phantom;
 use crate::changes::{Presets, Target};
 use crate::listed::listed_enum;
 use crate::notice::{Notice, NoticeAction};
-use crate::theme::oklab::Okhsl;
+use crate::theme::oklab::{Gamut, Okhsl};
 use crate::theme::preset::Appearance;
 use crate::theme::preset::Looks;
 use crate::theme::saved::{Name, Saved};
@@ -71,6 +71,9 @@ pub struct SettingsWindow {
     /// How many sheets have opened over the window ([`open_over`]): the number of the one open,
     /// which the main window says with each of its steps it undoes ([`undo_app`]).
     sheets: u64,
+    /// The gamut of the screen the window is on, which the color picker is measured against: P3 on
+    /// a wide-color screen, sRGB on another ([`to_screen`]).
+    pub screen: Gamut,
 }
 
 impl SettingsWindow {
@@ -95,6 +98,7 @@ impl SettingsWindow {
             told: Told::default(),
             size: Default::default(),
             sheets: 0,
+            screen: Gamut::default(),
         }
     }
 
@@ -841,6 +845,7 @@ fn apply(s: &mut SettingsWindow, row: Row, change: Change) {
     match (change, row) {
         (Change::Send(setting), _) => send_field(s, setting),
         (Change::Color(rgb), Row::Color(side, key)) => {
+            let screen = s.screen;
             if let Some(sheet) = &mut s.sheet {
                 sheet.refused.retain(|r| r.row != row);
                 if let Some(editor) = sheet.editor_mut() {
@@ -848,7 +853,7 @@ fn apply(s: &mut SettingsWindow, row: Row, change: Change) {
                         field.text = TextEdit::new(rgb.text());
                     }
                     if let Some(picker) = editor.picker.as_mut().filter(|p| p.side == side && p.key == key) {
-                        picker.at = Okhsl::of(rgb.color());
+                        picker.at = Okhsl::of_rgb(screen, rgb);
                     }
                 }
             }
