@@ -996,7 +996,9 @@ impl Actor {
         // at the new place, so downloaded there (#857), not missing.
         let mut left = BTreeSet::new();
         if let Some(plan) = plan.as_ref().filter(|_| !restoring) {
-            for item in plan.items.iter().filter(|item| item.staged.is_none() && !item.kept) {
+            // A Place's stubbed file (#358): its stub is the torrent's file, and the person's at its own path isn't left.
+            let stubbed = |i: usize| plan.within && torrent.record.stubs.contains(&i);
+            for item in plan.items.iter().filter(|item| item.staged.is_none() && !item.kept && !stubbed(item.index)) {
                 let here = paths.get(item.index).and_then(|p| Identity::at(p));
                 let own = torrent.record.notes.get(&item.index).zip(here).is_some_and(|(note, at)| note.file.is(&at));
                 if !own && std::fs::symlink_metadata(plan.from.join(&item.path)).is_ok() {
