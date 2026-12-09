@@ -3,7 +3,7 @@
 //! the forms Rune's single instance routes to `on_open_url` and `on_open_files`
 //! (`gui/src/platform/launch_args.rs`). The running Phantom is a socket this test listens on, in a
 //! temporary runtime folder, speaking Rune's hand-off protocol (`open_url/instance/frame.rs` and
-//! `instance/linux.rs`, rev 4153603): the message is MAGIC, the body's length (u32, little-endian)
+//! `instance/linux.rs`, rev 343b304): the message is MAGIC, the body's length (u32, little-endian)
 //! and the body (records: a tag byte, a u32 little-endian length, the bytes; tag 4 is an
 //! argument), and the answer is one byte, `A`. That covers the
 //! re-execution, its environment and argv0, and the hand-off. What the running GUI does with the

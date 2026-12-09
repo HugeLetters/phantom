@@ -155,7 +155,11 @@ fn native(own: &menu_bar::Own) -> rune::MenuItem<Phantom> {
     // Never `keys_first`: it hands the window whatever key picked the item, also the Return or Space
     // that picks a highlighted one in an open menu, and the list would take that as its own Open or
     // Pause in the item's place.
-    let item = rune::MenuItem::with_action(&own.title, move |s: &mut Phantom, tx| menu_bar::run(s, &pick, around(s), tx));
+    let item = rune::MenuItem::with_action(&own.title, move |s: &mut Phantom, tx| {
+        // Rune animates a menu pick's changes unless told not to; Phantom's land at once.
+        tx.instant();
+        menu_bar::run(s, &pick, around(s), tx);
+    });
     let item = item.id(&own.id).enabled(own.enabled).checked(own.checked);
     match own.keys {
         // A shown key is the item's only while its menu is open ([`shown_keys`]).
