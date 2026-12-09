@@ -108,14 +108,12 @@ impl MemoryService {
         if command == TorrentCommand::CancelMove {
             let failed = ids
                 .iter()
-                .filter_map(|&id| {
-                    let why = match (self.listed(id).is_some(), view::put_back_why(&self.undo, id)) {
-                        (false, _) => proto::TorrentRefusal::NotInList,
-                        (true, Some(proto::TorrentRefusal::BeingPutBack)) => proto::TorrentRefusal::BeingPutBack,
-                        (true, _) if self.dequeue_move(id) => return None,
-                        (true, _) => proto::TorrentRefusal::NotWaitingToMove,
-                    };
-                    Some((id, Failure::Refused(Refusal::Torrent { id, why })))
+                .filter_map(|&id| match view::cancel_move_refusal(&self.undo, self.listed(id).is_some(), id) {
+                    Some(why) => Some((id, Failure::Refused(Refusal::Torrent { id, why }))),
+                    None => {
+                        self.dequeue_move(id);
+                        None
+                    }
                 })
                 .collect();
             self.ready.push((answer(done, failed), 0.0));
@@ -246,7 +244,8 @@ impl MemoryService {
         };
         let asked = self.undoable(top.seq);
         // A Rename's whose torrent is moving is refused rather than wait (#331), as the engine's.
-        if self.busy_rename()
+        let moving = |id| self.machines.get(&id).is_some_and(|m| matches!(m.state.phase, Phase::Moving { .. }));
+        if undo::rename_would_wait(&self.undo, moving)
             && let Some(undo) = asked.clone()
         {
             let why = proto::CantUndo::Busy;

@@ -32,6 +32,7 @@ struct Entry {
     items: u8,
     partial: bool,
     files: bool,
+    renames: bool,
 }
 
 impl Undoes for Entry {
@@ -40,7 +41,8 @@ impl Undoes for Entry {
     }
 
     fn named(&self) -> (proto::UndoAction, proto::Named) {
-        (proto::UndoAction::Delete, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
+        let action = if self.renames { proto::UndoAction::Rename } else { proto::UndoAction::Delete };
+        (action, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
     }
 
     fn files(&self) -> bool {
@@ -89,7 +91,7 @@ fn dequeue(torrent: TorrentId) -> E {
 }
 
 fn entry(torrent: TorrentId, items: u8) -> Entry {
-    Entry { torrent, items, partial: false, files: false }
+    Entry { torrent, items, partial: false, files: false, renames: false }
 }
 
 fn finished(seq: u64, t: TorrentId, items: u8) -> E {
@@ -180,7 +182,7 @@ fn torrent() -> impl Strategy<Value = TorrentId> {
 
 fn entries(torrent: TorrentId) -> impl Strategy<Value = Option<Entry>> {
     prop_oneof![1 => Just(None), 4 => (1..=3u8, any::<bool>(), any::<bool>()).prop_map(move |(items, partial, files)| {
-        Some(Entry { torrent, items, partial: partial && !files, files })
+        Some(Entry { torrent, items, partial: partial && !files, files, renames: false })
     })]
 }
 
@@ -1049,6 +1051,14 @@ impl Sim {
         }
     }
 
+    /// Every part under way moves an item and ends, until none is left.
+    fn drain_moving(&mut self) {
+        while let Some(&(seq, t)) = self.underway().first() {
+            self.moves(seq, t);
+            self.ends(seq, t, false);
+        }
+    }
+
     /// Every part under way ends, but those of steps touching `slow`, until none is left that can.
     fn drain(&mut self, slow: Option<TorrentId>) {
         for _ in 0..1000 {
@@ -1279,6 +1289,85 @@ proptest! {
         // A restart for new settings begun: only the Moves that hadn't started wait, on no lane.
         let left_waiting = sim.state.steps.iter().all(|(seq, st)| sim.state.restarting && st.alone() && !sim.state.on_lanes(*seq));
         prop_assert!(left_waiting && sim.state.lanes.is_empty(), "{:?}", sim.state);
+    }
+}
+
+/// Moves among everything else: where Cancel move and a Rename's Undo have something to decide.
+fn around_moves() -> impl Strategy<Value = Vec<Op>> {
+    prop::collection::vec(
+        prop_oneof![
+            4 => (0u64..3).prop_map(Op::Alone),
+            4 => (0usize..6).prop_map(Op::End),
+            2 => torrents().prop_map(Op::Action),
+            1 => (0u64..3).prop_map(Op::Trash),
+            1 => (0usize..6).prop_map(Op::Move),
+            1 => (0u64..3).prop_map(Op::Command),
+            1 => Just(Op::Undo),
+            1 => Just(Op::Restarting),
+        ],
+        0..30,
+    )
+}
+
+fn made_by(ops: &[Op]) -> S {
+    let mut sim = Sim::default();
+    for op in ops {
+        sim.run(op);
+    }
+    sim.state
+}
+
+proptest! {
+    /// Cancel move is refused for a torrent not listed or being put back; otherwise it's refused
+    /// just when the machine has no Move of it to dequeue.
+    #[test]
+    fn cancel_move_is_refused_unless_a_move_can_be_dequeued(ops in around_moves(), torrent in 0u64..3, listed in any::<bool>()) {
+        use proto::TorrentRefusal as R;
+        let s = made_by(&ops);
+        let put_back = view::put_back_why(&s, torrent) == Some(R::BeingPutBack);
+        let want = match (listed, put_back, decide(&s, &dequeue(torrent))) {
+            (false, ..) => Some(R::NotInList),
+            (true, true, _) => Some(R::BeingPutBack),
+            (true, false, Ok(_)) => None,
+            (true, false, Err(_)) => Some(R::NotWaitingToMove),
+        };
+        prop_assert_eq!(view::cancel_move_refusal(&s, listed, torrent), want, "{:?}", s);
+    }
+
+    /// A Rename's Undo would wait just when its torrent is moving, or the undo, if it ran, would
+    /// queue behind a Move on its lane. No other action's Undo is refused for it.
+    #[test]
+    fn a_rename_would_wait_when_its_undo_would_queue_behind_a_move(
+        before in around_moves(),
+        acted in torrents(),
+        since in prop::collection::vec(
+            prop_oneof![3 => (0u64..3).prop_map(Op::Alone), 1 => (0u64..3).prop_map(Op::Command), 2 => (0usize..6).prop_map(Op::End)],
+            0..6,
+        ),
+        renames in any::<bool>(),
+        moving in prop_oneof![3 => Just(BTreeSet::new()), 1 => torrents()],
+    ) {
+        // An action that moved something, then what came for the torrents since.
+        let mut sim = Sim::default();
+        before.iter().for_each(|op| sim.run(op));
+        sim.run(&Op::Action(acted));
+        sim.drain_moving();
+        since.iter().for_each(|op| sim.run(op));
+        let mut s = sim.state;
+        let Some(done) = s.stack.last_mut().and_then(|p| p.done.as_mut()) else {
+            prop_assert!(!rename_would_wait(&s, |_| true), "nothing committed on top: {:?}", s);
+            return Ok(());
+        };
+        done.values_mut().for_each(|e| e.renames = renames);
+        let torrents: Vec<TorrentId> = done.keys().copied().collect();
+        let undone = decide(&s, &UNDO).unwrap();
+        let undo = *undone.steps.keys().last().unwrap();
+        let behind = torrents.iter().any(|t| {
+            let ahead = undone.lanes[t].iter().take_while(|seq| **seq != undo);
+            ahead.into_iter().any(|seq| undone.steps[seq].alone())
+        });
+        let want = renames && (behind || torrents.iter().any(|t| moving.contains(t)));
+        prop_assert_eq!(rename_would_wait(&s, |t| moving.contains(&t)), want, "{:?}", s);
     }
 }
 

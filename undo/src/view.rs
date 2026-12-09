@@ -186,6 +186,18 @@ pub fn put_back_why<R, E, C: Serial>(machine: &Machine<R, E, C>, id: TorrentId) 
     None
 }
 
+/// Why Cancel move of torrent `id` is refused, `listed` if clients see it; none: its Move waits its
+/// turn, and the shell dequeues it ([`Command::Dequeue`](super::Command::Dequeue)). Behind a Move
+/// waiting on its lane, an undo leaves that Move to cancel. The engine's and the fake's.
+pub fn cancel_move_refusal<R, E, C: Serial>(machine: &Machine<R, E, C>, listed: bool, id: TorrentId) -> Option<TorrentRefusal> {
+    match (listed, put_back_why(machine, id)) {
+        (false, _) => Some(TorrentRefusal::NotInList),
+        (true, Some(TorrentRefusal::BeingPutBack)) => Some(TorrentRefusal::BeingPutBack),
+        (true, _) if machine.waiting(id).is_some() => None,
+        (true, _) => Some(TorrentRefusal::NotWaitingToMove),
+    }
+}
+
 /// Torrent `id`'s row as clients see it, if they do.
 pub fn listed<R, E, T: Torrents<R, E>>(torrents: &T, machine: &Machine<R, E, TorrentCommand>, id: TorrentId) -> Option<TorrentInfo> {
     let shown = shown(torrents, machine, id)?;
