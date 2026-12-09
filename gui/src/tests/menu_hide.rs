@@ -114,6 +114,7 @@ fn a_modal_greys_what_applies_and_does_not_make_it_vanish() {
         of: 1,
         apply_to_rest: false,
         renames: None,
+        places: false,
         other: None,
         renaming: None,
         explained: None,

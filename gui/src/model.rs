@@ -30,6 +30,7 @@ pub mod layout;
 pub mod moving;
 pub mod palette;
 pub mod picker;
+pub mod placing;
 pub mod recent;
 pub mod renaming;
 pub mod replacing;
@@ -111,6 +112,8 @@ pub struct Phantom {
     pub open_many: Option<crate::platform::OpenMany>,
     /// A torrent's name being edited in its row (#331).
     pub rename: renaming::Rename,
+    /// Move to Folder…'s list and a file's Rename… field (#358).
+    pub placing: placing::Placing,
     /// The command palette (⌘P, #33).
     pub palette: palette::Palette,
     /// The commands the screen shown offers, as its views registered them (#33).
@@ -371,6 +374,7 @@ impl Phantom {
             replacing: Default::default(),
             open_many: None,
             rename: Default::default(),
+            placing: Default::default(),
             palette: Default::default(),
             mounted: Default::default(),
             prefs: layout::WindowPrefs::default(),
@@ -1256,6 +1260,63 @@ pub(crate) fn send_rename(
                     None => now,
                 };
                 tell_happened(s, Happened { seq }, proto::UndoAction::Rename, &[listed]);
+            }
+        },
+        held,
+    );
+}
+
+/// Sends the Place of torrent `id`'s files at `to` (#358), `clash` answering what's there, if its
+/// dialog asked. What it did is told in the status bar, as a Rename for one file renamed in its
+/// folder ("old → new"), else as a Move of files, each "old → new" under the torrent's name, its
+/// notice with an Undo of it; a refusal, as any command's failure. Unanswered, a clash isn't:
+/// `clashed` has its files (and `None` for any other end), for the dialog to ask about.
+pub(crate) fn send_place(
+    s: &mut Phantom,
+    id: TorrentId,
+    to: std::collections::BTreeMap<usize, proto::FilePath>,
+    clash: Option<proto::Answered>,
+    clashed: impl FnOnce(&mut Phantom, Option<Vec<proto::Found>>) + Send + 'static,
+) {
+    let after = s.undo.iter().map(|u| u.seq).max().unwrap_or(0);
+    // The newest change from now: ⌘Z takes it even before a snapshot lists it (#255).
+    let pending = crate::changes::acted(s, after, vec![id]);
+    let files = s.pane.details.as_ref().filter(|d| d.id == id).map(|d| d.files.as_slice()).unwrap_or_default();
+    let moved: Vec<(std::path::PathBuf, std::path::PathBuf)> =
+        files.iter().filter_map(|f| Some((f.path.clone(), to.get(&f.index)?.to_path_buf()))).collect();
+    // One file in the folder it's in: a rename, as Finder says it.
+    let renames = matches!(moved.as_slice(), [(old, new)] if old.parent() == new.parent());
+    let mut names: Vec<String> = match renames {
+        true => Vec::new(),
+        false => s.torrents.iter().filter(|t| t.id == id).map(|t| t.display_name().to_owned()).collect(),
+    };
+    names.extend(moved.iter().map(|(old, new)| display::changed(&old.to_string_lossy(), &new.to_string_lossy())));
+    let asks = clash.is_none();
+    let held = move |s: &mut Phantom, failed: &mut Vec<(TorrentId, client::Failure)>| {
+        let clash = failed.iter().position(|(_, failure)| {
+            matches!(failure, client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { .. }, .. }))
+        });
+        match clash.filter(|_| asks).map(|at| failed.remove(at).1) {
+            Some(client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::Clash { files }, .. })) => {
+                clashed(s, Some(files))
+            }
+            _ => clashed(s, None),
+        }
+    };
+    let action = match renames {
+        true => proto::UndoAction::Rename,
+        false => proto::UndoAction::PlaceFiles { count: to.len() },
+    };
+    command_holding(
+        &mut *s.service,
+        Some(after),
+        &[id],
+        TorrentCommand::PlaceFiles { to, clash },
+        move |s, went| {
+            let entry = s.undo.iter().find(|u| u.seq > after && u.torrents.iter().any(|t| went.contains(&t.id))).map(|u| u.seq);
+            crate::changes::made(s, pending, entry);
+            if let (true, Some(seq)) = (went.contains(&id), entry) {
+                tell_happened(s, Happened { seq }, action, &names);
             }
         },
         held,

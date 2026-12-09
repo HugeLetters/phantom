@@ -44,6 +44,16 @@ impl Ui {
             .help_when_truncated(text_)
     }
 
+    /// The font a table's cells are in.
+    pub fn cell_font(&self) -> rune::TextStyle {
+        self.table_style().font
+    }
+
+    /// The fill of a selected row, for a list drawn as a table's rows are.
+    pub fn selected_fill(&self) -> rune::Color {
+        self.table_style().selected
+    }
+
     /// How wide a cell holding `text_` is, padding included, as [`Ui::cell_text`] sets it.
     pub fn cell_width(&self, text_: &str) -> f32 {
         let style = self.table_style();

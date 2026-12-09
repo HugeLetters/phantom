@@ -65,6 +65,7 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     model::follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane);
     model::close_empty_menu(s);
     model::renaming::follow_focus(s);
+    model::placing::follow_focus(s);
     model::moving::follow(s, tx);
     platform::menu_bar::sync(s, tx);
     scripted_drag(now, tx);

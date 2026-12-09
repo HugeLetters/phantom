@@ -11,7 +11,8 @@
 //! files are. Under it, where it is, always, shortened in the middle as well (whole on hover), and
 //! on its right the problem it has, short and in the error color, when it has one. Where the
 //! window is short the header is one line (name · size · where), the problem on its hover. Then
-//! two tabs: Files, its files with their progress (or Missing) and priority, which a click cycles;
+//! two tabs: Files, its files with their progress (or Missing) and priority, which a click cycles
+//! (a placed file's original path on its hover, and Rename… a field in its row, #358);
 //! and Info, what it uploaded, its ratio, the seeding limit it stopped at, its info hash and magnet
 //! link (with Copy) and, when renamed, its original name. Everything else that can be done to it is
 //! in its row's menu.
@@ -27,7 +28,7 @@ use rune::{Align, El, ScrollSpec, Tx, col, el, row};
 
 use crate::commands::OnTorrents;
 use crate::model::layout::{Header, PaneContent, PaneTab};
-use crate::model::{Phantom, copy_magnet, cycle_priority, renaming, reveal_target, size_label, sort_files};
+use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
 use crate::ui::{Bar, TEXT_INSET, Table, TableColumn, Tone, Ui};
 
@@ -291,7 +292,27 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         let f = &files(s)[i];
         let index = f.index;
         match column {
-            "path" => cui.cell(cui.cell_text(f.path.to_string_lossy(), Tone::Normal, false), Align::Start),
+            "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
+                cui.cell(file_rename_field(s, &cui), Align::Start)
+            }
+            "path" => {
+                let path = f.path.to_string_lossy().into_owned();
+                let text = cui.cell_text(path.clone(), Tone::Normal, false);
+                // Placed elsewhere (#358, Q8): its original path on hover, the whole path above it
+                // where it's cut.
+                let text = match &f.original {
+                    Some(original) => {
+                        let original = display::moving::original_path(&original.to_string_lossy());
+                        row().w_full().min_w(0.0).child(text.key("text").help("")).help_when_descendant_truncated(
+                            "text",
+                            path,
+                            Some(&original),
+                        )
+                    }
+                    None => text,
+                };
+                cui.cell(text, Align::Start)
+            }
             "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
             "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
             // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
@@ -326,6 +347,45 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         .on_focus_within_change(|s: &mut Phantom, within, _: &mut Tx| s.screen.files_focused = within)
         .child(ui.table(s, table).grow(1.0).min_h(0.0))
 }
+
+/// The torrent whose files the pane shows.
+fn pane_id(s: &Phantom) -> Option<proto::TorrentId> {
+    s.pane.details.as_ref().map(|d| d.id)
+}
+
+/// A file's Rename… field (#358), in place of its path in its row: its folder before it, muted, the
+/// field as wide as the rest, its text where the name was, in the row's own font, drawn as the
+/// header's field is (`Ui::in_place`), over the selected row. Its tooltip, while the name typed isn't taken, is drawn by the window
+/// under the element keyed [`FILE_RENAME_FIELD`].
+fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
+    let Some(r) = s.placing.rename.as_ref() else { return el() };
+    let field = ui
+        .text_field("file-rename-field", &r.field, "Name")
+        .plain()
+        .text_style(ui.cell_font())
+        .height(ui.spacing().row - 4.0)
+        .on_edit(|s: &mut Phantom| &mut s.placing.rename.as_mut().expect("the field is open").field)
+        .on_submit(|s: &mut Phantom, _| placing::submit_rename(s))
+        .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut Tx| match ev.key {
+            rune::Key::Escape => {
+                placing::close_rename(s);
+                true
+            }
+            _ => false,
+        })
+        .build()
+        .grow(1.0)
+        .min_w(0.0);
+    // The folder inside the field's face, so the name follows it where it was.
+    let folder = (!r.folder.is_empty()).then(|| ui.cell_text(r.folder.clone(), Tone::Muted, false).key("folder").pl(TEXT_INSET));
+    let field = if folder.is_some() { field.ml(-TEXT_INSET) } else { field };
+    let inside = row().w_full().min_w(0.0).center_y().children(folder).child(field);
+    let field = ui.in_place(inside, ui.selected_fill()).grow(1.0).min_w(0.0).ml(-TEXT_INSET);
+    row().key(FILE_RENAME_FIELD).w_full().min_w(0.0).center_y().child(field)
+}
+
+/// The key of a file's Rename… field's place in its row, which its tooltip hangs under.
+pub const FILE_RENAME_FIELD: &str = "file-rename-over";
 
 fn files(s: &Phantom) -> &[File] {
     s.pane.details.as_ref().map_or(&[], |d| &d.files)

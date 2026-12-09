@@ -822,6 +822,9 @@
     Remove torrent (keep files)  Some("⌫") Some(Remove) None  #remove
     Delete torrent (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
  file menu:
+    Rename…  None Some(Rename) None  #rename
+    Move to Folder…  None Some(MoveTo) None  #move-to-folder
+    —
     [Priority]
     Normal  None Some(Check) Some(true)  #priority-normal
     Off  None None Some(false)  #priority-off
@@ -866,6 +869,8 @@
     Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
     Torrents | Remove torrent (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
     Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    Files | Rename… | None | Some(Rename) | None | None | choices: false | Action(Files(Rename))
+    Files | Move to Folder… | None | Some(MoveTo) | None | None | choices: false | Action(Files(MoveToFolder))
     Files | Priority: Normal | None | None | None | None | choices: false | Action(Files(Priority(Normal)))
     Files | Priority: Off | None | None | None | None | choices: false | Action(Files(Priority(Off)))
     Files | Move to Trash | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Files(MoveToTrash))

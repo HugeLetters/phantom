@@ -224,6 +224,8 @@ pub struct Context<'a> {
     pub selected: Selected<'a>,
     /// The selected files of the torrent the details pane shows.
     pub files: Option<(&'a TorrentInfo, Vec<&'a proto::File>)>,
+    /// How many files that torrent has: one, and its file is the torrent (#358, Q5).
+    pub pane_files: usize,
     /// What the last look at the disk found: what Open and Reveal show.
     pub looked: Looked,
     /// The commands the screen shown offers; none: every one.
@@ -271,6 +273,7 @@ impl<'a> Context<'a> {
             focus,
             selected: Selected { torrents: Vec::new() },
             files: None,
+            pane_files: 0,
             looked: Looked::default(),
             mounted: None,
             undo: false,
@@ -289,6 +292,7 @@ impl<'a> Context<'a> {
             put_back: selected.torrents.iter().filter(|t| put_back(t)).map(|t| t.id).collect(),
             selected,
             files: selected_in_pane(&s.table, &s.torrents, &s.pane),
+            pane_files: s.pane.details.as_ref().map_or(0, |d| d.files.len()),
             looked: s.looked.clone(),
             mounted: Some(&s.mounted),
             undo: crate::changes::can_undo(s),
@@ -365,6 +369,14 @@ impl<'a> Context<'a> {
             Assume::Back => t.actions.does(a) || coming_back(t.actions.get(a)),
             Assume::Done => true,
         }
+    }
+
+    /// One file selected, and the pane's torrent renames it (#358): of a torrent of one file, its
+    /// file is the torrent, which Rename… renames (Q5); of several, a Place.
+    pub fn one_file_renames(&self, c: OnFiles) -> bool {
+        let one = self.files.as_ref().is_some_and(|(_, files)| files.len() == 1);
+        let action = if self.pane_files == 1 { Action::Rename } else { c.action() };
+        one && self.live() && self.offers(c) && self.files.as_ref().is_some_and(|(t, _)| self.acts(t, action))
     }
 
     /// Some selected file is on disk (#276: what's at its path, not what it downloaded) and was at
@@ -729,6 +741,10 @@ listed_enum! {
     pub enum OnFiles {
         Open,
         Reveal,
+        /// Gives the one selected file a new name in its folder (#358).
+        Rename,
+        /// Places the selected files in a folder of their torrent's (#358).
+        MoveToFolder,
         /// Sets every selected file to this priority; checked while they all have it.
         Priority(Priority) => [Priority::Normal, Priority::Off],
         /// Sets them Off, then moves those on disk to the Trash.
@@ -748,6 +764,9 @@ impl OnFiles {
     /// on disk: it moves only those), Open for exactly one file that's on disk, as the service says
     /// and as the disk looked at when the menu opened says (#307); Reveal for exactly one file, on
     /// disk or, while the torrent's destination is, not (it shows its folder, else the torrent's).
+    /// Rename… for exactly one file, where the torrent's Place (or, of a torrent of one file, its
+    /// Rename) does something; Move to Folder… for files of a torrent of several, where its Place
+    /// does: on a missing file too, as Reveal is (#358).
     pub fn decl(self) -> Decl<OnFiles, Phantom> {
         use crate::model::{set_selected_files, trash_selected_files};
         use crate::platform::{Show, show_file};
@@ -798,6 +817,28 @@ impl OnFiles {
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Off),
             },
+            OnFiles::Rename => Decl {
+                id: "rename",
+                hide_when_off: false,
+                name: display::moving::rename(),
+                icon: Some(Icon::Rename),
+                keys: Keys::NONE,
+                keywords: &["name", "retitle", "change"],
+                scope,
+                when: Some(|ctx, c| ctx.one_file_renames(c)),
+                run: |s, _, _| crate::model::placing::open_rename(s),
+            },
+            OnFiles::MoveToFolder => Decl {
+                id: "move-to-folder",
+                hide_when_off: false,
+                name: display::moving::move_to_folder_files(),
+                icon: Some(Icon::MoveTo),
+                keywords: &["organize", "subfolder", "directory", "relocate"],
+                keys: Keys::NONE,
+                scope,
+                when: Some(|ctx, c| ctx.pane_files > 1 && ctx.pane(c)),
+                run: |s, _, _| crate::model::placing::open_folders(s),
+            },
             OnFiles::MoveToTrash => Decl {
                 id: "trash",
                 hide_when_off: false,
@@ -822,16 +863,19 @@ impl OnFiles {
             OnFiles::Open => Action::Open,
             OnFiles::Reveal => Action::Reveal,
             OnFiles::Priority(_) => Action::SetPriority,
+            OnFiles::Rename | OnFiles::MoveToFolder => Action::PlaceFiles,
             OnFiles::MoveToTrash => Action::TrashFiles,
         }
     }
 
-    /// The file menu's groups: where it is, the priorities under their title, the Trash.
+    /// The file menu's groups: where it is, where it goes (its name, its folder), the priorities
+    /// under their title, the Trash.
     pub fn group(self) -> u8 {
         match self {
             OnFiles::Open | OnFiles::Reveal => 0,
-            OnFiles::Priority(_) => 1,
-            OnFiles::MoveToTrash => 2,
+            OnFiles::Rename | OnFiles::MoveToFolder => 1,
+            OnFiles::Priority(_) => 2,
+            OnFiles::MoveToTrash => 3,
         }
     }
 }
@@ -1394,8 +1438,12 @@ mod tests {
     #[test]
     fn an_ellipsis_ends_only_a_command_that_asks_first() {
         for c in Command::all() {
-            let asks =
-                matches!(c, Command::Torrents(OnTorrents::MoveTo | OnTorrents::Rename) | Command::App(InApp::AddFile | InApp::Palette));
+            let asks = matches!(
+                c,
+                Command::Torrents(OnTorrents::MoveTo | OnTorrents::Rename)
+                    | Command::Files(OnFiles::Rename | OnFiles::MoveToFolder)
+                    | Command::App(InApp::AddFile | InApp::Palette)
+            );
             assert_eq!(c.spec().name.ends_with('…'), asks, "{c:?}");
         }
     }
@@ -1403,9 +1451,13 @@ mod tests {
     /// The same deed has the same icon and keys, whether on torrents or on files.
     #[test]
     fn a_file_command_looks_like_the_torrent_command_it_mirrors() {
-        for (file, torrent) in
-            [(OnFiles::Open, OnTorrents::Open), (OnFiles::Reveal, OnTorrents::Reveal), (OnFiles::MoveToTrash, OnTorrents::Delete)]
-        {
+        for (file, torrent) in [
+            (OnFiles::Open, OnTorrents::Open),
+            (OnFiles::Reveal, OnTorrents::Reveal),
+            (OnFiles::Rename, OnTorrents::Rename),
+            (OnFiles::MoveToFolder, OnTorrents::MoveTo),
+            (OnFiles::MoveToTrash, OnTorrents::Delete),
+        ] {
             assert_eq!((file.spec().icon, file.spec().keys), (torrent.spec().icon, torrent.spec().keys), "{file:?}");
         }
     }

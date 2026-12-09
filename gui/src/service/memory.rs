@@ -58,6 +58,7 @@ use super::{AddError, AddRequest, Connection, Done, Incoming, Live, Service, ans
 #[cfg(test)]
 mod files_back_tests;
 mod moving;
+mod placing;
 mod renaming;
 #[cfg(test)]
 mod settings_tests;
@@ -220,6 +221,9 @@ pub struct MemoryService {
     moving: BTreeMap<TorrentId, moving::Moving>,
     /// Paths something is at on the pretend disk, which a Rename never takes (`renaming.rs`).
     taken_on_disk: BTreeSet<PathBuf>,
+    /// Places under way (`placing.rs`), by step and torrent: what undoes each, once its move's time
+    /// is over.
+    placing: BTreeMap<(u64, TorrentId), Left>,
 }
 
 /// A torrent that left the list, as it was before the command that took it off: what brings it
@@ -236,6 +240,8 @@ struct Left {
     trashed: Option<FilesTrashed>,
     /// A Rename (#331): the name it had on disk, which its undo gives back.
     renamed: Option<String>,
+    /// A Place (#358): where each file it placed was, which its undo places it back at.
+    placed: Option<BTreeMap<usize, proto::FilePath>>,
 }
 
 /// What a Move to Trash changed: each file asked about with the priority it had, and what was at the
@@ -558,6 +564,7 @@ impl Default for MemoryService {
             move_failing: BTreeMap::new(),
             moving: BTreeMap::new(),
             taken_on_disk: BTreeSet::new(),
+            placing: BTreeMap::new(),
         }
     }
 }
@@ -1615,11 +1622,10 @@ impl MemoryService {
             | TorrentCommand::TrashFiles { .. }
             | TorrentCommand::Move { .. }
             | TorrentCommand::Rename { .. }
+            | TorrentCommand::PlaceFiles { .. }
             | TorrentCommand::CancelMove => {
                 unreachable!("a step of its lane is `steps.rs`'s, or answered as it comes")
             }
-            // The fake's Place comes with #358's PR 3, with the CLI: no client sends one yet.
-            TorrentCommand::PlaceFiles { .. } => {}
             TorrentCommand::Pause
             | TorrentCommand::Resume
             | TorrentCommand::Check
@@ -1813,6 +1819,7 @@ impl MemoryService {
             timing: self.timings.iter().find(|t| t.id == id).cloned(),
             trashed: None,
             renamed: None,
+            placed: None,
         }
     }
 
@@ -1850,6 +1857,16 @@ impl MemoryService {
             let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
             let renamed = if same { self.rename(id, was, None) } else { Err(TorrentRefusal::NotInList) };
             return renamed.map(|_| (left.undoable(of), Vec::new())).map_err(|why| {
+                let why = ::undo::rename_undo_refused(id, why);
+                Failure::Refused(Refusal::Undo { undo: left.undoable(of), why })
+            });
+        }
+        // A Place's places them back, as a Place does, never over what's at an old path (#358).
+        if let Some(was) = &left.placed {
+            let id = left.info.id;
+            let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
+            let placed = if same { self.place_files(id, was, None) } else { Err(TorrentRefusal::NotInList) };
+            return placed.map(|_| (left.undoable(of), Vec::new())).map_err(|why| {
                 let why = ::undo::rename_undo_refused(id, why);
                 Failure::Refused(Refusal::Undo { undo: left.undoable(of), why })
             });
