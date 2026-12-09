@@ -518,8 +518,16 @@ async fn the_undo_of_a_move_to_trash_under_a_refused_renames_undo_is_refused_as_
     std::fs::create_dir_all(downloads.join("pack")).unwrap();
     std::fs::write(downloads.join("pack/b.bin"), b"mine").unwrap();
 
+    let listed = |d: &Path| bytes_in(d).into_iter().map(|(p, b)| (p, b.len())).collect::<Vec<_>>();
+    let before = (listed(&downloads), find(&engine, id).await.location);
     let first = engine.undo().await;
-    assert!(matches!(&first, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { .. }, .. }))), "{first:?}");
+    assert!(
+        matches!(&first, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { .. }, .. }))),
+        "{first:?}: before {before:?}, after {:?} {:?}, trash {:?}",
+        listed(&downloads),
+        find(&engine, id).await.location,
+        listed(&dir.path().join("trash"))
+    );
     let second = engine.undo().await;
     assert!(matches!(&second, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::Changed, .. }))), "{second:?}");
     assert_eq!(bytes_in(&downloads.join("pack")), BTreeMap::from([(PathBuf::from("b.bin"), b"mine".to_vec())]), "nothing put in");
