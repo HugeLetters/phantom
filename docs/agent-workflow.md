@@ -184,7 +184,7 @@
    seed in that file's regressions file, on top of its cases, and a seed is an RNG seed: once the
    generator changes it draws another case, so it no longer pins the bug.
 5. **Artifacts:** for every user-visible change, render the real app headlessly (a debug build, or
-   for stills of an optimized one a prerelease build, `PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh 1800
+   for stills of an optimized one a prerelease build, `PHANTOM_HEAVY_WHERE=mac scripts/heavy.sh 3600
    cargo build --release`: `gui`'s feature `headless` is on by default; what users install is built
    with `--no-default-features`, which has no headless run, #778):
    - stills: `target/debug/phantom-gui --snap out.png --scene <scene> --size 960x600 --scale 2`
