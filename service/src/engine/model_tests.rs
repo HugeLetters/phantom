@@ -1491,7 +1491,8 @@ impl Model {
             let inodes = self.inodes[pack];
             each(&|f| self.disk[pack][f] != OnDisk::Absent && (noted[f] == Note::Read || noted[f].names(inodes[f])))
         } else if !self.mine[pack] {
-            vec![Item::Folder]
+            // Its stubs aren't in it: each goes after.
+            std::iter::once(Item::Folder).chain((0..FILES).filter(|&f| stubs[f]).map(Item::Stub)).collect()
         } else {
             each(&|f| self.disk[pack][f] != OnDisk::Absent)
         };
@@ -4041,12 +4042,11 @@ impl Sut {
                 |n: &str| self.names[pack].iter().position(|x| *x == n).unwrap_or_else(|| panic!("{n} isn't a file of pack {pack}"));
             match &parts[at + 1..] {
                 // A stub in Phantom's folder: not a file at a pack's path (the model keeps what it holds).
-                [_folder, phantom, _] if *phantom == ".phantom" => {}
-                // A folder whole, with Finder's litter in it, which isn't the torrent's to count, nor
-                // Phantom's folder.
+                [phantom, _hash, _] if *phantom == ".phantom" => {}
+                // A folder whole, with Finder's litter in it, which isn't the torrent's to count.
                 [_folder] => {
                     for f in std::fs::read_dir(entry.path()).unwrap().flatten() {
-                        if f.file_name() != ".DS_Store" && f.file_name() != ".phantom" {
+                        if f.file_name() != ".DS_Store" {
                             trashed.push((pack, file_of(&f.file_name().to_string_lossy())));
                         }
                     }

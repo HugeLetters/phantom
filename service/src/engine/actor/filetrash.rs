@@ -78,7 +78,7 @@ impl Actor {
             return Err(Failure::torrent(id, Refusal::NoFile { index: *bad }));
         }
         let hash = record.info_hash.clone();
-        let ToTrash { location, files: paths, single } = to_trash(record).context("a torrent with info has its files")?;
+        let ToTrash { location, files: paths, single, .. } = to_trash(record).context("a torrent with info has its files")?;
         // Nothing for one that isn't at its path (#276): in the Trash already, deleted or never made.
         let there = self.torrents.get(&id).map(|t| t.there.clone()).unwrap_or_default();
         let previous: Vec<(usize, Priority, PathBuf)> = listed

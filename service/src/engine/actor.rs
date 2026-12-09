@@ -2615,7 +2615,12 @@ impl Actor {
                     true => trash::plan_files(&goes.location, &goes.files, goes.single),
                     false => trash::plan(&goes.location, &goes.files, goes.single),
                 };
+                // Its stubs are in Phantom's folder, not in its own: each goes too, then the folder.
+                let plan = trash::with_stubs(plan, &goes.phantoms, &goes.files);
                 let carried = trash::carry_out_until(&plan, &trash, |moved| drop(went.send((id, moved.clone()))), &stop);
+                if !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    tidy_stubs(&goes.phantoms);
+                }
                 (carried, plan.items.len() + earlier)
             }));
             let failed = |path: &PathBuf| (path.clone(), KeptWhy::Failed { detail: "trashing stopped".into() });
@@ -3455,6 +3460,8 @@ pub(super) struct ToTrash {
     pub(super) location: PathBuf,
     pub(super) files: Vec<PathBuf>,
     pub(super) single: bool,
+    /// The torrent's Phantom's folder, where its stubs are (not in `location`).
+    pub(super) phantoms: PathBuf,
 }
 
 /// The files of `record`, by index, at whose path is the file its note names.
@@ -3489,7 +3496,12 @@ fn taken(record: &Record, phase: &Phase, goes: ToTrash) -> (ToTrash, bool) {
 
 /// Where the torrent's files are, once it has info.
 pub(super) fn to_trash(record: &Record) -> Option<ToTrash> {
-    Some(ToTrash { location: record.location()?, files: record.paths(), single: record.info.as_ref()?.single() })
+    Some(ToTrash {
+        location: record.location()?,
+        files: record.paths(),
+        single: record.info.as_ref()?.single(),
+        phantoms: record.phantom_folder()?,
+    })
 }
 
 /// What librqbit has of each of the torrent's files, by index: what it says now if it has the
@@ -3805,12 +3817,18 @@ pub(super) fn delete_stub(record: &Record, index: usize) {
     }
 }
 
-/// Removes `record`'s Phantom's folder, and the folders in it, once they hold nothing.
+/// Removes `record`'s Phantom's folder, and the folders in it, once they hold nothing; then the
+/// destination's `.phantom` if no other torrent's is in it.
 pub(super) fn tidy_phantom_folder(record: &Record) {
-    let Some(folder) = record.phantom_folder() else { return };
-    super::trash::tidy(&folder);
-    // A torrent of one file's is a folder of its own in the destination's.
-    if let Some(parent) = folder.parent().filter(|p| p.file_name().is_some_and(|n| n == super::store::PHANTOM)) {
+    if let Some(folder) = record.phantom_folder() {
+        tidy_stubs(&folder);
+    }
+}
+
+/// [`tidy_phantom_folder`] of the torrent whose Phantom's folder is `folder`.
+fn tidy_stubs(folder: &Path) {
+    super::trash::tidy(folder);
+    if let Some(parent) = folder.parent() {
         let _ = std::fs::remove_dir(parent);
     }
 }

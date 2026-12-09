@@ -92,7 +92,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 6. **Off means not downloaded.** Phantom never makes or writes a file at an Off file's path. Whenever
    the file there isn't the torrent's (it changed since Phantom noted it, it's gone, or it was never
    there), the torrent's file is a **stub** in Phantom's folder (`.phantom`, hidden, in the torrent's
-   folder, on the same drive):
+   destination under its info hash, never in the torrent's own folder; on the same drive):
    - **its part of a piece it shares with a Normal file** is downloaded into the stub, so the Normal
      file completes and seeds, and the torrent never stops for an Off file.
    - **a file that changed** is read first, piece by piece (only read, never written): Phantom keeps
