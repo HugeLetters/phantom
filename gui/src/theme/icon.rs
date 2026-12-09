@@ -16,7 +16,8 @@ use super::{Look, Theme};
 pub const SETTING: &str = "app_icon_settings";
 
 /// What an icon's color setting holds in one half: the icon's own colors, the colors of the look
-/// that half shows, or one set by hand. Kept as `"original"`, `"follow"` or `[r, g, b]`.
+/// that half shows, or one set by hand. Kept as `"original"`, `"follow"` or a color as [`Rgb`]
+/// keeps it (`[r, g, b]`, or `{"display_p3": [r, g, b]}` past sRGB).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tint {
     #[default]
@@ -146,14 +147,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_tint_is_kept_as_a_word_or_three_numbers() {
-        for (tint, json) in
-            [(Tint::Original, "\"original\""), (Tint::Follow, "\"follow\""), (Tint::Color(Rgb([0x3f, 0x7e, 0xd0])), "[63,126,208]")]
-        {
+    fn a_tint_is_kept_as_a_word_or_a_color() {
+        let green = Rgb::display_p3([0.0, 1.0, 0.0]).unwrap();
+        for (tint, json) in [
+            (Tint::Original, "\"original\""),
+            (Tint::Follow, "\"follow\""),
+            (Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])), "[63,126,208]"),
+            (Tint::Color(green), r#"{"display_p3":[0.0,1.0,0.0]}"#),
+        ] {
             assert_eq!(serde_json::to_string(&tint).unwrap(), json);
             assert_eq!(serde_json::from_str::<Tint>(json).unwrap(), tint);
         }
-        for bad in ["\"blue\"", "\"#3f7ed0\"", "[63,126,256]", "[63,126]", "[63,126,208,1]", "7"] {
+        for bad in [
+            "\"blue\"",
+            "\"#3f7ed0\"",
+            "[63,126,256]",
+            "[63,126]",
+            "[63,126,208,1]",
+            "7",
+            "\"color(display-p3 0 1 0)\"",
+            r#"{"display_p3":[0,1.5,0]}"#,
+        ] {
             assert!(serde_json::from_str::<Tint>(bad).is_err(), "{bad} is refused");
         }
     }

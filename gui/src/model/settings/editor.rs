@@ -109,7 +109,7 @@ pub fn theme_value(preset: &LookPreset, side: Side, key: &str) -> String {
             choices.iter().find(|c| c.id == id).map_or(id, |c| c.label).to_owned()
         }
         (_, Value::Toggle(on)) => if on { "on" } else { "off" }.to_owned(),
-        (_, Value::Color(_)) => shown_color(preset, side, key).map(Rgb::hex).unwrap_or_default(),
+        (_, Value::Color(_)) => shown_color(preset, side, key).map(Rgb::text).unwrap_or_default(),
         (_, Value::Choice(id)) => id.to_owned(),
     }
 }
@@ -319,7 +319,7 @@ pub fn open_picker(s: &mut SettingsWindow, side: Side, key: &'static str) {
     editor.picker = Some(ColorPicker { side, key, at: Okhsl::of(rgb.color()), drag: None });
     // The field shows what's stored now, so closing without a change sets nothing by hand.
     if let Some(field) = editor.color_mut(side, key) {
-        field.text = TextEdit::new(rgb.hex());
+        field.text = TextEdit::new(rgb.text());
         field.text.focused = true;
     }
 }
@@ -426,7 +426,7 @@ fn pick_live(s: &mut SettingsWindow, target: &Target, side: Side, key: &'static 
             }
             if let Some(field) = editor.color_mut(side, key) {
                 let focused = field.text.focused;
-                field.text = TextEdit::new(rgb.hex());
+                field.text = TextEdit::new(rgb.text());
                 field.text.focused = focused;
             }
         }
@@ -443,7 +443,7 @@ fn refresh_field(s: &mut SettingsWindow, side: Side, key: &'static str) {
     let Some(editor) = sheet.editor_mut() else { return };
     if let Some(field) = editor.color_mut(side, key) {
         let focused = field.text.focused;
-        field.text = TextEdit::new(rgb.hex());
+        field.text = TextEdit::new(rgb.text());
         field.text.focused = focused;
     }
     if let Some(picker) = editor.picker.as_mut().filter(|p| p.side == side && p.key == key) {
@@ -558,7 +558,7 @@ impl Editor {
         let mut fields = Vec::new();
         for (side, setting, value) in theme_rows(preset, self).controls() {
             let Value::Color(_) = value else { continue };
-            let hex = || shown_color(preset, side, setting.key).map(Rgb::hex).unwrap_or_default();
+            let hex = || shown_color(preset, side, setting.key).map(Rgb::text).unwrap_or_default();
             // One being typed in keeps its text; any other shows what's stored now, which a color
             // that follows changes with its Tone or its base.
             let field = match self.colors.iter().position(|f| f.side == side && f.key == setting.key) {

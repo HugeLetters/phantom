@@ -146,8 +146,7 @@ mod tests {
     /// Phantom's Tile in each half, as kept: Original isn't.
     fn tints() -> impl Strategy<Value = IconSettings> {
         use crate::theme::icon::{IconHalves, Tint, stored};
-        use crate::theme::setting::Rgb;
-        let tint = prop_oneof![Just(Tint::Original), Just(Tint::Follow), any::<[u8; 3]>().prop_map(|c| Tint::Color(Rgb(c)))];
+        let tint = prop_oneof![Just(Tint::Original), Just(Tint::Follow), crate::theme::setting::tests::rgb().prop_map(Tint::Color)];
         (tint.clone(), tint).prop_map(|(light, dark)| {
             let halves = IconHalves { light: [("tile".into(), light)].into(), dark: [("tile".into(), dark)].into() };
             stored(&[("phantom".to_owned(), halves)].into())
@@ -256,7 +255,7 @@ mod tests {
         /// Good settings read back as they are and are left alone; a bad field is reset, named and
         /// written back with the others kept, and the file as it was kept as a copy.
         #[test]
-        fn settings_round_trip_and_a_bad_field_is_reset_with_the_others_kept(settings in settings(), which in 0..16usize) {
+        fn settings_round_trip_and_a_bad_field_is_reset_with_the_others_kept(settings in settings(), which in 0..17usize) {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("gui.json");
             let good = serde_json::to_vec(&settings).unwrap();
@@ -348,6 +347,12 @@ mod tests {
                 }
                 15 => {
                     file[TINTS] = json!({"phantom": {"sideways": {"tile": "follow"}}});
+                    expected.app_icon_settings = IconSettings::new();
+                    TINTS.to_owned()
+                }
+                // A P3 tint past its range, as an older build reads one it can't (#470).
+                16 => {
+                    file[TINTS] = json!({"phantom": {"dark": {"tile": {"display_p3": [0, 1.5, 0]}}}});
                     expected.app_icon_settings = IconSettings::new();
                     TINTS.to_owned()
                 }

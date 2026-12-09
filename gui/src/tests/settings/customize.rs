@@ -151,17 +151,17 @@ fn split_then_done_keeps_separate_values() {
 #[test]
 fn join_copies_lights_color_into_dark() {
     let (mut d, _) = tab(960.0);
-    d.settings.state.app_icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
-    d.settings.state.app_icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([0x69, 0x33, 0xc2])));
+    d.settings.state.app_icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])));
+    d.settings.state.app_icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb::Srgb([0x69, 0x33, 0xc2])));
     d.settle();
     press(&mut d, "app-icon-customize");
     assert!(d.settings.find("customize-tile-join").is_some(), "the colors differ: split");
     press(&mut d, "customize-tile-join");
-    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb([0x3f, 0x7e, 0xd0])), "Light's color wins");
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])), "Light's color wins");
     assert!(d.settings.find("customize-tile-both-swatch").is_some(), "one swatch");
     d.settings.key(super::cmd('z'));
     d.settle();
-    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb([0x69, 0x33, 0xc2])), "one ⌘Z takes the Join back");
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb::Srgb([0x69, 0x33, 0xc2])), "one ⌘Z takes the Join back");
     // Equal again by hand, in the split row: it stays split.
     press(&mut d, "customize-tile-dark-swatch");
     d.settings.key(super::select_all());
@@ -176,7 +176,7 @@ fn join_copies_lights_color_into_dark() {
 #[test]
 fn escape_discards_a_join() {
     let (mut d, kept) = tab(960.0);
-    d.settings.state.app_icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
+    d.settings.state.app_icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])));
     d.settle();
     let opened = d.settings.state.app_icon.tints.clone();
     kept.borrow_mut().clear();
@@ -226,7 +226,7 @@ fn the_default_is_original_and_draws_the_shipped_icon() {
         assert_eq!(icon.image_in("phantom", half).map(|i| i.id()), icon.image("phantom").map(|i| i.id()), "the shipped picture");
     }
     assert!(icon.tints.is_empty(), "nothing kept");
-    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
+    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])));
     icon.redraw(&looks);
     settle(&mut icon);
     let drawn = icon.image_in("phantom", Appearance::Dark).expect("drawn").clone();
@@ -254,7 +254,7 @@ fn each_half_shows_the_shipped_picture_an_image_or_a_drawing() {
     assert_eq!(ids, Some(["full-moon".to_owned(), "dark-hour".to_owned()]));
 
     icon.choice = None;
-    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([0x3f, 0x7e, 0xd0])));
+    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])));
     icon.redraw(&looks);
     let svg = icon.drawing("phantom", Appearance::Dark).expect("drawn");
     assert_eq!(icon.shown(), Some([Shown::Shipped, Shown::Drawn(svg)]));
@@ -285,13 +285,13 @@ fn a_pick_sets_the_tile_by_hand_and_it_sticks() {
     assert!(kept.borrow().is_empty(), "shown, not kept, while the sheet is open");
     key(&mut d, Key::Escape);
     assert!(!picker_open(&d), "Escape closes the picker");
-    assert_eq!(element(&d, "customize-tile-light-swatch").help.as_deref(), Some(format!("{} · set by hand", rgb.hex()).as_str()));
+    assert_eq!(element(&d, "customize-tile-light-swatch").help.as_deref(), Some(format!("{} · set by hand", rgb.text()).as_str()));
     // Typed in the hex field, Return sets it too.
     press(&mut d, "customize-tile-dark-swatch");
     d.settings.key(super::select_all());
     d.settings.paste("#6933c2");
     key(&mut d, Key::Enter);
-    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb([0x69, 0x33, 0xc2])), "the hex typed");
+    assert_eq!(tint(&d, Appearance::Dark), Tint::Color(Rgb::Srgb([0x69, 0x33, 0xc2])), "the hex typed");
     press(&mut d, "customize-done");
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_none()), "Done closes it");
     assert_eq!(tint(&d, Appearance::Light), Tint::Color(rgb), "and keeps what was set");
@@ -300,7 +300,7 @@ fn a_pick_sets_the_tile_by_hand_and_it_sticks() {
     assert_eq!(kept.len(), 1, "kept once, by Done");
     assert_eq!(
         serde_json::to_value(&kept[0]).unwrap(),
-        serde_json::json!({"phantom": {"light": {"tile": rgb.0}, "dark": {"tile": [0x69, 0x33, 0xc2]}}})
+        serde_json::json!({"phantom": {"light": {"tile": rgb.srgb()}, "dark": {"tile": [0x69, 0x33, 0xc2]}}})
     );
 }
 
@@ -574,7 +574,7 @@ fn held_icon() -> (AppIcon, Looks, Rc<rune::ImageCache>) {
 }
 
 fn color(icon: &mut AppIcon, looks: &Looks, at: u8) {
-    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb([at, 0x7e, 0xd0])));
+    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb::Srgb([at, 0x7e, 0xd0])));
     icon.redraw(looks);
 }
 

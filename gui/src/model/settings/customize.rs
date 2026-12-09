@@ -148,7 +148,7 @@ pub fn open_picker(s: &mut SettingsWindow, half: Side, key: &'static str) {
     close_picker(s);
     let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).map(|c| c.icon) else { return };
     let Some(rgb) = shown_on(s, icon, half, key) else { return };
-    let mut field = TextEdit::new(rgb.hex());
+    let mut field = TextEdit::new(rgb.text());
     field.focused = true;
     if let Some(open) = open_sheet(s) {
         open.picker = Some(TintPicker { half, key, at: Okhsl::of(rgb.color()), field, drag: None });
@@ -169,7 +169,7 @@ pub fn close_picker(s: &mut SettingsWindow) {
 /// there was a picker to take it.
 pub fn escape_picker(s: &mut SettingsWindow) -> bool {
     let Some((icon, half, key)) = picker(s) else { return false };
-    let shown = shown_on(s, icon, half, key).map(Rgb::hex).unwrap_or_default();
+    let shown = shown_on(s, icon, half, key).map(Rgb::text).unwrap_or_default();
     let open = open_sheet(s).expect("a picker is open");
     let picker = open.picker.as_mut().expect("a picker is open");
     if picker.field.text != shown {
@@ -256,7 +256,7 @@ fn show_color(s: &mut SettingsWindow, at: Option<Okhsl>) {
     if let (Some(picker), Some(rgb)) = (open_sheet(s).and_then(|o| o.picker.as_mut()), rgb) {
         picker.at = at.unwrap_or_else(|| Okhsl::of(rgb.color()));
         let focused = picker.field.focused;
-        picker.field = TextEdit::new(rgb.hex());
+        picker.field = TextEdit::new(rgb.text());
         picker.field.focused = focused;
     }
 }

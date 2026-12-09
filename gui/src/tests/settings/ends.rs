@@ -171,7 +171,7 @@ impl Model {
 }
 
 fn color(i: u8) -> Value {
-    Value::Color(Some(Rgb([[0x33, 0x66, 0xff], [0xff, 0x00, 0x00], [0x00, 0x99, 0x33]][i as usize])))
+    Value::Color(Some(Rgb::Srgb([[0x33, 0x66, 0xff], [0xff, 0x00, 0x00], [0x00, 0x99, 0x33]][i as usize])))
 }
 
 fn with_accent(mut presets: Presets, target: &Target, value: Value) -> Presets {
@@ -196,7 +196,7 @@ type Kept = (Rc<RefCell<LookPreset>>, Rc<RefCell<Vec<SavedPreset>>>);
 fn start() -> (Desk, Kept, Model) {
     let look = |rgb| {
         let mut look = ThemeLook::defaults(crate::theme::find("sample").unwrap());
-        assert!(look.settings.set("accent", Value::Color(Some(Rgb(rgb)))));
+        assert!(look.settings.set("accent", Value::Color(Some(Rgb::Srgb(rgb)))));
         LookPreset { light: look.clone(), dark: look }
     };
     let presets = Presets { active: look([0, 0, 0]), saved: vec![SavedPreset { name: night(), preset: look([0x10, 0x10, 0x40]) }] };

@@ -312,7 +312,7 @@ fn rgba(size: (u32, u32), at: impl Fn(f32, f32) -> Okhsl) -> Vec<u8> {
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
-            let [r, g, b] = Rgb::of(at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32).color()).0;
+            let [r, g, b] = Rgb::of(at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32).color()).srgb();
             rgba.extend_from_slice(&[r, g, b, 255]);
         }
     }
@@ -353,7 +353,7 @@ mod tests {
     /// The pixel at (px, py) of `rgba`, as `#rrggbb`.
     fn pixel(rgba: &[u8], w: u32, (px, py): (u32, u32)) -> String {
         let i = ((py * w + px) * 4) as usize;
-        Rgb([rgba[i], rgba[i + 1], rgba[i + 2]]).hex()
+        Rgb::Srgb([rgba[i], rgba[i + 1], rgba[i + 2]]).hex()
     }
 
     /// The saturations tried, the eased band round pure blue among the hues.

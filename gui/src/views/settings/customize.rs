@@ -90,7 +90,7 @@ fn picture(s: &SettingsWindow, icon: &ThemeIcon, half: Appearance, ui: &Ui) -> E
 
 /// What the swatch of `setting` in `half` says on hover: its color and where it comes from.
 fn help(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> String {
-    let hex = shown(s, icon, half, key).map(|c| c.hex()).unwrap_or_default();
+    let hex = shown(s, icon, half, key).map(|c| c.text()).unwrap_or_default();
     match s.app_icon.tint(icon, half, key) {
         Tint::Original => "Original".to_owned(),
         Tint::Follow if can_follow(s, icon, half) => format!("{hex} · follows the look"),
@@ -120,7 +120,7 @@ fn swatch(
     let first = halves[0];
     let control = format!("customize-{key}-{}", side.key());
     let swatch_key = format!("{control}-swatch");
-    let color = shown_on(s, icon.id, side, key).unwrap_or(crate::theme::setting::Rgb([0; 3]));
+    let color = shown_on(s, icon.id, side, key).unwrap_or(crate::theme::setting::Rgb::Srgb([0; 3]));
     let tints: Vec<Tint> = halves.iter().map(|&half| s.app_icon.tint(icon.id, half, key)).collect();
     let label = match side {
         Side::Both => setting.label.to_owned(),

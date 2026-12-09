@@ -656,7 +656,7 @@ fn theme_entries<H: Host>(s: &H) -> Vec<Entry> {
             let text = match (&setting.kind, shown) {
                 (ThemeKind::Choice { choices, .. }, Value::Choice(id)) => choices.iter().find(|c| c.id == id).map(|c| c.label.to_owned()),
                 (ThemeKind::Toggle { .. }, Value::Toggle(on)) => Some(on_off(on)),
-                (ThemeKind::Color { .. }, Value::Color(Some(rgb))) => Some(rgb.hex()),
+                (ThemeKind::Color { .. }, Value::Color(Some(rgb))) => Some(rgb.text()),
                 _ => None,
             };
             let mut entry = setting_entry(name, Kind::Setting(SettingRef::Theme { key: setting.key, side }), place, text, setting.keywords);

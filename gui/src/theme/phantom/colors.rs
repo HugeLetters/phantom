@@ -511,14 +511,14 @@ mod tests {
 
     #[test]
     fn a_color_set_by_hand_sticks_and_following_returns_it_to_the_rule() {
-        let pink = Rgb([0xff, 0x33, 0x99]);
-        let mut v = with(false, &[("text", Rgb([0x20, 0x10, 0x40])), ("muted_text", pink)]);
+        let pink = Rgb::Srgb([0xff, 0x33, 0x99]);
+        let mut v = with(false, &[("text", Rgb::Srgb([0x20, 0x10, 0x40])), ("muted_text", pink)]);
         let (k, resolved) = kit(&v, false);
         assert_eq!(k.c.text_muted, pink.color());
         assert_eq!(resolved.color("muted_text"), Some(pink));
         assert!(v.set("muted_text", Value::Color(None)));
         let (k, resolved) = kit(&v, false);
-        let rule = lerp_oklab(Rgb([0x20, 0x10, 0x40]).color(), Kit::neutral(false).c.bg_base, LIGHT.muted);
+        let rule = lerp_oklab(Rgb::Srgb([0x20, 0x10, 0x40]).color(), Kit::neutral(false).c.bg_base, LIGHT.muted);
         assert_eq!(k.c.text_muted, rule, "Follow Text: the rule's again");
         assert_eq!(resolved.color("muted_text"), Some(Rgb::of(rule)));
     }
@@ -534,11 +534,17 @@ mod tests {
                     let set: Vec<(&str, Rgb)> = keys
                         .iter()
                         .filter(|k| **k != d.key)
-                        .map(|k| (*k, if *k == d.follows { rgb } else { Rgb([0x80, 0x80, 0x80]) }))
+                        .map(|k| (*k, if *k == d.follows { rgb } else { Rgb::Srgb([0x80, 0x80, 0x80]) }))
                         .collect();
                     kit(&with(dark, &set), dark).1.color(d.key)
                 };
-                assert_ne!(shown(Rgb([0x20, 0x40, 0xc0])), shown(Rgb([0xe0, 0x90, 0x30])), "{} follows {} (dark {dark})", d.key, d.follows);
+                assert_ne!(
+                    shown(Rgb::Srgb([0x20, 0x40, 0xc0])),
+                    shown(Rgb::Srgb([0xe0, 0x90, 0x30])),
+                    "{} follows {} (dark {dark})",
+                    d.key,
+                    d.follows
+                );
             }
         }
     }
@@ -546,8 +552,8 @@ mod tests {
     /// Reset on a base: back to the theme's default, and everything that follows it with it.
     #[test]
     fn reset_on_a_base_brings_back_todays_colors() {
-        let mut v = with(true, &[("accent", Rgb([0xff, 0x80, 0x00]))]);
-        assert_eq!(kit(&v, true).0.c.border_focus, Rgb([0xff, 0x80, 0x00]).color());
+        let mut v = with(true, &[("accent", Rgb::Srgb([0xff, 0x80, 0x00]))]);
+        assert_eq!(kit(&v, true).0.c.border_focus, Rgb::Srgb([0xff, 0x80, 0x00]).color());
         assert!(v.set("accent", Value::Color(None)));
         let (k, resolved) = kit(&v, true);
         assert_eq!(k.c.border_focus, Kit::neutral(true).c.bg_accent);
@@ -557,7 +563,7 @@ mod tests {
     /// A hairline picked as it looks on the Surface is drawn as an ink that looks like it there.
     #[test]
     fn a_translucent_color_is_picked_as_it_looks_on_the_surface() {
-        let seen = Rgb([0xc0, 0xd0, 0xe0]);
+        let seen = Rgb::Srgb([0xc0, 0xd0, 0xe0]);
         let (k, resolved) = kit(&with(false, &[("hairline", seen)]), false);
         assert!(k.c.border_weak.a < 1.0, "still translucent");
         assert_eq!(Rgb::of(over(k.c.border_weak, k.c.bg_base)), seen);
@@ -568,7 +574,7 @@ mod tests {
     /// with the ratio rounded down.
     #[test]
     fn warnings_are_for_the_pairs_drawn() {
-        let gray = Rgb([0xb0, 0xb0, 0xb0]);
+        let gray = Rgb::Srgb([0xb0, 0xb0, 0xb0]);
         let (_, r) = kit(&with(false, &[("text", gray)]), false);
         assert_eq!(
             r.warnings("text"),
@@ -580,19 +586,19 @@ mod tests {
         let keys: std::collections::BTreeSet<_> = r.every_warning().iter().map(|(k, _)| *k).collect();
         assert_eq!(keys, ["faint_text", "muted_text", "text"].into());
 
-        let (_, r) = kit(&with(false, &[("accent", Rgb([0xd0, 0xe0, 0xff]))]), false);
+        let (_, r) = kit(&with(false, &[("accent", Rgb::Srgb([0xd0, 0xe0, 0xff]))]), false);
         assert_eq!(r.warnings("accent"), ["Hard to see on Surface: 1.3:1 (needs 3:1).", "Hard to see on Background: 1.1:1 (needs 3:1)."]);
 
-        let (_, r) = kit(&with(false, &[("danger_fill", Rgb([0xa0, 0x30, 0x30]))]), false);
+        let (_, r) = kit(&with(false, &[("danger_fill", Rgb::Srgb([0xa0, 0x30, 0x30]))]), false);
         assert_eq!(r.warnings("danger"), ["Hard to read on Danger fill: 1.0:1 (needs 4.5:1)."]);
         assert_eq!(r.every_warning().len(), 1);
 
         // A faint text set by hand to a light gray: under 4.5 on both.
-        let (_, r) = kit(&with(false, &[("faint_text", Rgb([0x9a, 0x9c, 0xa0]))]), false);
+        let (_, r) = kit(&with(false, &[("faint_text", Rgb::Srgb([0x9a, 0x9c, 0xa0]))]), false);
         assert_eq!(r.warnings("faint_text").len(), 2);
 
         // Contrast that's enough says nothing.
-        let (_, r) = kit(&with(true, &[("accent", Rgb([0x40, 0x90, 0xf0]))]), true);
+        let (_, r) = kit(&with(true, &[("accent", Rgb::Srgb([0x40, 0x90, 0xf0]))]), true);
         assert!(r.every_warning().is_empty(), "{:?}", r.every_warning());
     }
 

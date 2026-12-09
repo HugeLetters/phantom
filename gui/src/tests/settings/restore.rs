@@ -14,7 +14,7 @@ use crate::theme::ThemeLook;
 use crate::theme::preset::{self, Appearance, LookPreset, Looks};
 use crate::theme::setting::{Rgb, Value};
 
-const BLACK: Value = Value::Color(Some(Rgb([0, 0, 0])));
+const BLACK: Value = Value::Color(Some(Rgb::Srgb([0, 0, 0])));
 
 fn look(d: &Desk, a: Appearance) -> ThemeLook {
     d.main.state.looks.borrow().preset().get(a).clone()

@@ -27,7 +27,7 @@ static SETTINGS: [Setting; 3] = [
 ];
 
 /// Its Accent until one is picked.
-const ACCENT: Rgb = Rgb([0xd9, 0x4f, 0x8a]);
+const ACCENT: Rgb = Rgb::Srgb([0xd9, 0x4f, 0x8a]);
 
 impl Theme for StandIn {
     fn id(&self) -> &'static str {

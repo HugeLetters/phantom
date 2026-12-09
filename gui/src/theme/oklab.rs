@@ -2,7 +2,8 @@
 //! Okhsl for the picker, WCAG 2 contrast, and the translucent ink that gives a picked color over a
 //! surface.
 //!
-//! A `rune::Color` holds linear sRGB; [`Rgb`] holds the sRGB bytes a person picks.
+//! A `rune::Color` holds linear sRGB; [`Rgb`] holds the color a person picks, sRGB bytes or a
+//! Display P3 color past sRGB.
 
 use rune::Color;
 
@@ -21,8 +22,51 @@ pub fn decode(x: f32) -> f32 {
 impl Rgb {
     /// The bytes nearest `color`, opaque.
     pub fn of(color: Color) -> Rgb {
-        Rgb([color.r, color.g, color.b].map(|c| (encode(c.clamp(0.0, 1.0)) * 255.0).round() as u8))
+        Rgb::Srgb([color.r, color.g, color.b].map(|c| (encode(c.clamp(0.0, 1.0)) * 255.0).round() as u8))
     }
+}
+
+/// The sRGB transfer, keeping the sign, so a channel past 0 or 1 (a color outside sRGB) encodes
+/// and decodes symmetrically. Display P3 uses the same curve.
+pub fn encode_extended(x: f64) -> f64 {
+    let e = |x: f64| if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
+    x.signum() * e(x.abs())
+}
+
+/// The inverse of [`encode_extended`].
+pub fn decode_extended(x: f64) -> f64 {
+    let d = |x: f64| if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) };
+    x.signum() * d(x.abs())
+}
+
+/// The rows of the matrix from linear Display P3 to linear sRGB (CSS Color 4's, through XYZ D65).
+pub const P3_TO_SRGB: [[f64; 3]; 3] = [
+    [1.2249401762805598, -0.224_940_176_280_56, 0.0],
+    [-0.0420569547096882, 1.042_056_954_709_688, 0.0],
+    [-0.0196375545903344, -0.0786360455506319, 1.0982736001409663],
+];
+
+/// The rows of the matrix from linear sRGB to linear Display P3.
+#[cfg(test)]
+pub const SRGB_TO_P3: [[f64; 3]; 3] = [
+    [0.8224619687143623, 0.1775380312856377, 0.0],
+    [0.0331941988509616, 0.9668058011490384, 0.0],
+    [0.0170826307211200, 0.0723974406639635, 0.9105199286149165],
+];
+
+pub fn times(m: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+    m.map(|w| w[0] * v[0] + w[1] * v[1] + w[2] * v[2])
+}
+
+/// Encoded Display P3 channels as encoded sRGB ones, past 0–1 where P3 is past sRGB.
+pub fn p3_to_srgb(p3: [f64; 3]) -> [f64; 3] {
+    times(P3_TO_SRGB, p3.map(decode_extended)).map(encode_extended)
+}
+
+#[cfg(test)]
+/// Encoded sRGB channels as encoded Display P3 ones.
+pub fn srgb_to_p3(srgb: [f64; 3]) -> [f64; 3] {
+    times(SRGB_TO_P3, srgb.map(decode_extended)).map(encode_extended)
 }
 
 /// `color` as it looks over the opaque `under`, blended in sRGB as Rune blends.
@@ -306,11 +350,11 @@ mod tests {
     /// steps, so such a color reads back as the nearest one the line holds. That's a limit of the
     /// Okhsl model (Ottosson's reference has it too), not float error: the same in f64.
     fn assert_round_trips(rgb: [u8; 3]) {
-        let okhsl = Okhsl::of(Rgb(rgb).color());
+        let okhsl = Okhsl::of(Rgb::Srgb(rgb).color());
         let back = Rgb::of(okhsl.color());
         let allowed = if okhsl.s >= 1.0 - 1e-5 { 3 } else { 1 };
-        for (a, b) in rgb.iter().zip(back.0) {
-            assert!((*a as i32 - b as i32).abs() <= allowed, "{rgb:?} came back {:?}", back.0);
+        for (a, b) in rgb.iter().zip(back.srgb()) {
+            assert!((*a as i32 - b as i32).abs() <= allowed, "{rgb:?} came back {:?}", back.srgb());
         }
     }
 
@@ -385,10 +429,10 @@ mod tests {
         /// The ink of a picked color over a surface looks like it there.
         #[test]
         fn an_ink_over_a_surface_looks_like_what_was_picked(seen in any::<[u8; 3]>(), surface in any::<[u8; 3]>()) {
-            let ink = ink_over(Rgb(seen).color(), Rgb(surface).color());
-            let back = Rgb::of(over(ink, Rgb(surface).color()));
-            for (a, b) in seen.iter().zip(back.0) {
-                prop_assert!((*a as i32 - b as i32).abs() <= 1, "{seen:?} over {surface:?} came back {:?}", back.0);
+            let ink = ink_over(Rgb::Srgb(seen).color(), Rgb::Srgb(surface).color());
+            let back = Rgb::of(over(ink, Rgb::Srgb(surface).color()));
+            for (a, b) in seen.iter().zip(back.srgb()) {
+                prop_assert!((*a as i32 - b as i32).abs() <= 1, "{seen:?} over {surface:?} came back {:?}", back.srgb());
             }
         }
     }
