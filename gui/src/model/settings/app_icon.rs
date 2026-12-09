@@ -8,6 +8,7 @@ use client::display;
 use rune::{FileDialogOptions, Tx};
 
 use crate::platform::app_icon::loader::Loader;
+use crate::platform::app_icon::wide::wide;
 use crate::platform::app_icon::{FILE, FOLLOW, Icons, Manifest};
 use crate::theme::icon::{IconSettings, Tint};
 use crate::theme::preset::Appearance;
@@ -82,19 +83,26 @@ struct Drawn {
     image: Option<rune::Image>,
     /// The render running, of an SVG that may already be one behind `svg`.
     rendering: Option<rune::Image>,
+    /// `rendering` is a drawing that keeps Display P3 ([`wide`]): its pixels are P3's, and so
+    /// is the image shown once it's promoted.
+    rendering_wide: bool,
     /// `svg` hasn't been started yet: it waits for `rendering`, or for a cache.
     queued: bool,
 }
 
 impl Drawn {
     fn new(id: &'static str, half: Appearance, svg: String) -> Self {
-        Self { id, half, svg, image: None, rendering: None, queued: true }
+        Self { id, half, svg, image: None, rendering: None, rendering_wide: false, queued: true }
     }
 
     /// Starts rendering `svg` if it hasn't been and nothing else is rendering.
     fn drive(&mut self, cache: Option<&rune::ImageCache>, #[cfg(test)] started: &std::cell::Cell<usize>) {
         if let (true, None, Some(cache)) = (self.queued, &self.rendering, cache) {
-            self.rendering = Some(cache.svg(self.svg.as_bytes().to_vec(), DRAWN_PT, 2.0));
+            // A drawing that keeps P3 is drawn with its colors as P3's bytes, and its pixels
+            // taken as P3's once rendered ([`promote`]).
+            let wide = wide(&self.svg);
+            self.rendering_wide = wide.is_some();
+            self.rendering = Some(cache.svg(wide.unwrap_or_else(|| self.svg.clone()).into_bytes(), DRAWN_PT, 2.0));
             self.queued = false;
             #[cfg(test)]
             started.set(started.get() + 1);
@@ -107,6 +115,11 @@ impl Drawn {
         let Some(done) = self.rendering.take_if(|r| r.is_ready()) else { return false };
         if done.error().is_some() {
             return false;
+        }
+        if self.rendering_wide
+            && let Some((w, h, rgba)) = done.pixels().to_rgba()
+        {
+            done.pixels().set_gamut(w, h, rgba, rune::ColorGamut::DisplayP3);
         }
         self.image = Some(done);
         true

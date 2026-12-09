@@ -162,13 +162,18 @@ fn swatch(
         Some(half) => row().key(format!("{control}-follow-why")).help(not_followed(half)).child(follow_button),
     };
     let buttons = row().gap(ui.spacing().s3).child(original_button).child(follow_button);
-    let parts = PopupParts { field, switch: None, button: buttons, lines: Vec::new(), most: Vec::new() };
+    // On a wide-color screen only: which space the hex is in.
+    let switch = (picker.gamut == Gamut::P3).then(|| {
+        ui.space_switch(&format!("{control}-space"), picker.space, move |s: &mut SettingsWindow, space| customize::set_space(s, space))
+    });
+    // With the switch the buttons are too wide to leave the field room: they take a row of their own.
+    let button_below = switch.is_some();
+    let parts = PopupParts { field, switch, button: buttons, button_below, lines: Vec::new(), most: Vec::new() };
     ui.color_popup(
         &control,
         &swatch_key,
         picker.at,
-        // The icon is an sRGB picture: its colors are picked in sRGB on every screen.
-        Gamut::Srgb,
+        picker.gamut,
         parts,
         |s: &mut SettingsWindow, p| pick(s, p),
         close_picker,

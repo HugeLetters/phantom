@@ -63,6 +63,9 @@ pub struct PopupParts {
     pub switch: Option<El>,
     /// Follow <Base> or Reset.
     pub button: El,
+    /// `button` is on a row of its own under the field (and switch), for buttons too wide to
+    /// leave the field room beside them.
+    pub button_below: bool,
     /// Lines under them, each in its tone, and its key: the warnings.
     pub lines: Vec<(String, Tone, String)>,
     /// The most lines there could be, each as long as it could be: where the popup goes is
@@ -243,7 +246,7 @@ impl Ui {
                 true
             })
             .child(mark(el().absolute(2.0, (1.0 - at.s) * h - 3.0).size(BAR - 4.0, 6.0).radius(3.0)));
-        let PopupParts { field, switch, button, lines, most } = parts;
+        let PopupParts { field, switch, button, button_below, lines, most } = parts;
         let line = |line: String| text(line).font(k.ty.text_small).wrap();
         // The field takes the row's room after the buttons, which keep their size.
         let field = field.grow(1.0).min_w(0.0);
@@ -253,12 +256,17 @@ impl Ui {
             .padding(PAD)
             .gap(GAP + 2.0)
             .child(row().gap(GAP + GAP).child(square).child(bar))
-            .child(row().gap(GAP).items_stretch().child(field).children(switch).child(button));
+            .child(match button_below {
+                false => row().gap(GAP).items_stretch().child(field).children(switch).child(button),
+                true => col().gap(GAP + 2.0).child(row().gap(GAP).items_stretch().child(field).children(switch)).child(button),
+            });
         // The lines under the picker scroll where the window is too short for them: the popup
         // keeps its margin off the window's edges, and the square and the field stay.
         let window = rune::memo::window_layout(&format!("{key}-layer"));
+        // The height of the field's row, and the buttons' under it if they're on their own.
+        let controls = if button_below { 2.0 * FIELD_HEIGHT + GAP + 2.0 } else { FIELD_HEIGHT };
         if !lines.is_empty() {
-            let fixed = 2.0 * PAD + SQUARE.1 + FIELD_HEIGHT + 2.0 * (GAP + 2.0) + 2.0;
+            let fixed = 2.0 * PAD + SQUARE.1 + controls + 2.0 * (GAP + 2.0) + 2.0;
             let mut list = col().key(format!("{key}-lines")).gap(GAP + 2.0);
             for (text, tone, line_key) in lines {
                 list = list.child(line(text).key(line_key).color(self.tone_color(tone)));
@@ -281,7 +289,7 @@ impl Ui {
             .padding(PAD)
             .gap(GAP + 2.0)
             .child(el().h(SQUARE.1))
-            .child(el().h(FIELD_HEIGHT))
+            .child(el().h(controls))
             .children(most.into_iter().map(|l| line(l).color(rune::Color::TRANSPARENT)))
             .border(1.0, rune::Color::TRANSPARENT);
         // Beside the swatch if the popup's width fits on either side of it; else, as the window is

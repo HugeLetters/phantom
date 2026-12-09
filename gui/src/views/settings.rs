@@ -696,7 +696,7 @@ fn theme_control(
                     .map(|(i, w)| (w.to_owned(), Tone::Warning, format!("{control_key}-warning-{i}")));
                 let lines = warnings.collect();
                 let most = half.resolved.room(key).into_iter().map(str::to_owned).collect();
-                let parts = PopupParts { field, switch, button, lines, most };
+                let parts = PopupParts { field, switch, button, button_below: false, lines, most };
                 ui.color_popup(
                     &control_key,
                     &swatch_key,

@@ -881,4 +881,16 @@ mod tests {
         assert!(ink.r < 1e-4 && ink.g < 1e-4 && ink.b < 1e-4);
         assert!((ink.a - 0.1).abs() < 1e-3);
     }
+
+    /// `platform::app_icon::wide` keeps its own copy of the sRGB to P3 conversion (its file stands
+    /// alone): it must agree with this one, byte for byte, for every gray and a few colors.
+    #[test]
+    fn the_wide_drawings_conversion_agrees_with_this_one() {
+        for srgb in [[255, 0, 0], [0, 255, 0], [0, 0, 255], [47, 127, 227], [217, 79, 138], [128, 128, 128], [10, 215, 207]] {
+            let want = srgb_to_p3(srgb.map(|c| f64::from(c) / 255.0)).map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+            let svg = format!(r##"<a fill="color(display-p3 0 0 0)" stop-color="#{:02x}{:02x}{:02x}"/>"##, srgb[0], srgb[1], srgb[2]);
+            let wide = crate::platform::app_icon::wide::wide(&svg).expect("it has a P3 color");
+            assert!(wide.contains(&format!("stop-color=\"#{:02x}{:02x}{:02x}\"", want[0], want[1], want[2])), "{srgb:?}: {wide}");
+        }
+    }
 }
