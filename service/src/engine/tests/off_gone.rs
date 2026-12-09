@@ -84,6 +84,8 @@ async fn run(case: Case) {
         until(&engine, id, |s| *s == Status::Seeding || *s == Status::Downloading).await;
     }
     if case.checking {
+        // A let-go's sampling held at the gate would hold the Check, and its answer, for good (#920).
+        sampled(&engine, id).await;
         gate.hold(true);
         engine.command(id, TorrentCommand::Check).await.unwrap();
         for _ in 0..1000 {

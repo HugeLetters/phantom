@@ -661,6 +661,9 @@ async fn a_move_during_an_undos_check_is_refused_as_checking() {
     wait_for(&engine, id, Status::Seeding).await;
     let a = index_of(&engine, id, "a.bin").await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![a] }).await.unwrap();
+    // The Move to Trash lets go of the file (rule 6): librqbit is then sampling the pieces it saved, and the
+    // undo waits for that. Held before it's over, the sampling and so the undo would never end (#920).
+    sampled(&engine, id).await;
     gate.hold(true);
     engine.undo().await.unwrap();
     wait_for(&engine, id, Status::Checking).await;
