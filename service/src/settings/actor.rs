@@ -7,7 +7,7 @@
 //! its own too. Everyone else reads the settings it last published.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Weak;
 
 use anyhow::Result;
 use proto::{Refusal, ServiceError, Setting};
@@ -17,14 +17,14 @@ use tracing::info;
 
 use super::Settings;
 use crate::engine::{self, Destination, Failure};
-use crate::run::Running;
+use crate::run::{Lease, Running};
 
 /// What the actor asks of the service it runs in, which owns the lifetime and the engine slot
 /// alone (`run::Service`).
 pub(crate) trait Effects: Send + Sync + 'static {
     /// The engine, to carry a change out on: at once, or once a restart is over; refused once the
     /// service is stopping.
-    fn engine(&self) -> impl Future<Output = Result<Arc<Running>, Refusal>> + Send;
+    fn engine(&self) -> impl Future<Output = Result<Lease, Refusal>> + Send;
 
     /// The settings as the actor last published them, as clients see them with what `running`
     /// listens on.
@@ -207,7 +207,7 @@ impl Core {
 
     /// The engine, to carry a change out on, once it's up. A change that came while the service
     /// started waits for the first engine, which only this actor starts: so it starts it meanwhile.
-    async fn engine(&mut self, service: &impl Effects) -> Result<Arc<Running>, Refusal> {
+    async fn engine(&mut self, service: &impl Effects) -> Result<Lease, Refusal> {
         loop {
             let start = tokio::select! {
                 biased;
