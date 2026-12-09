@@ -2,7 +2,9 @@
 //! priorities and what's wanted); librqbit only runs it, and the engine adds it there itself, at
 //! a start too. [`Lib`] says whether librqbit is adding it, has it, or doesn't; [`reconcile`]
 //! says what makes librqbit match the torrent's lifecycle and record: add it, start or stop it,
-//! take it out, or push its priorities.
+//! take it out, or push its priorities; or hold, as the gate (`gate::may_all`) doesn't allow a start,
+//! or a file handed to a running torrent, yet ([`Do::Hold`]). The gate's answers are [`Facts`], asked
+//! when the decision comes to them.
 //!
 //! ```text
 //! Adding --its add ends--> In            Adding --fetching info fails--> Out
@@ -22,6 +24,7 @@
 
 use std::collections::BTreeSet;
 
+use lifecycle::gate;
 use lifecycle::{Phase, State};
 
 /// Where the torrent is in librqbit.
@@ -75,12 +78,45 @@ pub enum Do {
     TakeOut,
     /// Have librqbit get the files the record says (those Normal).
     Priorities,
+    /// What's to be done waits: the gate says why. Asked again at the next event.
+    Hold(Why),
+}
+
+/// What a step that isn't to be done now waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// A start, not till the gate lets it as a whole (`gate::may_all`): once what keeps it from
+    /// starting is over (a let-go, a size check, the noting of its check).
+    Start(gate::Status),
+    /// Priorities of a running torrent: a file that can't be its own isn't handed to it as it runs,
+    /// as it would be downloaded into until the next size check, which makes its files not match,
+    /// or, put right by then, carries this out.
+    Priorities(gate::Status),
+}
+
+/// Everything [`reconcile`] decides on.
+pub struct Facts<'a, H, T> {
+    /// The torrent's lifecycle.
+    pub state: &'a State,
+    /// Where it is in librqbit.
+    pub lib: &'a Lib<H, T>,
+    /// The files the record says it gets (those Normal).
+    pub normal: &'a BTreeSet<usize>,
+    /// Whether librqbit runs it (not paused, not checking), which hands it a file as it goes.
+    pub live: bool,
+    /// The gate's answer to a start, as a whole. Asked only when a start is next: its facts are read
+    /// off the files.
+    pub may_start: &'a dyn Fn() -> gate::May,
+    /// The gate's answer to a file handed to a running torrent. Asked only when its priorities are next.
+    pub may_run: &'a dyn Fn() -> gate::May,
 }
 
 /// What makes librqbit, as `lib` says, match the lifecycle `s` and the files it gets, `normal`.
-/// One step at a time: asked again once it's done, it says the next, until librqbit matches.
-pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<usize>) -> Option<Do> {
+/// One step at a time: asked again once it's done, it says the next, until librqbit matches. A step
+/// the gate doesn't allow now is [`Do::Hold`].
+pub fn reconcile<H: Librqbit, T>(facts: &Facts<H, T>) -> Option<Do> {
     use Phase as P;
+    let Facts { state: s, lib, normal, live, may_start, may_run } = *facts;
     match lib {
         // Nothing until the add ends, or librqbit trusts the pieces it had; but away, its sampling
         // can't go on: out, as any away.
@@ -129,15 +165,21 @@ pub fn reconcile<H: Librqbit, T>(s: &State, lib: &Lib<H, T>, normal: &BTreeSet<u
                     | P::Deleted,
                     _,
                 ) => match lifecycle::next(s, doing) {
-                    Some(lifecycle::Do::Start) => Some(Do::Start),
+                    Some(lifecycle::Do::Start) => Some(match may_start() {
+                        gate::May::Allow => Do::Start,
+                        gate::May::Deny(status) => Do::Hold(Why::Start(status)),
+                    }),
                     Some(lifecycle::Do::Stop) => Some(Do::Stop),
                     // librqbit can't check a torrent it has: out, then in again for a check.
                     Some(lifecycle::Do::AddAgain) => Some(Do::TakeOut),
                     // librqbit takes a change of files only between checks; one not checked gets its
                     // priorities as it's checked, added again with them.
-                    None => {
-                        (doing != lifecycle::Librqbit::Checking && !s.phase.unchecked() && h.gets() != *normal).then_some(Do::Priorities)
-                    }
+                    None => (doing != lifecycle::Librqbit::Checking && !s.phase.unchecked() && h.gets() != *normal).then(|| {
+                        match live.then(may_run) {
+                            Some(gate::May::Deny(status)) => Do::Hold(Why::Priorities(status)),
+                            Some(gate::May::Allow) | None => Do::Priorities,
+                        }
+                    }),
                 },
             }
         }
@@ -267,6 +309,32 @@ mod tests {
                 },
             },
         ];
-        table(|s, lib| reconcile(s, lib, &normal()), &rows, &[]);
+        table(|s, lib| reconcile(&facts(s, lib, &|| gate::May::Allow)), &rows, &[]);
+    }
+
+    /// The facts of a torrent librqbit runs when it's in, the gate's answer being `may`.
+    fn facts<'a>(state: &'a State, lib: &'a L, may: &'a dyn Fn() -> gate::May) -> Facts<'a, Fake, ()> {
+        static NORMAL: std::sync::LazyLock<BTreeSet<usize>> = std::sync::LazyLock::new(normal);
+        Facts { state, lib, normal: &NORMAL, live: doing(lib).is_some_and(|d| d != Doing::Checking), may_start: may, may_run: may }
+    }
+
+    #[test]
+    fn a_step_the_gate_denies_is_held_with_its_reason() {
+        let denied = gate::May::Deny(gate::Status::Waits);
+        let rows: [Row<State, L, Option<Do>>; 1] = [Row {
+            says: "a start or priorities of a running torrent that the gate denies is held, the rest is as it is allowed",
+            when: |_, _| true,
+            then: |s, lib, todo| {
+                let allowed = reconcile(&facts(s, lib, &|| gate::May::Allow));
+                let running = doing(lib).is_some_and(|d| d != Doing::Checking);
+                *todo
+                    == match allowed {
+                        Some(Do::Start) => Some(Do::Hold(Why::Start(gate::Status::Waits))),
+                        Some(Do::Priorities) if running => Some(Do::Hold(Why::Priorities(gate::Status::Waits))),
+                        other => other,
+                    }
+            },
+        }];
+        table(|s, lib| reconcile(&facts(s, lib, &|| denied)), &rows, &[]);
     }
 }
