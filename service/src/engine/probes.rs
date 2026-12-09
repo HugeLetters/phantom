@@ -149,6 +149,8 @@ mod tests {
         let woken = metrics.worker_park_count(0) - parked;
         // The timer wheel wakes a few times on the way to a minute; a ticking watch, over a hundred.
         assert!(woken <= 10, "woke {woken} times with nothing to probe");
+        // The probe runs on a thread of its own: a paused clock would run out the wait for it.
+        tokio::time::resume();
         wanted.send_replace(BTreeMap::from([(1, ())]));
         let (key, _) = tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
         assert_eq!(key, 1);
