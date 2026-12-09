@@ -920,9 +920,10 @@ fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSe
     let back = moved_from(was, stage, here, left);
     match (&back, here) {
         (Phase::CheckDue { .. }, Some(disk)) if disk.files.iter().any(|(i, f)| f.is_missing() && !left.contains(i)) => {
-            let (files, gone) = match was {
-                Phase::FilesDontMatch { files, gone, .. } => (files.clone(), not_left(gone, left)),
-                _ => (BTreeSet::new(), BTreeMap::new()),
+            let (files, gone) = if let Phase::FilesDontMatch { files, gone, .. } = was {
+                (files.clone(), not_left(gone, left))
+            } else {
+                (BTreeSet::new(), BTreeMap::new())
             };
             let files_here = disk.files.iter().filter(|(i, _)| !left.contains(i)).map(|(&i, f)| (i, f.clone())).collect();
             let rest = Disk { files: files_here, as_kept: disk.as_kept, pieces: disk.pieces };
@@ -1801,8 +1802,14 @@ mod tests {
                                 && (*back == **was
                                     || matches!((&**was, back), (Phase::FilesDontMatch { files, .. }, Phase::Ready) if files.is_empty())
                                     || matches!(back, Phase::CheckDue { .. })
-                                    || match (&**was, back) {
-                                        (Phase::FilesDontMatch { gone: was, .. }, Phase::FilesDontMatch { gone, .. }) => {
+                                    || match back {
+                                        // Missing what it did, or what's missing where it is now (ADR 0014: no check then).
+                                        Phase::FilesDontMatch { gone, .. } => {
+                                            let none = BTreeMap::new();
+                                            let was = match &**was {
+                                                Phase::FilesDontMatch { gone, .. } => gone,
+                                                _ => &none,
+                                            };
                                             let here = match observed(e) {
                                                 Some(Observation::Move(moving::Event::Ended { here, .. })) => here.as_ref(),
                                                 _ => None,
