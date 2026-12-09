@@ -24,6 +24,7 @@ mod tooltips;
 mod undo;
 mod undo_place;
 mod window;
+mod zoom;
 
 use std::path::Path;
 
@@ -104,10 +105,12 @@ pub(crate) fn desk(service: MemoryService) -> Desk {
     let closing = shown.clone();
     let settings_window = Window::new(raise(Which::Settings), move || close(&mut closing.borrow_mut(), Which::Settings));
     let looks: Rc<RefCell<crate::theme::preset::Looks>> = Rc::default();
+    let zoom: Rc<RefCell<crate::model::zoom::Zooms>> = Rc::default();
     let env = Env { system_dark: true, scale: 2.0 };
     let main = Phantom {
         window: Window::new(raise(Which::Main), || {}),
         looks: looks.clone(),
+        zoom: zoom.clone(),
         settings: to_settings,
         inbox: main_inbox,
         ..Phantom::new(Box::new(service))
@@ -115,7 +118,8 @@ pub(crate) fn desk(service: MemoryService) -> Desk {
     let mut main = Runtime::new(main, views::view, (960.0, 540.0), env);
     main.poll = Some(poll);
     main.on_key = Some(on_key);
-    let state = SettingsWindow::new(looks, Default::default(), AppIcon::default(), to_main, settings_inbox, settings_window);
+    let state =
+        SettingsWindow::new(looks, Default::default(), AppIcon::default(), to_main, settings_inbox, settings_window).with_zoom(zoom);
     let mut settings = Runtime::new(state, views::settings::view, crate::SETTINGS_SIZE, env);
     settings.poll = Some(crate::settings_poll);
     settings.on_key = Some(crate::settings_on_key);

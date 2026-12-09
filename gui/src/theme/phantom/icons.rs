@@ -138,6 +138,14 @@ lucide!(
 lucide!(UNDO, "phantom-undo", ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"]);
 // search
 lucide!(SEARCH, "phantom-search", ["M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0", "m21 21-4.3-4.3"]);
+// zoom-in, zoom-out, scan
+lucide!(ZOOM_IN, "phantom-zoom-in", ["M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0", "m21 21-4.3-4.3", "M11 8v6", "M8 11h6"]);
+lucide!(ZOOM_OUT, "phantom-zoom-out", ["M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0", "m21 21-4.3-4.3", "M8 11h6"]);
+lucide!(
+    ACTUAL_SIZE,
+    "phantom-actual-size",
+    ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2"]
+);
 static DONE: Drawing = Drawing {
     name: "phantom-done",
     view: 24.0,
@@ -204,6 +212,9 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::AddFile => &ADD_FILE,
         Icon::Undo => &UNDO,
         Icon::Search => &SEARCH,
+        Icon::ZoomIn => &ZOOM_IN,
+        Icon::ZoomOut => &ZOOM_OUT,
+        Icon::ActualSize => &ACTUAL_SIZE,
         Icon::Done => &DONE,
         Icon::Info => &INFO,
         Icon::Error => &ERROR,

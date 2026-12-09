@@ -53,6 +53,9 @@ pub struct SettingsWindow {
     pub app_icon: AppIcon,
     /// The Active Look Preset, and the look each Appearance shows: the main window's too.
     pub looks: Shared<Looks>,
+    /// The zoom of both windows ([`super::zoom`]), and the one this window last showed.
+    pub zoom: Shared<super::zoom::Zooms>,
+    pub zoomed: super::zoom::Applied,
     /// The saved Look Presets, which only Settings shows.
     pub saved: Saved,
     /// Why the default destination can't be reached, as the main window's latest snapshot says
@@ -86,6 +89,8 @@ impl SettingsWindow {
             sheet: None,
             app_icon,
             looks,
+            zoom: Shared::default(),
+            zoomed: Default::default(),
             saved,
             default_unavailable: None,
             main,
@@ -96,6 +101,11 @@ impl SettingsWindow {
             size: Default::default(),
             sheets: 0,
         }
+    }
+
+    /// The zoom shared with the main window.
+    pub fn with_zoom(self, zoom: Shared<super::zoom::Zooms>) -> Self {
+        Self { zoom, ..self }
     }
 
     /// The window's size kept by `size`.
@@ -236,7 +246,7 @@ pub fn tab_of(setting: &str) -> Option<Tab> {
     let setting = setting_of(setting);
     match service_setting(setting) {
         Some(service) => Some(service.tab),
-        None => (APPEARANCE.contains(&setting) || setting == "app_icon_settings").then_some(Tab::Appearance),
+        None => (APPEARANCE.contains(&setting) || matches!(setting, "app_icon_settings" | "zoom")).then_some(Tab::Appearance),
     }
 }
 

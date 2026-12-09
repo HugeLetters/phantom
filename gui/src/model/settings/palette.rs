@@ -92,6 +92,7 @@ impl Host for SettingsWindow {
             tab: self.sheet.as_ref().map_or(Tab::default(), |sheet| sheet.tab),
             sheet: self.over(),
             look: self.look_sheet(),
+            zoom: self.zoom.borrow().get(),
             ..Context::empty(Which::Settings, Focus::List)
         }
     }

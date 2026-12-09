@@ -11,6 +11,18 @@ default), Persona 5: Phantom Thieves, Persona 5: Jose's shop, or Persona 3 Reloa
 themes are Phantom Thieves and Jose's shop for short.
 _Avoid_: skin, style, palette; All-Out (for Phantom Thieves); Jose palette (for Jose's shop)
 
+**Zoom**:
+How large every window draws, as a browser's page zoom does: 50, 75, 90, 100, 110, 125, 150, 175 or
+200%, one for both windows and every theme, kept apart from any Look Preset (it's no Theme setting).
+⌘+ (also ⌘=), ⌘− and ⌘0 (**Actual Size**) in either window, View's items of the same names and
+Settings' Appearance tab change it; the items are greyed at 50% and 200%, Actual Size at 100%.
+Everything zooms together: sheets, popovers, menus and the command palette. A zoomed window has
+that much less room in its own points (at 200% a window behaves like one half its size), so a
+window **shows** no more of the zoom than leaves its view at least its minimum size (640×320
+for the main window, 480×320 for Settings): at its minimum it shows 100%, and a larger window
+shows it in full. The zoom kept never changes with the window.
+_Avoid_: text size, scale (the display's), magnification
+
 **Theme setting**:
 A value a theme declares and the user can change, like Phantom's Tone or a theme's animations on or
 off. Any theme setting can be set differently for the Light and the Dark Appearance.

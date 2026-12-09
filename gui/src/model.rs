@@ -37,6 +37,7 @@ pub mod restoring;
 pub mod retry;
 pub mod settings;
 pub mod undone;
+pub mod zoom;
 
 use settings::SettingsWindow;
 
@@ -77,6 +78,8 @@ pub struct Phantom {
     pub settings_told: settings::Told,
     /// The Active Look Preset, and the look each Appearance shows: Settings' too.
     pub looks: Shared<Looks>,
+    /// The zoom of both windows ([`zoom`]), and the one this window last showed.
+    pub zoom: Shared<zoom::Zooms>,
     /// The `(epoch, version)` of the snapshot the list and the pane are from: an older one, from
     /// another connection or from before the service restarted, is dropped.
     pub latest: (u64, u64),
@@ -353,6 +356,7 @@ impl Phantom {
             front: Which::Main,
             settings_told: Default::default(),
             looks: Shared::default(),
+            zoom: Shared::default(),
             latest: (0, 0),
             service_reset: Vec::new(),
             service_records_set_aside: None,

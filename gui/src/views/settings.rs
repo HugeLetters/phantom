@@ -75,6 +75,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let ui = &look.ui;
     cx.help_look(ui.help_look());
     ui.motion(cx);
+    cx.zoom(s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN));
     let Some(sheet) = &s.sheet else {
         return ui.root(ui.window_page("settings", "Settings", el(), None, |_: &mut SettingsWindow| {}), Vec::new());
     };
@@ -138,7 +139,8 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
             .w_full()
             .gap(ui.spacing().s6)
             .child(section(ui, display::settings::setting_label(presets::SETTING), look_presets(s, sheet, ui, appearance)))
-            .child(ui.card([app_icon(&s.app_icon, sheet, ui)])),
+            .child(ui.card([app_icon(&s.app_icon, sheet, ui)]))
+            .child(ui.card([zoom_row(s, ui)])),
         (tab, Some(settings)) => ui.card(service_rows(tab, settings, s, sheet, ui)),
         (_, None) => match sheet.refused(Row::All) {
             Some(why) => ui.error_caption(why).key("settings-unread"),
@@ -150,6 +152,32 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
     // what it was there either (#342).
     let page = col().key(format!("tab-page-{}", sheet.tab.label())).w_full().instant_changes().child(page);
     page.transition(rune::Transition::none())
+}
+
+/// Zoom (#1018): the one zoom of every window, with the same steps ⌘+, ⌘− and ⌘0 take.
+fn zoom_row(s: &SettingsWindow, ui: &Ui) -> El {
+    use crate::model::zoom::Step;
+    let zoom = s.zoom.borrow().get();
+    let press = |step: Step| {
+        move |s: &mut SettingsWindow| {
+            if s.zoom.borrow_mut().step(step) {
+                s.main.post(|_, _| {});
+            }
+        }
+    };
+    let controls = row()
+        .gap(ui.spacing().s3)
+        .center_y()
+        .child(ui.button("zoom-out", "−").disabled(zoom.zoomed_out().is_none()).on_press(press(Step::Out)).build())
+        .child(ui.caption(format!("{}%", zoom.percent())).key("zoom-value"))
+        .child(ui.button("zoom-in", "+").disabled(zoom.zoomed_in().is_none()).on_press(press(Step::In)).build())
+        .child(
+            ui.button("zoom-actual", display::app::actual_size())
+                .disabled(zoom == crate::model::zoom::Zoom::ACTUAL)
+                .on_press(press(Step::Actual))
+                .build(),
+        );
+    ui.setting_row("zoom", display::settings::setting_label(crate::model::zoom::SETTING), controls, Vec::new())
 }
 
 fn service_rows(tab: Tab, settings: &Settings, s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui) -> Vec<El> {

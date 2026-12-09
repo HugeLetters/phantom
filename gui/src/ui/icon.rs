@@ -49,6 +49,12 @@ pub enum Icon {
     Undo,
     /// A magnifier: the command palette's field.
     Search,
+    /// A magnifier with a plus: Zoom In.
+    ZoomIn,
+    /// A magnifier with a minus: Zoom Out.
+    ZoomOut,
+    /// Four corners: Actual Size.
+    ActualSize,
     /// A check in a circle: a notice of something done (a receipt, an action's notice).
     Done,
     /// A circle with an i: a receipt of something that didn't happen.
@@ -91,6 +97,9 @@ every!(Icon {
     Icon::AddFile => [Icon::AddFile],
     Icon::Undo => [Icon::Undo],
     Icon::Search => [Icon::Search],
+    Icon::ZoomIn => [Icon::ZoomIn],
+    Icon::ZoomOut => [Icon::ZoomOut],
+    Icon::ActualSize => [Icon::ActualSize],
     Icon::Done => [Icon::Done],
     Icon::Info => [Icon::Info],
     Icon::Error => [Icon::Error],
