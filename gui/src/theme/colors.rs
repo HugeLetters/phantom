@@ -40,6 +40,9 @@ pub struct Colors {
 }
 
 impl Colors {
+    /// The share of its ink a button's hint is drawn at: a ratio of whatever ink the button has, not a color.
+    pub const HINT_INK: f32 = 0.6;
+
     /// Phantom's colors for `k`.
     pub fn of(k: &Kit) -> Self {
         let c = &k.c;

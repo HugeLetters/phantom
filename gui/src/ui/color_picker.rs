@@ -22,6 +22,12 @@ const RING_GAP: f32 = 2.0;
 /// wide.
 const SQUARE: (f32, f32) = (304.0, 168.0);
 const BAR: f32 = 16.0;
+/// The picked mark's ring: white, with a dark shadow round it, so it shows on any color. A fixed
+/// pair on purpose, not a theme's colors: the mark sits on the picked color, not on the look.
+const MARK_RING: rune::Color = rune::Color::WHITE;
+const MARK_RING_WIDTH: f32 = 2.0;
+/// The shadow's black, as an alpha.
+const MARK_SHADOW: f32 = 0.45;
 const PAD: f32 = 12.0;
 const GAP: f32 = 8.0;
 /// How far the window keeps a popup from its edge.
@@ -114,8 +120,8 @@ impl Ui {
         let square_px = image("square", (w as u32, h as u32), (quantized(at.s), 0, 0), square_at(at.s));
         let bar_px = image("bar", (BAR as u32, h as u32), (quantized(at.h), quantized(at.l), 1), bar_at(at));
         let mark = |e: El| {
-            e.border(2.0, rune::Color::WHITE)
-                .box_shadow(rune::Shadow { spread: 1.0, color: rune::Color::BLACK.alpha(0.45), ..Default::default() })
+            e.border(MARK_RING_WIDTH, MARK_RING)
+                .box_shadow(rune::Shadow { spread: 1.0, color: rune::Color::BLACK.alpha(MARK_SHADOW), ..Default::default() })
                 .a11y_hidden()
                 .inert()
         };

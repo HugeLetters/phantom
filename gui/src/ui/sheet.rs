@@ -122,7 +122,7 @@ impl Ui {
         let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
         let indicator = el()
             .key("indicator")
-            .h(28.0)
+            .h(self.spacing.row)
             .radius(k.radius.md)
             .fill(c.bg_base)
             .box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() })
@@ -133,7 +133,7 @@ impl Ui {
             .role("radiogroup")
             .focus_group()
             .label(label.to_owned())
-            .h(28.0)
+            .h(self.spacing.row)
             .center_y()
             .radius(k.radius.md)
             .fill(c.layer_01)
@@ -158,7 +158,7 @@ impl Ui {
                 .position_in_set(i + 1, n)
                 .grow(1.0)
                 .shrink()
-                .h(28.0)
+                .h(self.spacing.row)
                 .px(self.spacing.s4)
                 .center()
                 .radius(k.radius.md)
@@ -444,7 +444,7 @@ impl Ui {
         row()
             .key(key.to_owned())
             .w_full()
-            .min_h(36.0)
+            .min_h(self.spacing.setting_row)
             .px(self.spacing.s4)
             .py(self.spacing.s2)
             .gap(self.spacing.s6)
@@ -547,7 +547,7 @@ impl Ui {
         let mut header_before = true;
         for (line, header) in lines {
             if !header && !header_before {
-                card = card.child(el().h(1.0).mx(8.0).fill(k.c.border_weak).a11y_hidden());
+                card = card.child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden());
             }
             header_before = header;
             card = card.child(line);
@@ -579,7 +579,9 @@ impl Ui {
         fit: Fit,
     ) -> El {
         let [light, dark] = looks;
-        let cell = |content: Option<El>, key: String| row().key(key).grow(1.0).min_w(0.0).min_h(44.0).center_y().children(content);
+        let cell = |content: Option<El>, key: String| {
+            row().key(key).grow(1.0).min_w(0.0).min_h(self.spacing.halves_cell).center_y().children(content)
+        };
         let (left_cell, right_cell) = match cells {
             Halves::Joined(control) => (cell(Some(control), format!("{key}-both-cell")), cell(None, format!("{key}-dark-cell"))),
             Halves::Split(a, b) => (cell(a, format!("{key}-light-cell")), cell(b, format!("{key}-dark-cell"))),
@@ -719,7 +721,7 @@ impl Ui {
         row()
             .key(format!("halves-header-{which}"))
             .w_full()
-            .h(28.0)
+            .h(self.spacing.row)
             .px(self.spacing.s4)
             .gap(self.spacing.s2)
             .center_y()
@@ -777,12 +779,18 @@ impl Ui {
             Fit::Stacked => col()
                 .w_full()
                 .child(row().w_full().min_h(STACK_HEAD).center_y().child(name.wrap()))
-                .child(row().w_full().min_h(36.0).center_y().child(control)),
+                .child(row().w_full().min_h(self.spacing.setting_row).center_y().child(control)),
             Fit::Compact => {
                 let name = name.grow(1.0).min_w(self.row_label_width(label));
-                row().w_full().min_h(36.0).gap(self.spacing.s6).center_y().child(name).child(control)
+                row().w_full().min_h(self.spacing.setting_row).gap(self.spacing.s6).center_y().child(name).child(control)
             }
-            Fit::Aligned => row().w_full().min_h(36.0).gap(self.spacing.s6).center_y().child(name.grow(1.0).min_w(0.0)).child(control),
+            Fit::Aligned => row()
+                .w_full()
+                .min_h(self.spacing.setting_row)
+                .gap(self.spacing.s6)
+                .center_y()
+                .child(name.grow(1.0).min_w(0.0))
+                .child(control),
         };
         let mut setting = col().key(key.to_owned()).w_full().px(self.spacing.s4).py(self.spacing.s2).gap(self.spacing.s1).child(line);
         for (note, tone) in notes {
@@ -1020,7 +1028,13 @@ impl Ui {
 
     /// A card's row holding only `text`, muted: what a list without entries says in their place.
     pub fn muted_row(&self, key: &str, text: &str) -> El {
-        row().key(key.to_owned()).w_full().min_h(36.0).px(self.spacing.s4).center_y().child(self.caption(text.to_owned()))
+        row()
+            .key(key.to_owned())
+            .w_full()
+            .min_h(self.spacing.setting_row)
+            .px(self.spacing.s4)
+            .center_y()
+            .child(self.caption(text.to_owned()))
     }
 
     /// The App icon as it is now, small: one icon (`None` its half), or the Light one's and the

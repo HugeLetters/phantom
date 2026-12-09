@@ -133,9 +133,9 @@ impl Ui {
                 .radius(k.radius.sm)
                 .center_y()
                 .child(match r.icon {
-                    Some(i) => icon(self.icon(i), 14.0).key("icon").color(c.icon_base).a11y_hidden(),
+                    Some(i) => icon(self.icon(i), self.spacing.palette_icon).key("icon").color(c.icon_base).a11y_hidden(),
                     // An empty slot the icon's size.
-                    None => el().w(14.0).h(14.0),
+                    None => el().w(self.spacing.palette_icon).h(self.spacing.palette_icon),
                 })
                 .child(text(r.label).key("label").font(k.ty.ui_compact).color(c.text_base).truncate().shrink())
                 .on_press_tx(move |s: &mut S, tx: &mut Tx| pick(s, i, tx))

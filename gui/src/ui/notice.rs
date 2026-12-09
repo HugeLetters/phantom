@@ -68,9 +68,9 @@ impl Ui {
         let k = &self.k;
         let ink = self.tone_color(tone);
         el().key("notice-count")
-            .h(16.0)
-            .min_w(26.0)
-            .px(9.0)
+            .h(self.spacing.count_h)
+            .min_w(self.spacing.count_min_w)
+            .px(self.spacing.count_pad)
             .radius(8.0)
             .center()
             .fill(self.colors.count_fill(tone))

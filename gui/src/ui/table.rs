@@ -104,8 +104,8 @@ impl Ui {
             .label(label)
             .w(TOGGLE_BUTTON.0 - 2.0)
             .h(TOGGLE_BUTTON.1 - 2.0)
-            .mx(1.0)
-            .my(1.0)
+            .mx(self.spacing.toggle_inset)
+            .my(self.spacing.toggle_inset)
             .center()
             .fill(c.bg_button_neutral)
             // Around the fill, not over it, so it takes in the row's own color (selected, hovered).
