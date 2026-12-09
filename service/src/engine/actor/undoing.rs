@@ -641,6 +641,7 @@ impl Actor {
             replaced: Default::default(),
             meter: seeding::Meter::new(record.round),
             unnoted: None,
+            last_read: Default::default(),
             asked: false,
             aside: None,
             before_check: None,

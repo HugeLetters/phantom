@@ -78,7 +78,7 @@ fn found(file: &Expected, note: Option<&Note>) -> Found {
     let at = there.map(|m| Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() });
     let noted = notes::noted(note, there.map(Identity::of).as_ref());
     let links = meta.as_ref().map_or(1, |m| m.nlink());
-    Found { file: file.clone(), at, links, taken: meta.is_some_and(|m| !m.is_file()), noted, shared: 0 }
+    Found { file: file.clone(), at, links, taken: meta.is_some_and(|m| !m.is_file()), noted, shared: 0, changed: false }
 }
 
 /// What `check` finds of the files, if the destination is still reachable after it: one that goes

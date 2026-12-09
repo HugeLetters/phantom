@@ -6085,6 +6085,7 @@ mod oracle;
 mod padded;
 mod pausing;
 mod renaming;
+mod resume_changed;
 mod start;
 mod stubs;
 mod undo_place;

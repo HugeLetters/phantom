@@ -424,6 +424,10 @@ pub(super) struct Torrent {
     /// What librqbit reads of it since its last add, until that's over and the files a check read are
     /// noted ([`check_over`]).
     pub(super) unnoted: Option<Unnoted>,
+    /// Each file (by index) as it was before the last read of it that was noted, a check's or a re-check's
+    /// ([`notes::Before`]); `None`: nothing was there. What a size check tells a change by (rule 2,
+    /// [`Found::changed`](files::Found::changed)). Memory only: none since a start has nothing to compare.
+    last_read: BTreeMap<usize, Option<lifecycle::disk::Stamp>>,
     /// The check due or under way is one the person asked for, by Check or by Resume: the add that
     /// checks takes it ([`Unnoted::asked`]). Not kept across a restart.
     pub(super) asked: bool,
@@ -564,6 +568,7 @@ impl Actor {
                 there: BTreeSet::new(),
                 replaced: BTreeSet::new(),
                 unnoted: None,
+                last_read: BTreeMap::new(),
                 asked: false,
                 aside: None,
                 before_check: None,
@@ -1363,6 +1368,8 @@ impl Actor {
                     // What it read is noted as it was before it read (rule 10): a write under way while it read
                     // then differs at the next compare.
                     keep_notes(torrent, self.coarse, Notes::All, &added.before);
+                    let files = torrent.record.info.as_ref().map_or(0, |i| i.files.len());
+                    torrent.last_read = (0..files).map(|i| (i, added.before.get(&i).copied())).collect();
                     #[cfg(test)]
                     if let Some(noted) = self.on_noted.take() {
                         noted();
@@ -1787,6 +1794,7 @@ impl Actor {
         tracing::info!(id, ?edited, fails = ?recheck.fails, ?judged, "checked again the pieces of files edited since they were noted");
         let coarse = self.coarse;
         let torrent = self.torrents.get_mut(&id).expect("just found");
+        torrent.last_read.extend(edited.union(&off).map(|&i| (i, before.get(&i).copied())));
         torrent.record.notes.retain(|i, _| !edited.contains(i) || judged.own.contains(i));
         keep_notes(torrent, coarse, Notes::Of(judged.own.clone()), &before);
         #[cfg(test)]
@@ -2164,6 +2172,9 @@ impl Actor {
                 if let Some(as_kept) = as_kept {
                     (disk.as_kept, disk.pieces) = (as_kept, self.pieces_at_hand(torrent));
                 }
+                for (i, found) in &mut disk.files {
+                    found.changed = torrent.last_read.get(i).is_some_and(|read| *read != found.at);
+                }
                 Some(Observation::Files(disk))
             }
         }
@@ -2406,6 +2417,7 @@ impl Actor {
             meter: seeding::Meter::new(record.round),
             // Its first check, librqbit's as it adds it.
             unnoted: Some(Unnoted::new()),
+            last_read: BTreeMap::new(),
             asked: false,
             aside: None,
             before_check: None,

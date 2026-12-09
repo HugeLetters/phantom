@@ -72,8 +72,9 @@ that matches (a piece made of zero bytes alone proves nothing, as any file of ze
 into. Its Status reads **Files don't match** while any file doesn't, else **Missing files** for
 those gone; the details pane marks each file "Doesn't match" or "Missing". No notice is told, then
 or at a launch: the row and the pane say it. **Check** checks it again, **Replace** puts
-the torrent's own in their place, **Reveal in Finder** shows them, and **Resume** downloads only the
-files gone, so it stops here again while the others don't match. **Delete** moves to the Trash only
+the torrent's own in their place, **Reveal in Finder** shows them, and **Resume** asks to Replace;
+once one of those files, or a missing one, changed since it was last read and is its full size, it
+checks instead. **Delete** moves to the Trash only
 the files that are the torrent's, and leaves the others where they are; so does **Move to…**, or
 **Rename…**, which takes only the torrent's own: the person's stay where they are, and at the new place
 they're **Missing files**, which **Resume** checks and downloads. An add over files that don't match,
@@ -209,7 +210,7 @@ running downloads whatever is missing; a paused or done one stays so.
 _Avoid_: recheck, verify, force recheck
 
 **Replace**:
-One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and Resume will). Its tooltip: "Your files go to the Trash, and the torrent's own are downloaded in their place." For a torrent whose **Files don't match**: each
+One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip: "Your files go to the Trash, and the torrent's own are downloaded in their place." For a torrent whose **Files don't match**: each
 file at its paths that isn't its own goes to the Trash (nothing is erased; Finder's Put Back brings it
 back), an empty one is made in its place for the torrent, and the torrent is checked: wanted running,
 it downloads them from nothing; paused, it stays paused. Refused, saying its files match, anywhere

@@ -28,6 +28,13 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    torrent's file, or shorter than what Phantom had of it. Phantom doesn't guess whether a crash or
    you changed it, and nothing resumes into it by itself (#903).
 
+   **Resume looks for a change first.** At *Files don't match*, if a file that didn't match, or a
+   missing one, changed since Phantom last read it and is now the torrent's full size, Resume checks
+   the torrent instead of asking, and the Check decides as always. Nothing happens until you press
+   Resume. A file Phantom hasn't read since it started has nothing to compare with, so Resume asks.
+   The cost: a copy that gives the file its full size first and is still writing as you press is
+   downloaded into, as after pressing Check.
+
    **Replace keeps every piece that still matches.** Before your file goes to the Trash, Phantom
    copies each of its pieces that still matches into the torrent's new file, and downloads only the
    rest:
@@ -74,7 +81,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 4. **Resume is Check, then download.** On a halted or paused torrent, Resume checks it and downloads what's
    missing. At Files don't match, Resume asks: *"Some files aren't this torrent's. Replace
    your files with the torrent's? Yours go to the Trash."* That's the only way in. There's no menu
-   item for it.
+   item for it. It doesn't ask once a file changed since Phantom read it (rule 2): then it checks.
 
 5. **A Check decides from what it reads now.** It remembers nothing per file from earlier checks.
    Cancelling a Check puts the torrent back as it was before, unless a file changed since Phantom

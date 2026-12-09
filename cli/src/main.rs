@@ -40,7 +40,7 @@ enum Command {
         id: TorrentId,
     },
     /// Start a torrent; one that's missing files checks them first and downloads them again. One whose
-    /// files don't match asks first: --replace says yes
+    /// files don't match asks first (--replace says yes), unless one changed since: then it's checked
     Resume {
         id: TorrentId,
         /// Replace the files that aren't the torrent's: yours go to the Trash, and it downloads its own

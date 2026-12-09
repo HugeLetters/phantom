@@ -110,12 +110,21 @@ pub struct Found {
     pub noted: Noted,
     /// Its bytes in pieces it shares with other files: librqbit can't have those without them.
     pub shared: u64,
+    /// What's at its path isn't as the last read of it found it (`at` differs, or nothing was there).
+    /// Only the engine and the fake know; false unless they say so, and for a file never read.
+    pub changed: bool,
 }
 
 impl Found {
     /// What's at `file`'s path: a file with one name, or nothing.
     pub fn of(file: Expected, at: Option<Stamp>) -> Self {
-        Self { file, at, links: 1, taken: false, noted: Noted::None, shared: 0 }
+        Self { file, at, links: 1, taken: false, noted: Noted::None, shared: 0, changed: false }
+    }
+
+    /// A file of the torrent's full size is there, changed since it was last read: one a Resume at Files
+    /// don't match checks instead of asking (rule 2).
+    pub fn changed_to_full_size(&self) -> bool {
+        self.changed && self.at.is_some_and(|at| at.len == self.file.size_bytes)
     }
 
     /// It isn't on disk as it must be (rule 3): nothing is at its path though some of it was had or
@@ -280,6 +289,7 @@ mod tests {
             file: Expected { progress_bytes: progress, ..found(0).file },
             links: 1,
             shared: 0,
+            changed: false,
         };
         assert!(!none(0, false, false).is_missing(), "never had nor made: made as it starts");
         assert!(none(1, false, false).is_missing());
