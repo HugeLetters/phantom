@@ -1,6 +1,7 @@
 //! `phantom`: the command line client. Parses arguments, makes requests through `client` and
 //! prints the answers.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -8,8 +9,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use client::setting::{self, ValueProblem};
 use client::{Client, Failure, display};
 use proto::{
-    AddSource, Clash, Details, Direction, FileName, Priority, Refusal, SeedingLimit, Setting, Settings, TorrentCommand, TorrentId,
-    TorrentInfo, TorrentRefusal,
+    AddSource, Clash, Details, Direction, FileName, FilePath, Priority, Refusal, SeedingLimit, Setting, Settings, TorrentCommand,
+    TorrentId, TorrentInfo, TorrentRefusal,
 };
 
 #[derive(Parser)]
@@ -106,8 +107,34 @@ enum Command {
         #[arg(long, value_enum)]
         clash: Option<ClashArg>,
     },
-    /// Undo the last Remove, Delete, Move to Trash or Rename (up to 20): the torrents come back as
-    /// they were, Delete's files out of the Trash, where they were, and a Rename's old name
+    /// Move files of a torrent into FOLDER inside the torrent's own folder ("" for its top), keeping
+    /// their names: FILE is an index `files` lists. Each is renamed where it goes, never copied, and the
+    /// torrent keeps what it had; one missing stays missing there, and a file of yours at its old path
+    /// stays where it is. Anything else at a new path refuses it unless --clash says what to do with it.
+    /// `phantom undo` moves them back
+    MoveFiles {
+        id: TorrentId,
+        folder: String,
+        #[arg(required = true, num_args = 1.., value_name = "FILE")]
+        files: Vec<usize>,
+        /// What to do with files at the new paths, as move's --clash: they are asked for first, and
+        /// the answer holds for those only
+        #[arg(long, value_enum)]
+        clash: Option<ClashArg>,
+    },
+    /// Give a file of a torrent a new name where it is, in its folder: FILE is an index `files` lists.
+    /// As move-files does, for one file. `phantom undo` renames it back
+    RenameFile {
+        id: TorrentId,
+        file: usize,
+        name: String,
+        /// What to do with a file at the new name, as move's --clash
+        #[arg(long, value_enum)]
+        clash: Option<ClashArg>,
+    },
+    /// Undo the last Remove, Delete, Move to Trash, Rename or file move (up to 20): the torrents come
+    /// back as they were, Delete's files out of the Trash, where they were, a Rename's old name, and
+    /// files moved in a torrent back where they were
     Undo,
     /// List a torrent's files with their progress, size and priority
     Files {
@@ -243,7 +270,15 @@ fn main() -> Result<()> {
             let to = client::absolute(&folder)?;
             moves(&mut client, &ids, to, clash.map(ClashArg::choice), name)?;
         }
-        Command::Rename { id, name, clash } => renames(&mut client, id, rename(name)?, clash.map(ClashArg::choice))?,
+        Command::Rename { id, name, clash } => answered(&mut client, id, rename(name)?, clash.map(ClashArg::choice))?,
+        Command::MoveFiles { id, folder, files, clash } => {
+            let to = into_folder(&client.details(id)?, &folder, &files)?;
+            answered(&mut client, id, TorrentCommand::PlaceFiles { to, clash: None }, clash.map(ClashArg::choice))?;
+        }
+        Command::RenameFile { id, file, name, clash } => {
+            let to = renamed_file(&client.details(id)?, file, name)?;
+            answered(&mut client, id, TorrentCommand::PlaceFiles { to, clash: None }, clash.map(ClashArg::choice))?;
+        }
         // Of a selection, each torrent that didn't come back says why, and then how many: a partial
         // failure, as a Remove's is.
         Command::Undo => {
@@ -354,23 +389,62 @@ fn rename(name: String) -> Result<TorrentCommand> {
     Ok(TorrentCommand::Rename { name, clash: None })
 }
 
-/// `rename` of torrent `id`, a Rename: with `choice`, a clash it's refused with is answered for
-/// what was found then, and only that (#270), and it's sent again; without, the refusal says how.
-fn renames(client: &mut Client, id: TorrentId, rename: TorrentCommand, choice: Option<Clash>) -> Result<()> {
-    let refused = match client.command(id, rename.clone()) {
+/// `command` to torrent `id`, a Rename or a Place of files (#358): with `choice`, a clash it's refused
+/// with is answered for what was found then, and only that (#270), and it's sent again; without, the
+/// refusal says how.
+fn answered(client: &mut Client, id: TorrentId, command: TorrentCommand, choice: Option<Clash>) -> Result<()> {
+    let refused = match client.command(id, command.clone()) {
         Ok(()) => return Ok(()),
         Err(refused) => refused,
     };
-    let (TorrentCommand::Rename { name, .. }, Failure::Refused(Refusal::Torrent { why: TorrentRefusal::Clash { files }, .. })) =
-        (rename, &refused)
-    else {
+    let Failure::Refused(Refusal::Torrent { why: TorrentRefusal::Clash { files }, .. }) = &refused else {
         return Err(refused.into());
     };
     let Some(choice) = choice else {
         anyhow::bail!("{refused}: pass --clash use-existing to keep them, or --clash replace to put its own over them")
     };
     let clash = Some(proto::Answered { choice, found: files.clone() });
-    Ok(client.command(id, TorrentCommand::Rename { name, clash })?)
+    let again = match command {
+        TorrentCommand::Rename { name, .. } => TorrentCommand::Rename { name, clash },
+        TorrentCommand::PlaceFiles { to, .. } => TorrentCommand::PlaceFiles { to, clash },
+        other => other,
+    };
+    Ok(client.command(id, again)?)
+}
+
+/// Each of the torrent's `files` (indices as listed) into `folder` in its own folder ("" or "." for its
+/// top), under its name: a Place (#358), or why `folder` isn't one there.
+fn into_folder(details: &Details, folder: &str, files: &[usize]) -> Result<BTreeMap<usize, FilePath>> {
+    let folder = folder.trim_matches('/');
+    let folder = if folder.is_empty() || folder == "." { None } else { Some(folder_path(folder)?) };
+    files
+        .iter()
+        .map(|&index| {
+            let name = listed_file(details, index)?.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let path = match &folder {
+                Some(folder) => format!("{folder}/{name}"),
+                None => name,
+            };
+            Ok((index, folder_path(&path)?))
+        })
+        .collect()
+}
+
+/// The torrent's file `index` (as listed) under `name` in its folder, where it is: a Place (#358).
+fn renamed_file(details: &Details, index: usize, name: String) -> Result<BTreeMap<usize, FilePath>> {
+    let name = FileName::new(name).map_err(|p| anyhow::anyhow!("{}", display::name_problem(p)))?;
+    let path = listed_file(details, index)?.path.with_file_name(name.as_str());
+    Ok([(index, folder_path(&path.to_string_lossy())?)].into())
+}
+
+fn listed_file(details: &Details, index: usize) -> Result<&proto::File> {
+    let none = || Failure::Refused(Refusal::Torrent { id: details.id, why: TorrentRefusal::NoFile { index } });
+    details.files.iter().find(|f| f.index == index).ok_or_else(|| none().into())
+}
+
+/// `path` in a torrent's own folder, or why it can't be one.
+fn folder_path(path: &str) -> Result<FilePath> {
+    FilePath::new(path).map_err(|p| anyhow::anyhow!("{}", display::name_problem(p)))
 }
 
 /// A Move for each of `ids` (each once, in the order given) into `to`: as [`commands`] tells, but
@@ -531,7 +605,10 @@ fn print_files(details: &Details) {
             done,
             display::bytes(f.size_bytes),
             display::priority(f.priority).to_lowercase(),
-            f.path.display(),
+            match &f.original {
+                Some(was) => format!("{} (was {})", f.path.display(), was.display()),
+                None => f.path.display().to_string(),
+            },
         );
     }
 }
@@ -726,5 +803,51 @@ mod tests {
             };
             prop_assert_eq!(on_off(&format!("{before}{text}")), expected);
         }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use clap::Parser;
+    use proto::{Details, File, FilePath, Priority};
+
+    use super::{Cli, Command, into_folder, renamed_file};
+
+    fn details() -> Details {
+        let file = |index, path: &str| File {
+            original: None,
+            index,
+            path: path.into(),
+            size_bytes: 1,
+            progress_bytes: Some(1),
+            priority: Priority::Normal,
+            missing: false,
+            mismatched: false,
+            on_disk: true,
+        };
+        Details { id: 3, files: vec![file(0, "e01.mkv"), file(1, "S1/e02.mkv")], location: proto::AbsolutePath::new("/d/Show").unwrap() }
+    }
+
+    fn at(places: &[(usize, &str)]) -> std::collections::BTreeMap<usize, FilePath> {
+        places.iter().map(|(i, p)| (*i, FilePath::new(*p).unwrap())).collect()
+    }
+
+    /// #358: `move-files ID FOLDER FILE…` places each file, by its listed index, in FOLDER under its name
+    /// ("" for the torrent's top); `rename-file ID FILE NAME` renames one where it is. A folder or a name a
+    /// file can't have, or a file the torrent hasn't, is refused before anything is sent.
+    #[test]
+    fn move_files_and_rename_file_place_files_by_their_index() {
+        let cli = Cli::try_parse_from(["phantom", "move-files", "3", "Season 1", "0", "1", "--clash", "replace"]).unwrap();
+        let Command::MoveFiles { id, folder, files, clash } = cli.command else { panic!("a move-files") };
+        assert_eq!((id, files, clash.is_some()), (3, vec![0, 1], true));
+        assert_eq!(into_folder(&details(), &folder, &[0, 1]).unwrap(), at(&[(0, "Season 1/e01.mkv"), (1, "Season 1/e02.mkv")]));
+        assert_eq!(into_folder(&details(), "", &[1]).unwrap(), at(&[(1, "e02.mkv")]));
+        assert_eq!(into_folder(&details(), "a/../b", &[0]).unwrap_err().to_string(), "A name can't be “.” or “..”");
+        assert!(into_folder(&details(), "x", &[7]).is_err(), "no file 7");
+
+        let cli = Cli::try_parse_from(["phantom", "rename-file", "3", "1", "Pilot.mkv"]).unwrap();
+        let Command::RenameFile { file, name, .. } = cli.command else { panic!("a rename-file") };
+        assert_eq!(renamed_file(&details(), file, name).unwrap(), at(&[(1, "S1/Pilot.mkv")]));
+        assert_eq!(renamed_file(&details(), 0, "a/b".into()).unwrap_err().to_string(), "A name can't contain “/”");
     }
 }
