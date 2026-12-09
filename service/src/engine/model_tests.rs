@@ -1260,7 +1260,9 @@ impl Model {
                     if unstubbed && !p.unavailable {
                         if !p.checking {
                             p.asked = true;
+                            let was = p.asked_from();
                             p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
+                            p.was = was;
                         }
                         return Answer::Ok;
                     }
@@ -4968,6 +4970,23 @@ fn a_resume_after_the_persons_file_taken_at_a_move_went_downloads_without_a_chec
         Add { pack: Some(0), paused: true },
         Burst(vec![PutAway { pack: 0, file: 0, what: OnDisk::Other }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
         Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Resume(0)]),
+    ]);
+}
+
+/// #773 (`cc d4a6d4cc…`): a seeding torrent's file found not its own is set Off, which stubs it, then
+/// Normal again, which checks the torrent as the person's Check does. Cancelled, that check puts it back
+/// as it was before (rule 5): Seeding, whose add-back checks it in full for the file no note names
+/// (#393). The model had it Unchecked, as for a check Phantom starts itself.
+#[test]
+fn a_cancelled_check_of_a_file_set_normal_again_from_its_stub_puts_back_what_it_was() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 1 }, Check(0)]),
+        HoldChecks,
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
+        CancelCheck(0),
     ]);
 }
 
