@@ -175,6 +175,18 @@ pub fn plan(location: &Path, files: &[PathBuf], single: bool) -> Plan {
     Plan { location: location.to_owned(), items }
 }
 
+/// `plan` with the torrent's stubs too: each of `files` that's a real file in `phantoms` (its Phantom's
+/// folder, outside its own), reached through real folders only. Each goes as a file does, in the order of
+/// `files` (the folder first); `phantoms` holds only Phantom's own, so it's tidied after.
+pub fn with_stubs(plan: Plan, phantoms: &Path, files: &[PathBuf]) -> Plan {
+    let mut items = plan.items;
+    items.extend(files.iter().filter(|f| f.starts_with(phantoms) && reached(phantoms, f)).cloned());
+    let at: std::collections::HashMap<&PathBuf, usize> = files.iter().enumerate().map(|(i, f)| (f, i)).collect();
+    // Not a file of the torrent's (its folder whole): first.
+    items.sort_by_key(|item| at.get(item).copied());
+    Plan { items, ..plan }
+}
+
 /// What to trash of the files `chosen` (a subset of a torrent's `files`) at `location`: each that's
 /// a real file reached through real folders only, and, for a torrent of one file (`single`), the
 /// file at `location` itself. Never the folder, which holds the torrent's other files, and never

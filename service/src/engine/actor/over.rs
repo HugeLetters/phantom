@@ -59,7 +59,7 @@ impl Actor {
         let hash = record.info_hash.clone();
         let destination = record.destination.to_path_buf();
         let layout = record.info.as_ref().and_then(reuse::Layout::of);
-        let ToTrash { location, files: paths, single } = to_trash(record).context("a torrent with info has its files")?;
+        let ToTrash { location, files: paths, single, .. } = to_trash(record).context("a torrent with info has its files")?;
         let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
         let (trash, storage) = (self.trash.clone(), self.guard.storage().clone());
         self.over_trashing.spawn_blocking(move || {

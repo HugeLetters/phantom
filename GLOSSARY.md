@@ -131,10 +131,11 @@ vanished), and one of the person's there is checked, Files don't match.
 _Avoid_: wanted, skipped, selected, included
 
 **Phantom's folder**:
-A hidden folder, `.phantom`, for Phantom's own files beside a torrent's, on the same drive: in a
-torrent's own folder (it moves and goes with it), or for a torrent of one file in its destination,
-under the torrent's info hash. A Delete takes it with the torrent's files, a Remove deletes the
-torrent's, and it's removed once empty. It's never "a file of yours", and no torrent may name it.
+A hidden folder, `.phantom`, for Phantom's own files beside a torrent's, on the same drive: in the
+torrent's destination, under its info hash (`<destination>/.phantom/<info hash>/`), whatever the number
+of its files; never inside the torrent's own folder. A Move carries it to the new destination, a Delete
+takes the torrent's to the Trash, a Remove deletes them, and it's removed once empty. It's never "a
+file of yours", and no torrent may name it.
 _Avoid_: hidden folder, cache, temp folder
 
 **Stub**:

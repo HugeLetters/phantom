@@ -57,8 +57,8 @@ can't serve, and not to change the fork.
 
 **An Off file that isn't the torrent's has a stub (amended 2026-12-05, #912).** Whenever the file at an
 Off file's path isn't the torrent's (changed since noted, gone, or never there), its torrent's file is
-a stub in Phantom's folder (`.phantom`, hidden, in the torrent's own folder, or for a torrent of one file
-`<destination>/.phantom/<info hash>/`): librqbit reads and writes the stub, so the Off file's part of a
+a stub in Phantom's folder (`<destination>/.phantom/<info hash>/`, hidden, never in the torrent's own
+folder: one layout for any number of files, #1002): librqbit reads and writes the stub, so the Off file's part of a
 piece it shares with a Normal file is downloaded there, and the person's file is never touched. A file
 that changed is read piece by piece first: the pieces that still match stay offered (copied into the
 stub), the rest are let go of; one that still reads as the torrent's stays where it is, noted anew. The

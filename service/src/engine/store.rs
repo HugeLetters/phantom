@@ -38,8 +38,8 @@ use super::trash::Trashed;
 use super::undo::Stash;
 
 const FILE: &str = "records.db";
-/// Phantom's folder in a torrent's own folder, or its destination: the stubs, and any other file of
-/// Phantom's own beside the torrent's ([`Record::phantom_folder`]).
+/// Phantom's folder in a destination: the stubs, and any other file of Phantom's own beside the
+/// torrent's ([`Record::phantom_folder`]). Never in a torrent's own folder.
 pub const PHANTOM: &str = ".phantom";
 /// A database that couldn't be read, kept as it was (with a number when one is there already).
 const INVALID: &str = "records.invalid";
@@ -529,15 +529,12 @@ impl Record {
         info.files.iter().map(|f| folder.join(self.file_path(f))).collect()
     }
 
-    /// Phantom's folder for this torrent (`.phantom`, hidden, on the drive its files are on): inside its
-    /// own folder for a torrent of several files, so it moves and goes with it; else in its destination,
-    /// under its info hash, as other torrents' files may share that folder.
+    /// Phantom's folder for this torrent: `<destination>/.phantom/<info hash>` (hidden, on the drive its
+    /// files are on), whatever the number of its files, under its info hash as other torrents' stubs share
+    /// `.phantom`. Never inside the torrent's own folder, which holds only what the torrent names (#1002).
     pub fn phantom_folder(&self) -> Option<PathBuf> {
-        let info = self.info.as_ref()?;
-        Some(match info.single() {
-            true => self.destination.join(PHANTOM).join(&self.info_hash),
-            false => self.output_folder()?.join(PHANTOM),
-        })
+        self.info.as_ref()?;
+        Some(self.destination.join(PHANTOM).join(&self.info_hash))
     }
 
     /// File `index`'s stub in Phantom's folder: the file's path inside it, as in the torrent's own folder.

@@ -183,6 +183,10 @@ pub fn new_path(path: &Path, name: Option<&str>) -> PathBuf {
 /// `path` inside a destination with its first part, the torrent's own folder or its one file,
 /// named `name` instead.
 fn named(path: &Path, name: &str) -> PathBuf {
+    // A stub's, in Phantom's folder, is the torrent's whatever its folder is called.
+    if path.starts_with(super::store::PHANTOM) {
+        return path.to_owned();
+    }
     std::iter::once(std::ffi::OsStr::new(name)).chain(path.components().skip(1).map(|c| c.as_os_str())).collect()
 }
 
