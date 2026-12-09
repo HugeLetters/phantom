@@ -3232,7 +3232,6 @@ async fn a_pause_of_a_torrent_on_another_drive_is_answered_while_one_doesnt_answ
     let (engine, stalls, _, elsewhere) = on_two_drives(dir.path()).await;
     let patience = super::drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
     let stall = stalled(&stalls, patience).await;
-    // Sent while the engine may still wait on its first question to the drive.
     // The first may come while the engine still waits on its first question to the drive; once silent,
     // every later question is answered at once.
     for command in [TorrentCommand::Pause, TorrentCommand::Resume, TorrentCommand::Pause] {
