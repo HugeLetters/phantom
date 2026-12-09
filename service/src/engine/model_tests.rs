@@ -4314,11 +4314,22 @@ impl Sut {
         }))
     }
 
-    /// Waits, while file `file` of torrent `id` is set Off and still to be read (rule 6: changed since noted,
-    /// or never noted), until it's read and let go of, or two size checks have passed once a file written
-    /// as the wait began could be read. The model reads such a file as it's set Off, or written while Off;
-    /// the engine doesn't vouch for one written within `files::WRITE_LAG` and reads it at a later pass,
-    /// which setting it Normal at once ends, leaving the person's file unnoted (#773 `c02e4df0`).
+    /// Waits, while a file set Off of a torrent the model has is still to be read (rule 6: changed since
+    /// noted, or never noted), until it's read and let go of, or two size checks have passed once a file
+    /// written as the wait began could be read. The model reads such a file as it's set Off, or written
+    /// while Off; the engine doesn't vouch for one written within `files::WRITE_LAG` and reads it at a
+    /// later pass. The next step may end that pass first: set Normal, the person's file is left unnoted
+    /// (#773 `c02e4df0`); moved away by a Relocate, it's never read at its path, and a Move finds it
+    /// at the target unnoted, a clash (#1000).
+    fn off_reads_settled(&self, model: &Model) {
+        for (&id, t) in &model.torrents {
+            if let Torrent::Pack(p) = t {
+                (0..FILES).filter(|&f| p.off[f]).for_each(|f| self.off_read_settled(id, f));
+            }
+        }
+    }
+
+    /// [`Sut::off_reads_settled`] for file `file` of torrent `id`.
     fn off_read_settled(&self, id: TorrentId, file: usize) {
         let state = || {
             self.rt.block_on(self.engine().inspect(move |actor| {
@@ -4572,7 +4583,6 @@ impl StateMachineTest for EngineModel {
             }
             Step::Delete(id) => ok(sut.call(engine.command(*id, TorrentCommand::Delete))),
             Step::SetPriority { id, file, priority } => {
-                sut.off_read_settled(*id, *file);
                 ok(sut.call(engine.command(*id, TorrentCommand::SetPriority { files: vec![*file], priority: *priority })))
             }
             // Waits at the gate after its first file, as a Delete does.
@@ -4822,6 +4832,7 @@ impl StateMachineTest for EngineModel {
         ) {
             sut.size_check_from_now(model.checks_held);
         }
+        sut.off_reads_settled(model);
         sut.let_go_settled();
         sut.settle(model);
         assert_eq!(sut.offered_off_gone(), [], "rule 6: librqbit offers no piece of a file set Off and gone, after {step:?}");
@@ -5041,6 +5052,22 @@ fn a_file_put_back_then_set_off_and_normal_at_once_is_read_while_off() {
     let add = Add { pack: Some(1), paused: true };
     replay(&[add.clone(), put_back.clone(), off.clone(), normal.clone()]);
     replay(&[add, off, put_back, normal]);
+}
+
+/// #1000 (`cc ecaae06c…`): a file put back by hand, set Off, then its folder moved in Finder and the
+/// torrent moved after it. The model reads the file as it's set Off and finds it the torrent's (rule 6),
+/// so the Move uses it as it is at the target (rule 7). The engine reads it at a later pass, which the
+/// Relocate came before: unread, it was the person's file at the target, a clash. The harness lets that
+/// pass come after every step (`Sut::off_reads_settled`), as for a Normal (#773 `c02e4df0`).
+#[test]
+fn an_off_file_put_back_is_read_before_its_folder_moves() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        PutBack { pack: 1, file: 2 },
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        Burst(vec![Relocate { pack: 1 }, Move(0)]),
+    ]);
 }
 
 /// Rule 10 for a destination that comes back: nothing differs from the notes, so the torrent resumes from
