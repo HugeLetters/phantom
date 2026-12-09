@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use proto::{AbsolutePath, TorrentId};
+use proto::{AbsolutePath, FilePath, TorrentId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -169,6 +169,12 @@ pub struct Saved {
     /// and writes the stub instead ([`Record::stub_path`]), and the person's file is never touched.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub stubs: BTreeSet<usize>,
+    /// Its files placed away from their info's paths by Move to Folder… or Rename… (#358), by
+    /// librqbit's index: each one's path inside the torrent's own folder, which a Move or Rename of the
+    /// torrent carries along. Sparse: a file not in it is where its info puts it. Never set for a
+    /// torrent of one file, which has no folder ([`Record::file_path`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<usize, FilePath>,
 }
 
 /// A move under way, as the record keeps it.
@@ -230,6 +236,7 @@ pub struct Record {
     pub moving: Option<Moving>,
     pub notes: BTreeMap<usize, Note>,
     pub stubs: BTreeSet<usize>,
+    pub layout: BTreeMap<usize, FilePath>,
 }
 
 /// The files a torrent gets (those Normal).
@@ -362,6 +369,7 @@ impl Record {
             moving,
             notes,
             stubs,
+            layout,
         } = saved;
         let gets = match normal {
             Some(only) => Gets::Only(only),
@@ -388,6 +396,7 @@ impl Record {
             moving,
             notes,
             stubs,
+            layout,
         }
     }
 
@@ -421,6 +430,7 @@ impl Record {
             moving: None,
             notes: BTreeMap::new(),
             stubs: BTreeSet::new(),
+            layout: BTreeMap::new(),
         }
     }
 
@@ -448,6 +458,7 @@ impl Record {
             moving: self.moving.clone(),
             notes: self.notes.clone(),
             stubs: self.stubs.clone(),
+            layout: self.layout.clone(),
         }
     }
 
@@ -486,9 +497,15 @@ impl Record {
         })
     }
 
-    /// File `f`'s path in its folder ([`Record::output_folder`]): as its info names it, but the
-    /// file of a torrent of one file, which is the torrent, under the name it has on disk.
-    pub fn file_path(&self, f: &FileOf) -> PathBuf {
+    /// File `index`, `f`, at its path in its folder ([`Record::output_folder`]): where Move to Folder… or
+    /// Rename… placed it (#358), else as its info names it ([`Record::info_path`]).
+    pub fn file_path(&self, index: usize, f: &FileOf) -> PathBuf {
+        self.layout.get(&index).map_or_else(|| self.info_path(f), FilePath::to_path_buf)
+    }
+
+    /// File `f`'s path in its folder as its info names it, wherever it's placed: but the file of a
+    /// torrent of one file, which is the torrent, under the name it has on disk.
+    pub fn info_path(&self, f: &FileOf) -> PathBuf {
         match (&self.on_disk, self.info.as_ref().is_some_and(Info::single)) {
             (Some(renamed), true) => PathBuf::from(renamed),
             (Some(_) | None, _) => f.path.clone(),
@@ -500,7 +517,7 @@ impl Record {
         let info = self.info.as_ref()?;
         let folder = self.output_folder()?;
         Some(match &info.files[..] {
-            [only] => folder.join(self.file_path(only)),
+            [only] => folder.join(self.file_path(0, only)),
             _ => folder,
         })
     }
@@ -526,7 +543,7 @@ impl Record {
     /// Each file's own path, by index: where the person sees it, whether it's stubbed or not.
     pub fn own_paths(&self) -> Vec<PathBuf> {
         let (Some(info), Some(folder)) = (&self.info, self.output_folder()) else { return Vec::new() };
-        info.files.iter().map(|f| folder.join(self.file_path(f))).collect()
+        info.files.iter().enumerate().map(|(i, f)| folder.join(self.file_path(i, f))).collect()
     }
 
     /// Phantom's folder for this torrent: `<destination>/.phantom/<info hash>` (hidden, on the drive its
@@ -537,10 +554,11 @@ impl Record {
         Some(self.destination.join(PHANTOM).join(&self.info_hash))
     }
 
-    /// File `index`'s stub in Phantom's folder: the file's path inside it, as in the torrent's own folder.
+    /// File `index`'s stub in Phantom's folder: its info's path inside it ([`Record::info_path`]), wherever
+    /// the file is placed in the torrent's own folder: a stub is Phantom's own and never moves with it.
     pub fn stub_path(&self, index: usize) -> Option<PathBuf> {
         let f = self.info.as_ref()?.files.get(index)?;
-        Some(self.phantom_folder()?.join(self.file_path(f)))
+        Some(self.phantom_folder()?.join(self.info_path(f)))
     }
 
     /// Each stubbed file's stub, by index ([`Record::stub_path`]).
@@ -1040,6 +1058,24 @@ mod tests {
     /// The files in `dir`, by name.
     fn names(dir: &Path) -> BTreeSet<String> {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
+    }
+
+    /// A file placed by Move to Folder… or Rename… (#358) is at its place wherever the record names a
+    /// file's path, saved and loaded back with it; its stub, Phantom's own, stays at its info's path.
+    #[test]
+    fn a_placed_file_is_at_its_place_and_its_stub_at_its_info_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let Loaded { mut store, .. } = load(dir.path());
+        let mut record = record(&mut store, &torrent(), Wants::Run);
+        record.layout = [(1, FilePath::new("Season 1/b.bin").unwrap())].into();
+        record.stubs = [1].into();
+        store.save([&record]).unwrap();
+        let record = load(dir.path()).records.remove(0);
+        let pack = Path::new("/tmp/x/pack");
+        assert_eq!(record.own_paths(), [pack.join("a.bin"), pack.join("Season 1/b.bin")]);
+        let stub = Path::new("/tmp/x/.phantom").join(&record.info_hash).join("b.bin");
+        assert_eq!(record.stub_path(1), Some(stub.clone()));
+        assert_eq!(record.paths(), [pack.join("a.bin"), stub]);
     }
 
     #[test]

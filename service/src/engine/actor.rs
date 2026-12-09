@@ -1692,8 +1692,7 @@ impl Actor {
         let folder = record.output_folder().context("a torrent with info has its folder")?;
         // Its folder and priorities known, the files set Off aren't made (#67).
         let normal: Vec<usize> = record.normal().into_iter().collect();
-        let one_file = info.single().then(|| record.on_disk.as_ref().map(PathBuf::from)).flatten();
-        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), &normal, one_file, record.stub_paths());
+        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), &normal, record.paths(), record.stubs.clone());
         let opts = AddTorrentOptions {
             paused: true,
             overwrite: true,
@@ -3130,7 +3129,7 @@ pub(super) async fn add_from(
     let all: Vec<usize> = (0..listed.info.iter_file_lengths().count()).collect();
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
-    let storage = guard.for_add(destination, output_folder.clone(), &all, None, BTreeMap::new());
+    let storage = guard.for_add(destination, output_folder.clone(), &all, paths, BTreeSet::new());
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
         paused: true,
@@ -3453,7 +3452,7 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
         .filter(|(_, f)| !f.padding)
         .map(|(index, f)| File {
             index,
-            path: record.file_path(f),
+            path: record.file_path(index, f),
             size_bytes: f.len,
             progress_bytes: Some(progress.get(index).copied().unwrap_or(0)),
             priority: if record.gets(index) { Priority::Normal } else { Priority::Off },

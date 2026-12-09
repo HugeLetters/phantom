@@ -282,6 +282,59 @@ impl From<FileName> for String {
     }
 }
 
+/// A file's path inside its torrent's own folder, where Move to Folder… or Rename… placed it (#358):
+/// relative, each part a [`FileName`] and none of Phantom's own (`.phantom`), parsed once at the edge.
+/// Written with `/` between its parts, as the record keeps it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(try_from = "String", into = "String")]
+pub struct FilePath(String);
+
+impl FilePath {
+    /// `path`, its parts split at `/`: refused with the first part's problem.
+    pub fn new(path: impl Into<String>) -> Result<Self, NameProblem> {
+        let path = path.into();
+        for part in path.split('/') {
+            FileName::new(part)?;
+            if part.to_lowercase() == ".phantom" {
+                return Err(NameProblem::Phantoms);
+            }
+        }
+        Ok(Self(path))
+    }
+
+    /// Its parts, first to last.
+    pub fn parts(&self) -> impl Iterator<Item = &str> {
+        self.0.split('/')
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn to_path_buf(&self) -> PathBuf {
+        self.parts().collect()
+    }
+}
+
+impl std::fmt::Display for FilePath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for FilePath {
+    type Error = String;
+
+    fn try_from(path: String) -> Result<Self, String> {
+        Self::new(path.clone()).map_err(|problem| format!("{path:?} isn't a path in a torrent's folder: {problem:?}"))
+    }
+}
+
+impl From<FilePath> for String {
+    fn from(path: FilePath) -> String {
+        path.0
+    }
+}
 /// What a Move does with what's already at the paths its torrent's files take in the new
 /// destination: the person's choice, once a Move refused for it says which they are. Cancel is the
 /// client's own: it doesn't send the Move again.
@@ -1887,6 +1940,32 @@ mod tests {
         }
     }
 
+    /// A placed file's path (#358) is relative, inside the torrent's own folder: each part a name, none
+    /// of Phantom's own; one that isn't never arrives.
+    #[test]
+    fn a_file_path_is_names_inside_the_torrents_folder() {
+        for (path, problem) in [
+            ("", NameProblem::Empty),
+            ("/abs", NameProblem::Empty),
+            ("a//b", NameProblem::Empty),
+            ("a/", NameProblem::Empty),
+            ("a/../b", NameProblem::Dots),
+            ("./a", NameProblem::Dots),
+            ("a/b:c", NameProblem::Colon),
+            ("a\0", NameProblem::Nul),
+            (".phantom/a", NameProblem::Phantoms),
+            ("a/.Phantom", NameProblem::Phantoms),
+            ("a/.phantom-moving-ab", NameProblem::Phantoms),
+        ] {
+            assert_eq!(FilePath::new(path), Err(problem), "{path:?}");
+            assert!(serde_json::from_value::<FilePath>(serde_json::json!(path)).is_err(), "{path:?} doesn't arrive");
+        }
+        for path in ["e01.mkv", "Season 1/e01.mkv", ".hidden/a b/日本語.mkv", ".phantoms"] {
+            let parsed = FilePath::new(path).unwrap();
+            assert_eq!(parsed.to_path_buf(), PathBuf::from(path), "{path:?}");
+            assert_eq!(serde_json::to_value(&parsed).unwrap(), serde_json::json!(path));
+        }
+    }
     #[test]
     fn a_relative_path_does_not_deserialize() {
         assert_eq!(serde_json::from_str::<AbsolutePath>(r#""/Users/me""#).unwrap(), AbsolutePath::new("/Users/me").unwrap());
