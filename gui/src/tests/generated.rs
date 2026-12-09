@@ -2105,6 +2105,16 @@ fn check_row_menu(s: &Phantom, drawn: &[Option<String>]) -> Vec<String> {
         if action.is_some_and(|a| !t.actions.does(a)) {
             continue;
         }
+        // Open and Reveal also wait for the disk look at the menu's opening (#307): a torrent
+        // with no location yet (a magnet's, before its metadata) has nothing to show.
+        let looked = match action {
+            Some(Do::Open) => s.looked.opens(t.id),
+            Some(Do::Reveal) => s.looked.reveals(t.id),
+            _ => true,
+        };
+        if !looked {
+            continue;
+        }
         if last.is_some_and(|g| g != group) {
             expected.push(None);
         }
