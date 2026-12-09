@@ -1684,7 +1684,6 @@ impl Model {
         // Nor one stubbed: its own path isn't the torrent's.
         let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent && !p.stubbed[f]).collect();
         let files = &files[..];
-        let held = self.held && !files.is_empty();
         let previous: Vec<(usize, bool)> = files.iter().map(|&f| (f, p.off[f])).collect();
         let live = matches!(p.status(), Status::Seeding | Status::Downloading);
         let stopped = !p.dont_match.is_empty();
