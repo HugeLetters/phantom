@@ -187,7 +187,7 @@ impl Steps {
     /// `undo.json` is lost (a notice's Undo goes by them).
     pub(super) fn arrive(&mut self, what: Arrival<Running, TorrentCommand>, batch: Option<u64>) -> u64 {
         let judged = match &what {
-            Arrival::Command(id, TorrentCommand::CancelCheck) => self.machine.lanes.contains_key(id),
+            Arrival::Command(id, TorrentCommand::CancelCheck) => !self.machine.idle(*id),
             Arrival::Command(..) | Arrival::Action(_) => false,
         };
         let torrents: Vec<TorrentId> = match &what {
@@ -196,7 +196,7 @@ impl Steps {
         };
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         self.decide(::undo::Event::Observed(Observed::Arrived { seq: nanos, what }));
-        let seq = self.machine.last;
+        let seq = self.machine.last_seq();
         if judged {
             self.cancels_judged.insert(seq);
         }
@@ -220,13 +220,12 @@ impl Steps {
             Fact::Restarting => (Observed::Restarting, false),
             Fact::Restarted => (Observed::Restarted, false),
         };
-        let before: Vec<(u64, Vec<TorrentId>)> =
-            self.machine.steps.iter().map(|(seq, s)| (*seq, s.torrents.iter().copied().collect())).collect();
+        let before: Vec<(u64, Vec<TorrentId>)> = self.machine.steps().map(|(seq, s)| (seq, s.torrents.iter().copied().collect())).collect();
         self.decide(::undo::Event::Observed(observed));
         // Dropped by the stop: each client hears the service is stopping.
         let gone: Vec<(u64, TorrentId)> = before
             .into_iter()
-            .filter(|(seq, _)| stopping && !self.machine.steps.contains_key(seq))
+            .filter(|(seq, _)| stopping && self.machine.step(*seq).is_none())
             .flat_map(|(seq, ids)| ids.into_iter().map(move |id| (seq, id)))
             .collect();
         gone.into_iter().flat_map(|(seq, id)| self.answered(seq, id, Err(proto::Refusal::Stopping.into()))).collect()
@@ -237,7 +236,7 @@ impl Steps {
     pub(super) fn end(&mut self, seq: u64, id: TorrentId, over: Over) -> Ended {
         let mut ended = Ended { seq, id, aborted: false, of: None, named: None, last: false };
         let mut kind = None;
-        if let Some(step) = self.machine.steps.get(&seq) {
+        if let Some(step) = self.machine.step(seq) {
             ended.aborted = step.phase == StepPhase::Aborting;
             kind = Some(std::mem::discriminant(&step.what));
             match &step.what {
@@ -263,7 +262,7 @@ impl Steps {
             Over::Refused(why) => Observed::Refused { seq, torrent: id, why },
         };
         self.decide(::undo::Event::Observed(observed));
-        ended.last = self.machine.steps.get(&seq).map(|s| std::mem::discriminant(&s.what)) != kind;
+        ended.last = self.machine.step(seq).map(|s| std::mem::discriminant(&s.what)) != kind;
         ended
     }
 
@@ -284,7 +283,7 @@ impl Steps {
             Outcome::Done(answer) if !ended.aborted => self.answered(seq, id, answer),
             Outcome::Done(_) => {
                 let mut answers = self.answered(seq, id, Err(proto::Refusal::Undone.into()));
-                let rolling_back = self.machine.steps.get(&seq).is_some_and(|s| matches!(s.what, What::Undo { .. }));
+                let rolling_back = self.machine.step(seq).is_some_and(|s| matches!(s.what, What::Undo { .. }));
                 if ended.last
                     && !rolling_back
                     && let Some((reply, Some(undo))) = self.undo_replies.remove(&seq)
@@ -346,7 +345,7 @@ impl Steps {
     pub(super) fn undo(&mut self, reply: UndoReply) -> Vec<Answer> {
         let Some(top) = self.machine.top().cloned() else { return vec![Answer::Undo(reply, Err(proto::Refusal::NothingToUndo.into()))] };
         let asked = undo::undoable(&self.machine, top.seq);
-        let queued = self.machine.steps.get(&top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
+        let queued = self.machine.step(top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.decide(::undo::Event::Command(Command::Undo));
         match (queued, asked) {
             (Some(torrents), Some(undo)) => {
@@ -386,12 +385,7 @@ impl Steps {
     /// What undo step `seq` puts back on torrent `id`, written again: a partial Delete's, once its
     /// torrent is taken out of the list, puts back one gone.
     pub(super) fn rewrite(&mut self, seq: u64, id: TorrentId, entry: undo::Entry) {
-        if let Some(step) = self.machine.steps.get_mut(&seq)
-            && let What::Undo { parts, .. } = &mut step.what
-            && let Some(Part::Doing(kept)) = parts.get_mut(&id)
-        {
-            *kept = entry;
-        }
+        self.decide(::undo::Event::Observed(Observed::Rewritten { seq, torrent: id, entry }));
     }
 
     fn decide(&mut self, event: ::undo::Event<Running, undo::Entry, TorrentCommand>) {
@@ -417,11 +411,10 @@ impl Steps {
         let mut placed: BTreeMap<u64, usize> = BTreeMap::new();
         let waiting: Vec<(u64, TorrentId, TorrentCommand)> = self
             .machine
-            .steps
-            .iter()
+            .steps()
             .filter(|(_, s)| s.alone() && s.phase == StepPhase::Queued)
             .filter_map(|(seq, s)| match (&s.what, s.torrents.first()) {
-                (What::Command(command), Some(id)) => Some((*seq, *id, command.clone())),
+                (What::Command(command), Some(id)) => Some((seq, *id, command.clone())),
                 _ => None,
             })
             .collect();
@@ -635,7 +628,7 @@ impl Actor {
         }
         // Judged on the torrent as clients see it: as the steps before it will leave it (paused,
         // once a Pause waiting before it has run).
-        let behind = machine.lanes.contains_key(&id) || machine.waiting(id).is_some();
+        let behind = !machine.idle(id) || machine.waiting(id).is_some();
         if behind
             && let Some(listed) = self.listed(id)
             && let proto::Answer::Refused { why } = listed.actions.get(command.action())
@@ -774,7 +767,7 @@ impl Actor {
 
     /// Whether step `seq`'s part on torrent `id` waits for the reads of its files set Off ([`Actor::start`]).
     fn reads_off(&self, seq: u64, id: TorrentId) -> bool {
-        let Some(step) = self.steps.machine().steps.get(&seq) else { return false };
+        let Some(step) = self.steps.machine().step(seq) else { return false };
         touches(&step.what, id).0.is_some() && self.silent(id).is_none()
     }
 
@@ -800,7 +793,7 @@ impl Actor {
     }
 
     async fn start_now(&mut self, seq: u64, id: TorrentId) {
-        let Some(step) = self.steps.machine().steps.get(&seq).cloned() else { return };
+        let Some(step) = self.steps.machine().step(seq).cloned() else { return };
         // What reads or writes its files waits for no drive that doesn't answer (#835): refused, as for
         // a destination out of reach, and nothing is written to it. Pause and the rest go on.
         let (touches, part) = touches(&step.what, id);
@@ -884,9 +877,9 @@ impl Actor {
 
     /// The running action whose part on torrent `id` is `action` and under way, aborted or not.
     pub(super) fn running_step(&self, id: TorrentId, action: UndoAction) -> Option<u64> {
-        self.steps.machine().steps.iter().find_map(|(seq, s)| match &s.what {
+        self.steps.machine().steps().find_map(|(seq, s)| match &s.what {
             What::Action(parts) if s.phase != StepPhase::Queued => match parts.get(&id) {
-                Some(Part::Doing(r)) if r.action == action => Some(*seq),
+                Some(Part::Doing(r)) if r.action == action => Some(seq),
                 Some(Part::Doing(_) | Part::Over(_)) | None => None,
             },
             What::Action(_) | What::Undo { .. } | What::Command(_) => None,
@@ -895,7 +888,7 @@ impl Actor {
 
     /// What running action `seq`'s part on torrent `id` holds, while it's under way.
     pub(super) fn action_part(&self, seq: u64, id: TorrentId) -> Option<&Running> {
-        match &self.steps.machine().steps.get(&seq)?.what {
+        match &self.steps.machine().step(seq)?.what {
             What::Action(parts) => match parts.get(&id)? {
                 Part::Doing(r) => Some(r),
                 Part::Over(_) => None,
@@ -936,19 +929,19 @@ impl Actor {
     /// Whether something runs, or waits, on the torrent with this info hash: an add of it waits.
     pub(in super::super) fn hash_busy(&self, info_hash: &str) -> bool {
         let machine = self.steps.machine();
-        machine.lanes.iter().any(|(id, lane)| {
-            self.torrents.get(id).is_some_and(|t| t.record.info_hash == info_hash)
-                || lane.iter().any(|seq| match machine.steps.get(seq).map(|s| &s.what) {
-                    Some(What::Action(parts)) => match parts.get(id) {
+        machine.busy().any(|id| {
+            self.torrents.get(&id).is_some_and(|t| t.record.info_hash == info_hash)
+                || machine.lane(id).any(|(_, step)| match &step.what {
+                    What::Action(parts) => match parts.get(&id) {
                         Some(Part::Doing(r)) => r.info_hash == info_hash,
                         Some(Part::Over(Some(e))) => e.info_hash == info_hash,
                         Some(Part::Over(None)) | None => false,
                     },
-                    Some(What::Undo { parts, .. }) => match parts.get(id) {
+                    What::Undo { parts, .. } => match parts.get(&id) {
                         Some(Part::Doing(e)) => e.info_hash == info_hash,
                         Some(Part::Over(_)) | None => false,
                     },
-                    Some(What::Command(_)) | None => false,
+                    What::Command(_) => false,
                 })
         })
     }

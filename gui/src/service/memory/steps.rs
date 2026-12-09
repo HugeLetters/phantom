@@ -184,7 +184,7 @@ impl MemoryService {
                 };
                 let parts = doing.iter().map(|&id| (id, Run { rename: rename.clone(), ..self.run(id, action, asked.clone()) })).collect();
                 self.decide(Observed::Arrived { seq: 0, what: Arrival::Action(parts) });
-                let seq = self.undo.last;
+                let seq = self.undo.last_seq();
                 self.batch_of.extend(doing.iter().map(|&id| ((seq, id), batch)));
             }
             Some(_) => {}
@@ -192,7 +192,7 @@ impl MemoryService {
                 for id in doing {
                     let command = own(&command, &id);
                     self.decide(Observed::Arrived { seq: 0, what: Arrival::Command(id, command) });
-                    self.batch_of.insert((self.undo.last, id), batch);
+                    self.batch_of.insert((self.undo.last_seq(), id), batch);
                 }
             }
         }
@@ -253,7 +253,7 @@ impl MemoryService {
             self.changed = true;
             return self.ready.push((answer(done, Err(Failure::Refused(Refusal::Undo { undo, why }))), 0.0));
         }
-        let queued = self.undo.steps.get(&top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
+        let queued = self.undo.step(top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.undo = undo::decide(&self.undo, &undo::Event::Command(undo::Command::Undo)).expect("something on the stack");
         self.changed = true;
         match (queued, asked) {
@@ -284,7 +284,7 @@ impl MemoryService {
     }
 
     fn start(&mut self, seq: u64, id: TorrentId, now: f64) {
-        let Some(step) = self.undo.steps.get(&seq) else { return };
+        let Some(step) = self.undo.step(seq) else { return };
         let secs = match &step.what {
             What::Action(parts) => match parts.get(&id) {
                 Some(Part::Doing(run)) => match run.action {
@@ -351,7 +351,7 @@ impl MemoryService {
     /// Step `seq`'s part on torrent `id`, started, ends: a Delete's files go to the Trash, a Move to
     /// Trash's, an undo puts back what its action did.
     fn finish(&mut self, seq: u64, id: TorrentId) {
-        let Some(step) = self.undo.steps.get(&seq).cloned() else { return };
+        let Some(step) = self.undo.step(seq).cloned() else { return };
         let aborted = step.phase == StepPhase::Aborting;
         match step.what {
             What::Action(parts) => {
@@ -417,7 +417,7 @@ impl MemoryService {
                     }
                 }
                 // Once each part is over, its client hears what came back, and what didn't.
-                if !self.undo.steps.contains_key(&seq) {
+                if self.undo.step(seq).is_none() {
                     self.undo_answered(of, entry.action);
                 }
             }
@@ -456,7 +456,7 @@ impl MemoryService {
             return self.step_answered(seq, id, failed);
         }
         self.step_answered(seq, id, Some((id, Failure::Refused(Refusal::Undone))));
-        let over = !self.undo.steps.contains_key(&seq);
+        let over = self.undo.step(seq).is_none();
         if over && let Some((done, Some(undo))) = self.undo_replies.remove(&seq) {
             self.ready.push((answer(done, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })), 0.0));
         }
@@ -473,7 +473,7 @@ impl MemoryService {
     fn removed(&mut self, seq: u64, id: TorrentId) {
         self.event(id, Event::Command(proto::Action::Remove));
         let left = self.part(seq, id).map(|run| run.left.clone());
-        let aborted = self.undo.steps.get(&seq).is_some_and(|s| s.phase == StepPhase::Aborting);
+        let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         self.forget(&[id]);
         let how = match left {
             Some(left) => Observed::Finished(seq, id, Some(left)),
@@ -485,7 +485,7 @@ impl MemoryService {
     /// Rename, step `seq`'s part on torrent `id`, to `name`, `clash` answering what's there: renamed
     /// now, or why not; a Remove or a Delete waiting behind it cancels it, as the engine's.
     fn renamed(&mut self, seq: u64, id: TorrentId, name: String, clash: Option<&proto::Answered>) {
-        let aborted = self.undo.steps.get(&seq).is_some_and(|s| s.phase == StepPhase::Aborting);
+        let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         let refused = |why| Some((id, Failure::Refused(Refusal::Torrent { id, why })));
         let named = || self.torrents.iter().find(|t| t.id == id).map_or_else(|| format!("torrent {id}"), |t| t.display_name().to_owned());
         if self.removed_behind(seq, id) {
@@ -507,7 +507,7 @@ impl MemoryService {
 
     /// What action `seq`'s part on torrent `id` holds, while it's under way.
     fn part(&self, seq: u64, id: TorrentId) -> Option<&Run> {
-        match &self.undo.steps.get(&seq)?.what {
+        match &self.undo.step(seq)?.what {
             What::Action(parts) => parts.get(&id)?.doing(),
             What::Undo { .. } | What::Command(_) => None,
         }
@@ -552,14 +552,14 @@ impl MemoryService {
 
     /// What clients see of the undo stack, oldest first.
     pub(super) fn stacked(&self) -> Vec<Undoable> {
-        self.undo.stack.iter().filter_map(|p| self.undoable(p.seq)).collect()
+        self.undo.stack().iter().filter_map(|p| self.undoable(p.seq)).collect()
     }
 
     /// What clients see of action `seq` on the stack, running or done, as the engine's: its
     /// torrents, but those whose part changed nothing; a Delete if any part is one.
     fn undoable(&self, seq: u64) -> Option<Undoable> {
-        let done = self.undo.stack.iter().find(|p| p.seq == seq).and_then(|p| p.done.as_ref());
-        let parts: Vec<Undoable> = match (done, self.undo.steps.get(&seq).map(|s| &s.what)) {
+        let done = self.undo.stack().iter().find(|p| p.seq == seq).and_then(|p| p.done.as_ref());
+        let parts: Vec<Undoable> = match (done, self.undo.step(seq).map(|s| &s.what)) {
             (Some(done), _) => done.values().map(|left| left.undoable(seq)).collect(),
             (None, Some(What::Action(parts))) => parts
                 .values()

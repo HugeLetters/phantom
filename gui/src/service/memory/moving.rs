@@ -13,11 +13,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use ::undo::{Part, What};
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, ladder};
 use lifecycle::{Event, Observation, Phase};
-use proto::{AbsolutePath, Action, Clash, NotMoved, Refusal, TorrentId, TorrentRefusal, UndoAction};
+use proto::{AbsolutePath, Action, Clash, NotMoved, Refusal, TorrentId, TorrentRefusal};
 
 use client::Failure;
 
@@ -96,12 +95,7 @@ impl MemoryService {
         let t = self.torrents.iter().find(|t| t.id == id)?;
         let name = t.display_name().to_owned();
         // A Remove or a Delete waits behind it: it's cancelled, as one under way.
-        let behind =
-            self.undo.lanes.get(&id).into_iter().flatten().skip_while(|s| **s != seq).skip(1).filter_map(|s| self.undo.steps.get(s));
-        if behind
-            .into_iter()
-            .any(|s| matches!(&s.what, What::Action(parts) if matches!(parts.get(&id), Some(Part::Doing(r)) if matches!(r.action, UndoAction::Remove | UndoAction::Delete))))
-        {
+        if self.removed_behind(seq, id) {
             return refused(TorrentRefusal::NotMoved { name, why: NotMoved::Cancelled });
         }
         let m = self.machines.get(&id)?;

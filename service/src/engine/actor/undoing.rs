@@ -75,7 +75,7 @@ impl Actor {
                 };
                 let put_back = saved.trashed.clone();
                 // Listed as before its first Delete: a partial one's, if it takes its place.
-                let partial = self.steps.machine().stack.iter().filter_map(|p| p.done.as_ref()?.get(&id)).find_map(|e| match e.action {
+                let partial = self.steps.machine().stack().iter().filter_map(|p| p.done.as_ref()?.get(&id)).find_map(|e| match e.action {
                     UndoAction::Delete => e.listed.clone(),
                     UndoAction::Remove | UndoAction::TrashFiles { .. } | UndoAction::Rename => None,
                 });
@@ -86,7 +86,7 @@ impl Actor {
         // Ended again at a start after a crash, its entry on the stack already.
         let committed = |e: &Entry| e.id == id && e.action == UndoAction::Delete && matches!(e.back, Back::Gone { .. });
         let already =
-            seq.is_none() && self.steps.machine().stack.iter().any(|p| p.done.as_ref().is_some_and(|d| d.values().any(committed)));
+            seq.is_none() && self.steps.machine().stack().iter().any(|p| p.done.as_ref().is_some_and(|d| d.values().any(committed)));
         // Written ahead: what brings it back is kept before its record goes.
         let ended = match (&entry, seq) {
             (Some(entry), Some(seq)) => Some(self.end(seq, id, Over::Finished(Some(entry.clone())))),
@@ -250,7 +250,7 @@ impl Actor {
 
     /// Undo step `seq`'s part on torrent `id`: the action it's of, and what it puts back.
     fn undoing(&self, seq: u64, id: TorrentId) -> Option<(u64, Entry)> {
-        match &self.steps.machine().steps.get(&seq)?.what {
+        match &self.steps.machine().step(seq)?.what {
             What::Undo { of, parts } => Some((*of, parts.get(&id)?.doing()?.clone())),
             What::Action(_) | What::Command(_) => None,
         }
@@ -675,11 +675,10 @@ impl Actor {
         let running: Vec<(u64, undo::Running)> = self
             .steps
             .machine()
-            .steps
-            .iter()
+            .steps()
             .flat_map(|(seq, s)| match (&s.what, s.phase) {
                 (What::Action(parts), StepPhase::Running | StepPhase::Aborting) => {
-                    parts.values().filter_map(|p| p.doing()).map(|r| (*seq, r.clone())).collect()
+                    parts.values().filter_map(|p| p.doing()).map(|r| (seq, r.clone())).collect()
                 }
                 (What::Action(_), StepPhase::Queued) | (What::Undo { .. } | What::Command(_), _) => Vec::new(),
             })
@@ -720,8 +719,8 @@ impl Actor {
 
     /// The seqs of the actions whose undo is running or queued: a crash puts them back on the stack.
     pub(super) fn undoing_actions(&self) -> std::collections::BTreeSet<u64> {
-        let steps = &self.steps.machine().steps;
-        steps.values().filter_map(|s| if let What::Undo { of, .. } = &s.what { Some(*of) } else { None }).collect()
+        let steps = self.steps.machine().steps();
+        steps.filter_map(|(_, s)| if let What::Undo { of, .. } = &s.what { Some(*of) } else { None }).collect()
     }
 
     /// A Remove a crash cut short, its entry kept before its torrent left the list (written ahead),
@@ -732,7 +731,7 @@ impl Actor {
         let cut: Vec<(u64, TorrentId)> = self
             .steps
             .machine()
-            .stack
+            .stack()
             .iter()
             .filter(|p| !undone.contains(&p.seq))
             .flat_map(|p| {
@@ -762,7 +761,7 @@ impl Actor {
     #[cfg(test)]
     pub(in super::super) fn save_undoing_taking_out(&mut self, id: TorrentId) {
         self.save_undoing_unchecked();
-        let seqs: Vec<u64> = self.steps.machine().steps.keys().copied().collect();
+        let seqs: Vec<u64> = self.steps.machine().steps().map(|(seq, _)| seq).collect();
         let (seq, entry) = seqs.into_iter().find_map(|seq| Some((seq, self.undoing(seq, id)?.1))).expect("its undo runs");
         let Back::InList { stash } = &entry.back else { panic!("a partial Delete's") };
         self.save_taking_out(seq, &entry, stash).expect("it's in the list");

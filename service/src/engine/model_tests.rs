@@ -4251,7 +4251,7 @@ impl Sut {
             for (&id, t) in &actor.torrents {
                 let (Some(info), crate::engine::machine::librqbit::Lib::In(handle)) = (&t.record.info, &t.lib) else { continue };
                 let stats = handle.stats();
-                let idle = actor.steps.machine().lanes.get(&id).is_none_or(|lane| lane.is_empty());
+                let idle = actor.steps.machine().idle(id);
                 if !idle
                     || !matches!(t.lifecycle.phase, lifecycle::Phase::Ready)
                     || matches!(stats.state, librqbit::TorrentStatsState::Initializing { .. })

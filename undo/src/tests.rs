@@ -106,6 +106,10 @@ fn partial(seq: u64, t: TorrentId) -> E {
     Event::Observed(Observed::Finished(seq, t, Some(Entry { partial: true, ..entry(t, 1) })))
 }
 
+fn rewritten(seq: u64, torrent: TorrentId) -> E {
+    Event::Observed(Observed::Rewritten { seq, torrent, entry: entry(torrent, 3) })
+}
+
 const UNDO: E = Event::Command(Command::Undo);
 const RESTARTING: E = Event::Observed(Observed::Restarting);
 
@@ -193,6 +197,7 @@ fn generated_events() -> impl Strategy<Value = E> {
         prop_oneof![
             entries(t).prop_map(move |entry| Event::Observed(Observed::Finished(seq, t, entry))),
             Just(Event::Observed(Observed::Moved(seq, t, Run(1, false)))),
+            Just(rewritten(seq, t)),
             Just(Event::Observed(Observed::Failed(seq, t))),
             Just(Event::Observed(Observed::Refused { seq, torrent: t, why: CantUndo::NotKept })),
             Just(Event::Observed(Observed::Back { seq, torrent: t, stayed: stayed(t) })),
@@ -208,6 +213,7 @@ every!(Event<Run, Entry, Cmd> {
     Event::Command(Command::Dequeue(_)) => [1, 2, 3].map(dequeue),
     Event::Observed(Observed::Arrived { .. }) => [action(&[1]), action(&[1, 2]), action(&[]), command(2), alone(1), alone(2)],
     Event::Observed(Observed::Moved(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Moved(seq, t, Run(1, false))))),
+    Event::Observed(Observed::Rewritten { .. }) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| rewritten(seq, t))),
     Event::Observed(Observed::Finished(..)) => [1, 2, 3, 4, 99]
         .into_iter()
         .flat_map(|seq| [1, 2].into_iter().flat_map(move |t| [finished(seq, t, 0), finished(seq, t, 2), partial(seq, t)]))
@@ -474,6 +480,19 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
+            says: "what an undo's part puts back, written again, is held in that part",
+            when: |s, e| matches!(e, Event::Observed(Observed::Rewritten { .. })) && is_undo(target(s, e)),
+            then: |s, e, out| {
+                let Event::Observed(Observed::Rewritten { entry, .. }) = e else { return false };
+                let want = with_part(s, e, |what, t| {
+                    if let What::Undo { parts, .. } = what {
+                        parts.insert(t, Part::Doing(*entry));
+                    }
+                });
+                out.as_ref() == Ok(&want)
+            },
+        },
+        Row {
             says: "an action's part that ends while others run is over, with how it went; nothing else changes",
             when: |s, e| {
                 ends(e)
@@ -650,12 +669,12 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             then: |s, e, out| out.as_ref().is_ok_and(|out| shape(out) == without(s, seq_of(e)) && new_left(s, out).is_empty()),
         },
         Row {
-            says: "news of a part that isn't under way changes nothing, nor a move of an undo or a command, nor a refusal of an action or a command",
+            says: "news of a part that isn't under way changes nothing, nor a move of an undo or a command, nor a rewrite or a refusal of an action or a command",
             when: |s, e| {
                 part_of(e).is_some()
                     && target(s, e).is_none_or(|t| {
                         (matches!(e, Event::Observed(Observed::Moved(..))) && !matches!(t.what, What::Action(_)))
-                            || (matches!(e, Event::Observed(Observed::Refused { .. } | Observed::Back { .. }))
+                            || (matches!(e, Event::Observed(Observed::Rewritten { .. } | Observed::Refused { .. } | Observed::Back { .. }))
                                 && !matches!(t.what, What::Undo { .. }))
                     })
             },
@@ -1368,6 +1387,24 @@ proptest! {
         });
         let want = renames && (behind || torrents.iter().any(|t| moving.contains(t)));
         prop_assert_eq!(rename_would_wait(&s, |t| moving.contains(&t)), want, "{:?}", s);
+    }
+}
+
+proptest! {
+    /// A state restored from what's kept is the one it was: the same lanes, but a Move before its
+    /// turn is on its lane too, until the start drops it.
+    #[test]
+    fn a_state_restores_as_it_was(ops in around_moves()) {
+        let s = made_by(&ops);
+        let restored = S::restored(s.stack.clone(), s.steps.clone(), s.left.clone(), s.last);
+        prop_assert_eq!((&restored.stack, &restored.steps, &restored.left, restored.last), (&s.stack, &s.steps, &s.left, s.last_seq()));
+        for t in 0..3 {
+            let came = |s: &S| s.lane(t).filter(|(_, st)| !st.alone()).map(|(seq, _)| seq).collect::<Vec<_>>();
+            prop_assert_eq!(came(&restored), came(&s), "{:?}", s);
+        }
+        let restarted = |s| decide(&s, &Event::Observed(Observed::Restarted)).unwrap();
+        let (restored, s) = (restarted(restored), restarted(S { restarting: false, ..s }));
+        prop_assert_eq!(restored, s);
     }
 }
 

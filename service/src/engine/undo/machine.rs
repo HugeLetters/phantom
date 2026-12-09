@@ -31,8 +31,8 @@ impl ::undo::Undoes for Entry {
 /// action's, an undo's), so what's kept aside of them stays while an undo may bring them back.
 pub fn info_hashes(stack: &::undo::State<Running, Entry, TorrentCommand>) -> std::collections::BTreeSet<String> {
     use ::undo::Part;
-    let entries = stack.stack.iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values()).map(|e| e.info_hash.clone());
-    let steps = stack.steps.values().flat_map(|step| match &step.what {
+    let entries = stack.stack().iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values()).map(|e| e.info_hash.clone());
+    let steps = stack.steps().flat_map(|(_, step)| match &step.what {
         ::undo::What::Action(parts) => parts
             .values()
             .filter_map(|p| match p {
@@ -76,11 +76,11 @@ pub fn samples(n: usize) -> Vec<Entry> {
 /// A state with some of each: [`samples`] done on the stack, one running, an undo under way.
 #[cfg(test)]
 pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
-    let mut state = ::undo::State::default();
+    let (mut stack, mut steps) = (Vec::new(), std::collections::BTreeMap::new());
     let one = |id: u64| std::iter::once(id).collect();
     for (i, e) in samples(3).into_iter().enumerate() {
         let seq = i as u64 + 1;
-        state.stack.push(::undo::Pressed { seq, torrents: one(e.id), done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
+        stack.push(::undo::Pressed { seq, torrents: one(e.id), done: Some(std::collections::BTreeMap::from([(e.id, e)])) });
     }
     let running = Running {
         action: proto::UndoAction::Delete,
@@ -92,8 +92,8 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
         asked: Vec::new(),
         renaming: None,
     };
-    state.stack.push(::undo::Pressed { seq: 4, torrents: one(9), done: None });
-    state.steps.insert(
+    stack.push(::undo::Pressed { seq: 4, torrents: one(9), done: None });
+    steps.insert(
         4,
         ::undo::Step {
             torrents: one(9),
@@ -103,13 +103,10 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     );
     let undoing = samples(6).pop().unwrap();
     let parts = [(undoing.id, ::undo::Part::Doing(undoing.clone()))].into();
-    state.steps.insert(
+    steps.insert(
         5,
         ::undo::Step { torrents: one(undoing.id), what: ::undo::What::Undo { of: 0, parts }, phase: ::undo::StepPhase::Running },
     );
-    state.lanes.insert(9, [4].into());
-    state.lanes.insert(undoing.id, [5].into());
-    state.last = 5;
     // Why entries left: one of each (#200).
     let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept };
     let why = [
@@ -119,8 +116,8 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
         proto::Leave::Absorbed { by: 3 },
         proto::Leave::Dropped,
     ];
-    state.left = why.into_iter().enumerate().map(|(i, why)| proto::Left { seq: 10 + i as u64, why }).collect();
-    state
+    let left = why.into_iter().enumerate().map(|(i, why)| proto::Left { seq: 10 + i as u64, why });
+    ::undo::State::restored(stack, steps, left, 5)
 }
 
 #[cfg(test)]
