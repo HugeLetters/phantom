@@ -151,6 +151,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **more files trashed, or the torrent deleted:** undos run newest first
    - **still running:** ⌘Z waits for it to finish
    - **a crash while it ran:** dropped. The files stay in the Trash, set Off.
+   - **the torrent's folder:** a Move to Trash never removes it, even with every file gone: the
+     torrent stays listed, its files Off (a Delete tidies it, as the torrent goes). Setting a file
+     Normal makes it again; you can delete it by hand. So ⌘Z has no folder to put back.
 
 10. **Every start follows one rule, after a quit or a crash.** At start Phantom compares each file's
     size, modified time and identity with its note, without reading any bytes:

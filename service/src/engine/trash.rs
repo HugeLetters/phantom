@@ -219,7 +219,7 @@ pub struct Carried {
 }
 
 /// Trashes every item of `plan`, carrying on past failures, telling `went` of each that goes as it
-/// goes, then tidies the folder.
+/// goes, then tidies the folder (a Delete's end; a Move to Trash's leaves it, #993).
 #[cfg(test)]
 pub fn carry_out(plan: &Plan, trash: &Trash, went: impl FnMut(&Trashed)) -> Carried {
     carry_out_until(plan, trash, went, &std::sync::atomic::AtomicBool::new(false))
@@ -229,7 +229,13 @@ pub fn carry_out(plan: &Plan, trash: &Trash, went: impl FnMut(&Trashed)) -> Carr
 /// nothing more is tried, nor tidied: the rest are kept, interrupted, and the undo that follows
 /// puts back what went.
 pub fn carry_out_until(plan: &Plan, trash: &Trash, went: impl FnMut(&Trashed), stop: &std::sync::atomic::AtomicBool) -> Carried {
-    carry_out_holding(plan, trash, went, stop, |take| take())
+    let carried = carry_out_holding(plan, trash, went, stop, |take| take());
+    // A Delete takes the torrent off the list, so the folder it leaves empty goes with it. A Move to
+    // Trash ([`carry_out_holding`] alone) leaves the torrent listed, its files Off: its folder stays (#993).
+    if !stop.load(std::sync::atomic::Ordering::SeqCst) && std::fs::symlink_metadata(&plan.location).is_ok_and(|m| real_dir(&m)) {
+        tidy(&plan.location);
+    }
+    carried
 }
 
 /// [`carry_out_until`], each item moving inside `around`, which takes it and may hold something
@@ -260,9 +266,6 @@ pub fn carry_out_holding(
             Err(why) => carried.kept.push((item.clone(), why)),
         }
         trash.after_each(item);
-    }
-    if std::fs::symlink_metadata(&plan.location).is_ok_and(|m| real_dir(&m)) {
-        tidy(&plan.location);
     }
     carried
 }
