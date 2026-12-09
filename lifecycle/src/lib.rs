@@ -23,6 +23,7 @@
 pub mod counting;
 pub mod disk;
 pub mod gate;
+pub mod layout;
 pub mod moving;
 #[cfg(any(test, feature = "harness"))]
 pub mod samples;
@@ -365,11 +366,15 @@ pub fn answer(s: &State, action: Action) -> Answer {
             | A::Delete
             | A::Move
             | A::Rename
+            | A::PlaceFiles
             | A::CancelMove
             | A::Replace,
         ) => match decide(s, &Event::Command(action)) {
             Err(why) => refused(why),
-            Ok(n) if n != *s || matches!(action, A::SetPriority | A::TrashFiles | A::Remove | A::Delete | A::Move | A::Rename) => {
+            Ok(n)
+                if n != *s
+                    || matches!(action, A::SetPriority | A::TrashFiles | A::Remove | A::Delete | A::Move | A::Rename | A::PlaceFiles) =>
+            {
                 Answer::Does
             }
             Ok(_) => nothing(match action {
@@ -384,6 +389,7 @@ pub fn answer(s: &State, action: Action) -> Answer {
                 | A::Delete
                 | A::Move
                 | A::Rename
+                | A::PlaceFiles
                 | A::CancelMove
                 | A::Replace
                 | A::Open
@@ -537,19 +543,20 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // by file (rule 7, `moving::ladder`): a file missing, or the person's, never refuses it. Not
         // while Unchecked (rule 5): nothing is known of which files are its own until a Check.
         // Nor during a check from Unchecked (rule 5, #843): the files it would carry are a check's to say.
-        (P::CheckDue { was } | P::Checking { was }, Command(C::Move | C::Rename)) if matches!(**was, P::Unchecked) => {
+        (P::CheckDue { was } | P::Checking { was }, Command(C::Move | C::Rename | C::PlaceFiles)) if matches!(**was, P::Unchecked) => {
             Err(Refusal::Checking)
         }
-        (P::CheckDue { .. } | P::Checking { .. } | P::Ready | P::FilesDontMatch { .. } | P::Error { .. }, Command(C::Move | C::Rename)) => {
-            stays()
-        }
-        (P::Unchecked, Command(C::Move | C::Rename)) => Err(Refusal::Unchecked),
-        (P::FetchingInfo, Command(C::Move | C::Rename)) => Err(Refusal::NoInfoYet),
-        (P::FetchFailed { .. }, Command(C::Move | C::Rename)) => Err(Refusal::FetchFailed),
-        (P::DestinationUnavailable { reason, .. }, Command(action @ (C::Move | C::Rename))) => unavailable(*action, reason),
-        (P::DeleteFailed { .. }, Command(C::Move | C::Rename)) => Err(Refusal::PartlyDeleted),
-        (P::Deleting { .. }, Command(C::Move | C::Rename)) => Err(Refusal::Deleting),
-        (P::Deleted, Command(C::Move | C::Rename)) => Err(Refusal::NotInList),
+        (
+            P::CheckDue { .. } | P::Checking { .. } | P::Ready | P::FilesDontMatch { .. } | P::Error { .. },
+            Command(C::Move | C::Rename | C::PlaceFiles),
+        ) => stays(),
+        (P::Unchecked, Command(C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::Unchecked),
+        (P::FetchingInfo, Command(C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::NoInfoYet),
+        (P::FetchFailed { .. }, Command(C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::FetchFailed),
+        (P::DestinationUnavailable { reason, .. }, Command(action @ (C::Move | C::Rename | C::PlaceFiles))) => unavailable(*action, reason),
+        (P::DeleteFailed { .. }, Command(C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::PartlyDeleted),
+        (P::Deleting { .. }, Command(C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::Deleting),
+        (P::Deleted, Command(C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::NotInList),
         (
             P::CheckDue { .. } | P::Checking { .. } | P::Ready | P::Unchecked | P::FilesDontMatch { .. } | P::Error { .. },
             Observed(O::MoveStarted { to }),
@@ -586,7 +593,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // cancels a move whose files aren't in place yet, and runs once it's back where it was.
         (P::Moving { .. }, Command(C::Pause)) => pause(),
         (P::Moving { .. }, Command(C::Resume)) => wants(Wants::Run),
-        (P::Moving { .. }, Command(C::Check | C::Move | C::Rename)) => Err(Refusal::Moving),
+        (P::Moving { .. }, Command(C::Check | C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::Moving),
         (P::Moving { .. }, Command(C::CancelCheck)) => Err(Refusal::NotChecking),
         (P::Moving { .. }, Command(C::SetPriority | C::TrashFiles)) => stays(),
         (P::Moving { to, stage: moving::Stage::TakingOut | moving::Stage::Copying { .. }, was }, Command(C::Remove | C::Delete)) => {
@@ -1558,7 +1565,7 @@ mod tests {
                 says: "a Move, or a Rename (#331), goes from wherever its files are known to be, a file missing or not its \
                        own too (rule 7: the actor carries it out file by file); refused while its destination is unavailable, \
                        it's partly in the Trash, or it's Unchecked or checked from Unchecked (rule 5, #843)",
-                when: |s, e| active(&s.phase) && matches!(command(e), Some(Action::Move | Action::Rename)),
+                when: |s, e| active(&s.phase) && matches!(command(e), Some(Action::Move | Action::Rename | Action::PlaceFiles)),
                 then: |s, e, r| match &s.phase {
                     Phase::DestinationUnavailable { .. } => unavailable(s, e, r),
                     Phase::DeleteFailed { .. } => *r == Err(Refusal::PartlyDeleted),
@@ -1590,7 +1597,7 @@ mod tests {
                 then: |s, e, r| match command(e).unwrap() {
                     Action::Pause => *r == Ok(State::new(paused(s.wants), s.phase.clone())),
                     Action::Resume => *r == Ok(State::new(Wants::Run, s.phase.clone())),
-                    Action::Check | Action::Move | Action::Rename | Action::Replace => *r == Err(Refusal::Moving),
+                    Action::Check | Action::Move | Action::Rename | Action::PlaceFiles | Action::Replace => *r == Err(Refusal::Moving),
                     Action::CancelCheck => *r == Err(Refusal::NotChecking),
                     _ => stays(s, r),
                 },
@@ -1974,7 +1981,13 @@ mod tests {
                         n != *s
                             || matches!(
                                 a,
-                                Action::SetPriority | Action::TrashFiles | Action::Remove | Action::Delete | Action::Move | Action::Rename
+                                Action::SetPriority
+                                    | Action::TrashFiles
+                                    | Action::Remove
+                                    | Action::Delete
+                                    | Action::Move
+                                    | Action::Rename
+                                    | Action::PlaceFiles
                             ),
                         a,
                     ) {

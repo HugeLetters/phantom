@@ -957,7 +957,8 @@ pub fn undone(
 }
 
 /// What a Rename's undo of torrent `id` says when it's refused as a Rename is, for `why` (the ladder
-/// chose it): the name it goes back to is taken, say. The engine's and the fake's.
+/// chose it): the name it goes back to is taken, say. A Place's undo (#358) too, refused as a Place
+/// is. The engine's and the fake's.
 pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> CantUndo {
     use proto::{NotMoved, TorrentRefusal as R};
     match why {
@@ -972,7 +973,11 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
         R::NotRenamed { why: NotMoved::NotAFolder { path }, .. } => CantUndo::NotAFolder { path },
         R::NotRenamed { why: NotMoved::Taken { path }, .. } => CantUndo::PathTaken { path },
         R::NotRenamed { why: NotMoved::Unavailable { reason }, .. } => CantUndo::Destination { reason },
+        R::NotPlaced { why: proto::NotPlaced::Failed { why: NotMoved::NotAFolder { path } }, .. } => CantUndo::NotAFolder { path },
+        R::NotPlaced { why: proto::NotPlaced::Failed { why: NotMoved::Taken { path } }, .. } => CantUndo::PathTaken { path },
+        R::NotPlaced { why: proto::NotPlaced::Failed { why: NotMoved::Unavailable { reason } }, .. } => CantUndo::Destination { reason },
         why @ (R::NotRenamed { .. }
+        | R::NotPlaced { .. }
         | R::NoInfoYet
         | R::NotChecking
         | R::NothingToReplace
@@ -995,14 +1000,15 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
     }
 }
 
-/// Whether the top of the stack is a committed Rename whose torrent is `moving` now, or has a Move
-/// waiting its turn on its lane: its undo would wait for the move, so it's refused instead (#331).
+/// Whether the top of the stack is a committed Rename, or Place (#358), whose torrent is `moving` now,
+/// or has a Move waiting its turn on its lane: its undo would wait for the move, so it's refused
+/// instead (#331).
 /// The engine's and the fake's.
 pub fn rename_would_wait<R, E: Undoes, C: Serial>(state: &State<R, E, C>, moving: impl Fn(TorrentId) -> bool) -> bool {
     let Some(done) = state.top().and_then(|p| p.done.as_ref()) else { return false };
     done.values()
         .map(Undoes::named)
-        .filter(|(action, _)| *action == proto::UndoAction::Rename)
+        .filter(|(action, _)| matches!(action, proto::UndoAction::Rename | proto::UndoAction::PlaceFiles { .. }))
         .any(|(_, torrent)| moving(torrent.id) || state.lane(torrent.id).any(|(_, s)| matches!(&s.what, What::Command(c) if c.serial())))
 }
 
@@ -1040,6 +1046,7 @@ pub fn files_back(torrent: Option<&lifecycle::State>) -> Result<(), CantUndo> {
             | R::OnlyCase
             | R::OnlyNormalization
             | R::NotRenamed { .. }
+            | R::NotPlaced { .. }
             | R::WaitingToMove
             | R::ClashChanged { .. }
             | R::AnothersFiles { .. }

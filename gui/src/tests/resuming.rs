@@ -14,6 +14,7 @@ const QUESTION: &str = "Replace your files with the torrent's? Yours go to the T
 /// Torrent 0 paused, and 1 to 3, each of one file, the person's own at its path.
 fn mismatched() -> MemoryService {
     let file = |name: &str| File {
+        original: None,
         index: 0,
         path: name.into(),
         size_bytes: 100 * MIB,

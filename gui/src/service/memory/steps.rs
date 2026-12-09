@@ -73,7 +73,7 @@ pub(super) struct Batch {
 fn leaves(action: UndoAction) -> bool {
     match action {
         UndoAction::Remove | UndoAction::Delete => true,
-        UndoAction::TrashFiles { .. } | UndoAction::Rename => false,
+        UndoAction::TrashFiles { .. } | UndoAction::Rename | UndoAction::PlaceFiles { .. } => false,
     }
 }
 
@@ -133,6 +133,7 @@ impl MemoryService {
                 | TorrentCommand::Delete
                 | TorrentCommand::Move { .. }
                 | TorrentCommand::Rename { .. }
+                | TorrentCommand::PlaceFiles { .. }
                 | TorrentCommand::CancelMove
                 | TorrentCommand::Replace => &[],
             };
@@ -167,6 +168,7 @@ impl MemoryService {
             | TorrentCommand::CancelCheck
             | TorrentCommand::SetPriority { .. }
             | TorrentCommand::Move { .. }
+            | TorrentCommand::PlaceFiles { .. }
             | TorrentCommand::CancelMove
             | TorrentCommand::Replace => None,
         };
@@ -307,6 +309,7 @@ impl MemoryService {
                         let (name, clash) = run.rename.clone().unwrap_or_default();
                         return self.renamed(seq, id, name, clash.as_ref());
                     }
+                    UndoAction::PlaceFiles { .. } => unreachable!("the fake's Place is #358's PR 3: none arrives as an action"),
                 },
                 Some(Part::Over(_)) | None => return,
             },
@@ -376,7 +379,7 @@ impl MemoryService {
                         (how, failed)
                     }
                     // Over as it started (`renamed`).
-                    UndoAction::Rename => return,
+                    UndoAction::Rename | UndoAction::PlaceFiles { .. } => return,
                     UndoAction::Remove | UndoAction::TrashFiles { .. } => {
                         let (left, failed) = self.files_trashed(id, &run);
                         let how = match (left, aborted) {

@@ -11,6 +11,7 @@ mod magnet;
 pub use magnet::magnet;
 pub mod tolerant;
 
+use std::collections::BTreeMap;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -162,6 +163,23 @@ pub enum TorrentCommand {
     /// nothing. Its undo answers no clash: one at the old name refuses it.
     Rename {
         name: FileName,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clash: Option<Answered>,
+    },
+    /// Place files of a torrent of several files elsewhere inside its own folder (#358): Move to Folder…
+    /// and Rename… of files. Each file in `to`, by its index as listed (padding takes none, as in
+    /// `SetPriority`), goes to its path there, relative to the torrent's own folder. Done as a Rename
+    /// is: the torrent leaves librqbit, each of its own files is renamed (never copied), and it's added
+    /// back with its pieces. File by file (rule 7): its own on disk is carried, a missing one stays
+    /// missing at its new path, and the person's is left where it is. Its own already at a new path
+    /// (moved there in Finder) is used as it is. Anything else at a new path is a
+    /// [`TorrentRefusal::Clash`] unless `clash` answers it. Refused with [`TorrentRefusal::NotPlaced`]
+    /// for a torrent of one file, or when two of its files would share a path or one would be on
+    /// another's way, now or after; with [`TorrentRefusal::OnlyCase`] or
+    /// [`TorrentRefusal::OnlyNormalization`] for a file's own path in another spelling. A file sent to
+    /// the path it has does nothing. On the undo stack: an `Undo` places them back, asking no clash.
+    PlaceFiles {
+        to: BTreeMap<usize, FilePath>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clash: Option<Answered>,
     },
@@ -391,6 +409,7 @@ impl TorrentCommand {
             TorrentCommand::TrashFiles { .. } => Action::TrashFiles,
             TorrentCommand::Move { .. } => Action::Move,
             TorrentCommand::Rename { .. } => Action::Rename,
+            TorrentCommand::PlaceFiles { .. } => Action::PlaceFiles,
             TorrentCommand::CancelMove => Action::CancelMove,
             TorrentCommand::Replace => Action::Replace,
         }
@@ -649,6 +668,10 @@ pub enum UndoAction {
     },
     /// A Rename (#331): its undo renames it back.
     Rename,
+    /// `count` files placed elsewhere in their torrent's folder (#358): its undo places them back.
+    PlaceFiles {
+        count: usize,
+    },
 }
 
 /// Why an Undo can't be carried out, found before anything moves (but [`CantUndo::AddFailed`] and
@@ -1053,6 +1076,27 @@ pub enum TorrentRefusal {
         name: String,
         why: NotMoved,
     },
+    /// Files weren't placed (#358), `files` as listed, for `why`: each is where it was.
+    NotPlaced {
+        files: Vec<String>,
+        why: NotPlaced,
+    },
+}
+
+/// Why files weren't placed in their torrent's folder (#358).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NotPlaced {
+    /// A torrent of one file has no folder: its file's name is the torrent's, which Rename gives.
+    OneFile,
+    /// Two of its files would be at `path` (as the drive compares names), now or once placed: a
+    /// swap or a chain of places isn't done in one go.
+    SamePath { path: FilePath },
+    /// A file would be at `path`, where a folder on the way to another of its files is, now or once
+    /// placed, or the other way round.
+    OnTheWay { path: FilePath },
+    /// Placing them failed, for `why`: what moved went back.
+    Failed { why: NotMoved },
 }
 
 impl TorrentRefusal {
@@ -1479,6 +1523,8 @@ pub struct Actions {
     #[serde(rename = "move")]
     pub move_to: Answer,
     pub rename: Answer,
+    /// Place its files elsewhere in its own folder (#358).
+    pub place_files: Answer,
     /// Take its Move out of the queue.
     pub cancel_move: Answer,
     pub replace: Answer,
@@ -1500,6 +1546,7 @@ impl Actions {
             delete: answer(Action::Delete),
             move_to: answer(Action::Move),
             rename: answer(Action::Rename),
+            place_files: answer(Action::PlaceFiles),
             cancel_move: answer(Action::CancelMove),
             replace: answer(Action::Replace),
             open: answer(Action::Open),
@@ -1519,6 +1566,7 @@ impl Actions {
             Action::Delete => &self.delete,
             Action::Move => &self.move_to,
             Action::Rename => &self.rename,
+            Action::PlaceFiles => &self.place_files,
             Action::CancelMove => &self.cancel_move,
             Action::Replace => &self.replace,
             Action::Open => &self.open,
@@ -1559,6 +1607,8 @@ pub enum Action {
     Move,
     /// Give it a new name on disk (#331).
     Rename,
+    /// Place its files elsewhere in its own folder (#358): Move to Folder… and Rename… of files.
+    PlaceFiles,
     /// Take a Move that waits its turn out of the queue (#270).
     CancelMove,
     /// Move the files at its paths that aren't its own to the Trash, and download them (#374).
@@ -1572,7 +1622,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 14] = [
+    pub const ALL: [Action; 15] = [
         Action::Pause,
         Action::Resume,
         Action::Check,
@@ -1583,6 +1633,7 @@ impl Action {
         Action::Delete,
         Action::Move,
         Action::Rename,
+        Action::PlaceFiles,
         Action::CancelMove,
         Action::Replace,
         Action::Open,
@@ -1694,8 +1745,11 @@ pub struct File {
     /// Names the file in `SetPriority` and `TrashFiles`; stays the same for the torrent's whole life.
     /// Counts from 0 over the files shown: BEP 47 padding, which is never shown, takes no number.
     pub index: usize,
-    /// Inside the torrent, e.g. `disc 1/track 01.flac`.
+    /// Inside the torrent, e.g. `disc 1/track 01.flac`: where it's placed (#358), if it is.
     pub path: PathBuf,
+    /// Its path as the torrent names it, while it's placed elsewhere (#358).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<PathBuf>,
     pub size_bytes: u64,
     /// What the torrent has of it; `None` while the torrent is halted ([`Halted`]), whatever the file.
     pub progress_bytes: Option<u64>,

@@ -86,6 +86,25 @@ pub struct Running {
     /// A Rename's (#331): the name it gives, and, written ahead once it starts, the one it had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renaming: Option<Renaming>,
+    /// A Place's (#358): where its files go, and, written ahead once it starts, where they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placing: Option<Placing>,
+}
+
+/// Where a Place's files go or were, by librqbit's index: each one's path in the torrent's own folder,
+/// `None` its info's.
+pub type Places = BTreeMap<usize, Option<proto::FilePath>>;
+
+/// A Place under way (#358): where it puts the torrent's files, as asked, what its clash dialog answered
+/// for what's there (none if it wasn't asked), and, once it starts, where each of them is going (as
+/// decided, the files already there left out) and where each was, which its undo gives back.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Placing {
+    pub to: Places,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clash: Option<proto::Answered>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<Places>,
 }
 
 /// A Rename under way: the name it gives the torrent on disk, what its clash dialog answered for
@@ -182,6 +201,9 @@ pub enum Back {
     /// while the torrent has the name `now` that this Rename gave it: one renamed since (and that
     /// newer Rename's undo refused) is refused as moved.
     Renamed { name: String, now: String },
+    /// A Place (#358): its undo places the files back where they `was`, as a Place does, asking no
+    /// clash, only while each is where this Place put it (`now`): one placed since is refused as moved.
+    Placed { was: Places, now: Places },
 }
 
 /// What a torrent is added again from.
@@ -228,7 +250,7 @@ impl Entry {
                 saved.stash.as_ref(),
             ),
             Back::InList { stash } => (Some(stash), None),
-            Back::Files { .. } | Back::Renamed { .. } => (None, None),
+            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => (None, None),
         };
         named.into_iter().chain(saved).map(|s| s.dir.as_path())
     }
@@ -379,7 +401,7 @@ pub fn ids(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterat
     entries(state).flat_map(|e| {
         let saved = match &e.back {
             Back::Gone { saved, .. } => Some(saved.id),
-            Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } => None,
+            Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => None,
         };
         std::iter::once(e.id).chain(saved)
     })

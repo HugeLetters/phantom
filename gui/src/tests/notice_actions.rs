@@ -276,6 +276,7 @@ fn a_long_path_and_a_long_reason_wrap_whole_inside_the_popover() {
 fn a_rename_that_found_something_there_offers_rename_and_reveal() {
     let taken = std::path::Path::new(crate::service::DOWNLOADS).join("a");
     let album = proto::File {
+        original: None,
         index: 0,
         path: "a.mkv".into(),
         size_bytes: 1,

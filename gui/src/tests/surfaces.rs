@@ -200,6 +200,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     cut.status = Status::Paused;
     // Album's first file is on disk, so its Open, Reveal and Move to Trash are offered.
     let file = |index, path: &str, on_disk| File {
+        original: None,
         index,
         path: path.into(),
         size_bytes: MIB,

@@ -2127,6 +2127,7 @@ impl Actor {
             | TorrentCommand::TrashFiles { .. }
             | TorrentCommand::Move { .. }
             | TorrentCommand::Rename { .. }
+            | TorrentCommand::PlaceFiles { .. }
             | TorrentCommand::Replace => {
                 unreachable!("a step is its lane's (`steps.rs`)")
             }
@@ -3451,6 +3452,7 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
         .enumerate()
         .filter(|(_, f)| !f.padding)
         .map(|(index, f)| File {
+            original: record.layout.contains_key(&index).then(|| record.info_path(f)),
             index,
             path: record.file_path(index, f),
             size_bytes: f.len,

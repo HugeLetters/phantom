@@ -509,6 +509,7 @@ impl Actor {
             TorrentCommand::Delete => Some(UndoAction::Delete),
             TorrentCommand::TrashFiles { files } => Some(UndoAction::TrashFiles { count: files.len() }),
             TorrentCommand::Rename { .. } => Some(UndoAction::Rename),
+            TorrentCommand::PlaceFiles { to, .. } => Some(UndoAction::PlaceFiles { count: to.len() }),
             TorrentCommand::Pause
             | TorrentCommand::Resume
             | TorrentCommand::Check
@@ -530,6 +531,7 @@ impl Actor {
                     TorrentCommand::Rename { name, clash } => {
                         Some(undo::Renaming { to: name.to_string(), clash: clash.clone(), was: None })
                     }
+                    TorrentCommand::PlaceFiles { .. } => None,
                     TorrentCommand::Pause
                     | TorrentCommand::Resume
                     | TorrentCommand::Check
@@ -556,10 +558,31 @@ impl Actor {
                             | TorrentCommand::SetPriority { .. }
                             | TorrentCommand::Move { .. }
                             | TorrentCommand::Rename { .. }
+                            | TorrentCommand::PlaceFiles { .. }
                             | TorrentCommand::CancelMove
                             | TorrentCommand::Replace => Vec::new(),
                         };
-                        (*id, Running { renaming: renaming.clone(), ..self.running(*id, action, asked) })
+                        // Its places as librqbit indexes the files, as asked.
+                        let placing = match own {
+                            TorrentCommand::PlaceFiles { to, clash } => Some(undo::Placing {
+                                to: to.iter().map(|(i, p)| (*i, Some(p.clone()))).collect(),
+                                clash: clash.clone(),
+                                was: None,
+                            }),
+                            TorrentCommand::Pause
+                            | TorrentCommand::Resume
+                            | TorrentCommand::Check
+                            | TorrentCommand::CancelCheck
+                            | TorrentCommand::Remove
+                            | TorrentCommand::Delete
+                            | TorrentCommand::SetPriority { .. }
+                            | TorrentCommand::TrashFiles { .. }
+                            | TorrentCommand::Move { .. }
+                            | TorrentCommand::Rename { .. }
+                            | TorrentCommand::CancelMove
+                            | TorrentCommand::Replace => None,
+                        };
+                        (*id, Running { renaming: renaming.clone(), placing, ..self.running(*id, action, asked) })
                     })
                     .collect();
                 if !parts.is_empty() {
@@ -605,11 +628,20 @@ impl Actor {
     /// is `details`). A file the torrent hasn't is refused with the index the client gave.
     fn in_librqbit(&self, id: TorrentId, command: &TorrentCommand) -> Result<TorrentCommand, Failure> {
         let mut own = command.clone();
+        let info = self.torrents.get(&id).and_then(|t| t.record.info.as_ref());
         if let TorrentCommand::TrashFiles { files } | TorrentCommand::SetPriority { files, .. } = &mut own
-            && let Some(info) = self.torrents.get(&id).and_then(|t| t.record.info.as_ref())
+            && let Some(info) = info
         {
             for file in files {
                 *file = info.lib_index(*file).ok_or_else(|| Failure::torrent(id, Refusal::NoFile { index: *file }))?;
+            }
+        }
+        if let TorrentCommand::PlaceFiles { to, .. } = &mut own
+            && let Some(info) = info
+        {
+            let shown = std::mem::take(to);
+            for (file, path) in shown {
+                to.insert(info.lib_index(file).ok_or_else(|| Failure::torrent(id, Refusal::NoFile { index: file }))?, path);
             }
         }
         Ok(own)
@@ -660,7 +692,7 @@ impl Actor {
             _ => l,
         });
         let listed = listed.map(|l| Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..l } });
-        Running { action, name, info_hash, id, listed, previous: Vec::new(), asked, renaming: None }
+        Running { action, name, info_hash, id, listed, previous: Vec::new(), asked, renaming: None, placing: None }
     }
 
     /// Starts each part the machine says to, and stops each step it says to abort: after every message
@@ -814,6 +846,10 @@ impl Actor {
                         Some((name, clash)) => self.start_rename(id, name, clash, super::moving::StepOf::Rename(seq)).await,
                         None => self.step_ended(seq, id, Over::Failed, Err(anyhow::anyhow!("a Rename without a name").into())),
                     },
+                    UndoAction::PlaceFiles { .. } => match running.placing.as_ref().map(|p| (p.to.clone(), p.clash.clone())) {
+                        Some((to, clash)) => self.start_place(id, to, clash, super::moving::StepOf::Place(seq)).await,
+                        None => self.step_ended(seq, id, Over::Failed, Err(anyhow::anyhow!("a Place without its places").into())),
+                    },
                 },
                 Some(Part::Over(_)) | None => {}
             },
@@ -870,6 +906,7 @@ impl Actor {
             previous: Vec::new(),
             asked: Vec::new(),
             renaming: None,
+            placing: None,
         };
         let seq = self.steps.arrive(Arrival::Action(BTreeMap::from([(id, running)])), None);
         let ended = self.end(seq, id, Over::Finished(Some(entry)));
@@ -959,7 +996,7 @@ impl Actor {
         let (saved, magnet) = match &entry.back {
             Back::Gone { saved, source } => (saved.clone(), matches!(source, undo::Source::Magnet(_))),
             Back::InList { .. } => (self.by_hash(&entry.info_hash)?.record.saved(), false),
-            Back::Files { .. } | Back::Renamed { .. } => return None,
+            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => return None,
         };
         let phase = match (magnet, !saved.delete_failed.is_empty(), saved.unchecked) {
             (true, _, _) => lifecycle::Phase::FetchingInfo,
@@ -1022,7 +1059,7 @@ impl view::Torrents<Running, undo::Entry> for Actor {
             UndoAction::TrashFiles { .. } => {
                 view::Acting::Trashes { asked: &running.asked, previous: running.previous.iter().map(|(i, p, _)| (*i, *p)).collect() }
             }
-            UndoAction::Rename => view::Acting::Renames,
+            UndoAction::Rename | UndoAction::PlaceFiles { .. } => view::Acting::Renames,
         }
     }
 
@@ -1034,7 +1071,7 @@ impl view::Torrents<Running, undo::Entry> for Actor {
                 was: entry.listed.as_ref().map(|s| view::Was { info: &s.info, state: self.coming_back(entry) }),
             },
             Back::Files { previous, .. } => view::Undoing::Restores { previous: previous.iter().map(|(i, p, _)| (*i, *p)).collect() },
-            Back::Renamed { .. } => view::Undoing::Renames,
+            Back::Renamed { .. } | Back::Placed { .. } => view::Undoing::Renames,
         }
     }
 }
@@ -1048,6 +1085,7 @@ fn touches<E>(what: &What<Running, E, TorrentCommand>, id: TorrentId) -> (Option
                 UndoAction::Delete => (Some(proto::Action::Delete), true),
                 UndoAction::TrashFiles { .. } => (Some(proto::Action::TrashFiles), true),
                 UndoAction::Rename => (Some(proto::Action::Rename), true),
+                UndoAction::PlaceFiles { .. } => (Some(proto::Action::PlaceFiles), true),
                 UndoAction::Remove => (None, true),
             },
             Some(Part::Over(_)) | None => (None, true),

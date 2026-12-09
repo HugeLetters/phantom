@@ -286,6 +286,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> String {
         TorrentRefusal::IntoItself => "That folder is inside its own".into(),
         TorrentRefusal::AlreadyThere => "It's in that folder already".into(),
         TorrentRefusal::NotMoved { why, .. } => format!("Not moved: {}", lower(&not_moved(why))),
+        TorrentRefusal::NotPlaced { why, .. } => not_placed(why),
         TorrentRefusal::Unchecked => unchecked().into(),
         TorrentRefusal::Checking => checking().into(),
         TorrentRefusal::NameOfAnother { path, other } => format!("{other} keeps its files at {}", path.display()),
@@ -373,6 +374,7 @@ pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
         Action::Delete => "delete",
         Action::Move => "move",
         Action::Rename => "rename",
+        Action::PlaceFiles => "move files of",
         Action::CancelMove => "cancel the move of",
         Action::Replace => "replace the files of",
         Action::Open => "open",
@@ -435,6 +437,16 @@ pub(crate) fn files_not_trashed(name: &str, kept: &[Kept]) -> String {
     }
 }
 
+/// Why files weren't placed in their torrent's folder (#358), as a sentence naming no torrent.
+fn not_placed(why: &NotPlaced) -> String {
+    match why {
+        NotPlaced::OneFile => "A torrent of one file has no folder: rename the torrent instead".into(),
+        NotPlaced::SamePath { path } => format!("Another of its files is at {path}"),
+        NotPlaced::OnTheWay { path } => format!("Another of its files is in the way at {path}"),
+        NotPlaced::Failed { why } => format!("Not moved: {}", lower(&not_moved(why))),
+    }
+}
+
 /// Why the torrent called `name` (or "torrent 3") refuses, lowercase where the name is: the CLI
 /// names it, since nothing is selected there.
 pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
@@ -474,6 +486,10 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
         TorrentRefusal::OnlyCase => format!("{name} can't take that name: {}", lower(only_case())),
         TorrentRefusal::OnlyNormalization => format!("{name} can't take that name: {}", lower(only_normalization())),
         TorrentRefusal::NotRenamed { name: torrent, why } => format!("Couldn't rename {torrent}: {}", lower(&not_moved(why))),
+        TorrentRefusal::NotPlaced { files, why } if files.len() == 1 => {
+            format!("Couldn't move {} in {name}: {}", files[0], lower(&not_placed(why)))
+        }
+        TorrentRefusal::NotPlaced { files, why } => format!("Couldn't move {} files in {name}: {}", files.len(), lower(&not_placed(why))),
         TorrentRefusal::DestinationUnavailable { action, reason } => {
             let what = match action {
                 Action::Pause => "pause",
@@ -486,6 +502,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
                 Action::Delete => "move its files to the Trash",
                 Action::Move => "be moved",
                 Action::Rename => "be renamed",
+                Action::PlaceFiles => "have its files moved",
                 Action::CancelMove => "have its move cancelled",
                 Action::Replace => "replace its files",
                 Action::Open => "be opened",

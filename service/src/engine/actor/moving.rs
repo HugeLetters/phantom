@@ -50,14 +50,14 @@ use anyhow::Context;
 use lifecycle::gate;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, Task, ladder};
-use proto::{AbsolutePath, Action, Answered, FileName, NotMoved, TorrentId, TorrentRefusal, UndoAction};
+use proto::{AbsolutePath, Action, Answered, FileName, FilePath, NotMoved, NotPlaced, TorrentId, TorrentRefusal, UndoAction};
 use tracing::warn;
 
 use super::super::files;
 use super::super::moving::{self, Restored, Stop};
 use super::super::notes::{self, Identity};
-use super::super::store::{Moving, Names};
-use super::super::undo::{Back, Entry};
+use super::super::store::{Layouts, Moving, Names};
+use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, bitv};
 use super::steps::Over;
 use super::{Actor, Event, Observation, Phase, lib};
@@ -79,22 +79,51 @@ pub(in super::super) struct Mover {
 pub(super) enum StepOf {
     Move(u64),
     Rename(u64),
-    Undo { seq: u64, of: u64, entry: Entry },
+    /// A Place's (#358): an action on the stack, its undo a Place back.
+    Place(u64),
+    Undo {
+        seq: u64,
+        of: u64,
+        entry: Entry,
+    },
+}
+
+/// A Place as [`Actor::plan_place`] decided it: where each file goes, and was, by index, the record's
+/// maps before and after, and the move.
+struct Decided {
+    now: undo::Places,
+    was: undo::Places,
+    layouts: Layouts,
+    plan: moving::Plan,
 }
 
 impl StepOf {
     fn seq(&self) -> u64 {
         match self {
-            StepOf::Move(seq) | StepOf::Rename(seq) | StepOf::Undo { seq, .. } => *seq,
+            StepOf::Move(seq) | StepOf::Rename(seq) | StepOf::Place(seq) | StepOf::Undo { seq, .. } => *seq,
         }
     }
 
-    fn renames(&self) -> bool {
+    /// How its move is refused once it fails: a Move's, a Rename's or a Place's.
+    fn kind(&self) -> Kind {
         match self {
-            StepOf::Move(_) => false,
-            StepOf::Rename(_) | StepOf::Undo { .. } => true,
+            StepOf::Move(_) => Kind::Move,
+            StepOf::Rename(_) => Kind::Rename,
+            StepOf::Place(_) => Kind::Place,
+            StepOf::Undo { entry, .. } => match entry.back {
+                Back::Placed { .. } => Kind::Place,
+                Back::Gone { .. } | Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } => Kind::Rename,
+            },
         }
     }
+}
+
+/// What a move does to a torrent, for how one that fails is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Move,
+    Rename,
+    Place,
 }
 
 /// How a move's task ended.
@@ -201,6 +230,21 @@ impl Actor {
                 };
                 self.step_ended(seq, id, over, outcome.map(|_| ()));
             }
+            StepOf::Place(seq) => {
+                let placing = self.action_part(seq, id).and_then(|r| r.placing.clone());
+                let over = match (&outcome, placing.and_then(|p| Some((p.was?, p.to)))) {
+                    (Ok(true), Some((was, now))) => {
+                        self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(placed_entry(t, was, now))))
+                    }
+                    (Ok(true), None) => {
+                        warn!(id, "a place without where its files were: it can't be undone");
+                        Over::Failed
+                    }
+                    (Ok(false), _) => Over::Finished(None),
+                    (Err(_), _) => Over::Failed,
+                };
+                self.step_ended(seq, id, over, outcome.map(|_| ()));
+            }
             StepOf::Undo { seq, of, entry } => {
                 let answer = outcome.map(|_| (entry.undoable(of), Vec::new())).map_err(|failure| match failure {
                     Failure::Refused(proto::Refusal::Torrent { why, .. }) => {
@@ -214,6 +258,136 @@ impl Actor {
         }
     }
 
+    /// Places torrent `id`'s files at `to` (#358), as `step`: a Place's part, or its undo's (which
+    /// answers no clash), `clash` answering what's at their new paths as a Move's does. Its step runs
+    /// until they're placed, or back where they were. Refused, or to where they are, it's over at once.
+    /// A Place writes ahead where its files were, which its undo gives back.
+    pub(super) async fn start_place(&mut self, id: TorrentId, to: undo::Places, clash: Option<Answered>, step: StepOf) {
+        if self.removed_behind(step.seq(), id) {
+            let files = self.torrents.get(&id).map(|t| listed(&t.record, to.keys())).unwrap_or_default();
+            let why = TorrentRefusal::NotPlaced { files, why: NotPlaced::Failed { why: NotMoved::Cancelled } };
+            return self.move_over(step, id, Err(Failure::torrent(id, why)));
+        }
+        let decided = match self.plan_place(id, &to, clash.as_ref()).await {
+            Ok(Some(decided)) => decided,
+            Ok(None) => return self.move_over(step, id, Ok(false)),
+            Err(e) => return self.move_over(step, id, Err(e)),
+        };
+        if let (StepOf::Place(seq), Some(mut running)) = (&step, self.action_part(step.seq(), id).cloned())
+            && let Some(placing) = running.placing.as_mut()
+        {
+            placing.to = decided.now.clone();
+            placing.was = Some(decided.was.clone());
+            self.report(super::steps::Fact::Moved(*seq, id, running));
+        }
+        let Some(to) = self.torrents.get(&id).map(|t| t.record.destination.clone()) else {
+            return self.move_over(step, id, Err(Failure::torrent(id, TorrentRefusal::NotInList)));
+        };
+        match self.begin(id, to, None, Some(decided.layouts), decided.plan).await {
+            Ok(true) => {
+                if let Some(mover) = self.work.moves.get_mut(&id) {
+                    mover.step = Some(step);
+                }
+            }
+            Ok(false) => self.move_over(step, id, Ok(false)),
+            Err(e) => self.move_over(step, id, Err(e)),
+        }
+    }
+
+    /// Torrent `id`'s Place of its files at `to` (#358), decided on it as it is now: where each goes
+    /// (those already there left out), where each was, and the move that does it; none if nothing
+    /// moves. A file's own path in another spelling, two files at one path or one on another's way
+    /// (now or once placed: `lifecycle::layout`) refuse it, and then what's at the new paths, as for a
+    /// Rename (`ladder`).
+    async fn plan_place(&mut self, id: TorrentId, to: &undo::Places, clash: Option<&Answered>) -> Result<Option<Decided>, Failure> {
+        let refused = |why| Failure::torrent(id, why);
+        if !self.torrents.contains_key(&id) {
+            return Err(refused(TorrentRefusal::NotInList));
+        }
+        self.poll_torrent(id).await;
+        self.size_check(id).await;
+        self.event(id, Event::Command(Action::PlaceFiles)).await?;
+        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
+        let info = record.info.as_ref().context("a torrent with info")?;
+        let not_placed = |why| refused(TorrentRefusal::NotPlaced { files: listed(record, to.keys()), why });
+        let (Some(own), false) = (record.own_folder(), info.single()) else { return Err(not_placed(NotPlaced::OneFile)) };
+        let fold = |p: &std::path::Path| moving::normalized(&p.to_string_lossy().to_lowercase());
+        let (mut now, mut was, mut after) = (undo::Places::new(), undo::Places::new(), record.layout.clone());
+        for (&i, path) in to {
+            let f = info.files.get(i).ok_or(refused(TorrentRefusal::NoFile { index: i }))?;
+            let info_path = record.info_path(f);
+            // At its info's path, it's not placed.
+            let new = path.clone().filter(|p| p.to_path_buf() != info_path);
+            let (current, target) = (record.file_path(i, f), new.as_ref().map_or_else(|| info_path.clone(), FilePath::to_path_buf));
+            if target == current {
+                continue;
+            }
+            if fold(&target) == fold(&current) {
+                let alike = moving::normalized(&target.to_string_lossy()) == moving::normalized(&current.to_string_lossy());
+                return Err(refused(if alike { TorrentRefusal::OnlyNormalization } else { TorrentRefusal::OnlyCase }));
+            }
+            was.insert(i, record.layout.get(&i).cloned());
+            match &new {
+                Some(p) => after.insert(i, p.clone()),
+                None => after.remove(&i),
+            };
+            now.insert(i, new);
+        }
+        if now.is_empty() {
+            return Ok(None);
+        }
+        // Every file's path in its own folder, padding too, as the drive compares names.
+        let parts = |layout: &std::collections::BTreeMap<usize, FilePath>| -> std::collections::BTreeMap<usize, Vec<String>> {
+            let at = |i: usize, f: &super::super::store::FileOf| layout.get(&i).map_or_else(|| f.path.clone(), FilePath::to_path_buf);
+            let folded = |p: PathBuf| p.components().map(|c| fold(std::path::Path::new(c.as_os_str()))).collect();
+            info.files.iter().enumerate().map(|(i, f)| (i, folded(at(i, f)))).collect()
+        };
+        let placed: BTreeSet<usize> = now.keys().copied().collect();
+        if let Err(problem) = lifecycle::layout::check(&parts(&record.layout), &parts(&after), &placed) {
+            let (lifecycle::layout::Problem::SamePath(i) | lifecycle::layout::Problem::OnTheWay(i)) = problem;
+            let path = match after.get(&i) {
+                Some(p) => p.clone(),
+                None => FilePath::new(info.files[i].path.to_string_lossy()).map_err(|p| anyhow::anyhow!("its info's path: {p:?}"))?,
+            };
+            return Err(not_placed(match problem {
+                lifecycle::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
+                lifecycle::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
+            }));
+        }
+        // Each placed file from its own path (not a stub's) to its new one, inside its destination.
+        let destination = record.destination.clone();
+        let own = own.strip_prefix(&destination).context("its own folder is in its destination")?.to_owned();
+        let own_paths = record.own_paths();
+        let files: Vec<(usize, PathBuf, PathBuf)> = placed
+            .iter()
+            .filter_map(|&i| {
+                let old = own_paths.get(i)?.strip_prefix(&destination).ok()?.to_owned();
+                let new = own.join(after.get(&i).map_or_else(|| info.files[i].path.clone(), FilePath::to_path_buf));
+                Some((i, old, new))
+            })
+            .collect();
+        let olds: Vec<(usize, PathBuf)> = files.iter().map(|(i, old, _)| (*i, old.clone())).collect();
+        let news: Vec<(usize, PathBuf)> = files.iter().map(|(i, _, new)| (*i, new.clone())).collect();
+        let absolute = |path: PathBuf| AbsolutePath::new(path).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()));
+        let anothers = moving::anothers(&destination, &news, self.others_files(id)).map(|(path, _)| absolute(path)).transpose()?;
+        let new_paths: Vec<PathBuf> = news.iter().map(|(_, new)| new.clone()).collect();
+        let found = match moving::found_at_paths(&destination, &new_paths) {
+            Ok(at) => Ok(Self::kinds(record, &olds, &destination, &new_paths, at)),
+            Err(path) => Err(absolute(path)?),
+        };
+        let asked =
+            ladder::Asked { to: ladder::To::Own, name: None, at_destination: ladder::AtDestination { anothers, found, answer: clash } };
+        let found = match stages::ladder(&asked) {
+            Ok(Go::Moves) => asked.at_destination.found.unwrap_or_default(),
+            Ok(Go::Nothing) => return Ok(None),
+            Err(ladder::Refused::NotAFolder(path)) => return Err(not_placed(NotPlaced::Failed { why: NotMoved::NotAFolder { path } })),
+            Err(ladder::Refused::Destination(reason)) => return Err(Failure::Refused(proto::Refusal::Destination { reason })),
+            Err(ladder::Refused::Torrent(why)) => return Err(refused(why)),
+        };
+        let plan = moving::plan(&destination, &destination, &record.info_hash, &files, &found, clash.map(|a| a.choice), true, true);
+        let layouts = Layouts { was: record.layout.clone(), now: after };
+        Ok(Some(Decided { now, was, layouts, plan }))
+    }
     /// Starts renaming torrent `id` to `name` (#331), decided on it as it is now: whether it
     /// moves. What's at the new name is decided file by file, as for a Move, `clash` answering it.
     async fn begin_rename(&mut self, id: TorrentId, name: String, clash: Option<&Answered>) -> Result<bool, Failure> {
@@ -231,7 +405,7 @@ impl Actor {
             false => self.at_name(id, &to, &name)?,
         };
         match self.plan_in(id, &to, ladder::To::Own, Some(&name), Some(at_name), clash)? {
-            Some(plan) => self.begin(id, to, Some(name), plan).await,
+            Some(plan) => self.begin(id, to, Some(name), None, plan).await,
             None => Ok(false),
         }
     }
@@ -275,18 +449,20 @@ impl Actor {
     /// place (rule 7), by its note alone (rule 1: which file): the file its note names at its path is
     /// its own; noted, with nothing at its path, it's missing; anything else is the person's (no note
     /// names it), or nothing it ever had. And at its new path in `to`, under `name` (`at`, as
-    /// [`moving::found_in`] found it): whether that's the file its note names (#517).
+    /// [`moving::found_in`] found it): whether that's the file its note names (#517). `news` is each
+    /// one's new path inside `to`, in the same order.
     fn kinds(
         record: &super::Record,
         files: &[(usize, PathBuf)],
         to: &std::path::Path,
-        name: Option<&str>,
+        news: &[PathBuf],
         at: Vec<Option<proto::Found>>,
     ) -> Vec<ladder::File> {
         files
             .iter()
+            .zip(news)
             .zip(at)
-            .map(|((i, path), at_target)| {
+            .map(|(((i, path), new), at_target)| {
                 let note = record.notes.get(i);
                 let old = record.destination.join(path);
                 let at = Identity::at(&old);
@@ -302,7 +478,7 @@ impl Actor {
                         gate::May::Deny(gate::Status::MissingFiles) => ladder::Kind::Missing,
                         gate::May::Deny(_) => ladder::Kind::Persons,
                     };
-                let new = to.join(moving::new_path(path, name));
+                let new = to.join(new);
                 let own_at_target = at_target.is_some() && note.zip(Identity::at(&new)).is_some_and(|(note, at)| note.file.is(&at));
                 ladder::File { kind, at_target, own_at_target }
             })
@@ -357,8 +533,9 @@ impl Actor {
         let files = inside(record);
         let news: Vec<(usize, PathBuf)> = files.iter().map(|(i, path)| (*i, moving::new_path(path, name))).collect();
         let anothers = moving::anothers(to, &news, self.others_files(id)).map(|(path, _)| absolute(path)).transpose()?;
-        let found = match moving::found_in(to, name, &files) {
-            Ok(at) => Ok(Self::kinds(record, &files, to, name, at)),
+        let new_paths: Vec<PathBuf> = news.iter().map(|(_, new)| new.clone()).collect();
+        let found = match moving::found_at_paths(to, &new_paths) {
+            Ok(at) => Ok(Self::kinds(record, &files, to, &new_paths, at)),
             Err(path) => Err(absolute(path)?),
         };
         let asked = ladder::Asked { to: into, name: at_name, at_destination: ladder::AtDestination { anothers, found, answer: clash } };
@@ -376,7 +553,8 @@ impl Actor {
         #[cfg(test)]
         let renames = renames && !self.hooks.move_hold.copies;
         let choice = clash.map(|answer| answer.choice);
-        Ok(Some(moving::plan(&record.destination, to, name, &record.info_hash, &files, &found, choice, renames)))
+        let files: Vec<(usize, PathBuf, PathBuf)> = files.into_iter().zip(new_paths).map(|((i, old), new)| (i, old, new)).collect();
+        Ok(Some(moving::plan(&record.destination, to, &record.info_hash, &files, &found, choice, renames, false)))
     }
     /// Where every torrent in the list but `id` has its files: at their paths, and for one moving,
     /// in its old destination, its staging folder and its new one too; and those being added, or
@@ -467,16 +645,30 @@ impl Actor {
     ) -> Result<bool, Failure> {
         let name = name.map(String::from);
         let (to, plan) = self.plan_move(id, to, name.as_deref(), clash.as_ref()).await?;
-        self.begin(id, to, name, plan).await
+        self.begin(id, to, name, None, plan).await
     }
 
     /// Starts moving torrent `id`'s files into the folder `to` as `plan` says, under `name` there if
-    /// it's given one (its own folder's, or its one file's: a Rename is `to` its own destination);
-    /// decided and checked by the caller (`begin_move`, `begin_rename`). Whether it moves.
-    async fn begin(&mut self, id: TorrentId, to: AbsolutePath, name: Option<String>, plan: moving::Plan) -> Result<bool, Failure> {
+    /// it's given one (its own folder's, or its one file's: a Rename is `to` its own destination), or
+    /// its files placed in its own folder as `layouts` says (a Place, #358); decided and checked by the
+    /// caller (`begin_move`, `begin_rename`, `start_place`). Whether it moves.
+    async fn begin(
+        &mut self,
+        id: TorrentId,
+        to: AbsolutePath,
+        name: Option<String>,
+        layouts: Option<Layouts>,
+        plan: moving::Plan,
+    ) -> Result<bool, Failure> {
         let refused = |why| Failure::torrent(id, why);
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
-        let not_done = not_done(record, &to);
+        let kind = match (&layouts, moving::same_folder(&record.destination, &to)) {
+            (Some(_), _) => Kind::Place,
+            (None, true) => Kind::Rename,
+            (None, false) => Kind::Move,
+        };
+        let indices: Vec<usize> = plan.items.iter().map(|i| i.index).collect();
+        let not_done = not_done(record, kind, &indices);
         // A copy that won't fit is refused at once, rather than filling the disk first.
         if !moving::room(&plan) {
             return Err(refused(not_done(NotMoved::DiskFull)));
@@ -490,7 +682,7 @@ impl Actor {
         #[cfg(test)]
         self.hooks.planned_leaves.insert(id, plan.items.iter().filter(|i| i.source.is_none()).map(|i| i.index).collect());
         let torrent = self.torrents.get_mut(&id).expect("just found");
-        torrent.record.moving = Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, names });
+        torrent.record.moving = Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, names, layouts });
         if let Err(e) = self.save_move() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.record.moving = None;
@@ -701,6 +893,9 @@ impl Actor {
         if let Some(names) = &moving.names {
             torrent.record.on_disk = if placed { names.now.clone() } else { names.was.clone() };
         }
+        if let Some(layouts) = &moving.layouts {
+            torrent.record.layout = if placed { layouts.now.clone() } else { layouts.was.clone() };
+        }
         let adopted = moving.plan.adopted();
         self.save_move()?;
         Ok(adopted)
@@ -740,9 +935,8 @@ impl Actor {
         let session = self.session_folder();
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Phase::Moving { stage, .. } = &torrent.lifecycle.phase else { return };
-        let renames = mover.step.as_ref().is_some_and(StepOf::renames);
+        let kind = mover.step.as_ref().map_or(Kind::Move, StepOf::kind);
         let copied = mover.copied;
-        let name = name_of(&torrent.record);
         let plan = torrent.record.moving.as_ref().map(|m| m.plan.clone());
         // Where its files are: back where they were, or moved.
         let at = plan.as_ref().map(|p| if matches!(stage, Stage::Restoring { .. }) { &p.from } else { &p.to });
@@ -753,9 +947,13 @@ impl Actor {
         if let Some(names) = torrent.record.moving.as_ref().and_then(|m| m.names.clone()) {
             torrent.record.on_disk = if matches!(stage, Stage::Restoring { .. }) { names.was } else { names.now };
         }
+        // And where its files are placed in its own folder (#358).
+        if let Some(layouts) = torrent.record.moving.as_ref().and_then(|m| m.layouts.clone()) {
+            torrent.record.layout = if matches!(stage, Stage::Restoring { .. }) { layouts.was } else { layouts.now };
+        }
+        let indices: Vec<usize> = plan.iter().flat_map(|p| p.items.iter().map(|i| i.index)).collect();
         let answer = match stage {
-            Stage::Restoring { why } if renames => Err(Failure::torrent(id, TorrentRefusal::NotRenamed { name, why: why.clone() })),
-            Stage::Restoring { why } => Err(Failure::torrent(id, TorrentRefusal::NotMoved { name, why: why.clone() })),
+            Stage::Restoring { why } => Err(Failure::torrent(id, not_done(&torrent.record, kind, &indices)(why.clone()))),
             Stage::TakingOut | Stage::Copying { .. } | Stage::RemovingOld { .. } => Ok(()),
         };
         let adopted = match stage {
@@ -867,8 +1065,13 @@ impl Actor {
     /// back, unless its files are in place already; then it ends renamed, and is renamed back as
     /// its rollback.
     pub(super) async fn abort_renames(&mut self, seq: u64) {
-        let ids: Vec<TorrentId> =
-            self.work.moves.iter().filter(|(_, m)| matches!(m.step, Some(StepOf::Rename(s)) if s == seq)).map(|(id, _)| *id).collect();
+        let ids: Vec<TorrentId> = self
+            .work
+            .moves
+            .iter()
+            .filter(|(_, m)| matches!(m.step, Some(StepOf::Rename(s) | StepOf::Place(s)) if s == seq))
+            .map(|(id, _)| *id)
+            .collect();
         for id in ids {
             if let Err(e) = self.event(id, moved(stages::Event::Failed(NotMoved::Cancelled))).await {
                 warn!(id, error = ?e, "failed to stop a rename");
@@ -928,13 +1131,34 @@ fn moved(event: stages::Event) -> Event {
 }
 
 /// The torrent's name as clients see it, or its info hash.
-/// How a move of `record`'s files into `to` that doesn't happen is refused: a Rename's, into its
-/// own destination, or a Move's.
-fn not_done(record: &super::Record, to: &std::path::Path) -> impl Fn(NotMoved) -> TorrentRefusal + use<> {
-    let (name, renaming) = (name_of(record), moving::same_folder(&record.destination, to));
-    move |why| match renaming {
-        true => TorrentRefusal::NotRenamed { name: name.clone(), why },
-        false => TorrentRefusal::NotMoved { name: name.clone(), why },
+/// How a move of `record`'s files, `kind`, that doesn't happen is refused: a Move's, a Rename's, or a
+/// Place's of its files `indices` (#358).
+fn not_done(record: &super::Record, kind: Kind, indices: &[usize]) -> impl Fn(NotMoved) -> TorrentRefusal + use<> {
+    let (name, files) = (name_of(record), listed(record, indices.iter()));
+    move |why| match kind {
+        Kind::Rename => TorrentRefusal::NotRenamed { name: name.clone(), why },
+        Kind::Move => TorrentRefusal::NotMoved { name: name.clone(), why },
+        Kind::Place => TorrentRefusal::NotPlaced { files: files.clone(), why: NotPlaced::Failed { why } },
+    }
+}
+
+/// `record`'s files `indices` (librqbit's), as listed: each one's path in its own folder.
+fn listed<'a>(record: &super::Record, indices: impl Iterator<Item = &'a usize>) -> Vec<String> {
+    let Some(info) = &record.info else { return Vec::new() };
+    indices.filter_map(|&i| Some(record.file_path(i, info.files.get(i)?).display().to_string())).collect()
+}
+
+/// What undoes a Place of torrent `t`'s files (#358): from where they `was` to where they're `now`.
+fn placed_entry(t: &super::Torrent, was: undo::Places, now: undo::Places) -> Entry {
+    let record = &t.record;
+    Entry {
+        action: UndoAction::PlaceFiles { count: now.len() },
+        name: name_of(record),
+        info_hash: record.info_hash.clone(),
+        id: record.id,
+        back: Back::Placed { was, now },
+        put_back: Vec::new(),
+        listed: None,
     }
 }
 

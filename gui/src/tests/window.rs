@@ -99,6 +99,7 @@ fn listed() -> MemoryService {
 /// `n` tracks of 10 MiB.
 fn tracks(n: usize) -> Vec<File> {
     let file = |index| File {
+        original: None,
         index,
         path: format!("{index:02} Track.flac").into(),
         size_bytes: 10 * MIB,
@@ -505,6 +506,7 @@ fn the_tabs_switch_and_the_last_is_kept() {
 pub(super) fn tears(name: &str) -> MemoryService {
     let t = TorrentInfo { status: Status::Error { failure: TorrentFailure::DiskFull }, uploaded_bytes: 960 * MIB, ..torrent(1, name) };
     let file = |index, size_bytes, priority| File {
+        original: None,
         index,
         path: format!("{index}.mkv").into(),
         size_bytes,

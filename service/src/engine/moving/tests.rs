@@ -38,7 +38,8 @@ fn plan(
         Err(proto::TorrentRefusal::ClashChanged { path }) => return Err(Refused::Changed(path.to_path_buf())),
         Err(other) => panic!("not a clash's: {other:?}"),
     }
-    Ok(super::plan(from, to, name, hash, files, &found, answer.map(|a| a.choice), renames))
+    let files: Vec<(usize, PathBuf, PathBuf)> = files.iter().map(|(i, path)| (*i, path.clone(), new_path(path, name))).collect();
+    Ok(super::plan(from, to, hash, &files, &found, answer.map(|a| a.choice), renames, false))
 }
 /// What the person does to a move's files after the stage's `k`th chunk (or file, renamed).
 #[derive(Debug, Clone, Copy, PartialEq)]

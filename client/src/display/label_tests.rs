@@ -142,6 +142,16 @@ fn every_answer_off() -> Vec<proto::Answer> {
         TorrentRefusal::OnlyCase,
         TorrentRefusal::OnlyNormalization,
         TorrentRefusal::NotRenamed { name: "Album".into(), why: NotMoved::DiskFull },
+        TorrentRefusal::NotPlaced { files: vec!["a.mkv".into()], why: proto::NotPlaced::OneFile },
+        TorrentRefusal::NotPlaced {
+            files: vec!["a.mkv".into(), "b.mkv".into()],
+            why: proto::NotPlaced::SamePath { path: proto::FilePath::new("S1/a.mkv").unwrap() },
+        },
+        TorrentRefusal::NotPlaced {
+            files: vec!["a.mkv".into()],
+            why: proto::NotPlaced::OnTheWay { path: proto::FilePath::new("S1").unwrap() },
+        },
+        TorrentRefusal::NotPlaced { files: vec!["a.mkv".into()], why: proto::NotPlaced::Failed { why: NotMoved::DiskFull } },
         TorrentRefusal::NothingToReplace,
         TorrentRefusal::AsksFirst,
         TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: "Theirs".into() }, path: path() },
@@ -176,7 +186,8 @@ fn every_answer_off() -> Vec<proto::Answer> {
             | TorrentRefusal::NameOfAnother { .. }
             | TorrentRefusal::OnlyCase
             | TorrentRefusal::OnlyNormalization
-            | TorrentRefusal::NotRenamed { .. } => {}
+            | TorrentRefusal::NotRenamed { .. }
+            | TorrentRefusal::NotPlaced { .. } => {}
         }
     }
     for w in &why {

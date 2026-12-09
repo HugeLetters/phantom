@@ -54,6 +54,11 @@ pub struct Plan {
     pub staging: PathBuf,
     /// On the same drive: each is renamed if it can be, else copied.
     pub renames: bool,
+    /// A Place (#358): files moving within the torrent's own folder, `from` and `to` its destination.
+    /// Each is only ever renamed, never copied (one that can't be fails it), and only the folders the
+    /// move empties go, with `rmdir`, up to the own folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub within: bool,
     pub items: Vec<Item>,
 }
 
@@ -233,6 +238,9 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
 /// file not downloaded in full has holes, which stay holes). One renamed needs none: on the same
 /// drive, but not one on another volume mounted inside the torrent's folder, which is copied.
 pub fn room(plan: &Plan) -> bool {
+    if plan.within {
+        return true;
+    }
     let Ok(to_dev) = std::fs::metadata(&plan.to).map(|m| m.dev()) else { return true };
     let copied = |m: &std::fs::Metadata| !plan.renames || m.dev() != to_dev;
     let sources = plan.items.iter().filter(|i| !i.kept && i.source.is_some()).filter_map(|i| meta(&plan.old(i)));
@@ -268,10 +276,15 @@ fn found(path: &Path, m: &std::fs::Metadata) -> Option<Found> {
 /// nothing. What a clash is about ([`lifecycle::moving::ladder::clash`]). Or the path where something
 /// other than a real folder is on the way to one of them, or other than a file is at one: nothing
 /// goes through it, nor over it.
+#[cfg(test)]
 pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Result<Vec<Option<Found>>, PathBuf> {
+    found_at_paths(to, &files.iter().map(|(_, path)| new_path(path, name)).collect::<Vec<_>>())
+}
+
+/// What's at each of `paths` inside `to`, as [`found_in`] tells it.
+pub fn found_at_paths(to: &Path, paths: &[PathBuf]) -> Result<Vec<Option<Found>>, PathBuf> {
     let mut taken = Vec::new();
-    for (_, path) in files {
-        let path = &new_path(path, name);
+    for path in paths {
         let new = to.join(path);
         let folders = path.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty());
         for folder in folders.map(|a| to.join(a)) {
@@ -288,9 +301,10 @@ pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Re
     Ok(taken)
 }
 
-/// The move of torrent `hash`'s `files` (each by index, with its path inside its destination) from
-/// the destination `from` into `to`, under `name` there if it's given one (its own folder's, or its
-/// one file's: a Rename, #331, moves it into its own destination so), once
+/// The move of torrent `hash`'s `files` (each by index, with its path inside its destination `from`
+/// and its new path inside `to`: under a new name there, its own folder's or its one file's, for a
+/// Rename, #331, which moves it into its own destination so; elsewhere in its own folder for a Place,
+/// #358, `within` it), once
 /// [`lifecycle::moving::ladder`] let it go, each as `found` says (in the same order), file by file
 /// (rule 7): its own at the old place is carried; a missing one or the person's, nothing; its own at
 /// the new path already (#517) is used as it is. Anything else at a new path is replaced or taken as
@@ -299,17 +313,16 @@ pub fn found_in(to: &Path, name: Option<&str>, files: &[(usize, PathBuf)]) -> Re
 pub fn plan(
     from: &Path,
     to: &Path,
-    name: Option<&str>,
     hash: &str,
-    files: &[(usize, PathBuf)],
+    files: &[(usize, PathBuf, PathBuf)],
     found: &[File],
     choice: Option<Clash>,
     renames: bool,
+    within: bool,
 ) -> Plan {
     let source = |path: &Path| reached(from, path).map(|m| (Ino::of(&m), m.len()));
-    let new_path = |path: &Path| new_path(path, name);
-    let items = files.iter().zip(found).map(|((index, path), file)| {
-        let renamed = Some(new_path(path)).filter(|new| new != path);
+    let items = files.iter().zip(found).map(|((index, path, new), file)| {
+        let renamed = Some(new.clone()).filter(|new| new != path);
         let at_new = file.clashing().map(|f| Seen { ino: Ino { dev: f.dev, ino: f.ino }, len: f.len, secs: f.secs, nanos: f.nanos });
         let carried = file.kind == Kind::Own && !file.own_at_target;
         Item {
@@ -322,7 +335,8 @@ pub fn plan(
             staged: None,
         }
     });
-    Plan { from: from.to_owned(), to: to.to_owned(), staging: to.join(format!(".phantom-moving-{hash}")), renames, items: items.collect() }
+    let staging = to.join(format!(".phantom-moving-{hash}"));
+    Plan { from: from.to_owned(), to: to.to_owned(), staging, renames, within, items: items.collect() }
 }
 
 /// Where a folder is ([`folder_place`]).
@@ -484,8 +498,15 @@ pub fn stage(
             continue;
         }
         make_folders(&plan.staging, item.at_new(), &mut Vec::new()).map_err(Stop::Failed)?;
-        let renamed = plan.renames && trash::rename_free(&old, &at).is_ok();
-        if !renamed {
+        let renamed = match plan.renames {
+            true => trash::rename_free(&old, &at),
+            false => Err("on another drive".to_owned()),
+        };
+        // A Place never copies: one that can't be renamed (another volume mounted in the folder) fails it.
+        if let (Err(detail), true) = (&renamed, plan.within) {
+            return Err(Stop::Failed(NotMoved::Failed { detail: format!("{}: {detail}", old.display()) }));
+        }
+        if renamed.is_err() {
             let mut count = |n| {
                 done += n;
                 copied(done, total);
@@ -749,7 +770,10 @@ pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String
             warnings.push(format!("{}: {e}", old.display()));
         }
     }
-    tidy_old(plan);
+    match plan.within {
+        true => tidy_within(plan),
+        false => tidy_old(plan),
+    }
     remove_empty(&plan.staging);
     warnings
 }
@@ -998,6 +1022,21 @@ fn tidy_old(plan: &Plan) {
     let own: BTreeSet<PathBuf> = plan.items.iter().filter_map(|i| i.path.components().next()).map(|c| plan.from.join(c)).collect();
     for folder in own.into_iter().filter(|f| meta(f).is_some_and(|m| m.file_type().is_dir())) {
         trash::tidy(&folder);
+    }
+}
+
+/// The folders a Place (#358) emptied go, with `rmdir` (only an empty one goes: a `.DS_Store` or a file of
+/// the person's keeps it), from each moved file's old folder up to, and never, the torrent's own folder.
+fn tidy_within(plan: &Plan) {
+    let moved = plan.items.iter().filter(|i| i.staged.is_some() && i.renamed.is_some());
+    let folders: BTreeSet<PathBuf> =
+        moved.flat_map(|i| i.path.ancestors().skip(1).filter(|a| a.components().count() > 1).map(Path::to_owned)).collect();
+    // Deepest first.
+    for folder in folders.iter().rev() {
+        let at = plan.from.join(folder);
+        if meta(&at).is_some_and(|m| m.file_type().is_dir()) {
+            let _ = std::fs::remove_dir(at);
+        }
     }
 }
 
