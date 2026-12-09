@@ -433,7 +433,8 @@ pub(super) struct Torrent {
     pub(super) asked: bool,
     /// The pieces librqbit saved of it when it was taken out because its destination went away, kept
     /// aside (as for a let-go): put back if its files are as noted once the destination is back, and
-    /// gone as soon as it leaves Destination unavailable. Never stored: a start finds none.
+    /// gone as soon as it leaves Destination unavailable. Never stored: a start finds it again by the info hash
+    /// ([`undo::found`]), unless it can't be trusted.
     pub(super) aside: Option<Stash>,
     /// The pieces librqbit had of it as the person's Check of it Ready took it out, for a Cancel check
     /// to put back (rule 5). Memory only: a crash during the Check leaves nothing saved, and the next
@@ -559,6 +560,7 @@ impl Actor {
                 | Phase::Deleted
                 | Phase::Moving { .. } => Polled::kept(&record, had),
             };
+            let aside = matches!(phase, Phase::DestinationUnavailable { .. }).then(|| undo::found(&data_dir, &record.info_hash)).flatten();
             let mut torrent = Torrent {
                 id,
                 lifecycle: State::new(record.wants, phase),
@@ -570,7 +572,9 @@ impl Actor {
                 unnoted: None,
                 last_read: BTreeMap::new(),
                 asked: false,
-                aside: None,
+                // Away at a start: the pieces kept while it went outlast the restart, found again by its
+                // hash (rule 10: the drive coming back is judged as a start judges it).
+                aside,
                 before_check: None,
                 off_read: BTreeMap::new(),
                 reading_off: BTreeSet::new(),

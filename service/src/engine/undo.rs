@@ -289,6 +289,21 @@ pub fn stash(data_dir: &Path, info_hash: &str, torrent: &[u8], files: &[PathBuf]
     Ok(Stash { dir, files })
 }
 
+/// The stash `stash` made for the torrent with `info_hash` while its destination was away, found again
+/// after a restart: its folder in `undo/` is named by the hash, the newest one if several. One whose
+/// .torrent can't be read or parsed, or whose pieces can't be read, is none: never trusted (rule 10 then
+/// checks the torrent in full).
+pub fn found(data_dir: &Path, info_hash: &str) -> Option<Stash> {
+    let prefix = format!("{info_hash}-");
+    let newest = std::fs::read_dir(data_dir.join(STASHES))
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&prefix)))
+        .max_by_key(|e| e.file_name())?;
+    let stash = Stash { dir: newest.path(), files: Vec::new() };
+    (stash.readable() && std::fs::read(stash.bitv()).is_ok()).then_some(stash)
+}
+
 /// The stack as kept, loaded at start: never failing, as Undo is a convenience and the service
 /// must start. A file that isn't JSON is no stack; an entry that doesn't read (a newer build's, say)
 /// is dropped alone. Whenever something is dropped, the file is kept beside it as
