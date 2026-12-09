@@ -43,7 +43,7 @@ use crate::theme::oklab::{Gamut, Okhsl};
 use crate::theme::preset::Appearance;
 use crate::theme::preset::Looks;
 use crate::theme::saved::{Name, Saved};
-use crate::theme::setting::{Rgb, Value};
+use crate::theme::setting::{Rgb, Space, Value};
 use crate::windows::{Inbox, Link, Shared, Window};
 /// The Settings window's state: the sheet while it's open, the App icon, and the way to the main
 /// window, which has the service and the undo list.
@@ -428,12 +428,19 @@ impl SettingsSheet {
         self.edit().map(|e| &e.target)
     }
 
+    /// The space the hex field of a color row is in: its picker's, while it's open, else the
+    /// color's own.
+    fn hex_space(&self, row: Row, rgb: Rgb) -> Space {
+        let Row::Color(side, key) = row else { return Space::Srgb };
+        self.editor().and_then(|e| e.picker.as_ref()).filter(|p| p.side == side && p.key == key).map_or(rgb.space(), |p| p.space)
+    }
+
     /// What a row's field shows for what's stored; `None` for a row without a field, or before
     /// the service has answered.
     fn stored_text(&self, row: Row, looks: &Looks, saved: &Saved) -> Option<String> {
         if let Row::Color(side, key) = row {
             let presets = Presets::of(looks, saved);
-            return shown_color(presets.get(self.target()?)?, side, key).map(Rgb::text);
+            return shown_color(presets.get(self.target()?)?, side, key).map(|rgb| rgb.hex_in(self.hex_space(row, rgb)));
         }
         let settings = self.service.as_ref()?;
         match row {
@@ -835,7 +842,9 @@ fn change_of(sheet: &SettingsSheet, row: Row) -> Option<Result<Change, String>> 
             let field = service(name).field()?;
             (field.parse)(text).map(Change::Send).map_err(|problem| display::value_problem(problem).to_owned())
         }
-        Row::Color(..) => Rgb::parse(text).map(Change::Color).ok_or_else(|| display::settings::not_a_color().to_owned()),
+        Row::Color(..) => Rgb::parse(text, sheet.hex_space(row, Rgb::Srgb([0; 3])))
+            .map(Change::Color)
+            .ok_or_else(|| display::settings::not_a_color().to_owned()),
         Row::All | Row::PresetName | Row::Image => return None,
     })
 }
@@ -844,23 +853,31 @@ fn change_of(sheet: &SettingsSheet, row: Row) -> Option<Result<Change, String>> 
 fn apply(s: &mut SettingsWindow, row: Row, change: Change) {
     match (change, row) {
         (Change::Send(setting), _) => send_field(s, setting),
-        (Change::Color(rgb), Row::Color(side, key)) => {
-            let screen = s.screen;
-            if let Some(sheet) = &mut s.sheet {
-                sheet.refused.retain(|r| r.row != row);
-                if let Some(editor) = sheet.editor_mut() {
-                    if let Some(field) = editor.color_mut(side, key) {
-                        field.text = TextEdit::new(rgb.text());
-                    }
-                    if let Some(picker) = editor.picker.as_mut().filter(|p| p.side == side && p.key == key) {
-                        picker.at = Okhsl::of_rgb(screen, rgb);
-                    }
-                }
-            }
-            set_theme(s, side, key, Value::Color(Some(rgb)));
+        (Change::Color(rgb), Row::Color(..)) => {
+            let typed = s.sheet.as_ref().and_then(|sheet| sheet.field(row)).map(|f| f.text.clone()).unwrap_or_default();
+            apply_color(s, row, rgb, &typed);
         }
         (Change::Color(_), _) => {}
     }
+}
+
+/// `rgb`, read from the hex `typed`, set by hand on a color row: the field keeps the text typed
+/// (trimmed, lower case), and the picker's markers go where it sits.
+pub(super) fn apply_color(s: &mut SettingsWindow, row: Row, rgb: Rgb, typed: &str) {
+    let Row::Color(side, key) = row else { return };
+    let screen = s.screen;
+    if let Some(sheet) = &mut s.sheet {
+        sheet.refused.retain(|r| r.row != row);
+        if let Some(editor) = sheet.editor_mut() {
+            if let Some(field) = editor.color_mut(side, key) {
+                field.text = TextEdit::new(typed.trim().to_ascii_lowercase());
+            }
+            if let Some(picker) = editor.picker.as_mut().filter(|p| p.side == side && p.key == key) {
+                picker.at = Okhsl::of_rgb(screen, rgb);
+            }
+        }
+    }
+    set_theme(s, side, key, Value::Color(Some(rgb)));
 }
 
 /// Return in a text field: its value applied, or why it can't be, under its row, the text kept.

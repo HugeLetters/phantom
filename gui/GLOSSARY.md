@@ -21,6 +21,14 @@ One of the eight colors of Phantom's Colors setting (Background, Surface, Text, 
 Danger, Warning, Success). Every other color follows one of them.
 _Avoid_: primary color, seed
 
+**Hex space**:
+Which color space the hex in a color picker's field (`#rrggbb`, always hex) is in, said by the small `sRGB | P3`
+switch beside it, shown only on a wide-color screen (on an sRGB screen everything is sRGB). A pick of a
+color only P3 has flips it to P3, one sRGB holds shows sRGB; a hex typed is read in the switch's
+space (sRGB to begin with, so a web hex means what it does on the web); flipping it by hand reads
+the typed text in the other space, so the color changes and the text doesn't.
+_Avoid_: color mode, profile
+
 **Follows**:
 What a color does until it's set by hand: it's worked out from its base color by a rule, or, for a
 base color, it's the theme's own. Follow <Base> (or Reset, on a base color) makes it follow again.

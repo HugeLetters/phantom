@@ -691,7 +691,12 @@ fn the_palette_in_settings_takes_the_windows_look_over_a_tab_and_over_the_sheet(
     let tab_ring = ring(&d);
     open(&mut d);
     press(&mut d, Key::Escape);
-    set_look(&mut d, Appearance::Light, "text", Value::Color(crate::theme::setting::Rgb::parse("#2a2a40")));
+    set_look(
+        &mut d,
+        Appearance::Light,
+        "text",
+        Value::Color(crate::theme::setting::Rgb::parse("#2a2a40", crate::theme::setting::Space::Srgb)),
+    );
     edit_active(&mut d);
     open(&mut d);
     assert_eq!(ring(&d), tab_ring, "over the sheet, the same ring as over a tab");

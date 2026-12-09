@@ -11,7 +11,7 @@ use crate::theme::oklab::{Gamut, Okhsl};
 use crate::theme::preset::Appearance;
 use crate::theme::preset::LookPreset;
 use crate::theme::saved::SavedPreset;
-use crate::theme::setting::{Kind, Rgb, Value};
+use crate::theme::setting::{Kind, Rgb, Space, Value};
 use crate::ui::Pick;
 
 use super::*;
@@ -46,6 +46,9 @@ pub struct ColorPicker {
     pub at: Okhsl,
     /// The gamut it's measured against: the screen's ([`SettingsWindow::screen`]).
     pub gamut: Gamut,
+    /// The space its hex field is in, the `sRGB | P3` switch's: always sRGB on an sRGB screen;
+    /// on a wide one it follows a pick (P3 for a color only P3 has) and is the person's to flip.
+    pub space: Space,
     /// The Look Presets as a drag began: the drag is one step of Undo, from these.
     drag: Option<Presets>,
 }
@@ -321,10 +324,11 @@ pub fn open_picker(s: &mut SettingsWindow, side: Side, key: &'static str) {
     let Some(rgb) = shown_color(&preset, side, key) else { return };
     let Some(editor) = sheet.editor_mut() else { return };
     editor.menu = None;
-    editor.picker = Some(ColorPicker { side, key, at: Okhsl::of_rgb(s.screen, rgb), gamut: s.screen, drag: None });
+    let space = space_on(s.screen, rgb);
+    editor.picker = Some(ColorPicker { side, key, at: Okhsl::of_rgb(s.screen, rgb), gamut: s.screen, space, drag: None });
     // The field shows what's stored now, so closing without a change sets nothing by hand.
     if let Some(field) = editor.color_mut(side, key) {
-        field.text = TextEdit::new(rgb.text());
+        field.text = TextEdit::new(rgb.hex_in(space));
         field.text.focused = true;
     }
 }
@@ -426,12 +430,16 @@ fn pick_live(s: &mut SettingsWindow, target: &Target, side: Side, key: &'static 
             if let Side::Only(_) = side {
                 editor.split.insert(key);
             }
+            // A pick sets the switch: P3 for a color only P3 has, else sRGB.
+            let mut space = rgb.space();
             if let Some(picker) = editor.picker.as_mut() {
                 picker.at = at;
+                picker.space = space_on(picker.gamut, rgb);
+                space = picker.space;
             }
             if let Some(field) = editor.color_mut(side, key) {
                 let focused = field.text.focused;
-                field.text = TextEdit::new(rgb.text());
+                field.text = TextEdit::new(rgb.hex_in(space));
                 field.text.focused = focused;
             }
         }
@@ -447,13 +455,16 @@ fn refresh_field(s: &mut SettingsWindow, side: Side, key: &'static str) {
     let Some(rgb) = shown_color(&preset, side, key) else { return };
     sheet.refused.retain(|r| r.row != Row::Color(side, key));
     let Some(editor) = sheet.editor_mut() else { return };
-    if let Some(field) = editor.color_mut(side, key) {
-        let focused = field.text.focused;
-        field.text = TextEdit::new(rgb.text());
-        field.text.focused = focused;
-    }
+    let mut space = rgb.space();
     if let Some(picker) = editor.picker.as_mut().filter(|p| p.side == side && p.key == key) {
         picker.at = Okhsl::of_rgb(screen, rgb);
+        picker.space = space_on(picker.gamut, rgb);
+        space = picker.space;
+    }
+    if let Some(field) = editor.color_mut(side, key) {
+        let focused = field.text.focused;
+        field.text = TextEdit::new(rgb.hex_in(space));
+        field.text.focused = focused;
     }
 }
 
@@ -477,13 +488,43 @@ pub fn to_screen(s: &mut SettingsWindow, gamut: Gamut) -> bool {
     s.screen = gamut;
     let Some(sheet) = &mut s.sheet else { return true };
     let Some(preset) = sheet.target().and_then(|t| Presets::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return true };
-    if let Some(picker) = sheet.editor_mut().and_then(|e| e.picker.as_mut())
+    let Some(editor) = sheet.editor_mut() else { return true };
+    if let Some(picker) = editor.picker.as_mut()
         && let Some(rgb) = shown_color(&preset, picker.side, picker.key)
     {
         picker.at = Okhsl::of_rgb(gamut, rgb);
         picker.gamut = gamut;
+        picker.space = space_on(gamut, rgb);
+        let (side, key, space) = (picker.side, picker.key, picker.space);
+        if let Some(field) = editor.color_mut(side, key) {
+            let focused = field.text.focused;
+            field.text = TextEdit::new(rgb.hex_in(space));
+            field.text.focused = focused;
+        }
     }
     true
+}
+
+/// The space the hex field of `rgb` is in on a screen of `gamut`: its own on a wide one, sRGB on
+/// an sRGB one, where everything is sRGB.
+fn space_on(gamut: Gamut, rgb: Rgb) -> Space {
+    match gamut {
+        Gamut::P3 => rgb.space(),
+        Gamut::Srgb => Space::Srgb,
+    }
+}
+
+/// The `sRGB | P3` switch flipped by hand: the hex typed is read in `space` now, so the color
+/// changes and the text doesn't (text that's no hex is left as it is).
+pub fn set_space(s: &mut SettingsWindow, space: Space) {
+    let Some(editor) = s.sheet.as_mut().and_then(|sheet| sheet.editor_mut()) else { return };
+    let Some(picker) = editor.picker.as_mut().filter(|p| p.gamut == Gamut::P3 && p.space != space) else { return };
+    picker.space = space;
+    let (side, key) = (picker.side, picker.key);
+    let Some(text) = editor.color(side, key).map(|f| f.text.text.clone()) else { return };
+    if let Some(rgb) = Rgb::parse(&text, space) {
+        apply_color(s, Row::Color(side, key), rgb, &text);
+    }
 }
 
 /// Follow <Base> on a color set by hand, or Reset on a base: it follows again, a change ⌘Z takes
@@ -593,7 +634,15 @@ impl Editor {
         let mut fields = Vec::new();
         for (side, setting, value) in theme_rows(preset, self).controls() {
             let Value::Color(_) = value else { continue };
-            let hex = || shown_color(preset, side, setting.key).map(Rgb::text).unwrap_or_default();
+            let picker = &self.picker;
+            let hex = || {
+                shown_color(preset, side, setting.key)
+                    .map(|rgb| {
+                        let open = picker.as_ref().filter(|p| p.side == side && p.key == setting.key);
+                        rgb.hex_in(open.map_or(rgb.space(), |p| p.space))
+                    })
+                    .unwrap_or_default()
+            };
             // One being typed in keeps its text; any other shows what's stored now, which a color
             // that follows changes with its Tone or its base.
             let field = match self.colors.iter().position(|f| f.side == side && f.key == setting.key) {

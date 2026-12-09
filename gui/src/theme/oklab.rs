@@ -45,11 +45,6 @@ pub fn fits_srgb(color: Color) -> bool {
     [color.r, color.g, color.b].iter().all(|c| (-0.5..255.5).contains(&(encode_extended(f64::from(*c)) * 255.0)))
 }
 
-/// Whether linear Display P3 `p3` is in sRGB, to half a byte.
-pub fn p3_fits_srgb(p3: [f64; 3]) -> bool {
-    times(P3_TO_SRGB, p3).iter().all(|c| (-0.5..255.5).contains(&(encode_extended(*c) * 255.0)))
-}
-
 /// The sRGB transfer, keeping the sign, so a channel past 0 or 1 (a color outside sRGB) encodes
 /// and decodes symmetrically. Display P3 uses the same curve.
 pub fn encode_extended(x: f64) -> f64 {
@@ -86,7 +81,6 @@ pub fn p3_to_srgb(p3: [f64; 3]) -> [f64; 3] {
     times(P3_TO_SRGB, p3.map(decode_extended)).map(encode_extended)
 }
 
-#[cfg(test)]
 /// Encoded sRGB channels as encoded Display P3 ones.
 pub fn srgb_to_p3(srgb: [f64; 3]) -> [f64; 3] {
     times(SRGB_TO_P3, srgb.map(decode_extended)).map(encode_extended)

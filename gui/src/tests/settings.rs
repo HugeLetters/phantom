@@ -83,7 +83,7 @@ use crate::shortcuts;
 use crate::theme::Look;
 use crate::theme::preset::{Appearance, LookPreset, Looks};
 use crate::theme::saved::{Name, Saved, SavedPreset};
-use crate::theme::setting::{Kind, Resolved, Rgb, Show, Value};
+use crate::theme::setting::{Kind, Resolved, Rgb, Show, Space, Value};
 use crate::views::settings::{SETTINGS, tab_of};
 use crate::windows::Which;
 
@@ -593,7 +593,7 @@ impl Model {
     /// Why `text` isn't a value of the field, as the app words it.
     fn fld_problem(f: Fld, text: &str) -> Option<String> {
         if let Fld::Color(..) = f {
-            return Rgb::parse(text).is_none().then(|| client::display::settings::not_a_color().to_owned());
+            return Rgb::parse(text, Space::Srgb).is_none().then(|| client::display::settings::not_a_color().to_owned());
         }
         let why = match f {
             Fld::Port => setting::port(text).err(),
@@ -632,7 +632,7 @@ impl Model {
                 self.stored.speed_limits.set(d, limit);
             }
             Fld::Color(side, key) => {
-                let rgb = Rgb::parse(&text).unwrap();
+                let rgb = Rgb::parse(&text, Space::Srgb).unwrap();
                 self.set(side, key, Value::Color(Some(rgb)));
             }
             // A new port that fails stores nothing: it's refused under its row and listed. The port
@@ -850,7 +850,7 @@ impl Model {
     /// The hex a color's field shows for what's stored.
     fn color_hex(&self, side: Side, key: &str) -> String {
         match self.shown_value(side, key) {
-            Value::Color(Some(rgb)) => rgb.text(),
+            Value::Color(Some(rgb)) => rgb.hex_in(rgb.space()),
             _ => unreachable!("a color shows one"),
         }
     }
@@ -1048,6 +1048,19 @@ fn start_model(restarts_fail: bool, preset: LookPreset, mut saved: Vec<SavedPres
     m
 }
 
+/// `preset` with each color it holds in sRGB's bytes.
+fn srgb_only(mut preset: LookPreset) -> LookPreset {
+    for appearance in Appearance::BOTH {
+        let look = preset.get_mut(appearance);
+        let colors: Vec<_> =
+            look.settings.iter().filter_map(|(s, v)| if let Value::Color(Some(rgb)) = v { Some((s.key, rgb)) } else { None }).collect();
+        for (key, rgb) in colors {
+            look.settings.set(key, Value::Color(Some(Rgb::Srgb(rgb.srgb()))));
+        }
+    }
+    preset
+}
+
 impl ReferenceStateMachine for Sheet {
     type State = Model;
     type Transition = Step;
@@ -1072,8 +1085,15 @@ impl ReferenceStateMachine for Sheet {
         // Some start with Settings open on Appearance, as after ⌘, and a click on its tab, and some
         // of those with a sheet open, the first saved preset's or the Active look's, as after
         // their Edit…: the most controls, reached in fewer steps.
+        // Its colors sRGB: the model reads a hex typed in sRGB's space, as a field starts in the
+        // space its color is in, which is sRGB's for these (the P3 ones have their own tests).
         (0..4u8, preset, crate::theme::saved::tests::saved(), any::<bool>(), 0..7u8)
-            .prop_map(|(n, preset, saved, current, start)| start_model(n == 0, preset, saved, current, start))
+            .prop_map(|(n, preset, mut saved, current, start)| {
+                for one in &mut saved {
+                    one.preset = srgb_only(one.preset.clone());
+                }
+                start_model(n == 0, srgb_only(preset), saved, current, start)
+            })
             .boxed()
     }
 
@@ -2702,7 +2722,7 @@ fn close_other_picker(d: &mut Desk, step: &Step) {
             let w = &d.settings.state;
             let preset = w.sheet.as_ref().and_then(|s| s.target()).and_then(|t| Presets::of(&w.looks.borrow(), &w.saved).get(t).cloned());
             let text = w.sheet.as_ref().and_then(|s| s.editor()).and_then(|e| e.color(side, key)).map(|f| f.text.text.clone());
-            let stored = preset.and_then(|p| crate::model::settings::shown_color(&p, side, key)).map(|rgb| rgb.text());
+            let stored = preset.and_then(|p| crate::model::settings::shown_color(&p, side, key)).map(|rgb| rgb.hex_in(rgb.space()));
             text != stored
         }
         // Steps that don't press in Settings: what happens to the picker is the app's.
@@ -5090,7 +5110,7 @@ fn the_colors_picker_fits_the_minimum_window() {
             if swatch.starts_with("edit-faint_text") {
                 for (half, hex) in [(Appearance::Light, "#a3a6ab"), (Appearance::Dark, "#5f656f")] {
                     let mut look = d.main.state.looks.borrow().preset().get(half).clone();
-                    look.settings.set("faint_text", Value::Color(Rgb::parse(hex)));
+                    look.settings.set("faint_text", Value::Color(Rgb::parse(hex, Space::Srgb)));
                     d.main.state.looks.borrow_mut().set(half, look);
                 }
                 d.settle();
@@ -5100,6 +5120,43 @@ fn the_colors_picker_fits_the_minimum_window() {
             press_at(&mut d, swatch, y);
             (d, format!("{field}-popup"))
         });
+    }
+}
+
+/// In a window too short for the whole popup (here 640x290; at the 640x320 minimum the two warnings
+/// a color can have just fit), the lines under the picker (a hard-to-read color's warnings) scroll:
+/// the popup stays inside the window, with the square and the field whole, and the lines' frame is
+/// shorter than what they hold. In a tall window, and at 640x320, they all show.
+#[test]
+fn the_popups_lines_scroll_when_the_window_is_too_short() {
+    let warned = |height: f32| {
+        let mut d = colors_sheet(640.0);
+        for (half, hex) in [(Appearance::Light, "#a3a6ab"), (Appearance::Dark, "#5f656f")] {
+            let mut look = d.main.state.looks.borrow().preset().get(half).clone();
+            look.settings.set("faint_text", Value::Color(Rgb::parse(hex, Space::Srgb)));
+            d.main.state.looks.borrow_mut().set(half, look);
+        }
+        d.settle();
+        d.settings.set_viewport((640.0, height), 2.0);
+        d.settle();
+        press_at(&mut d, "edit-faint_text-light-swatch", 170.0);
+        d
+    };
+    let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).unwrap_or_else(|| panic!("{key}"));
+    let d = warned(290.0);
+    let (popup, lines) = (rect(&d, "edit-faint_text-light-popup"), rect(&d, "edit-faint_text-light-lines"));
+    assert!(popup[1] >= -0.5 && popup[1] + popup[3] <= 290.5, "the popup is inside the window: {popup:?}");
+    let square = rect(&d, "edit-faint_text-light-square");
+    assert_eq!(square[3], 168.0, "the square is whole");
+    let last = (0..2)
+        .filter_map(|i| super::generated::rect_of(&d.settings, &format!("edit-faint_text-light-warning-{i}")))
+        .last()
+        .expect("a warning");
+    assert!(last[1] + last[3] > lines[1] + lines[3] + 0.5, "the lines hold more than they show: {lines:?}, the last at {last:?}");
+    for height in [320.0, 900.0] {
+        let tall = warned(height);
+        let (lines, last) = (rect(&tall, "edit-faint_text-light-lines"), rect(&tall, "edit-faint_text-light-warning-1"));
+        assert!(last[1] + last[3] <= lines[1] + lines[3] + 0.5, "at 640x{height} they all show: {lines:?}, {last:?}");
     }
 }
 
@@ -5370,7 +5427,7 @@ fn after_reset_and_a_tone_switch_the_picker_shows_the_color_and_sets_nothing() {
     type_into(&mut d, "edit-accent-light", "#6526d4");
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();
-    assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(Some(Rgb::parse("#6526d4").unwrap()))));
+    assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(Some(Rgb::parse("#6526d4", Space::Srgb).unwrap()))));
     press(&mut d, "edit-accent-light-follow");
     assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(None)), "Reset: the theme's own again");
     d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -5385,25 +5442,117 @@ fn after_reset_and_a_tone_switch_the_picker_shows_the_color_and_sets_nothing() {
     let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
     let picker = editor.picker.as_ref().expect("the picker");
     assert_eq!(picker.at, crate::theme::oklab::Okhsl::of_rgb(picker.gamut, dark_accent), "the square shows the Dark Tone's accent");
-    assert_eq!(editor.color(Side::Only(light), "accent").map(|f| f.text.text.clone()), Some(dark_accent.text()), "and its field");
+    assert_eq!(
+        editor.color(Side::Only(light), "accent").map(|f| f.text.text.clone()),
+        Some(dark_accent.hex_in(dark_accent.space())),
+        "and its field"
+    );
     d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settle();
     assert!(d.settings.state.sheet.as_ref().and_then(|s| s.editor()).is_some_and(|e| e.picker.is_none()), "closed");
     assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(None)), "closing set nothing by hand");
 }
 
-/// On an sRGB screen the picker is sRGB's (#470): a P3 color sits at its sRGB bytes' place, with no
-/// line about it, and stays P3 until a pick there, which stores sRGB. On a wide-color screen the
-/// picker is P3's, and says the color is outside sRGB; it follows the window from one to the other
-/// while it's open.
+/// A wide-color screen's field is always hex, with an `sRGB | P3` switch beside it: a pick of a color
+/// only P3 has flips it to P3 and the field shows its P3 hex, one that sRGB holds shows sRGB; a
+/// hex typed is read in the switch's space (sRGB to begin with); flipping it by hand reads the
+/// same text in the other space, so the color changes and the text doesn't.
+#[test]
+fn the_hex_is_read_in_the_switchs_space() {
+    use crate::theme::oklab::Gamut;
+    let mut d = colors_sheet(960.0);
+    let light = Appearance::Light;
+    let space_of = |d: &Desk| d.settings.state.sheet.as_ref().and_then(|s| s.editor()).and_then(|e| e.picker.as_ref()).map(|p| p.space);
+    let text_of = |d: &Desk| {
+        d.settings
+            .state
+            .sheet
+            .as_ref()
+            .and_then(|s| s.editor())
+            .and_then(|e| e.color(Side::Only(light), "accent"))
+            .map(|f| f.text.text.clone())
+    };
+    let color = |d: &Desk| match color_of(d, light, "accent") {
+        Some(Value::Color(Some(rgb))) => rgb,
+        other => panic!("set by hand: {other:?}"),
+    };
+    let find = |d: &Desk, key: &str| d.settings.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key));
+    open_picker_of(&mut d, "edit-accent-light");
+    d.settle();
+    assert!(find(&d, "edit-accent-light-space"), "the switch is there on a wide-color screen");
+    assert_eq!(space_of(&d), Some(Space::Srgb), "sRGB to begin with");
+
+    // Typed, a hex is sRGB's.
+    type_into(&mut d, "edit-accent-light", "#ff660d");
+    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    d.settle();
+    assert_eq!(color(&d), Rgb::Srgb([0xff, 0x66, 0x0d]), "a web hex means what it does on the web");
+    assert_eq!(space_of(&d), Some(Space::Srgb));
+
+    // Flipped, the same text is P3's: past sRGB, so it's a P3 color; the text stays.
+    press(&mut d, "edit-accent-light-space-p3");
+    assert_eq!(space_of(&d), Some(Space::P3));
+    assert_eq!(color(&d), Rgb::DisplayP3([0xff, 0x66, 0x0d]), "the color changes");
+    assert_eq!(text_of(&d).as_deref(), Some("#ff660d"), "the text doesn't");
+    press(&mut d, "edit-accent-light-space-srgb");
+    assert_eq!(color(&d), Rgb::Srgb([0xff, 0x66, 0x0d]), "and back");
+    assert_eq!(text_of(&d).as_deref(), Some("#ff660d"));
+
+    // A pick that sRGB holds shows sRGB; one only P3 has flips the switch and shows its P3 hex.
+    let square = super::generated::rect_of(&d.settings, "edit-accent-light-square").expect("the square");
+    let click = |d: &mut Desk, fx: f32, fy: f32| {
+        let (x, y) = (square[0] + square[2] * fx, square[1] + square[3] * fy);
+        d.settings.pointer_down(x, y);
+        d.settings.pointer_up(x, y);
+        d.settle();
+    };
+    // Gray, in the middle: low saturation is all in sRGB.
+    d.settings.update(|s, _| {
+        let picker = s.sheet.as_mut().and_then(|s| s.editor_mut()).and_then(|e| e.picker.as_mut()).expect("the picker");
+        picker.space = Space::P3;
+    });
+    let saturation = |d: &mut Desk, to: f32| {
+        let bar = super::generated::rect_of(&d.settings, "edit-accent-light-bar").expect("the bar");
+        let (x, y) = (bar[0] + bar[2] / 2.0, bar[1] + bar[3] * (1.0 - to));
+        d.settings.pointer_down(x, y);
+        d.settings.pointer_up(x, y);
+        d.settle();
+    };
+    saturation(&mut d, 0.2);
+    click(&mut d, 0.1, 0.9);
+    assert!(color(&d).fits_srgb(), "a dark pick is in sRGB: {:?}", color(&d));
+    assert_eq!(space_of(&d), Some(Space::Srgb), "a pick that fits sRGB shows sRGB");
+    assert_eq!(text_of(&d), Some(color(&d).hex()));
+    click(&mut d, 0.1, 0.45);
+    saturation(&mut d, 1.0);
+    assert!(!color(&d).fits_srgb(), "full saturation at a red hue is past sRGB: {:?}", color(&d));
+    assert_eq!(space_of(&d), Some(Space::P3), "a pick only P3 has flips the switch");
+    let Rgb::DisplayP3(bytes) = color(&d) else { unreachable!() };
+    assert_eq!(text_of(&d), Some(format!("#{:02x}{:02x}{:02x}", bytes[0], bytes[1], bytes[2])), "its P3 hex");
+
+    // On an sRGB screen there's no switch, and everything is sRGB.
+    d.settings.update(|s, _| {
+        crate::model::settings::to_screen(s, Gamut::Srgb);
+    });
+    d.settle();
+    assert!(!find(&d, "edit-accent-light-space"), "no switch on an sRGB screen");
+    assert_eq!(space_of(&d), Some(Space::Srgb));
+    assert_eq!(text_of(&d), Some(color(&d).hex()), "the sRGB hex of it");
+}
+
+/// On an sRGB screen the picker is sRGB's (#470): a P3 color sits at its sRGB bytes' place, and stays P3
+/// until a pick there, which stores sRGB. On a wide-color screen the picker is P3's, and it follows
+/// the window from one to the other while it's open.
 #[test]
 fn an_srgb_screens_picker_keeps_a_p3_color_until_a_pick() {
     use crate::theme::oklab::{Gamut, Okhsl};
     let mut d = colors_sheet(960.0);
     let light = Appearance::Light;
-    let orange = Rgb::parse("color(display-p3 1 0.4 0.05)").expect("a P3 color");
+    let orange = Rgb::DisplayP3([0xff, 0x66, 0x0d]);
     assert!(!orange.fits_srgb());
-    type_into(&mut d, "edit-accent-light", "color(display-p3 1 0.4 0.05)");
+    press(&mut d, "edit-accent-light-swatch");
+    press(&mut d, "edit-accent-light-space-p3");
+    type_into(&mut d, "edit-accent-light", "#ff660d");
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();
     assert_eq!(color_of(&d, light, "accent"), Some(Value::Color(Some(orange))));
@@ -5413,7 +5562,6 @@ fn an_srgb_screens_picker_keeps_a_p3_color_until_a_pick() {
         let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
         editor.picker.as_ref().map(|p| (p.gamut, p.at))
     };
-    let said = |d: &Desk| d.settings.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some("edit-accent-light-outside-srgb"));
     assert_eq!(picker(&d), None, "closed");
 
     d.settings.update(|s, _| {
@@ -5422,14 +5570,12 @@ fn an_srgb_screens_picker_keeps_a_p3_color_until_a_pick() {
     press(&mut d, "edit-accent-light-swatch");
     let nearest = Okhsl::of(Rgb::Srgb(orange.srgb()).color());
     assert_eq!(picker(&d), Some((Gamut::Srgb, nearest)), "at the nearest sRGB color's place");
-    assert!(!said(&d), "no line on an sRGB screen");
 
     d.settings.update(|s, _| {
         crate::model::settings::to_screen(s, Gamut::P3);
     });
     d.settle();
     assert_eq!(picker(&d), Some((Gamut::P3, Okhsl::of_rgb(Gamut::P3, orange))), "moved to a wide-color screen");
-    assert!(said(&d), "outside sRGB, said under the field");
     d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settle();
     assert_eq!(picker(&d), None, "closed");
@@ -5485,14 +5631,18 @@ fn tab_reaches_each_swatch_and_the_pickers_parts() {
     d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
     d.settle();
     let mut reached = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         tab(&mut d);
         reached.extend(focused(&d));
     }
     let field = "edit-faint_text-light";
     let square = reached.iter().position(|k| *k == format!("{field}-square")).unwrap_or_else(|| panic!("the square: {reached:?}"));
     reached.rotate_left(square);
-    assert_eq!(reached, [format!("{field}-square"), format!("{field}-bar"), field.to_owned(), format!("{field}-follow")], "in the picker");
+    assert_eq!(
+        reached,
+        [format!("{field}-square"), format!("{field}-bar"), field.to_owned(), format!("{field}-space-srgb"), format!("{field}-follow")],
+        "in the picker"
+    );
     d.settings.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     d.settle();
     assert!(d.settings.state.sheet.as_ref().and_then(|s| s.editor()).is_some_and(|e| e.picker.is_none()), "Escape closes it");
@@ -5723,7 +5873,11 @@ fn return_presses_done_on_the_look_sheet() {
     press(&mut d, "active-edit");
     type_into(&mut d, "edit-accent-light", "#6526d4");
     enter(&mut d);
-    assert_eq!(color_of(&d, Appearance::Light, "accent"), Some(Value::Color(Some(Rgb::parse("#6526d4").unwrap()))), "the hex applied");
+    assert_eq!(
+        color_of(&d, Appearance::Light, "accent"),
+        Some(Value::Color(Some(Rgb::parse("#6526d4", Space::Srgb).unwrap()))),
+        "the hex applied"
+    );
     assert!(open(&d), "Return in the hex field leaves the sheet open");
     assert!(d.settings.state.sheet.as_ref().and_then(|s| s.editor()).is_some_and(|e| e.picker.is_some()), "and its picker");
     // On the picker's square, Return leaves the sheet open; Escape closes the picker, then Return
@@ -5739,7 +5893,11 @@ fn return_presses_done_on_the_look_sheet() {
     );
     enter(&mut d);
     assert!(!open(&d), "then Return presses Done");
-    assert_eq!(color_of(&d, Appearance::Light, "accent"), Some(Value::Color(Some(Rgb::parse("#6526d4").unwrap()))), "the color kept");
+    assert_eq!(
+        color_of(&d, Appearance::Light, "accent"),
+        Some(Value::Color(Some(Rgb::parse("#6526d4", Space::Srgb).unwrap()))),
+        "the color kept"
+    );
 }
 
 /// On the App icon's sheet, Return presses Done too, with nothing focused or with a tile focused.

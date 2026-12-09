@@ -15,7 +15,7 @@ use crate::changes::Was;
 use crate::theme::icon::{IconSettings, ThemeIcon, Tint, find, of_theme};
 use crate::theme::oklab::{Gamut, Okhsl};
 use crate::theme::preset::Appearance;
-use crate::theme::setting::Rgb;
+use crate::theme::setting::{Rgb, Space};
 use crate::ui::Pick;
 
 /// The sheet, while it's open.
@@ -148,7 +148,7 @@ pub fn open_picker(s: &mut SettingsWindow, half: Side, key: &'static str) {
     close_picker(s);
     let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).map(|c| c.icon) else { return };
     let Some(rgb) = shown_on(s, icon, half, key) else { return };
-    let mut field = TextEdit::new(rgb.text());
+    let mut field = TextEdit::new(rgb.hex());
     field.focused = true;
     if let Some(open) = open_sheet(s) {
         open.picker = Some(TintPicker { half, key, at: Okhsl::of_rgb(Gamut::Srgb, rgb), field, drag: None });
@@ -169,7 +169,7 @@ pub fn close_picker(s: &mut SettingsWindow) {
 /// there was a picker to take it.
 pub fn escape_picker(s: &mut SettingsWindow) -> bool {
     let Some((icon, half, key)) = picker(s) else { return false };
-    let shown = shown_on(s, icon, half, key).map(Rgb::text).unwrap_or_default();
+    let shown = shown_on(s, icon, half, key).map(Rgb::hex).unwrap_or_default();
     let open = open_sheet(s).expect("a picker is open");
     let picker = open.picker.as_mut().expect("a picker is open");
     if picker.field.text != shown {
@@ -256,7 +256,7 @@ fn show_color(s: &mut SettingsWindow, at: Option<Okhsl>) {
     if let (Some(picker), Some(rgb)) = (open_sheet(s).and_then(|o| o.picker.as_mut()), rgb) {
         picker.at = at.unwrap_or_else(|| Okhsl::of_rgb(Gamut::Srgb, rgb));
         let focused = picker.field.focused;
-        picker.field = TextEdit::new(rgb.text());
+        picker.field = TextEdit::new(rgb.hex());
         picker.field.focused = focused;
     }
 }
@@ -320,7 +320,7 @@ pub fn submit_hex(s: &mut SettingsWindow) {
     let Some((icon, half, key)) = picker(s) else { return };
     let shown = shown_on(s, icon, half, key);
     let Some(text) = open_sheet(s).and_then(|o| o.picker.as_ref()).map(|p| p.field.text.clone()) else { return };
-    match Rgb::parse(&text) {
+    match Rgb::parse(&text, Space::Srgb) {
         Some(rgb) if Some(rgb) != shown => set(s, Tint::Color(rgb), None),
         _ => {
             let kept = s.app_icon.tint(icon, half.appearances()[0], key);

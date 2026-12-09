@@ -17,7 +17,7 @@ pub const SETTING: &str = "app_icon_settings";
 
 /// What an icon's color setting holds in one half: the icon's own colors, the colors of the look
 /// that half shows, or one set by hand. Kept as `"original"`, `"follow"` or a color as [`Rgb`]
-/// keeps it (`[r, g, b]`, or `{"display_p3": [r, g, b]}` past sRGB).
+/// keeps it (`{"srgb": [r, g, b]}` or `{"display_p3": [r, g, b]}`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tint {
     #[default]
@@ -47,7 +47,7 @@ impl<'de> Deserialize<'de> for Tint {
         match Stored::deserialize(d)? {
             Stored::Word(word) if word == "original" => Ok(Tint::Original),
             Stored::Word(word) if word == "follow" => Ok(Tint::Follow),
-            Stored::Word(word) => Err(serde::de::Error::custom(format!("{word:?} is no tint: \"original\", \"follow\" or [r, g, b]"))),
+            Stored::Word(word) => Err(serde::de::Error::custom(format!("{word:?} is no tint: \"original\", \"follow\" or a color"))),
             Stored::Color(rgb) => Ok(Tint::Color(rgb)),
         }
     }
@@ -152,8 +152,8 @@ mod tests {
         for (tint, json) in [
             (Tint::Original, "\"original\""),
             (Tint::Follow, "\"follow\""),
-            (Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])), "[63,126,208]"),
-            (Tint::Color(green), r#"{"display_p3":[0.0,1.0,0.0]}"#),
+            (Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])), r#"{"srgb":[63,126,208]}"#),
+            (Tint::Color(green), r#"{"display_p3":[0,255,0]}"#),
         ] {
             assert_eq!(serde_json::to_string(&tint).unwrap(), json);
             assert_eq!(serde_json::from_str::<Tint>(json).unwrap(), tint);
@@ -161,11 +161,11 @@ mod tests {
         for bad in [
             "\"blue\"",
             "\"#3f7ed0\"",
-            "[63,126,256]",
-            "[63,126]",
-            "[63,126,208,1]",
+            "[63,126,208]",
             "7",
             "\"color(display-p3 0 1 0)\"",
+            r#"{"srgb":[63,126,256]}"#,
+            r#"{"srgb":[63,126]}"#,
             r#"{"display_p3":[0,1.5,0]}"#,
         ] {
             assert!(serde_json::from_str::<Tint>(bad).is_err(), "{bad} is refused");
