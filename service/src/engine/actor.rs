@@ -1069,6 +1069,13 @@ impl Actor {
             }
         }
         let held = self.pieces_kept();
+        // An abort lands at the add's next wait: the stop waits for it, so what the add left running
+        // in the session (its `.torrent` copy) is a task the session's stop waits for in turn.
+        for torrent in self.torrents.values_mut() {
+            if let lib::Lib::Adding(task) = &mut torrent.lib {
+                let _ = task.await;
+            }
+        }
         self.session.stop().await;
         // Its writes done, the notes of what it wrote keep each file as it is: the next start starts
         // each torrent nothing changed at once (rule 10).

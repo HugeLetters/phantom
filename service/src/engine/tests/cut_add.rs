@@ -62,6 +62,10 @@ async fn an_add_cut_short_anywhere_leaves_librqbits_torrent_whole_or_not_there()
             let add = std::pin::pin!(session.add_torrent(AddTorrent::from_bytes(bytes.clone()), Some(options)));
             cut_after(add, polls).await
         };
+        // Once the stop returns, the copy's write is over: it's there, or never will be (#773).
+        session.stop().await;
+        let leftovers = std::fs::read_dir(&folder).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+        assert_eq!(leftovers, 0, "an add cut short at its wait {polls} left its copy being written after the stop");
         let copies: Vec<Vec<u8>> = std::fs::read_dir(&folder)
             .unwrap()
             .flatten()
@@ -69,7 +73,6 @@ async fn an_add_cut_short_anywhere_leaves_librqbits_torrent_whole_or_not_there()
             .map(|e| std::fs::read(e.path()).unwrap())
             .collect();
         assert!(copies.iter().all(|c| *c == bytes), "an add cut short at its wait {polls} left a part-written .torrent");
-        session.stop().await;
         if ended {
             assert_eq!(copies.len(), 1, "an add that ended keeps the .torrent");
             break;
