@@ -1,6 +1,6 @@
 # Undo, simplified: for the "oops" moments
 
-A proposal, as of 2026-12-09 (master `07ac91d0`). Nothing changes yet. It answers the user's new
+A decision of 2026-12-09 (master `07ac91d0`), with a build plan (§6). Nothing is built yet. It answers the user's new
 principle for undo:
 
 > undo is an easy way to revert accidental changes: you deleted a file and then "oh shit, wrong
@@ -24,27 +24,23 @@ stay whatever is chosen here:
 
 ## In short
 
-Three changes carry most of the gain:
+**Decided 2026-12-09: option B, revised** (§4). The stack still survives restarts; five rules change:
 
-1. **The stack lives only as long as the service process.** A crash, a reboot or an update empties
-   it; quitting the app or changing the port doesn't. This removes every rule about an undo or an action cut short by a
-   crash (`restack_undos`, `Observed::Rewritten`, `Observed::Unremoved`, the crash refusals) and
-   the format worries of `undo.json`.
-2. **An entry is dropped when its torrent changes under it**, instead of each case being judged
-   at ⌘Z time. A newer undoable action on the same torrent stacks (newest first keeps the paths
-   right); anything else that changes the torrent's files, priorities or place drops its older
-   entries. This replaces `Observed::Moving`, `Undoes::files`, `Leave::Moved`, the Rename's
-   "renamed since" check, `CantUndo::Moved`, `rename_would_wait` and `CantUndo::Busy`, the priority
-   rules for single files moved to the Trash, and #358's planned "drop all of the torrent's Move to
-   Trash entries".
-3. **An undo either does all of it or nothing**, checked before anything moves ("Can't undo:
-   something changed since"), and ⌘Z on a running action waits for it to end. This removes the
-   partial results (`stayed`, `refused` per torrent, `Item::Merge`), the abort and rollback of a
-   running Delete (`StepPhase::Aborting`, `Runs`, `Do::Abort`), and the partial Delete's own undo
-   (`Back::InList`, absorbing, `Leave::Absorbed`).
+1. **The stack survives restarts** (`undo.json` stays). A crash in the middle of an action or an
+   undo drops, at the next start, only the entries of the torrents it touched. This removes
+   restacking or resuming a cut-short undo and the entry-by-entry repair of `undo.json`.
+2. **Priority changes are undo steps of their own.** A torrent's entries are a chain, newest
+   first; only a Move… of the whole torrent and Replace drop its older entries. This removes
+   `Observed::Moving`, `Undoes::files`, `Leave::Moved`, the Rename's "renamed since" check,
+   `CantUndo::Moved`, `rename_would_wait` and `CantUndo::Busy`, and the special rules for
+   priorities and Normal again.
+3. **An undo does all of it or nothing**, checked before anything moves ("Can't undo: something
+   changed since"). This removes the partial results (`stayed`, `refused` per torrent,
+   `Item::Merge`).
+4. **⌘Z during a running Delete still aborts it**, as today. The abort machinery stays.
+5. **Settings and theme undo** stay as they are.
 
-Recommendation: option B below, landed in five PRs, each removing code. Settings and theme undo
-already work this way and stay as they are.
+Five PRs follow in §6, each removing code, after #358's engine PRs land.
 
 ## 1. Inventory
 
@@ -185,267 +181,208 @@ principle ("edited my theme, saved, looked around, it sucks"); nothing here chan
 | Rule | Serves an "oops"? | Verdict |
 |---|---|---|
 | 1.1 stack of 20 | Yes: several changes in a row | keep 20 |
-| 1.1 kept across a crash, reboot or update | Rarely: an oops just before a restart | drop |
-| 1.1 kept across an engine restart for new settings | Yes: a port change between the action and ⌘Z is ordinary | keep (`undo.json` within one service process) |
+| 1.1 kept across a restart | Yes, for a port change, a quit, a reboot or an update between action and ⌘Z | **keep** (decided) |
 | 1.2 item by item, "already back" left alone | The safety core and the Finder Put Back case | keep the judging, drop partial results |
-| 1.2 emptied item: the rest comes back | No: Trash emptied within minutes of an oops is rare | refuse ("something changed") |
+| 1.2 emptied item: the rest comes back | No | refuse, nothing moves (decided) |
 | 1.2 folder merged into a new folder at its path | No | refuse |
 | 1.3 something else at its path stays | Safety | keep, as a refusal before anything moves |
-| 1.4 crash mid-undo stays on the stack | No | drop |
-| 1.5 set Normal again | No: the person already reversed it by hand | drop the entry at the priority change |
-| 1.5 moved or renamed: dropped | Yes, already lax | generalise (§3.2) |
-| 1.5 priorities changed since | No | drop the entry at the change |
+| 1.4 crash mid-undo resumes on the stack | No | drop only the touched torrents' entries (decided) |
+| 1.5 set Normal again | Yes: ⌘Z sets it Off, ⌘Z again brings it back | a priority step on the chain (decided) |
+| 1.5 moved or renamed: dropped | Yes | only a Move… of the whole torrent drops (§3.2) |
+| 1.5 priorities changed since | Yes | each change is its own step (§3.2) |
 | 1.5 newest first over several actions | Yes | keep |
-| 1.5 ⌘Z waits for a running one | Yes | generalise to every action (§3.3) |
-| 1.6 Rename's wait refused as Busy | No: only after a Move, which now drops the entry | goes |
-| 1.6 Cancel-move ladder | Not undo's: "nothing waits behind a put-back" | keep |
+| 1.5 ⌘Z on a running action | Rarely | Delete still aborts (decided); Move to Trash still waits |
+| 1.6 Rename's wait refused as Busy | No: the Move that causes it drops the entry | goes |
+| 1.6 Cancel-move ladder | Not undo's | keep |
 | 1.7 `removed_behind` | Not undo's | keep |
-| 1.8 parts kept for an entry | Yes: Remove, oops, back without a check | keep while the entry lives |
-| 1.9 `Rewritten` | No (crash only) | goes with 1.4 and 1.10 |
-| 1.10 partial Delete's own undo, absorbing | Partly: the Delete is an oops, its failure is rare | one shape with Move to Trash (§3.4) |
+| 1.8 parts kept for an entry | Yes | keep while the entry lives |
+| 1.9 `Rewritten` | No (crash only) | goes with 1.4 |
+| 1.10 partial Delete's own undo, absorbing | Partly | **not decided; stays as today** |
 | 1.11 #358's drop | Yes, but a special case | falls out of §3.2 |
-| 1.12 abort a running Delete | Rarely: a Delete moves to the Trash on its own drive, a rename per item | wait instead |
+| 1.12 abort a running Delete | Rarely | stays (decided) |
 | 1.12 per-torrent report of a selection's undo | No | all or nothing per press |
 | 1.12 another torrent has the files | Safety | keep |
 
-## 3. Proposal
+## 3. Decision
 
-### 3.1 The stack lives as long as the service process
+### 3.1 The stack survives restarts; a crash drops what it touched
 
-- `undo.json` is still written, but read only by an engine restart for new settings (port, UPnP)
-  within the same service process. That restart already waits for every Delete, put-back and Move
-  under way, so it never reads an undo cut short. Handing the machine over in memory instead would
-  need the id reservations, the stashes and the parts tidy handed over in the right order at every
-  `Engine::start` in `service/src/run.rs`; keeping the file needs none of it.
-- When the **service process** starts (after a quit of the service, a logout, a reboot, an update
-  or a crash), it deletes `undo.json`, `undo.invalid.json` and every `undo/` stash no record
-  names, unread, as it deletes `undo-parts/` today, and only then tidies `parts/`. No migration
-  code. Quitting the **app** doesn't stop the service, so the stack survives it.
-- At a stop, an undo that hasn't started yet (one waiting for its action, §3.3) is dropped with the
-  rest of what waits; one under way finishes, as today.
+- `undo.json` is saved and loaded as today: a port change, quitting the service, a reboot or an
+  update keeps the stack. The ids an entry brings back are never given to a new torrent while it
+  lives; a stash's files (`undo/`) go with their entry.
+- **A crash** in the middle of an action or an undo: at the next start the entries of the
+  torrents it touched are dropped, and no others. The write-ahead already on disk says which
+  torrents those are (`Running::renaming`, `Running::placing`, a Delete's). The action itself
+  is still finished or rolled back at the start (rule 10).
+- **A file that doesn't read cleanly is reset whole**, with the usual notice and
+  `undo.invalid.json`. No entry-by-entry repair, and no migration code (AGENTS.md).
+- **The write-ahead stays** where it is. It's crash safety, not undo, and moving it isn't
+  simpler.
 
-**What goes:** `decode`'s entry-by-entry repair and `undo.invalid.json` (the file is only ever
-this build's); `restack_undos`, the `Restarted` row's undo half, `Observed::Unremoved`,
-`drop_removes_cut_short`, `end_cut_short`'s Rename arm (a Rename cut short is finished or rolled
-back from its record, as today, with no entry), `back_already`, the two test hooks; the six crash
-tests in `undo_place.rs`, the crash and restart undo tests in `tests.rs`, the race test's
-`KillMidUndo` and the engine model's Kill-then-Undo sequences. Roughly 500 lines of code and 600 of
-tests.
+**What goes:** `restack_undos` and the `Restarted` row's undo half, `Observed::Rewritten`,
+`Observed::Unremoved`, `drop_removes_cut_short`, `back_already`, `end_cut_short`'s undo
+arms, the two test hooks (`save_undoing_unchecked`, `save_undoing_taking_out`), the crash
+refusals in `can_undo`, and `decode`'s repair. Tests: the six crash tests in `undo_place.rs`,
+the crash-resume tests in `tests.rs`, `KillMidUndo`, the engine model's Kill-then-Undo
+sequences. Roughly 450 lines of code and 600 of tests.
 
-**What stays:** `save`, and `load` for an engine restart; the ids an entry brings back are never
-given to a new torrent while it lives; a stash's files on disk (`undo/`), deleted with its entry.
+**What a person loses:** after a crash during an action or undo, no ⌘Z for the torrents it
+touched. What went back stays back, the rest is in the Trash for Finder's Put Back, and a Delete's
+torrent is added again by hand. Everything else on the stack still works.
 
-**What a person loses:**
+**Safety:** an undo never starts before its action's end is saved, so a crash mid-undo never
+leaves a record the next start would finish by trashing files an undo put back (the entry is
+written ahead before the record goes, `delete_ended`). PR 1 keeps a test that crashes at each
+point of a Delete followed by its undo and checks that nothing put back reaches the Trash.
 
-- *Delete, then the Mac restarts (an update, a crash) before ⌘Z.* No ⌘Z. The files are in the Trash
-  as they went; Finder's Put Back works, and adding the torrent again finds them with a Check.
-- *Remove, then a restart.* No ⌘Z. The torrent has to be added again from its file or link; its
-  files are where they were, and a Check finds them.
-- *A crash during an undo.* The undo is gone. What went back stays back, the rest stays in the
-  Trash, and a Delete's torrent isn't in the list. Nothing of the person's is touched; the torrent
-  is added again by hand.
-- *A crash during a Delete.* Rule 10 still finishes the Delete at the next start; there's just no
-  entry to undo it.
+### 3.2 Priority steps and the chain
 
-**Safety:** an undo never starts before its action's end is saved: a Delete's record is off the
-store, or a partly deleted torrent's record saved as such (§3.4), before the first item moves. So a
-crash mid-undo never leaves a record that the next start would finish by trashing files an undo put
-back. This holds today too (the entry is written ahead before the record goes, `delete_ended`);
-PR 1 keeps a test that crashes at each point of a Delete followed by its undo and checks that
-nothing put back reaches the Trash.
+**A priority change is an undo step** on the stack, one per command (a selection's change is one
+step). Its undo puts the old priorities back. It counts against the depth of 20.
 
-### 3.2 An entry is dropped when its torrent changes under it
-
-One rule, in `::undo::decide`, replacing several:
-
-> **A torrent's entries are a chain, newest first.** A newer action on the stack for the torrent
-> (Remove, Delete, Move to Trash, Rename; Move to Folder… and Rename… of files once #358 is built)
-> goes on top of it: undone first, it puts back exactly what the older one expects. A command a
-> client sends that changes the torrent's files, their priorities or its place drops every older
-> entry of the torrent: a priority change, Move…, Replace however it's reached (the clash dialog,
-> Resume's ask), or a newer action whose undo was refused or dropped. An add of a torrent that an
-> entry brings back drops that entry. Pause, Resume, Check and Cancel check don't: a Move to Trash's
-> files are Off, so neither makes a file at their paths, and a partly deleted torrent refuses
-> both. What Phantom does on its own never breaks a chain: an undo's own priority changes and
-> Check, a Move to Trash setting its files Off, rule 6's let-go, a drive coming back.
+> **A torrent's entries are a chain, newest first.** A newer step for the torrent (Remove,
+> Delete, Move to Trash, Rename, a priority change; Move to Folder… and Rename… of files once
+> #358 is built) goes on top of it: undone first, it puts back what the older one expects. The
+> **only** commands that drop a torrent's older entries are a **Move… of the whole torrent** and
+> **Replace** (however it's reached: the clash dialog, Resume's ask). A priority change of another
+> file, or setting Normal again, drops nothing. What Phantom does on its own never breaks a chain:
+> an undo's own priority changes and Check, a Move to Trash setting its files Off, rule 6's
+> let-go, a drive coming back.
 
 An entry of several torrents (a selection's Delete) is dropped whole when any of its torrents
-breaks the chain: lax, and no parts are cut out of an entry any more.
+takes a dropping command. The drop happens when the command arrives, so the notice's Undo turns
+off at once, "Changed since". A Move cancelled later doesn't bring the entry back.
 
-The drop happens **when the command arrives**, not when ⌘Z comes, so the notice's Undo turns off
-at once with one wording: "Changed since". A Move cancelled later (Cancel move, or a Remove behind
-it) doesn't bring the entry back: lax, and listed below.
+**Example.** Trash `a.mkv`, set it Normal: the new download starts at its path, the file's old
+copy is in the Trash. ⌘Z sets it Off again; ⌘Z again brings the old copy back from the Trash.
+
+**A priority step's undo is safe:** setting a file Off needs nothing. Setting a file Normal again
+is the same command as a person's, so a path that holds a file Phantom didn't write refuses the
+undo ("Can't undo: something changed since"); it never reaches Replace.
 
 **What goes:**
 
-- `Observed::Moving` and `Undoes::files` (the general rule covers a Move and a Rename);
-  `Leave::Moved` and "Moved to another folder since" (one reason, `Leave::Changed`).
-- `can_undo`'s `CantUndo::Moved` check for an undo pressed while a Move waited, and
-  `Back::Renamed::now` with its "renamed since" refusal. A Rename's undo keeps its own safety: it
-  asks no clash, so anything at the old name that isn't the torrent's own refuses it
-  (`rename_undo_refused`: `PathTaken`), it never offers Replace or Use Existing, and it lands with
-  `RENAME_EXCL`.
-- `rename_would_wait`, `CantUndo::Busy` and the check in both shells: a Rename's entry can't be on
-  top while its torrent moves, as the Move dropped it.
-- Rule 9's "priorities changed" and "never moved" rules: priorities can't have changed since, so
-  each file asked about whose item came back gets its old priority, Off first. The filter on
-  "came back" stays, one line: after a lost race (§3.3) an item that stayed in the Trash keeps
-  Off, so the file now at its path, a person's, is never set Normal and never reaches Replace.
-- #276's "set Normal again" row: setting Normal drops the entry; the old copy stays in the Trash,
-  where Finder's Put Back works.
-- #358's planned drop: `PlaceFiles` is an action on the stack, so Move to Trash entries under it
-  stay valid; undoing the Place first puts the files back where those entries expect them.
+- `Observed::Moving` and `Undoes::files` (a Move of the whole torrent and Replace are the only
+  drops, named in one place); `Leave::Moved` and "Moved to another folder since" (one reason,
+  `Leave::Changed`).
+- `can_undo`'s `CantUndo::Moved` and `Back::Renamed::now` with its "renamed since" refusal. A
+  Rename's undo keeps its own safety: no clash asked, `PathTaken` for anything not the torrent's
+  own, `RENAME_EXCL`.
+- `rename_would_wait`, `CantUndo::Busy` and the check in both shells.
+- Rule 9's "priorities changed" rule and #276's stub-dropping for "set Normal again": the step on
+  top is undone first. What stays: a Move to Trash's undo restores the priorities it set Off, only
+  for the files that came back (§3.3 race).
+- #358's planned "drop all Move to Trash entries": `PlaceFiles` is an action on the stack.
 
-Tests that go: `a_move_drops_*` (2), `a_rename_drops_the_undo_of_a_move_to_trash_before_it`,
-`an_undo_behind_a_move_of_its_torrent_refuses_as_the_move`,
-`the_undo_of_an_older_rename_is_refused_as_moved_once_a_newer_one_was_refused`,
-`a_rename_would_wait_*`, `undo_of_a_rename_whose_torrent_is_moving_*`,
-`the_undo_of_a_move_to_trash_leaves_a_new_download_and_the_old_copy_in_the_trash`, the priorities
-proptest. One generated property replaces them: after any sequence, an entry on the stack has no
-non-chain command of its torrents after it.
+Tests that go: `a_move_drops_*` (2) narrow to the Move of the whole torrent,
+`a_rename_drops_the_undo_of_a_move_to_trash_before_it`,
+`an_undo_behind_a_move_of_its_torrent_refuses_as_the_move`, `a_rename_would_wait_*`,
+`undo_of_a_rename_whose_torrent_is_moving_*`, `the_undo_of_a_move_to_trash_leaves_a_new_download_*`,
+the priorities proptest. One generated property replaces them: after any sequence, an entry on the
+stack has no dropping command of its torrents after it. Roughly 200 lines of code removed, 100
+added for the step.
 
-**What a person loses:**
+**What a person loses:** *Move to Folder… the whole torrent, ⌘Z.* The Move to Trash entries before
+it are gone, as today once the Move starts, but also when it's cancelled before it starts.
 
-- *Move to Trash `a.mkv`, set it Normal again, ⌘Z.* Today ⌘Z keeps the new download and leaves the
-  old copy in the Trash, saying so. Proposed: the Undo is off from the moment it's set Normal
-  ("Changed since"); ⌘Z takes the next older change.
-- *Move to Trash two files, change a third file's priority, ⌘Z.* Today both come back with their
-  priorities. Proposed: the entry is gone at the priority change.
-- *Delete, then Move… another torrent, ⌘Z.* Unchanged: the Move touched another torrent.
-- *Move to Trash a file, Move… the torrent, Cancel move before it starts, ⌘Z.* Today the entry is
-  still there (only a Move that starts drops it). Proposed: gone at the Move's arrival.
+### 3.3 All or nothing per undo
 
-### 3.3 All or nothing, and ⌘Z waits for a running action
-
-**All or nothing per press.** When the undo step starts (first in all its lanes), it judges every
-item of every torrent in the entry with `trash::judge`, before anything moves. Today `can_undo`
-refuses only when every item is gone, and each item is judged as `put_back` reaches it. If every item is in the Trash as it went, or already back at its path, and nothing else
-holds any path, it runs. Otherwise nothing moves, and it's refused with the first reason: "Can't
-undo: something changed since" with the path, as typed `CantUndo` reasons the client words.
-The entry is dropped, as any refused undo is.
+When the undo step starts, it judges every item of every torrent in the entry with
+`trash::judge`, before anything moves. If every item is in the Trash as it went, or already back
+at its path, and nothing else holds any path, it runs. Otherwise nothing moves and it's refused
+with the first reason: "Can't undo: something changed since", with the path, as typed
+`CantUndo` reasons the client words. The entry is dropped, as any refused undo is. **An item
+emptied from the Trash makes the whole undo refused**: the user accepted this.
 
 A put-back that loses a race after the check (a file appears at a path between the check and its
-rename) still meets `rename_free`: that item stays in the Trash, and the rest of the run goes on.
-The undo ends as **failed**, naming what stayed, and otherwise finishes as a whole one would: a
-Delete's torrent is added back and checked (what stayed shows as Missing files), and a Move to
-Trash's files that came back get their priorities while the ones that stayed keep Off. The entry
-is dropped like any refused one; what stayed is in the Trash for Finder's Put Back. That's the one
-partial outcome left, worded once, for a race no test needs to aim at.
-
-**⌘Z on a running action waits for it to end**, then undoes it, as it already does for a Move to
-Trash. A Delete trashes by renames on its own drive (it never copies across drives), so the wait is
-short; a stalled network drive is the exception, and ⌘Z then waits as long as the Delete does. ⌘Z on an action still
-queued drops it, as today.
-
-A Check ends every undo with items, as today, except on an Unchecked torrent, which stays Unchecked
-(`files_back`).
+rename) still meets `rename_free`: that item stays in the Trash, and the run goes on. The undo
+ends as **failed**, naming what stayed. A Delete's torrent is added back and checked (what stayed
+shows as Missing files), and a Move to Trash's files that came back get their priorities while the
+ones that stayed keep Off, so a person's file at that path is never set Normal. The entry is
+dropped. That is the one partial outcome left.
 
 **What goes:** `Item::Merge` and `AtPath::Folder`'s merge, an emptied item letting the rest come
 back, `Undid::Back { stayed }` and `Leave::Undone { refused, stayed }` (stayed only in the failed
-case), `NotBack` and the per-torrent report of a selection, `StepPhase::Aborting`, `Runs`,
-`Do::Abort`, `World::aborted`, the abort in both shells, `carry_out_until`'s stop flag, and the
-aborting rows of `conclude_action`. Roughly 350 lines and 15 tests, and the client's words for each
-`Stayed`.
+case), `NotBack` and the per-torrent report of a selection, and the client's words for each
+`Stayed`. Roughly 350 lines and 15 tests. The abort machinery is **not** in it.
 
 **What a person loses:**
 
-- *Delete three torrents, notice it, but one torrent's folder name was taken meanwhile (another
-  download named the same).* Today two come back and the notice names the third. Proposed: none
-  comes back; the notice says which path is taken. Finder's Put Back works for the other two.
-- *Move to Trash five files, empty the Trash of one of them, ⌘Z.* Today four come back. Proposed:
-  refused, nothing moves; the four are still in the Trash.
-- *Delete a torrent of 50 GB on a slow network drive, ⌘Z right away.* Today it stops after the item
-  in flight and brings back what went. Proposed: ⌘Z waits for the Delete to end, then brings it all
-  back. This reverses rule 10's "a held Delete stopping after the file in flight when ⌘Z comes"
-  (2026-12-03): the user's call.
+- *Delete three torrents, one torrent's folder name taken meanwhile.* Today two come back and the
+  notice names the third. Now none comes back and the notice names the path; Finder's Put Back
+  works for all three.
+- *Move to Trash five files, empty the Trash of one, ⌘Z.* Today four come back. Now refused,
+  nothing moves.
 
-### 3.4 A partial Delete is undone like a Move to Trash
+### 3.4 ⌘Z during a running action
 
-A Delete that moved some files and failed on others leaves its torrent listed, partly deleted
-(Error). Its entry becomes the same shape as a Move to Trash's: items in the Trash, the torrent
-still in the list, and the notes of the files that went, so the Check after the undo takes each
-back as the torrent's (as `noted_again` does, #374) rather than judging it unnoted (#858). Its
-undo first saves the record as no longer partly deleted, then puts the items back (all or nothing,
-§3.3), then checks the torrent. The torrent stays halted throughout, so librqbit writes nothing
-while files go back; PR 5 confirms that a partly deleted torrent is out of librqbit or stopped, as
-today's take-out guaranteed.
-
-"Delete again" is a newer action on the torrent: under §3.2 it stacks. Its entry keeps the record
-as it was before it, partly deleted, not made whole as `whole()` does today. So ⌘Z on it brings
-the torrent back halted, Error, with the first Delete's files still in the Trash, and a second ⌘Z
-puts those back.
-
-**What goes:** `Back::InList`, `take_out_for_undo`, `save_taking_out`, `Observed::Rewritten`,
-`whole`, the "listed as before its first Delete" lookup, `Undoes::absorbs`, `State::absorb`,
-`Leave::Absorbed` and the GUI's notice following an absorbed entry. Roughly 250 lines and 6 tests.
-
-**What it needs:** one lifecycle row (a partly deleted torrent whose files came back goes to Check,
-not through a take-out and add), and the notes kept in the entry.
-
-**What a person loses:**
-
-- *Delete fails partway, Delete again succeeds, ⌘Z once.* Today one ⌘Z brings everything back.
-  Proposed: one ⌘Z undoes the second Delete (the torrent is back, partly deleted, with the first
-  Delete's files still in the Trash); a second ⌘Z puts those back.
+**Unchanged.** ⌘Z on a running Delete or Remove stops it after the item in flight and rolls back
+what it moved (`StepPhase::Aborting`, `Runs`, `Do::Abort`, `World::aborted`,
+`carry_out_until`'s stop flag). A Move to Trash is waited for, and a queued action is dropped.
+The user rejected "wait for it" for Delete. Rule 10's "a held Delete stopping after the file in
+flight when ⌘Z comes" stays.
 
 ### 3.5 What stays as it is
 
 - The depth of 20, the lanes, one press one step (#235), the order across clients (#255).
-- `::undo::item`'s safety rows, `rename_free`, never through a link, inside the destination only,
-  and nothing an undo put back going to the Trash again.
-- #371's refusal while another listed torrent has the files, and `places.rs`.
+- `::undo::item`'s safety rows, `rename_free`, never through a link, inside the destination
+  only, and nothing an undo put back going to the Trash again.
+- #371's refusal while another listed torrent has the files, and `places.rs`. It also covers a
+  torrent added again while an entry brings the same one back.
 - #468: commands refused while a torrent is being put back, Restoring after half a second.
-- The Remove's stash, so an undone Remove comes back without a full check, and kept-aside parts
-  while its entry lives. An entry dropped because the same torrent was added again lets go of its
-  parts without deleting them: `parts/<info hash>/` is then the listed torrent's.
+- The Remove's stash and the kept-aside parts while its entry lives.
+- A partial Delete's own undo and absorbing (1.10): not part of this decision.
 - Every undo with items ends in a Check (ADR 0014).
 - Settings and theme undo (1.13).
 
 ## 4. Options
 
-| | A: one service process | **B: A + chain + all or nothing** | C: B, stricter |
+| | A: as today, minus crash resume | **B (decided): A + steps, chain, all or nothing** | C: B, stricter |
 |---|---|---|---|
-| Stack across a restart | no | no | no |
-| When an entry drops | as today, at ⌘Z time | when its torrent changes (§3.2) | any newer step on the torrent, undoable or not; and after 10 minutes |
+| Stack across a restart | yes; a crash drops touched torrents' entries | same | same |
+| When an entry drops | as today, at ⌘Z time | only a Move… of the whole torrent and Replace | any newer step on the torrent; and after 10 minutes |
+| Priority changes | as today | steps of their own | as B |
 | Partial undo | as today | none: refused before anything moves | none |
-| ⌘Z on a running Delete | aborts | waits | waits |
-| Partial Delete | `Back::InList`, absorbing | a Move to Trash's shape | a Move to Trash's shape |
-| Removes (rough) | 500 code, 600 tests | 1,100–1,300 code, 1,200 tests | about B's; adds a clock |
-| A person loses | ⌘Z after a restart | A, plus §3.2–3.4's scenarios | B, plus "trash two files of one torrent, ⌘Z twice" brings back only the second; an undo after a coffee break |
+| ⌘Z on a running Delete | aborts | aborts | waits |
+| Removes (rough) | 450 code, 600 tests | 900–1,000 code net, 900 tests | adds a clock |
 
-**C's clock** needs time as an input to a pure machine (an `Observed::Tick`, or an age checked at
-⌘Z), words for "expired", and a GUI that shows the Undo going off at a time no event marks. The
-action notice already leaves after a minute; an entry that stays reachable through ⌘Z for a long
-session costs nothing once §3.2 drops it when its torrent changes. C's strict drop also breaks the
-user's "a person may want to undo several changes" for the commonest case: several files of one
-torrent trashed one after another.
-
-**Recommendation: B**, in five PRs, each removing code and adding no stored field:
-
-1. The stack lasts one service process (§3.1): the process start deletes `undo.json` and the
-   stashes.
-2. The chain (§3.2): `Leave::Changed`; `Moving`, `files`, `Busy`, `Moved` and the priority rules go.
-3. ⌘Z waits for a running action (§3.3, second half).
-4. All or nothing (§3.3, first half): the per-torrent report and `Merge` go.
-5. A partial Delete as a Move to Trash's shape (§3.4).
-
-Each changes ADR 0008, rule 9 of the files doc and the Undo entry of the glossary in its own PR.
-PR 1 also changes rule 9's "also after a restart", rule 10's "Its undo is on the stack" and the
-files doc's "What stays" (`undo.json`); PR 3 that list's "a held Delete stopping after the file in
-flight when ⌘Z comes".
-PR 3 reverses a rule the user settled on 2026-12-03, and PR 4 reverses ADR 0015's Q1 ("an item
-emptied from the Trash stays gone, and the rest comes back"); both need the user's word before
-they're built.
+B is what the user chose on 2026-12-09, with two deviations from the first proposal: the stack
+survives restarts, and ⌘Z on a running Delete still aborts it. C needs time as an input to a pure
+machine and breaks "a person may want to undo several changes" for trashing several files of one
+torrent.
 
 ## 5. Stored data
 
-No migration code (AGENTS.md). Under A or B, `undo.json` is only ever read by the build that wrote
-it, within one service process: at its first start a new build deletes `undo.json`,
-`undo.invalid.json` and every `undo/` stash no record names, unread, and starts with an empty stack. The person sees no notice for it,
-as the stack is empty after any restart under this proposal. Under C (or any option that keeps
-`undo.json`), an older file that doesn't fit is reset entry by entry with the usual
-`undo.invalid.json` copy and warning, as `undo::load` does today.
+No migration code (AGENTS.md). A priority step is a new entry kind in `undo.json`. A file an
+older build wrote that doesn't read cleanly is reset whole with the usual `undo.invalid.json`
+copy and warning, as `undo::load` does today for a file it can't read; no entry is repaired. A
+file that reads is taken as it is.
+
+## 6. Build plan
+
+**These start only after #358's engine PRs land** (#1023, the engine model, the CLI): both touch
+the undo crate, and PR 2 needs `PlaceFiles` on the stack. Each PR changes ADR 0008, rule 9 of
+[the files doc](../how-phantom-treats-your-files.md) and the glossary's Undo entry for its part.
+
+1. **A crash drops only what it touched** (§3.1). Removes `restack_undos`, `Rewritten`,
+   `Unremoved`, `drop_removes_cut_short`, `back_already`, the test hooks and `decode`'s repair;
+   drops the touched torrents' entries at the start. About −450 code, −600 tests. Rule 9's "also
+   after a restart" and rule 10's "Its undo is on the stack" change here.
+2. **The chain** (§3.2, first half). Only a Move… of the whole torrent and Replace drop. Removes
+   `Moving`, `files`, `Moved`, `CantUndo::Moved`, `Renamed::now`, `rename_would_wait`,
+   `Busy`. About −200 code, −8 tests.
+3. **Priority changes as steps** (§3.2, second half). Adds the step; removes rule 9's priority
+   rules and #276's stub handling. About −60 code removed, +100 added: **the one PR that doesn't
+   shrink the code**, but PR 2 can't drop the priority rules before it.
+4. **All or nothing** (§3.3). Removes `Merge`, `stayed`, `NotBack`, the per-torrent report and
+   their words. About −350 code, −15 tests. Reverses ADR 0015's Q1; the user accepted it.
+
+Rough total: 900–1,000 lines of code net and 900 of tests, ±50 %. Settings and theme undo, the
+abort machinery and a partial Delete's undo are untouched.
+
 ## Review
+
+This review read the first proposal, before the user's decision above; its findings that still apply are folded into §3.
 
 One adversarial review (Claude Opus, 2026-12-09) read this proposal against rules 1–10 and the
 put-back code, looking for a simplification that could lose or overwrite a person's file. What it
