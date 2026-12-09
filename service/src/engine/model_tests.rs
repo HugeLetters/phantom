@@ -1036,10 +1036,12 @@ impl Pack {
         let off = self.off;
         let stopped = !self.dont_match.is_empty();
         self.dont_match.retain(|&f| !off[f] && disk[f] != OnDisk::Absent);
-        // Out of librqbit while its files didn't match (#646): the last one gone or set Off, it's added
-        // back with its saved pieces (rule 10's compare, [`Model::reopen`]).
-        if stopped && self.dont_match.is_empty() {
-            self.out = true;
+        // The last one gone or set Off, it's Ready in librqbit, as the engine keeps it (#993); it starts,
+        // and its grant finds a file replaced by hand isn't the one its check read (#374, #438).
+        let freed = stopped && self.dont_match.is_empty() && self.runs();
+        if freed && (0..FILES).any(|f| !self.off[f] && disk[f] != OnDisk::Absent && self.open[f] != Some(inodes[f])) {
+            self.check(disk, folder, inodes, held);
+            return;
         }
         // One never had nor noted isn't missing: it's made as it's let run (#374, #385).
         let gone: Vec<usize> = (0..FILES).filter(|&f| self.gone(disk, f)).collect();
@@ -1226,6 +1228,7 @@ impl Model {
             Step::SetPriority { file, priority, .. } => {
                 let live = matches!(p.status(), Status::Seeding | Status::Downloading);
                 let changed = p.off[*file] != (*priority == Priority::Off);
+                let stopped = !p.dont_match.is_empty();
                 p.off[*file] = *priority == Priority::Off;
                 if *priority == Priority::Off {
                     // Missing, set Off: no longer missing. Its pieces are let go of once the torrent is
@@ -1233,10 +1236,8 @@ impl Model {
                     p.missing.remove(file);
                     // Not its own, set Off: it doesn't get it, so that file no longer stops it (the
                     // engine's next size check); a Delete still leaves it where it is (`left`). The last
-                    // one, it's added back as by a size check (`Pack::size_check`).
-                    if p.dont_match.remove(file) && p.dont_match.is_empty() {
-                        p.out = true;
-                    }
+                    // one, it's Ready in librqbit (#993).
+                    p.dont_match.remove(file);
                 } else {
                     // Its stub goes (rule 6): the file at its own path is its file again.
                     let unstubbed = changed && p.unstub(*file);
@@ -1269,7 +1270,8 @@ impl Model {
                 }
                 // Running, its new choice is handed to librqbit once its files are granted: one a file
                 // replaced by hand isn't the one its check read, so it's checked again (#374, #438).
-                if live && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
+                let freed = stopped && p.dont_match.is_empty() && !p.have[*file].any();
+                if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
             }
@@ -1682,7 +1684,6 @@ impl Model {
         // Nor one stubbed: its own path isn't the torrent's.
         let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent && !p.stubbed[f]).collect();
         let files = &files[..];
-        let held = self.held && !files.is_empty();
         let previous: Vec<(usize, bool)> = files.iter().map(|&f| (f, p.off[f])).collect();
         let live = matches!(p.status(), Status::Seeding | Status::Downloading);
         let stopped = !p.dont_match.is_empty();
@@ -1694,18 +1695,15 @@ impl Model {
             // Missing, set Off: no longer missing, as by a priority.
             p.missing.remove(&f);
             // Not its own, set Off: it no longer stops the torrent, as by a priority (#973). The last
-            // one, it's added back: at once, or by the let-go at the end of a held trash, librqbit
-            // holding it till then.
-            if p.dont_match.remove(&f) && p.dont_match.is_empty() && !held {
-                p.out = true;
-            }
+            // one, it's Ready in librqbit (#993).
+            p.dont_match.remove(&f);
         }
         // Set Off as a priority is (#477): running, the new choice is handed to librqbit once its files
         // are granted, and one a file replaced by hand isn't the one its check read, so it's checked again.
         // So is one this frees from Files don't match while the Trash is held, if none of the files going
         // had pieces: no let-go to wait for (rule 6, as in `grant_running`), it starts at once, and its
         // grant refuses the file (#773 `05d99391`).
-        let freed = held && stopped && p.dont_match.is_empty() && !files.iter().any(|&f| p.have[f].any());
+        let freed = stopped && p.dont_match.is_empty() && !files.iter().any(|&f| p.have[f].any());
         if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
             p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
         }
@@ -2136,8 +2134,8 @@ impl Model {
                     true => {
                         // It ends first, as any step on its torrent's lane: what it took is let go of, and
                         // the torrent starts (rule 6); then the undo runs.
-                        self.let_go_off_and_gone(Some(id));
                         self.reopen(Some(id));
+                        self.let_go_off_and_gone(Some(id));
                         self.grant_running(Some(id));
                         deletes.push((came.iter().position(|c| *c == id), Answer::Err));
                         undos.push(entry.map_or(Answer::Ok, |entry| self.undo_entry(entry)));
@@ -3576,6 +3574,8 @@ impl ReferenceStateMachine for EngineModel {
                 p.size_check(&mut disk[p.pack], &mut folder[p.pack], &inodes[p.pack], *checks_held);
             }
         }
+        // Added back first, then let go of once Ready (#993).
+        model.reopen(None);
         model.let_go_off_and_gone(None);
         model.open_files(disk_before);
         model
@@ -3691,7 +3691,18 @@ impl Model {
     /// Resume (ADR 0014, #646, #691).
     fn reopen(&mut self, only: Option<TorrentId>) {
         // A held Move to Trash: its torrent is added back by the let-go at its end (rule 6, #973).
-        let trashing: BTreeSet<TorrentId> = self.pending.iter().filter(|w| w.trash.is_some()).map(|w| w.id).collect();
+        // None of the files going had pieces, or it's out of librqbit already (a cancelled check): no
+        // let-go to wait for, it's added back at once (#993).
+        let trashing: BTreeSet<TorrentId> = self
+            .pending
+            .iter()
+            .filter(|w| {
+                let Some(run) = &w.trash else { return false };
+                let Some(Torrent::Pack(p)) = self.torrents.get(&w.id) else { return true };
+                !p.out && run.previous.iter().any(|(f, _)| p.have[*f].any())
+            })
+            .map(|w| w.id)
+            .collect();
         for (id, t) in &mut self.torrents {
             let Torrent::Pack(p) = t else { continue };
             if only.is_some_and(|only| only != *id) || trashing.contains(id) {
@@ -5827,6 +5838,61 @@ fn a_held_move_to_trash_while_files_dont_match_checks_a_file_put_back_by_hand() 
         Add { pack: Some(0), paused: false },
         PutBack { pack: 0, file: 0 },
         TrashFiles { id: 0, files: vec![2] },
+    ]);
+}
+
+/// #773 item 3, #993 (`cc 67b37b6e…`): a torrent freed from Files don't match by its last such file set Off
+/// is Ready in librqbit, as in the engine, not out of it. The model stubbed Off file 1 before an
+/// add-back's check found file 2; the engine never frees it.
+#[test]
+fn a_torrent_freed_from_files_dont_match_by_a_file_set_off_stays_in_librqbit_67b37b6e() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Overwrite { pack: 0, file: 1 },
+        Add { pack: None, paused: false },
+        Selection { delete: true, ids: vec![0, 1] },
+        Burst(vec![PutBackByHand { pack: 0, file: Some(0) }, Undo]),
+        Overwrite { pack: 0, file: 2 },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+    ]);
+}
+
+/// #773 item 3, #993 (`cc ef986a55…`): freed by a held Trash's last file, a torrent isn't added back
+/// with a check at that moment: it waits Ready in librqbit, and the let-go and the start's grant act.
+#[test]
+fn a_torrent_freed_from_files_dont_match_by_a_held_trash_waits_ready_ef986a55() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Edit { pack: 1, file: 2 }, Check(0)]),
+        DestinationGone { pack: 0 },
+        HoldChecks,
+        Burst(vec![HoldTrash, Delete(1)]),
+        Burst(vec![Edit { pack: 1, file: 0 }, Check(0)]),
+        CancelCheck(0),
+        ReleaseChecks,
+        TrashFiles { id: 0, files: vec![2] },
+    ]);
+}
+
+/// #773 item 3, #993 (`cc 497fe444…`): paused, the person's file 0 goes. The torrent stays Paused, in
+/// librqbit, until a Resume's grant; it isn't added back and checked.
+#[test]
+fn a_paused_torrent_freed_from_files_dont_match_stays_paused_in_librqbit_497fe444() {
+    use Step::*;
+    replay(&[
+        Overwrite { pack: 0, file: 0 },
+        Add { pack: None, paused: false },
+        Add { pack: None, paused: false },
+        PutBack { pack: 0, file: 1 },
+        Add { pack: Some(0), paused: true },
+        HoldTrash,
+        Delete(1),
+        Undo,
+        ReleaseTrash,
+        Overwrite { pack: 0, file: 1 },
+        DeleteFile { pack: 0, file: 0 },
     ]);
 }
 
