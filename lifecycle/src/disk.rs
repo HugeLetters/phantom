@@ -130,6 +130,11 @@ impl Found {
     /// It isn't on disk as it must be (rule 3): nothing is at its path though some of it was had or
     /// Phantom noted a file there (one never had nor noted is made as the torrent starts, #374, #385),
     /// or something other than a file is. A file there is never missing, whatever its size (#903).
+    /// A file a note names isn't at its path (ADR 0014: Phantom made it, or a check read it).
+    pub fn noted_gone(&self) -> bool {
+        (self.taken || self.at.is_none()) && self.noted != Noted::None
+    }
+
     pub fn is_missing(&self) -> bool {
         self.taken || (self.at.is_none() && (self.file.progress_bytes > 0 || self.noted != Noted::None))
     }

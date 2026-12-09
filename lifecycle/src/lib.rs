@@ -913,13 +913,14 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
 /// at hand (#906: those decide only whether it resumes, [`Disk::resumes`]). A file the Move `left` at the
 /// old place (rule 7) is never had at the new one (#857): not missing there. Out of reach there, it's
 /// as it was: the size check that follows says so. Any check due as it ends waits while a file is gone
-/// where it is now (ADR 0014: only the person's Check or Resume gets one from nothing; #358 Q2: a file
-/// moved in Finder and then placed where it went is used as it is): it's Missing files, or Files don't
-/// match, as a size check finds it.
+/// where it is now, one a note names (ADR 0014: only the person's Check or Resume gets one from nothing;
+/// #358 Q2: a file moved in Finder and then placed where it went is used as it is): it's Missing files,
+/// or Files don't match, as a size check finds it. A gone file no note names was the person's (#900):
+/// checked, it's downloaded there.
 fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSet<usize>) -> Phase {
     let back = moved_from(was, stage, here, left);
     match (&back, here) {
-        (Phase::CheckDue { .. }, Some(disk)) if disk.files.iter().any(|(i, f)| f.is_missing() && !left.contains(i)) => {
+        (Phase::CheckDue { .. }, Some(disk)) if disk.files.values().any(Found::noted_gone) => {
             let (files, gone) = if let Phase::FilesDontMatch { files, gone, .. } = was {
                 (files.clone(), not_left(gone, left))
             } else {
@@ -1677,7 +1678,7 @@ mod tests {
                             // A file gone where it is now: no check, as a size check finds it (ADR 0014, #358 Q2).
                             let back = match event {
                                 moving::Event::Ended { here: Some(disk), left }
-                                    if back == check_due() && disk.files.iter().any(|(i, f)| f.is_missing() && !left.contains(i)) =>
+                                    if back == check_due() && disk.files.values().any(Found::noted_gone) =>
                                 {
                                     let (files, gone) = match &**was {
                                         Phase::FilesDontMatch { files, gone, .. } => (
@@ -1863,13 +1864,14 @@ mod tests {
     }
 
     /// #773 cause 6 (ADR 0014; #358 Q2, a file moved in Finder is used as it is once placed there): a
-    /// move's end that would check the torrent waits while a file is gone where it is now, Files don't
-    /// match or Missing files as a size check finds it; with every file there, or the gone one left at
-    /// the old place (#857), it's checked as before.
+    /// move's end that would check the torrent waits while a file a note names is gone where it is now,
+    /// Files don't match or Missing files as a size check finds it; with every file there, or the gone
+    /// one the person's (no note, #900), it's checked as before.
     #[test]
     fn a_moves_end_checks_nothing_while_a_file_is_gone() {
         let finished = moving::Stage::RemovingOld { adopted: BTreeSet::new() };
-        let gone = disk([(0, Some(stamp(OTHER, 10))), (1, None)]);
+        let mut gone = disk([(0, Some(stamp(OTHER, 10))), (1, None)]);
+        gone.files.get_mut(&1).unwrap().noted = crate::disk::Noted::Differs;
         let there = disk([(0, Some(stamp(OTHER, 10))), (1, Some(stamp(OTHER, 10)))]);
         let none = BTreeSet::new();
         for was in [
@@ -1884,9 +1886,10 @@ mod tests {
             assert_eq!(missing.into_keys().collect::<Vec<_>>(), vec![1], "from {was:?}");
             assert_eq!(moved(&was, &finished, Some(&there), &none), check_due(), "from {was:?}");
         }
-        let mut left = gone.clone();
-        left.files.get_mut(&1).unwrap().file.progress_bytes = 0;
-        assert_eq!(moved(&check_due(), &finished, Some(&left), &BTreeSet::from([1])), check_due());
+        // Gone with no note, it was the person's (#900): checked, and downloaded there.
+        let mut persons = gone.clone();
+        persons.files.get_mut(&1).unwrap().noted = crate::disk::Noted::None;
+        assert_eq!(moved(&check_due(), &finished, Some(&persons), &none), check_due());
     }
 
     // Size checks over generated files: three files, each missing or not, and found as no file, a
