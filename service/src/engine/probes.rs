@@ -4,8 +4,8 @@
 //! folder, `actor::letgo` for the missing files deleted by hand that librqbit has open).
 //!
 //! [`watch`] probes each key it's asked about every `every`, and at once when the keys change, at
-//! most one probe at a time per key, and tells `report` what it found. Each key has a thread of its
-//! own while it's asked about, which runs its probes; with no key to probe, nothing ticks. A probe that has taken longer than [`STALLED_AFTER`] is reported [`Probed::Stalled`],
+//! most one probe at a time per key, and tells `report` what it found. Each key's probes run on a thread
+//! of its own, kept between probes that come close together ([`KEPT_FOR`]); with no key to probe, nothing ticks. A probe that has taken longer than [`STALLED_AFTER`] is reported [`Probed::Stalled`],
 //! each tick, until it answers. A stalled report never overtakes the answer it's about: `report`
 //! is called with the bookkeeping locked, by the tick and by the probe's task alike, so once a probe
 //! has answered, nothing says it's stalled.
@@ -75,7 +75,8 @@ pub fn watch<K, I, T>(
                 let (found, result) = oneshot::channel();
                 let prober = threads.entry(key.clone()).or_insert_with(|| Prober::start(probe.clone(), key.clone()));
                 if let Err(mpsc::SendError((input, found))) = prober.0.send((input, found)) {
-                    // Its thread ended, a probe having panicked: a new one takes it.
+                    // Its thread has ended (idle for [`KEPT_FOR`], or a probe panicked): a new one takes
+                    // the probe.
                     *prober = Prober::start(probe.clone(), key.clone());
                     let _ = prober.0.send((input, found));
                 }
@@ -94,6 +95,11 @@ pub fn watch<K, I, T>(
     });
 }
 
+/// How long a key's thread waits for its next probe before it ends. A key probed twice a second
+/// keeps one thread; one probed seldom, as each torrent in librqbit is by `actor::letgo`, leaves
+/// none parked between probes.
+const KEPT_FOR: Duration = Duration::from_secs(1);
+
 /// A key's thread: probes with each input it's sent, and sends back what it found. Not tokio's
 /// blocking pool: a probe that never returns mustn't hold up its shutdown.
 struct Prober<I, T>(mpsc::Sender<(I, oneshot::Sender<T>)>);
@@ -102,8 +108,8 @@ impl<I: Send + 'static, T: Send + 'static> Prober<I, T> {
     fn start<K: Send + Sync + 'static>(probe: Arc<dyn Fn(&K, &I) -> T + Send + Sync>, key: K) -> Self {
         let (inputs, asked) = mpsc::channel::<(I, oneshot::Sender<T>)>();
         std::thread::spawn(move || {
-            // Ends once the key is no longer asked about.
-            while let Ok((input, found)) = asked.recv() {
+            // Ends once the key is no longer asked about, or none comes for a while.
+            while let Ok((input, found)) = asked.recv_timeout(KEPT_FOR) {
                 let _ = found.send(probe(&key, &input));
             }
         });
@@ -134,6 +140,22 @@ mod tests {
             true
         });
         (probe, reported)
+    }
+
+    /// A key probed seldom leaves no thread waiting for its next probe.
+    #[tokio::test]
+    async fn a_key_probed_seldom_keeps_no_thread() {
+        let (_wanted, asked) = channel::channel(BTreeMap::from([(1, ())]));
+        let (probe, mut reported) = watching(asked, Duration::from_secs(60));
+        tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
+        // The watch's own `probe` and this test's are left.
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while Arc::strong_count(&probe) > 2 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the key's thread stayed");
     }
 
     /// With no key to probe, the watch sleeps until it's given one: the runtime doesn't wake for it
