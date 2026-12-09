@@ -668,7 +668,7 @@ impl Actor {
     pub(super) async fn run_steps(&mut self) {
         // Killed as a crash: nothing more is carried out, as nothing would be.
         #[cfg(test)]
-        if self.killed {
+        if self.hooks.killed {
             return;
         }
         // What a move needs next.
@@ -689,7 +689,7 @@ impl Actor {
         while let Some(todo) = self.steps.next() {
             // Killed as a crash: nothing more is carried out, as nothing would be.
             #[cfg(test)]
-            if self.killed {
+            if self.hooks.killed {
                 return;
             }
             match todo {

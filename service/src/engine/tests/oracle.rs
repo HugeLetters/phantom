@@ -635,7 +635,7 @@ impl World {
     /// nothing of (rule 7), as it was planned, not as it was pressed, as a check under way may note
     /// more first (#664). Every file, if none was planned.
     async fn left_by_move(&self, id: u64) -> BTreeSet<usize> {
-        match self.engine().inspect(move |a| a.planned_leaves.get(&id).cloned()).await {
+        match self.engine().inspect(move |a| a.hooks.planned_leaves.get(&id).cloned()).await {
             Some(left) => left,
             None => (0..NAMES.len()).collect(),
         }
@@ -1140,7 +1140,7 @@ impl World {
         }
         let moved = match (what, self.id) {
             (Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. }, Some(id)) => {
-                self.engine().inspect(move |a| a.planned_leaves.remove(&id)).await;
+                self.engine().inspect(move |a| a.hooks.planned_leaves.remove(&id)).await;
                 Some(id)
             }
             _ => None,
@@ -1159,7 +1159,7 @@ impl World {
                 super::super::trash::hold(&self.trash, held);
                 let gate = held.then(|| self.trash.clone());
                 let hold = super::super::actor::moving::Hold { gate: gate.clone(), finish_gate: gate, ..Default::default() };
-                self.engine().inspect(move |a| a.move_hold = hold).await;
+                self.engine().inspect(move |a| a.hooks.move_hold = hold).await;
             }
             _ => self.gate.hold(held),
         }

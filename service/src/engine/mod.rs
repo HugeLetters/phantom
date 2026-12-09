@@ -282,7 +282,7 @@ impl Engine {
         .await;
         let snapshot = actor.subscribe();
         #[cfg(test)]
-        let (stopping, stop_gate) = (actor.stopping.clone(), actor.stop_gate.clone());
+        let (stopping, stop_gate) = (actor.hooks.stopping.clone(), actor.hooks.stop_gate.clone());
         let ran = tokio::spawn(actor.run(inbox));
         #[cfg(not(test))]
         drop(ran);

@@ -234,7 +234,7 @@ async fn a_start_after_the_destination_went_waits_for_it_and_checks_nothing() {
     wait_for(&engine, id, Status::Seeding).await;
     let b = index_of(&engine, id, "b.bin").await;
     // Every start is put off, as by a file busy, until the test lets the next one run.
-    engine.inspect(|a| a.busy_grants = u32::MAX).await;
+    engine.inspect(|a| a.hooks.busy_grants = u32::MAX).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
     let added = librqbit_torrent(&engine, id).await;
     // The let-go's add-back is over: librqbit holds it stopped, its start put off.
@@ -258,7 +258,7 @@ async fn a_start_after_the_destination_went_waits_for_it_and_checks_nothing() {
         .inspect({
             let (here, away) = (here.clone(), away.clone());
             move |a| {
-                a.busy_grants = 0;
+                a.hooks.busy_grants = 0;
                 a.release_noting(id, || ());
                 std::fs::rename(&here, &away).unwrap();
             }
@@ -496,7 +496,7 @@ async fn a_move_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_bac
     engine
         .inspect({
             let gate = gate.clone();
-            move |a| a.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
+            move |a| a.hooks.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
         })
         .await;
     super::super::trash::hold(&gate, true);

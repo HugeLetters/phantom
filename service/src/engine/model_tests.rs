@@ -5260,7 +5260,7 @@ fn a_file_edited_after_an_undone_delete_then_a_restart_is_checked_at_the_start()
         Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
     ];
     replay_with(&steps, |n, sut| match n {
-        4 => sut.rt.block_on(sut.engine().inspect(|actor| actor.keeping_held = true)),
+        4 => sut.rt.block_on(sut.engine().inspect(|actor| actor.hooks.keeping_held = true)),
         6 => sut.rt.block_on(sut.engine().inspect(|actor| actor.torrents.get_mut(&1).expect("back").record.had.clear())),
         _ => {}
     });
@@ -6327,7 +6327,7 @@ fn a_pause_while_a_delete_is_rolled_back_is_refused_with_files_busy() {
     ];
     replay_with(&steps, |n, sut| {
         if n == steps.len() - 1 {
-            sut.rt.block_on(sut.engine().inspect(|actor| actor.busy_grants = 3));
+            sut.rt.block_on(sut.engine().inspect(|actor| actor.hooks.busy_grants = 3));
         }
     });
 }

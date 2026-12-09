@@ -1,0 +1,61 @@
+//! What tests hold and read in the actor, apart from what it works with: every field here is a
+//! test's gate, fault, crash point or counter, and none ships (`Actor::hooks` is `#[cfg(test)]`).
+
+use super::{Hook, files, letgo, moving};
+use proto::TorrentId;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Arc,
+};
+use tokio::sync::oneshot;
+
+#[derive(Default)]
+pub(in crate::engine) struct Hooks {
+    /// As if the process died during the stop once this is sent: a test's.
+    pub(in crate::engine) dies_while_stopping: Option<oneshot::Receiver<()>>,
+    /// Where a test holds the actor itself as its stop begins, in a call that doesn't return, as
+    /// a read waiting on a privacy prompt held it.
+    pub(in crate::engine) stop_gate: Arc<files::Gate>,
+    /// Every path the watcher (or a refused add) reported, for tests to look at.
+    pub(in crate::engine) changed: Vec<PathBuf>,
+    /// Set as a stop begins, for tests to wait on: the actor answers nothing then.
+    pub(in crate::engine) stopping: Arc<std::sync::atomic::AtomicBool>,
+    /// How many of the next grants find a file busy, as on a loaded machine, for tests.
+    pub(in crate::engine) busy_grants: u32,
+    /// A torrent a test pauses the moment an undo's part on it is over, as a client sending a Pause
+    /// right after the put-back would (#468's review).
+    pub(in crate::engine) pause_once_back: Option<TorrentId>,
+    /// A test's hook, run as a Move to Trash has polled its torrent, before it sets the files Off.
+    pub(in crate::engine) before_off: Option<Hook>,
+    /// Where a test kills it: as the last of torrents `.0` to be taken off the list is, before its
+    /// record goes (after what undoes it is kept), whichever that is; `.1` says it did.
+    pub(in crate::engine) crash_before_forgetting: Option<(BTreeSet<TorrentId>, Arc<std::sync::atomic::AtomicBool>)>,
+    /// Where a test kills it while it lets go of a file; `.1` says it did.
+    pub(in crate::engine) crash_letting_go: Option<(letgo::CrashAt, Arc<std::sync::atomic::AtomicBool>)>,
+    /// A test's gate on letting go: while it's held, nothing is let go of, the torrent left in
+    /// librqbit as it is, until the test opens it.
+    pub(in crate::engine) letting_go_held: bool,
+    /// A test's gate on rule 6's reads of files set Off ([`Actor::read_off_files`]): while it's held, each
+    /// read waits at it before it reads.
+    pub(in crate::engine) off_reads: Arc<super::files::Gate>,
+    /// How many reads of files set Off came back ([`Message::OffRead`]), for a test to wait on.
+    pub(in crate::engine) off_read_came: usize,
+    /// A test's fault: the next let-go fails to put back the pieces it kept aside.
+    pub(in crate::engine) fail_letting_go: bool,
+    /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,
+    /// and its torrent isn't started, until the test opens it ([`Actor::release_noting`]).
+    pub(in crate::engine) noting_held: bool,
+    /// A test's hold on the regular keep ([`Actor::keep_regularly`]): while it's held, nothing is kept
+    /// there, as if the next tick were late.
+    pub(in crate::engine) keeping_held: bool,
+    /// Run once as the actor next notes what a check read, before anything else.
+    pub(in crate::engine) on_noted: Option<Box<dyn FnOnce() + Send + Sync>>,
+    /// Killed by the test: it handles nothing more.
+    pub(in crate::engine) killed: bool,
+    /// A test's hold on moves: the gate their copies wait at, and copying on the same drive.
+    pub(in crate::engine) move_hold: moving::Hold,
+    /// The files each torrent's last Move or Rename planned to carry nothing of (rule 7: missing,
+    /// the person's, or its own at the new path already). The oracle's to read.
+    pub(in crate::engine) planned_leaves: BTreeMap<TorrentId, BTreeSet<usize>>,
+}

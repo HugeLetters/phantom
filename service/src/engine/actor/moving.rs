@@ -374,7 +374,7 @@ impl Actor {
         };
         let renames = moving::same_volume(&record.destination, to);
         #[cfg(test)]
-        let renames = renames && !self.move_hold.copies;
+        let renames = renames && !self.hooks.move_hold.copies;
         let choice = clash.map(|answer| answer.choice);
         Ok(Some(moving::plan(&record.destination, to, name, &record.info_hash, &files, &found, choice, renames)))
     }
@@ -488,7 +488,7 @@ impl Actor {
         let had = self.pieces(id);
         let stash = self.stash_of(id);
         #[cfg(test)]
-        self.planned_leaves.insert(id, plan.items.iter().filter(|i| i.source.is_none()).map(|i| i.index).collect());
+        self.hooks.planned_leaves.insert(id, plan.items.iter().filter(|i| i.source.is_none()).map(|i| i.index).collect());
         let torrent = self.torrents.get_mut(&id).expect("just found");
         torrent.record.moving = Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, names });
         if let Err(e) = self.save_move() {
@@ -499,9 +499,9 @@ impl Actor {
         }
         // As if the process died here: written ahead, not taken out.
         #[cfg(test)]
-        if let Some(crashed) = self.move_hold.crash_before_take_out.take() {
+        if let Some(crashed) = self.hooks.move_hold.crash_before_take_out.take() {
             self.session.stop().await;
-            self.killed = true;
+            self.hooks.killed = true;
             crashed.store(true, Ordering::SeqCst);
             return Ok(true);
         }
@@ -542,7 +542,7 @@ impl Actor {
                     mover.task = Some(Task::Copy { stopping: false });
                     let (stop, copied) = (mover.stop.clone(), self.copied_tx.clone());
                     #[cfg(test)]
-                    let gate = self.move_hold.gate.clone();
+                    let gate = self.hooks.move_hold.gate.clone();
                     self.move_tasks.spawn_blocking(move || {
                         let between = || {
                             #[cfg(test)]
@@ -574,7 +574,7 @@ impl Actor {
                     mover.task = Some(Task::Finish);
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
                     #[cfg(test)]
-                    let gate = self.move_hold.finish_gate.clone();
+                    let gate = self.hooks.move_hold.finish_gate.clone();
                     self.move_tasks.spawn_blocking(move || {
                         let between = |_placed: &std::path::Path| {
                             #[cfg(test)]
@@ -674,9 +674,9 @@ impl Actor {
                 }
                 // As if the process died here: the old files gone, the move not over in the record.
                 #[cfg(test)]
-                if let Some(crashed) = self.move_hold.crash_once_moved.take() {
+                if let Some(crashed) = self.hooks.move_hold.crash_once_moved.take() {
                     self.session.stop().await;
-                    self.killed = true;
+                    self.hooks.killed = true;
                     crashed.store(true, Ordering::SeqCst);
                     return;
                 }
@@ -711,7 +711,7 @@ impl Actor {
         let moving = self.torrents.get_mut(&id).and_then(|t| t.record.moving.as_mut()).context("moving without a plan")?;
         moving.landed = true;
         #[cfg(test)]
-        let saved = if self.move_hold.landed_save_fails { Err(anyhow::anyhow!("the disk is full")) } else { self.save_move() };
+        let saved = if self.hooks.move_hold.landed_save_fails { Err(anyhow::anyhow!("the disk is full")) } else { self.save_move() };
         #[cfg(not(test))]
         let saved = self.save_move();
         if saved.is_err()
@@ -725,7 +725,7 @@ impl Actor {
     /// Saves the records, a move's write-ahead: an error if it can't.
     fn save_move(&self) -> anyhow::Result<()> {
         #[cfg(test)]
-        if self.move_hold.saves_fail {
+        if self.hooks.move_hold.saves_fail {
             anyhow::bail!("the disk is full");
         }
         self.try_save()

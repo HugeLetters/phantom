@@ -324,7 +324,7 @@ async fn an_edited_off_file_set_normal_again_doesnt_match() {
 async fn a_delete_while_an_off_file_is_read_waits_for_the_read() {
     let dir = temp();
     let Pack { _seeder: _kept, engine, id, bytes: (readme, chapter), .. } = pack(dir.path()).await;
-    let reads = engine.inspect(|a| a.off_reads.clone()).await;
+    let reads = engine.inspect(|a| a.hooks.off_reads.clone()).await;
     reads.hold(true);
     // Another file than the one noted, with the torrent's bytes.
     let path = file(dir.path(), "README.txt");
@@ -356,7 +356,7 @@ async fn a_delete_while_an_off_file_is_read_waits_for_the_read() {
 /// Waits up to 10 seconds for `reads` reads of files set Off to have come back to the actor.
 async fn until_read(engine: &Engine, reads: usize) {
     for _ in 0..1000 {
-        if engine.inspect(|a| a.off_read_came).await >= reads {
+        if engine.inspect(|a| a.hooks.off_read_came).await >= reads {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -373,7 +373,7 @@ async fn until_read(engine: &Engine, reads: usize) {
 async fn an_off_file_written_just_before_its_read_started_is_read_again() {
     let dir = temp();
     let Pack { _seeder: _kept, engine, id, readme, .. } = pack(dir.path()).await;
-    let reads = engine.inspect(|a| a.off_reads.clone()).await;
+    let reads = engine.inspect(|a| a.hooks.off_reads.clone()).await;
     reads.hold(true);
     let path = file(dir.path(), "README.txt");
     let set_modified = |at: std::time::SystemTime| std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();

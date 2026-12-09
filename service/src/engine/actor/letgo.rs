@@ -118,7 +118,7 @@ impl Actor {
         let files = self.off_gone(id);
         let changes = self.off_changes(id);
         #[cfg(test)]
-        if self.letting_go_held {
+        if self.hooks.letting_go_held {
             return;
         }
         if files.is_empty() && changes.is_empty() {
@@ -337,7 +337,7 @@ impl Actor {
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
             #[cfg(test)]
-            let gate = self.off_reads.clone();
+            let gate = self.hooks.off_reads.clone();
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 gate.wait();
@@ -361,7 +361,7 @@ impl Actor {
         drop_off_read(torrent, index);
         #[cfg(test)]
         {
-            self.off_read_came += 1;
+            self.hooks.off_read_came += 1;
         }
         // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
         if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.file_trashes.contains_key(&id) {
@@ -410,7 +410,7 @@ impl Actor {
     /// `pieces`.
     fn without(&mut self, stash: &Stash, pieces: &[(u32, u32)], saved: &Path) -> anyhow::Result<()> {
         #[cfg(test)]
-        if std::mem::take(&mut self.fail_letting_go) {
+        if std::mem::take(&mut self.hooks.fail_letting_go) {
             anyhow::bail!("a test's fault");
         }
         bitv::clear(&stash.bitv(), pieces.iter().copied()).context("failed to clear the pieces kept aside")?;
@@ -420,9 +420,9 @@ impl Actor {
     /// Kills the engine here if a test says so: whether it did.
     #[cfg(test)]
     async fn crashes_at(&mut self, at: CrashAt) -> bool {
-        let Some((_, crashed)) = self.crash_letting_go.take_if(|(when, _)| *when == at) else { return false };
+        let Some((_, crashed)) = self.hooks.crash_letting_go.take_if(|(when, _)| *when == at) else { return false };
         self.session.stop().await;
-        self.killed = true;
+        self.hooks.killed = true;
         crashed.store(true, std::sync::atomic::Ordering::SeqCst);
         true
     }

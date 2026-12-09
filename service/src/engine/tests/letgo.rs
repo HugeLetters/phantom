@@ -110,7 +110,7 @@ async fn crashed_letting_go(dir: &Path, at: CrashAt) -> (u64, String) {
     let hash = find(&engine, id).await.info_hash;
     let crashed = Arc::new(AtomicBool::new(false));
     let flag = crashed.clone();
-    engine.inspect(move |a| a.crash_letting_go = Some((at, flag))).await;
+    engine.inspect(move |a| a.hooks.crash_letting_go = Some((at, flag))).await;
     // Answered or not: the crash comes before its step ends.
     let _trashing = engine.sent(id, TorrentCommand::TrashFiles { files: vec![0] }).await;
     for _ in 0..1000 {
@@ -191,12 +191,12 @@ async fn a_let_go_that_cant_put_back_the_pieces_checks_the_torrent() {
     let source = valid_pack(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
-    engine.inspect(|a| a.fail_letting_go = true).await;
+    engine.inspect(|a| a.hooks.fail_letting_go = true).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
     until_let_go(&engine, id, 0).await;
     until(&engine, id, |s| *s == Status::Seeding).await;
     assert_eq!(librqbit_progress(&engine, id).await, [0, 65536]);
-    assert!(!engine.inspect(|a| a.fail_letting_go).await, "the fault was met");
+    assert!(!engine.inspect(|a| a.hooks.fail_letting_go).await, "the fault was met");
     engine.stop().await;
 }
 
@@ -331,7 +331,7 @@ async fn a_torrent_doesnt_start_till_a_move_to_trash_under_way_lets_go_of_its_fi
     let source = valid_pack(dir.path()).await;
     let made = file(dir.path(), "b.bin");
     std::fs::remove_file(&made).unwrap();
-    engine.inspect(|a| a.noting_held = true).await;
+    engine.inspect(|a| a.hooks.noting_held = true).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
     for _ in 0..1000 {
         if engine.inspect(move |a| a.check_over_unnoted(id)).await {
@@ -534,7 +534,7 @@ async fn a_file_set_off_then_moved_away_by_hand_is_let_go_of() {
         let finders = dir.path().join("finders-trash");
         std::fs::create_dir_all(&finders).unwrap();
         // Held at the let-go's gate: found gone, it shows none of it before librqbit lets go.
-        engine.inspect(|a| a.letting_go_held = true).await;
+        engine.inspect(|a| a.hooks.letting_go_held = true).await;
         match deleted {
             false => std::fs::rename(&path, finders.join("a.bin")).unwrap(),
             true => std::fs::remove_file(&path).unwrap(),
@@ -542,7 +542,7 @@ async fn a_file_set_off_then_moved_away_by_hand_is_let_go_of() {
         size_checks(&engine, 1).await;
         assert_eq!(progress(&engine, id).await, [0, 65536], "found gone, its row shows none of it at once");
         assert_eq!(librqbit_has(&engine, id).await[0], 65536, "librqbit lets go once the gate opens");
-        engine.inspect(|a| a.letting_go_held = false).await;
+        engine.inspect(|a| a.hooks.letting_go_held = false).await;
         for _ in 0..1000 {
             if librqbit_has(&engine, id).await.first() == Some(&0) && let_go(&engine, id).await {
                 break;
@@ -795,7 +795,7 @@ async fn a_move_to_trash_closes_the_handle_to_a_file_replaced_by_hand_before_the
     // good, which the watch closes on its own.
     std::fs::hard_link(&path, dir.path().join("kept.bin")).unwrap();
     replace_by_hand(&path);
-    engine.inspect(|a| a.letting_go_held = true).await;
+    engine.inspect(|a| a.hooks.letting_go_held = true).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
     for _ in 0..500 {
         if open() == 0 {
@@ -805,7 +805,7 @@ async fn a_move_to_trash_closes_the_handle_to_a_file_replaced_by_hand_before_the
     }
     assert_eq!(open(), 0, "the handle to the file replaced is closed while the let-go waits");
     assert_eq!(librqbit_progress(&engine, id).await[0], 65536, "librqbit hasn't been added back yet");
-    engine.inspect(|a| a.letting_go_held = false).await;
+    engine.inspect(|a| a.hooks.letting_go_held = false).await;
     engine.stop().await;
 }
 
@@ -822,7 +822,7 @@ async fn the_undo_of_a_move_to_trash_of_a_file_replaced_by_hand_before_the_let_g
     wait_for(&engine, id, Status::Seeding).await;
     let path = dir.path().join("downloads/pack").join(name(&engine, id, 0).await);
     replace_by_hand(&path);
-    engine.inspect(|a| a.letting_go_held = true).await;
+    engine.inspect(|a| a.hooks.letting_go_held = true).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1] }).await.unwrap();
     engine.undo().await.unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), vec![9u8; 65536], "the file written by hand is back");
@@ -837,7 +837,7 @@ async fn the_undo_of_a_move_to_trash_of_a_file_replaced_by_hand_before_the_let_g
     }
     assert_eq!(counted[0], 0, "the check found none of the file put back: {counted:?}");
     assert_eq!(counted[1], 65536, "the other file, never touched, keeps its own");
-    engine.inspect(|a| a.letting_go_held = false).await;
+    engine.inspect(|a| a.hooks.letting_go_held = false).await;
     engine.stop().await;
 }
 

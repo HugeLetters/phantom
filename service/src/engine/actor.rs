@@ -80,12 +80,17 @@ use lifecycle::{Broke, Event, Observation, Phase, Refusal, State, Wants, seeding
 use lifecycle::{counting, gate};
 
 mod filetrash;
+#[cfg(test)]
+mod hooks;
 pub(super) mod letgo;
 pub(super) mod moving;
 mod over;
 mod steps;
 pub use steps::Carried;
 mod undoing;
+
+#[cfg(test)]
+use hooks::Hooks;
 
 /// How an add reaches librqbit: [`add_into`], or in tests one whose waits the test controls.
 pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, PathBuf, Guard) -> Adding + Send + Sync>;
@@ -220,27 +225,14 @@ pub(super) struct Actor {
     trash: Trash,
     /// Counted up as a stop goes: each turn of its loop.
     progress: super::Progress,
-    /// As if the process died during the stop once this is sent: a test's.
-    #[cfg(test)]
-    pub(super) dies_while_stopping: Option<oneshot::Receiver<()>>,
-    /// Where a test holds the actor itself as its stop begins, in a call that doesn't return, as
-    /// a read waiting on a privacy prompt held it.
-    #[cfg(test)]
-    pub(super) stop_gate: Arc<files::Gate>,
     /// Regular size checks of every torrent run so far, for tests to wait on one.
     pub(super) size_checks: u64,
     /// Polls of librqbit run so far, for tests to wait on one.
     pub(super) polls: u64,
     /// Reports of the watcher (or of a refused add) handled so far, for tests to wait on one.
     pub(super) changes_seen: u64,
-    /// Every path the watcher (or a refused add) reported, for tests to look at.
-    #[cfg(test)]
-    pub(super) changed: Vec<PathBuf>,
     /// Reports of the probes of disks and of the default folder handled so far, for tests to wait on.
     pub(super) probes_reported: u64,
-    /// Set as a stop begins, for tests to wait on: the actor answers nothing then.
-    #[cfg(test)]
-    pub(super) stopping: Arc<std::sync::atomic::AtomicBool>,
     add_into: AddInto,
     /// Delete's trashing, a blocking task per torrent [`Phase::Deleting`]: how it went, of how
     /// many items it planned.
@@ -292,56 +284,14 @@ pub(super) struct Actor {
     starting: BTreeMap<(u64, TorrentId), (proto::Undoable, Vec<proto::InTrash>)>,
     /// A stop has begun: an undo's part ends as its files are back, whatever its start.
     ending: bool,
-    /// How many of the next grants find a file busy, as on a loaded machine, for tests.
+    /// What tests hold and read in the actor ([`Hooks`]).
     #[cfg(test)]
-    pub(super) busy_grants: u32,
-    /// A torrent a test pauses the moment an undo's part on it is over, as a client sending a Pause
-    /// right after the put-back would (#468's review).
-    #[cfg(test)]
-    pub(super) pause_once_back: Option<TorrentId>,
-    /// A test's hook, run as a Move to Trash has polled its torrent, before it sets the files Off.
-    #[cfg(test)]
-    pub(super) before_off: Option<Hook>,
+    pub(super) hooks: Hooks,
     /// Adds of a torrent something runs on (an undo bringing it back, its Delete), until it's over.
     pub(super) adds_waiting: Vec<Waiting>,
-    /// Where a test kills it: as the last of torrents `.0` to be taken off the list is, before its
-    /// record goes (after what undoes it is kept), whichever that is; `.1` says it did.
-    #[cfg(test)]
-    pub(super) crash_before_forgetting: Option<(BTreeSet<TorrentId>, Arc<std::sync::atomic::AtomicBool>)>,
     /// The Check a command orders now is Phantom's, not the person's (a Move to Trash's undo): it
     /// keeps the note of a file it finds gone, which is Missing files (#757, #688).
     pub(super) unasked: bool,
-    /// Where a test kills it while it lets go of a file; `.1` says it did.
-    #[cfg(test)]
-    pub(super) crash_letting_go: Option<(letgo::CrashAt, Arc<std::sync::atomic::AtomicBool>)>,
-    /// A test's gate on letting go: while it's held, nothing is let go of, the torrent left in
-    /// librqbit as it is, until the test opens it.
-    #[cfg(test)]
-    pub(super) letting_go_held: bool,
-    /// A test's gate on rule 6's reads of files set Off ([`Actor::read_off_files`]): while it's held, each
-    /// read waits at it before it reads.
-    #[cfg(test)]
-    pub(super) off_reads: Arc<super::files::Gate>,
-    /// How many reads of files set Off came back ([`Message::OffRead`]), for a test to wait on.
-    #[cfg(test)]
-    pub(super) off_read_came: usize,
-    /// A test's fault: the next let-go fails to put back the pieces it kept aside.
-    #[cfg(test)]
-    pub(super) fail_letting_go: bool,
-    /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,
-    /// and its torrent isn't started, until the test opens it ([`Actor::release_noting`]).
-    #[cfg(test)]
-    pub(super) noting_held: bool,
-    /// A test's hold on the regular keep ([`Actor::keep_regularly`]): while it's held, nothing is kept
-    /// there, as if the next tick were late.
-    #[cfg(test)]
-    pub(super) keeping_held: bool,
-    /// Run once as the actor next notes what a check read, before anything else.
-    #[cfg(test)]
-    on_noted: Option<Box<dyn FnOnce() + Send + Sync>>,
-    /// Killed by the test: it handles nothing more.
-    #[cfg(test)]
-    killed: bool,
     /// How coarse the modified times of every destination are, for a test of a coarse file system;
     /// `None`: as each file system says ([`files::tick`]).
     pub(super) coarse: Option<std::time::Duration>,
@@ -351,13 +301,6 @@ pub(super) struct Actor {
     /// What each copy copied so far, by torrent: done and total bytes.
     copied: mpsc::UnboundedReceiver<(TorrentId, u64, u64)>,
     copied_tx: mpsc::UnboundedSender<(TorrentId, u64, u64)>,
-    /// A test's hold on moves: the gate their copies wait at, and copying on the same drive.
-    #[cfg(test)]
-    pub(super) move_hold: moving::Hold,
-    /// The files each torrent's last Move or Rename planned to carry nothing of (rule 7: missing,
-    /// the person's, or its own at the new path already). The oracle's to read.
-    #[cfg(test)]
-    pub(super) planned_leaves: BTreeMap<TorrentId, BTreeSet<usize>>,
 }
 
 /// Why the engine stops: the service stops, or the engine starts again with new settings (the
@@ -638,18 +581,10 @@ impl Actor {
             poll_every,
             trash,
             progress,
-            #[cfg(test)]
-            dies_while_stopping: None,
-            #[cfg(test)]
-            stop_gate: Arc::default(),
             size_checks: 0,
             polls: 0,
             changes_seen: 0,
-            #[cfg(test)]
-            changed: Vec::new(),
             probes_reported: 0,
-            #[cfg(test)]
-            stopping: Arc::default(),
             add_into,
             trashing: JoinSet::new(),
             went,
@@ -673,43 +608,14 @@ impl Actor {
             starting: BTreeMap::new(),
             ending: false,
             #[cfg(test)]
-            busy_grants: 0,
-            #[cfg(test)]
-            before_off: None,
-            #[cfg(test)]
-            pause_once_back: None,
+            hooks: Hooks::default(),
             adds_waiting: Vec::new(),
-            #[cfg(test)]
-            crash_before_forgetting: None,
             unasked: false,
-            #[cfg(test)]
-            #[cfg(test)]
-            crash_letting_go: None,
-            #[cfg(test)]
-            letting_go_held: false,
-            #[cfg(test)]
-            off_reads: Arc::default(),
-            #[cfg(test)]
-            off_read_came: 0,
-            #[cfg(test)]
-            fail_letting_go: false,
-            #[cfg(test)]
-            noting_held: false,
-            #[cfg(test)]
-            keeping_held: false,
-            #[cfg(test)]
-            on_noted: None,
-            #[cfg(test)]
-            killed: false,
             coarse: None,
             moves: BTreeMap::new(),
             move_tasks: JoinSet::new(),
             copied,
             copied_tx,
-            #[cfg(test)]
-            move_hold: Default::default(),
-            #[cfg(test)]
-            planned_leaves: BTreeMap::new(),
         };
         let mut actor = actor;
         actor.save();
@@ -789,7 +695,7 @@ impl Actor {
                     // left where it is.
                     #[cfg(test)]
                     Some(Message::Kill(reply)) => {
-                        self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+                        self.hooks.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
                         self.session.stop().await;
                         // Gone before the answer, the records' connection with it, as a process
                         // that died closed it: the next start opens them at once (#643).
@@ -848,13 +754,13 @@ impl Actor {
                     self.size_check_all().await;
                     self.keep_regularly();
                     #[cfg(test)]
-                    if self.killed {
+                    if self.hooks.killed {
                         return;
                     }
                 }
             }
             #[cfg(test)]
-            if self.killed {
+            if self.hooks.killed {
                 return;
             }
             // An undo's part held for its torrent's start is over once it has started.
@@ -1050,7 +956,7 @@ impl Actor {
             Message::FilesChanged(paths) => {
                 self.files_changed(&paths).await;
                 #[cfg(test)]
-                self.changed.extend(paths);
+                self.hooks.changed.extend(paths);
                 self.changes_seen += 1;
             }
             Message::OffRead { id, index, read } => {
@@ -1096,9 +1002,9 @@ impl Actor {
         // everything waiting runs first, as asked, but a Move waiting its turn: the restart waits
         // only for the one under way, and those waiting go on once the engine is back (ADR 0008).
         #[cfg(test)]
-        self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.hooks.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         #[cfg(test)]
-        self.stop_gate.wait();
+        self.hooks.stop_gate.wait();
         match ending {
             Ending::Shutdown => self.report(steps::Fact::Stopping),
             Ending::Restart => self.report(steps::Fact::Restarting),
@@ -1116,7 +1022,7 @@ impl Actor {
         self.end_started();
         self.start_held().await;
         #[cfg(test)]
-        let mut dies = self.dies_while_stopping.take();
+        let mut dies = self.hooks.dies_while_stopping.take();
         #[cfg(not(test))]
         let mut dies: Option<oneshot::Receiver<()>> = None;
         loop {
@@ -1278,7 +1184,7 @@ impl Actor {
     pub(super) async fn event(&mut self, id: TorrentId, mut event: Event) -> Result<(), Failure> {
         let session = self.session_folder();
         #[cfg(test)]
-        let noting_held = self.noting_held;
+        let noting_held = self.hooks.noting_held;
         #[cfg(not(test))]
         let noting_held = false;
         let ending = self.ending;
@@ -1385,7 +1291,7 @@ impl Actor {
                     let files = torrent.record.info.as_ref().map_or(0, |i| i.files.len());
                     torrent.last_read = (0..files).map(|i| (i, added.before.get(&i).copied())).collect();
                     #[cfg(test)]
-                    if let Some(noted) = self.on_noted.take() {
+                    if let Some(noted) = self.hooks.on_noted.take() {
                         noted();
                     }
                     torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs }))
@@ -1508,8 +1414,8 @@ impl Actor {
             torrent.record.stub_paths().into_iter().filter(|(_, p)| files::stamp(p).is_some()).map(|(i, _)| i).collect();
         // Refused as busy, without a look, as a file held past `slots::BUSY_FOR` is (#468).
         #[cfg(test)]
-        if self.busy_grants > 0 {
-            self.busy_grants -= 1;
+        if self.hooks.busy_grants > 0 {
+            self.hooks.busy_grants -= 1;
             return Ok(false);
         }
         let (refused, stubs_refused) = tokio::task::spawn_blocking(move || {
@@ -1595,8 +1501,8 @@ impl Actor {
     /// next message is handled, as librqbit's end of it would be, and `noted` runs right after.
     #[cfg(test)]
     pub(super) fn release_noting(&mut self, id: TorrentId, noted: impl FnOnce() + Send + Sync + 'static) {
-        self.noting_held = false;
-        self.on_noted = Some(Box::new(noted));
+        self.hooks.noting_held = false;
+        self.hooks.on_noted = Some(Box::new(noted));
         if let Some(inbox) = self.inbox.upgrade() {
             inbox.try_send(Message::Initialized(id)).expect("room in the inbox");
         }
@@ -1955,7 +1861,7 @@ impl Actor {
     /// missing a file, what librqbit last said isn't what's had (#366).
     fn keep_regularly(&mut self) {
         #[cfg(test)]
-        if self.keeping_held {
+        if self.hooks.keeping_held {
             return;
         }
         let mut changed = false;
@@ -2683,15 +2589,15 @@ impl Actor {
         // As if the process died here: nothing more is saved. Of several, the last to come here
         // dies; the others go on.
         #[cfg(test)]
-        if let Some((at, _)) = &mut self.crash_before_forgetting
+        if let Some((at, _)) = &mut self.hooks.crash_before_forgetting
             && at.len() > 1
         {
             at.remove(&id);
         }
         #[cfg(test)]
-        if let Some((_, crashed)) = self.crash_before_forgetting.take_if(|(at, _)| at.contains(&id)) {
+        if let Some((_, crashed)) = self.hooks.crash_before_forgetting.take_if(|(at, _)| at.contains(&id)) {
             self.session.stop().await;
-            self.killed = true;
+            self.hooks.killed = true;
             crashed.store(true, std::sync::atomic::Ordering::SeqCst);
             bail!("killed");
         }
