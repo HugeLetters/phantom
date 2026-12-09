@@ -267,7 +267,7 @@ enum Step {
         choice: proto::Clash,
     },
     /// ⌘Z, held at the trash's gate once its first item is back, and the service killed then: the
-    /// undo is cut short, and its entry is back on the stack (ADR 0015, rule 9).
+    /// undo is cut short, and dropped with its torrent's entries (rule 9).
     UndoCutShort,
     /// Finder's Put Back, by hand: the newest item in the trash of the pack's file (`None`: its
     /// folder) goes back to its path, which is free, as the file (or folder) that went.
@@ -285,7 +285,7 @@ enum Step {
     },
     /// The same Place, the service crashing at a point it writes ahead: before the torrent is taken out
     /// of librqbit (nothing moved: put back at the start), or once every file is in place and the old
-    /// is gone (`once_moved`: finished at the start, on the stack).
+    /// is gone (`once_moved`: finished at the start). Either way, its torrent's entries go (rule 9).
     PlaceCrashed {
         id: TorrentId,
         files: Vec<usize>,
@@ -2264,9 +2264,9 @@ impl Model {
     }
 
     /// ⌘Z, held at the trash's gate once its first item is back, then killed: a partial Delete's
-    /// torrent is out of the list (its entry rewritten so, the engine's `save_taking_out`), the items
-    /// before it are done, and the entry is back on top of the stack. Whether it gets there: one
-    /// refused, a selection's (its parts side by side), or one with nothing to move waits nowhere.
+    /// torrent is out of the list, the items before it are done, and the undo is gone with every entry
+    /// of its torrent (rule 9). Whether it gets there: one refused, a selection's (its parts side by
+    /// side), or one with nothing to move waits nowhere.
     fn undo_cut_short(&mut self) -> bool {
         let Some(top) = self.undo.last().cloned() else { return false };
         if top.running || self.undo.iter().rev().nth(1).is_some_and(|u| u.press == top.press) {
@@ -2295,7 +2295,7 @@ impl Model {
                 Did::Merged(false) | Did::LeftAlone | Did::Stays => {}
             }
         }
-        self.undo.push(undo);
+        self.undo.retain(|u| u.id != undo.id);
         waits
     }
 
@@ -2364,13 +2364,14 @@ impl Model {
     }
 
     /// Killed with Deletes waiting: at the next start each is finished (rule 10): the rest of its
-    /// files go to the Trash, and one undo covers all it moved. One aborted isn't: the rest stays, and
-    /// what undoes it is returned: its undo goes on at the start, once librqbit has restored its
-    /// torrents (#190).
+    /// files go to the Trash. One aborted isn't: the rest stays, and what undoes it is returned: its
+    /// rollback goes on at the start, once librqbit has restored its torrents (#190). Either way, and
+    /// for a Move to Trash cut short too, every entry of its torrent goes (rule 9).
     fn kill(&mut self) -> Vec<Undo> {
         self.held = false;
         (self.came, self.aborts) = (Vec::new(), Vec::new());
         let mut aborted = Vec::new();
+        let touched: BTreeSet<TorrentId> = self.pending.iter().map(|p| p.id).collect();
         for mut pending in std::mem::take(&mut self.pending) {
             // A Move to Trash cut short is dropped (ADR 0015): what went stays in the trash, and the
             // files it set Off stay so; the start judges the torrent (rule 10). The item in flight
@@ -2414,7 +2415,13 @@ impl Model {
                 aborted.push(entry);
             }
         }
+        self.cut_short(&touched);
         aborted
+    }
+
+    /// A crash cut short what ran on the torrents `touched`: each of their entries goes (rule 9).
+    fn cut_short(&mut self, touched: &BTreeSet<TorrentId>) {
+        self.undo.retain(|u| !touched.contains(&u.id));
     }
 
     /// Whether torrent `id` is listed: not while its Delete waits, unless an Undo aborted it.
@@ -3762,29 +3769,13 @@ impl ReferenceStateMachine for EngineModel {
                     }
                     answer
                 }
-                // Written ahead, the Place is put back at the start, or (`once_moved`) finished there, its
-                // entry on the stack (`end_cut_short`).
+                // Written ahead, the Place is put back at the start, or (`once_moved`) finished there; either
+                // way its torrent's entries go (rule 9).
                 Step::PlaceCrashed { id, files, once_moved } => {
                     if *once_moved {
                         assert_eq!(model.place_files(*id, files, None), Answer::Ok, "a Place that crashes is one that moves");
-                        model.undo.retain(|u| !(u.files.is_some() && u.id == *id));
-                        let Some(Torrent::Pack(p)) = model.torrents.get(id) else { unreachable!() };
-                        let place = Some((files.clone(), model.placed[p.pack]));
-                        let back = Torrent::Pack(p.clone());
-                        let entry = Undo {
-                            press: 0,
-                            running: false,
-                            id: *id,
-                            delete: false,
-                            back,
-                            items: Vec::new(),
-                            in_list: true,
-                            kept: None,
-                            files: None,
-                            place,
-                        };
-                        model.undo.push(entry);
                     }
+                    model.cut_short(&BTreeSet::from([*id]));
                     let aborted = model.kill();
                     model.restart();
                     for entry in aborted {
@@ -8788,8 +8779,8 @@ fn a_placed_file_put_back_by_hand_is_found_one_level_down() {
 }
 
 /// #358, a crash at each point a Place writes ahead (its Move's): before the torrent is taken out of
-/// librqbit, the start puts it back and nothing is on the stack; once every file is in place, the start
-/// finishes it, on the stack, and ⌘Z places them back.
+/// librqbit, the start puts it back; once every file is in place, the start finishes it. Either way
+/// nothing of it is on the stack (rule 9).
 #[test]
 fn a_place_cut_short_by_a_crash_is_put_back_or_finished_at_the_start() {
     use Step::*;

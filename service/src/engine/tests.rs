@@ -1219,50 +1219,49 @@ async fn undoing_a_move_to_trash_with_one_file_emptied_from_the_trash_keeps_that
     engine.stop().await;
 }
 
-/// ADR 0015, rule 9: a Move to Trash's undo cut short by a crash, killed as the put-back waits after
-/// its first file, isn't resumed: at the next start its entry is on the stack, the file that went
-/// back stays, the rest are in the Trash, and every file is still Off. ⌘Z runs it again: the file
-/// back is left alone, the rest go back, and each file put back has its priority again. With
-/// something of the person's at one's path meanwhile, that one stays in the Trash and Off, and the
-/// undo says so.
+/// Rule 9: a crash in the middle of an action or of an undo drops, at the next start, the entries of
+/// the torrent it touched, the older ones too, and no other: another torrent's entry is still on the
+/// stack, and ⌘Z brings it back. Nothing is resumed: what the crash left stays as it is.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_to_trash_undo_cut_short_by_a_crash_is_on_the_stack_and_runs_again() {
-    for blocked in [false, true] {
+async fn a_crash_mid_action_or_mid_undo_drops_its_torrents_entries_and_keeps_anothers() {
+    for mid_undo in [false, true] {
         let dir = temp();
-        let pack = dir.path().join("downloads/pack");
-        let id = {
+        let downloads = dir.path().join("downloads");
+        let pack = downloads.join("pack");
+        let other = {
             let (engine, gate, id) = gated_pack(dir.path()).await;
-            engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1, 2] }).await.unwrap();
+            let other = add_made(&engine, &downloads, torrent_file("other.bin"), true).await.unwrap().id;
+            engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
+            engine.command(other, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
+            let more = TorrentCommand::TrashFiles { files: vec![1, 2] };
+            if mid_undo {
+                engine.command(id, more.clone()).await.unwrap();
+            }
+            // Held after its first file: the Move to Trash's, or its undo's putting it back.
             super::trash::hold(&gate, true);
-            let undoing = tokio::spawn(engine.undo_later());
+            let action = (!mid_undo).then(|| tokio::spawn(engine.command_later(id, more)));
+            let undo = mid_undo.then(|| tokio::spawn(engine.undo_later()));
             held_at_the_gate(&gate).await;
-            // Past the first, which went back (the last moved goes first).
-            assert!(pack.join("c.bin").exists() && !pack.join("a.bin").exists() && !pack.join("b.bin").exists());
             engine.kill().await;
             super::trash::abandon(&gate);
-            let _ = undoing.await;
-            id
+            if let Some(action) = action {
+                let _ = action.await;
+            }
+            if let Some(undo) = undo {
+                let _ = undo.await;
+            }
+            other
         };
-        if blocked {
-            std::fs::write(pack.join("a.bin"), b"mine").unwrap();
-        }
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
-        settled(&engine).await;
-        assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 3 }], "blocked: {blocked}: on the stack");
-        assert_eq!(priorities(&engine, id).await, [Priority::Off; 3], "nothing ran it");
-        assert!(pack.join("c.bin").exists() && !pack.join("b.bin").exists(), "as the crash left it");
-        let stayed = stayed_of(engine.undo().await);
-        assert!(pack.join("a.bin").exists() && pack.join("b.bin").exists() && pack.join("c.bin").exists());
-        if blocked {
-            assert_eq!(stayed, [("a.bin".to_owned(), proto::Stayed::Taken)]);
-            assert_eq!(std::fs::read(pack.join("a.bin")).unwrap(), b"mine", "the person's file is untouched");
-            assert_eq!(priorities(&engine, id).await, [Priority::Off, Priority::Normal, Priority::Normal], "a.bin stays Off");
-        } else {
-            assert_eq!(stayed, []);
-            assert_eq!(priorities(&engine, id).await, [Priority::Normal; 3], "each priority as it was");
-        }
-        assert!(stack(&engine).await.is_empty());
-        assert_ne!(find(&engine, id).await.status, Status::MissingFiles);
+        until_actor(&engine, "what the crash cut short ends", |actor| actor.steps.machine().steps().next().is_none()).await;
+        let trash_one = proto::UndoAction::TrashFiles { count: 1 };
+        assert_eq!(stack(&engine).await, [trash_one], "mid-undo: {mid_undo}: only the other torrent's");
+        let one_back = pack.join("b.bin").exists() != pack.join("c.bin").exists();
+        assert!(!pack.join("a.bin").exists() && one_back, "mid-undo: {mid_undo}: as the crash left it");
+        assert!(!downloads.join("other.bin").exists());
+        assert_eq!(unnumbered(engine.undo().await.unwrap()), undoable(trash_one, other, "other.bin"), "mid-undo: {mid_undo}");
+        assert!(downloads.join("other.bin").exists(), "mid-undo: {mid_undo}: back");
+        assert_eq!(stack(&engine).await, [], "mid-undo: {mid_undo}");
         engine.stop().await;
     }
 }
@@ -1348,10 +1347,10 @@ async fn a_stop_during_the_put_back_of_a_move_to_trash_ends_it_first() {
 
 /// A stop waits for the trashings under way. A Delete saves each item it moves as it goes, as before
 /// the stop: a service that exits in the middle of one (its stop past the deadline, a power cut)
-/// still knows where each item went, so ⌘Z after the next start puts back every one. A Move to
-/// Trash cut short so is dropped, as by a crash (ADR 0015): what went stays in the Trash.
+/// still knows where each item went. As after any crash, the next start finishes the Delete (rule
+/// 10) and drops a Move to Trash (ADR 0015), and neither leaves anything to undo (rule 9).
 #[tokio::test(flavor = "multi_thread")]
-async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_undoable() {
+async fn an_exit_in_the_middle_of_a_stops_trashing_is_ended_at_start_with_nothing_to_undo() {
     for delete in [true, false] {
         let dir = temp();
         let (pack, data) = (dir.path().join("downloads/pack"), dir.path().join("data"));
@@ -1393,15 +1392,11 @@ async fn an_exit_in_the_middle_of_a_stops_trashing_keeps_every_item_it_moved_und
         assert!(!pack.join("a.bin").exists() && !pack.join("b.bin").exists() && pack.join("c.bin").exists(), "delete: {delete}");
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
         until_actor(&engine, "what the exit cut short ends", |actor| actor.steps.machine().steps().next().is_none()).await;
-        if !delete {
-            assert_eq!(stack(&engine).await, [], "a Move to Trash cut short is dropped");
-            engine.stop().await;
-            continue;
-        }
-        assert_eq!(stack(&engine).await.len(), 1, "what it moved is on the stack");
-        engine.undo().await.unwrap();
-        for name in ["a.bin", "b.bin", "c.bin"] {
-            assert!(pack.join(name).exists(), "{name} is back");
+        assert_eq!(stack(&engine).await, [], "delete: {delete}: nothing to undo");
+        if delete {
+            until_actor(&engine, "the Delete is finished", |actor| actor.torrents.is_empty()).await;
+            assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| !pack.join(n).exists()), "every file is in the Trash");
+            assert_eq!(std::fs::read(pack.join("mine.txt")).unwrap(), b"mine", "the person's file stays");
         }
         engine.stop().await;
     }

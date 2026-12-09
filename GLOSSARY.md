@@ -243,7 +243,7 @@ then delete them, and nothing is moved across drives; if only some could go, it 
 naming what's left, and Delete can be tried again, or the torrent removed; nothing else, as
 resuming or checking it would make the trashed files again. It
 stays so after a restart, and while its drive is away. A Delete under way when Phantom stops is
-finished first; one cut short by a crash comes back as what's left of it. Of a torrent whose files
+finished first; one cut short by a crash is finished at the next start, with nothing to undo. Of a torrent whose files
 don't match, only the files that are its own go; the others stay where they are.
 
 **Undo**:
@@ -267,11 +267,12 @@ files come back from the Trash to where they were; of a selection's, every torre
 its own. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
 first, and an older file whose path is taken by then (the person's, written there and moved by the
 second) stays in the Trash. Every undo goes item by item: one in the Trash is put back, one already at
-its path (put back by hand, or before a crash) is left alone, and one whose path holds something
+its path (put back by hand) is left alone, and one whose path holds something
 else (Phantom's own new download there too) stays in the Trash, as does one emptied from it, and the
 undo says so; a folder whose path holds another folder goes back into it file by file. Then the
-torrent is checked (a Remove's isn't, as nothing was put back). Cut short by a crash, an undo is back
-on the stack, and ⌘Z runs it again. Of a Rename: it's renamed back, as a Rename is (never
+torrent is checked (a Remove's isn't, as nothing was put back). A crash in the middle of an action or
+an undo leaves nothing of them to undo: at the next start the entries of the torrents it touched
+are gone, and no others. Of a Rename: it's renamed back, as a Rename is (never
 over something at its old name, nor while it moves to another folder, nor while it's Unchecked: "Check
 first". A file of it that's missing is nothing to carry, not a refusal). The last
 20 Removes, Deletes, Moves to Trash and Renames can be undone, last first; Pause, Resume, a priority, Add
@@ -376,7 +377,7 @@ about. Its undo asks nothing: anything at its paths under the old name refuses i
 taken), and nothing moves.
 The list, search and sort go by the new name; its details show its info's own as **Original
 name**. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
-start; its undo, cut short, is on the stack again, and run again by ⌘Z.
+start; after a crash, with nothing of it to undo, as for its undo cut short.
 _Avoid_: move (for a rename), retitle
 
 **Command**:

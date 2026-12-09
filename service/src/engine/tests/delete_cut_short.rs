@@ -1,8 +1,9 @@
 //! Rule 10 of how Phantom treats your files: a Delete a crash cut short is finished at the next
-//! start (ADR 0015 step 2). It runs the Delete again on what's still at its paths, and one undo
-//! covers everything it moved, before the crash and after. One that can't finish (its drive away, no
-//! Trash there) fails as any Delete does: Error, with what's left, and the person's Delete again
-//! finishes it.
+//! start (ADR 0015 step 2). It runs the Delete again on what's still at its paths, and leaves nothing
+//! to undo (rule 9). One that can't finish (its drive away, no Trash there) fails as any Delete does:
+//! Error, with what's left, and the person's Delete again finishes it, with one undo for everything
+//! it moved, before the crash and after. A crash in the middle of a Delete's undo never has the start
+//! finish the Delete: nothing put back goes to the Trash again.
 
 use super::*;
 
@@ -67,10 +68,10 @@ async fn cut_short_after(dir: &Path, moved: usize, destination: Option<&Path>) -
 }
 
 /// A crash at each point of a Delete (before its first file, after each, after the last, before its
-/// torrent is off the list), then a start: it's finished, the person's own file stays, and one undo
-/// brings every file back.
+/// torrent is off the list), then a start: it's finished, the person's own file stays, and there's
+/// nothing to undo (rule 9).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_delete_cut_short_at_each_point_is_finished_at_start_and_one_undo_brings_everything_back() {
+async fn a_delete_cut_short_at_each_point_is_finished_at_start_with_nothing_to_undo() {
     side_by_side(4, 0..=3usize, |moved| async move {
         let dir = temp();
         let pack = dir.path().join("downloads/pack");
@@ -83,10 +84,53 @@ async fn a_delete_cut_short_at_each_point_is_finished_at_start_and_one_undo_brin
         assert!(engine.listing().await.is_empty(), "moved {moved}: deleted");
         assert!(["a.bin", "b.bin", "c.bin"].iter().all(|n| !pack.join(n).exists()), "moved {moved}: every file is in the Trash");
         assert_eq!(std::fs::read(pack.join("mine.txt")).unwrap(), b"mine", "moved {moved}: the person's file stays");
-        assert_eq!(stack(&engine).await, [proto::UndoAction::Delete], "moved {moved}: one entry covers all");
-        engine.undo().await.unwrap_or_else(|e| panic!("moved {moved}: {e:?}"));
-        assert_eq!(bytes_of(&pack), ours, "moved {moved}: all back");
-        assert_eq!(stack(&engine).await, [], "moved {moved}");
+        assert_eq!(stack(&engine).await, [], "moved {moved}: dropped");
+        assert!(matches!(engine.undo().await, Err(Failure::Refused(_))), "moved {moved}: nothing to undo");
+        assert!(ours.iter().all(|(n, _)| !pack.join(n).exists()), "moved {moved}");
+        engine.stop().await;
+    })
+    .await;
+}
+
+/// A Delete's undo cut short by a crash at each point (after each file it put back, and after the
+/// last, before its torrent is added again), then a start: nothing finishes the Delete, so what was
+/// put back stays where it is, the rest stays in the Trash, the torrent isn't listed, and the undo is
+/// gone (rule 9). The person's own file stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletes_undo_cut_short_at_each_point_leaves_what_it_put_back() {
+    side_by_side(3, 1..=3usize, |back| async move {
+        let dir = temp();
+        let pack = dir.path().join("downloads/pack");
+        let ours = {
+            let (engine, gate, id) = gated_pack(dir.path()).await;
+            wait_for(&engine, id, Status::Paused).await;
+            let ours = bytes_of(&pack);
+            std::fs::write(pack.join("mine.txt"), b"mine").unwrap();
+            let abandons = AbandonsTrash(gate.clone());
+            engine.command(id, TorrentCommand::Delete).await.unwrap();
+            // The last moved goes back first.
+            super::super::trash::hold_under(&gate, &pack.join(["c.bin", "b.bin", "a.bin"][back - 1]));
+            let undoing = tokio::spawn(engine.undo_later());
+            held_at_the_gate(&gate).await;
+            engine.kill().await;
+            drop(abandons);
+            let _ = undoing.await;
+            ours
+        };
+        let is_back: Vec<bool> = ours.iter().map(|(n, _)| pack.join(n).exists()).collect();
+        assert_eq!(is_back.iter().filter(|b| **b).count(), back, "{back} back before the crash");
+
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+        until_actor(&engine, "what the crash cut short ends", |a| a.steps.machine().steps().next().is_none()).await;
+        size_checks(&engine, 2).await;
+        assert!(engine.listing().await.is_empty(), "{back} back: not added again");
+        assert_eq!(stack(&engine).await, [], "{back} back: dropped");
+        let now: Vec<bool> = ours.iter().map(|(n, _)| pack.join(n).exists()).collect();
+        assert_eq!(now, is_back, "{back} back: as the crash left them");
+        for (n, bytes) in ours.iter().filter(|(n, _)| pack.join(n).exists()) {
+            assert_eq!(&std::fs::read(pack.join(n)).unwrap(), bytes, "{back} back: {n} as it was");
+        }
+        assert_eq!(std::fs::read(pack.join("mine.txt")).unwrap(), b"mine", "{back} back: the person's file stays");
         engine.stop().await;
     })
     .await;

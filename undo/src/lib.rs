@@ -24,9 +24,9 @@
 //! ahead), then [`Observed::Finished`] or [`Observed::Failed`]. [`next`] says which parts to start
 //! now, and which steps to abort. A stop drops what waits but the undos ([`Observed::Stopping`]);
 //! the next start drops it too, after a crash, and the actions that were running are ended from
-//! their log ([`Observed::Restarted`]). An undo a crash cut short isn't resumed (ADR 0015): its
-//! action is back on the stack, and ⌘Z runs it again, which is safe item by item ([`item`]). (A
-//! crash itself is no event: the machine goes with the process.)
+//! their log ([`Observed::Restarted`]). What a crash cut short leaves nothing to undo: an undo
+//! under way or waiting is gone, and so are the entries of every torrent an action or an undo was
+//! under way on (rule 9). (A crash itself is no event: the machine goes with the process.)
 //!
 //! | Step | Event | Becomes |
 //! |---|---|---|
@@ -49,10 +49,9 @@
 //! | a command running | Finished, Failed | over |
 //! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Rewritten, Refused) | Moved, Rewritten, Finished, Failed, Refused | as it was |
 //! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) (a Move or a Rename of t begins) | without that part; left with none, off the stack (left: moved) |
-//! | an action committed with a part for torrent t | Unremoved(seq, t) (a start finds its Remove cut short before t left the list: nothing of it took effect) | without that part; left with none, off the stack (left: dropped) |
 //! | any | Stopping | the actions and commands queued gone |
 //! | any | Restarting | no command that runs alone joins its lane any more; one queued there leaves it |
-//! | any | Restarted | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone, its action back on the stack at its seq with the parts not over (past [`DEPTH`] the oldest off it); commands that run alone join their lanes again |
+//! | any | Restarted(touched) | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone (its action left: dropped); each committed entry without its parts on the torrents `touched` or under way in an action or an undo, one left with none off the stack (left: dropped); commands that run alone join their lanes again |
 //!
 //! After each, a command that runs alone (a Move, #270) joins its lane at its turn: once every
 //! older one has ended (the Moves of a selection go one after another, in order), and not while an
@@ -64,7 +63,8 @@
 //! [`Left::KEPT`](proto::Left::KEPT), for clients to read: undone (its undo finished, or a ⌘Z took
 //! it before it ran or while it ran), refused (its undo was), aged (past [`DEPTH`]), absorbed (a
 //! newer entry took its place), moved (its torrent's files moved to another destination, #24) or
-//! dropped (it changed nothing, or a stop dropped it).
+//! dropped (it changed nothing, a stop dropped it, or a crash cut short what it or its torrent was
+//! doing).
 //!
 //! [ADR 0008]: ../../docs/adr/0008-undo-is-inverse-commands-in-the-service.md
 
@@ -549,30 +549,39 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
     }
 }
 
-impl<R, E: Clone, C> State<R, E, C> {
-    /// Every undo step, queued or running, leaves its lanes, and its action is back on the stack at
-    /// its seq with the parts not over, as committed; past [`DEPTH`] the oldest are aged.
-    fn restack_undos(&mut self) {
-        let undos: Vec<(u64, u64, BTreeMap<TorrentId, E>)> = self
+impl<R, E, C> State<R, E, C> {
+    /// A start after a crash: every undo, queued or running, is gone, its action with it (dropped),
+    /// and every committed entry loses its parts on the torrents `touched` and on those an action or
+    /// an undo was under way on; an entry left with none leaves, dropped. Nothing is resumed, nor put
+    /// back on the stack (rule 9).
+    fn cut_short(&mut self, touched: &BTreeSet<TorrentId>) {
+        let mut cut = touched.clone();
+        cut.extend(self.steps.values().filter(|s| !matches!(s.what, What::Command(_))).flat_map(Step::underway));
+        let undos: Vec<(u64, u64)> = self
             .steps
             .iter()
             .filter_map(|(seq, s)| match &s.what {
-                What::Undo { of, parts } => Some((*seq, *of, parts.iter().filter_map(|(t, p)| Some((*t, p.doing()?.clone()))).collect())),
+                What::Undo { of, .. } => Some((*seq, *of)),
                 What::Action(_) | What::Command(_) => None,
             })
             .collect();
-        for (seq, of, done) in undos {
+        for (seq, of) in undos {
             self.leave(seq);
-            if done.is_empty() || self.stack.iter().any(|p| p.seq == of) {
-                continue;
-            }
-            let at = self.stack.partition_point(|p| p.seq < of);
-            self.stack.insert(at, Pressed { seq: of, torrents: done.keys().copied().collect(), done: Some(done) });
+            self.left(of, Leave::Dropped);
         }
-        let over = self.stack.len().saturating_sub(DEPTH);
-        let aged: Vec<u64> = self.stack.drain(..over).map(|p| p.seq).collect();
-        for seq in aged {
-            self.left(seq, Leave::Aged);
+        let mut dropped = Vec::new();
+        for p in self.stack.iter_mut() {
+            if let Some(done) = &mut p.done {
+                done.retain(|t, _| !cut.contains(t));
+                p.torrents = done.keys().copied().collect();
+                if done.is_empty() {
+                    dropped.push(p.seq);
+                }
+            }
+        }
+        self.stack.retain(|p| !dropped.contains(&p.seq));
+        for seq in dropped {
+            self.left(seq, Leave::Dropped);
         }
     }
 }
@@ -591,7 +600,7 @@ pub enum InTrash {
 pub enum AtPath {
     /// Nothing.
     Free,
-    /// The item that went: put back already (a run cut short by a crash, or Finder's Put Back).
+    /// The item that went: put back already (by Finder's Put Back, say).
     Same,
     /// Something else: a file of the person's, or Phantom's new download there.
     Other,
@@ -685,10 +694,6 @@ pub enum Observed<R, E, C> {
     /// #331): what would put files of it back from the Trash would put them at its old paths, so it
     /// leaves the stack (ADR 0015).
     Moving(TorrentId),
-    /// Committed action `seq`'s part on torrent `t` is a Remove a crash cut short before `t` left
-    /// the list, found so at start: nothing of it took effect, so there's nothing to undo and the
-    /// part leaves the stack (dropped).
-    Unremoved(u64, TorrentId),
     /// The service is stopping: what waits doesn't start, but the undos, which were pressed.
     Stopping,
     /// An engine restart for new settings begins (ADR 0008): it waits only for what's under way,
@@ -696,9 +701,10 @@ pub enum Observed<R, E, C> {
     /// waited behind it there runs. They wait, still, for the engine to start again.
     Restarting,
     /// The engine starts again, after a stop or a crash: what waited is gone (nobody waits for it
-    /// any more); an undo, queued or cut short, is back on the stack as its action, for ⌘Z to run
-    /// again; the actions that were running are ended from their log.
-    Restarted,
+    /// any more); so is an undo, queued or cut short, and every entry's part on a torrent `touched`
+    /// (the actor's: one a crash left in the middle of leaving the list) or that an action or an
+    /// undo was under way on (rule 9); the actions that were running are ended from their log.
+    Restarted { touched: BTreeSet<TorrentId> },
 }
 
 impl<R, E, C> Observed<R, E, C> {
@@ -710,12 +716,7 @@ impl<R, E, C> Observed<R, E, C> {
             | Observed::Failed(seq, t)
             | Observed::Back { seq, torrent: t, .. }
             | Observed::Refused { seq, torrent: t, .. } => Some((*seq, *t, true)),
-            Observed::Arrived { .. }
-            | Observed::Moving(_)
-            | Observed::Unremoved(..)
-            | Observed::Stopping
-            | Observed::Restarting
-            | Observed::Restarted => None,
+            Observed::Arrived { .. } | Observed::Moving(_) | Observed::Stopping | Observed::Restarting | Observed::Restarted { .. } => None,
         }
     }
 }
@@ -872,18 +873,6 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                 next.left(seq, Leave::Moved);
             }
         }
-        (Event::Observed(Observed::Unremoved(seq, t)), _) => {
-            if let Some(p) = next.stack.iter_mut().find(|p| p.seq == *seq)
-                && let Some(done) = &mut p.done
-                && done.remove(t).is_some()
-            {
-                p.torrents = done.keys().copied().collect();
-                if done.is_empty() {
-                    next.stack.retain(|p| p.seq != *seq);
-                    next.left(*seq, Leave::Dropped);
-                }
-            }
-        }
         (Event::Observed(Observed::Restarting), _) => {
             next.restarting = true;
             let at_turn: Vec<(u64, BTreeSet<TorrentId>)> = state
@@ -896,13 +885,12 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                 next.out_of(seq, torrents);
             }
         }
-        (Event::Observed(observed @ (Observed::Stopping | Observed::Restarted)), _) => {
-            let restart = matches!(observed, Observed::Restarted);
+        (Event::Observed(observed @ (Observed::Stopping | Observed::Restarted { .. })), _) => {
+            let restart = matches!(observed, Observed::Restarted { .. });
             next.restarting &= !restart;
-            // An undo a crash cut short isn't resumed (ADR 0015): its action is back on the stack, at
-            // its place, with the parts it hadn't finished, for a ⌘Z to run again.
-            if restart {
-                next.restack_undos();
+            // What a crash cut short leaves nothing to undo (rule 9).
+            if let Observed::Restarted { touched } = observed {
+                next.cut_short(touched);
             }
             let gone: Vec<u64> = state
                 .steps

@@ -595,15 +595,16 @@ impl Actor {
     }
 
     pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Message>) {
-        // What waited for a step is gone with its client; an undo a crash cut short is back on the
-        // stack, for ⌘Z to run again (ADR 0015); the actions it cut short are ended below.
-        let undone = self.undoing_actions();
-        self.report(steps::Fact::Restarted);
-        // A Delete that all went of, with only its torrent still listed, is ended; what it moved can be undone.
+        // What waited for a step is gone with its client. What a crash cut short leaves nothing to
+        // undo (rule 9): an undo under way goes, and so do the entries of the torrents it touched; the
+        // actions it cut short are ended below, from their log (rule 10), with no entry of their own.
+        let touched = self.leaving();
+        self.report(steps::Fact::Restarted(touched));
+        // A Delete that all went of, with only its torrent still listed, is ended.
         let deleted: Vec<TorrentId> =
             self.torrents.iter().filter(|(_, t)| t.lifecycle.phase == Phase::Deleted).map(|(id, _)| *id).collect();
         for id in &deleted {
-            let seq = self.running_step(*id, proto::UndoAction::Delete);
+            let seq = self.delete_cut_short(*id);
             let (ended, finished) = self.delete_ended(*id, true, seq).await;
             if let Some(ended) = ended {
                 self.steps.unanswered(ended);
@@ -612,23 +613,18 @@ impl Actor {
                 warn!(id, error = ?e, "failed to finish an interrupted Delete");
             }
         }
-        // A Delete the crash cut short is finished (rule 10): its step runs it again with the rest of
-        // what's under way; with no step (it ended, its torrent not yet off the list) it runs on its own.
-        let cut_short: Vec<TorrentId> = self
-            .torrents
-            .iter()
-            .filter(|(id, t)| {
-                matches!(t.lifecycle.phase, Phase::Deleting { .. }) && self.running_step(**id, proto::UndoAction::Delete).is_none()
-            })
-            .map(|(id, _)| *id)
-            .collect();
-        for id in cut_short {
-            self.delete(id, None).await;
+        // A Delete the crash cut short is finished on its own (rule 10); one a ⌘Z was stopping runs
+        // again with its step, and is rolled back.
+        let deleting: Vec<TorrentId> =
+            self.torrents.iter().filter(|(_, t)| matches!(t.lifecycle.phase, Phase::Deleting { .. })).map(|(id, _)| *id).collect();
+        for id in deleting {
+            if self.delete_cut_short(id).is_none() {
+                self.delete(id, None).await;
+            }
         }
-        // The other steps the crash cut short end with what they did. A Remove whose entry was kept
-        // before its torrent left the list stays in the list: its undo leaves it alone (ADR 0015).
+        // The other actions the crash cut short end, with nothing to undo.
         self.end_cut_short();
-        self.drop_removes_cut_short(&undone);
+        self.save_undo();
         self.run_steps().await;
         // Those wanted running start.
         self.poll_librqbit().await;

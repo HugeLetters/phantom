@@ -137,12 +137,10 @@ enum Step {
     /// Opens the gate: the undo under way ends.
     UndoEnds,
     /// The engine is killed while an undo's put-back waits at the gate, as a crash, and starts
-    /// again: nothing resumes the undo (ADR 0015, rule 9); its entry is back on the stack, and ⌘Z
-    /// runs it again, file by file. Meanwhile (#162), `empty`: the first item still in the trash to
-    /// go back is emptied from it, and stays gone; `block`: a file of the user's is put where the one
-    /// at `at` of those still in the trash goes back, so that one stays in the trash; `lose_stash`:
-    /// its stash's .torrent goes, so adding it again fails, and ⌘Z is refused so. Only with every add
-    /// told.
+    /// again: nothing resumes the undo, and it's dropped with its torrent's entries (rule 9). Meanwhile
+    /// (#162), `empty`: the first item still in the trash to go back is emptied from it, and stays
+    /// gone; `block`: a file of the user's is put where the one at `at` of those still in the trash
+    /// goes back; `lose_stash`: its stash's .torrent goes. Only with every add told.
     KillMidUndo {
         block: bool,
         empty: bool,
@@ -158,12 +156,13 @@ enum Step {
         pack: usize,
     },
     /// The engine is killed as the pack's torrent is removed or deleted, after what undoes it is
-    /// kept and before its record goes (#162), and starts again: the torrent is off the list, and
-    /// what undoes it is on top of the stack, once. Only with every add told and no undo under
+    /// kept and before its record goes (#162), and starts again: a Delete is finished, a Remove
+    /// stays listed, and neither has an entry (rule 9). Only with every add told and no undo under
     /// way; else it's a Remove. So never a Delete of a torrent without info, which goes through the
     /// same rule but can't be cut short so: a start lists no torrent without info. `both`: the
     /// other pack's torrent too, in one press (#235), its part done before the crash comes as the
-    /// last part's record goes, whichever ends last: the press is one entry holding both, once.
+    /// last part's record goes, whichever ends last: the press is one entry holding the other's part,
+    /// once.
     /// `held`: of a Delete of both, the first's trashing held at the trash's gate before it moves
     /// anything, until the other's part is over, so the first's ends last, as a slow drive's would.
     CrashAsRemoved {
@@ -992,12 +991,11 @@ impl Sut {
                 // A restart's sampling goes through the checks' gate: held, what's asked next waits behind it.
                 self.checks.hold(false);
                 self.start();
-                // What undoes the press is on the stack, once, with a part for each torrent it took off the
-                // list. A Delete whose files all went is taken off the list at start. A Remove cut short
-                // stays listed (ADR 0015): nothing of it took effect, so nothing undoes it (#876).
+                // What undoes the press is on the stack, once, but for the part the crash cut short, whose
+                // torrent's entries go (rule 9): of one torrent nothing, of both the other's part. A Delete
+                // whose files all went is taken off the list at start; a Remove cut short stays listed.
                 let listed = self.rt.block_on(self.engine().listing());
                 let press = ids.clone();
-                let undoes: Vec<TorrentId> = ids.iter().copied().filter(|id| delete || !listed.iter().any(|t| t.id == *id)).collect();
                 let (top, entries) = self.rt.block_on(self.engine().inspect(move |actor| {
                     let ids_of = |p: &::undo::Pressed<super::undo::Entry>| {
                         super::undo::undoable(actor.steps.machine(), p.seq).map(|u| u.torrents.iter().map(|t| t.id).collect::<Vec<_>>())
@@ -1015,11 +1013,16 @@ impl Sut {
                             .count(),
                     )
                 }));
-                let want = if undoes.is_empty() { (None, 0) } else { (Some(undoes.clone()), 1) };
-                assert_eq!(
-                    (top, entries),
-                    want,
-                    "what undoes the crashed press of {ids:?} is on top of the stack, once, as one entry, of the parts that took effect: {undoes:?}"
+                let kept = match (top, entries) {
+                    (None, 0) => None,
+                    (Some(top), 1) => top.first().copied().filter(|_| top.len() == 1),
+                    _ => None,
+                };
+                let crashed = |id: &TorrentId| ids.len() == 1 || listed.iter().any(|t| t.id == *id);
+                let want_one = ids.len() == 2;
+                assert!(
+                    kept.is_some() == want_one && kept.is_none_or(|k| ids.contains(&k) && !crashed(&k)),
+                    "of the crashed press of {ids:?}, the part not cut short is on top of the stack, once, alone: {kept:?}"
                 );
                 for (pack, id) in packs {
                     if !listed.iter().any(|t| t.id == id) {
@@ -1340,18 +1343,18 @@ impl Sut {
             let _ = std::fs::remove_file(stash.join("torrent"));
         }
         self.start();
-        // Nothing resumes it (ADR 0015, rule 9): its entry is back on the stack, the torrent still
+        // Nothing resumes it, and it's dropped with its torrent's entries (rule 9): the torrent still
         // off the list, and each item is where the crash left it: back at its path, or in the trash
         // (but one emptied, and one whose path the person took meanwhile, which stays in the trash).
-        let on_stack = self.rt.block_on(self.engine().inspect(move |actor| {
+        let dropped = self.rt.block_on(self.engine().inspect(move |actor| {
             let machine = actor.steps.machine();
             super::undo::undoing(machine).next().is_none()
-                && machine
+                && !machine
                     .stack()
                     .iter()
                     .any(|p| super::undo::undoable(machine, p.seq).is_some_and(|u| u.torrents.iter().any(|t| t.id == id)))
         }));
-        assert!(on_stack, "an undo cut short is back on the stack, and nothing runs it");
+        assert!(dropped, "an undo cut short is dropped with its torrent's entries, and nothing runs it");
         let listed = self.rt.block_on(self.engine().listing()).iter().any(|t| t.id == id);
         assert!(!listed, "an undo cut short brings nothing back at start");
         for item in &items {
@@ -1429,10 +1432,6 @@ impl Sut {
                 let name = torrent.name.clone();
                 let pack: usize = name.trim_start_matches("pack").parse().expect("a pack's");
                 let back = listed.iter().find(|t| t.name.as_deref() == Some(name.as_str())).expect("it's listed");
-                // In the list under its id already (a Remove a crash cut short): left alone.
-                if self.model.get(&pack).is_some_and(|&(id, ..)| id == back.id) {
-                    continue;
-                }
                 assert!(!self.model.contains_key(&pack), "an undo brings back only one that isn't there");
                 let left = self.left.entry(pack).or_default();
                 let at = left
@@ -1907,10 +1906,11 @@ fn a_torrent_removed_while_fetching_info_comes_back_fetching_it() {
     ]);
 }
 
-/// An undo cut short by a crash as its first item went back is on the stack at the next start, and
-/// ⌘Z runs it again: what's back is left alone, the rest is put back (ADR 0015, rule 9).
+/// An undo cut short by a crash as its first item went back is dropped at the next start, with its
+/// torrent's entries (rule 9): what's back stays, the rest stays in the trash, and ⌘Z has nothing of
+/// it to run.
 #[test]
-fn an_undo_cut_short_by_a_crash_is_on_the_stack_and_runs_again() {
+fn an_undo_cut_short_by_a_crash_is_dropped_and_leaves_what_it_put_back() {
     run(&[
         Add { pack: 0, paused: false },
         Arrive { pack: 0 },
@@ -1931,42 +1931,11 @@ fn an_undo_cut_short_by_a_crash_is_on_the_stack_and_runs_again() {
     ]);
 }
 
-/// The drive goes as the undo a crash cut short, run again, adds its torrent: the files are back,
-/// in the destination wherever it went.
-#[test]
-fn an_undo_run_again_after_a_crash_as_its_drive_goes_is_back_there() {
-    run(&[
-        Add { pack: 1, paused: false },
-        Arrive { pack: 1 },
-        GoesWhileCreated { pack: 1, during: false },
-        Remove { pack: 1, delete: true },
-        Undo { held: true },
-        KillMidUndo { block: false, empty: false, lose_stash: false, at: first() },
-        Undo { held: false },
-    ]);
-}
-
-/// #162: an undo cut short by a crash once it put back the first of a Delete's files, with something
-/// of the user's where the next goes back: ⌘Z again leaves the first, keeps that one in the trash
-/// (something else at its path), and brings the torrent back.
-#[test]
-fn an_undo_run_again_after_a_crash_leaves_in_the_trash_a_file_whose_path_was_taken() {
-    run(&[
-        Add { pack: 0, paused: false },
-        Arrive { pack: 0 },
-        WriteMine { pack: 0 },
-        Remove { pack: 0, delete: true },
-        Undo { held: true },
-        KillMidUndo { block: true, empty: false, lose_stash: false, at: first() },
-        Undo { held: false },
-    ]);
-}
-
 /// #162: a crash between keeping what undoes a Remove or a Delete and its record going. A Delete
-/// whose files all went is off the list at the next start, and ⌘Z brings it back; a Remove stays
-/// listed (nothing finishes it, ADR 0015), and ⌘Z leaves it alone.
+/// whose files all went is off the list at the next start; a Remove stays listed (nothing finishes
+/// it, ADR 0015). Neither has anything to undo (rule 9).
 #[test]
-fn a_remove_or_delete_cut_short_by_a_crash_is_undone() {
+fn a_remove_or_delete_cut_short_by_a_crash_leaves_nothing_to_undo() {
     for delete in [false, true] {
         run(&[
             Add { pack: 0, paused: false },
@@ -1998,9 +1967,9 @@ fn a_torrent_added_again_after_a_delete_cut_short_by_a_crash_is_not_brought_back
 }
 
 /// The same, of a Remove or a Delete of both torrents in one press (#235): the first part done, the
-/// crash at the last's: one entry holding both at the next start, and one undo brings both back.
+/// crash at the last's: one entry holding the first at the next start, and one undo brings it back.
 #[test]
-fn a_selection_cut_short_by_a_crash_is_one_entry_at_start() {
+fn a_selection_cut_short_by_a_crash_keeps_the_part_done_at_start() {
     for delete in [false, true] {
         run(&[
             Add { pack: 0, paused: false },
@@ -2017,7 +1986,7 @@ fn a_selection_cut_short_by_a_crash_is_one_entry_at_start() {
 /// the other's done. Found by the 256-case run on master (#682): the crash came at the other's, the
 /// first's still under way, so it stayed in the list.
 #[test]
-fn a_selection_whose_first_delete_ends_last_is_one_entry_at_start() {
+fn a_selection_whose_first_delete_ends_last_keeps_the_part_done_at_start() {
     run(&[
         Add { pack: 0, paused: false },
         Arrive { pack: 0 },
@@ -2038,17 +2007,11 @@ fn first() -> prop::sample::Index {
 }
 
 /// Review of #181: adding the torrent again fails once its files are back (its stash's .torrent
-/// lost), held or after a crash cut the undo short, with an item emptied from the trash meanwhile:
-/// it's refused, and what's back stays at its path (nothing goes back to the Trash, ADR 0015).
+/// lost): it's refused, and what's back stays at its path (nothing goes back to the Trash, ADR 0015).
 #[test]
 fn an_undo_that_can_not_add_its_torrent_again_leaves_its_files_back() {
     let deleted = [Add { pack: 0, paused: false }, Arrive { pack: 0 }, WriteMine { pack: 0 }, Remove { pack: 0, delete: true }];
     run(&[&deleted[..], &[Undo { held: true }, LoseStash, UndoEnds]].concat());
-    run(&[
-        &deleted[..],
-        &[Undo { held: true }, KillMidUndo { block: false, empty: true, lose_stash: true, at: first() }, Undo { held: false }],
-    ]
-    .concat());
 }
 
 /// #24: a move held mid-copy, then each way it can end: its gate opens; a Remove or a Delete

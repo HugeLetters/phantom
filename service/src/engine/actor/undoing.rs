@@ -4,10 +4,10 @@
 //! its files, something of it in the Trash or back); then a torrent still in the list (a partial
 //! Delete) is taken out, so every undo brings back one that left; then what Delete moved goes
 //! back item by item (`trash::put_back`, rule 9), on a blocking task the actor never waits on;
-//! then the torrent is added again from its stash, under its id, and checked. Each step is safe to
-//! run again: an undo a crash cut short is back on the stack (ADR 0015), and ⌘Z finds what's back
-//! and leaves it alone. Meanwhile an add of the same torrent waits for it: it's then in the list,
-//! or the undo didn't bring it back and the add is a new one.
+//! then the torrent is added again from its stash, under its id, and checked. An item already back
+//! (Finder's Put Back) is left alone. A crash cuts an undo short for good: the next start drops it,
+//! with the entries of its torrents (rule 9). Meanwhile an add of the same torrent waits for it:
+//! it's then in the list, or the undo didn't bring it back and the add is a new one.
 
 use std::path::PathBuf;
 
@@ -45,10 +45,11 @@ impl Actor {
         message
     }
 
-    /// Ends torrent `id`'s Delete, step `seq` (none: one ended at a start that no step on the stack
-    /// is running for): taken off the list once all of it went. Either way what it moved can be
-    /// undone, once it `moved` something: the torrent comes back as it was before its first Delete,
-    /// and a partial Delete is undone with its torrent still in the list. Nothing moved, the step is gone.
+    /// Ends torrent `id`'s Delete, step `seq` (none: one a start finishes on its own, rule 10): taken
+    /// off the list once all of it went. Either way what it moved can be undone, once it `moved`
+    /// something, but a start's, which a crash cut short (rule 9): the torrent comes back as it was
+    /// before its first Delete, and a partial Delete is undone with its torrent still in the list.
+    /// Nothing moved, the step is gone.
     /// Its step over, for its client to hear how it went (none without a step); and how taking it
     /// off the list went.
     pub(super) async fn delete_ended(&mut self, id: TorrentId, moved: bool, seq: Option<u64>) -> (Option<Ended>, Result<(), Failure>) {
@@ -83,20 +84,11 @@ impl Actor {
                 Some(Entry { action: UndoAction::Delete, name, info_hash: hash, id, back, put_back, listed: partial })
             }
         };
-        // Ended again at a start after a crash, its entry on the stack already.
-        let committed = |e: &Entry| e.id == id && e.action == UndoAction::Delete && matches!(e.back, Back::Gone { .. });
-        let already =
-            seq.is_none() && self.steps.machine().stack().iter().any(|p| p.done.as_ref().is_some_and(|d| d.values().any(committed)));
         // Written ahead: what brings it back is kept before its record goes.
         let ended = match (&entry, seq) {
             (Some(entry), Some(seq)) => Some(self.end(seq, id, Over::Finished(Some(entry.clone())))),
-            (Some(_), None) if already => None,
-            (Some(entry), None) => {
-                self.commit_new(entry.clone());
-                None
-            }
             (None, Some(seq)) => Some(self.end(seq, id, Over::Failed)),
-            (None, None) => None,
+            (_, None) => None,
         };
         if deleted {
             if let Err(e) = self.take_off_list(id).await {
@@ -215,11 +207,11 @@ impl Actor {
     }
 
     /// Starts undo step `seq`, of action `of`, `entry`: checked first, then carried out item by item
-    /// (ADR 0015), which is safe to run again after a crash. Refused, it's over and its client hears why.
+    /// (ADR 0015). Refused, it's over and its client hears why.
     pub(super) async fn start_undo(&mut self, seq: u64, of: u64, entry: Entry) {
         let id = entry.id;
         // A Rename's renames it back, as a Rename does (#331): nothing to put back from the Trash.
-        // Run again after a crash that cut it short, it finds the name back, and is done.
+        // One under that name already is done.
         if let Back::Renamed { name, now } = &entry.back {
             let name = name.clone();
             let disk_name = self.torrents.get(&id).and_then(|t| t.record.disk_name());
@@ -233,7 +225,7 @@ impl Actor {
             return self.start_rename(id, name, None, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
         // A Place's places them back, as a Place does (#358), judged on the record's map, not the disk:
-        // run again after a crash that cut it short, it finds them back, and is done.
+        // one whose files are there already is done.
         if let Back::Placed { was, now } = &entry.back {
             let layout = self.torrents.get(&id).map(|t| t.record.layout.clone()).unwrap_or_default();
             let at = |places: &undo::Places| places.iter().all(|(i, p)| layout.get(i) == p.as_ref());
@@ -327,13 +319,9 @@ impl Actor {
         }
         let in_list = self.by_hash(&entry.info_hash);
         let destination = match &entry.back {
-            // Under its own id, it's back already (an undo a crash cut short after the add, or a
-            // Remove cut short before its torrent left the list): left alone, as an item is.
-            Back::Gone { .. } if in_list.is_some_and(|t| t.id != entry.id) => return Err(CantUndo::InList),
+            Back::Gone { .. } if in_list.is_some() => return Err(CantUndo::InList),
             Back::Gone { saved, .. } => {
-                if !self.back_already(entry)
-                    && let Some(why) = self.another_has(entry)
-                {
+                if let Some(why) = self.another_has(entry) {
                     return Err(why);
                 }
                 Some(saved.destination.clone())
@@ -425,23 +413,14 @@ impl Actor {
         Some(CantUndo::AnotherHasFiles { other: proto::Named { id: other, name }, path: absolute(clash), magnet })
     }
 
-    /// Whether `entry`, of a torrent that left, finds it in the list under its id, whole: brought back
-    /// before a crash cut its undo short, or a Remove cut short before it left. Its undo leaves it alone.
-    /// One partly deleted is a partial Delete's whose undo a crash cut short as it took it out.
-    fn back_already(&self, entry: &Entry) -> bool {
-        matches!(entry.back, Back::Gone { .. }) && self.torrents.get(&entry.id).is_some_and(|t| t.record.delete_failed.is_empty())
-    }
-
     /// A partial Delete's torrent, still in the list, is taken out first, so it comes back as any
-    /// other that left: with its record, now whole again. One whose undo a crash cut short as it took
-    /// it out, its entry rewritten already, is taken out now.
+    /// other that left: with its record, now whole again.
     async fn take_out_for_undo(&mut self, seq: u64, entry: &Entry) -> Result<(), Failure> {
         let stash = match &entry.back {
             Back::InList { stash } => {
-                self.save_taking_out(seq, entry, stash)?;
+                self.taking_out(seq, entry, stash)?;
                 stash
             }
-            Back::Gone { source: Source::Stash(stash), .. } if self.torrents.contains_key(&entry.id) && !self.back_already(entry) => stash,
             Back::Gone { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => return Ok(()),
         };
         let pieces = self.pieces(entry.id);
@@ -450,14 +429,12 @@ impl Actor {
         Ok(())
     }
 
-    /// What brings a partial Delete's torrent back is kept before its record goes: its entry, true
-    /// again once the torrent is out of the list, so ⌘Z after a crash from here on finds a torrent
-    /// that left, not one refused as not in the list (ADR 0015).
-    fn save_taking_out(&mut self, seq: u64, entry: &Entry, stash: &Stash) -> Result<(), Failure> {
+    /// What brings a partial Delete's torrent back, taken from its record before it goes: its undo's
+    /// part puts back a torrent that left, whole again, and lists it so till it's back.
+    fn taking_out(&mut self, seq: u64, entry: &Entry, stash: &Stash) -> Result<(), Failure> {
         let saved = self.torrents.get(&entry.id).map(Torrent::kept).context("a torrent in the list has a record")?;
         let back = Back::Gone { saved: whole(saved), source: Source::Stash(stash.clone()) };
         self.steps.rewrite(seq, entry.id, Entry { back, ..entry.clone() });
-        self.save_undo();
         Ok(())
     }
 
@@ -483,8 +460,7 @@ impl Actor {
         });
     }
 
-    /// How the undo under way's put-back went, item by item: the torrent is added again (left alone
-    /// if it's in the list under its id: back before a crash cut the undo short), or a Move to
+    /// How the undo under way's put-back went, item by item: the torrent is added again, or a Move to
     /// Trash's files get their priorities again; then it's checked, but a Remove's. What stayed in
     /// the Trash is in its answer. Either way it's off the stack.
     pub(super) async fn put_back_ended(&mut self, seq: u64, id: TorrentId, put: PutBack) {
@@ -500,7 +476,6 @@ impl Actor {
         let back: Vec<Trashed> = put.into_iter().filter(|(_, item)| !matches!(item, ::undo::Item::Stays(_))).map(|(t, _)| t).collect();
         let checked = !entry.put_back.is_empty();
         let added = match &entry.back {
-            Back::Gone { .. } if self.back_already(&entry) => Ok(()),
             Back::Gone { saved, source } => self.add_back(entry.id, &entry.info_hash, saved.clone(), source.clone()).await,
             Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
             Back::Renamed { .. } | Back::Placed { .. } => {
@@ -689,11 +664,35 @@ impl Actor {
         Ok(())
     }
 
-    /// The actions a crash cut short, found at start, other than a Delete `run` finishes: a Rename
-    /// as its record says; a Move to Trash is dropped, what went in the Trash (ADR 0015); any other
-    /// changed nothing yet and goes.
+    /// The torrents a crash left in the middle of leaving the list, found at start: one being deleted,
+    /// or still listed under the id an entry brings back (a Remove's, written ahead of its record
+    /// going). Their entries go (rule 9).
+    pub(super) fn leaving(&self) -> std::collections::BTreeSet<TorrentId> {
+        let entries = self.steps.machine().stack().iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values());
+        let named = entries.filter(|e| matches!(e.back, Back::Gone { .. }) && self.torrents.contains_key(&e.id)).map(|e| e.id);
+        let deleting = self.torrents.iter().filter(|(_, t)| matches!(t.lifecycle.phase, Phase::Deleting { .. } | Phase::Deleted));
+        named.chain(deleting.map(|(id, _)| *id)).collect()
+    }
+
+    /// Torrent `id`'s Delete a crash cut short, found at start: its step, if a ⌘Z was stopping it (it
+    /// runs again, and is rolled back). Any other step of it ends now, with nothing to undo (rule 9),
+    /// and the start finishes the Delete on its own (rule 10).
+    pub(super) fn delete_cut_short(&mut self, id: TorrentId) -> Option<u64> {
+        let seq = self.running_step(id, UndoAction::Delete)?;
+        if self.steps.machine().step(seq).is_some_and(|s| s.phase == StepPhase::Aborting) {
+            return Some(seq);
+        }
+        let ended = self.end(seq, id, Over::Failed);
+        self.steps.unanswered(ended);
+        None
+    }
+
+    /// The actions a crash cut short, found at start, other than a Delete `run` finishes: each ends
+    /// with nothing to undo (rule 9). A Rename or a Place is put back or finished from its record,
+    /// as a Move is (rule 10); a Move to Trash leaves what went in the Trash, Off (ADR 0015); any
+    /// other changed nothing yet.
     pub(super) fn end_cut_short(&mut self) {
-        let running: Vec<(u64, undo::Running)> = self
+        let running: Vec<(u64, TorrentId)> = self
             .steps
             .machine()
             .steps()
@@ -703,110 +702,17 @@ impl Actor {
                 }
                 (What::Action(_), StepPhase::Queued) | (What::Undo { .. } | What::Command(_), _) => Vec::new(),
             })
-            .collect();
-        for (seq, r) in running {
-            match r.action {
-                // A Rename (#331) whose record names its new name renamed it, or will once a start
-                // finishes its move; any other went back, or never began.
-                UndoAction::Rename => {
-                    let renaming = r.renaming.as_ref();
-                    let now = self.torrents.get(&r.id).and_then(|t| t.record.disk_name());
-                    let over = match (renaming.and_then(|n| n.was.clone()), renaming.is_some_and(|n| Some(&n.to) == now.as_ref())) {
-                        (Some(was), true) => Over::Finished(Some(Entry {
-                            action: UndoAction::Rename,
-                            name: self.torrents.get(&r.id).map_or(r.name, super::undoing::name_of),
-                            info_hash: r.info_hash,
-                            id: r.id,
-                            back: Back::Renamed { name: was, now: r.renaming.as_ref().map(|n| n.to.clone()).unwrap_or_default() },
-                            put_back: Vec::new(),
-                            listed: None,
-                        })),
-                        (None, _) | (Some(_), false) => Over::Failed,
-                    };
-                    let ended = self.end(seq, r.id, over);
-                    self.steps.unanswered(ended);
-                }
-                // A Place (#358) whose record has its files where it put them placed them, or will once
-                // a start finishes its move; any other went back, or never began.
-                UndoAction::PlaceFiles { .. } => {
-                    let placing = r.placing.as_ref();
-                    let layout = self.torrents.get(&r.id).map(|t| t.record.layout.clone()).unwrap_or_default();
-                    let at = |places: &undo::Places| places.iter().all(|(i, p)| layout.get(i) == p.as_ref());
-                    let over = match placing.and_then(|p| Some((p.was.clone()?, p.to.clone()))) {
-                        Some((was, now)) if at(&now) => Over::Finished(Some(Entry {
-                            action: r.action,
-                            name: self.torrents.get(&r.id).map_or(r.name, super::undoing::name_of),
-                            info_hash: r.info_hash,
-                            id: r.id,
-                            back: Back::Placed { was, now },
-                            put_back: Vec::new(),
-                            listed: None,
-                        })),
-                        Some(_) | None => Over::Failed,
-                    };
-                    let ended = self.end(seq, r.id, over);
-                    self.steps.unanswered(ended);
-                }
-                // Finished at start, by its step (`run`): the torrent is Deleting again.
-                UndoAction::Delete if self.torrents.get(&r.id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. })) => {}
-                // A Move to Trash cut short is dropped (ADR 0015), whether or not a ⌘Z waited for it:
-                // what went stays in the Trash, Off, and its check (rule 10) judges the torrent.
-                UndoAction::TrashFiles { .. } | UndoAction::Remove | UndoAction::Delete => {
-                    let ended = self.end(seq, r.id, Over::Failed);
-                    self.steps.unanswered(ended);
-                }
-            }
-        }
-    }
-
-    /// The seqs of the actions whose undo is running or queued: a crash puts them back on the stack.
-    pub(super) fn undoing_actions(&self) -> std::collections::BTreeSet<u64> {
-        let steps = self.steps.machine().steps();
-        steps.filter_map(|(_, s)| if let What::Undo { of, .. } = &s.what { Some(*of) } else { None }).collect()
-    }
-
-    /// A Remove a crash cut short, its entry kept before its torrent left the list (written ahead),
-    /// whose torrent is still listed whole at start: nothing of it took effect (no file moved, the
-    /// record as it was), so there's nothing to undo and its entry leaves the stack (#876). The
-    /// `undone` actions are back on the stack from a cut-short undo: those are another's.
-    pub(super) fn drop_removes_cut_short(&mut self, undone: &std::collections::BTreeSet<u64>) {
-        let cut: Vec<(u64, TorrentId)> = self
-            .steps
-            .machine()
-            .stack()
-            .iter()
-            .filter(|p| !undone.contains(&p.seq))
-            .flat_map(|p| {
-                let done = p.done.iter().flat_map(|d| d.values());
-                done.filter(|e| e.action == UndoAction::Remove && e.put_back.is_empty() && self.back_already(e)).map(|e| (p.seq, e.id))
+            .filter(|(_, r)| {
+                // Rolled back at start, by its step (`run`): the torrent is Deleting again.
+                let deleting = self.torrents.get(&r.id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. }));
+                !(r.action == UndoAction::Delete && deleting)
             })
+            .map(|(seq, r)| (seq, r.id))
             .collect();
-        if cut.is_empty() {
-            return;
+        for (seq, id) in running {
+            let ended = self.end(seq, id, Over::Failed);
+            self.steps.unanswered(ended);
         }
-        for (seq, id) in cut {
-            self.report(super::steps::Fact::Unremoved(seq, id));
-        }
-        self.save_undo();
-    }
-
-    /// The top step's undo saved as running, none of it checked yet: where a test kills it.
-    #[cfg(test)]
-    pub(in super::super) fn save_undoing_unchecked(&mut self) {
-        self.steps.undo(tokio::sync::oneshot::channel().0);
-        while self.steps.next().is_some() {}
-        self.save_undo();
-    }
-
-    /// [`Actor::save_undoing_unchecked`], of a partial Delete of torrent `id`, then saved as taking it
-    /// out of the list, where it still is: where a test kills it.
-    #[cfg(test)]
-    pub(in super::super) fn save_undoing_taking_out(&mut self, id: TorrentId) {
-        self.save_undoing_unchecked();
-        let seqs: Vec<u64> = self.steps.machine().steps().map(|(seq, _)| seq).collect();
-        let (seq, entry) = seqs.into_iter().find_map(|seq| Some((seq, self.undoing(seq, id)?.1))).expect("its undo runs");
-        let Back::InList { stash } = &entry.back else { panic!("a partial Delete's") };
-        self.save_taking_out(seq, &entry, stash).expect("it's in the list");
     }
 
     /// Keeps the stack, and lets go of the stashes and kept parts nothing names any more.

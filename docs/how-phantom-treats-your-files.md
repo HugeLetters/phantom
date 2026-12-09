@@ -136,8 +136,13 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **already at its path,** recognised as the torrent's own: left alone
    - **something else at its path:** that file stays in the Trash, and the undo says so
 
-   The torrent is checked afterwards. An undo cut short by a crash isn't resumed: it stays on the
-   stack, and ⌘Z runs it again.
+   The torrent is checked afterwards.
+
+   **A crash in the middle of an action or an undo** drops, at the next start, the undo entries of
+   the torrents it touched, and no others. Nothing of it is resumed or put back on the stack: what
+   went back stays back, the rest stays in the Trash for Finder's Put Back, and a Delete's torrent is
+   added again by hand. A `undo.json` that doesn't read whole is reset, and kept beside it as
+   `undo.invalid.json`.
 
    An item emptied from the Trash stays gone, and the rest comes back. A folder whose path holds
    another folder now goes back file by file into it.
@@ -180,7 +185,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     compare, so a write that raced a read is seen at the next start (#961).
 
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
-    is in place, and a Delete cut short is finished. Its undo is on the stack. If it can't finish at start (its drive
+    is in place, and a Delete cut short is finished. Neither leaves anything to undo (rule 9). If it can't finish at start (its drive
     is away, or there's no Trash there), it fails like any failed Delete: *Error*, with what's left,
     and Delete again finishes it.
 
@@ -192,6 +197,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 - persistent `theirs` and `off_had`
 - the let-go's step-by-step record and its resume at start
 - undo progress written ahead, its resume after a crash, and the crash-only refusals (#722, #739)
+- an undo cut short by a crash put back on the stack, and `undo.json` repaired entry by entry
+  (#1032): a crash drops the entries of the torrents it touched, and a file that doesn't read is reset
 - sending Phantom's new copy to the Trash before a Move to Trash undo
 - progress counting for halted torrents (#822's shared rule shrinks to running torrents)
 - #633's "Check first" refusal of a Move or Rename with a file missing, and #517's "find it here"

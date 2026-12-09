@@ -75,6 +75,8 @@ neighbour's edit made a Normal file that never changed Files don't match, and Re
 what's in the Trash, leaves what's already back (recognised by its note), and leaves in the Trash
 anything whose path is now taken, saying so. An undo cut short by a crash isn't resumed: it stays on
 the stack. A Delete cut short by a crash is finished at start, and its undo is on the stack.
+*Amended by #1032: a crash in the middle of an action or an undo drops, at the next start, the
+entries of the torrents it touched; nothing goes back on the stack.*
 *Replaces ADR 0014's "an undo or Delete cut short leaves what happened, shown as Missing files or
 Error", and ADR 0008's resumed undo.*
 
