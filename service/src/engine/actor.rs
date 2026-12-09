@@ -1252,7 +1252,24 @@ impl Actor {
             .collect()
     }
 
-    /// Decides `event` for torrent `id`, then makes librqbit match; once its phase changes, its files
+    /// The decision alone: the lifecycle machine says whether `event` may happen to torrent `id`, and
+    /// the torrent's lifecycle becomes what it decided. A refused command fails with the reason. The
+    /// phase it was, and whether what's wanted changed; its side effects (saving the record, the
+    /// size check, `asked`) are [`Actor::event`]'s, or the caller's.
+    fn decide(&mut self, id: TorrentId, event: &Event) -> Result<(Phase, bool), Failure> {
+        let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
+        let before = torrent.lifecycle.phase.clone();
+        let next = lifecycle::decide(&torrent.lifecycle, event).map_err(|refusal| Failure::torrent(id, refusal))?;
+        let wants_changed = next.wants != torrent.lifecycle.wants;
+        torrent.meter.wants_changed(torrent.lifecycle.wants, next.wants);
+        torrent.lifecycle = next;
+        if kind(&before) != kind(&torrent.lifecycle.phase) {
+            debug!(id, from = %kind(&before), to = %kind(&torrent.lifecycle.phase), "phase changed");
+        }
+        Ok((before, wants_changed))
+    }
+
+    /// Decides `event` for torrent `id` ([`Actor::decide`]), then makes librqbit match; once its phase changes, its files
     /// are size-checked, and that's decided too. A refused command fails with the reason.
     pub(super) async fn event(&mut self, id: TorrentId, mut event: Event) -> Result<(), Failure> {
         let session = self.session_folder();
@@ -1262,15 +1279,8 @@ impl Actor {
         let noting_held = false;
         let ending = self.ending;
         loop {
-            let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
-            let before = torrent.lifecycle.phase.clone();
-            let next = lifecycle::decide(&torrent.lifecycle, &event).map_err(|refusal| Failure::torrent(id, refusal))?;
-            let wants_changed = next.wants != torrent.lifecycle.wants;
-            torrent.meter.wants_changed(torrent.lifecycle.wants, next.wants);
-            torrent.lifecycle = next;
-            if kind(&before) != kind(&torrent.lifecycle.phase) {
-                debug!(id, from = %kind(&before), to = %kind(&torrent.lifecycle.phase), "phase changed");
-            }
+            let (before, wants_changed) = self.decide(id, &event)?;
+            let torrent = self.torrents.get_mut(&id).expect("just decided");
             // A file that was missing has its bytes unreadable: what
             // librqbit said of it last (kept through a check, or saved as the service stopped) isn't
             // counted while it's shown, until its check ends (#290, #366). Only shown: what librqbit
@@ -1526,9 +1536,7 @@ impl Actor {
             Refused::Failed(detail) => Some(detail.clone()),
             Refused::Changed | Refused::NotItsOwn | Refused::Theirs | Refused::Busy | Refused::Gone => None,
         }) {
-            let torrent = self.torrents.get_mut(&id).expect("just found");
-            let failed = Event::Observed(Observation::Failed(broke(&detail)));
-            torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
+            self.decide(id, &Event::Observed(Observation::Failed(broke(&detail)))).expect("never refused");
             return Ok(false);
         }
         let any = |why: Refused| refused.iter().any(|(_, r)| *r == why);
@@ -1540,9 +1548,8 @@ impl Actor {
         // Not its own: its files don't match, and nothing writes into them (#374).
         let theirs: BTreeSet<usize> = refused.iter().filter(|(_, r)| *r == Refused::Theirs).map(|(i, _)| *i).collect();
         if !theirs.is_empty() {
-            let torrent = self.torrents.get_mut(&id).expect("just found");
-            torrent.lifecycle =
-                lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
+            self.decide(id, &Event::Observed(Observation::DontMatch { files: theirs })).expect("never refused");
+            let torrent = self.torrents.get_mut(&id).expect("just decided");
             torrent.keep_had();
             self.save();
             return Ok(false);

@@ -23,7 +23,7 @@ impl Storage {
     /// moving with librqbit's changes to the torrent's files held still, and closed as it goes, so
     /// nothing of librqbit's reaches it in the Trash. A read under way is waited for. On the blocking
     /// task that moves it, never the actor's.
-    pub fn take(
+    pub(super) fn take(
         &self,
         info_hash: &str,
         plan: &Plan,
