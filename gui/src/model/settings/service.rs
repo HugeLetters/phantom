@@ -304,7 +304,7 @@ pub(super) fn send_field(s: &mut SettingsWindow, setting: Setting) {
 }
 
 /// Whether `settings` already hold what a field's `setting` sets.
-fn holds(settings: &Settings, setting: &Setting) -> bool {
+pub(crate) fn holds(settings: &Settings, setting: &Setting) -> bool {
     match setting {
         Setting::ListenPort(Some(port)) => settings.listen_port == proto::ListenPort::Pinned(*port),
         Setting::SpeedLimit { direction, bytes_per_sec } => settings.speed_limits.get(*direction).map(u64::from) == *bytes_per_sec,
@@ -337,14 +337,15 @@ fn row_setting(row: Row) -> Option<&'static str> {
 /// The answer to a change of `row`, or to opening: shown while the sheet's open. A refusal shows
 /// under its row; a failure (the torrents didn't start again with a new port, say) also goes to
 /// the status bar as an error, which outlives the sheet.
-pub(crate) fn answer(row: Row) -> Done<Result<Settings, Failure>> {
+pub(crate) fn answer(row: Row, again: Option<Setting>) -> Done<Result<Settings, Failure>> {
     Box::new(move |s: &mut Phantom, result, _| {
         if let Err(failure @ (Failure::Failed(_) | Failure::Lost(_) | Failure::Stuck { .. } | Failure::Error(_))) = &result {
             let of = row_setting(row).map(|key| display::settings::setting_short(key).to_owned()).unwrap_or_default();
             let why = display::sentence(&format!("{failure:#}"));
             let open = row_setting(row).map(crate::model::retry::open_settings);
+            let again = again.clone().map(crate::model::retry::setting);
             let notice = Notice::error(display::settings::setting_not_changed()).with_listing(display::notice::Listing::new(&of, &why));
-            s.bar.tell(notice.with_actions(open.into_iter().collect()));
+            s.bar.tell(notice.with_actions(again.into_iter().chain(open).collect()));
         }
         s.settings.post(move |s, _| {
             let Some(sheet) = &mut s.sheet else { return };

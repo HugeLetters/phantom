@@ -398,7 +398,8 @@ pub fn command_failure(name: &str, failure: &Failure) -> (String, Reason) {
     }
 }
 
-pub(super) fn no_trash(kept: &[Kept]) -> bool {
+/// Whether every item Delete kept stayed for want of a Trash on its drive.
+pub fn no_trash(kept: &[Kept]) -> bool {
     kept.iter().all(|k| k.why == KeptWhy::NoTrash)
 }
 

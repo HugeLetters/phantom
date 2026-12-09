@@ -703,7 +703,7 @@ pub fn open(s: &mut SettingsWindow) {
     }
     s.sheet = Some(SettingsSheet::new());
     tell(s);
-    s.main.post(|s, _| s.service.settings(answer(Row::All)));
+    s.main.post(|s, _| s.service.settings(answer(Row::All, None)));
 }
 
 /// Settings at `tab`, from its tabs or a palette. Another tab takes the focus from the fields the

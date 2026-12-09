@@ -105,6 +105,11 @@ pub fn try_again() -> &'static str {
     "Try again"
 }
 
+/// The button of a Delete the drive's missing Trash refused: Remove the torrent, keeping its files.
+pub fn remove_keeping_files() -> &'static str {
+    "Remove"
+}
+
 /// The command that checks a torrent's files on disk: "Check". Also the button of a failed Open.
 pub fn check_files() -> &'static str {
     "Check"

@@ -229,6 +229,11 @@ impl State {
     pub fn top(&self) -> Option<&Change> {
         self.list.iter().rev().find(|c| c.press() == Press::No)
     }
+
+    /// Whether the torrent action with entry `seq` is listed and not taken: its Undo can be pressed.
+    pub fn can_press_action(&self, seq: u64) -> bool {
+        self.list.iter().any(|c| matches!(c, Change::Action { seq: s, press: Press::No } if *s == seq))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

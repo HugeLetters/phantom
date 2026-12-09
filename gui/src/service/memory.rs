@@ -117,6 +117,10 @@ pub struct MemoryService {
     /// Trash refuses.
     trash_secs: f64,
     trash_refusing: BTreeSet<String>,
+    /// Torrents whose drive has no Trash: their Delete fails for that reason ([`MemoryService::no_trash`]).
+    no_trash: BTreeSet<String>,
+    /// How many of the next Undos find the connection lost ([`MemoryService::losing_undos`]).
+    lost_undos: usize,
     /// The torrents whose Delete moves some of their files and not the rest.
     trash_partly: BTreeSet<String>,
     /// The torrents (by name) whose undo can't be carried out: emptied from the Trash, say.
@@ -504,6 +508,8 @@ impl Default for MemoryService {
             stale_answers: 0.0,
             trash_secs: 0.0,
             trash_refusing: BTreeSet::new(),
+            no_trash: BTreeSet::new(),
+            lost_undos: 0,
             trash_partly: BTreeSet::new(),
             undo_refusing: BTreeSet::new(),
             commands: 0,
@@ -590,6 +596,23 @@ impl MemoryService {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn trash_refusing(mut self, name: &str) -> Self {
         self.trash_refusing.insert(name.to_owned());
+        self
+    }
+
+    /// The drive of the torrent named `name` has no Trash: its Delete moves nothing and fails for
+    /// that, as the engine's does (`KeptWhy::NoTrash`).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn no_trash(mut self, name: &str) -> Self {
+        self.no_trash.insert(name.to_owned());
+        self.trash_refusing.insert(name.to_owned());
+        self
+    }
+
+    /// The connection is lost for the next `n` Undos: each is answered "lost" and touches nothing,
+    /// so its entry stays on the stack.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn losing_undos(mut self, n: usize) -> Self {
+        self.lost_undos = n;
         self
     }
 
@@ -1658,6 +1681,7 @@ impl MemoryService {
         let refused = partly || self.trash_refusing.contains(&name);
         let location = self.location(torrent).or_else(|| AbsolutePath::new(downloads().join(torrent.display_name())).ok());
         let kept: Vec<Kept> = match location {
+            Some(path) if self.no_trash.contains(&name) => vec![Kept { path, why: KeptWhy::NoTrash }],
             Some(path) if refused => vec![Kept { path, why: KeptWhy::Failed { detail: "it's locked".into() } }],
             _ => Vec::new(),
         };

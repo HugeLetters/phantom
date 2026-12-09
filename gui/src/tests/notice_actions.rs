@@ -742,3 +742,65 @@ fn every_notice_line_fits_whole_in_the_status_bar_at_the_minimum_width() {
     settle(&mut rt);
     assert!(texts_under(&rt, "totals").iter().any(|t| t.contains('↓')), "short line: speeds stay");
 }
+
+/// Row: Couldn't delete, the drive has no Trash. Remove follows Try again and keeps the files; a Delete
+/// that failed otherwise (a locked file) has Try again only.
+#[test]
+fn a_delete_for_want_of_a_trash_offers_remove_which_removes_the_torrent() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B")]).no_trash("A").trash_refusing("B");
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::remove_ids(s, vec![1], true));
+    wait(&mut rt, 1.0);
+    let locked = newest(&rt);
+    assert!(!list_of(&mut rt, locked).contains(&"Remove".to_owned()), "a locked file isn't a missing Trash");
+    rt.update(|s, _| crate::model::remove_ids(s, vec![0], true));
+    wait(&mut rt, 1.0);
+    let id = newest(&rt);
+    let list = list_of(&mut rt, id);
+    assert_eq!(&list[list.len() - 2..], ["Try again", "Remove"]);
+    press(&mut rt, id, 1);
+    wait(&mut rt, 1.0);
+    assert!(rt.state.torrents.iter().all(|t| t.id != 0), "A left the list");
+    assert!(rt.state.torrents.iter().any(|t| t.id == 1));
+    assert!(!notice_is_there(&rt, id), "pressing it takes its notice away");
+}
+
+/// Row: Couldn't undo, outside error. Try again takes the same entry again; the notice goes, and the
+/// torrent is back.
+#[test]
+fn a_failed_undo_offers_try_again_which_undoes_the_same_step() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "A")]).losing_undos(1));
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::remove_ids(s, vec![0], false));
+    wait(&mut rt, 1.0);
+    rt.update(|s, _| crate::changes::press(s));
+    wait(&mut rt, 1.0);
+    assert!(rt.state.torrents.is_empty(), "the undo didn't reach the service");
+    let id = newest(&rt);
+    assert_eq!(super::notice(&rt), Some("Couldn't undo the change"));
+    assert_eq!(list_of(&mut rt, id).last().map(String::as_str), Some("Try again"));
+    press(&mut rt, id, 0);
+    wait(&mut rt, 1.0);
+    assert_eq!(rt.state.torrents.len(), 1, "undone the second time");
+    assert!(!notice_is_there(&rt, id));
+}
+
+/// Row: Couldn't change the setting. Try again sends the same setting; the notice it was pressed on
+/// is gone, and the retry tells its own failure.
+#[test]
+fn a_failed_setting_offers_try_again_which_sends_it_again_once() {
+    let mut rt = app(MemoryService::new().failing_restarts());
+    wait(&mut rt, 0.5);
+    let port = proto::Setting::ListenPort(std::num::NonZeroU16::new(40001));
+    rt.update(|s, _| crate::model::send_setting(s, port, |_| {}));
+    wait(&mut rt, 1.0);
+    let first = newest(&rt);
+    let list = list_of(&mut rt, first);
+    assert_eq!(&list[list.len() - 2..], ["Try again", "Open settings"]);
+    press(&mut rt, first, 0);
+    wait(&mut rt, 1.0);
+    let ids: Vec<_> = rt.state.bar.entries().iter().map(|e| e.id).collect();
+    assert_eq!(ids.len(), 1);
+    assert_ne!(ids[0], first, "the retry failed again, and told it");
+}
