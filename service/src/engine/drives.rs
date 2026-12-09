@@ -125,6 +125,10 @@ pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send +
                 drop(drives);
                 return Ok(answer.recv().expect("sent as it ended"));
             }
+            #[cfg(test)]
+            if let Some(stalled) = stalled(&drive) {
+                stalled.waited_out.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
             let d = drives.get_mut(&drive).expect("its thread runs the question");
             let stuck = *d.stuck.get_or_insert(Stuck { since, asked });
             Err(Silent { since: stuck.since, patience })
@@ -193,6 +197,8 @@ struct Stalled {
     patience: Patience,
     /// Stats and reads made off a drive's thread while it was stalled.
     outside: std::sync::atomic::AtomicUsize,
+    /// Questions to it whose caller waited out its [`Patience::wait`].
+    waited_out: std::sync::atomic::AtomicUsize,
 }
 
 /// A drive stalled under a path, for a test: answers again as it's dropped.
@@ -214,6 +220,12 @@ impl Stall {
         self.stalled.gate.hold(!answers);
     }
 
+    /// How many questions held up their caller for the whole of [`Patience::wait`]: those found silent
+    /// at once aren't counted.
+    pub fn waited_out(&self) -> usize {
+        self.stalled.waited_out.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// How many stats and reads of it were made off its drive's thread: each would have held up its caller.
     pub fn outside(&self) -> usize {
         self.stalled.outside.load(std::sync::atomic::Ordering::SeqCst)
@@ -232,7 +244,7 @@ impl Drop for Stall {
 /// its questions waited for and its destination unavailable as `patience` says.
 #[cfg(test)]
 pub fn stall(folder: &Path, patience: Patience) -> Stall {
-    let stalled = Arc::new(Stalled { gate: Default::default(), patience, outside: Default::default() });
+    let stalled = Arc::new(Stalled { gate: Default::default(), patience, outside: Default::default(), waited_out: Default::default() });
     stalled.gate.hold(true);
     let mut at = vec![folder.to_owned()];
     at.extend(folder.canonicalize().ok().filter(|c| c != folder));
@@ -291,10 +303,9 @@ mod tests {
         });
         let silent = first.expect_err("stalled");
         assert!(!silent.unavailable());
-        let started = Instant::now();
         let again = ask(dir.path(), || 2);
-        assert_eq!(again.map_err(|s| s.since), Err(silent.since), "the same silence, at once");
-        assert!(started.elapsed() < patience.wait, "not waited for");
+        assert_eq!(again.map_err(|s| s.since), Err(silent.since), "the same silence");
+        assert_eq!(stall.waited_out(), 1, "at once: not waited for");
         stall.answers(true);
         let mut answered = None;
         for _ in 0..2000 {
