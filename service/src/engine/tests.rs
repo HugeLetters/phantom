@@ -214,16 +214,32 @@ async fn size_checks(engine: &Engine, n: u64) {
 }
 
 /// Waits for the engine's next `n` polls of librqbit, each whole after this call: what librqbit
-/// did by then has been seen, and what the polls start has started.
+/// did by then has been seen, and what the polls start has started. With no torrent listed the
+/// engine polls nothing, and none is waited for.
 async fn polls(engine: &Engine, n: u64) {
     let done = engine.inspect(|a| a.polls).await;
     for _ in 0..2000 {
-        if engine.inspect(move |a| a.polls >= done + n).await {
+        if engine.inspect(move |a| a.polls >= done + n || !a.polling()).await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     panic!("the engine did no {n} polls of librqbit in 10 s");
+}
+
+/// With no torrent listed the engine doesn't poll librqbit; with one, it does.
+#[tokio::test]
+async fn librqbit_is_polled_only_while_a_torrent_is_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let poll_every = Duration::from_millis(5);
+    let trash = super::trash::into(dir.path().join("trash"), Default::default(), Default::default());
+    let engine = engine_polling(dir.path(), Duration::from_millis(100), poll_every, trash).await;
+    // Two size checks, 100 ms apart: some twenty polls' worth of time.
+    size_checks(&engine, 2).await;
+    assert_eq!(engine.inspect(|a| a.polls).await, 0);
+    add(&engine, &dir.path().join("downloads"), magnet(HASH), false).await.unwrap();
+    polls(&engine, 2).await;
+    assert!(engine.inspect(|a| a.polls).await >= 2);
 }
 
 /// Waits for the next `n` reports of the engine's probes of disks and of the default folder, each

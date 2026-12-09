@@ -113,7 +113,7 @@ impl<I: Send + 'static, T: Send + 'static> Prober<I, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::HashSet;
     use std::thread::ThreadId;
 
     use tokio::sync::mpsc as tokio_mpsc;
@@ -158,7 +158,7 @@ mod tests {
     async fn each_key_is_probed_on_a_thread_of_its_own_while_asked_about() {
         let (wanted, asked) = channel::channel(BTreeMap::from([(1, ()), (2, ())]));
         let (probe, mut reported) = watching(asked, Duration::from_millis(5));
-        let mut threads: BTreeMap<u32, BTreeSet<ThreadId>> = BTreeMap::new();
+        let mut threads: BTreeMap<u32, HashSet<ThreadId>> = BTreeMap::new();
         for _ in 0..10 {
             let (key, thread) = tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
             threads.entry(key).or_default().insert(thread);
