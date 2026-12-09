@@ -107,7 +107,7 @@ const KEPT_FOR: Duration = Duration::from_secs(1);
 struct Prober<I, T>(mpsc::Sender<(I, oneshot::Sender<T>)>);
 
 impl<I: Send + 'static, T: Send + 'static> Prober<I, T> {
-    fn start<K: Send + Sync + 'static>(probe: Arc<dyn Fn(&K, &I) -> T + Send + Sync>, key: K) -> Self {
+    fn start<K: Send + Sync + 'static>(probe: Probe<K, I, T>, key: K) -> Self {
         let (inputs, asked) = mpsc::channel::<(I, oneshot::Sender<T>)>();
         std::thread::spawn(move || {
             // Ends once the key is no longer asked about, or none comes for a while.
@@ -132,8 +132,8 @@ mod tests {
     fn watching(
         wanted: channel::Receiver<BTreeMap<u32, ()>>,
         every: Duration,
-    ) -> (Arc<dyn Fn(&u32, &()) -> ThreadId + Send + Sync>, tokio_mpsc::UnboundedReceiver<(u32, ThreadId)>) {
-        let probe: Arc<dyn Fn(&u32, &()) -> ThreadId + Send + Sync> = Arc::new(|_, _| std::thread::current().id());
+    ) -> (Probe<u32, (), ThreadId>, tokio_mpsc::UnboundedReceiver<(u32, ThreadId)>) {
+        let probe: Probe<u32, (), ThreadId> = Arc::new(|_, _| std::thread::current().id());
         let (reports, reported) = tokio_mpsc::unbounded_channel();
         watch(probe.clone(), wanted, every, move |key, found| {
             if let Probed::Read(thread) = found {
