@@ -5070,6 +5070,25 @@ fn an_off_file_put_back_is_read_before_its_folder_moves() {
     ]);
 }
 
+/// #773 (`cc 1a74d07a…`): a Delete of a torrent with a file of the person's set Off, cut short by a
+/// crash, is finished at the next start (rule 10). Its step waits for the reads of the torrent's files set
+/// Off, as any step that touches its files does, but a read that comes back while the torrent is Deleting
+/// is dropped, so the file was read again, and the step waited again, for ever: the Delete never ended.
+#[test]
+fn a_delete_cut_short_with_the_persons_file_set_off_is_finished_at_start() {
+    use Step::*;
+    replay(&[
+        Put { pack: 0, file: 0, what: OnDisk::Junk },
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 1 }, DestinationGone { pack: 0 }]),
+        HoldTrash,
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        DestinationBack { pack: 0 },
+        Delete(0),
+        Kill,
+    ]);
+}
+
 /// Rule 10 for a destination that comes back: nothing differs from the notes, so the torrent resumes from
 /// the pieces kept aside while it was away, though a Check would hold at its gate.
 #[test]
