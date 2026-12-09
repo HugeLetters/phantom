@@ -1428,19 +1428,13 @@ impl Actor {
         // Out, then in: no more steps than that make it match.
         for _ in 0..3 {
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
-            let Some(todo) = lib::reconcile(&torrent.lifecycle, &torrent.lib, &torrent.record.normal()) else { return Ok(()) };
+            let Some(todo) = self.reconcile(id, torrent) else { return Ok(()) };
             let handle = torrent.lib.torrent().cloned();
             match (todo, handle) {
                 (lib::Do::Resume, _) => self.add_to_librqbit(id, false).await?,
                 (lib::Do::Check, _) => self.add_to_librqbit(id, true).await?,
                 (lib::Do::TakeOut, _) => self.take_out(id).await?,
-                // Not till the gate lets it, as a whole (`gate::may_all`): it starts once what keeps it
-                // from starting is over (a let-go, a size check, the noting of its check).
-                (lib::Do::Start, Some(_)) if self.may_start(id, torrent) != gate::May::Allow => return Ok(()),
-                // Nor is a file that can't be its own handed to it as it runs: it would be downloaded
-                // into until the next size check, which makes its files not match, or, put right by then,
-                // carries this out.
-                (lib::Do::Priorities, Some(handle)) if handle.live().is_some() && self.may_run(id) != gate::May::Allow => return Ok(()),
+                (lib::Do::Hold(_), _) => return Ok(()),
                 (lib::Do::Start, Some(handle)) => {
                     let normal = self.torrents[&id].record.normal();
                     if !self.grant(id, &handle, &normal).await? {
@@ -1571,11 +1565,11 @@ impl Actor {
     pub(super) fn start_put_off(&self, id: TorrentId) -> bool {
         let Some(t) = self.torrents.get(&id) else { return false };
         let to_run = t.lifecycle.wants == Wants::Run && t.lifecycle.phase == Phase::Ready;
-        match lib::reconcile(&t.lifecycle, &t.lib, &t.record.normal()) {
+        match self.reconcile(id, t) {
             _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
             Some(lib::Do::Resume) => to_run,
-            Some(lib::Do::Start) => matches!(self.may_start(id, t), gate::May::Allow | gate::May::Deny(gate::Status::Waits)),
-            Some(lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop | lib::Do::Priorities) | None => false,
+            Some(lib::Do::Start | lib::Do::Hold(lib::Why::Start(gate::Status::Waits))) => true,
+            Some(lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop | lib::Do::Priorities | lib::Do::Hold(_)) | None => false,
         }
     }
 
@@ -2213,6 +2207,20 @@ impl Actor {
             ..Default::default()
         };
         gate::may_all(gate::All::Start, &facts)
+    }
+
+    /// What makes librqbit match torrent `id` (`t`), given every fact: its lifecycle, its place in
+    /// librqbit, its record and the gate's answers, asked only when its decision comes to
+    /// them ([`lib::reconcile`]).
+    fn reconcile(&self, id: TorrentId, t: &Torrent) -> Option<lib::Do> {
+        lib::reconcile(&lib::Facts {
+            state: &t.lifecycle,
+            lib: &t.lib,
+            normal: &t.record.normal(),
+            live: t.lib.torrent().is_some_and(|h| h.live().is_some()),
+            may_start: &|| self.may_start(id, t),
+            may_run: &|| self.may_run(id),
+        })
     }
 
     /// Whether the gate lets a file of running torrent `id` be handed to it: only what's at its paths
