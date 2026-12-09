@@ -287,7 +287,7 @@ impl Storage {
     /// What's kept aside of each torrent neither in `listed` (by info hash) nor named by the undo
     /// stack `stack` goes: nothing can bring it back with its pieces. At a start, before any torrent
     /// is added to librqbit; then whenever the stack changes.
-    pub fn keep_parts_of(&self, stack: &::undo::State<Running, Entry, proto::TorrentCommand>, listed: &BTreeSet<String>) {
+    pub(super) fn keep_parts_of(&self, stack: &::undo::State<Running, Entry, proto::TorrentCommand>, listed: &BTreeSet<String>) {
         let kept: BTreeSet<String> = listed.iter().cloned().chain(super::undo::machine::info_hashes(stack)).collect();
         let hashes: Vec<String> = self.torrents.lock().unwrap().keys().cloned().collect();
         for hash in hashes.iter().filter(|h| !kept.contains(*h)) {
@@ -304,14 +304,14 @@ impl Storage {
     /// Opens the files `files` (by index) of torrent `info_hash` for writing, each as `granting` says it
     /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't, by index. On a
     /// blocking task, never the actor's.
-    pub fn grant(&self, info_hash: &str, granting: &Granting, files: &BTreeSet<usize>) -> Vec<(usize, Refused)> {
+    pub(super) fn grant(&self, info_hash: &str, granting: &Granting, files: &BTreeSet<usize>) -> Vec<(usize, Refused)> {
         granting.grant(&self.torrent(info_hash).slots, files)
     }
 
     /// A probe of torrent `info_hash` off the actor: closes the files `closable` (those missing) that are gone for good (deleted by hand while librqbit has them open: no name left
     /// anywhere), so their space is freed at once; one moved elsewhere has its space still, and stays
     /// open. Probes each (`fstat`), so never on the actor; waits for nothing: one librqbit is reading or opening now is left for the next probe. Which of them it closed.
-    pub fn close_deleted(&self, info_hash: &str, closable: &BTreeSet<usize>) -> BTreeSet<usize> {
+    pub(super) fn close_deleted(&self, info_hash: &str, closable: &BTreeSet<usize>) -> BTreeSet<usize> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeSet::new() };
         let mut closed = BTreeSet::new();
         torrent.slots.each(|index, _, file| {
