@@ -72,6 +72,20 @@ impl Theme for Sample {
 /// Sample's Accent until one is picked.
 pub const SAMPLE_ACCENT: super::setting::Rgb = super::setting::Rgb::Srgb([0x33, 0x66, 0xff]);
 
+/// A theme's zoom range ([`Theme::zoom_range`]) has steps for its ends and holds 100%, which ⌘0
+/// returns to; a theme that says nothing has every step.
+#[test]
+fn every_theme_zoom_range_is_made_of_steps_and_holds_actual_size() {
+    use crate::model::zoom::{FULL, STEPS};
+    for theme in themes() {
+        let range = theme.zoom_range();
+        assert!(STEPS.contains(range.start()) && STEPS.contains(range.end()), "{}: {range:?}", theme.id());
+        assert!(range.contains(&100), "{}: {range:?}", theme.id());
+    }
+    assert_eq!(phantom::PHANTOM.zoom_range(), 75..=200);
+    assert_eq!(SAMPLE.zoom_range(), FULL);
+}
+
 /// A theme in a generated chain: what it draws itself, and its parent.
 struct Link {
     blocks: BlockOverrides,

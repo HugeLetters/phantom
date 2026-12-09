@@ -2210,10 +2210,10 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         }
     }
     offered.push("Add file…".into());
-    let zoom = s.zoom.borrow().get();
+    let zoom = s.zoom.borrow().current();
     offered.extend(zoom.zoomed_in().map(|_| "Zoom In".to_owned()));
     offered.extend(zoom.zoomed_out().map(|_| "Zoom Out".to_owned()));
-    offered.extend((zoom != crate::model::zoom::Zoom::ACTUAL).then(|| "Actual Size".to_owned()));
+    offered.extend((!zoom.is_actual()).then(|| "Actual Size".to_owned()));
     if s.changes.state.top().is_some() {
         offered.push(crate::changes::menu_title(s));
     }

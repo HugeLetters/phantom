@@ -31,7 +31,7 @@ use proto::TorrentInfo;
 use rune::El;
 use rune_kit::Kit;
 
-use crate::model::Phantom;
+use crate::model::{Phantom, zoom};
 use crate::ui::{BlockOverrides, Blocks, Ui};
 pub use colors::Colors;
 use setting::{Resolved, Setting, Values};
@@ -54,6 +54,12 @@ pub trait Theme: Sync {
     /// The App icons it draws from settings of their own (#417); most draw none.
     fn icons(&self) -> &'static [icon::ThemeIcon] {
         &[]
+    }
+    /// The zooms it supports, in percent (#1018): a window shows the zoom clamped to this, and
+    /// the steps ⌘+ and ⌘− take stay inside it. Both ends must be zoom steps
+    /// ([`zoom::STEPS`]) and it must hold 100%, which ⌘0 returns to; the default is every step.
+    fn zoom_range(&self) -> zoom::Range {
+        zoom::FULL
     }
 }
 
@@ -178,6 +184,8 @@ pub struct Look {
     pub app_icon: &'static str,
     /// As [`Built::resolved`].
     pub resolved: Resolved,
+    /// The zooms its theme supports ([`Theme::zoom_range`]).
+    pub zoom: zoom::Range,
 }
 
 impl Look {
@@ -195,7 +203,7 @@ impl Look {
         let base = (Blocks::phantom(phantom::icon), Screens::phantom());
         let (blocks, screens) = chain.iter().rev().fold(base, |(blocks, screens), (b, s)| (blocks.over(b), screens.over(s)));
         let ui = Ui::new(built.tokens, built.colors, built.spacing, blocks, built.motion);
-        Look { theme: look.theme.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved }
+        Look { theme: look.theme.id(), ui, screens, app_icon: built.app_icon, resolved: built.resolved, zoom: look.theme.zoom_range() }
     }
 }
 

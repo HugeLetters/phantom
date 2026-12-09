@@ -13,14 +13,18 @@ _Avoid_: skin, style, palette; All-Out (for Phantom Thieves); Jose palette (for 
 
 **Zoom**:
 How large every window draws, as a browser's page zoom does: 50, 75, 90, 100, 110, 125, 150, 175 or
-200%, one for both windows and every theme, kept apart from any Look Preset (it's no Theme setting).
-⌘+ (also ⌘=), ⌘− and ⌘0 (**Actual Size**) in either window, View's items of the same names and
-Settings' Appearance tab change it; the items are greyed at 50% and 200%, Actual Size at 100%.
-Everything zooms together: sheets, popovers, menus and the command palette. A zoomed window has
-that much less room in its own points (at 200% a window behaves like one half its size), so a
-window **shows** no more of the zoom than leaves its view at least its minimum size (640×320
-for the main window, 480×320 for Settings): at its minimum it shows 100%, and a larger window
-shows it in full. The zoom kept never changes with the window.
+200%, one for both windows, kept apart from any Look Preset (it's no Theme setting). ⌘+ (also ⌘=),
+⌘− and ⌘0 (**Actual Size**) in either window, View's items of the same names and Settings'
+Appearance tab change it. Everything zooms together: sheets, popovers, menus and the command
+palette. Each theme declares its **zoom range** (`Theme::zoom_range`, percents; Phantom's is
+75–200%, a theme that says nothing has every step; both ends are steps and it holds 100%, which
+⌘0 returns to). The steps offered are the app's within the active theme's range: the View items and
+Settings' − and + are greyed at its ends, Actual Size at 100%. A zoomed window has that much less
+room in its own points (at 200% a window behaves like one half its size), so a window **shows** the
+zoom kept clamped to the theme's range and to what leaves its view at least its minimum size
+(640×320 for the main window, 480×320 for Settings), whichever is tighter: at its minimum it shows
+100%, and a larger window shows it in full. The zoom kept never changes with the window or the
+theme: a theme with another range just clamps it differently, and steps go from what's shown.
 _Avoid_: text size, scale (the display's), magnification
 
 **Theme setting**:
