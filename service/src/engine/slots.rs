@@ -119,7 +119,14 @@ impl Slots {
             return if is_at(file, path) { Ok(()) } else { Err(there(path)) };
         }
         let mut slot = waiting(|| slot.try_write())?;
-        let (file, made_now) = match std::mem::replace(&mut *slot, Opened::Closed(None)) {
+        let mut taken = std::mem::replace(&mut *slot, Opened::Closed(None));
+        // The file the check read, gone from its path since, leaves nothing there, as one not there as it
+        // was opened: a file of the person's that goes leaves the torrent to download its own (rule 3);
+        // one a note names went, and isn't made again (#757).
+        if matches!(taken, Opened::Closed(Some(_))) && std::fs::symlink_metadata(path).is_err() {
+            taken = Opened::Closed(None);
+        }
+        let (file, made_now) = match taken {
             // Nothing there as it was opened: made, unless a note names a file (`gate::may`'s Make rows).
             // Something there since is another file.
             Opened::Closed(None) if make(want) != May::Allow => {
@@ -320,8 +327,8 @@ impl Granting {
 /// Why a file isn't [granted](Slots::grant).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Refused {
-    /// Another file is at its path than the one the check read (or none, or one where none was): the
-    /// check is due again.
+    /// Another file is at its path than the one the check read, or one where none was, or none where one
+    /// is open: the check is due again.
     Changed,
     /// Something other than a file is at its path, or a file it gets that a note names is gone, so
     /// none is written (#864). A size check finds it Missing files.
@@ -373,14 +380,14 @@ fn is_at(file: &std::fs::File, path: &Path) -> bool {
     }
 }
 
-/// Why a file that isn't the one at `path` is refused: another file there is checked; nothing, or
-/// something else, is the size check's.
 /// Whether the gate lets a file be made where nothing was as it was opened, for `want`.
 fn make(want: &Want) -> May {
     let note = if want.noted.is_some() { Noted::Differs } else { Noted::None };
     gate::may(Act::Make, &gate::File { note, at: There::Nothing, gone: want.gone }, false)
 }
 
+/// Why a file that isn't the one at `path` is refused: another file there, or none where one is open,
+/// is checked again; something else is the size check's.
 fn there(path: &Path) -> Refused {
     match std::fs::symlink_metadata(path) {
         Ok(m) if m.is_file() => Refused::Changed,
@@ -804,6 +811,23 @@ mod tests {
         assert!(slots.take_made().is_empty());
         std::fs::write(dir.path("b"), [5; 8]).unwrap();
         assert_eq!(slots.grant(1, &noted), Err(Refused::Changed), "one put there since");
+        // The file the check read, noted, renamed away since (a folder above it, say): gone too.
+        std::fs::rename(dir.path("a"), dir.path("moved")).unwrap();
+        assert_eq!(slots.grant(0, &noted), Err(Refused::Gone), "the one the check read");
+        assert!(!dir.path("a").exists() && !write(&handle, 0, 1), "not made");
+    }
+
+    /// #983: the file the check read, of the person's (no note names it), gone from its path since:
+    /// nothing's there, so the torrent's own is made, as one that wasn't there (rule 3).
+    #[test]
+    fn a_grant_makes_again_a_file_of_the_persons_the_check_read_once_it_went() {
+        let dir = Dir::new();
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let handle = closed(&dir, &slots);
+        std::fs::remove_file(dir.path("a")).unwrap();
+        slots.grant(0, &unnoted(&dir, 8)).unwrap();
+        assert!(write(&handle, 0, 1));
+        assert_eq!(std::fs::read(dir.path("a")).unwrap(), [1, 0, 0, 0, 0, 0, 0, 0], "made, of its length");
     }
 
     /// The grant refuses what isn't the file the check read, or isn't the torrent's to write.
@@ -823,8 +847,6 @@ mod tests {
             std::fs::rename(d.path("new"), d.path("a")).unwrap();
         };
         assert_eq!(refused(&replaced, 0, false), (Err(Refused::Changed), Some(vec![5; 8])), "another file at its path");
-        let gone = |d: &Dir| std::fs::rename(d.path("a"), d.path("moved")).unwrap();
-        assert_eq!(refused(&gone, 0, false).0, Err(Refused::Changed), "renamed away, a folder above it say");
         let put = |d: &Dir| std::fs::write(d.path("b"), [5; 8]).unwrap();
         assert_eq!(refused(&put, 1, false).0, Err(Refused::Changed), "one put where none was");
         let longer = |d: &Dir| std::fs::OpenOptions::new().append(true).open(d.path("a")).unwrap().write_all_at(&[9], 8).unwrap();

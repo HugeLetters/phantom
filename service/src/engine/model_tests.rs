@@ -4957,6 +4957,20 @@ fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
     <EngineModel as StateMachineTest>::teardown(sut, model);
 }
 
+/// #983 (`cc d9d40c5d…`): a file of the person's taken as it was at a Move's target (Use existing)
+/// doesn't match, and the person deletes it: the torrent is free to download its own (rule 3). Resumed,
+/// it starts and makes the file again. The grant took the file its check had read, now gone, for another
+/// file at the path and checked the torrent in full, which the held checks kept at Checking.
+#[test]
+fn a_resume_after_the_persons_file_taken_at_a_move_went_downloads_without_a_check() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Burst(vec![PutAway { pack: 0, file: 0, what: OnDisk::Other }, MoveAnswered { id: 0, choice: proto::Clash::UseExisting }]),
+        Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Resume(0)]),
+    ]);
+}
+
 /// #973 (`cc 770a5be3…`): a torrent at Files don't match for file 0, edited in place while its
 /// destination was away, has file 1 replaced by hand, then file 0 moved to a held Trash. Set Off,
 /// file 0 no longer stops it, as with a priority set Off: it waits for the let-go that adds it back,
