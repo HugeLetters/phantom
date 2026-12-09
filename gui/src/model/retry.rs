@@ -50,6 +50,38 @@ pub fn command(s: &Phantom, ids: &[TorrentId], action: Action) -> NoticeAction {
     .shown_while(move |s| !applicable(s, &listed, action).is_empty())
 }
 
+/// Remove for the torrents of `ids` whose Delete found no Trash on their drive: the torrent leaves the
+/// list and its files stay, as any Remove does. Offered while the service lists Remove for one.
+pub fn remove(s: &Phantom, ids: &[TorrentId]) -> NoticeAction {
+    let run = torrents(s, ids);
+    let listed = run.clone();
+    NoticeAction::new(client::display::app::remove_keeping_files(), move |s: &mut Phantom| {
+        let ids = applicable(s, &run, Action::Remove);
+        remove_ids(s, ids, false);
+    })
+    .once()
+    .shown_while(move |s| !applicable(s, &listed, Action::Remove).is_empty())
+}
+
+/// Try again for an undo the connection failed: the same entry of the undo stack, taken again as its
+/// Undo or ⌘Z takes it. Offered while the app still lists it untaken.
+pub fn undo(seq: u64) -> NoticeAction {
+    NoticeAction::new(client::display::app::try_again(), move |s: &mut Phantom| crate::changes::press_action(s, seq))
+        .once()
+        .shown_while(move |s| s.changes.state.can_press_action(seq))
+}
+
+/// Try again for a setting the service couldn't change: the same setting sent again, as a change
+/// by hand is. Not offered once the service holds that value.
+pub fn setting(setting: proto::Setting) -> NoticeAction {
+    let held = setting.clone();
+    NoticeAction::new(client::display::app::try_again(), move |s: &mut Phantom| {
+        crate::model::send_setting(s, setting.clone(), |_| {});
+    })
+    .once()
+    .shown_while(move |s| !s.service_settings.as_ref().is_some_and(|now| crate::model::settings::holds(now, &held)))
+}
+
 /// Try again for the adds that failed: each goes to the service as it went before, into the folder
 /// chosen for it, if one was.
 pub fn add(adds: Vec<Asked>) -> NoticeAction {

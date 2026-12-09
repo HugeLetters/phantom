@@ -901,8 +901,10 @@ pub fn ask_undo(s: &mut Phantom, seq: u64, took: Took) {
             }
             Err(e) => refused_asked(s, vec![seq], e),
         }
+        // Not refused: the connection failed, so the entry stays, and Try again takes it again.
+        let again = matches!(&answer, Err(e) if !matches!(e, client::Failure::Refused(_)));
         for notice in undo_notices(&answer, &s.undos) {
-            s.bar.tell(notice);
+            s.bar.tell(if again { notice.with_actions(vec![retry::undo(seq)]) } else { notice });
         }
         took(s, entry, tx);
     }));
@@ -1062,6 +1064,15 @@ fn command_holding(
                 s.torrents.iter().find(|t| t.id == id).map_or_else(|| display::app::unnamed_torrent(id), |t| t.display_name().to_owned())
             };
             let failed_ids: Vec<TorrentId> = failed.iter().map(|(id, _)| *id).collect();
+            // Delete found no Trash on their drive: Remove is the way out that keeps the files.
+            let trashless: Vec<TorrentId> = failed
+                .iter()
+                .filter(|(_, e)| {
+                    matches!(e, client::Failure::Refused(proto::Refusal::Torrent { why: proto::TorrentRefusal::NotTrashed { kept, .. }, .. })
+                        if !kept.is_empty() && display::torrents::no_trash(kept))
+                })
+                .map(|(id, _)| *id)
+                .collect();
             let failed: Vec<AddFailure> = failed
                 .iter()
                 .map(|(id, e)| {
@@ -1083,6 +1094,7 @@ fn command_holding(
             };
             let again = match action {
                 Action::Rename => rename_buttons,
+                Action::Delete if !trashless.is_empty() => vec![retry::command(s, &failed_ids, action), retry::remove(s, &trashless)],
                 Action::Pause | Action::Resume | Action::Delete => vec![retry::command(s, &failed_ids, action)],
                 Action::Check
                 | Action::CancelCheck
@@ -1355,7 +1367,7 @@ pub fn sort_files(details: &mut Details, column: &str, dir: SortDir) {
 /// since the main window has the service.
 pub fn send_setting(s: &mut Phantom, setting: proto::Setting, told: impl FnOnce(&mut Phantom) + Send + 'static) {
     let by = crate::changes::sent(s, setting.name());
-    let done = settings::answer(settings::Row::Service(setting.name()));
+    let done = settings::answer(settings::Row::Service(setting.name()), Some(setting.clone()));
     s.service.set_setting(
         setting,
         Some(by),

@@ -239,6 +239,10 @@ impl MemoryService {
 
     /// Undo: the top step at once, whatever runs, as the engine's.
     pub(super) fn undo(&mut self, done: Done<Result<Undone, Failure>>) {
+        if self.lost_undos > 0 {
+            self.lost_undos -= 1;
+            return self.ready.push((answer(done, Err(Failure::Lost(client::connection::Lost::StoppedEarly))), 0.0));
+        }
         let Some(top) = self.undo.top().cloned() else {
             return self.ready.push((answer(done, Err(Failure::Refused(Refusal::NothingToUndo))), 0.0));
         };

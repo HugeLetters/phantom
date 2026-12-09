@@ -865,12 +865,17 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-setting-failed", |s| {
         s.service = Box::new(demo_service());
         let list = display::notice::Listing::new("Listen port", display::sentence("the torrents didn't start again"));
-        s.bar.tell(
-            Notice::error(display::settings::setting_not_changed())
-                .with_listing(list)
-                .with_actions(vec![model::retry::open_settings("listen_port")]),
-        );
+        s.bar.tell(Notice::error(display::settings::setting_not_changed()).with_listing(list).with_actions(vec![
+            model::retry::setting(proto::Setting::ListenPort(std::num::NonZeroU16::new(40001))),
+            model::retry::open_settings("listen_port"),
+        ]));
     }),
+    // A Delete the drive's missing Trash refused (#367): Try again, Remove; the -before one has neither.
+    ("notice-delete-no-trash", |s| no_trash_notice(s, true)),
+    ("notice-delete-no-trash-before", |s| no_trash_notice(s, false)),
+    // An undo the connection failed: Try again; the -before one has none.
+    ("notice-undo-failed", |s| undo_failed_notice(s, true)),
+    ("notice-undo-failed-before", |s| undo_failed_notice(s, false)),
     // A failed Open of a file of torrent 1: Show folder, then Check.
     ("notice-open-check", |s| {
         struct NotThere;
@@ -1551,4 +1556,24 @@ fn undone(s: &mut Phantom, stayed: Option<proto::Stayed>) {
     if has_stayed {
         s.bar.press();
     }
+}
+
+/// A Delete refused for want of a Trash on torrent 1's drive, with its buttons or without.
+fn no_trash_notice(s: &mut Phantom, buttons: bool) {
+    listed(s, demo_service());
+    let list = notice::Listing::of_entries([("Big Buck Bunny (2008)", &"The drive has no Trash".into())]);
+    let actions =
+        if buttons { vec![model::retry::command(s, &[1], proto::Action::Delete), model::retry::remove(s, &[1])] } else { Vec::new() };
+    s.bar.tell(Notice::error(display::commands_failed(proto::Action::Delete, 1, 1)).with_listing(list).with_actions(actions));
+}
+
+/// An undo whose connection failed, with Try again or without. The entry is the app's own, listed.
+fn undo_failed_notice(s: &mut Phantom, buttons: bool) {
+    listed(s, demo_service());
+    s.table.select("4");
+    model::remove_selected(s, false);
+    let seq = s.undo.iter().map(|u| u.seq).max().unwrap_or(1);
+    let list = notice::Listing::new("", display::sentence("the connection to the service was lost"));
+    let actions = if buttons { vec![model::retry::undo(seq)] } else { Vec::new() };
+    s.bar.tell(Notice::error(display::undo::undo_failed()).with_listing(list).with_actions(actions));
 }
