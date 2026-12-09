@@ -69,9 +69,44 @@ pub(crate) struct Running {
     listening_on: NonZeroU16,
     /// The port setting it was started with, as clients see it.
     listen_port: proto::ListenPort,
+    /// How many requests hold this engine now ([`Lease`]), for a restart to wait on.
+    leases: watch::Sender<usize>,
+}
+
+/// How long a restart for new settings waits for the requests on the engine it stops: they're short,
+/// so this is only for one that hangs.
+const LEASES_WITHIN: Duration = Duration::from_secs(30);
+
+/// A request's hold on the engine it runs on: a restart waits until every one is dropped.
+pub(crate) struct Lease {
+    running: Arc<Running>,
+}
+
+impl Lease {
+    fn new(running: Arc<Running>) -> Self {
+        running.leases.send_modify(|held| *held += 1);
+        Self { running }
+    }
+}
+
+impl std::ops::Deref for Lease {
+    type Target = Running;
+    fn deref(&self) -> &Running {
+        &self.running
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.running.leases.send_modify(|held| *held -= 1);
+    }
 }
 
 impl Running {
+    fn new(engine: Engine, listening_on: NonZeroU16, listen_port: proto::ListenPort) -> Self {
+        Self { engine, listening_on, listen_port, leases: watch::channel(0).0 }
+    }
+
     /// Starts the engine as `settings` say, deciding the port ([`settings::start_listening`]),
     /// with the Moves the engine before it didn't start (a restart for new settings) waiting their
     /// turn. A port newly picked is in `settings` once it has started, not saved: the caller keeps
@@ -95,13 +130,13 @@ impl Running {
         engine.set_default_destination(settings.default_destination.clone()).await;
         engine.resume(carried).await;
         settings.listen_port = setting;
-        Ok(Self { engine, listening_on: port, listen_port })
+        Ok(Self::new(engine, port, listen_port))
     }
 }
 
 /// What the settings' actor asks of the service: all it reaches of it.
 impl Effects for Service {
-    fn engine(&self) -> impl Future<Output = Result<Arc<Running>, Refusal>> + Send {
+    fn engine(&self) -> impl Future<Output = Result<Lease, Refusal>> + Send {
         self.running()
     }
 
@@ -148,7 +183,7 @@ impl Service {
 
     /// The engine, for a request that needs it: at once, or once a restart is over; refused once
     /// the service is stopping.
-    pub(crate) async fn running(&self) -> Result<Arc<Running>, Refusal> {
+    pub(crate) async fn running(&self) -> Result<Lease, Refusal> {
         let mut lifetime = self.lifetime.clone();
         loop {
             let admitted = lifetime::admit(&lifetime.borrow_and_update(), Needs::Engine);
@@ -157,7 +192,7 @@ impl Service {
                 // Between the state and the slot, a restart may just have taken it.
                 Admit::Now => {
                     if let Some(running) = self.running.borrow().clone() {
-                        return Ok(running);
+                        return Ok(Lease::new(running));
                     }
                 }
                 Admit::Wait => {}
@@ -193,10 +228,8 @@ impl Service {
             Some(old) => {
                 // Cancel move is its to answer from the moment it's out of `running`.
                 self.stopping.send_replace(Some(old.clone()));
-                let deadline = Instant::now() + Duration::from_secs(30);
-                while Arc::strong_count(&old) > 2 && Instant::now() < deadline {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                let mut idle = old.leases.subscribe();
+                let _ = tokio::time::timeout(LEASES_WITHIN, idle.wait_for(|held| *held == 0)).await;
                 let carried = old.engine.stop_to_restart().await;
                 self.stopping.send_replace(None);
                 carried
@@ -828,8 +861,24 @@ mod set_tests {
         .await
         .unwrap();
         let port = NonZeroU16::new(51413).unwrap();
-        let running = Arc::new(Running { engine, listening_on: port, listen_port: proto::ListenPort::Picked(port) });
+        let running = Arc::new(Running::new(engine, port, proto::ListenPort::Picked(port)));
         (service(dir, State::Idle { since: Instant::now() }, Some(running.clone())), running)
+    }
+
+    /// A restart waits for the requests that hold the engine, and goes on the moment the last lets go.
+    #[tokio::test]
+    async fn a_restart_waits_until_the_last_request_lets_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (service, running) = with_engine(dir.path()).await;
+        let (first, second) = (service.running().await.unwrap(), service.running().await.unwrap());
+        let mut idle = running.leases.subscribe();
+        assert_eq!(*idle.borrow(), 2);
+        drop(first);
+        assert!(tokio::time::timeout(Duration::from_millis(100), idle.wait_for(|held| *held == 0)).await.is_err());
+        let waited = tokio::spawn(async move { idle.wait_for(|held| *held == 0).await.map(|_| ()) });
+        drop(second);
+        tokio::time::timeout(Duration::from_secs(20), waited).await.expect("it went on at the last drop").unwrap().unwrap();
+        let _ = (service, running);
     }
 
     /// A restart whose engine doesn't start keeps nothing of that start: `settings.json`'s port
@@ -967,7 +1016,7 @@ mod set_tests {
                     .await
                     .unwrap();
                     let port = NonZeroU16::new(51413).unwrap();
-                    Some(Arc::new(Running { engine, listening_on: port, listen_port: proto::ListenPort::Picked(port) }))
+                    Some(Arc::new(Running::new(engine, port, proto::ListenPort::Picked(port))))
                 };
                 let state = if stopping { State::Stopping } else { State::Idle { since: Instant::now() } };
                 let service = service(dir.path(), state, running.clone());
@@ -1024,7 +1073,7 @@ mod set_tests {
                 .await
                 .unwrap();
                 let port = NonZeroU16::new(51413).unwrap();
-                let running = Arc::new(Running { engine, listening_on: port, listen_port: proto::ListenPort::Picked(port) });
+                let running = Arc::new(Running::new(engine, port, proto::ListenPort::Picked(port)));
                 let service = service(dir.path(), State::Idle { since: Instant::now() }, Some(running.clone()));
                 let mut stack: Vec<(SettingName, Settings)> = Vec::new();
                 for step in steps {
@@ -1163,7 +1212,7 @@ mod set_tests {
                 .await
                 .unwrap();
                 let port = NonZeroU16::new(51413).unwrap();
-                let running = Arc::new(Running { engine, listening_on: port, listen_port: proto::ListenPort::Picked(port) });
+                let running = Arc::new(Running::new(engine, port, proto::ListenPort::Picked(port)));
                 let service = service(dir.path(), State::Idle { since: Instant::now() }, Some(running.clone()));
                 for step in steps {
                     let before = service.rules();
@@ -1375,7 +1424,7 @@ mod reach_tests {
         .await
         .unwrap();
         let port = NonZeroU16::new(51413).unwrap();
-        let running = Arc::new(Running { engine, listening_on: port, listen_port: proto::ListenPort::Picked(port) });
+        let running = Arc::new(Running::new(engine, port, proto::ListenPort::Picked(port)));
         set_tests::service(dir, State::Idle { since: Instant::now() }, Some(running))
     }
 
