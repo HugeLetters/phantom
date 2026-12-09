@@ -9,10 +9,10 @@
 use std::path::{Path, PathBuf};
 
 use ::undo::{Part, What};
+use lifecycle::Event;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, ladder};
-use lifecycle::{Event, Phase};
-use proto::{AbsolutePath, Action, TorrentCommand, TorrentId, TorrentRefusal};
+use proto::{AbsolutePath, Action, TorrentId, TorrentRefusal};
 
 use super::MemoryService;
 
@@ -108,18 +108,6 @@ impl MemoryService {
         }
         self.refresh(id);
         self.changed = true;
-    }
-
-    /// Whether the top of the stack is a committed Rename whose torrent is moving now, or has a Move
-    /// waiting its turn: its undo would wait for the move, so it's refused instead.
-    pub(super) fn busy_rename(&self) -> bool {
-        let Some(done) = self.undo.top().and_then(|p| p.done.as_ref()) else { return false };
-        done.values().filter(|left| left.renamed.is_some()).any(|left| {
-            let id = left.info.id;
-            let moving = self.machines.get(&id).is_some_and(|m| matches!(m.state.phase, Phase::Moving { .. }));
-            let lane = self.undo.lanes.get(&id).into_iter().flatten().filter_map(|s| self.undo.steps.get(s));
-            moving || lane.into_iter().any(|s| matches!(s.what, What::Command(TorrentCommand::Move { .. })))
-        })
     }
 
     /// Whether a Remove or a Delete of torrent `id` waits behind step `seq`: a Rename waiting for it

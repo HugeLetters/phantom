@@ -494,14 +494,10 @@ impl Actor {
         if command == TorrentCommand::CancelMove {
             let mut failed = Vec::new();
             for id in ids {
-                // Behind a Move waiting on its lane, an undo leaves the Move to cancel.
-                let refused = match (self.shown(id).is_some(), view::put_back_why(self.steps.machine(), id)) {
-                    (false, _) => Some(Refusal::NotInList),
-                    (true, Some(Refusal::BeingPutBack)) => Some(Refusal::BeingPutBack),
-                    (true, _) if self.dequeue_move(id, proto::NotMoved::Cancelled) => None,
-                    (true, _) => Some(Refusal::NotWaitingToMove),
-                };
-                failed.extend(refused.map(|why| (id, Failure::torrent(id, why))));
+                match view::cancel_move_refusal(self.steps.machine(), self.shown(id).is_some(), id) {
+                    Some(why) => failed.push((id, Failure::torrent(id, why))),
+                    None => drop(self.dequeue_move(id, proto::NotMoved::Cancelled)),
+                }
             }
             drop(reply.send(failed));
             return self.run_steps().await;
@@ -911,25 +907,14 @@ impl Actor {
     /// Undo ([`Steps::undo`]): the client hears once it's back, or why not. A Rename's whose
     /// torrent is moving to another folder now is refused rather than wait for the move (#331).
     pub(super) async fn undo(&mut self, reply: UndoReply) {
-        let answers = match self.busy_rename() {
+        let moving = |id| self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. }));
+        let answers = match ::undo::rename_would_wait(self.steps.machine(), moving) {
             true => self.steps.refuse(reply, proto::CantUndo::Busy),
             false => self.steps.undo(reply),
         };
         self.save_undo();
         self.deliver(answers);
         self.run_steps().await;
-    }
-
-    /// Whether the top of the stack is a committed Rename whose torrent is moving now, or has a Move
-    /// waiting its turn on its lane: its undo would wait for the move.
-    fn busy_rename(&self) -> bool {
-        let machine = self.steps.machine();
-        let Some(done) = machine.top().and_then(|p| p.done.as_ref()) else { return false };
-        done.values().filter(|e| matches!(e.back, Back::Renamed { .. })).any(|e| {
-            let moving = self.torrents.get(&e.id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. }));
-            let lane = machine.lanes.get(&e.id).into_iter().flatten().filter_map(|s| machine.steps.get(s));
-            moving || lane.into_iter().any(|s| matches!(s.what, What::Command(TorrentCommand::Move { .. })))
-        })
     }
 
     /// Aborts running action `seq`: each part stops after the item in flight, and then it's rolled back.

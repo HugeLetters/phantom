@@ -919,6 +919,17 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
     }
 }
 
+/// Whether the top of the stack is a committed Rename whose torrent is `moving` now, or has a Move
+/// waiting its turn on its lane: its undo would wait for the move, so it's refused instead (#331).
+/// The engine's and the fake's.
+pub fn rename_would_wait<R, E: Undoes, C: Serial>(state: &State<R, E, C>, moving: impl Fn(TorrentId) -> bool) -> bool {
+    let Some(done) = state.top().and_then(|p| p.done.as_ref()) else { return false };
+    done.values().map(Undoes::named).filter(|(action, _)| *action == proto::UndoAction::Rename).any(|(_, torrent)| {
+        let lane = state.lanes.get(&torrent.id).into_iter().flatten().filter_map(|s| state.steps.get(s));
+        moving(torrent.id) || lane.into_iter().any(|s| matches!(&s.what, What::Command(c) if c.serial()))
+    })
+}
+
 /// Whether the files a Move to Trash moved can be put back into a torrent that's `torrent` now
 /// (its lifecycle; `None`: not in the list): the torrent must be one moving files to the Trash would do
 /// something to now, and its destination reachable. Nothing is found by looking at the disk here;
