@@ -8797,10 +8797,11 @@ fn a_place_cut_short_by_a_crash_is_put_back_or_finished_at_the_start() {
     replay(&[Add { pack: Some(0), paused: false }, PlaceCrashed { id: 0, files: vec![1, 2], once_moved: true }, Undo]);
 }
 
-/// #773 (`cc 3e6976e9…`, PR #1030's Long runs), failing until fixed: a Place of a torrent at Files don't match,
-/// another of its files just moved in Finder (gone), ends in Phantom's own full check (`lifecycle::moved`),
-/// which finds nothing of the gone file and drops its pieces. Placed where it went (Q2), it's used as it
-/// is with none had, and downloaded again. The model keeps it Missing files, unchecked (ADR 0014).
+/// #773 cause 6 (`cc 3e6976e9…`, PR #1030's Long runs): a Place of a torrent at Files don't match, another
+/// of its files just moved in Finder (gone), ended in Phantom's own full check (`lifecycle::moved`), which
+/// found nothing of the gone file and dropped its pieces: placed where it went (#358 Q2), it was downloaded
+/// again. A move's end now checks nothing while a file a note names is gone: Missing files, keeping what
+/// was had (ADR 0014).
 #[test]
 fn a_place_finished_at_the_start_after_another_beside_the_persons_file() {
     use Step::*;
