@@ -46,7 +46,7 @@ impl Ui {
                 }
                 enter
             })
-            .size(20.0, 20.0)
+            .size(self.spacing.dismiss, self.spacing.dismiss)
             .mt(-2.0)
             .mr(-2.0);
         let title = text(title.to_owned()).key(format!("{key}-title")).font(k.ty.ui_medium.lh(20.0)).color(c.text_base).wrap();

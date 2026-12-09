@@ -5,6 +5,7 @@ use rune::{El, Tx, text};
 use rune_kit::ButtonVariant;
 
 use super::{Ui, keyed};
+use crate::theme::Colors;
 
 pub struct Button<'a> {
     ui: &'a Ui,
@@ -158,7 +159,7 @@ impl Button<'_> {
                     .gap(gap)
                     .center_y()
                     .child(text(label).font(font).color(ink))
-                    .child(text(hint).key("notice-action-hint").font(muted).color(ink.alpha(0.6)))
+                    .child(text(hint).key("notice-action-hint").font(muted).color(ink.alpha(Colors::HINT_INK)))
             });
         }
         if self.muted {
