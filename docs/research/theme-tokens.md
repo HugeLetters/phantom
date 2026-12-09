@@ -82,7 +82,7 @@ Springs: `overlay` (palette, dialog, sheet scrim and layer: 4 uses), `control` (
 2. **Colors outside the palette:** `color_picker.rs` draws the picked-mark ring in `Color::WHITE` with a `BLACK@.45` shadow, and the button's hint is `ink.alpha(.6)` (`button.rs`). Fine for a picker (the mark must show on any color), but they don't follow a theme.
 3. **Lengths that are not `Spacing`:** four `.px/.mx` literals (`notice.rs` 9, `table.rs` 1, `sheet.rs` 8) and sized literals: `sheet.rs` `h(28.0)` ×3 (equal to `row` but spelled out), `min_h(36.0)`, `min_h(44.0)`; `notice.rs` `h(16)`, `min_w(26)`; `dialog.rs` `size(20, 20)`; `palette.rs` 14 (icon). 77 `const …: f32` in `ui/` (palette widths, notice tail, picker, sheet chips…) are fixed dimensions of a block, not scale steps; a theme can't change them without overriding the block.
 4. **Motion not in `motion`:** the disabled opacity (`DISABLED` 0.5, `table.rs`), the group fade (`group_opacity(0, 1)`, `sheet.rs`), and `model::settings::size::SETTLE` (a wake-after timer in `views/settings.rs`) are constants.
-5. **Recipes by Tone in code, not settings:** `Colors::of` has `if k.dark` ×5 and `colors.rs` has `LIGHT`/`DARK` factors. That is the right home for it (a theme decides), but a person can't change a factor; a person can only replace a base or a derived color.
+5. **Recipes by Tone in code, not settings:** `Colors::of` has `if k.dark` ×7 and `colors.rs` has `LIGHT`/`DARK` factors. That is the right home for it (a theme decides), but a person can't change a factor; a person can only replace a base or a derived color.
 
 ### 3.2 What a setting can't reach without a change of interface
 
@@ -153,7 +153,7 @@ Both use **the same stored value**: `setting.rs` `Rgb` = `Srgb([u8;3])` or `P3(P
 | A derived color that is itself P3 (a tint of a P3 accent) | **Yes.** `apply` computes in Rune's sRGB-linear `Color`, and `Rgb::of` returns an sRGB `Rgb`; derivation in an extended range lands with #470. |
 | Corners, Motion, Spacing | **No.** They don't touch a color. |
 
-The seam that keeps the two apart: **`colors.rs` never matches on `Rgb`'s variants or reads its bytes**, only `color()`, `of()`, `hex()`/`text()` and `Resolved::set_color`. P3 then lands inside `Rgb`, `oklab`, Rune's color space and the picker, with no change to the rules or the settings. A check for that: a grep in review that `phantom/colors.rs` has no `Rgb::Srgb` / `Rgb::P3`.
+The seam that keeps the two apart: **`colors.rs` never matches on `Rgb`'s variants or reads its bytes**, only `color()`, `of()`, `hex()`/`text()` and `Resolved::set_color`. P3 then lands inside `Rgb`, `oklab`, Rune's color space and the picker, with no change to the rules or the settings. A check for that: a grep in review that `phantom/colors.rs` has no `Rgb::Srgb` / `Rgb::P3` outside its tests (true today).
 
 ## 6. What I'd decide next (for the stills step)
 
