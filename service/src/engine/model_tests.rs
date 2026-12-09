@@ -1645,6 +1645,7 @@ impl Model {
         let held = self.held && !files.is_empty();
         let previous: Vec<(usize, bool)> = files.iter().map(|&f| (f, p.off[f])).collect();
         let live = matches!(p.status(), Status::Seeding | Status::Downloading);
+        let stopped = !p.dont_match.is_empty();
         let changed = files.iter().any(|&f| !p.off[f]);
         let replaced: [bool; FILES] =
             std::array::from_fn(|f| self.disk[pack][f] != OnDisk::Absent && p.open[f] != Some(self.inodes[pack][f]));
@@ -1661,7 +1662,11 @@ impl Model {
         }
         // Set Off as a priority is (#477): running, the new choice is handed to librqbit once its files
         // are granted, and one a file replaced by hand isn't the one its check read, so it's checked again.
-        if live && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
+        // So is one this frees from Files don't match while the Trash is held, if none of the files going
+        // had pieces: no let-go to wait for (rule 6, as in `grant_running`), it starts at once, and its
+        // grant refuses the file (#773 `05d99391`).
+        let freed = held && stopped && p.dont_match.is_empty() && !files.iter().any(|&f| p.have[f].any());
+        if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
             p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
         }
         let mut run =
@@ -5679,6 +5684,40 @@ fn a_move_to_trash_while_files_dont_match_checks_a_file_put_back_by_hand() {
         Add { pack: Some(1), paused: false },
         PutBackByHand { pack: 1, file: Some(0) },
         TrashFiles { id: 2, files: vec![2] },
+    ]);
+}
+
+/// #773 (`cc 05d99391…`): `c2abe3ae`'s shape with the Trash held. A torrent at Files don't match
+/// (file 2 the person's), its file 0, which Phantom made, written back by hand (not the file the check
+/// read); then file 2 is moved to a held Trash. Set Off, it had none of it, so no let-go adds the
+/// torrent back: it starts, the grant refuses file 0 as changed, and it's checked again, which finds
+/// file 0 the torrent's (rule 2). The model let it run unchecked, file 0 left as the person's.
+#[test]
+fn a_held_move_to_trash_while_files_dont_match_checks_a_file_put_back_by_hand() {
+    use Step::*;
+    replay(&[
+        HoldTrash,
+        Overwrite { pack: 0, file: 2 },
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 0, file: 0 },
+        TrashFiles { id: 0, files: vec![2] },
+    ]);
+}
+
+/// Long runs on #987's first try (`cc f1dcfc76…`): a downloading torrent's file 1 put back by hand,
+/// then file 0 moved to a held Trash. Set Off, the torrent is checked again for file 1 once (#477),
+/// before file 0 goes; nothing checks it a second time.
+#[test]
+fn a_held_move_to_trash_of_a_running_torrent_checks_a_file_put_back_by_hand_once() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Add { pack: None, paused: false },
+        Delete(0),
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 0, file: 1 },
+        HoldTrash,
+        TrashFiles { id: 2, files: vec![0] },
     ]);
 }
 
