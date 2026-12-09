@@ -259,7 +259,7 @@ impl Actor {
         // pieces hold is a piece of its own.
         let (had, shared) = (handle.stats().file_progress, info.shared_bytes());
         let whole = |i: usize| !info.files[i].padding && had.get(i).is_some_and(|had| *had > shared[i]);
-        let going = self.file_trashes.get(&id).map(|trashing| trashing.files()).unwrap_or_default();
+        let going = self.work.file_trashes.get(&id).map(|trashing| trashing.files()).unwrap_or_default();
         let gone = |i: usize| !torrent.there.contains(&i) || going.contains(&i);
         (0..info.files.len()).filter(|&i| !torrent.record.gets(i) && gone(i) && whole(i)).collect()
     }
@@ -309,7 +309,7 @@ impl Actor {
         // Not while its files go to the Trash or move (a Delete, a Move, a Move to Trash): what's read then
         // is dropped ([`Actor::off_read`]), so a step waiting for it would read again for ever, and a stub
         // made meanwhile would be left in its folder. The size check after a Move to Trash reads them.
-        if self.file_trashes.contains_key(&id)
+        if self.work.file_trashes.contains_key(&id)
             || self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }))
         {
             return;
@@ -364,7 +364,7 @@ impl Actor {
             self.hooks.off_read_came += 1;
         }
         // Its files going to the Trash or moving: the stub it made goes, as it isn't the torrent's yet.
-        if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.file_trashes.contains_key(&id) {
+        if matches!(torrent.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }) || self.work.file_trashes.contains_key(&id) {
             if let Some(read) = &read {
                 drop_stub(read);
             }

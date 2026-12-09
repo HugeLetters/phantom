@@ -55,7 +55,7 @@ impl Actor {
     /// others.
     pub(super) async fn trash_files(&mut self, id: TorrentId, seq: u64, indices: Vec<usize>) {
         if let Err(e) = self.start_trashing_files(id, seq, indices).await {
-            self.file_trashes.remove(&id);
+            self.work.file_trashes.remove(&id);
             self.step_ended(seq, id, Over::Failed, Err(e));
         }
     }
@@ -94,14 +94,14 @@ impl Actor {
         // Off first: a file that goes while it's Normal would make the torrent Missing files.
         let chosen_indices: Vec<usize> = previous.iter().map(|(i, _, _)| *i).collect();
         let stop = Arc::new(AtomicBool::new(false));
-        self.file_trashes.insert(id, Pending { seq: step, previous: previous.clone(), notes, stop: stop.clone() });
+        self.work.file_trashes.insert(id, Pending { seq: step, previous: previous.clone(), notes, stop: stop.clone() });
         self.set_priority(id, &chosen_indices, Priority::Off).await?;
         let (trash, progress) = (self.trash.clone(), self.progress.clone());
         // librqbit may be checking it, or still writing: each file moves with none of that under way,
         // and is closed as it goes (`Storage::take`), so nothing reaches it in the Trash.
         let storage = self.guard.storage().clone();
         let files: Vec<(usize, PathBuf)> = previous.iter().map(|(i, _, path)| (*i, path.clone())).collect();
-        self.file_trashing.spawn_blocking(move || {
+        self.work.file_trashing.spawn_blocking(move || {
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let plan = trash::plan_files(&location, &chosen, single);
                 storage.take(&hash, &plan, &files, &trash, |_| progress.made(), &stop)
@@ -127,7 +127,7 @@ impl Actor {
     /// torrent's lane goes on.
     pub(super) async fn files_trashed(&mut self, ended: Ended) {
         let Ended { id, carried: trash::Carried { moved, kept } } = ended;
-        let Some(Pending { seq, previous, notes, .. }) = self.file_trashes.remove(&id) else { return };
+        let Some(Pending { seq, previous, notes, .. }) = self.work.file_trashes.remove(&id) else { return };
         let running = self.action_part(seq, id).cloned();
         // Closed as they went: their pieces are let go of before the step ends, the lane its own.
         self.size_check(id).await;
