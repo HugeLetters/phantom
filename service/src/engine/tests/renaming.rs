@@ -676,7 +676,7 @@ async fn a_one_file_torrents_file_is_closed_as_it_goes_to_the_trash() {
             "one.bin"
         };
         let file = downloads.join(name);
-        let open = super::super::trashed::open_on(&file);
+        let open = super::super::storage::open_on(&file);
         assert!(open() > 0, "renamed {renamed}: open as it seeds");
         engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
         assert!(!file.exists(), "renamed {renamed}: in the Trash");

@@ -61,13 +61,13 @@ impl Actor {
         let layout = record.info.as_ref().and_then(reuse::Layout::of);
         let ToTrash { location, files: paths, single } = to_trash(record).context("a torrent with info has its files")?;
         let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
-        let (trash, trashed) = (self.trash.clone(), self.guard.trashed().clone());
+        let (trash, storage) = (self.trash.clone(), self.guard.storage().clone());
         self.over_trashing.spawn_blocking(move || {
             // The person's copies, open before they go: what still hashes of them is kept (#903).
             let theirs: BTreeMap<usize, std::fs::File> = files.iter().filter_map(|(i, path)| Some((*i, reuse::open(path)?))).collect();
             let matching = layout.as_ref().map(|l| l.matching(&theirs, &paths)).unwrap_or_default();
             let plan = trash::plan_files(&location, &files.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), single);
-            let carried = trashed.take(&hash, &plan, &files, &trash, |_| (), &AtomicBool::new(false));
+            let carried = storage.take(&hash, &plan, &files, &trash, |_| (), &AtomicBool::new(false));
             let went: BTreeSet<PathBuf> = carried.moved.iter().map(|t| t.from.clone()).collect();
             // Made again where the person's went, before anything else can be put there, with the
             // pieces of theirs that still hash.
@@ -155,7 +155,7 @@ impl Actor {
 /// file, open to write.
 fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<(Identity, std::fs::File)> {
     use std::os::unix::fs::OpenOptionsExt;
-    super::super::trashed::make_folders(destination, path.parent()?).ok()?;
+    super::super::storage::make_folders(destination, path.parent()?).ok()?;
     let file = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path).ok()?;
     Some((Identity::of_file(&file)?, file))
 }

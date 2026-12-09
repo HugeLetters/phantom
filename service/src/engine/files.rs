@@ -60,8 +60,8 @@ pub use lifecycle::disk::{Disk, Expected, Found, Stamp};
 
 use super::notes::{self, Identity, Note};
 #[cfg(test)]
-pub use super::trashed::At;
-use super::trashed::{Layout, Trashed};
+pub use super::storage::At;
+use super::storage::{Layout, Storage};
 
 /// Size-checks `files` now: each, and what's at its path, and what its note in `notes` says of it
 /// (#374); `shared`, each one's bytes in pieces it shares with other files, by index.
@@ -222,8 +222,8 @@ pub struct Guard {
     untouched: Arc<Mutex<HashMap<String, Untouched>>>,
     init_in: InitIn,
     /// The files in the Trash, which every storage of Phantom's own reads where they went and keeps
-    /// librqbit off (`trashed.rs`).
-    trashed: Trashed,
+    /// librqbit off (`storage.rs`).
+    storage: Storage,
     /// The places undos are putting files back to, which an add waits for.
     places: super::places::Places,
     /// The one torrent's destination and layout, for its add.
@@ -284,7 +284,7 @@ impl Guard {
         Self {
             untouched: Arc::default(),
             init_in,
-            trashed: Trashed::default(),
+            storage: Storage::default(),
             places: Default::default(),
             layout: None,
             #[cfg(test)]
@@ -304,15 +304,15 @@ impl Guard {
     /// set on a file found in place. Gates add up.
     /// Running `hook` wherever librqbit's storage can be held ([`At`]), after the gates before it.
     #[cfg(test)]
-    pub fn with_hook(self, hook: super::trashed::Hook) -> Self {
-        let before = self.trashed.hook();
-        let both: super::trashed::Hook = Arc::new(move |now| {
+    pub fn with_hook(self, hook: super::storage::Hook) -> Self {
+        let before = self.storage.hook();
+        let both: super::storage::Hook = Arc::new(move |now| {
             if let Some(before) = &before {
                 before(now);
             }
             hook(now);
         });
-        Self { trashed: self.trashed.clone().with_hook(both), ..self }
+        Self { storage: self.storage.clone().with_hook(both), ..self }
     }
 
     /// Counting into `reads` every read librqbit makes of a torrent's files (a check reads piece by
@@ -328,8 +328,8 @@ impl Guard {
 
     #[cfg(test)]
     pub fn with_gate(self, at: At, gate: Arc<Gate>) -> Self {
-        let before = self.trashed.hook();
-        let hook: super::trashed::Hook = Arc::new(move |now| {
+        let before = self.storage.hook();
+        let hook: super::storage::Hook = Arc::new(move |now| {
             if let Some(before) = &before {
                 before(now);
             }
@@ -337,7 +337,7 @@ impl Guard {
                 gate.wait();
             }
         });
-        Self { trashed: self.trashed.clone().with_hook(hook), ..self }
+        Self { storage: self.storage.clone().with_hook(hook), ..self }
     }
 
     /// With every read of a check in full waiting at `gate` while it's held: one of a torrent
@@ -345,25 +345,25 @@ impl Guard {
     /// of what it saved, as it's added back with it, never waits.
     #[cfg(test)]
     pub fn holding_full_checks(self, gate: Arc<Gate>, session: PathBuf) -> Self {
-        let reads_of: super::trashed::ReadsOf = Arc::new(move |hash| {
+        let reads_of: super::storage::ReadsOf = Arc::new(move |hash| {
             if !super::bitv::path(&session, hash).exists() {
                 gate.wait();
             }
         });
-        Self { trashed: self.trashed.clone().with_reads_of(reads_of), ..self }
+        Self { storage: self.storage.clone().with_reads_of(reads_of), ..self }
     }
 
     /// With every read librqbit's storage makes, a sampling of what it saved too, waiting at `gate`
     /// while it's held.
     #[cfg(test)]
     pub fn holding_reads(self, gate: Arc<Gate>) -> Self {
-        let reads_of: super::trashed::ReadsOf = Arc::new(move |_| gate.wait());
-        Self { trashed: self.trashed.clone().with_reads_of(reads_of), ..self }
+        let reads_of: super::storage::ReadsOf = Arc::new(move |_| gate.wait());
+        Self { storage: self.storage.clone().with_reads_of(reads_of), ..self }
     }
 
     /// Keeping what librqbit writes into a file in the Trash in `dir`.
     pub fn keeping_parts_in(self, dir: PathBuf) -> Self {
-        Self { trashed: self.trashed.clone().keeping_parts_in(dir), ..self }
+        Self { storage: self.storage.clone().keeping_parts_in(dir), ..self }
     }
 
     /// The places undos are putting files back to.
@@ -371,9 +371,9 @@ impl Guard {
         &self.places
     }
 
-    /// The files in the Trash ([`Trashed`]).
-    pub fn trashed(&self) -> &Trashed {
-        &self.trashed
+    /// The gate's state: every torrent's open files ([`Storage`]).
+    pub fn storage(&self) -> &Storage {
+        &self.storage
     }
 
     /// For one add of a torrent into `destination`, its files in librqbit's output `folder`, getting
@@ -451,7 +451,7 @@ impl Guard {
         if unavailable(&destination).is_some() {
             return Ok(Box::new(UnavailableStorage));
         }
-        let files = Box::new(self.trashed.storage(hash, layout, destination.to_path_buf()));
+        let files = Box::new(self.storage.files(hash, layout, destination.to_path_buf()));
         Ok(Box::new(Guarded { destination: destination.to_path_buf(), storage: files, init_in: self.init_in.clone() }))
     }
 }

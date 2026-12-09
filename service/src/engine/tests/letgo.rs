@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::actor::letgo::CrashAt;
 use super::super::machine::librqbit::Lib;
-use super::super::trashed::open_on;
+use super::super::storage::open_on;
 use super::*;
 
 /// The item the test's Trash holds of the file named `name`.
@@ -377,7 +377,7 @@ async fn a_let_go_beside_an_off_file_cut_short_hands_librqbit_none_of_its_pieces
     let saved: Arc<Mutex<Option<PathBuf>>> = Arc::default();
     let (held, at) = (gate.clone(), saved.clone());
     // Only a check in full waits: librqbit drops what it saved before one.
-    let hook: super::super::trashed::Hook = Arc::new(move |now| {
+    let hook: super::super::storage::Hook = Arc::new(move |now| {
         let unsaved = at.lock().unwrap().as_ref().is_some_and(|p| !p.exists());
         if now == super::super::files::At::Read && unsaved {
             held.wait();

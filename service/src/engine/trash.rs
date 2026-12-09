@@ -233,7 +233,7 @@ pub fn carry_out_until(plan: &Plan, trash: &Trash, went: impl FnMut(&Trashed), s
 }
 
 /// [`carry_out_until`], each item moving inside `around`, which takes it and may hold something
-/// meanwhile (a Move to Trash holds the torrent's files still, `trashed::Trashed::take`).
+/// meanwhile (a Move to Trash holds the torrent's files still, `Storage::take`, `hold.rs`).
 pub fn carry_out_holding(
     plan: &Plan,
     trash: &Trash,

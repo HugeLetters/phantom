@@ -1,7 +1,7 @@
 //! Which of a torrent's files Phantom has open (#374): nothing of a torrent librqbit doesn't have, so
 //! its drive can be ejected; the same ones across a pause; those at their paths once it's added again.
 
-use super::super::trashed::open_on;
+use super::super::storage::open_on;
 use super::*;
 
 const NAMES: [&str; 3] = ["a.bin", "b.bin", "c.bin"];

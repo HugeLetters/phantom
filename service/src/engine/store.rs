@@ -313,11 +313,11 @@ impl Info {
     }
 
     /// A path of it, inside its destination, that takes a name of Phantom's own there
-    /// ([`super::trashed::phantoms`]): a move's staging. Such a torrent is never added, so it never
+    /// ([`super::storage::phantoms`]): a move's staging. Such a torrent is never added, so it never
     /// shares one.
     pub fn phantoms(&self, magnet_name: Option<&str>) -> Option<PathBuf> {
         let own = self.own_folder(magnet_name).unwrap_or_default();
-        self.files.iter().map(|f| own.join(&f.path)).find(|p| p.components().any(|c| super::trashed::phantoms(c.as_os_str())))
+        self.files.iter().map(|f| own.join(&f.path)).find(|p| p.components().any(|c| super::storage::phantoms(c.as_os_str())))
     }
 
     /// The torrent's own folder in its destination, as librqbit names it: none for one file; its

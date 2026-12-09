@@ -582,7 +582,7 @@ fn copy_noting(
             return Err(Copy::Stopped);
         }
     }
-    super::trashed::grow(&dst, at).map_err(Copy::Write)?;
+    super::storage::grow(&dst, at).map_err(Copy::Write)?;
     // The copy keeps the original's modified time: its note, which follows it, still tells an edit
     // (rule 10's compare, as the torrent is added back).
     if let Ok(modified) = src.metadata().and_then(|m| m.modified()) {

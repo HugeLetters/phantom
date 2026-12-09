@@ -30,8 +30,8 @@ use sha1w::ISha1;
 
 use lifecycle::gate;
 
+use super::storage::Marks;
 use super::store::Info;
-use super::trashed::Marks;
 
 /// What a re-check of some of a torrent's files read ([`Layout::recheck`]).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

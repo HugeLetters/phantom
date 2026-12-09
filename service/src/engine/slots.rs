@@ -184,7 +184,7 @@ impl Slots {
             *slot = Opened::Closed(Some(file));
             return refused;
         }
-        let opened = self.parts.write_into(index, &file).and_then(|_| super::trashed::grow(&file, want.size));
+        let opened = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
         match opened {
             Ok(()) => {
                 *slot = Opened::Open(file);
@@ -279,11 +279,11 @@ pub(super) struct Want {
     pub gone: bool,
 }
 
-/// What the actor knows of a torrent as it asks for its files to be granted ([`Trashed::grant`]):
+/// What the actor knows of a torrent as it asks for its files to be granted ([`Storage::grant`]):
 /// the gate decides from it, per file, what a [`Want`] says, so the rule of when a file is complete
 /// is the gate's. Owned, to go to a blocking task.
 ///
-/// [`Trashed::grant`]: super::trashed::Trashed::grant
+/// [`Storage::grant`]: super::storage::Storage::grant
 pub(super) struct Granting {
     /// Each file's length, and whether it's padding (never granted).
     files: Vec<(u64, bool)>,
@@ -367,7 +367,7 @@ fn waiting<G>(lock: impl Fn() -> std::sync::TryLockResult<G>) -> Result<G, Refus
 /// there since, nor through a link. Its folders too, from `want.destination` down.
 fn made(path: &Path, want: &Want) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    super::trashed::make_folders(&want.destination, path.parent().unwrap_or(path)).map_err(std::io::Error::other)?;
+    super::storage::make_folders(&want.destination, path.parent().unwrap_or(path)).map_err(std::io::Error::other)?;
     std::fs::OpenOptions::new().read(true).write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path)
 }
 
@@ -494,7 +494,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use super::super::trashed::open_on;
+    use super::super::storage::open_on;
     use super::*;
 
     struct Dir(tempfile::TempDir);
