@@ -150,8 +150,8 @@ impl Actor {
     }
 }
 
-/// An empty file made at `path`, with its folders from `destination` down (the trashing tidies a folder
-/// it left empty), never over anything put there since nor through a link: which file it is, and the
+/// An empty file made at `path`, with its folders from `destination` down (a folder the trashing left
+/// empty stays), never over anything put there since nor through a link: which file it is, and the
 /// file, open to write.
 fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<(Identity, std::fs::File)> {
     use std::os::unix::fs::OpenOptionsExt;

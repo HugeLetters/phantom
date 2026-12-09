@@ -999,3 +999,45 @@ fn a_start_forgets_what_librqbit_saved_of_a_torrent_whose_let_go_a_crash_cut_sho
     assert!(!records[0].letting_go, "cleared");
     assert!(super::super::bitv::path(&session, "bb").exists(), "kept");
 }
+
+/// What's in `folder`, by name, or `None` if it isn't there.
+fn entries(folder: &Path) -> Option<Vec<String>> {
+    let mut names: Vec<String> = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    Some(names)
+}
+
+/// #993: a Move to Trash of every file leaves the torrent in the list with its files Off, so its folder
+/// stays, empty (nothing of Phantom's in it, nothing of the person's), and ⌘Z puts every file back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_to_trash_of_every_file_leaves_the_torrents_folder_and_only_it() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let source = valid_pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let pack = dir.path().join("downloads/pack");
+    let before = (std::fs::read(pack.join("a.bin")).unwrap(), std::fs::read(pack.join("b.bin")).unwrap());
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1] }).await.unwrap();
+    until_let_go(&engine, id, 0).await;
+    until_let_go(&engine, id, 1).await;
+    assert_eq!(entries(&pack), Some(vec![]), "the folder stays, with nothing in it");
+    engine.undo().await.unwrap();
+    assert_eq!((std::fs::read(pack.join("a.bin")).unwrap(), std::fs::read(pack.join("b.bin")).unwrap()), before, "⌘Z puts every file back");
+    engine.stop().await;
+}
+
+/// A Delete takes the torrent off the list, so the folder it leaves empty goes (rule 8's tidy).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_of_every_file_tidies_the_torrents_folder_away() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let source = valid_pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let pack = dir.path().join("downloads/pack");
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(engine.listing().await.is_empty());
+    assert_eq!(entries(&pack), None, "the folder went with the torrent");
+    engine.stop().await;
+}
