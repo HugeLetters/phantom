@@ -112,7 +112,7 @@ async fn an_off_file_edited_beside_a_wanted_one_gets_a_stub_and_the_torrent_seed
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shared_piece_counts_against_the_file_that_changed_since_noted() {
     let dir = temp();
-    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (_, chapters), hash, .. } = pack(dir.path()).await;
+    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (_, chapters), .. } = pack(dir.path()).await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![readme], priority: Priority::Normal }).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     settled(&engine).await;
