@@ -428,7 +428,7 @@ impl Actor {
 /// Rule 6: torrent `record`'s files set Off, not stubbed, whose file at their own path isn't the torrent's
 /// as noted ([`gate::off`]): changed since noted, never noted, gone or never there. Read again as it's
 /// added back, one not there has none of its pieces hash, so none is handed back (#773 `76a356ec`).
-pub(super) fn off_to_read(record: &Record) -> BTreeSet<usize> {
+pub(in super::super) fn off_to_read(record: &Record) -> BTreeSet<usize> {
     let own = record.own_paths();
     off_files(record)
         .filter(|&i| {
