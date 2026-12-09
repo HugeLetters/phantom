@@ -193,23 +193,26 @@ impl Still {
     /// example `close:minimize,maximize`) draws that one side's only.
     ///
     /// **A copy of Rune's `ButtonLayout::parse`** (`crates/rune/src/window/titlebar/linux.rs`,
-    /// lines 49–76 at rev `4153603`), which Rune keeps `pub(crate)`. Recheck it when Rune is
+    /// `ButtonLayout::from_sides`, rev `343b304`), which Rune keeps `pub(crate)`. Recheck it when Rune is
     /// updated.
     pub fn gnome(layout: &str) -> Still {
-        fn side(names: &str) -> Vec<&str> {
-            names.split(',').map(str::trim).filter(|n| matches!(*n, "minimize" | "maximize" | "close")).collect()
-        }
-        let (left, right) = layout.split_once(':').map_or((side(layout), Vec::new()), |(l, r)| (side(l), side(r)));
+        let (left, right) = layout.split_once(':').unwrap_or((layout, ""));
+        let mut seen: Vec<&str> = Vec::new();
+        let [left, right] = [left, right].map(|names| {
+            let buttons = names.split(',').map(str::trim).filter(|n| matches!(*n, "minimize" | "maximize" | "close"));
+            buttons
+                .filter(|n| {
+                    !seen.contains(n) && {
+                        seen.push(n);
+                        true
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
         let close = |side: &[&str]| side.contains(&"close");
         let leading = close(&left) || (!close(&right) && left.len() > right.len());
-        let mut seen: Vec<&str> = Vec::new();
-        for name in if leading { left } else { right } {
-            if !seen.contains(&name) {
-                seen.push(name);
-            }
-        }
-        let side = if leading { Side::Left } else { Side::Right };
-        Still { buttons: Buttons { side, width: round_buttons(seen.len()) } }
+        let (side, shown) = if leading { (Side::Left, left) } else { (Side::Right, right) };
+        Still { buttons: Buttons { side, width: round_buttons(shown.len()) } }
     }
 }
 
@@ -241,7 +244,7 @@ impl WindowFrame for Still {
 /// The room `n` of Rune's round buttons take from the window's edge: its padding, a 34 pt cell
 /// each and 3 pt between. **A copy of Rune's `caption::round_width`**
 /// (`crates/rune/src/window/titlebar/caption.rs`, lines 49–53 and the `ROUND_PAD`, `ROUND_CELL`
-/// and `ROUND_GAP` constants at 30–34, rev `4153603`), which is `pub(super)`, at a whole-pixel
+/// and `ROUND_GAP` constants at 30–34, rev `343b304`), which is `pub(super)`, at a whole-pixel
 /// scale (a still's is 2); recheck it when Rune is updated. Only a still uses this: a real
 /// window has Rune's own figure (`Cx::chrome_insets`).
 fn round_buttons(n: usize) -> f32 {
