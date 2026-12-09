@@ -8797,6 +8797,27 @@ fn a_place_cut_short_by_a_crash_is_put_back_or_finished_at_the_start() {
     replay(&[Add { pack: Some(0), paused: false }, PlaceCrashed { id: 0, files: vec![1, 2], once_moved: true }, Undo]);
 }
 
+/// #773 cause 6 (`cc 3e6976e9…`, PR #1030's Long runs): a Place of a torrent at Files don't match, another
+/// of its files just moved in Finder (gone), ended in Phantom's own full check (`lifecycle::moved`), which
+/// found nothing of the gone file and dropped its pieces: placed where it went (#358 Q2), it was downloaded
+/// again. A move's end now checks nothing while a file a note names is gone: Missing files, keeping what
+/// was had (ADR 0014).
+#[test]
+fn a_place_finished_at_the_start_after_another_beside_the_persons_file() {
+    use Step::*;
+    replay(&[
+        Put { pack: 1, file: 0, what: OnDisk::Junk },
+        Add { pack: None, paused: false },
+        Add { pack: Some(1), paused: false },
+        Burst(vec![
+            MoveAside { pack: 1, file: 1 },
+            PutAside { pack: 1, file: 2, what: OnDisk::Other },
+            Place { id: 1, files: vec![0], choice: None },
+        ]),
+        PlaceCrashed { id: 1, files: vec![1], once_moved: true },
+    ]);
+}
+
 /// #358, rule 7, file by file: the torrent's own is carried; a missing one stays missing at its new path;
 /// an Off one only changes its place, and downloads there once Normal; the person's is left where it is,
 /// and the torrent's downloaded at the new path. Each undone.
