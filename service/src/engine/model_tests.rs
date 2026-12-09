@@ -4333,8 +4333,9 @@ impl Sut {
 
     /// Waits for the engine to show what the model says, and fails with the difference if it
     /// doesn't in time. Not while librqbit still reads the saved pieces of a torrent added back with
-    /// them (`Lib::Resuming`, whose row stays as it was), unless checks are held: the step is over
-    /// only once that read is. A file edited after it is the next step's (#773 `cc 16bcbbc3…`).
+    /// them (`Lib::Resuming`, whose row stays as it was): the step is over only once that read is,
+    /// with checks held too, as their gate never holds it. A file changed after it is the next step's
+    /// (#773 `cc 16bcbbc3…`, #950).
     fn settle(&self, model: &Model) {
         let deadline = Instant::now() + SETTLE;
         let resuming = || {
@@ -4345,7 +4346,7 @@ impl Sut {
         loop {
             let seen = self.view();
             let want = model.view_beside(&seen);
-            if seen == want && (model.checks_held || !resuming()) {
+            if seen == want && !resuming() {
                 self.published_is_current();
                 return;
             }
