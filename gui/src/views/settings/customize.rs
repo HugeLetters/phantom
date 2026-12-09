@@ -83,7 +83,7 @@ fn picture(s: &SettingsWindow, icon: &ThemeIcon, half: Appearance, ui: &Ui) -> E
     let tile = el().key(format!("customize-icon-{}-picture", half.key())).size(PREVIEW, PREVIEW).a11y_hidden();
     let tile = match s.app_icon.image_in(icon.id, half) {
         Some(image) => tile.pixels(image.pixels()),
-        None => tile.radius(14.0).fill(ui.tokens().c.layer_02),
+        None => tile.radius(crate::ui::icon_radius(PREVIEW)).fill(ui.tokens().c.layer_02),
     };
     row().py(ui.spacing().s3).child(tile)
 }

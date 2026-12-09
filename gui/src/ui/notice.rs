@@ -71,7 +71,7 @@ impl Ui {
             .h(self.spacing.count_h)
             .min_w(self.spacing.count_min_w)
             .px(self.spacing.count_pad)
-            .radius(8.0)
+            .radius(k.radius.lg.min(self.spacing.count_h / 2.0))
             .center()
             .fill(self.colors.count_fill(tone))
             .child(text(count).key("notice-count-text").font(k.ty.text_xsmall_medium.features("'tnum' 1")).color(ink))
