@@ -1742,7 +1742,7 @@ impl Model {
         while !run.left.is_empty() {
             self.trash_next(id, pack, &mut run);
         }
-        let (answer, entry) = self.trashed_files(id, pack, run);
+        let (answer, entry) = self.trashed_files(id, run);
         if let Some(entry) = entry {
             self.undo.push(entry);
         }
@@ -1779,7 +1779,7 @@ impl Model {
 
     /// A Move to Trash's end: its folder stays (#993), how it's answered, and what undoes it, if it moved
     /// anything.
-    fn trashed_files(&mut self, id: TorrentId, pack: usize, run: TrashRun) -> (Answer, Option<Undo>) {
+    fn trashed_files(&mut self, id: TorrentId, run: TrashRun) -> (Answer, Option<Undo>) {
         let TrashRun { previous, items, moved_as, kept, .. } = run;
         // The torrent stays listed, its files Off: its folder stays too, empty or not (#993).
         let entry = (!items.is_empty()).then(|| {
@@ -2130,7 +2130,7 @@ impl Model {
                 while !run.left.is_empty() {
                     self.trash_next(id, pack, &mut run);
                 }
-                let (answer, entry) = self.trashed_files(id, pack, run);
+                let (answer, entry) = self.trashed_files(id, run);
                 match pending.aborted {
                     true => {
                         // It ends first, as any step on its torrent's lane: what it took is let go of, and
