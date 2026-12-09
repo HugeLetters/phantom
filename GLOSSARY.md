@@ -147,6 +147,12 @@ the rest a hole). It's the torrent's own, noted as any: a Move carries it and a 
 person's file at the file's path is never touched (rule 6).
 _Avoid_: placeholder, part file, sliver file
 
+**Placed file**:
+A torrent's file that Move to Folder… or Rename… put somewhere else inside the torrent's own folder
+(#358). Phantom reads, writes, checks and lists it there, and peers still see the torrent's own layout.
+Its place is relative to the torrent's own folder, so a Move or Rename of the torrent carries it along.
+Its stub, if it has one, stays at its info's path in Phantom's folder.
+_Avoid_: renamed file, mapped file
 **Move to Trash**:
 Set the chosen files of a torrent that are on disk to Off, then move them to the Trash (⌘⌫ with
 the file list focused, or in the file menu, which offers it while a chosen file is on disk). Off

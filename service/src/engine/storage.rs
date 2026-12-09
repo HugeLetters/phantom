@@ -422,40 +422,34 @@ pub struct Layout {
     folder: PathBuf,
     /// The files it gets (those Normal); `None`: all of them.
     normal: Option<Arc<BTreeSet<usize>>>,
-    /// The name of a torrent of one file's file, renamed (#331): librqbit names it as its info does.
-    one_file: Option<PathBuf>,
-    /// The stubbed files' stubs in Phantom's folder, by index ([`super::store::Record::stub_path`]): where
-    /// librqbit reads and writes them instead of at their own paths.
-    stubs: Arc<BTreeMap<usize, PathBuf>>,
+    /// Each file's path, by librqbit's index, whatever librqbit calls it: as the record has it
+    /// ([`super::store::Record::paths`]: a torrent of one file renamed (#331), a file placed (#358), a
+    /// stub). None given: as the info names it, in `folder`.
+    paths: Arc<Vec<PathBuf>>,
+    /// The files at their stubs in Phantom's folder ([`super::store::Record::stub_path`]), read and
+    /// written instead of at their own paths.
+    stubbed: Arc<BTreeSet<usize>>,
 }
 
 impl Layout {
     pub fn new(folder: PathBuf, normal: Option<&[usize]>) -> Self {
-        Self { folder, normal: normal.map(|n| Arc::new(n.iter().copied().collect())), one_file: None, stubs: Arc::default() }
+        Self { folder, normal: normal.map(|n| Arc::new(n.iter().copied().collect())), paths: Arc::default(), stubbed: Arc::default() }
     }
 
-    /// Its stubbed files at their stubs, by index.
-    pub fn stubbed(mut self, stubs: BTreeMap<usize, PathBuf>) -> Self {
-        self.stubs = Arc::new(stubs);
+    /// Its files at `paths`, by index, those `stubbed` at their stubs.
+    pub fn at_paths(mut self, paths: Vec<PathBuf>, stubbed: BTreeSet<usize>) -> Self {
+        self.paths = Arc::new(paths);
+        self.stubbed = Arc::new(stubbed);
         self
     }
 
-    /// Where librqbit's file `index`, at `relative` in its output folder as the info names it, is: its
-    /// stub, if it's stubbed.
+    /// Where librqbit's file `index`, at `relative` in its output folder as the info names it, is.
     fn of(&self, index: usize, relative: &Path) -> PathBuf {
-        self.stubs.get(&index).cloned().unwrap_or_else(|| self.at(relative))
+        self.paths.get(index).cloned().unwrap_or_else(|| self.folder.join(relative))
     }
 
-    /// Its one file under `name` in its folder, whatever librqbit calls it: a torrent of one file
-    /// renamed (#331).
-    pub fn one_file_as(mut self, name: Option<PathBuf>) -> Self {
-        self.one_file = name;
-        self
-    }
-
-    /// Where librqbit's file at `relative` (in its output folder, as the info names it) is.
-    fn at(&self, relative: &Path) -> PathBuf {
-        self.folder.join(self.one_file.as_deref().unwrap_or(relative))
+    fn is_stubbed(&self, index: usize) -> bool {
+        self.stubbed.contains(&index)
     }
 
     fn is_off(&self, index: usize) -> bool {
@@ -469,7 +463,7 @@ impl Layout {
 /// run. What's written into a closed file goes aside (`parts.rs`), read over it, and into it at its
 /// grant. One that isn't there is made when librqbit writes into it (`O_EXCL`, so never over a file
 /// put there since: that write goes aside too), with the folders to it, but never the destination (#67);
-/// a file set Off only at its stub in Phantom's folder (rule 6: [`Layout::stubbed`]), never at its own path. Nothing is ever
+/// a file set Off only at its stub in Phantom's folder (rule 6: [`Layout::at_paths`]), never at its own path. Nothing is ever
 /// removed but what librqbit asks.
 ///
 /// A file a Move to Trash took is closed as it goes ([`Storage::take`]): from then on it's one that
@@ -526,7 +520,7 @@ impl Files {
             return Ok(());
         }
         // A file set Off is never made at its own path (rule 6): only at its stub, once it's stubbed.
-        if (self.layout.is_off(index) && !self.layout.stubs.contains_key(&index)) || !self.made(index)? {
+        if (self.layout.is_off(index) && !self.layout.is_stubbed(index)) || !self.made(index)? {
             return self.files.read(index, |_, _| self.keep(index, offset, bufs));
         }
         self.files.read(index, |_, opened| match opened {
@@ -591,7 +585,7 @@ impl Files {
             // Something of the person's where Phantom's folder goes: what's written goes aside.
             let folders = make_folders(&self.destination, path.parent().context("a file without a folder")?);
             match folders {
-                Err(_) if self.layout.stubs.contains_key(&index) => return Ok(false),
+                Err(_) if self.layout.is_stubbed(index) => return Ok(false),
                 folders => folders?,
             }
             let file = match new_file(path) {
@@ -702,9 +696,9 @@ pub(super) fn make_folders(destination: &Path, dir: &Path) -> Result<()> {
 impl TorrentStorage for Files {
     fn init(&mut self, _: &ManagedTorrentShared, metadata: &TorrentMetadata) -> Result<()> {
         // A backstop to the add's check: never a file in a folder of Phantom's own, every path
-        // looked at before any file is made.
-        for info in &metadata.file_infos {
-            let path = self.layout.at(&info.relative_filename);
+        // looked at before any file is made; but a stub, which is Phantom's own.
+        for (index, info) in metadata.file_infos.iter().enumerate().filter(|(i, _)| !self.layout.is_stubbed(*i)) {
+            let path = self.layout.of(index, &info.relative_filename);
             if let Ok(inside) = path.strip_prefix(&self.destination)
                 && inside.components().any(|c| phantoms(c.as_os_str()))
             {
@@ -773,11 +767,11 @@ impl TorrentStorage for Files {
         Ok(a.len() + b.len())
     }
 
-    fn remove_file(&self, _: usize, path: &Path) -> Result<()> {
+    fn remove_file(&self, index: usize, path: &Path) -> Result<()> {
         let _changing = self.torrent.changes.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         #[cfg(test)]
         self.at(At::Change);
-        Ok(std::fs::remove_file(self.layout.at(path))?)
+        Ok(std::fs::remove_file(self.layout.of(index, path))?)
     }
 
     fn remove_directory_if_empty(&self, path: &Path) -> Result<()> {

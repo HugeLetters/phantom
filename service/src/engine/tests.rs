@@ -6092,6 +6092,7 @@ mod open_files;
 mod oracle;
 mod padded;
 mod pausing;
+mod placed;
 mod renaming;
 mod resume_changed;
 mod start;
