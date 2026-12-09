@@ -306,9 +306,12 @@ impl Actor {
     /// noted), off the actor, each once while it stays as it is ([`OffRead`]): each comes back as
     /// [`Message::OffRead`], which lets go of it.
     pub(super) fn read_off_files(&mut self, id: TorrentId) {
-        // Not while a Move to Trash of its files runs: what it takes isn't read, and a stub made meanwhile
-        // would be left in its folder. The size check after it reads them.
-        if self.file_trashes.contains_key(&id) {
+        // Not while its files go to the Trash or move (a Delete, a Move, a Move to Trash): what's read then
+        // is dropped ([`Actor::off_read`]), so a step waiting for it would read again for ever, and a stub
+        // made meanwhile would be left in its folder. The size check after a Move to Trash reads them.
+        if self.file_trashes.contains_key(&id)
+            || self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. } | Phase::Moving { .. }))
+        {
             return;
         }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
