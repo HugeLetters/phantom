@@ -27,6 +27,7 @@ pub fn setting_label(key: &str) -> &str {
         "app_icon_settings" => "App icon colors",
         "look_preset" => "Theme",
         "saved_presets" => "Look Presets",
+        "zoom" => "Zoom",
         key => key,
     }
 }

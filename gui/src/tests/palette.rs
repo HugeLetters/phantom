@@ -94,7 +94,13 @@ fn ctrl_p_opens_the_palette() {
 #[test]
 fn the_palette_lists_what_the_row_menu_offers_and_the_apps_commands() {
     let mut rt = app(with_an_album());
-    let app_commands = || vec![("Add file…".to_owned(), Some(shortcuts::shown("⇧⌘A")))];
+    let app_commands = || {
+        vec![
+            ("Add file…".to_owned(), Some(shortcuts::shown("⇧⌘A"))),
+            ("Zoom In".to_owned(), Some(shortcuts::shown("⌘+"))),
+            ("Zoom Out".to_owned(), Some(shortcuts::shown("⌘-"))),
+        ]
+    };
     for selection in ["one", "all"] {
         select(&mut rt, 1);
         if selection == "all" {
@@ -235,8 +241,8 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
 
     cmd_p(&mut rt);
     let drawn = drawn_palette(&rt);
-    let torrent_commands = without.len() - 1;
-    let files: Vec<(String, Option<String>)> = drawn[torrent_commands..drawn.len() - 1].to_vec();
+    let torrent_commands = without.len() - 3;
+    let files: Vec<(String, Option<String>)> = drawn[torrent_commands..drawn.len() - 3].to_vec();
     // The palette has no heading over the priorities, so each item names what it sets.
     let in_palette: Vec<(String, Option<String>)> = file_menu
         .iter()
@@ -252,7 +258,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
             press(&mut rt, Key::Backspace);
         }
     }
-    assert_eq!(drawn.last().map(|(l, _)| l.as_str()), Some("Add file…"));
+    assert_eq!(drawn.get(drawn.len() - 3).map(|(l, _)| l.as_str()), Some("Add file…"));
     type_text(&mut rt, "move to trash");
     assert!(labels(&rt).iter().any(|l| l == "Move to Trash"), "filtering finds a file command: {:?}", labels(&rt));
     press(&mut rt, Key::Enter);

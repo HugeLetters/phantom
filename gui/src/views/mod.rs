@@ -52,6 +52,8 @@ pub struct Screen {
     /// in the click's own frame (Rune polls again right after a handler), so this is decided as
     /// it lands, not by a marker that would have to be drawn first.
     pub refocus_link: bool,
+    /// The zoom this window last showed ([`crate::model::zoom::Applied`]).
+    pub zoomed: crate::model::zoom::Applied,
 }
 
 /// The window, in the look of the system's Appearance: the toolbar in the band, then the
@@ -67,6 +69,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let sp = ui.spacing();
     cx.help_look(ui.help_look());
     ui.motion(cx);
+    cx.zoom(s.screen.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::MAIN_MIN));
     let mut overlays = Vec::new();
     // The room the list and the pane share, as last laid out; the window's default size before
     // the first layout.

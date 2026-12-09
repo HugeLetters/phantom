@@ -14,6 +14,7 @@
 //! | Resume or Pause | Space in the list ([`on_list_key`]) |
 //! | Undo       | ⌘Z: the newest change          |
 //! | Command palette… | ⌘P: the command palette        |
+//! | Zoom In, Zoom Out, Actual Size | ⌘+ (also ⌘=), ⌘−, ⌘0: every window's zoom |
 //!
 //! ⌘ is the platform's primary modifier: Ctrl off macOS, where the hints read as Rune labels a
 //! [`rune::Chord`] there ("Ctrl+Shift+O"); macOS's read as its menus ("⇧⌘O"). Off macOS, Remove and
@@ -129,6 +130,8 @@ impl Chord {
     pub fn accelerator(self) -> String {
         let key = match self.key {
             Named::Letter(',') => "comma".into(),
+            Named::Letter('+' | '=') => "plus".into(),
+            Named::Letter('-') => "minus".into(),
             Named::Letter(c) => c.to_string(),
             Named::Return => "enter".into(),
             Named::Space => "space".into(),
@@ -156,7 +159,9 @@ impl Chord {
         };
         // A Cmd letter arrives as `Key::Command` whether or not `mods.cmd` says so.
         let cmd_held = cmd || matches!(ev.key, Key::Command(_));
-        key && cmd_held == self.cmd && shift == self.shift && !alt && !ctrl
+        // ⌘+ is ⇧⌘= on a US keyboard, ⌘= is the same key without ⇧: the sign decides, not ⇧.
+        let shift_free = matches!(self.key, Named::Letter('+' | '=' | '-'));
+        key && cmd_held == self.cmd && (shift == self.shift || shift_free) && !alt && !ctrl
     }
 
     /// The chord `ev` is on this platform, if it's one of the keys a command can have.

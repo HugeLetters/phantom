@@ -206,6 +206,12 @@ fn settings_on_key(s: &mut SettingsWindow, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         _ if shortcuts::command_of(ev) == Some(commands::InApp::Undo.into()) => s.main.post(|s, _| changes::press(s)),
+        _ if shortcuts::command_of(ev).and_then(model::zoom::step_of).is_some() => {
+            let step = shortcuts::command_of(ev).and_then(model::zoom::step_of).expect("a zoom key");
+            if s.zoom.borrow_mut().step(step) {
+                s.main.post(|_, _| {});
+            }
+        }
         _ => return false,
     }
     true
@@ -302,7 +308,7 @@ fn spec() -> AppSpec<Phantom> {
     AppSpec {
         on_key: Some(on_key),
         poll: Some(poll),
-        min_size: Some((640.0, 320.0)),
+        min_size: Some(model::zoom::MAIN_MIN),
         #[cfg(feature = "headless")]
         scenes: scenes::MAIN,
         families: FAMILIES,
@@ -331,7 +337,7 @@ const FAMILIES: (&str, &str) = ("Inter", "Inter");
 
 /// The size Settings first opens at, then as it was left; and the smallest it gets.
 const SETTINGS_SIZE: (f32, f32) = (600.0, 460.0);
-const SETTINGS_MIN: (f32, f32) = (480.0, 320.0);
+const SETTINGS_MIN: (f32, f32) = model::zoom::SETTINGS_MIN;
 
 /// What a headless run talks to: the in-memory fake, which never touches real torrents.
 #[cfg(feature = "headless")]
@@ -431,7 +437,7 @@ fn main() {
         .on_reopen(on_reopen);
     let handle = app.handle();
     // Each value of `gui.json` read and kept by its own type, repaired above; the tests open it the same way.
-    let settings::Stores { looks, saved, recent, prefs, settings_size } = settings::Stores::open(&settings::file::path(), headless);
+    let settings::Stores { looks, saved, recent, prefs, settings_size, zoom } = settings::Stores::open(&settings::file::path(), headless);
     #[cfg(target_os = "macos")]
     if !headless {
         platform::menu_bar::install(handle.clone());
@@ -463,10 +469,13 @@ fn main() {
     let (to_settings, settings_inbox) = windows::link(move || settings_wake.wake());
     let settings_window = Window::new(move || settings_open.open(), move || settings_handle.close());
     let looks = Rc::new(RefCell::new(looks));
-    let shared = looks.clone();
+    let zoom = Rc::new(RefCell::new(zoom));
+    let (shared, shared_zoom) = (looks.clone(), zoom.clone());
     let settings_app = settings_app.init(move || {
         let icons = shared.borrow().app_icons();
-        SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window).with_size(settings_size)
+        SettingsWindow::new(shared, saved, app_icon(icons), to_main, settings_inbox, settings_window)
+            .with_size(settings_size)
+            .with_zoom(shared_zoom)
     });
     let options = WindowOptions { visible: false, min_size: Some(SETTINGS_MIN), ..Default::default() };
     app.window(WindowSpec::from_app("settings", settings_app).options(options));
@@ -485,7 +494,7 @@ fn main() {
         } else {
             headless_service()
         };
-        let mut app = Phantom { window, looks, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
+        let mut app = Phantom { window, looks, zoom, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
         // Headless runs keep the fake finder (nothing opens) and keep no recent folders.
         if rune::tooling::headless_run().is_none() {
             app.finder = Box::new(platform::SystemFinder::new(move || wake_for_disk.wake()));

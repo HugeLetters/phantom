@@ -301,6 +301,11 @@ fn view(s: &Phantom, live: bool, around: Around) -> Menu {
         items: vec![
             Item::Submenu { title: "Columns", enabled: live, items: columns },
             Item::Submenu { title: "Sort By", enabled: live, items: sorts },
+            Item::Separator,
+            app(InApp::ActualSize, &context(s, around)),
+            app(InApp::ZoomIn, &context(s, around)),
+            app(InApp::ZoomOut, &context(s, around)),
+            Item::Separator,
             app(InApp::Palette, &palette_context(s, around)),
         ],
     }

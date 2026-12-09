@@ -50,6 +50,7 @@ use rune_kit::TableState;
 
 use crate::listed::listed_enum;
 use crate::model::settings::{SettingsWindow, Side, Tab};
+use crate::model::zoom::{Step, Zoom};
 use crate::model::{Looked, Phantom, details_torrent, on_disk, selected_in_pane, selected_torrents};
 use crate::shortcuts::{Chord, Keys, Named, PLATFORM, chord};
 use crate::theme::preset::{Appearance, LookPreset};
@@ -232,6 +233,8 @@ pub struct Context<'a> {
     pub undo: bool,
     /// The window's palette has an entry to offer.
     pub palette: bool,
+    /// The zoom of every window.
+    pub zoom: Zoom,
     /// The Look sheet's preset and rows, while it's open.
     pub look: Option<LookSheet>,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
@@ -272,6 +275,7 @@ impl<'a> Context<'a> {
             mounted: None,
             undo: false,
             palette: false,
+            zoom: Zoom::ACTUAL,
             look: None,
             put_back: BTreeSet::new(),
             assume: Assume::Nothing,
@@ -288,6 +292,7 @@ impl<'a> Context<'a> {
             looked: s.looked.clone(),
             mounted: Some(&s.mounted),
             undo: crate::changes::can_undo(s),
+            zoom: s.zoom.borrow().get(),
             ..Context::empty(Which::Main, focus)
         }
     }
@@ -300,6 +305,12 @@ impl<'a> Context<'a> {
             put_back: put_back(t).then_some(t.id).into_iter().collect(),
             ..Context::main(s, Focus::List)
         }
+    }
+
+    /// The zoom commands are on: also with Settings in front, as Add File is (its key works there
+    /// too), but not behind a dialog or a panel.
+    fn zoom_open(&self) -> bool {
+        !matches!(self.focus, Focus::Modal | Focus::Panel)
     }
 
     /// The window has the keyboard and nothing's over it.
@@ -395,6 +406,10 @@ const REMOVE_KEYS: Keys = Keys::all(&[chord(Named::Backspace, false, false)]).of
 const ADD_FILE_KEYS: Keys = Keys::all(&[chord(Named::Letter('a'), true, true)]);
 const UNDO_KEYS: Keys = Keys::all(&[chord(Named::Letter('z'), true, false)]);
 const PALETTE_KEYS: Keys = Keys::all(&[chord(Named::Letter('p'), true, false)]);
+/// ⌘+ is shown; ⌘= (the same key on a US keyboard, with no ⇧) does the same.
+const ZOOM_IN_KEYS: Keys = Keys::all(&[chord(Named::Letter('+'), true, false), chord(Named::Letter('='), true, false)]);
+const ZOOM_OUT_KEYS: Keys = Keys::all(&[chord(Named::Letter('-'), true, false)]);
+const ACTUAL_SIZE_KEYS: Keys = Keys::all(&[chord(Named::Letter('0'), true, false)]);
 
 listed_enum! {
     /// What can be done to the selected torrents, in the order the row menu and the palette list them.
@@ -844,6 +859,12 @@ listed_enum! {
         Undo,
         /// Opens the command palette.
         Palette,
+        /// The next zoom step up, for every window (#1018).
+        ZoomIn,
+        /// The next zoom step down.
+        ZoomOut,
+        /// Back to 100%.
+        ActualSize,
     }
 }
 
@@ -884,6 +905,41 @@ impl InApp {
                 scope: Scope::EVERYWHERE,
                 when: Some(|ctx, _| ctx.live() && ctx.palette),
                 run: |s, _, _| crate::model::palette::open(s),
+            },
+            // The zoom is the app's: both windows show it, so a key works in either, and the
+            // palette and the View menu offer it where it can still change.
+            InApp::ZoomIn => Decl {
+                id: "zoom-in",
+                hide_when_off: false,
+                name: client::display::app::zoom_in(),
+                icon: Some(Icon::ZoomIn),
+                keys: ZOOM_IN_KEYS,
+                keywords: &["bigger", "larger", "magnify", "scale", "text"],
+                scope: Scope::MAIN,
+                when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom.zoomed_in().is_some()),
+                run: |s, _, tx| crate::model::zoom::apply(s, Step::In, tx),
+            },
+            InApp::ZoomOut => Decl {
+                id: "zoom-out",
+                hide_when_off: false,
+                name: client::display::app::zoom_out(),
+                icon: Some(Icon::ZoomOut),
+                keys: ZOOM_OUT_KEYS,
+                keywords: &["smaller", "shrink", "scale", "text"],
+                scope: Scope::MAIN,
+                when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom.zoomed_out().is_some()),
+                run: |s, _, tx| crate::model::zoom::apply(s, Step::Out, tx),
+            },
+            InApp::ActualSize => Decl {
+                id: "actual-size",
+                hide_when_off: false,
+                name: client::display::app::actual_size(),
+                icon: Some(Icon::ActualSize),
+                keys: ACTUAL_SIZE_KEYS,
+                keywords: &["reset", "default", "100", "scale", "text"],
+                scope: Scope::MAIN,
+                when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom != Zoom::ACTUAL),
+                run: |s, _, tx| crate::model::zoom::apply(s, Step::Actual, tx),
             },
         }
     }

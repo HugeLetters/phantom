@@ -329,6 +329,21 @@ pub fn undo() -> &'static str {
     "Undo"
 }
 
+/// View ▸ Zoom In (#1018).
+pub fn zoom_in() -> &'static str {
+    "Zoom In"
+}
+
+/// View ▸ Zoom Out.
+pub fn zoom_out() -> &'static str {
+    "Zoom Out"
+}
+
+/// View ▸ Actual Size: the zoom back at 100%.
+pub fn actual_size() -> &'static str {
+    "Actual Size"
+}
+
 /// The details pane's size beside the name (#33): the Size, and how much is Off when some files are:
 /// "1.7 GiB · 4.2 GiB Off". Nothing until the info arrives.
 pub fn size_and_off(content: Option<&proto::Content>) -> String {

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::layout::{Column, ColumnOrder, ColumnWidths, PaneHeight, PaneTab, WindowPrefs};
 use crate::model::recent::RecentFolders;
 use crate::model::settings::size::{Size, WindowSize};
+use crate::model::zoom::{Zoom, Zooms};
 use crate::platform::app_icon::{Icons, Written};
 use crate::theme::icon::IconSettings;
 use crate::theme::preset::{LookPreset, Looks, Stored};
@@ -27,7 +28,7 @@ use crate::theme::saved::{self, Saved};
 /// [`crate::theme::saved::SETTING`], and the main window's [`crate::model::layout::COLUMN_ORDER`],
 /// [`crate::model::layout::HIDDEN_COLUMNS`], [`crate::model::layout::COLUMN_WIDTHS`],
 /// [`crate::model::layout::PANE_HEIGHT`] and
-/// [`crate::model::layout::PANE_TAB`], and Settings' [`crate::model::settings::size::SETTING`].
+/// [`crate::model::layout::PANE_TAB`], and Settings' [`crate::model::settings::size::SETTING`], and every window's [`crate::model::zoom::SETTING`].
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
 #[serde(default)]
 pub struct GuiSettings {
@@ -52,6 +53,8 @@ pub struct GuiSettings {
     pub recent_folders: Vec<proto::AbsolutePath>,
     /// The size Settings' window was left at, off macOS ([`crate::model::settings::size`]).
     pub settings_window_size: Option<Size>,
+    /// The zoom of every window ([`crate::model::zoom`], #1018), none at 100% never set.
+    pub zoom: Option<Zoom>,
 }
 
 /// What `gui.json` keeps, as the stores that read and keep each value: the one path the app and
@@ -63,6 +66,7 @@ pub struct Stores {
     pub recent: RecentFolders,
     pub prefs: WindowPrefs,
     pub settings_size: WindowSize,
+    pub zoom: Zooms,
 }
 
 impl Stores {
@@ -76,6 +80,7 @@ impl Stores {
                 recent: RecentFolders::default(),
                 prefs: WindowPrefs::default(),
                 settings_size: WindowSize::default(),
+                zoom: Zooms::read_in(path),
             };
         }
         Stores {
@@ -84,6 +89,7 @@ impl Stores {
             recent: RecentFolders::kept_in(path),
             prefs: WindowPrefs::kept_in(path),
             settings_size: WindowSize::kept_in(path),
+            zoom: Zooms::kept_in(path),
         }
     }
 }
@@ -128,6 +134,7 @@ mod tests {
     use crate::model::layout::{COLUMN_ORDER, COLUMN_WIDTHS, HIDDEN_COLUMNS, Kept, PANE_HEIGHT, PANE_TAB};
     use crate::model::recent::SETTING as RECENT;
     use crate::model::settings::size::SETTING as SETTINGS_SIZE;
+    use crate::model::zoom::SETTING as ZOOM;
     use crate::platform::app_icon::{SETTING, WRITTEN};
     use crate::theme::icon::SETTING as TINTS;
     use crate::theme::preset::SETTING as LOOK;
@@ -174,8 +181,10 @@ mod tests {
     fn settings() -> impl Strategy<Value = GuiSettings> {
         let recent = proptest::collection::vec("/[a-z]{1,6}(/[a-z]{1,6})?", 0..=5)
             .prop_map(|paths| paths.into_iter().map(|p| proto::AbsolutePath::new(p).unwrap()).collect::<Vec<_>>());
+        let zoom =
+            proptest::option::of(proptest::sample::select(crate::model::zoom::STEPS.to_vec()).prop_map(|p| Zoom::try_from(p).unwrap()));
         let size = proptest::option::of((1u16..4000, 1u16..4000).prop_map(|(w, h)| Size::try_from([f32::from(w), f32::from(h)]).unwrap()));
-        (icons(), written(), tints(), preset(), saved(), layout(), recent, size).prop_map(
+        (icons(), written(), tints(), preset(), saved(), layout(), recent, size, zoom).prop_map(
             |(
                 app_icon,
                 app_icon_written,
@@ -185,6 +194,7 @@ mod tests {
                 (order, hidden, widths, height, tab),
                 recent_folders,
                 settings_window_size,
+                zoom,
             )| {
                 GuiSettings {
                     app_icon,
@@ -199,6 +209,7 @@ mod tests {
                     details_tab: tab,
                     recent_folders,
                     settings_window_size,
+                    zoom,
                 }
             },
         )
@@ -209,7 +220,7 @@ mod tests {
         fn the_fields_are_the_keys_the_stores_use(settings in settings()) {
             let value = serde_json::to_value(settings).unwrap();
             let keys: std::collections::BTreeSet<_> = value.as_object().unwrap().keys().cloned().collect();
-            let expected = [SETTING, WRITTEN, TINTS, LOOK, SAVED, COLUMN_ORDER, HIDDEN_COLUMNS, COLUMN_WIDTHS, PANE_HEIGHT, PANE_TAB, RECENT, SETTINGS_SIZE].map(String::from).into_iter().collect();
+            let expected = [SETTING, WRITTEN, TINTS, LOOK, SAVED, COLUMN_ORDER, HIDDEN_COLUMNS, COLUMN_WIDTHS, PANE_HEIGHT, PANE_TAB, RECENT, SETTINGS_SIZE, ZOOM].map(String::from).into_iter().collect();
             prop_assert_eq!(keys, expected);
         }
 
@@ -255,7 +266,7 @@ mod tests {
         /// Good settings read back as they are and are left alone; a bad field is reset, named and
         /// written back with the others kept, and the file as it was kept as a copy.
         #[test]
-        fn settings_round_trip_and_a_bad_field_is_reset_with_the_others_kept(settings in settings(), which in 0..17usize) {
+        fn settings_round_trip_and_a_bad_field_is_reset_with_the_others_kept(settings in settings(), which in 0..19usize) {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("gui.json");
             let good = serde_json::to_vec(&settings).unwrap();
@@ -355,6 +366,17 @@ mod tests {
                     file[TINTS] = json!({"phantom": {"dark": {"tile": {"display_p3": [0, 1.5, 0]}}}});
                     expected.app_icon_settings = IconSettings::new();
                     TINTS.to_owned()
+                }
+                // A zoom that's no step, or no number: reset, and told (a person set it).
+                17 => {
+                    file[ZOOM] = json!(133);
+                    expected.zoom = None;
+                    ZOOM.to_owned()
+                }
+                18 => {
+                    file[ZOOM] = json!("big");
+                    expected.zoom = None;
+                    ZOOM.to_owned()
                 }
                 _ => {
                     let mut dark = Stored::default().dark;
