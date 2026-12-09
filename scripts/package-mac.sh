@@ -5,6 +5,9 @@
 # --app-only) zips it as dist/Phantom-<version>-mac-<arch>.zip, to send to friends. Installs
 # nothing: scripts/install-mac.sh runs this with --app-only and installs the app. `ditto` keeps
 # the signature intact; plain `zip` breaks it.
+#
+# The binaries are stripped (`[profile.release]`); their symbols go to dist/dSYMs/, which is what a
+# crash report of this build is symbolicated with. The next run replaces them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,7 +23,9 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
 # Without the `headless` feature (#778): no fake service, demo scenes or `--snap`, `--tree` and
 # `--script` in what users install.
-cargo build --release --no-default-features
+# Line tables go to a dSYM beside each binary before it's stripped.
+CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed \
+  cargo build --release --no-default-features
 
 mkdir -p dist
 # Assemble the bundle in dist/, so a failed build never touches an installed app.
@@ -28,6 +33,12 @@ stage=dist
 rm -rf "$stage/Phantom.app"
 contents="$stage/Phantom.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
+rm -rf "$stage/dSYMs"
+mkdir "$stage/dSYMs"
+# Cargo leaves each dSYM as a link into its build folder: copy what it points to.
+for bin in phantom-gui phantom-service; do
+  cp -RL "target/release/$bin.dSYM" "$stage/dSYMs/"
+done
 # The GUI finds the service next to its own executable.
 cp target/release/phantom-gui "$contents/MacOS/Phantom"
 cp target/release/phantom-service "$contents/MacOS/phantom-service"

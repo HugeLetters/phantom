@@ -42,6 +42,14 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "4153603651e
 # Drop each once upstream has it; see docs/research/librqbit.md.
 librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "269284803431aada3eb5b49204d1914eddb6d59a" }
 
+# What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
+# A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,
+# keep them with `CARGO_PROFILE_RELEASE_STRIP=false`.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
 # No debug info for dependencies: it was most of `target/`, and we don't step into them. Our own
 # crates keep it. To debug into a dependency, build with
 # `--config 'profile.dev.package."*".debug=true'`.
