@@ -163,6 +163,6 @@ async fn stash_at_start_is_untrusted(spoil: impl FnOnce(&Path)) {
     until(&engine, seeding, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
     gate.hold(true);
     bring_back(&dir.join("two"));
-    until(&engine, seeding, |s| matches!(s, Status::Checking { .. })).await;
+    until(&engine, seeding, |s| matches!(s, Status::Checking)).await;
     engine.stop().await;
 }
