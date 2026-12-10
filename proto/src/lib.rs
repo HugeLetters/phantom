@@ -7,6 +7,7 @@
 //! are on the same machine, so JSON's simplicity and debuggability win.
 
 pub mod files;
+pub mod layout;
 mod magnet;
 pub use magnet::magnet;
 pub mod tolerant;

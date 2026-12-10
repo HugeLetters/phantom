@@ -158,7 +158,8 @@ mod tests {
             explained: None,
         };
         for which in Overlay::ALL {
-            for open in 0..128u8 {
+            // The list of folders never stands with the open dialog or a menu: opening either closes it.
+            for open in (0..128u8).filter(|o| o & 64 == 0 || o & (16 | 2) == 0) {
                 let mut rt = crate::tests::app(MemoryService::new());
                 rt.update(move |s, _| {
                     if open & 1 != 0 {

@@ -297,7 +297,7 @@ impl Actor {
     /// Torrent `id`'s Place of its files at `to` (#358), decided on it as it is now: where each goes
     /// (those already there left out), where each was, and the move that does it; none if nothing
     /// moves. A file's own path in another spelling, two files at one path or one on another's way
-    /// (now or once placed: `lifecycle::layout`) refuse it, and then what's at the new paths, as for a
+    /// (now or once placed: `proto::layout`) refuse it, and then what's at the new paths, as for a
     /// Rename (`ladder`).
     async fn plan_place(&mut self, id: TorrentId, to: &undo::Places, clash: Option<&Answered>) -> Result<Option<Decided>, Failure> {
         let refused = |why| Failure::torrent(id, why);
@@ -343,15 +343,15 @@ impl Actor {
             info.files.iter().enumerate().map(|(i, f)| (i, folded(at(i, f)))).collect()
         };
         let placed: BTreeSet<usize> = now.keys().copied().collect();
-        if let Err(problem) = lifecycle::layout::check(&parts(&record.layout), &parts(&after), &placed) {
-            let (lifecycle::layout::Problem::SamePath(i) | lifecycle::layout::Problem::OnTheWay(i)) = problem;
+        if let Err(problem) = proto::layout::check(&parts(&record.layout), &parts(&after), &placed) {
+            let (proto::layout::Problem::SamePath(i) | proto::layout::Problem::OnTheWay(i)) = problem;
             let path = match after.get(&i) {
                 Some(p) => p.clone(),
                 None => FilePath::new(info.files[i].path.to_string_lossy()).map_err(|p| anyhow::anyhow!("its info's path: {p:?}"))?,
             };
             return Err(not_placed(match problem {
-                lifecycle::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
-                lifecycle::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
+                proto::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
+                proto::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
             }));
         }
         // Each placed file from its own path (not a stub's) to its new one, inside its destination.

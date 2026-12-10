@@ -23,7 +23,6 @@
 pub mod counting;
 pub mod disk;
 pub mod gate;
-pub mod layout;
 pub mod moving;
 #[cfg(any(test, feature = "harness"))]
 pub mod samples;
