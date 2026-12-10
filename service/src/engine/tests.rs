@@ -798,6 +798,23 @@ async fn trashing_files_sets_them_off_before_any_moves_and_holds_the_torrents_ot
     engine.stop().await;
 }
 
+/// A new file of `bytes` at `path`, whole the moment it's there: written in `dir`, then renamed. One
+/// written at its path is empty there first, and a size check that sees it so stops the torrent at
+/// Files don't match until the person's Check or Resume (rule 2, #992).
+fn put_whole(dir: &Path, path: &Path, bytes: &[u8]) {
+    let new = dir.join("new.bin");
+    std::fs::write(&new, bytes).unwrap();
+    std::fs::rename(&new, path).unwrap();
+}
+
+/// The file at `path` edited in place to `bytes`, as long as it was: never shorter meanwhile, which
+/// `std::fs::write` makes it first ([`put_whole`]).
+fn edit_in_place(path: &Path, bytes: &[u8]) {
+    let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    assert_eq!(file.metadata().unwrap().len(), bytes.len() as u64);
+    std::io::Write::write_all(&mut file, bytes).unwrap();
+}
+
 /// Waits until what the size checks make of torrent `id`'s files is settled: the size checks that
 /// see what's on disk now, a check that starts for a file that can be the one that went, and what
 /// librqbit says once it ends.
@@ -2362,7 +2379,7 @@ async fn check_finds_a_changed_file_keeps_what_is_valid_and_keeps_the_torrent_ru
     wait_for(&engine, id, Status::Seeding).await;
 
     // The same size, other bytes: only a check sees it.
-    std::fs::write(file(dir.path(), "b.bin"), vec![0; 2 * PIECE]).unwrap();
+    edit_in_place(&file(dir.path(), "b.bin"), &[0; 2 * PIECE]);
     settled(&engine).await;
     assert_eq!(find(&engine, id).await.status, Status::Seeding, "not missing");
 
@@ -2554,7 +2571,7 @@ async fn a_file_put_back_that_is_not_the_one_that_went_doesnt_match() {
     wait_for(&engine, id, Status::MissingFiles).await;
     let before = librqbit_torrent(&engine, id).await;
 
-    std::fs::write(file(dir.path(), "b.bin"), vec![0; 2 * PIECE]).unwrap();
+    put_whole(dir.path(), &file(dir.path(), "b.bin"), &[0; 2 * PIECE]);
     // Checked (added again), and found not to be it: its files don't match (ADR 0014 step 4).
     for _ in 0..100 {
         if librqbit_torrent(&engine, id).await != before && find(&engine, id).await.status == Status::FilesDontMatch {
