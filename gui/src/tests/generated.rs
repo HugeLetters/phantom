@@ -2254,7 +2254,9 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
                 // A torrent of one file's file is the torrent: its Rename… is the torrent's (#358).
                 (files.len() == 1 && t.actions.does(if details.files.len() == 1 { Do::Rename } else { Do::PlaceFiles }), "Rename…"),
                 (details.files.len() > 1 && t.actions.does(Do::PlaceFiles), "Move to Folder…"),
+                (t.actions.does(Do::SetPriority), "Priority: High"),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
+                (t.actions.does(Do::SetPriority), "Priority: Low"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),
             ];

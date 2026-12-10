@@ -321,7 +321,7 @@ fn pick_choice_then(rt: &mut Runtime<Phantom>, menu: &str, label: &str, after: f
     let item = rt
         .elements()
         .into_iter()
-        .find(|e| !e.exiting && e.role == "menuitem" && e.label.as_deref().is_some_and(|l| l.starts_with(label)))
+        .find(|e| !e.exiting && e.role.starts_with("menuitem") && e.label.as_deref().is_some_and(|l| l.starts_with(label)))
         .unwrap();
     let (x, y) = (item.rect[0] + item.rect[2] / 2.0, item.rect[1] + item.rect[3] / 2.0);
     rt.pointer_down(x, y);
