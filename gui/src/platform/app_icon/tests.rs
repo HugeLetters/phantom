@@ -126,17 +126,43 @@ fn a_stored_choice_reads_back_and_anything_else_is_follow_theme() {
 #[test]
 fn the_bundle_is_written_once_and_reset_only_when_phantom_wrote_it() {
     let m = manifest();
-    let icon = m.icon("dark-hour");
+    let icon = m.icon("dark-hour").map(|icon| icon.id.as_str());
     let ours = Written { id: "dark-hour".into(), fingerprint: 7 };
-    assert_eq!(bundle_step(icon, None, None), BundleStep::Set(icon.unwrap()), "a fresh install");
+    assert_eq!(bundle_step(icon, None, None), BundleStep::Set("dark-hour"), "a fresh install");
     assert_eq!(bundle_step(icon, Some(7), Some(&ours)), BundleStep::Leave, "still in place");
-    assert_eq!(bundle_step(icon, Some(8), Some(&ours)), BundleStep::Set(icon.unwrap()), "replaced since");
+    assert_eq!(bundle_step(icon, Some(8), Some(&ours)), BundleStep::Set("dark-hour"), "replaced since");
     let other = Written { id: "full-moon".into(), fingerprint: 7 };
-    assert_eq!(bundle_step(icon, Some(7), Some(&other)), BundleStep::Set(icon.unwrap()), "the other side of a pair");
+    assert_eq!(bundle_step(icon, Some(7), Some(&other)), BundleStep::Set("dark-hour"), "the other side of a pair");
     assert_eq!(bundle_step(None, Some(7), Some(&ours)), BundleStep::Reset);
     assert_eq!(bundle_step(None, Some(8), Some(&ours)), BundleStep::Leave, "the user's own Finder icon");
     assert_eq!(bundle_step(None, Some(8), None), BundleStep::Leave);
     assert_eq!(bundle_step(None, None, Some(&ours)), BundleStep::Leave, "the install replaced the bundle");
+}
+
+/// A drawing is remembered by a hash of it: the same drawing is left, a changed color is written,
+/// and going back to the bundle's own resets only what Phantom wrote.
+#[test]
+fn a_drawing_is_written_again_only_when_it_changes() {
+    let (green, blue) = (drawn_bundle_id("<svg fill=\"green\"/>"), drawn_bundle_id("<svg fill=\"blue\"/>"));
+    assert_ne!(green, blue);
+    assert_eq!(green, drawn_bundle_id("<svg fill=\"green\"/>"), "the same drawing, the same id");
+    assert!(green.starts_with("drawn:") && !manifest().everyone().any(|icon| icon.id == green));
+    let ours = Written { id: green.clone(), fingerprint: 7 };
+    assert_eq!(bundle_step(Some(&green), Some(7), Some(&ours)), BundleStep::Leave, "unchanged");
+    assert_eq!(bundle_step(Some(&blue), Some(7), Some(&ours)), BundleStep::Set(&blue), "a changed color");
+    assert_eq!(bundle_step(Some(&green), Some(8), Some(&ours)), BundleStep::Set(&green), "replaced since");
+    assert_eq!(bundle_step(Some("dark-hour"), Some(7), Some(&ours)), BundleStep::Set("dark-hour"), "a picked icon after a drawing");
+    assert_eq!(bundle_step(None, Some(7), Some(&ours)), BundleStep::Reset, "the stock icon again");
+    assert_eq!(bundle_step(None, Some(8), Some(&ours)), BundleStep::Leave, "the user's own");
+}
+
+#[test]
+fn a_bundle_icon_has_a_picture_at_each_size_at_1x_and_2x() {
+    for points in [16, 32, 128, 256, 512] {
+        let scales: Vec<u32> = BUNDLE_PICTURES.iter().filter(|(p, _)| *p == points).map(|(_, px)| px / points).collect();
+        assert_eq!(scales, [1, 2], "{points} pt");
+    }
+    assert_eq!(BUNDLE_PICTURES.len(), 10);
 }
 
 #[test]

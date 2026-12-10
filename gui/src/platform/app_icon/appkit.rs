@@ -2,12 +2,17 @@
 //! `NSApplication.applicationIconImage`, and on the bundle through `NSWorkspace.setIcon`, which
 //! Finder, Spotlight, Launchpad and launchers read. Both are applied once the app finishes
 //! launching (AppKit shows the bundle's icon over an earlier one) and when the choice changes.
-//! An icon drawn from the tints kept ([`drawn`]) shows in the Dock alone (a drawing that keeps
-//! Display P3, [`super::wide`], as a PNG tagged Display P3), drawn at 1024 px off the
-//! main thread; the bundle keeps that icon's own picture.
+//! An icon drawn from the tints kept ([`drawn`]) shows in the Dock (a drawing that keeps
+//! Display P3, [`super::wide`], as a PNG tagged Display P3, drawn at 1024 px off the main thread)
+//! and on the bundle: a picture at each size, 16 to 512 pt at 1x and 2x ([`BUNDLE_PICTURES`]), as
+//! macOS keeps a P3 image whole only when given one per size. `setIcon` is allowed off the main
+//! thread, so a drawing is drawn and written by a thread of its own ([`write_drawn`]), one write
+//! at a time, the newest asked for winning (a pick on the main thread that comes after it
+//! counts as newer). What was written is remembered by a hash of the drawing
+//! ([`super::drawn_bundle_id`]).
 //! When the effective Appearance changes only the Dock swaps a pair's sides: the bundle keeps the
-//! side from launch, since each write is a main-thread stall of some 50-100 ms that rewrites the
-//! signed bundle. Run outside a bundle (`cargo run`), nothing happens.
+//! side from launch or the last icon change, since each write is a stall of some 50-100 ms that
+//! rewrites the signed bundle. Run outside a bundle (`cargo run`), nothing happens.
 //!
 //! The bundle icon is re-applied at every launch, as an install replaces the bundle. A custom
 //! icon makes `codesign --verify --strict` refuse the bundle (FinderInfo detritus) while plain
@@ -15,25 +20,31 @@
 //!
 use std::cell::RefCell;
 use std::ffi::c_void;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::{Mutex, PoisonError};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, MainThreadMarker, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationDidFinishLaunchingNotification, NSImage, NSWorkspace,
-    NSWorkspaceIconCreationOptions,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationDidFinishLaunchingNotification, NSBitmapImageRep, NSImage,
+    NSWorkspace, NSWorkspaceIconCreationOptions,
 };
 use objc2_foundation::{
     NSArray, NSData, NSKeyValueObservingOptions, NSNotification, NSNotificationCenter, NSObject, NSObjectNSKeyValueObserverRegistration,
-    NSString,
+    NSSize, NSString,
 };
 
 use crate::settings::file;
 
 use super::wide::wide;
-use super::{BundleStep, Icon, Icons, Manifest, SETTING, WRITTEN, Written, bundle_of, bundle_step, custom_icon_data, fingerprint, resolve};
+use super::{
+    BUNDLE_PICTURES, BundleStep, Icon, Icons, Manifest, SETTING, WRITTEN, Written, bundle_of, bundle_step, custom_icon_data,
+    drawn_bundle_id, fingerprint, resolve,
+};
 
 struct State {
     manifest: Manifest,
@@ -46,6 +57,9 @@ struct State {
     dock: Option<String>,
     /// The SVG of the icon each half shows, Light then Dark, when it's drawn from the tints kept.
     drawn: [Option<String>; 2],
+    /// [`drawn`] has been called: until then a drawing may be there that isn't known yet, and the
+    /// bundle's own icon would reset one Phantom wrote.
+    drawn_known: bool,
     /// AppKit has finished launching: before, it would show the bundle's icon over Phantom's.
     launched: bool,
     /// The drawings last turned into PNGs, by SVG: an Appearance flipping back swaps at once.
@@ -95,6 +109,28 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     /// The thread drawing the Dock's drawings ([`draw_for_dock`]), once started.
     static DRAWER: RefCell<Option<Sender<String>>> = const { RefCell::new(None) };
+    /// The thread drawing and writing the bundle's drawings ([`write_drawn`]), once started.
+    static WRITER: RefCell<Option<Sender<Write>>> = const { RefCell::new(None) };
+}
+
+/// The newest write asked for, a pick on the main thread or a drawing's: only it goes ahead.
+static NEWEST: AtomicU64 = AtomicU64::new(0);
+/// Held by whoever writes the bundle's icon, so there's one write at a time.
+static WRITING: Mutex<()> = Mutex::new(());
+
+/// Asks for a write: what [`ahead`] is later asked about.
+pub(crate) fn ask() -> u64 {
+    NEWEST.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Runs `write` alone, if `asked` (from [`ask`]) is still the newest; whether it ran.
+pub(crate) fn ahead(asked: u64, write: impl FnOnce()) -> bool {
+    let _one_at_a_time = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let newest = NEWEST.load(Ordering::SeqCst) == asked;
+    if newest {
+        write();
+    }
+    newest
 }
 
 define_class!(
@@ -179,21 +215,22 @@ pub fn loaded(icon: &Icon) {
 }
 
 /// The SVG of the icon each half shows, Light then Dark, when it's drawn from the tints kept
-/// ([`crate::model::settings::AppIcon::shown`]): the Dock shows it, drawn off the main thread, from
-/// launch and after a Customize sheet's Done. Called every frame of Settings: only a change does
-/// anything.
+/// ([`crate::model::settings::AppIcon::shown`]): the Dock and the bundle show it, drawn off the main
+/// thread, from launch and after a Customize sheet's Done. Called every frame of Settings: only a
+/// change does anything (the first call tells what there is to show, and writes the bundle).
 pub fn drawn(light: Option<&str>, dark: Option<&str>) {
     let changed = STATE.with_borrow_mut(|state| {
         let state = state.as_mut()?;
         let new = [light, dark];
-        if state.drawn.iter().map(Option::as_deref).eq(new) {
+        if state.drawn_known && state.drawn.iter().map(Option::as_deref).eq(new) {
             return None;
         }
+        state.drawn_known = true;
         state.drawn = new.map(|svg| svg.map(str::to_owned));
         Some(())
     });
     if changed.is_some() {
-        apply(Bundle::Keep);
+        apply(Bundle::Write);
     }
 }
 
@@ -216,15 +253,26 @@ impl State {
         // An image file the choice names shows once it's read ([`loaded`]), off the main thread;
         // until then its half shows the theme's icon.
         let choice: Option<Icons> = file::read_at(&file::path(), SETTING);
-        Some(State { manifest, bundle, choice, theme, dock: None, drawn: [None, None], launched: false, rendered: Vec::new() })
+        Some(State {
+            manifest,
+            bundle,
+            choice,
+            theme,
+            dock: None,
+            drawn: [None, None],
+            drawn_known: false,
+            launched: false,
+            rendered: Vec::new(),
+        })
     }
 
     fn apply(&mut self, dark: bool, bundle: Bundle) {
         if !self.launched {
             return;
         }
-        // `None`: the bundle's own icon, which Phantom shows by touching nothing. The bundle never
-        // shows a drawing: it's the Dock's alone.
+        // The bundle waits to hear of the drawings: its own icon would reset a drawing written last time.
+        let bundle = if self.drawn_known { bundle } else { Bundle::Keep };
+        // `None`: the bundle's own icon, which Phantom shows by touching nothing.
         let target = Some(resolve(self.choice.as_ref(), &self.manifest, &self.theme, dark)).filter(|icon| !self.manifest.is_default(icon));
         let drawn = match dock_image(&self.manifest, self.choice.as_ref(), &self.theme, &self.drawn, dark) {
             DockImage::Drawn(svg) => Some(svg.to_owned()),
@@ -240,24 +288,31 @@ impl State {
             return;
         }
         let image = match target {
-            None => None,
-            Some(icon) => match image(&icon.bytes) {
+            Some(icon) if drawn.is_none() => match image(&icon.bytes) {
                 Some(image) => Some(image),
                 None => return eprintln!("phantom: the app icon {} isn't an image", icon.id),
             },
+            _ => None,
         };
         if id != self.dock {
             self.dock = id;
-            match drawn {
-                Some(svg) => match self.rendered.iter().find(|(s, _)| *s == svg) {
+            match &drawn {
+                Some(svg) => match self.rendered.iter().find(|(s, _)| s == svg) {
                     Some((_, png)) => set_dock_icon(self::image(png).as_deref()),
-                    None => draw_for_dock(svg),
+                    None => draw_for_dock(svg.clone()),
                 },
                 None => set_dock_icon(image.as_deref()),
             }
         }
         if bundle == Bundle::Write {
-            update_bundle(&file::path(), &self.bundle, target, image.as_deref());
+            match drawn {
+                Some(svg) => write_drawn(file::path(), self.bundle.clone(), svg),
+                None => {
+                    // A write of its own, after any drawing asked for before.
+                    let asked = ask();
+                    ahead(asked, || update_bundle(&file::path(), &self.bundle, target, image.as_deref()));
+                }
+            }
         }
     }
 }
@@ -311,10 +366,15 @@ fn drawn_arrived(svg: String, png: Vec<u8>) {
 /// `svg` drawn [`DRAWN_PX`] pixels square with `cache`, as a PNG; `None` if it can't be drawn.
 /// Safe on any thread.
 pub(crate) fn drawn_png(svg: &str, cache: &rune::ImageCache) -> Option<Vec<u8>> {
+    drawn_png_at(svg, DRAWN_PX, cache)
+}
+
+/// [`drawn_png`] at `px` pixels square.
+fn drawn_png_at(svg: &str, px: u32, cache: &rune::ImageCache) -> Option<Vec<u8>> {
     // A drawing that keeps P3 is drawn as P3's bytes, and its PNG tagged Display P3, so the Dock
     // shows the color as it is.
     let wide = wide(svg);
-    let image = cache.svg(wide.as_deref().unwrap_or(svg).as_bytes().to_vec(), DRAWN_PX as f32, 1.0);
+    let image = cache.svg(wide.as_deref().unwrap_or(svg).as_bytes().to_vec(), px as f32, 1.0);
     image.wait().ok()?;
     let (w, h, rgba) = image.to_rgba()?;
     png_of_rgba(w, h, &rgba, wide.is_some())
@@ -372,19 +432,34 @@ fn guarded(f: impl FnOnce()) {
 /// Sets, keeps or resets the bundle's custom icon, remembering in the `gui.json` at `gui_json` the
 /// one Phantom wrote.
 pub(crate) fn update_bundle(gui_json: &Path, bundle: &Path, target: Option<&Icon>, image: Option<&NSImage>) {
+    write_bundle(gui_json, bundle, target.map(|icon| icon.id.as_str()), || image);
+}
+
+/// [`update_bundle`] for a drawing: `svg`, drawn at each size ([`drawn_icon`]) only if it's to be
+/// written, since a drawing already on the bundle is left. Safe on any thread.
+pub(crate) fn update_bundle_drawn(gui_json: &Path, bundle: &Path, svg: &str) {
+    write_bundle(gui_json, bundle, Some(&drawn_bundle_id(svg)), || drawn_icon(svg));
+}
+
+/// Sets, keeps or resets the bundle's custom icon: `id` names the icon to show, `image` makes it
+/// when it's to be written; `None` is the bundle's own.
+fn write_bundle<I: Deref<Target = NSImage>>(gui_json: &Path, bundle: &Path, id: Option<&str>, image: impl FnOnce() -> Option<I>) {
     let data = custom_icon_data(bundle);
     let current = std::fs::read(&data).ok().map(|bytes| fingerprint(&bytes));
     let written: Option<Written> = file::read_at(gui_json, WRITTEN);
-    let saved = match bundle_step(target, current, written.as_ref()) {
+    let saved = match bundle_step(id, current, written.as_ref()) {
         BundleStep::Leave => return,
-        BundleStep::Set(icon) => set_bundle_icon(bundle, image).then(|| match std::fs::read(&data) {
-            Ok(bytes) => file::keep_at(gui_json, WRITTEN, Some(&Written { id: icon.id.clone(), fingerprint: fingerprint(&bytes) })),
-            // Not remembered, so the next launch writes it again rather than mistaking it for the user's.
-            Err(e) => {
-                eprintln!("phantom: can't read back the icon written to {}: {e}", bundle.display());
-                Ok(())
-            }
-        }),
+        BundleStep::Set(id) => {
+            let Some(image) = image() else { return eprintln!("phantom: the app icon {id} can't be drawn for {}", bundle.display()) };
+            set_bundle_icon(bundle, Some(&image)).then(|| match std::fs::read(&data) {
+                Ok(bytes) => file::keep_at(gui_json, WRITTEN, Some(&Written { id: id.to_owned(), fingerprint: fingerprint(&bytes) })),
+                // Not remembered, so the next launch writes it again rather than mistaking it for the user's.
+                Err(e) => {
+                    eprintln!("phantom: can't read back the icon written to {}: {e}", bundle.display());
+                    Ok(())
+                }
+            })
+        }
         BundleStep::Reset => set_bundle_icon(bundle, None).then(|| file::keep_at::<Written>(gui_json, WRITTEN, None)),
     };
     match saved {
@@ -392,6 +467,67 @@ pub(crate) fn update_bundle(gui_json: &Path, bundle: &Path, target: Option<&Icon
         Some(Err(e)) => eprintln!("phantom: {e}"),
         Some(Ok(())) => {}
     }
+}
+
+/// What the writer thread is asked: `svg` on `bundle`, as of write `asked`.
+struct Write {
+    asked: u64,
+    gui_json: PathBuf,
+    bundle: PathBuf,
+    svg: String,
+}
+
+/// Has the drawing `svg` drawn and written as the bundle's icon, on a thread of its own, one at a
+/// time, the newest asked for (by this or a pick on the main thread, [`ask`]) winning.
+fn write_drawn(gui_json: PathBuf, bundle: PathBuf, svg: String) {
+    let asked = ask();
+    WRITER.with_borrow_mut(|writer| {
+        if writer.is_none() {
+            let (to_writer, writes) = std::sync::mpsc::channel::<Write>();
+            let spawned = std::thread::Builder::new().name("phantom-bundle-icon".into()).spawn(move || {
+                while let Ok(mut write) = writes.recv() {
+                    // Only the newest counts.
+                    while let Ok(newer) = writes.try_recv() {
+                        write = newer;
+                    }
+                    let Write { asked, gui_json, bundle, svg } = write;
+                    ahead(asked, || {
+                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update_bundle_drawn(&gui_json, &bundle, &svg))).is_err()
+                        {
+                            eprintln!("phantom: writing the app icon's drawing panicked");
+                        }
+                    });
+                }
+            });
+            match spawned {
+                Ok(_) => *writer = Some(to_writer),
+                Err(e) => return eprintln!("phantom: couldn't start the bundle icon's writer: {e}"),
+            }
+        }
+        if let Some(writer) = writer {
+            let _ = writer.send(Write { asked, gui_json, bundle, svg });
+        }
+    });
+}
+
+/// The drawing `svg` as an icon: a picture at each of [`BUNDLE_PICTURES`], drawn at its own size
+/// (not scaled from one), as Display P3 if the drawing keeps it. `None` if one can't be drawn.
+/// Safe on any thread.
+pub(crate) fn drawn_icon(svg: &str) -> Option<Retained<NSImage>> {
+    let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+    let icon = NSImage::initWithSize(NSImage::alloc(), NSSize::new(512.0, 512.0));
+    let mut drawn: Vec<(u32, Vec<u8>)> = Vec::new();
+    for (points, px) in BUNDLE_PICTURES {
+        if !drawn.iter().any(|(done, _)| *done == px) {
+            drawn.push((px, drawn_png_at(svg, px, &cache)?));
+        }
+        let png = &drawn.iter().find(|(done, _)| *done == px)?.1;
+        let picture = NSBitmapImageRep::initWithData(NSBitmapImageRep::alloc(), &NSData::with_bytes(png))?;
+        // The picture's size in points, whatever its pixels.
+        picture.setSize(NSSize::new(f64::from(points), f64::from(points)));
+        icon.addRepresentation(&picture);
+    }
+    Some(icon)
 }
 
 fn is_dark() -> bool {

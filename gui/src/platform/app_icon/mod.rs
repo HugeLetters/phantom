@@ -251,24 +251,41 @@ pub const WRITTEN: &str = "app_icon_written";
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum BundleStep<'m> {
-    Set(&'m Icon),
+    /// Write the icon with this id: an [`Icon`]'s, or a drawing's ([`drawn_bundle_id`]).
+    Set(&'m str),
     /// Remove the custom icon: Phantom wrote it and the choice is now the default.
     Reset,
     Leave,
 }
 
-/// What to do to the bundle's custom icon. `current` is the [`fingerprint`] of the one it has,
-/// `written` the last one Phantom wrote. An icon still in place isn't written again.
+/// What to do to the bundle's custom icon: `target` is the id of the icon to show, `None` for the
+/// bundle's own. `current` is the [`fingerprint`] of the custom icon it has, `written` the last one
+/// Phantom wrote. An icon still in place isn't written again.
 #[cfg(any(target_os = "macos", test))]
-pub fn bundle_step<'m>(target: Option<&'m Icon>, current: Option<u64>, written: Option<&Written>) -> BundleStep<'m> {
+pub fn bundle_step<'m>(target: Option<&'m str>, current: Option<u64>, written: Option<&Written>) -> BundleStep<'m> {
     let ours = current.is_some() && current == written.map(|w| w.fingerprint);
     match target {
-        Some(icon) if ours && written.is_some_and(|w| w.id == icon.id) => BundleStep::Leave,
-        Some(icon) => BundleStep::Set(icon),
+        Some(id) if ours && written.is_some_and(|w| w.id == id) => BundleStep::Leave,
+        Some(id) => BundleStep::Set(id),
         None if ours => BundleStep::Reset,
         None => BundleStep::Leave,
     }
 }
+
+/// The id [`Written`] keeps for the drawing `svg` (Customize…'s, [`appkit::drawn`]): a hash of the
+/// drawing, so a changed color writes the bundle again and an unchanged one doesn't. No icon's id
+/// starts so.
+#[cfg(any(target_os = "macos", test))]
+pub fn drawn_bundle_id(svg: &str) -> String {
+    format!("drawn:{:016x}", fingerprint(svg.as_bytes()))
+}
+
+/// The pictures a bundle icon holds, as (points, pixels) of each: 16 to 512 pt at 1x and 2x.
+/// One image of each is given, because a P3 image given as one size is stored as sRGB below
+/// 1024 px, while one per size stays P3 (all but the 16 and 32 px non-Retina ones).
+#[cfg(any(target_os = "macos", test))]
+pub const BUNDLE_PICTURES: [(u32, u32); 10] =
+    [(16, 16), (16, 32), (32, 32), (32, 64), (128, 128), (128, 256), (256, 256), (256, 512), (512, 512), (512, 1024)];
 
 /// FNV-1a: stable across builds, which `std`'s hasher isn't promised to be.
 #[cfg(any(target_os = "macos", test))]
