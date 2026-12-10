@@ -102,7 +102,10 @@ impl Drawn {
             // taken as P3's once rendered ([`promote`]).
             let wide = wide(&self.svg);
             self.rendering_wide = wide.is_some();
-            self.rendering = Some(cache.svg(wide.unwrap_or_else(|| self.svg.clone()).into_bytes(), DRAWN_PT, 2.0));
+            // Marked: the same numbers in sRGB draw the same SVG, and the cache shares an image by
+            // its bytes, which must not be tagged P3 for both.
+            let drawn = wide.map_or_else(|| self.svg.clone(), |svg| svg + "<!-- Display P3 -->");
+            self.rendering = Some(cache.svg(drawn.into_bytes(), DRAWN_PT, 2.0));
             self.queued = false;
             #[cfg(test)]
             started.set(started.get() + 1);
@@ -116,7 +119,9 @@ impl Drawn {
         if done.error().is_some() {
             return false;
         }
+        // Once: the other half may share the image, and read again its P3 pixels come clipped.
         if self.rendering_wide
+            && done.pixels().gamut() != rune::ColorGamut::DisplayP3
             && let Some((w, h, rgba)) = done.pixels().to_rgba()
         {
             done.pixels().set_gamut(w, h, rgba, rune::ColorGamut::DisplayP3);

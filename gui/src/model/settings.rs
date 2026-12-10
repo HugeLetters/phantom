@@ -450,7 +450,8 @@ impl SettingsSheet {
     fn stored_text(&self, row: Row, looks: &Looks, saved: &Saved) -> Option<String> {
         if let Row::Color(side, key) = row {
             let presets = Presets::of(looks, saved);
-            return shown_color(presets.get(self.target()?)?, side, key).map(|rgb| rgb.hex_in(self.hex_space(row, rgb)));
+            return shown_color(presets.get(self.target()?)?, side, key)
+                .map(|rgb| rgb.hex_kept(self.field(row).map_or("", |f| f.text.as_str()), self.hex_space(row, rgb)));
         }
         let settings = self.service.as_ref()?;
         match row {
