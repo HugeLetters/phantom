@@ -165,10 +165,10 @@ Measured 2026-12-10 on the user's own Phantom, read-only: the installed release 
 | Process | Footprint | Peak | CPU | Idle wakeups |
 |---|---|---|---|---|
 | GUI, window visible | 281 MB | 538 MB | 0.0% (0.25% over 6 h) | 0 |
-| GUI, window covered | 250 MB | | 0.0% | 0 |
+| GUI, window covered | 250 MB, later 218 | | 0.0% | 0 |
 | Service | 12 MB | 13 MB | 2.1–2.4% (2.5% over 6 h) | under 1/s |
 
-Which of the two window states each GUI reading was taken in is inferred: the 31 MB between them is the kept frame below, which Rune drops when the window can't be seen. What made the 538 MB peak wasn't found.
+Which of the two window states each GUI reading was taken in is inferred: the 31 MB between them is the kept frame below, which Rune drops when the window can't be seen. The later 218 MB had two drawables left, not three. What made the 538 MB peak wasn't found.
 
 ### The GUI's 281 MB
 
