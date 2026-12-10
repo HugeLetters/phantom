@@ -183,3 +183,85 @@ async fn a_delete_cut_short_that_the_trash_refuses_at_start_is_an_error_until_de
     assert_eq!(bytes_of(&pack), ours);
     engine.stop().await;
 }
+
+/// A crash as a Delete begins, its torrent Deleting and none of its files moved yet, then a start: it's
+/// finished, a first Delete and one again after it failed partway (#1058). What the person put at its
+/// files' paths meanwhile stays, as does their own file beside them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_a_crash_cuts_short_as_it_begins_is_finished_at_start() {
+    let cases = [(false, false), (false, true), (true, false), (true, true)];
+    side_by_side(4, cases, |(again, theirs)| async move {
+        let case = format!("again: {again}, the person's own files there: {theirs}");
+        let dir = temp();
+        let refusing = Arc::new(Mutex::new(Vec::new()));
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), Default::default()).await;
+        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+        if again {
+            *refusing.lock().unwrap() = vec![file(dir.path(), "a.bin")];
+            refusal(engine.command(id, TorrentCommand::Delete).await);
+            refusing.lock().unwrap().clear();
+        }
+        let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let armed = crashed.clone();
+        engine.inspect(move |a| a.hooks.crash_deleting = Some(armed)).await;
+        super::moving::crashes(&engine, id, TorrentCommand::Delete, &crashed).await;
+        drop(engine);
+        assert!(file(dir.path(), "a.bin").exists() && file(dir.path(), "b.bin").exists() != again, "{case}: nothing more moved");
+        let mut left = vec![("mine.txt".to_string(), b"mine".to_vec())];
+        if theirs {
+            // Over one still to go, and, deleted again, where one already in the Trash was.
+            for name in ["a.bin", "b.bin"] {
+                // Made before the one there goes, so it never gets its inode.
+                std::fs::write(dir.path().join("theirs"), b"theirs").unwrap();
+                std::fs::rename(dir.path().join("theirs"), file(dir.path(), name)).unwrap();
+                left.insert(left.len() - 1, (name.into(), b"theirs".to_vec()));
+            }
+        }
+
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+        finished(&engine).await;
+        assert!(engine.listing().await.is_empty(), "{case}: deleted");
+        assert_eq!(pack_bytes(dir.path()), left, "{case}: the person's files stay, no other");
+        assert_eq!(stack(&engine).await, [], "{case}: nothing to undo");
+        engine.stop().await;
+    })
+    .await;
+}
+
+/// A Delete again that's refused (its drive away) deletes nothing at a later start: the torrent waits,
+/// partly deleted, its files where they are, what an undo put back included.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_delete_again_is_not_taken_up_by_a_start() {
+    let dir = temp();
+    let destination = elsewhere(dir.path());
+    let pack = destination.join("pack");
+    let refusing = Arc::new(Mutex::new(Vec::new()));
+    // No size check but the commands' own, so none comes between the refusal and the crash.
+    let engine = engine_with(dir.path(), Duration::from_secs(600), refusing.clone(), Default::default()).await;
+    let id = add_to(&engine, multi_file_torrent(&["a.bin", "b.bin", "c.bin"]), true, &destination).await.unwrap().id;
+    granted(&engine, id).await;
+    wait_for(&engine, id, Status::Paused).await;
+    std::fs::write(pack.join("mine.txt"), b"mine").unwrap();
+    *refusing.lock().unwrap() = vec![pack.join("a.bin"), pack.join("c.bin")];
+    refusal(engine.command(id, TorrentCommand::Delete).await);
+    *refusing.lock().unwrap() = vec![pack.join("a.bin")];
+    refusal(engine.command(id, TorrentCommand::Delete).await);
+    engine.undo().await.unwrap();
+    assert!(pack.join("a.bin").exists() && pack.join("c.bin").exists(), "the undo put c.bin back");
+    refusing.lock().unwrap().clear();
+
+    take_away(&destination);
+    refusal(engine.command(id, TorrentCommand::Delete).await);
+    // As another torrent's change would save every record.
+    engine.inspect(|a| a.save()).await;
+    engine.kill().await;
+    drop(engine);
+    bring_back(&destination);
+    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+    size_checks(&engine, 2).await;
+    listed_as(&engine, id, |s| matches!(s, Status::Error { .. })).await;
+    assert!(pack.join("a.bin").exists() && pack.join("c.bin").exists(), "nothing went");
+    engine.stop().await;
+}

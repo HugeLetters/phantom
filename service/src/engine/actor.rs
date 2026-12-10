@@ -1198,7 +1198,7 @@ impl Actor {
             track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
             // What Delete left is kept across restarts, and librqbit's storage for it touches
             // nothing meanwhile: restoring it would make the trashed files again, empty. What a
-            // Delete under way is about to trash is saved by `delete`, and forgotten once it's over.
+            // Delete under way is about to trash is set by `delete`, saved here, and forgotten once it's over.
             // Not what's missing of one whose check was cancelled: it's Missing files at start, as any is.
             // Kept through a Delete, which Undo may take back (#150): it comes back Unchecked too.
             let unchecked = match &torrent.lifecycle.phase {
@@ -2515,11 +2515,34 @@ impl Actor {
             }
             (goes, _) => (goes, false),
         };
-        let again = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. }));
+        let deleting = |actor: &Self| actor.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. }));
+        let again = deleting(self);
+        // Written ahead, in the save that says it's Deleting (#1058): a crash from here on comes back as
+        // what's left of it, never as a torrent whose files librqbit makes again, nor as one all gone.
+        if let (Some(goes), Some(torrent)) = (&goes, self.torrents.get_mut(&id)) {
+            torrent.record.deleting = goes.files.clone();
+        }
         if !again && let Err(e) = self.event(id, Event::Command(proto::Action::Delete)).await {
-            if let Some(seq) = seq {
-                self.step_ended(seq, id, steps::Over::Failed, Err(e));
+            // Deleting all the same, librqbit not stopped: it goes on, its files kept from librqbit below.
+            if deleting(self) {
+                warn!(id, error = ?e, "librqbit couldn't stop a torrent being deleted");
+            } else {
+                // Refused: nothing is deleted, now or at a start.
+                if let Some(torrent) = self.torrents.get_mut(&id) {
+                    torrent.record.deleting.clear();
+                }
+                if let Some(seq) = seq {
+                    self.step_ended(seq, id, steps::Over::Failed, Err(e));
+                }
+                return;
             }
+        }
+        // As if the process died here: Deleting, its trashing not begun.
+        #[cfg(test)]
+        if let Some(crashed) = self.hooks.crash_deleting.take() {
+            self.session.stop().await;
+            self.hooks.killed = true;
+            crashed.store(true, std::sync::atomic::Ordering::SeqCst);
             return;
         }
         let (Some(goes), Some(torrent)) = (goes, self.torrents.get(&id).filter(|t| matches!(t.lifecycle.phase, Phase::Deleting { .. })))
@@ -2546,13 +2569,10 @@ impl Actor {
             | Phase::Deleted
             | Phase::Moving { .. } => 0,
         };
-        // Written ahead: a crash from here on comes back as what's left of it, never as a torrent
-        // whose files librqbit makes again.
         let (hash, kept) = (torrent.record.info_hash.clone(), torrent.record.stash.is_some());
         // Kept aside for Undo while it's whole: once, before its first Delete, with the pieces it has.
         let stash = if kept { None } else { self.stash_of(id) };
         if let Some(torrent) = self.torrents.get_mut(&id) {
-            torrent.record.deleting = goes.files.clone();
             torrent.record.stash = torrent.record.stash.take().or(stash);
             self.save();
         }

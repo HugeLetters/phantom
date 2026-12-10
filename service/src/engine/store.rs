@@ -139,7 +139,7 @@ pub struct Saved {
     /// ([`Phase::DeleteFailed`](lifecycle::Phase::DeleteFailed)): it comes back so at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delete_failed: Vec<proto::Kept>,
-    /// The files a Delete under way is moving to the Trash, saved before it starts: a crash
+    /// The files a Delete under way is moving to the Trash, saved as it becomes Deleting: a crash
     /// leaves the torrent with what's still on disk, or deleted if nothing is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deleting: Vec<PathBuf>,
