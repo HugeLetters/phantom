@@ -411,7 +411,7 @@ async fn moved_missing(then: MovedThen) {
         let hold = crashed.clone();
         engine.inspect(move |a| a.hooks.move_hold.crash_once_moved = Some(hold)).await;
         let ask = async { drop(move_using(&engine, dir, id, proto::Clash::UseExisting).await) };
-        super::moving::crashes_during(ask, &crashed).await;
+        super::moving::crashes_during(&engine, ask, &crashed).await;
         engine = super::engine(dir).await;
     } else {
         move_using(&engine, dir, id, proto::Clash::UseExisting).await.unwrap();

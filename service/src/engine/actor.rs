@@ -737,12 +737,16 @@ impl Actor {
                     self.keep_regularly();
                     #[cfg(test)]
                     if self.hooks.killed {
+                        drop(self);
                         return;
                     }
                 }
             }
+            // Gone before its inbox, whose end answers a kill, as that of one still running does:
+            // the records are closed by then (#1066). Dropped in the other order otherwise.
             #[cfg(test)]
             if self.hooks.killed {
+                drop(self);
                 return;
             }
             // An undo's part held for its torrent's start is over once it has started.

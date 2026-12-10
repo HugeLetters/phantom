@@ -606,7 +606,8 @@ impl Engine {
         answer.await.map_err(|_| stopping())
     }
 
-    /// Ends the actor as a crash would; the engine is dropped next.
+    /// Ends the actor as a crash would; the engine is dropped next. Answers once the actor is gone,
+    /// one that crashed where a test had it crash too, so the next start finds the records closed.
     #[cfg(test)]
     pub async fn kill(&self) {
         let _ = self.ask(Message::Kill).await;

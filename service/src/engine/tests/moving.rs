@@ -24,11 +24,11 @@ pub(super) async fn moved(engine: &Engine, id: u64) {
 /// Sends `command` and waits until the engine has crashed where `crashed` was armed, as the crash
 /// sets it (a Move's copy takes as long as the machine is loaded, so no deadline short of a hang).
 pub(super) async fn crashes(engine: &Engine, id: u64, command: TorrentCommand, crashed: &std::sync::atomic::AtomicBool) {
-    crashes_during(async { drop(engine.command(id, command).await) }, crashed).await;
+    crashes_during(engine, async { drop(engine.command(id, command).await) }, crashed).await;
 }
 
 /// [`crashes`] for a command sent some other way: `ask` is it, to the end.
-pub(super) async fn crashes_during(ask: impl Future<Output = ()>, crashed: &std::sync::atomic::AtomicBool) {
+pub(super) async fn crashes_during(engine: &Engine, ask: impl Future<Output = ()>, crashed: &std::sync::atomic::AtomicBool) {
     let seen = async {
         while !crashed.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -40,6 +40,8 @@ pub(super) async fn crashes_during(ask: impl Future<Output = ()>, crashed: &std:
     .await
     .expect("it never crashed there");
     assert!(crashed.load(Ordering::SeqCst), "it crashed there");
+    // Till it's gone, the records closed: the next start opens them.
+    engine.kill().await;
 }
 
 pub(super) fn move_to(dir: &Path) -> TorrentCommand {
