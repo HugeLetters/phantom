@@ -1340,6 +1340,14 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::customize::open(s);
         split_open(s, preset::Appearance::Light);
     }),
+    // Light's Tile still Original, its picker open and the switch flipped to P3 (#1081): the color
+    // stays Original, its hex written in P3.
+    ("settings-customize-original-p3-switch", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        model::settings::customize::open(s);
+        split_open(s, preset::Appearance::Light);
+        model::settings::customize::set_space(s, theme::setting::Space::P3);
+    }),
     // The same on an sRGB screen: the sRGB picker, the color at its nearest sRGB place.
     ("settings-customize-p3-picker-srgb-screen", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
