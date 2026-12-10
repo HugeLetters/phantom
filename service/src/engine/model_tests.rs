@@ -1782,8 +1782,10 @@ impl Model {
         } else if std::mem::take(&mut p.checking) {
             // Nothing moved: its check, halted, goes again, added again, which applies the
             // priorities held (#185) and so makes a file set back to Normal meanwhile (#210).
-            // With the gate open it ends; held, it waits there.
+            // With the gate open it ends; held, it waits there, from where it came (rule 5, #1059).
+            let was = std::mem::take(&mut p.was);
             p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held);
+            p.was = was;
         } else if !kept.is_empty()
             && p.running
             && !p.delete_failed
@@ -6095,6 +6097,21 @@ fn a_check_a_refused_delete_halted_goes_again_with_the_held_priority() {
         Step::Delete(0),
         Step::CancelCheck(0),
     ]);
+}
+
+/// #1059 (master's Long runs, `cc 00f130e2…`): a Delete refused while the person's check runs moves
+/// nothing, so a Cancel check still puts back what was before that check (rule 5), not another check
+/// (the engine) or Unchecked (the model).
+#[test]
+fn a_check_cancelled_after_a_refused_delete_puts_back_what_was_before_it() {
+    use Step::*;
+    let after = |begin: Vec<Step>| {
+        let refused = [Refuse(Some((1, None))), Delete(0), CancelCheck(0)];
+        replay(&[vec![Add { pack: Some(1), paused: false }], begin, refused.into()].concat());
+    };
+    after(vec![TrashFiles { id: 0, files: vec![1] }, Kill, HoldChecks, SetPriority { id: 0, file: 1, priority: Priority::Normal }]);
+    after(vec![HoldChecks, Check(0)]);
+    after(vec![DeleteFile { pack: 1, file: 1 }, HoldChecks, Check(0)]);
 }
 
 /// #195: a Delete halts the check under way, before librqbit saved any pieces; its Undo checks it
