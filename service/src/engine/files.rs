@@ -822,9 +822,13 @@ struct Batch {
 impl Gathered {
     fn push(&self, event: notify::Result<Event>) {
         let mut batch = self.batch.lock().unwrap();
+        let first = batch.since.is_none();
         batch.since.get_or_insert_with(std::time::Instant::now);
         batch.events.push(event);
-        self.arrived.notify_all();
+        // Only the first of a batch wakes the reporter: it sleeps until its deadline, whatever comes.
+        if first {
+            self.arrived.notify_all();
+        }
     }
 
     fn close(&self) {
