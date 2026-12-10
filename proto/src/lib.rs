@@ -1827,6 +1827,16 @@ pub enum Priority {
     Off,
 }
 
+impl Priority {
+    /// Whether a file of it is downloaded, and counts in the torrent's Size and progress.
+    pub const fn gets(self) -> bool {
+        match self {
+            Priority::Normal => true,
+            Priority::Off => false,
+        }
+    }
+}
+
 /// What a torrent is doing right now, in the glossary's words. Ordered as a list sorted by
 /// status reads.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

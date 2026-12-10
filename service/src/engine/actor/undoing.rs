@@ -564,7 +564,7 @@ impl Actor {
             let at = paths.get(i).and_then(|p| Identity::at(p));
             at.is_some_and(|at| !torrent.record.notes.get(&i).is_some_and(|n| n.file.is(&at)))
         };
-        if previous.iter().any(|&(i, p)| p == Priority::Normal && !torrent.record.gets(i) && theirs(i)) {
+        if previous.iter().any(|&(i, p)| p.gets() && !torrent.record.gets(i) && theirs(i)) {
             return Err(CantUndo::Changed);
         }
         for priority in [Priority::Off, Priority::Normal] {

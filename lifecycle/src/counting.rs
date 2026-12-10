@@ -117,7 +117,7 @@ pub fn counted(t: &Torrent) -> Counted {
         return Counted { files: vec![None; t.files.len()], progress: Shown::Halted };
     }
     let files: Vec<u64> = t.files.iter().map(|f| file(t, f)).collect();
-    let normal = || t.files.iter().zip(&files).filter(|(f, _)| f.wanted == Priority::Normal);
+    let normal = || t.files.iter().zip(&files).filter(|(f, _)| f.wanted.gets());
     let progress = match t.check {
         Check::Done => Shown::Bytes(normal().map(|(_, &b)| b).sum()),
         Check::UnderWay { checked } => Shown::Checking(checked.min(normal().map(|(f, _)| f.size).sum())),
