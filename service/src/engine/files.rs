@@ -22,8 +22,10 @@
 //!   or replaced after it was watched is watched again as it appears. It starts watching a folder on its own thread,
 //!   never the actor's: starting reads the folder, and a read can wait in the kernel without end
 //!   (on macOS, a folder under a privacy prompt waits until someone answers it). It reads nothing
-//!   inside the folder: notify's cache of file ids, which walks the whole tree to pair the two
-//!   halves of a rename, is off, as only the paths matter here.
+//!   inside the folder: it takes notify's raw events, with no cache of file ids (which walks the
+//!   whole tree to pair the two halves of a rename), as only the paths matter here. A thread of
+//!   its own sleeps until an event comes, then [`DEBOUNCE`] after the first of a batch reports
+//!   them all: nothing wakes while no event is pending (#930).
 //!   The actor also size-checks every torrent every few seconds, for what the watcher misses (a file
 //!   cut short, or a destination that couldn't be watched).
 //! - At start each torrent's files are size-checked from its record before it's added to librqbit,
@@ -48,12 +50,11 @@ use anyhow::{Result, bail};
 use librqbit::storage::filesystem::FilesystemStorageFactory;
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
 use librqbit::{ManagedTorrentShared, TorrentMetadata};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, event::ModifyKind};
-use notify_debouncer_full::{DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _, event::ModifyKind};
 use proto::{AbsolutePath, Unavailable};
 use tracing::warn;
 
-/// How long the watcher gathers events before reporting them.
+/// How long the watcher gathers events, from the first of a batch, before reporting them.
 const DEBOUNCE: Duration = Duration::from_millis(250);
 
 pub use lifecycle::disk::{Disk, Expected, Found, Stamp};
@@ -669,15 +670,28 @@ impl TorrentStorage for UnavailableStorage {
 }
 
 /// Whether an event can mean a path went: removed, renamed, or its metadata changed. The last
-/// because the debouncer drops a path created and removed while it gathers events, and macOS
-/// reports a recently created file as created again with its removal; what's left is a metadata
-/// change of its folder. Writes don't count: they come all the time while downloading.
+/// because macOS reports a recently created file as created again with its removal, and a folder
+/// whose file was made and removed has a metadata change left. Writes don't count: they come all
+/// the time while downloading.
 fn goes(kind: &EventKind) -> bool {
     matches!(kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Metadata(_) | ModifyKind::Any))
 }
 
+/// Whether an event is worth gathering at all: not a read or a close (`Access`: inotify tells of
+/// every open of a watched folder, which the size checks make several times a second), and, off
+/// macOS, not a write (inotify's kinds are exact; FSEvents folds a removal into a write's flags,
+/// see [`gone`]). Nothing the watcher reports comes of these, and each would arm the timer.
+fn matters(event: &notify::Result<Event>) -> bool {
+    let Ok(event) = event else { return true };
+    match event.kind {
+        EventKind::Access(_) => false,
+        EventKind::Modify(ModifyKind::Data(_)) => cfg!(target_os = "macos"),
+        EventKind::Any | EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Other => true,
+    }
+}
+
 /// Whether nothing is at `path` now. A path removed moments after it was made or written comes
-/// from FSEvents with the flags of all that, and the debouncer reports it as a creation or a write
+/// from FSEvents with the flags of all that, and it comes as a creation or a write
 /// ([`goes`] says no): a path that's gone is gone whatever the event's kind says. Only on macOS:
 /// inotify's kinds are exact.
 fn gone(path: &Path) -> bool {
@@ -740,13 +754,15 @@ pub struct Watcher {
     /// What the thread has started watching, as [`Watching::folders`].
     #[cfg(all(test, not(target_os = "macos")))]
     folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
-    /// Every path an event came for, of any kind, after the watcher reported what went (so a test
+    /// Every path an event came for, of any kind [`matters`] gathers, after the watcher reported what went (so a test
     /// that sees a path here knows what the watcher reported before it has been sent on).
     #[cfg(test)]
     heard: Arc<Mutex<Vec<PathBuf>>>,
-    /// Whether the thread has a debouncer now, as [`Watching::debouncing`].
+    /// Whether the thread has a notify watcher now, as [`Watching::listening`].
     #[cfg(test)]
-    debouncing: Arc<std::sync::atomic::AtomicBool>,
+    listening: Arc<std::sync::atomic::AtomicBool>,
+    /// The raw events the reporter thread sleeps on; closed with the watcher.
+    gathered: Arc<Gathered>,
 }
 
 /// The folders to watch, from the [`Watcher`] to its thread: only the latest set, as a later one
@@ -784,19 +800,69 @@ impl Wanted {
     }
 }
 
-/// What hears the watched folders' events: it ticks every quarter of [`DEBOUNCE`] on a thread of
-/// its own, so there's one only while a folder is watched (#930).
-type Debounced = Debouncer<RecommendedWatcher, NoCache>;
+/// The raw events notify has delivered and not yet been reported, from its thread to the
+/// reporter thread, which sleeps until the first one comes (#930). `closed` once the watcher is
+/// dropped.
+#[derive(Default)]
+struct Gathered {
+    batch: Mutex<Batch>,
+    arrived: std::sync::Condvar,
+}
 
-/// The debouncer and what it watches, on the watcher's thread.
+#[derive(Default)]
+struct Batch {
+    events: Vec<notify::Result<Event>>,
+    /// When the first of `events` came.
+    since: Option<std::time::Instant>,
+    closed: bool,
+}
+
+impl Gathered {
+    fn push(&self, event: notify::Result<Event>) {
+        let mut batch = self.batch.lock().unwrap();
+        let first = batch.since.is_none();
+        batch.since.get_or_insert_with(std::time::Instant::now);
+        batch.events.push(event);
+        // Only the first of a batch wakes the reporter: it sleeps until its deadline, whatever comes.
+        if first {
+            self.arrived.notify_all();
+        }
+    }
+
+    fn close(&self) {
+        self.batch.lock().unwrap().closed = true;
+        self.arrived.notify_all();
+    }
+
+    /// The events of a batch, once [`DEBOUNCE`] has passed since its first, sleeping until then
+    /// and until there's one; `None` once closed.
+    fn next(&self) -> Option<Vec<notify::Result<Event>>> {
+        let batch = self.batch.lock().unwrap();
+        let mut batch = self.arrived.wait_while(batch, |b| b.since.is_none() && !b.closed).unwrap();
+        while let Some(since) = batch.since {
+            if batch.closed {
+                break;
+            }
+            let left = DEBOUNCE.saturating_sub(since.elapsed());
+            if left.is_zero() {
+                batch.since = None;
+                return Some(std::mem::take(&mut batch.events));
+            }
+            batch = self.arrived.wait_timeout(batch, left).unwrap().0;
+        }
+        None
+    }
+}
+
+/// The notify watcher and what it watches, on the watcher's thread.
 struct Watching {
-    /// `None` while no folder is watched.
-    debouncer: Option<Debounced>,
-    /// Makes the debouncer when a first folder is to be watched.
-    debounce: Box<dyn Fn() -> notify::Result<Debounced> + Send>,
-    /// Whether there's a debouncer now, for a test.
+    /// `None` while no folder is watched, so no thread of notify's lives then either.
+    listener: Option<RecommendedWatcher>,
+    /// Where its events go.
+    gathered: Arc<Gathered>,
+    /// Whether there's a notify watcher now, for a test.
     #[cfg(test)]
-    debouncing: Arc<std::sync::atomic::AtomicBool>,
+    listening: Arc<std::sync::atomic::AtomicBool>,
     /// Each watched folder by its real path, which events name: e.g. `/private/var/…` for a
     /// folder watched as `/var/…`, a symbolic link.
     folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
@@ -813,8 +879,8 @@ struct Watching {
 }
 
 impl Watcher {
-    /// `changed` gets the paths removed or renamed under the watched folders, on the debouncer's
-    /// own thread.
+    /// `changed` gets the paths removed or renamed under the watched folders, on its reporter
+    /// thread.
     pub fn start(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> Result<Self> {
         let watching = Arc::new(Mutex::new(BTreeMap::<PathBuf, PathBuf>::new()));
         let own = Arc::new(Mutex::new(BTreeSet::<PathBuf>::new()));
@@ -826,63 +892,69 @@ impl Watcher {
         let heard = Arc::<Mutex<Vec<PathBuf>>>::default();
         #[cfg(test)]
         let hearing = heard.clone();
-        let handler = move |result: DebounceEventResult| match result {
-            Ok(events) => {
-                let roots = roots.lock().unwrap();
-                // Back to the paths as the engine knows them, by the deepest watched folder.
-                let as_watched = |path: PathBuf| {
-                    let deepest = roots.iter().filter(|(real, _)| path.starts_with(real)).max_by_key(|(real, _)| real.as_os_str().len());
-                    match deepest {
-                        Some((real, watched)) => watched.join(path.strip_prefix(real).expect("under it")),
-                        None => path,
-                    }
-                };
-                let events: Vec<(bool, PathBuf)> = events
-                    .into_iter()
-                    .flat_map(|e| {
-                        let goes = goes(&e.event.kind);
-                        e.event.paths.into_iter().map(move |p| (goes, p))
-                    })
-                    .map(|(goes, p)| {
-                        let p = as_watched(p);
-                        (goes || gone(&p), p)
-                    })
-                    .collect();
-                drop(roots);
-                let own = own_folders.lock().unwrap();
-                if events.iter().any(|(_, p)| own.contains(p)) {
-                    pokes.again();
+        let handler = move |results: Vec<notify::Result<Event>>| {
+            let mut events = Vec::new();
+            for result in results {
+                match result {
+                    Ok(event) => events.push(event),
+                    Err(e) => warn!(error = %e, "file watcher"),
                 }
-                drop(own);
-                #[cfg(test)]
-                let all: Vec<PathBuf> = events.iter().map(|(_, p)| p.clone()).collect();
-                let paths: Vec<PathBuf> = events.into_iter().filter(|(goes, _)| *goes).map(|(_, p)| p).collect();
-                if !paths.is_empty() {
-                    changed(paths);
-                }
-                #[cfg(test)]
-                hearing.lock().unwrap().extend(all);
             }
-            Err(errors) => errors.iter().for_each(|e| warn!(error = %e, "file watcher")),
+            let roots = roots.lock().unwrap();
+            // Back to the paths as the engine knows them, by the deepest watched folder.
+            let as_watched = |path: PathBuf| {
+                let deepest = roots.iter().filter(|(real, _)| path.starts_with(real)).max_by_key(|(real, _)| real.as_os_str().len());
+                match deepest {
+                    Some((real, watched)) => watched.join(path.strip_prefix(real).expect("under it")),
+                    None => path,
+                }
+            };
+            let events: Vec<(bool, PathBuf)> = events
+                .into_iter()
+                .flat_map(|e| {
+                    let goes = goes(&e.kind);
+                    e.paths.into_iter().map(move |p| (goes, p))
+                })
+                .map(|(goes, p)| {
+                    let p = as_watched(p);
+                    (goes || gone(&p), p)
+                })
+                .collect();
+            drop(roots);
+            let own = own_folders.lock().unwrap();
+            if events.iter().any(|(_, p)| own.contains(p)) {
+                pokes.again();
+            }
+            drop(own);
+            #[cfg(test)]
+            let all: Vec<PathBuf> = events.iter().map(|(_, p)| p.clone()).collect();
+            let paths: Vec<PathBuf> = events.into_iter().filter(|(goes, _)| *goes).map(|(_, p)| p).collect();
+            if !paths.is_empty() {
+                changed(paths);
+            }
+            #[cfg(test)]
+            hearing.lock().unwrap().extend(all);
         };
         // No cache of file ids: filling it walks every folder under a watched one (following
         // links), which reads folders that aren't the torrents' at all, such as another app's
-        // library under ~/Movies behind a privacy prompt.
-        // Each debouncer made hands its events to the one handler.
-        let handler = Arc::new(Mutex::new(handler));
-        let debounce = move || {
-            let handler = handler.clone();
-            new_debouncer_opt(DEBOUNCE, None, move |result| (*handler.lock().unwrap())(result), NoCache, notify::Config::default())
-        };
+        // library under ~/Movies behind a privacy prompt. Nothing here pairs a rename's halves:
+        // each path of each event is reported on its own.
+        let gathered = Arc::<Gathered>::default();
+        let reporting = gathered.clone();
+        std::thread::Builder::new().name("phantom-report".into()).spawn(move || {
+            while let Some(results) = reporting.next() {
+                handler(results);
+            }
+        })?;
         #[cfg(test)]
         let gate = Arc::<Gate>::default();
         #[cfg(test)]
-        let debouncing = Arc::<std::sync::atomic::AtomicBool>::default();
+        let listening = Arc::<std::sync::atomic::AtomicBool>::default();
         let mut on_its_thread = Watching {
-            debouncer: None,
-            debounce: Box::new(debounce),
+            listener: None,
+            gathered: gathered.clone(),
             #[cfg(test)]
-            debouncing: debouncing.clone(),
+            listening: listening.clone(),
             folders: watching,
             watched: BTreeMap::new(),
             own,
@@ -909,14 +981,15 @@ impl Watcher {
             #[cfg(test)]
             heard,
             #[cfg(test)]
-            debouncing,
+            listening,
+            gathered,
         })
     }
 
-    /// Whether the thread has a debouncer now: only while it watches a folder.
+    /// Whether the thread has a notify watcher now: only while it watches a folder.
     #[cfg(test)]
-    pub fn debouncing(&self) -> bool {
-        self.debouncing.load(std::sync::atomic::Ordering::SeqCst)
+    pub fn listening(&self) -> bool {
+        self.listening.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The folders the thread is watching now, as they were asked for: one is in once its
@@ -945,15 +1018,16 @@ impl Drop for Watcher {
     fn drop(&mut self) {
         self.wanted.latest.lock().unwrap().closed = true;
         self.wanted.changed.notify_all();
+        self.gathered.close();
     }
 }
 
 impl Watching {
-    /// Keeps `debouncer`, dropping the one before: its thread ends at its next tick.
-    fn debounced(&mut self, debouncer: Option<Debounced>) {
+    /// Keeps `listener`, dropping the one before, which ends its thread.
+    fn listened(&mut self, listener: Option<RecommendedWatcher>) {
         #[cfg(test)]
-        self.debouncing.store(debouncer.is_some(), std::sync::atomic::Ordering::SeqCst);
-        self.debouncer = debouncer;
+        self.listening.store(listener.is_some(), std::sync::atomic::Ordering::SeqCst);
+        self.listener = listener;
     }
 
     fn watch(&mut self, folders: &BTreeMap<PathBuf, Depth>) {
@@ -968,13 +1042,13 @@ impl Watching {
         for path in stale {
             self.watched.remove(&path);
             self.folders.lock().unwrap().retain(|_, watched| *watched != path);
-            if let Some(debouncer) = &mut self.debouncer {
-                let _ = debouncer.unwatch(&path);
+            if let Some(listener) = &mut self.listener {
+                let _ = listener.unwatch(&path);
             }
         }
         // None wanted, none left watched (all were stale).
         if folders.is_empty() {
-            self.debounced(None);
+            self.listened(None);
         }
         for (path, depth) in folders {
             if self.watched.contains_key(path) {
@@ -984,9 +1058,17 @@ impl Watching {
             self.gate.wait();
             let at = folder(path);
             let Ok(real) = path.canonicalize() else { continue };
-            if self.debouncer.is_none() {
-                match (self.debounce)() {
-                    Ok(debouncer) => self.debounced(Some(debouncer)),
+            if self.listener.is_none() {
+                let gathered = self.gathered.clone();
+                match RecommendedWatcher::new(
+                    move |event| {
+                        if matters(&event) {
+                            gathered.push(event)
+                        }
+                    },
+                    notify::Config::default(),
+                ) {
+                    Ok(listener) => self.listened(Some(listener)),
                     // Tried again with the next set: the regular size check sends one.
                     Err(e) => {
                         warn!(error = %e, "failed to start the file watcher");
@@ -994,8 +1076,8 @@ impl Watching {
                     }
                 }
             }
-            let debouncer = self.debouncer.as_mut().expect("just made");
-            if debouncer.watch(path, depth.mode()).is_ok() {
+            let listener = self.listener.as_mut().expect("just made");
+            if listener.watch(path, depth.mode()).is_ok() {
                 self.folders.lock().unwrap().insert(real, path.clone());
                 self.watched.insert(path.clone(), (*depth, at));
             }
@@ -1029,10 +1111,10 @@ mod tests {
         assert_eq!(tick(&std::env::temp_dir()), Duration::ZERO);
     }
 
-    /// The debouncer ticks on a thread of its own, so there's one only while a folder is watched
-    /// (#930), and one made again hears the folder as the first did.
+    /// notify's thread lives only while a folder is watched (#930), and one made again hears the
+    /// folder as the first did.
     #[test]
-    fn the_watcher_debounces_only_while_it_watches_a_folder() {
+    fn the_watcher_listens_only_while_it_watches_a_folder() {
         let dir = tempfile::tempdir().unwrap();
         let watcher = Watcher::start(|_| {}).unwrap();
         let until = |what: &str, done: &dyn Fn() -> bool| {
@@ -1042,11 +1124,11 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
-        assert!(!watcher.debouncing(), "nothing watched yet");
+        assert!(!watcher.listening(), "nothing watched yet");
         let mut probes = 0;
         for round in ["first", "again"] {
             watcher.watch(BTreeMap::from([(dir.path().to_owned(), Depth::OneLevel)]));
-            until(round, &|| watcher.debouncing());
+            until(round, &|| watcher.listening());
             // FSEvents starts watching a moment after it's asked to: a new file each time, kept
             // (one made and removed may come as no event), until one is heard.
             let heard = (0..40).any(|_| {
@@ -1064,8 +1146,52 @@ mod tests {
             });
             assert!(heard, "{round}: the folder is heard");
             watcher.watch(BTreeMap::new());
-            until(round, &|| !watcher.debouncing());
+            until(round, &|| !watcher.listening());
         }
+    }
+
+    /// The reporter sleeps with nothing gathered and wakes for the first event; it reports a batch
+    /// [`DEBOUNCE`] after its first event, with every event that came meanwhile, and none after
+    /// the watcher closes.
+    #[test]
+    fn events_are_reported_together_a_debounce_after_the_first() {
+        let gathered = Arc::<Gathered>::default();
+        let reporting = gathered.clone();
+        let reporter = std::thread::spawn(move || {
+            let mut batches = Vec::new();
+            while let Some(batch) = reporting.next() {
+                batches.push((std::time::Instant::now(), batch.len()));
+            }
+            batches
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        let event = || Ok(Event::new(EventKind::Remove(notify::event::RemoveKind::File)));
+        let first = std::time::Instant::now();
+        gathered.push(event());
+        std::thread::sleep(DEBOUNCE / 2);
+        gathered.push(event());
+        std::thread::sleep(DEBOUNCE * 2);
+        gathered.push(event());
+        std::thread::sleep(DEBOUNCE * 2);
+        gathered.close();
+        let batches = reporter.join().unwrap();
+        assert_eq!(batches.iter().map(|(_, n)| *n).collect::<Vec<_>>(), [2, 1]);
+        assert!(batches[0].0.duration_since(first) >= DEBOUNCE, "not before a debounce from the first");
+    }
+
+    /// Reads, closes and (off macOS) writes arm nothing; what can mean a path went does.
+    #[test]
+    fn only_events_that_can_matter_are_gathered() {
+        use notify::event::{AccessKind, AccessMode, CreateKind, DataChange, RemoveKind, RenameMode};
+        let of = |kind| matters(&Ok(Event::new(kind)));
+        assert!(!of(EventKind::Access(AccessKind::Open(AccessMode::Any))));
+        assert!(!of(EventKind::Access(AccessKind::Close(AccessMode::Write))));
+        assert_eq!(of(EventKind::Modify(ModifyKind::Data(DataChange::Any))), cfg!(target_os = "macos"));
+        assert!(of(EventKind::Create(CreateKind::File)));
+        assert!(of(EventKind::Remove(RemoveKind::File)));
+        assert!(of(EventKind::Modify(ModifyKind::Name(RenameMode::From))));
+        assert!(of(EventKind::Modify(ModifyKind::Metadata(notify::event::MetadataKind::Any))));
+        assert!(matters(&Err(notify::Error::generic("x"))));
     }
 
     fn found(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Found {
