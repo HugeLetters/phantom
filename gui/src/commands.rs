@@ -746,8 +746,7 @@ listed_enum! {
         /// Places the selected files in a folder of their torrent's (#358).
         MoveToFolder,
         /// Sets every selected file to this priority; checked while they all have it.
-        /// High and Low aren't offered yet (#10).
-        Priority(Priority) => [Priority::Normal, Priority::Off],
+        Priority(Priority) => [Priority::High, Priority::Normal, Priority::Low, Priority::Off],
         /// Sets them Off, then moves those on disk to the Trash.
         MoveToTrash,
     }
@@ -813,7 +812,7 @@ impl OnFiles {
                 name: display::priority(Priority::Normal),
                 icon: None,
                 keys: Keys::NONE,
-                keywords: &["download", "include", "high", "default"],
+                keywords: &["download", "include", "default"],
                 scope,
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Normal),

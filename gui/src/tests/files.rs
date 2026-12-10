@@ -1,5 +1,5 @@
 //! The file menu and the file list's shortcuts (#151), over generated selections of generated files:
-//! each file Normal or Off, maybe one missing, a contiguous selection of them. After a right-click on
+//! each file High, Normal, Low or Off, maybe one missing, a contiguous selection of them. After a right-click on
 //! a selected file:
 //! - the menu offers exactly what its selection allows: Open and Reveal in Finder for one file that
 //!   is on disk, the priorities under their title (the common one checked, none for a mix), and Move
@@ -26,13 +26,18 @@ const NAMES: [&str; 3] = ["01 Intro.flac", "02 Song.flac", "Cover/front.jpg"];
 
 /// The album, its files with these priorities, one of them maybe missing (which stops the torrent).
 pub(super) fn album(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>) -> MemoryService {
+    album_of(offs.map(|off| if off { Priority::Off } else { Priority::Normal }), progress, missing)
+}
+
+/// The same, each file with the priority given.
+pub(super) fn album_of(priorities: [Priority; 3], progress: [bool; 3], missing: Option<usize>) -> MemoryService {
     let file = |index: usize| File {
         original: None,
         index,
         path: NAMES[index].into(),
         size_bytes: (index as u64 + 1) * 100 * MIB,
         progress_bytes: Some(if progress[index] { 10 * MIB } else { 0 }),
-        priority: if offs[index] { Priority::Off } else { Priority::Normal },
+        priority: priorities[index],
         missing: false,
         mismatched: false,
         on_disk: false,
@@ -68,6 +73,52 @@ fn right_click_file(rt: &mut Runtime<Phantom>, row: usize) {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(rt);
+}
+
+/// A click on a file's Priority stays on/off (#10): High, Normal or Low goes Off, Off goes Normal. It
+/// doesn't step through the four.
+#[test]
+fn a_click_on_a_files_priority_turns_high_normal_and_low_off_and_off_normal() {
+    let mut rt = selected(album_of([Priority::High, Priority::Low, Priority::Off], [false; 3], None), 0, 1);
+    let priorities = |rt: &Runtime<Phantom>| rt.state.pane.details.as_ref().unwrap().files.iter().map(|f| f.priority).collect::<Vec<_>>();
+    for row in 0..3 {
+        super::click_priority(&mut rt, row);
+        settle(&mut rt);
+    }
+    assert_eq!(priorities(&rt), [Priority::Off, Priority::Off, Priority::Normal]);
+    super::click_priority(&mut rt, 2);
+    settle(&mut rt);
+    assert_eq!(priorities(&rt)[2], Priority::Off, "Normal goes Off too");
+}
+
+/// Files with different priorities show no check, and a pick sets all of them; then the pick is checked.
+#[test]
+fn a_pick_in_the_file_menu_sets_every_selected_file_and_a_mix_has_no_check() {
+    let mut rt = selected(album_of([Priority::High, Priority::Normal, Priority::Low], [false; 3], None), 0, 3);
+    let checks = |rt: &Runtime<Phantom>| drawn(rt).into_iter().flatten().filter_map(|(l, _, c)| c.map(|c| (l, c))).collect::<Vec<_>>();
+    right_click_file(&mut rt, 0);
+    let every = |c: bool| ["High", "Normal", "Low", "Off"].map(|l| (l.to_owned(), c)).to_vec();
+    assert_eq!(checks(&rt), every(false), "a mix: no check");
+    pick_choice(&mut rt, "file-menu", "Low");
+    settle(&mut rt);
+    let priorities: Vec<Priority> = rt.state.pane.details.as_ref().unwrap().files.iter().map(|f| f.priority).collect();
+    assert_eq!(priorities, [Priority::Low; 3]);
+    right_click_file(&mut rt, 0);
+    let want: Vec<(String, bool)> = ["High", "Normal", "Low", "Off"].map(|l| (l.to_owned(), l == "Low")).to_vec();
+    assert_eq!(checks(&rt), want);
+}
+
+/// Sorted by Priority, the files go High, Normal, Low, Off; descending, the other way round.
+#[test]
+fn the_files_sort_by_priority_high_normal_low_off() {
+    use rune_kit::SortDir;
+    let rt = selected(album_of([Priority::Off, Priority::Low, Priority::High], [false; 3], None), 0, 1);
+    let mut details = rt.state.pane.details.clone().unwrap();
+    crate::model::sort_files(&mut details, "priority", SortDir::Ascending);
+    let order = |d: &proto::Details| d.files.iter().map(|f| f.priority).collect::<Vec<_>>();
+    assert_eq!(order(&details), [Priority::High, Priority::Low, Priority::Off]);
+    crate::model::sort_files(&mut details, "priority", SortDir::Descending);
+    assert_eq!(order(&details), [Priority::Off, Priority::Low, Priority::High]);
 }
 
 /// A right-click in a file row's padding opens the file menu, selecting that file, as one on its
@@ -135,17 +186,23 @@ type Wanted<'a> = (&'a str, Option<String>, Option<bool>);
 
 /// What the menu must offer, from the files and the selection alone: items with their hints and
 /// checks, `None` for a separator. A priority is checked only while every selected file has it.
-fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start: usize, len: usize) -> Vec<Option<Wanted<'static>>> {
+fn expected(
+    priorities: [Priority; 3],
+    progress: [bool; 3],
+    missing: Option<usize>,
+    start: usize,
+    len: usize,
+) -> Vec<Option<Wanted<'static>>> {
     // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent at
     // Missing files, which Open then doesn't offer, and Reveal does (#611). On disk is what's at a
     // file's path, whatever it downloaded (#276): every file but the one deleted, Off or not. Open
     // and Reveal act on every selected file: Open needs one on disk; Reveal, with its destination
     // there, shows the folder of one that isn't.
     let _ = progress;
-    let torrent_missing = missing.is_some_and(|i| !offs[i]);
+    let torrent_missing = missing.is_some_and(|i| priorities[i] != Priority::Off);
     let on_disk = |i: usize| missing != Some(i);
     let any_on_disk = (start..start + len).any(on_disk);
-    let all = |off: bool| offs[start..start + len].iter().all(|o| *o == off);
+    let all = |p: Priority| priorities[start..start + len].iter().all(|o| *o == p);
     let mut items = Vec::new();
     if !torrent_missing && any_on_disk {
         items.push(Some(("Open", Some(shortcuts::shown("⌘O")), None)));
@@ -156,7 +213,7 @@ fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start:
         items.push(Some(("Rename…", None, None)));
     }
     items.extend([Some(("Move to Folder…", None, None)), None]);
-    items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
+    items.extend(Priority::ALL.map(|p| Some((client::display::priority(p), None, Some(all(p))))));
     // Hidden with no selected file on disk, as Open is.
     if any_on_disk {
         items.extend([None, Some(("Move to Trash", Some(shortcuts::hint(OnTorrents::Delete)), None))]);
@@ -167,6 +224,11 @@ fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start:
 fn config() -> Config {
     let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
     Config { cases, ..Config::default() }
+}
+
+/// Each of the three files' priority: all four values, so a selection can be a mix.
+fn priorities() -> impl Strategy<Value = [Priority; 3]> {
+    prop::array::uniform3(prop::sample::select(Priority::ALL.to_vec()))
 }
 
 /// A selection: where it starts and how many files, within the three.
@@ -181,15 +243,15 @@ proptest! {
     /// priority is checked only when every selected file has it.
     #[test]
     fn the_file_menu_offers_what_its_selection_allows(
-        offs in any::<[bool; 3]>(),
+        priorities in priorities(),
         progress in any::<[bool; 3]>(),
         missing in prop::option::weighted(0.3, 0..3usize),
         (start, len) in selection(),
     ) {
-        let mut rt = selected(album(offs, progress, missing), start, len);
+        let mut rt = selected(album_of(priorities, progress, missing), start, len);
         right_click_file(&mut rt, start);
         let menu = drawn(&rt);
-        let want = expected(offs, progress, missing, start, len);
+        let want = expected(priorities, progress, missing, start, len);
         let shown: Vec<Option<Wanted>> =
             menu.iter().map(|i| i.as_ref().map(|(l, h, c)| (l.as_str(), h.clone(), *c))).collect();
         prop_assert_eq!(shown, want);
@@ -214,7 +276,7 @@ proptest! {
     /// commands, for the torrent's files, and the same call to Finder.
     #[test]
     fn every_hint_the_file_menu_shows_runs_its_item(
-        offs in any::<[bool; 3]>(),
+        priorities in priorities(),
         missing in prop::option::weighted(0.3, 0..3usize),
         (start, len) in selection(),
         which in 0..3usize,
@@ -222,7 +284,7 @@ proptest! {
         let command = [OnTorrents::Open, OnTorrents::Reveal, OnTorrents::Delete][which];
         let label = ["Open", REVEAL, "Move to Trash"][which];
         let effect = |keyed: bool| {
-            let service = album(offs, [false; 3], missing);
+            let service = album_of(priorities, [false; 3], missing);
             let probe = service.probe();
             let mut rt = selected(service, start, len);
             let shown = Shown::default();

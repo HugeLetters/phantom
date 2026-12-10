@@ -11,7 +11,7 @@
 //! files are. Under it, where it is, always, shortened in the middle as well (whole on hover), and
 //! on its right the problem it has, short and in the error color, when it has one. Where the
 //! window is short the header is one line (name · size · where), the problem on its hover. Then
-//! two tabs: Files, its files with their progress (or Missing) and priority, which a click cycles
+//! two tabs: Files, its files with their progress (or Missing) and priority (High, Normal, Low or Off), which a click turns off or, once Off, on
 //! (a placed file's original path on its hover, and Rename… a field in its row, #358);
 //! and Info, what it uploaded, its ratio, the seeding limit it stopped at, its info hash and magnet
 //! link (with Copy) and, when renamed, its original name. Everything else that can be done to it is
@@ -271,8 +271,8 @@ fn pane_status(s: &Phantom) -> &Status {
     s.torrents.iter().find(|t| Some(t.id) == id).map_or(&Status::Unchecked, |t| &t.status)
 }
 
-/// The files; with `settable`, a click on a file's priority cycles it (Normal → Off → Normal):
-/// for the selected files if it's one of them, else for it alone.
+/// The files; with `settable`, a click on a file's priority turns it Off, or Normal once it's Off (High
+/// and Low are set from the menus, #10): for the selected files if it's one of them, else for it alone.
 fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     // The Files list offers the file commands, for its selection.
     s.mounted.offer(crate::commands::OnFiles::ALL);
