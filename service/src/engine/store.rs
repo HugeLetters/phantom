@@ -313,6 +313,11 @@ impl Info {
             .collect()
     }
 
+    /// The pieces that hold a byte of any of `files`, by index: each file's, as `[start, end)`.
+    pub fn pieces_of(&self, files: &BTreeSet<usize>) -> Vec<(u32, u32)> {
+        files.iter().filter_map(|&i| self.files.get(i)).map(|f| (f.pieces.start, f.pieces.end)).collect()
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let torrent = librqbit::torrent_from_bytes(bytes)?;
         let name = torrent.info.data.name.as_ref().map(|n| String::from_utf8_lossy(n.as_ref()).into_owned()).filter(|n| !n.is_empty());

@@ -886,6 +886,37 @@ async fn a_piece_shared_with_a_file_replaced_by_hand_is_let_go_of_for_the_neighb
     engine.stop().await;
 }
 
+/// #1070: a file edited by hand, which a Check finds isn't the torrent's though the piece it shares with
+/// a neighbour still hashes. Deleted, the torrent downloads its own, and that piece with it, the rest of
+/// the neighbour kept; the neighbour, which a note names, deleted too is Missing files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_found_the_persons_then_deleted_is_downloaded_with_the_piece_it_shares() {
+    use std::os::unix::fs::FileExt;
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let source = uneven_pack(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let small = librqbit_progress(&engine, id).await.iter().position(|&n| n == 24576).expect("the small file");
+    let big = 1 - small;
+    let (edited, whole) = (file(dir.path(), &name(&engine, id, small).await), file(dir.path(), &name(&engine, id, big).await));
+    // The piece that's the small file's alone: its first 16384 bytes, or its last if it's the second.
+    let at = if small == 0 { 0 } else { 8192 };
+    std::fs::OpenOptions::new().write(true).open(&edited).unwrap().write_all_at(&[0xee; 16384], at).unwrap();
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    let bytes = std::fs::read(&whole).unwrap();
+    std::fs::remove_file(&edited).unwrap();
+    wait_for(&engine, id, Status::Downloading).await;
+    let counted = until_librqbit_counts(&engine, id, small, 0).await;
+    assert_eq!(counted[big], 40960 - 8192, "the piece they share isn't had: {counted:?}");
+    until_actor(&engine, "its own made", move |_| edited.exists()).await;
+    assert_eq!(std::fs::read(&whole).unwrap(), bytes, "the neighbour's bytes stay");
+    std::fs::remove_file(&whole).unwrap();
+    wait_for(&engine, id, Status::MissingFiles).await;
+    engine.stop().await;
+}
+
 /// #369: what a peer is sent of a file written by hand, then moved to the Trash: after its undo, only
 /// what the undo's check read at its path (all of one written back as it was, though librqbit had none of it
 /// before the move; none of one overwritten, which isn't the torrent's: its files don't match, #374);
