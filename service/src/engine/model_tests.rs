@@ -8563,6 +8563,20 @@ fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_pla
     ]);
 }
 
+/// #1069 (Long runs, `cc beb9bba3…`): a Move leaves a file replaced by hand at the old place, with another
+/// missing. Once that one is set Off, the torrent is added back, and checked in full for the one left
+/// (rule 10), as it would have been had none been missing. The model ran it with no check.
+#[test]
+fn a_move_that_leaves_a_file_with_another_missing_checks_it_once_its_free() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![DeleteFile { pack: 1, file: 2 }, DeleteFile { pack: 1, file: 0 }, PutBack { pack: 1, file: 0 }, Move(0)]),
+        HoldChecks,
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+    ]);
+}
+
 /// Rule 2 (#974): Resume at Files don't match checks once a file not its own is replaced at full size,
 /// asks before that, and asks again once that check read it. A restart forgets what was read.
 #[test]
@@ -9179,19 +9193,5 @@ fn a_file_moved_in_finder_and_placed_there_isnt_missing_beside_one_that_doesnt_m
         Add { pack: Some(0), paused: false },
         Burst(vec![Edit { pack: 0, file: 2 }, Move(0)]),
         Burst(vec![MoveAside { pack: 0, file: 1 }, Place { id: 0, files: vec![1], choice: None }]),
-    ]);
-}
-
-/// #1069 (Long runs, `cc beb9bba3…`): a Move leaves a file replaced by hand at the old place, with another
-/// missing. Once that one is set Off, the torrent is added back, and checked in full for the one left
-/// (rule 10), as it would have been had none been missing. The model ran it with no check.
-#[test]
-fn a_move_that_leaves_a_file_with_another_missing_checks_it_once_its_free() {
-    use Step::*;
-    replay(&[
-        Add { pack: Some(1), paused: false },
-        Burst(vec![DeleteFile { pack: 1, file: 2 }, DeleteFile { pack: 1, file: 0 }, PutBack { pack: 1, file: 0 }, Move(0)]),
-        HoldChecks,
-        SetPriority { id: 0, file: 2, priority: Priority::Off },
     ]);
 }
