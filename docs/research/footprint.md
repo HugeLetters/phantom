@@ -74,6 +74,16 @@ The opens wake more than the actor. Each `opendir` of a watched folder is an `IN
 
 **Fix:** size-check in `event()` only when the phase moved (`if moved { … }`). Separately, have `unavailable` `stat` the folder rather than open it, keeping `read_dir` for the reasons it must tell apart (permission). **Gain:** ≈50 opens/s and ≈40 stats/s less for 10 seeding torrents, and the 32 inotify wakeups/s they cause. That is ≈30% of the seeding service's wakeups, and the same share again per torrent added.
 
+**Status (2026-12-10, [#927](https://github.com/HugeLetters/phantom/issues/927)): the first part is done.** At `0a7c191a` the tail of `event()` still size-checked every polled torrent; the poll was its only per-poll caller (`may_start` and `may_run` ask only when a start or a priority change is next). The result was thrown away unless the phase moved, so no file gone or cut short (rules 3 and 10) was noticed by it: those come from the 5 s tick, the watcher and commands, as before. `event()` now size-checks only once the phase moved. Same laptop, same 10 seeding torrents, release builds, temp `PHANTOM_DATA_DIR` and `PHANTOM_DOWNLOAD_DIR`, 20 s of `strace -f` and 30 s of `pidstat -w -t`:
+
+| | before | after |
+|---|---|---|
+| opens of the destination | 55.9/s | 12.0/s |
+| `statx` of the files | 43.9/s | 22.0/s |
+| voluntary wakeups/s (all threads) | 149 | 73 |
+
+The second part (`stat` instead of `read_dir` in `unavailable`) is not worth it now. What's left of the opens is the 5 s tick (three per torrent) and the other watchers; the stats left are the disk probe's, two a second per file (finding 5). On macOS FSEvents doesn't report opens, so the opens cost no wakeups there, and the change risks which `Unavailable` reason a person sees (`a_destination_phantom_may_not_open_is_unavailable`). Findings 2 and 5 are what's left of the seeding service's wakeups.
+
 ### 2. librqbit samples each live torrent's speed every 100 ms
 
 Each torrent librqbit runs has a `speed_estimator_updater` task: a snapshot of its counters, then `sleep(100 ms)`, for as long as the torrent lives. It doesn't stop while the torrent has no peers and nothing changes ([librqbit `torrent_state/live/mod.rs:308-333`](https://github.com/HugeLetters/rqbit/blob/269284803431aada3eb5b49204d1914eddb6d59a/crates/librqbit/src/torrent_state/live/mod.rs#L308-L333)). For 10 seeding torrents that is 100 timer wakeups/s, which matches the four busiest runtime workers (31.7 + 30.7 + 30.7 + 21.5/s).
