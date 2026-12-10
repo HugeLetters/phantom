@@ -71,6 +71,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
    When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
    A file of yours Phantom found in the torrent's place isn't one it had: if it goes, the torrent simply downloads its own.
+   Neither is one of the torrent's that changed, once a Check finds it isn't the torrent's any more: it's
+   yours from then on, whether or not a piece of it still matched (#1070).
    After a restart, a file that doesn't match is found again by the next Check; until then the
    torrent shows only what it can see without reading, such as a missing file.
 

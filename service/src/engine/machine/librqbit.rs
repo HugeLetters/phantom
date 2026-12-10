@@ -14,7 +14,8 @@
 //! A torrent that's away or not checked is out of librqbit: it gets a full check when it comes
 //! back, as its files may have changed. One missing files is stopped in librqbit, which still holds
 //! the files that went open and has their pieces, until a check (or its missing files set Off);
-//! one missing files at a start isn't added until then, so nothing makes them again. One Ready comes
+//! one missing files at a start isn't added until then, so nothing makes them again. One a check found
+//! files not its own in is out too, if it had a piece of one (`Actor::forget_had`, #1070). One Ready comes
 //! back (at a start, brought back by an undo, or letting go of a file) with the
 //! pieces librqbit saved of it (its `.bitv`), resuming: librqbit samples a few, its row as its
 //! record says meanwhile, and what's asked of it waits its turn on its lane until that's over.

@@ -1276,6 +1276,7 @@ impl Actor {
             // undo's, say): whether the actor sees it end before the stop does is a race, so each
             // file keeps the note it had, and one no note names stays the person's; the next start
             // compares them as rule 10 says (#773).
+            let mut theirs = BTreeSet::new();
             if let Some(full) = check_over(torrent, &session)
                 && !checks(&torrent.lifecycle.phase)
                 && !noting_held
@@ -1284,7 +1285,7 @@ impl Actor {
                 let added = torrent.unnoted.take().expect("just seen");
                 if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
                     let found = found(&session, &torrent.record, &std::mem::take(&mut torrent.unstubbed), self.guard.storage());
-                    let theirs = note_checked(torrent, self.guard.storage(), &found, added.asked);
+                    theirs = note_checked(torrent, self.guard.storage(), &found, added.asked);
                     // What it read is noted as it was before it read (rule 10): a write under way while it read
                     // then differs at the next compare.
                     keep_notes(torrent, self.coarse, Notes::All, &added.before);
@@ -1294,10 +1295,15 @@ impl Actor {
                     if let Some(noted) = self.hooks.on_noted.take() {
                         noted();
                     }
-                    torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs }))
-                        .expect("never refused");
+                    torrent.lifecycle =
+                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs.clone() }))
+                            .expect("never refused");
                 }
             }
+            if !theirs.is_empty() {
+                self.forget_had(id, &theirs).await;
+            }
+            let torrent = self.torrents.get_mut(&id).expect("just decided");
             let (wants, round) = (torrent.lifecycle.wants, torrent.meter.round);
             // Before librqbit is made to match, which can drop the pieces it saved. Saved at every
             // change, not only when it learnt something: a save that failed then is made up for, as
@@ -1706,6 +1712,8 @@ impl Actor {
             })
             .collect();
         let judged = gate::judged(&facts);
+        // None of one that's the person's is had, as after a check ([`Actor::forget_had`]).
+        bitv::clear(saved, info.pieces_of(&judged.dont_match)).context("failed to forget what it had of a file not its own")?;
         tracing::info!(id, ?edited, fails = ?recheck.fails, ?judged, "checked again the pieces of files edited since they were noted");
         let coarse = self.coarse;
         let torrent = self.torrents.get_mut(&id).expect("just found");
@@ -1717,6 +1725,11 @@ impl Actor {
             torrent.rechecked += 1;
         }
         self.polled_as_saved(id);
+        // Kept too: what the record had of one that's the person's is as it was before.
+        if !judged.dont_match.is_empty() {
+            let torrent = self.torrents.get_mut(&id).expect("just found");
+            torrent.record.had = torrent.polled.file_progress.clone();
+        }
         self.save();
         Ok(judged.dont_match)
     }
@@ -2219,6 +2232,33 @@ impl Actor {
             (torrent.polled.file_progress, torrent.polled.finished) = (kept.file_progress, kept.finished);
         }
         Ok(())
+    }
+
+    /// A check found torrent `id`'s files `theirs` the person's (rule 3, #1070): what was had of them isn't
+    /// any more, so one that goes isn't Missing files: the torrent downloads its own. librqbit can't
+    /// withdraw a piece it has, so a torrent with a piece of one is taken out, and added back, with what's
+    /// left saved, once it's Ready. Before its notes are saved: a crash meanwhile leaves the file noted as
+    /// it was. Failing to, it stays Missing files once such a file goes.
+    async fn forget_had(&mut self, id: TorrentId, theirs: &BTreeSet<usize>) {
+        let Some(torrent) = self.torrents.get(&id) else { return };
+        let (Some(info), Some(handle)) = (&torrent.record.info, torrent.lib.torrent()) else { return };
+        let had = handle.stats().file_progress;
+        if !theirs.iter().any(|i| had.get(*i).is_some_and(|had| *had > 0)) {
+            return;
+        }
+        let (saved, pieces) = (bitv::path(&self.session_folder(), &torrent.record.info_hash), info.pieces_of(theirs));
+        // None had: checked in full once it's added back.
+        let left = handle.pieces().map(|had| bitv::cleared(had, pieces));
+        if let Err(e) = self.take_out(id).await {
+            warn!(id, error = %e, "couldn't take the torrent out of librqbit to forget what it had of a file not its own");
+            return;
+        }
+        if let Some(left) = left
+            && let Err(e) = bitv::put(&saved, &left)
+        {
+            warn!(id, error = %e, "couldn't put back the pieces it has of its own files: checked in full once it's added back");
+        }
+        self.polled_as_saved(id);
     }
 
     async fn poll_librqbit(&mut self) {

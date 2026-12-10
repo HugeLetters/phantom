@@ -909,6 +909,12 @@ impl Pack {
             self.noted[f] = if own { Note::Read } else { Note::None };
             if !own && !self.off[f] {
                 self.dont_match.insert(f);
+                // The person's: none of it is had, and what was had of it is let go of, which takes the
+                // torrent out of librqbit till it's Ready again (rule 3, #1070).
+                if self.have[f].any() {
+                    self.have[f] = Held::No;
+                    (self.out, self.reopens) = (true, false);
+                }
             }
         }
     }
@@ -952,6 +958,13 @@ impl Pack {
             self.noted[f] = if other { Note::None } else { Note::Read };
             if other && !self.off[f] {
                 self.dont_match.insert(f);
+                self.have[f] = Held::No;
+            }
+        }
+        // One set Off and not as noted is read too (rule 6, #942): what hashes of it is had.
+        for f in (0..FILES).filter(|&f| self.off[f] && !self.stubbed[f]) {
+            if let OffFile::Read { .. } = off_file(self.noted[f], disk[f], inodes[f], stamps) {
+                self.have[f] = disk[f].held();
             }
         }
     }
@@ -1117,7 +1130,7 @@ impl Pack {
         // The last one gone or set Off, it's Ready in librqbit, as the engine keeps it (#993); it starts,
         // and its grant finds a file replaced by hand isn't the one its check read (#374, #438), making those
         // that aren't there first (#720, #1064).
-        let freed = stopped && self.dont_match.is_empty() && self.runs();
+        let freed = stopped && self.dont_match.is_empty() && self.runs() && !self.out;
         if freed && (0..FILES).any(|f| !self.off[f] && disk[f] != OnDisk::Absent && self.open[f] != Some(inodes[f])) {
             match self.off_gone(disk) {
                 // Let go of first, which adds it back with a check: nothing is granted.
@@ -1364,7 +1377,7 @@ impl Model {
                 // So is one this frees from Files don't match as it runs: its grant comes before rule 6's read of
                 // the file, whatever was had of it (#1054). Paused, nothing is granted, and the read comes first.
                 // Nor is anything while a file set Off that it had is gone, let go of first (the gate's `Start`).
-                let freed = stopped && p.runs() && !p.off_gone(&disk[pack]);
+                let freed = stopped && p.runs() && !p.out && !p.off_gone(&disk[pack]);
                 if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
@@ -1929,7 +1942,7 @@ impl Model {
         // So is one this frees from Files don't match while the Trash is held, if none of the files going
         // had pieces: no let-go to wait for (rule 6, as in `grant_running`), it starts at once, and its
         // grant refuses the file (#773 `05d99391`).
-        let freed = stopped && p.dont_match.is_empty() && !files.iter().any(|&f| p.have[f].any());
+        let freed = stopped && p.dont_match.is_empty() && !p.out && !files.iter().any(|&f| p.have[f].any());
         if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
             p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
         }
@@ -4475,7 +4488,10 @@ fn restorable(model: &Model) -> bool {
         // so it never finds one Off changed by hand (#244's long run).
         Torrent::Pack(p) if p.deleting && aborted(id) => p.stash.is_none_or(|stash| {
             let off_and_gone = |f: usize| p.off[f] && stash.kept[f].0 == OnDisk::Absent;
-            (0..FILES).filter(|&f| !p.missing.contains(&f) && !off_and_gone(f)).all(|f| p.have[f] == stash.kept[f].0.held())
+            // Nor of one that's the person's: none of it is had (#1070).
+            (0..FILES)
+                .filter(|&f| !p.missing.contains(&f) && !p.dont_match.contains(&f) && !off_and_gone(f))
+                .all(|f| p.have[f] == stash.kept[f].0.held())
         }),
         Torrent::Pack(_) => true,
     })
@@ -8732,20 +8748,98 @@ fn a_mismatch_forgotten_by_a_start_while_away_is_found_again_by_the_next_check()
     assert_eq!(status(model.view()), Status::FilesDontMatch, "the Check finds file 1 again");
 }
 
-/// #894, #892's Long run (cc 8fbcb2da): file 1 edited in place and checked (Files don't match), then
-/// deleted, a crash; the folder moved in Finder while the torrent moves there, a crash again. The
-/// gone file stays missing: only the person's Check or Resume gets it again (rules 3 and 10, #795).
+/// #894, #892's Long run (cc 8fbcb2da): a file deleted, a crash; the folder moved in Finder while the
+/// torrent moves there, a crash again. The gone file stays missing: only the person's Check or Resume
+/// gets it again (rules 3 and 10, #795). One edited first, which a Check found isn't the torrent's, is
+/// the person's: the torrent downloads its own (#1070).
 #[test]
-fn an_edited_then_deleted_file_after_a_relocate_move_and_two_crashes_stays_missing() {
+fn a_deleted_file_after_a_relocate_move_and_two_crashes_stays_missing_unless_it_was_the_persons() {
     use Step::*;
-    replay(&[
-        Add { pack: Some(1), paused: false },
-        Burst(vec![Edit { pack: 1, file: 1 }, Check(0)]),
-        DeleteFile { pack: 1, file: 1 },
+    let rest = [DeleteFile { pack: 1, file: 1 }, Kill, Burst(vec![Relocate { pack: 1 }, Move(0)]), Kill];
+    let missing = [&[Add { pack: Some(1), paused: false }], &rest[..]].concat();
+    ends(&missing, &Status::MissingFiles);
+    let persons = [Add { pack: Some(1), paused: false }, Burst(vec![Edit { pack: 1, file: 1 }, Check(0)])];
+    ends(&[&persons[..], &rest[..]].concat(), &Status::Downloading);
+}
+
+/// #1070: one of the torrent's files edited, a Check that finds it isn't the torrent's, and the person
+/// deletes it: the torrent downloads its own, whether a piece of the edited file still matched
+/// (`Edit`) or none did (`Overwrite`).
+#[test]
+fn an_edited_file_a_check_found_the_persons_is_downloaded_once_deleted() {
+    use Step::*;
+    let steps = [
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 2 }, Check(0)]),
+        PutBack { pack: 0, file: 0 },
+        DeleteFile { pack: 0, file: 2 },
+    ];
+    ends(&steps, &Status::Downloading);
+    let found = [
+        [Edit { pack: 0, file: 2 }, Check(0)],
+        [Overwrite { pack: 0, file: 2 }, Check(0)],
+        // Found by the re-check as it's added back at the Move's end.
+        [Edit { pack: 0, file: 2 }, Move(0)],
+    ];
+    for found in found {
+        let found = [Add { pack: Some(0), paused: false }, Burst(found.to_vec())];
+        let with = |rest: &[Step]| ends(&[&found[..], rest].concat(), &Status::Downloading);
+        let delete = DeleteFile { pack: 0, file: 2 };
+        with(std::slice::from_ref(&delete));
+        // Deleted while Phantom is off, after a stop or a crash, or while its drive is away.
+        with(&[Burst(vec![delete.clone(), Restart])]);
+        with(&[Burst(vec![delete.clone(), Kill])]);
+        with(&[delete.clone(), Kill]);
+        with(&[Burst(vec![delete.clone(), DestinationGone { pack: 0 }]), DestinationBack { pack: 0 }]);
+        with(&[Burst(vec![delete, DestinationGone { pack: 0 }]), Kill, DestinationBack { pack: 0 }]);
+    }
+}
+
+/// #1070's 1000-case run (`cc 61083dc8…`): an edited file that a Move's end found the person's, emptied, then
+/// a crash: none of it is had, so it isn't cut short (rule 2), and the start's check takes the empty file.
+#[test]
+fn an_edited_file_found_the_persons_then_emptied_is_downloaded_after_a_crash() {
+    use Step::*;
+    ends(
+        &[
+            Add { pack: Some(0), paused: false },
+            Burst(vec![Edit { pack: 0, file: 0 }, Move(0)]),
+            Put { pack: 0, file: 0, what: OnDisk::Empty },
+            Kill,
+        ],
+        &Status::Downloading,
+    );
+}
+
+/// Runs `steps`, after which torrent 0 is at `status`.
+fn ends(steps: &[Step], status: &Status) {
+    replay(steps);
+    let mut model = EngineModel::init_state().new_tree(&mut proptest::test_runner::TestRunner::deterministic()).unwrap().current();
+    for step in steps {
+        model = <EngineModel as ReferenceStateMachine>::apply(model, step);
+    }
+    assert_eq!(model.view().torrents[0].status, *status, "after {steps:?}");
+}
+
+/// #1070: beside it, a file a note names that's gone is Missing files, also after a crash.
+#[test]
+fn a_noted_file_deleted_with_the_persons_is_missing() {
+    use Step::*;
+    let steps = [
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 2 }, Check(0)]),
+        DeleteFile { pack: 0, file: 2 },
+        DeleteFile { pack: 0, file: 0 },
         Kill,
-        Burst(vec![Relocate { pack: 1 }, Move(0)]),
-        Kill,
-    ]);
+    ];
+    replay_with(&steps, |n, sut| {
+        if n == steps.len() - 1 {
+            assert_eq!(sut.view().torrents[0].status, Status::MissingFiles, "before the crash");
+        }
+    });
+    let found = [Add { pack: Some(0), paused: false }, Burst(vec![Edit { pack: 0, file: 2 }, Check(0)])];
+    let gone = Burst(vec![DeleteFile { pack: 0, file: 2 }, DeleteFile { pack: 0, file: 0 }, Kill]);
+    replay(&[&found[..], &[gone]].concat());
 }
 
 /// #897 (master's Long runs): the person's Check of a torrent missing a file, cancelled, puts back
