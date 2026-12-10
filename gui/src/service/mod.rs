@@ -18,6 +18,7 @@
 mod memory;
 mod socket;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -49,6 +50,14 @@ pub trait Service {
     fn clashes(&mut self, ids: Vec<TorrentId>, to: AbsolutePath, done: Done<Result<Vec<proto::Clashing>, Failure>>);
     /// `proto::Request::FreeName`: a name torrent `id` could take in `to`, nothing at it there.
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>);
+    /// `proto::Request::FreePlaces`: `to` for a Place of torrent `id`'s files, the clashing paths numbered.
+    #[allow(dead_code, reason = "the clash dialog's Rename… asks it in the next PR (#1019)")]
+    fn free_places(
+        &mut self,
+        id: TorrentId,
+        to: BTreeMap<usize, proto::FilePath>,
+        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
+    );
     /// `proto::Request::Undo`: what was undone, or why it couldn't be.
     fn undo(&mut self, done: Done<Result<Undone, Failure>>);
     /// `proto::Request::Settings`: the service's settings.

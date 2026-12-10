@@ -17,6 +17,7 @@
 //!
 //! [ADR 0007]: ../../../../docs/adr/0007-commands-answer-their-caller.md
 
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -180,6 +181,15 @@ impl Service for SocketService {
 
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>) {
         self.run(move |c| c.free_name(id, to), done);
+    }
+
+    fn free_places(
+        &mut self,
+        id: TorrentId,
+        to: BTreeMap<usize, proto::FilePath>,
+        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
+    ) {
+        self.run(move |c| c.free_places(id, to), done);
     }
 
     fn undo(&mut self, done: Done<Result<proto::Undone, Failure>>) {

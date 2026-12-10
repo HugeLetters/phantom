@@ -389,6 +389,15 @@ impl Engine {
         self.ask(|reply| Message::Clashes { ids, to, reply }).await
     }
 
+    /// What `proto::Request::FreePlaces` says it does.
+    pub async fn free_places(
+        &self,
+        id: TorrentId,
+        to: std::collections::BTreeMap<usize, proto::FilePath>,
+    ) -> Result<std::collections::BTreeMap<usize, proto::FilePath>, Failure> {
+        self.ask(|reply| Message::FreePlaces { id, to, reply }).await?
+    }
+
     /// What `proto::Request::FreeName` says it does.
     pub async fn free_name(&self, id: TorrentId, to: AbsolutePath) -> Result<proto::FileName, Failure> {
         self.ask(|reply| Message::FreeName { id, to, reply }).await?
