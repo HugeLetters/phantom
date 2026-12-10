@@ -6362,12 +6362,10 @@ fn a_delete_aborted_while_it_waits_is_undone_across_a_stop_or_a_crash() {
 
 /// #677: a Delete going file by file (a file of the person's beside them) left partial, the trash
 /// refusing b.bin (a crash used to leave it so; now a start finishes it); the person writes their own a.bin there, Deletes again, and takes that Delete
-/// back while it runs. Its rollback puts back what both Deletes moved, newest first: the person's
-/// a.bin, then the first Delete's would go back over it, so it stays in the Trash. The torrent is
-/// checked and its a.bin doesn't match. The engine recorded one item per path, so it put the old
-/// copy back and left the person's in the Trash.
+/// back while it runs. The person's a.bin isn't the torrent's, so it stays there, and the first Delete's
+/// can't go back over it: the rollback is refused, and what both moved stays in the Trash.
 #[test]
-fn an_undo_of_a_delete_again_puts_back_the_file_written_by_hand_and_leaves_the_partial_ones_in_the_trash() {
+fn an_undo_of_a_delete_again_is_refused_over_a_file_written_by_hand() {
     use Step::*;
     replay(&[
         Add { pack: Some(1), paused: false },
