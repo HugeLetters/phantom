@@ -11,7 +11,7 @@
 //!
 //! What the app knows can't be done before anything is sent stays where it was asked: a name a
 //! file can't have, a file's own path in another case, or a path another of its files has or is
-//! on the way to (a swap or a chain, Q8), as `lifecycle::layout` judges it, keeps the field or the
+//! on the way to (a swap or a chain, Q8), by `lifecycle::layout`'s rule, keeps the field or the
 //! list open, and a tooltip says why until the next keystroke. Something of the person's at a new
 //! path asks in Move's clash dialog, with no Rename… (Q2, Q6: `moving`); what the service refuses
 //! is told in the status bar, as any command's failure.
@@ -150,15 +150,32 @@ pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>) -> Result<(), Refus
         after.insert(f.index, folded(&target));
         placed.insert(f.index);
     }
-    lifecycle::layout::check(&now, &after, &placed).map_err(|problem| {
-        let (lifecycle::layout::Problem::SamePath(i) | lifecycle::layout::Problem::OnTheWay(i)) = problem;
-        let path = to[&i].clone();
-        let why = match problem {
-            lifecycle::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
-            lifecycle::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
-        };
-        Refused::Placed(TorrentRefusal::NotPlaced { files: Vec::new(), why })
-    })
+    match meet(&now, &after, &placed) {
+        None => Ok(()),
+        Some((i, same)) => {
+            let path = to[&i].clone();
+            let why = if same { NotPlaced::SamePath { path } } else { NotPlaced::OnTheWay { path } };
+            Err(Refused::Placed(TorrentRefusal::NotPlaced { files: Vec::new(), why }))
+        }
+    }
+}
+
+/// `lifecycle::layout::check`'s rule, which the app built for people doesn't link (`lifecycle` is
+/// the fake's): the first placed file, in index order, that meets another, now or once placed, and
+/// whether at its path (`true`) or on its way (`false`). `the_check_is_lifecycles` keeps the two alike.
+fn meet(now: &BTreeMap<usize, Vec<String>>, after: &BTreeMap<usize, Vec<String>>, placed: &BTreeSet<usize>) -> Option<(usize, bool)> {
+    for &i in placed {
+        let Some(target) = after.get(&i) else { continue };
+        for other in now.iter().chain(after).filter(|(j, _)| **j != i).map(|(_, p)| p) {
+            if other == target {
+                return Some((i, true));
+            }
+            if other.starts_with(target) || target.starts_with(other) {
+                return Some((i, false));
+            }
+        }
+    }
+    None
 }
 
 /// Rename…: the selected file's name becomes a field in its row, focused, the part before its
@@ -386,6 +403,33 @@ mod tests {
             on_disk: true,
         };
         paths.iter().enumerate().map(file).collect()
+    }
+
+    /// The app's own copy of the layout rule answers as `lifecycle`'s, for every placing of three
+    /// files among a few paths.
+    #[test]
+    fn the_check_is_lifecycles() {
+        let paths = ["a", "b", "s", "s/a", "s/b", "b/a"];
+        let parts = |p: &str| p.split('/').map(String::from).collect::<Vec<_>>();
+        let now: BTreeMap<usize, Vec<String>> = ["a", "b", "s/c"].iter().enumerate().map(|(i, p)| (i, parts(p))).collect();
+        for x in 0..paths.len() {
+            for y in 0..paths.len() {
+                for set in 0..4usize {
+                    let placed: BTreeSet<usize> = [0, 1].into_iter().filter(|i| set & (1 << i) != 0).collect();
+                    let mut after = now.clone();
+                    for (i, p) in [(0, paths[x]), (1, paths[y])] {
+                        if placed.contains(&i) {
+                            after.insert(i, parts(p));
+                        }
+                    }
+                    let theirs = lifecycle::layout::check(&now, &after, &placed).err().map(|p| match p {
+                        lifecycle::layout::Problem::SamePath(i) => (i, true),
+                        lifecycle::layout::Problem::OnTheWay(i) => (i, false),
+                    });
+                    assert_eq!(meet(&now, &after, &placed), theirs, "{after:?} {placed:?}");
+                }
+            }
+        }
     }
 
     /// The torrent's own folder first, then each folder holding a file, each after the one it's in.
