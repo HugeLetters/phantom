@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 use client::display::{self, undo::UndoOff};
 use proptest::prelude::*;
 use proptest::test_runner::Config;
-use proto::{Named, TorrentId, UndoAction, Undoable};
+use proto::{Named, Status, TorrentId, UndoAction, Undoable};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::{Desk, Showing, app, desk, drawn_menu, right_click_row, settle, streamed, tap, torrent, wait};
@@ -961,8 +961,6 @@ fn the_reason_an_undo_is_off_follows_where_its_entry_stands() {
     let one = Happened { seq: 1 };
     // Pushed past the last 20: the stack moved on.
     assert_eq!(one.off(&[], &said(vec![(1, Leave::Aged)])), Some(UndoOff::PastLimit));
-    // Taken by a newer Delete: that one comes first.
-    assert_eq!(one.off(&[], &said(vec![(1, Leave::Absorbed { by: 5 })])), Some(UndoOff::Newer));
     // Refused, with why.
     let refused = Leave::Refused { why: CantUndo::NotKept };
     assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Refused(CantUndo::NotKept)));
@@ -1009,19 +1007,24 @@ fn an_undo_refused_for_another_client_keeps_the_notice_and_says_why() {
     assert!(why.starts_with("Couldn't be undone: ") && why.contains("isn't in the Trash any more"), "{why}");
 }
 
-/// The first Delete of a torrent failed partway; Delete again fails the same way and takes the
-/// first's place on the stack: its notice doesn't go as if undone, but follows the new Delete, and
-/// leaves when that is undone.
+/// The first Delete of a torrent failed partway; Delete again fails the same way: each is undone by a
+/// ⌘Z of its own, its notice leaving with it (#1032). The torrent is in Error again after the first
+/// press, and as it was after the second.
 #[test]
-fn a_partly_failed_delete_deleted_again_is_absorbed_not_undone() {
+fn a_partly_failed_delete_deleted_again_takes_two_undos() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]).trash_partly("Zero"));
     quiet(&mut rt);
     delete_row(&mut rt, 0);
     assert_eq!(shorts(&rt), ["Couldn't delete the torrent"]);
     delete_row(&mut rt, 0);
-    assert_eq!(shorts(&rt), ["Couldn't delete the torrent", "Couldn't delete the torrent"], "absorbed, not undone: both stay");
+    let failed = |rt: &Runtime<Phantom>| shorts(rt).iter().filter(|s| s.starts_with("Couldn't delete")).count();
+    let in_error = |rt: &Runtime<Phantom>| matches!(rt.state.torrents[0].status, Status::Error { .. });
+    assert_eq!((failed(&rt), rt.state.undo.len()), (2, 2));
     cmd_z(&mut rt);
-    assert!(shorts(&rt).iter().all(|s| !s.starts_with("Couldn't delete")), "the new Delete undone: both go: {:?}", shorts(&rt));
+    assert_eq!((failed(&rt), in_error(&rt)), (1, true), "the new Delete undone: the first's is left");
+    cmd_z(&mut rt);
+    assert_eq!((failed(&rt), in_error(&rt)), (0, false), "both undone");
+    assert!(rt.state.undo.is_empty());
 }
 
 /// A partly failed Delete stays on the stack, as the engine's: ⌘Z takes back what moved, and the

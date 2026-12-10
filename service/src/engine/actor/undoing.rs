@@ -1,10 +1,10 @@
 //! The actor's side of Undo ([`undo`]): what a Remove and a Delete put on the stack, and an undo
 //! carried out, on its torrent's lane (`steps.rs`), side by side with other torrents'. An undo is
 //! checked first (its stash readable, the destination there, no other torrent with its hash or
-//! its files, something of it in the Trash or back); then a torrent still in the list (a partial
-//! Delete) is taken out, so every undo brings back one that left; then what Delete moved goes
-//! back item by item (`trash::put_back`, rule 9), on a blocking task the actor never waits on;
-//! then the torrent is added again from its stash, under its id, and checked. An item already back
+//! its files, something of it in the Trash or back); then what Delete moved goes back item by item
+//! (`trash::put_back`, rule 9), on a blocking task the actor never waits on; then the torrent is
+//! added again from its stash, under its id, and checked, or, still in the list (a Delete that failed
+//! partway, #1032), is as it was before that Delete. An item already back
 //! (Finder's Put Back) is left alone. A crash cuts an undo short for good: the next start drops it,
 //! with the entries of its torrents (rule 9). Meanwhile an add of the same torrent waits for it:
 //! it's then in the list, or the undo didn't bring it back and the add is a new one.
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, anyhow};
 use librqbit::TorrentStatsState;
-use proto::{AbsolutePath, CantUndo, Priority, TorrentId, UndoAction, Undoable};
+use proto::{AbsolutePath, CantUndo, Kept, Priority, TorrentId, UndoAction, Undoable};
 use tracing::warn;
 
 use ::undo::{StepPhase, What};
@@ -23,7 +23,7 @@ use super::super::store::{Info, Record, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
 use super::steps::{Ended, Over};
-use super::{Actor, Phase, Polled, PutBack, State, Torrent, Trashed, lib, seeding, trash};
+use super::{Actor, Event, Observation, Phase, Polled, PutBack, State, Torrent, Trashed, lib, seeding, trash};
 
 impl Actor {
     /// Records where an item of torrent `id`'s Delete went, as it goes (each move is reported twice:
@@ -48,11 +48,17 @@ impl Actor {
     /// Ends torrent `id`'s Delete, step `seq` (none: one a start finishes on its own, rule 10): taken
     /// off the list once all of it went. Either way what it moved can be undone, once it `moved`
     /// something, but a start's, which a crash cut short (rule 9): the torrent comes back as it was
-    /// before its first Delete, and a partial Delete is undone with its torrent still in the list.
+    /// before this Delete, partly deleted if one before it failed, with what that one `kept` (#1032).
     /// Nothing moved, the step is gone.
     /// Its step over, for its client to hear how it went (none without a step); and how taking it
     /// off the list went.
-    pub(super) async fn delete_ended(&mut self, id: TorrentId, moved: bool, seq: Option<u64>) -> (Option<Ended>, Result<(), Failure>) {
+    pub(super) async fn delete_ended(
+        &mut self,
+        id: TorrentId,
+        moved: bool,
+        seq: Option<u64>,
+        kept: Vec<Kept>,
+    ) -> (Option<Ended>, Result<(), Failure>) {
         let Some(torrent) = self.torrents.get(&id) else {
             return (seq.map(|seq| self.end(seq, id, Over::Failed)), Ok(()));
         };
@@ -70,22 +76,13 @@ impl Actor {
                 None
             }
             Some((saved, Some(stash))) => {
-                let back = match deleted {
-                    true => Back::Gone { saved: whole(saved.clone()), source: Source::Stash(stash) },
-                    false => Back::InList { stash },
-                };
                 let put_back = saved.trashed.clone();
-                // Listed as before its first Delete: a partial one's, if it takes its place.
-                let partial = self.steps.machine().stack().iter().filter_map(|p| p.done.as_ref()?.get(&id)).find_map(|e| match e.action {
-                    UndoAction::Delete => e.listed.clone(),
-                    UndoAction::Remove
-                    | UndoAction::TrashFiles { .. }
-                    | UndoAction::Rename
-                    | UndoAction::PlaceFiles { .. }
-                    | UndoAction::SetPriority { .. } => None,
-                });
-                let partial = partial.or_else(|| self.action_part(seq?, id)?.listed.clone());
-                Some(Entry { action: UndoAction::Delete, name, info_hash: hash, id, back, put_back, listed: partial })
+                let back = match deleted {
+                    true => Back::Gone { saved: Saved { delete_failed: kept, ..saved.clone() }, source: Source::Stash(stash) },
+                    false => Back::InList { kept },
+                };
+                let listed = seq.and_then(|seq| self.action_part(seq, id)?.listed.clone());
+                Some(Entry { action: UndoAction::Delete, name, info_hash: hash, id, back, put_back, listed })
             }
         };
         // Written ahead: what brings it back is kept before its record goes.
@@ -252,12 +249,8 @@ impl Actor {
         // A file its storage made since it last asked (a stub a write made of a trashed file) is
         // noted first: else it's taken for a person's.
         self.note_made(id);
-        let refused = match self.can_undo(&entry) {
-            Err(why) => Some(refused(entry.undoable(of), why)),
-            Ok(()) => self.take_out_for_undo(seq, &entry).await.err(),
-        };
-        if let Some(refused) = refused {
-            return self.undo_ended(seq, id, Err(refused));
+        if let Err(why) = self.can_undo(&entry) {
+            return self.undo_ended(seq, id, Err(refused(entry.undoable(of), why)));
         }
         self.save_undo();
         self.put_back(seq, id);
@@ -319,8 +312,9 @@ impl Actor {
     /// Whether `entry` can be undone now: found before anything moves.
     fn can_undo(&self, entry: &Entry) -> Result<(), CantUndo> {
         let kept = match &entry.back {
-            Back::Gone { source: Source::Stash(stash), .. } | Back::InList { stash } => Some(stash),
+            Back::Gone { source: Source::Stash(stash), .. } => Some(stash),
             Back::Gone { source: Source::Magnet(_), .. }
+            | Back::InList { .. }
             | Back::Files { .. }
             | Back::Renamed { .. }
             | Back::Placed { .. }
@@ -356,7 +350,6 @@ impl Actor {
             Back::InList { .. } => match self.torrents.get(&entry.id).map(|t| (&t.lifecycle.phase, &t.record)) {
                 None => return Err(CantUndo::NotInList),
                 Some((Phase::DeleteFailed { away: Some(reason), .. }, _)) => return Err(CantUndo::Destination { reason: reason.clone() }),
-                // Refused while it's still listed, as it is: never once it's taken out to be brought back.
                 Some((Phase::DeleteFailed { away: None, .. }, record)) => {
                     if let Some(why) = self.another_has(entry) {
                         return Err(why);
@@ -429,29 +422,53 @@ impl Actor {
         Some(CantUndo::AnotherHasFiles { other: proto::Named { id: other, name }, path: absolute(clash), magnet })
     }
 
-    /// A partial Delete's torrent, still in the list, is taken out first, so it comes back as any
-    /// other that left: with its record, now whole again.
-    async fn take_out_for_undo(&mut self, seq: u64, entry: &Entry) -> Result<(), Failure> {
-        let stash = match &entry.back {
-            Back::InList { stash } => {
-                self.taking_out(seq, entry, stash)?;
-                stash
-            }
-            Back::Gone { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => return Ok(()),
+    /// What `entry`'s undo puts back from the Trash. A Delete's: every item its torrent's Deletes moved,
+    /// but those a failed one before it still puts back, on the stack or waiting its turn (#1032).
+    pub(super) fn items(&self, entry: &Entry) -> Vec<Trashed> {
+        let mut items = match (&entry.back, self.torrents.get(&entry.id)) {
+            (Back::InList { .. }, Some(torrent)) => torrent.record.trashed.clone(),
+            _ => entry.put_back.clone(),
         };
-        let pieces = self.pieces(entry.id);
-        self.take_off_list(entry.id).await?;
-        self.wait_for_stash(stash, pieces).await;
-        Ok(())
+        if entry.action == UndoAction::Delete {
+            let failed = |e: &&Entry| e.id == entry.id && *e != entry && matches!(e.back, Back::InList { .. });
+            for older in undo::entries(self.steps.machine()).filter(failed) {
+                items.retain(|t| !older.put_back.contains(t));
+            }
+        }
+        items
     }
 
-    /// What brings a partial Delete's torrent back, taken from its record before it goes: its undo's
-    /// part puts back a torrent that left, whole again, and lists it so till it's back.
-    fn taking_out(&mut self, seq: u64, entry: &Entry, stash: &Stash) -> Result<(), Failure> {
-        let saved = self.torrents.get(&entry.id).map(Torrent::kept).context("a torrent in the list has a record")?;
-        let back = Back::Gone { saved: whole(saved), source: Source::Stash(stash.clone()) };
-        self.steps.rewrite(seq, entry.id, Entry { back, ..entry.clone() });
-        Ok(())
+    /// The record `entry`'s torrent comes back with, its `items` ([`Actor::items`]) back: a Remove's or a
+    /// Delete's, as it was before it. A Delete tried again leaves it partly deleted, as the one that
+    /// failed before it did, while that one still has items to put back; else it's whole.
+    pub(super) fn comes_back(&self, entry: &Entry, items: &[Trashed]) -> Option<Saved> {
+        let mut saved = match &entry.back {
+            Back::Gone { saved, .. } => saved.clone(),
+            Back::InList { kept } => Saved { delete_failed: kept.clone(), ..self.torrents.get(&entry.id)?.record.saved() },
+            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => return None,
+        };
+        saved.trashed.retain(|t| !items.contains(t));
+        let whole_again = entry.action == UndoAction::Delete && (saved.delete_failed.is_empty() || saved.trashed.is_empty());
+        Some(if whole_again { whole(saved) } else { saved })
+    }
+
+    /// The undo of a Delete of torrent `id` that failed partway, its files back: it's as `saved` says.
+    /// Whole, it's added to librqbit again with the pieces it had when it was kept aside, as one that
+    /// left is ([`Actor::add_back`]).
+    async fn in_list_back(&mut self, id: TorrentId, saved: Saved) -> Result<(), Failure> {
+        if saved.delete_failed.is_empty() {
+            let pieces = self.pieces(id);
+            self.take_out(id).await?;
+            let stash = self.torrents.get(&id).and_then(|t| t.record.stash.clone()).context("a failed Delete kept its torrent aside")?;
+            self.wait_for_stash(&stash, pieces).await;
+            let session = self.session_folder();
+            let torrent = self.torrents.get_mut(&id).context("taken out, it's still in the list")?;
+            had_back(&session, &mut torrent.record, &stash);
+        } else if let Some(torrent) = self.torrents.get_mut(&id) {
+            torrent.record.trashed = saved.trashed;
+            self.save();
+        }
+        self.event(id, Event::Observed(Observation::PutBack { kept: saved.delete_failed })).await
     }
 
     /// Starts putting back what step `seq`'s undo puts back, item by item ([`trash::put_back`]).
@@ -459,18 +476,17 @@ impl Actor {
         let Some((_, entry)) = self.undoing(seq, id) else { return };
         let destination = match &entry.back {
             Back::Gone { saved, .. } => Some(saved.destination.to_path_buf()),
-            Back::InList { .. } => None,
-            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => {
+            Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => {
                 self.by_hash(&entry.info_hash).map(|t| t.record.destination.to_path_buf())
             }
         };
         let clear = self.clearing(&entry);
-        let (items, trash) = (entry.put_back, self.trash.clone());
+        let (items, trash) = (self.items(&entry), self.trash.clone());
         self.work.putting_back.spawn_blocking(move || {
             let stays = |detail: &str| {
                 items.iter().map(|t| (t.clone(), ::undo::Item::Stays(proto::Stayed::Failed { detail: detail.into() }))).collect()
             };
-            // Checked before it started; a partial Delete's is a torrent that left by now.
+            // Checked before it started.
             let Some(destination) = destination else { return (seq, id, stays("no destination")) };
             let put = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trash::put_back(&items, &destination, &trash, &clear)));
             (seq, id, put.unwrap_or_else(|_| stays("putting back stopped")))
@@ -489,12 +505,18 @@ impl Actor {
                 ::undo::Item::PutBack | ::undo::Item::LeftAlone | ::undo::Item::Merge => None,
             })
             .collect();
+        let tried: Vec<Trashed> = put.iter().map(|(t, _)| t.clone()).collect();
         // What's at its path now is the item that went: put back, left alone, or merged into.
         let back: Vec<Trashed> = put.into_iter().filter(|(_, item)| !matches!(item, ::undo::Item::Stays(_))).map(|(t, _)| t).collect();
         let checked = !entry.put_back.is_empty();
+        // As they were when it began: an older entry may have left the stack meanwhile.
+        let comes_back = self.comes_back(&entry, &tried);
         let added = match &entry.back {
-            Back::Gone { saved, source } => self.add_back(entry.id, &entry.info_hash, saved.clone(), source.clone()).await,
-            Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
+            Back::Gone { .. } | Back::InList { .. } => match (comes_back, &entry.back) {
+                (Some(saved), Back::Gone { source, .. }) => self.add_back(entry.id, &entry.info_hash, saved, source.clone()).await,
+                (Some(saved), _) => self.in_list_back(entry.id, saved).await,
+                (None, _) => Err(anyhow!("its torrent isn't in the list any more").into()),
+            },
             Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => {
                 Err(anyhow!("a Rename's, a Place's or a priority change's undo puts nothing back from the Trash").into())
             }
@@ -599,10 +621,11 @@ impl Actor {
 
     /// An undo put files back (a Delete's, its torrent added again; a Move to Trash's, their
     /// priorities restored): the torrent is checked (rule 9); a torrent Unchecked is left so, as
-    /// nothing is known of its files either way. The check isn't the person's: a file gone since,
+    /// nothing is known of its files either way, and so is one still partly deleted. The check isn't the person's: a file gone since,
     /// emptied from the Trash, is Missing files (#757, #688).
     async fn files_back(&mut self, id: TorrentId) {
-        if self.torrents.get(&id).is_none_or(|t| t.lifecycle.phase.unchecked()) {
+        let left = |p: &Phase| p.unchecked() || matches!(p, Phase::DeleteFailed { .. });
+        if self.torrents.get(&id).is_none_or(|t| left(&t.lifecycle.phase)) {
             return;
         }
         self.unasked = true;
@@ -664,39 +687,10 @@ impl Actor {
         };
         let bytes = stash.torrent()?;
         let info = Info::parse(&bytes)?;
-        let phase = match (!saved.delete_failed.is_empty(), saved.unchecked) {
-            (true, unchecked) => Phase::DeleteFailed { kept: saved.delete_failed.clone(), away: None, unchecked },
-            // Its check was cancelled: back as it went, as at a restart.
-            (false, true) => Phase::Unchecked,
-            (false, false) => Phase::Ready,
-        };
+        let phase = phase_back(&saved);
         // Its .torrent is kept with its record, at the save once it's back.
         let mut record = Record::parse(hash, saved, Some(info));
-        // A note holds only of the file it names: one whose path holds something else now (an item
-        // that stayed in the Trash) goes; one whose file is gone (emptied from the Trash) stays, so
-        // the check finds it Missing files (ADR 0015).
-        let paths = record.paths();
-        record.notes.retain(|i, n| paths.get(*i).and_then(|p| Identity::at(p)).is_none_or(|at| n.file.is(&at)));
-        // The pieces it had hold while its files are the ones kept, each it has pieces of there; else
-        // librqbit checks them all. One edited in place since has only its pieces checked again as it's
-        // added back (rule 10, `notes::edited`). One it has pieces of that's gone, librqbit's sampling finds and
-        // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
-        // nothing saved that says it has that file (#542).
-        // Rule 10's row (`notes::resumes`), on what was kept aside: what it had is put back, if anything.
-        let pieces = bitv::path(&self.session_folder(), hash);
-        let (changed, gone) = (!stash.same_files(), has_one_gone(&record, &stash.bitv()));
-        match notes::resumes(!changed && !gone, true) {
-            lifecycle::gate::May::Allow => stash.restore_pieces(&pieces)?,
-            lifecycle::gate::May::Deny(_) => {
-                tracing::info!(
-                    id,
-                    changed,
-                    gone,
-                    "its files changed since it was kept aside, or a file it has pieces of is gone: checked in full"
-                );
-                bitv::forget(&pieces);
-            }
-        }
+        had_back(&self.session_folder(), &mut record, &stash);
         // Shown with what librqbit had of each file as it left, until librqbit has it again; partly
         // in the Trash, nothing is known of it.
         let had = std::mem::take(&mut record.had);
@@ -828,7 +822,52 @@ fn absolute(path: PathBuf) -> AbsolutePath {
     AbsolutePath::new(path).expect("a torrent's paths are absolute")
 }
 
-/// A torrent's record as it was before its Delete: nothing in the Trash, nothing kept aside.
+/// The phase a torrent comes back in with the record `saved`.
+pub(super) fn phase_back(saved: &Saved) -> Phase {
+    match (!saved.delete_failed.is_empty(), saved.unchecked) {
+        (true, unchecked) => Phase::DeleteFailed { kept: saved.delete_failed.clone(), away: None, unchecked },
+        // Its check was cancelled: back as it went, as at a restart.
+        (false, true) => Phase::Unchecked,
+        (false, false) => Phase::Ready,
+    }
+}
+
+/// What the torrent of `record`, kept aside as `stash`, has as it's added to librqbit again, its files back.
+fn had_back(session: &std::path::Path, record: &mut Record, stash: &Stash) {
+    // A note holds only of the file it names: one whose path holds something else now (an item
+    // that stayed in the Trash) goes; one whose file is gone (emptied from the Trash) stays, so
+    // the check finds it Missing files (ADR 0015).
+    let paths = record.paths();
+    record.notes.retain(|i, n| paths.get(*i).and_then(|p| Identity::at(p)).is_none_or(|at| n.file.is(&at)));
+    // The pieces it had hold while its files are the ones kept, each it has pieces of there; else
+    // librqbit checks them all. One edited in place since has only its pieces checked again as it's
+    // added back (rule 10, `notes::edited`). One it has pieces of that's gone, librqbit's sampling finds and
+    // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
+    // nothing saved that says it has that file (#542).
+    // Rule 10's row (`notes::resumes`), on what was kept aside: what it had is put back, if anything.
+    let pieces = bitv::path(session, &record.info_hash);
+    let (changed, gone) = (!stash.same_files(), has_one_gone(record, &stash.bitv()));
+    match notes::resumes(!changed && !gone, true) {
+        // Checked in full if they can't be put back.
+        lifecycle::gate::May::Allow => {
+            if let Err(e) = stash.restore_pieces(&pieces) {
+                warn!(id = record.id, error = %e, "couldn't put back the pieces it had: checked in full");
+                bitv::forget(&pieces);
+            }
+        }
+        lifecycle::gate::May::Deny(_) => {
+            tracing::info!(
+                id = record.id,
+                changed,
+                gone,
+                "its files changed since it was kept aside, or a file it has pieces of is gone: checked in full"
+            );
+            bitv::forget(&pieces);
+        }
+    }
+}
+
+/// A torrent's record as it was before its first Delete: nothing in the Trash, nothing kept aside.
 fn whole(mut saved: Saved) -> Saved {
     saved.delete_failed.clear();
     saved.deleting.clear();

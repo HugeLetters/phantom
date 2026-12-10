@@ -710,7 +710,7 @@ pub enum CantUndo {
     /// undone torrent's own magnet link (its info hash, name and trackers), which stays valid after
     /// the entry is dropped; none for a torrent without an info hash.
     AnotherHasFiles { other: Named, path: AbsolutePath, magnet: Option<String> },
-    /// A partial Delete's torrent, or the one whose files were moved, isn't in the list any more.
+    /// A failed Delete's torrent, or the one whose files were moved, isn't in the list any more.
     NotInList,
     /// A Delete of the torrent is under way, or it's partly deleted.
     Deleting,
@@ -1383,9 +1383,6 @@ pub enum Leave {
     Refused { why: CantUndo },
     /// Newer ones pushed it past the last 20.
     Aged,
-    /// A newer Delete of the same torrent took its place (`by` is that entry): undoing that one
-    /// undoes this one's too.
-    Absorbed { by: u64 },
     /// A Move of the whole torrent, or Replace, came for its torrent since (#1032): what its undo
     /// would put back no longer fits where the torrent's files are. What's in the Trash stays there.
     Changed,

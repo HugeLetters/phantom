@@ -39,14 +39,13 @@
 //! | none of the torrent's waiting | Dequeue | refused: NotWaiting |
 //! | any | Arrived | queued in each of its lanes (an action on the stack too, past [`DEPTH`] the oldest off it), running if first in all; an action of no torrent is nothing; a command that runs alone, on no lane till its turn; a command that ends its torrent's chain (a Move, a Replace), every entry of that torrent off the stack (left: changed) |
 //! | an action's part running or aborting | Moved(r) | that part holding `r` |
-//! | an undo's part running | Rewritten(e) | that part holding `e` |
 //! | an action's part running or aborting | Finished(e), Failed | that part over, with `e` (Failed: none) |
-//! | an action running, every part over | | committed with what its parts hold, in its place on the stack, without the parts of older entries they absorb (an entry left with none: absorbed); none: gone (left: dropped) |
-//! | an action aborting, every part over | | rolled back: its undo, of what its parts hold, running in its place, under its seq, without the parts of older entries they absorb; none: gone (left: undone) |
+//! | an action running, every part over | | committed with what its parts hold, in its place on the stack; none: gone (left: dropped) |
+//! | an action aborting, every part over | | rolled back: its undo, of what its parts hold, running in its place, under its seq; none: gone (left: undone) |
 //! | an undo's part running | Finished, Back(stayed), Refused(why), Failed | that part over: back (but what stayed in the Trash), refused for `why`, failed; out of its torrent's lane, so what's next there runs (#468) |
 //! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235, and what stayed in the Trash), else refused for the first part's `why`, else dropped |
 //! | a command running | Finished, Failed | over |
-//! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Rewritten, Refused) | Moved, Rewritten, Finished, Failed, Refused | as it was |
+//! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Refused) | Moved, Finished, Failed, Refused | as it was |
 //! | any | Stopping | the actions and commands queued gone |
 //! | any | Restarting | no command that runs alone joins its lane any more; one queued there leaves it |
 //! | any | Restarted(touched) | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone (its action left: dropped); each committed entry without its parts on the torrents `touched` or under way in an action or an undo, one left with none off the stack (left: dropped); commands that run alone join their lanes again |
@@ -66,9 +65,8 @@
 //!
 //! **Why an entry left the stack** (#200) is kept as it happens, in `left`, the last
 //! [`Left::KEPT`](proto::Left::KEPT), for clients to read: undone (its undo finished, or a ⌘Z took
-//! it before it ran or while it ran), refused (its undo was), aged (past [`DEPTH`]), absorbed (a
-//! newer entry took its place), changed (a Move or a Replace of its torrent came) or dropped (it
-//! changed nothing, a stop dropped it, or a crash cut short what it or its torrent was doing).
+//! it before it ran or while it ran), refused (its undo was), aged (past [`DEPTH`]), changed (a
+//! Move or a Replace of its torrent came) or dropped (it changed nothing, a stop dropped it, or a crash cut short what it or its torrent was doing).
 //!
 //! [ADR 0008]: ../../docs/adr/0008-undo-is-inverse-commands-in-the-service.md
 
@@ -85,9 +83,6 @@ pub use proto::UNDO_DEPTH as DEPTH;
 
 /// What the stack needs of an entry.
 pub trait Undoes: Clone + PartialEq {
-    /// Whether this entry, done now, takes the place of `older`: what undoing it undoes holds
-    /// `older`'s too (the engine's Delete of a torrent whose partial Delete is on the stack).
-    fn absorbs(&self, older: &Self) -> bool;
     /// Of this torrent's part, what it undoes and the torrent, as clients name it: what a refusal
     /// of that part says (#235).
     fn named(&self) -> (proto::UndoAction, proto::Named);
@@ -476,9 +471,7 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
                 self.leave(seq);
                 self.unstack(seq, Leave::Dropped);
             }
-            // What it did is rolled back whole, what older entries' parts it absorbs too: they leave.
             (StepPhase::Aborting, false) => {
-                self.absorb(seq, &entries);
                 self.out_of(seq, unchanged);
                 if let Some(step) = self.steps.get_mut(&seq) {
                     step.torrents = entries.keys().copied().collect();
@@ -493,31 +486,11 @@ impl<R: Clone, E: Undoes, C: Serial> State<R, E, C> {
         }
     }
 
-    /// Action `seq` is committed with `entries`, in its place on the stack, without the parts of
-    /// older entries they absorb.
+    /// Action `seq` is committed with `entries`, in its place on the stack.
     fn commit(&mut self, seq: u64, entries: BTreeMap<TorrentId, E>) {
-        let Some(at) = self.stack.iter().position(|p| p.seq == seq) else { return };
-        self.stack[at].torrents = entries.keys().copied().collect();
-        self.stack[at].done = Some(entries.clone());
-        self.absorb(seq, &entries);
-    }
-
-    /// The parts of entries older than action `seq` that its `entries` absorb leave them; an entry
-    /// left with none leaves the stack, absorbed by `seq`.
-    fn absorb(&mut self, seq: u64, entries: &BTreeMap<TorrentId, E>) {
-        let mut taken = Vec::new();
-        for p in self.stack.iter_mut().filter(|p| p.seq < seq) {
-            if let Some(done) = &mut p.done {
-                done.retain(|_, old| !entries.values().any(|e| e.absorbs(old)));
-                p.torrents = done.keys().copied().collect();
-                if done.is_empty() {
-                    taken.push(p.seq);
-                }
-            }
-        }
-        self.stack.retain(|p| !taken.contains(&p.seq));
-        for old in taken {
-            self.left(old, Leave::Absorbed { by: seq });
+        if let Some(p) = self.stack.iter_mut().find(|p| p.seq == seq) {
+            p.torrents = entries.keys().copied().collect();
+            p.done = Some(entries);
         }
     }
 
@@ -690,9 +663,6 @@ pub enum Observed<R, E, C> {
     Arrived { seq: u64, what: Arrival<R, C> },
     /// Running action `seq` moved an item of torrent `t`: that part holds `R` now, written ahead.
     Moved(u64, TorrentId, R),
-    /// What undo step `seq`'s part on `torrent` puts back is `entry` now, written ahead: a partial
-    /// Delete's, once its torrent is taken out of the list, puts back one gone.
-    Rewritten { seq: u64, torrent: TorrentId, entry: E },
     /// Step `seq`'s part on torrent `t` ended: an action's that changed something, with what undoes
     /// it (none: it changed nothing), an undo's carried out, a command done.
     Finished(u64, TorrentId, Option<E>),
@@ -721,7 +691,7 @@ impl<R, E, C> Observed<R, E, C> {
     /// The part it's news of, and whether it's that part's end.
     fn part(&self) -> Option<(u64, TorrentId, bool)> {
         match self {
-            Observed::Moved(seq, t, _) | Observed::Rewritten { seq, torrent: t, .. } => Some((*seq, *t, false)),
+            Observed::Moved(seq, t, _) => Some((*seq, *t, false)),
             Observed::Finished(seq, t, _)
             | Observed::Failed(seq, t)
             | Observed::Back { seq, torrent: t, .. }
@@ -837,11 +807,6 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                 parts.insert(*t, Part::Doing(r.clone()));
             }
         }
-        (Event::Observed(Observed::Rewritten { seq, torrent, entry }), Some(What::Undo { .. })) => {
-            if let Some(Step { what: What::Undo { parts, .. }, .. }) = next.steps.get_mut(seq) {
-                parts.insert(*torrent, Part::Doing(entry.clone()));
-            }
-        }
         (Event::Observed(Observed::Finished(seq, t, entry)), Some(What::Action(_))) => next.action_part_over(*seq, *t, entry.clone()),
         (Event::Observed(Observed::Failed(seq, t)), Some(What::Action(_))) => next.action_part_over(*seq, *t, None),
         (Event::Observed(Observed::Finished(seq, t, _)), Some(What::Undo { .. })) => {
@@ -863,7 +828,6 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
         }
         (Event::Observed(Observed::Finished(seq, ..) | Observed::Failed(seq, _)), Some(What::Command(_))) => next.leave(*seq),
         (Event::Observed(Observed::Moved(..)), Some(What::Undo { .. } | What::Command(_)) | None)
-        | (Event::Observed(Observed::Rewritten { .. }), Some(What::Action(_) | What::Command(_)) | None)
         | (Event::Observed(Observed::Finished(..) | Observed::Failed(..) | Observed::Back { .. } | Observed::Refused { .. }), None)
         | (Event::Observed(Observed::Back { .. } | Observed::Refused { .. }), Some(What::Action(_) | What::Command(_))) => {}
         (Event::Observed(Observed::Restarting), _) => {

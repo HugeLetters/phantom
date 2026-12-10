@@ -24,21 +24,14 @@ impl Runs for Run {
     }
 }
 
-/// What undoes an action on one torrent: the items it moved. A partial Delete, which a later
-/// Delete of the same torrent absorbs; a Move to Trash, which absorbs none and is absorbed by none.
+/// What undoes an action on one torrent: the items it moved.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Entry {
     torrent: TorrentId,
     items: u8,
-    partial: bool,
-    files: bool,
 }
 
 impl Undoes for Entry {
-    fn absorbs(&self, older: &Self) -> bool {
-        self.torrent == older.torrent && !self.files && !older.files && older.partial
-    }
-
     fn named(&self) -> (proto::UndoAction, proto::Named) {
         (proto::UndoAction::Delete, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
     }
@@ -95,23 +88,11 @@ fn dequeue(torrent: TorrentId) -> E {
 }
 
 fn entry(torrent: TorrentId, items: u8) -> Entry {
-    Entry { torrent, items, partial: false, files: false }
+    Entry { torrent, items }
 }
 
 fn finished(seq: u64, t: TorrentId, items: u8) -> E {
     Event::Observed(Observed::Finished(seq, t, (items > 0).then_some(entry(t, items))))
-}
-
-fn trashed(seq: u64, t: TorrentId) -> E {
-    Event::Observed(Observed::Finished(seq, t, Some(Entry { files: true, ..entry(t, 1) })))
-}
-
-fn partial(seq: u64, t: TorrentId) -> E {
-    Event::Observed(Observed::Finished(seq, t, Some(Entry { partial: true, ..entry(t, 1) })))
-}
-
-fn rewritten(seq: u64, torrent: TorrentId) -> E {
-    Event::Observed(Observed::Rewritten { seq, torrent, entry: entry(torrent, 3) })
 }
 
 const UNDO: E = Event::Command(Command::Undo);
@@ -131,25 +112,24 @@ every!(State<Run, Entry, Cmd> {
         after(&[action(&[2]), finished(1, 2, 1), action(&[1]), UNDO, UNDO]),
         // 1 running on 1, a selection of 1 and 2 (2) waiting for it, 3 running on 3.
         after(&[action(&[1]), action(&[1, 2]), action(&[3])]),
-        // 1 a partial Delete of torrent 1, committed; 2 a Delete of torrent 1 running, which takes its place.
-        after(&[action(&[1]), partial(1, 1), action(&[1])]),
-        // 1 a selection of 1 and 2, committed partly deleted on 1; 2 a Delete of 1 running, which
-        // takes that part's place.
-        after(&[action(&[1, 2]), partial(1, 1), finished(1, 2, 1), action(&[1])]),
+        // 1 a Delete of torrent 1, committed; 2 a Delete of it again running.
+        after(&[action(&[1]), finished(1, 1, 1), action(&[1])]),
+        // 1 a selection of 1 and 2, committed; 2 a Delete of 1 again running.
+        after(&[action(&[1, 2]), finished(1, 1, 1), finished(1, 2, 1), action(&[1])]),
         // A selection of 1 and 2 running, its part on 1 over (moved one), on 2 under way.
         after(&[action(&[1, 2]), finished(1, 1, 1)]),
         // The same, its part on 1 over having changed nothing.
         after(&[action(&[1, 2]), finished(1, 1, 0)]),
         // The same aborted by ⌘Z.
         after(&[action(&[1, 2]), finished(1, 1, 1), UNDO]),
-        // 1 a partial Delete of torrent 1, committed; 2 a Delete of torrent 1 running, aborted by ⌘Z.
-        after(&[action(&[1]), partial(1, 1), action(&[1]), UNDO]),
+        // 1 a Delete of torrent 1, committed; 2 a Delete of it again running, aborted by ⌘Z.
+        after(&[action(&[1]), finished(1, 1, 1), action(&[1]), UNDO]),
         // A Move to Trash of 1 running, taken by ⌘Z: it runs to its end; a Delete of 2 aborted beside it.
         after(&[to_trash(1), action(&[2]), UNDO, UNDO]),
         // A selection of 1 and 2 committed, then ⌘Z: its undo running, back on 1, under way on 2.
         after(&[action(&[1, 2]), finished(1, 1, 1), finished(1, 2, 1), UNDO, finished(2, 1, 0)]),
         // A Move to Trash of torrent 1 committed, a Delete of 2 above it, and one of 1 running.
-        after(&[action(&[1]), trashed(1, 1), action(&[2]), finished(2, 2, 1), action(&[1])]),
+        after(&[to_trash(1), finished(1, 1, 1), action(&[2]), finished(2, 2, 1), action(&[1])]),
         // Moves of 1, 2 and 3 (1, 2, 3), the first running, the others waiting for it; a command (4) behind the Move of 3.
         after(&[alone(1), alone(2), alone(3), command(3)]),
         // A Move of 2 queued behind a Delete of 2 that runs, and one of 1 waiting for it.
@@ -158,18 +138,17 @@ every!(State<Run, Entry, Cmd> {
         after(&[action(&[2]), alone(2), alone(1), RESTARTING]),
         // A Move of 1 running, one of 2 waiting, a command of 2 running meanwhile; a restart begun.
         after(&[alone(1), alone(2), command(2), RESTARTING]),
-        // The stack full of committed ones, a partial one among them.
+        // The stack full of committed ones.
         committed(DEPTH),
     ],
 });
 
-/// `n` actions committed, one after the other, a partial one among them.
+/// `n` actions committed, one after the other.
 fn committed(n: usize) -> S {
     (0..n as u64).fold(S::default(), |s, n| {
         let s = decide(&s, &action(&[n % 3])).unwrap();
         let seq = s.top().unwrap().seq;
-        let done = if n == 3 { partial(seq, n % 3) } else { finished(seq, n % 3, 1) };
-        decide(&s, &done).unwrap()
+        decide(&s, &finished(seq, n % 3, 1)).unwrap()
     })
 }
 
@@ -185,9 +164,7 @@ fn torrent() -> impl Strategy<Value = TorrentId> {
 }
 
 fn entries(torrent: TorrentId) -> impl Strategy<Value = Option<Entry>> {
-    prop_oneof![1 => Just(None), 4 => (1..=3u8, any::<bool>(), any::<bool>()).prop_map(move |(items, partial, files)| {
-        Some(Entry { torrent, items, partial: partial && !files, files })
-    })]
+    prop_oneof![1 => Just(None), 4 => (1..=3u8).prop_map(move |items| Some(Entry { torrent, items }))]
 }
 
 /// The events by seq and torrent, over every seq a step can have, not only those few the samples
@@ -197,7 +174,6 @@ fn generated_events() -> impl Strategy<Value = E> {
         prop_oneof![
             entries(t).prop_map(move |entry| Event::Observed(Observed::Finished(seq, t, entry))),
             Just(Event::Observed(Observed::Moved(seq, t, Run(1, false)))),
-            Just(rewritten(seq, t)),
             Just(Event::Observed(Observed::Failed(seq, t))),
             Just(Event::Observed(Observed::Refused { seq, torrent: t, why: CantUndo::NotKept })),
             Just(Event::Observed(Observed::Back { seq, torrent: t, stayed: stayed(t) })),
@@ -212,11 +188,9 @@ every!(Event<Run, Entry, Cmd> {
     Event::Command(Command::Dequeue(_)) => [1, 2, 3].map(dequeue),
     Event::Observed(Observed::Arrived { .. }) => [action(&[1]), action(&[1, 2]), action(&[]), command(2), alone(1), alone(2), replace(1), replace(2)],
     Event::Observed(Observed::Moved(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Moved(seq, t, Run(1, false))))),
-    Event::Observed(Observed::Rewritten { .. }) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| rewritten(seq, t))),
     Event::Observed(Observed::Finished(..)) => [1, 2, 3, 4, 99]
         .into_iter()
-        .flat_map(|seq| [1, 2].into_iter().flat_map(move |t| [finished(seq, t, 0), finished(seq, t, 2), partial(seq, t)]))
-        .chain([Event::Observed(Observed::Finished(2, 1, Some(Entry { files: true, ..entry(1, 1) })))]),
+        .flat_map(|seq| [1, 2].into_iter().flat_map(move |t| [finished(seq, t, 0), finished(seq, t, 2)])),
     Event::Observed(Observed::Failed(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Failed(seq, t)))),
     Event::Observed(Observed::Refused { .. }) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| {
         [1, 2].map(|torrent| Event::Observed(Observed::Refused { seq, torrent, why: CantUndo::NotKept }))
@@ -310,34 +284,15 @@ fn with_part(s: &S, e: &E, part: impl FnOnce(&mut What<Run, Entry, Cmd>, Torrent
     want
 }
 
-/// The stack once action `seq` ends with `entries`: committed in its place, if it's on the stack;
-/// the parts of entries older than it that they absorb gone, and the entries left with none (the
-/// second: why those left).
 type Stacked = Vec<(u64, BTreeSet<TorrentId>, Option<BTreeMap<TorrentId, Entry>>)>;
 
-fn absorbing(s: &S, seq: u64, entries: &BTreeMap<TorrentId, Entry>) -> (Stacked, Vec<Left>) {
-    let mut absorbed = Vec::new();
-    let want = s
-        .stack
-        .iter()
-        .filter_map(|p| {
-            let done = match (&p.done, p.seq.cmp(&seq)) {
-                (_, std::cmp::Ordering::Equal) => entries.clone(),
-                (Some(done), std::cmp::Ordering::Less) => {
-                    let kept: BTreeMap<TorrentId, Entry> =
-                        done.iter().filter(|(_, old)| !entries.values().any(|n| n.absorbs(old))).map(|(t, e)| (*t, *e)).collect();
-                    if kept.is_empty() {
-                        absorbed.push(left(p.seq, Leave::Absorbed { by: seq }));
-                        return None;
-                    }
-                    kept
-                }
-                (done, std::cmp::Ordering::Less | std::cmp::Ordering::Greater) => return Some((p.seq, p.torrents.clone(), done.clone())),
-            };
-            Some((p.seq, done.keys().copied().collect(), Some(done)))
-        })
-        .collect();
-    (want, absorbed)
+/// The stack once action `seq` ends with `entries`: committed in its place, if it's on the stack.
+fn committing(s: &S, seq: u64, entries: &BTreeMap<TorrentId, Entry>) -> Stacked {
+    let stacked = |p: &Pressed<Entry>| match p.seq == seq {
+        true => (p.seq, entries.keys().copied().collect(), Some(entries.clone())),
+        false => (p.seq, p.torrents.clone(), p.done.clone()),
+    };
+    s.stack.iter().map(stacked).collect()
 }
 
 /// Undo part `t` of `parts` refused for `why`, as the machine records it: its torrent and action.
@@ -471,19 +426,6 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "what an undo's part puts back, written again, is held in that part",
-            when: |s, e| matches!(e, Event::Observed(Observed::Rewritten { .. })) && is_undo(target(s, e)),
-            then: |s, e, out| {
-                let Event::Observed(Observed::Rewritten { entry, .. }) = e else { return false };
-                let want = with_part(s, e, |what, t| {
-                    if let What::Undo { parts, .. } = what {
-                        parts.insert(t, Part::Doing(*entry));
-                    }
-                });
-                out.as_ref() == Ok(&want)
-            },
-        },
-        Row {
             says: "an action's part that ends while others run is over, with how it went; nothing else changes",
             when: |s, e| {
                 ends(e)
@@ -547,7 +489,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "a running action whose last part ends, having changed something, is committed in its place with what each part holds, without the parts of older entries they absorb",
+            says: "a running action whose last part ends, having changed something, is committed in its place with what each part holds",
             when: |s, e| {
                 matches!(e, Event::Observed(Observed::Finished(..) | Observed::Failed(..)))
                     && target(s, e).is_some_and(|st| matches!(st.what, What::Action(_)) && st.phase == StepPhase::Running)
@@ -556,11 +498,11 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
             then: |s, e, out| {
                 let (seq, entries) = (seq_of(e), entries_after(s, e));
-                let (want, absorbed) = absorbing(s, seq, &entries);
+                let want = committing(s, seq, &entries);
                 let Ok(out) = out else { return false };
                 !out.steps.contains_key(&seq)
                     && out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
-                    && new_left(s, out) == absorbed
+                    && new_left(s, out).is_empty()
             },
         },
         Row {
@@ -584,7 +526,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "an aborted action whose last part ends, having changed something, is rolled back in its place: its undo, running, of the torrents it changed only; the parts of older entries it absorbs leave them",
+            says: "an aborted action whose last part ends, having changed something, is rolled back in its place: its undo, running, of the torrents it changed only",
             when: |s, e| {
                 matches!(e, Event::Observed(Observed::Finished(..) | Observed::Failed(..)))
                     && target(s, e).is_some_and(|st| matches!(st.what, What::Action(_)) && st.phase == StepPhase::Aborting)
@@ -597,13 +539,13 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 let back = &out.steps[&seq];
                 let parts = entries.iter().map(|(t, e)| (*t, Part::Doing(*e))).collect();
                 let kept: BTreeSet<TorrentId> = entries.keys().copied().collect();
-                let (want, absorbed) = absorbing(s, seq, &entries);
+                let want = committing(s, seq, &entries);
                 back.what == What::Undo { of: seq, parts }
                     && back.phase == StepPhase::Running
                     && back.torrents == kept
                     && s.steps[&seq].torrents.iter().all(|t| (out.lanes.get(t).and_then(|l| l.front()) == Some(&seq)) == kept.contains(t))
                     && out.stack.iter().map(|p| (p.seq, p.torrents.clone(), p.done.clone())).collect::<Vec<_>>() == want
-                    && new_left(s, out) == absorbed
+                    && new_left(s, out).is_empty()
             },
         },
         Row {
@@ -660,12 +602,12 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             then: |s, e, out| out.as_ref().is_ok_and(|out| shape(out) == without(s, seq_of(e)) && new_left(s, out).is_empty()),
         },
         Row {
-            says: "news of a part that isn't under way changes nothing, nor a move of an undo or a command, nor a rewrite or a refusal of an action or a command",
+            says: "news of a part that isn't under way changes nothing, nor a move of an undo or a command, nor a refusal of an action or a command",
             when: |s, e| {
                 part_of(e).is_some()
                     && target(s, e).is_none_or(|t| {
                         (matches!(e, Event::Observed(Observed::Moved(..))) && !matches!(t.what, What::Action(_)))
-                            || (matches!(e, Event::Observed(Observed::Rewritten { .. } | Observed::Refused { .. } | Observed::Back { .. }))
+                            || (matches!(e, Event::Observed(Observed::Refused { .. } | Observed::Back { .. }))
                                 && !matches!(t.what, What::Undo { .. }))
                     })
             },
@@ -1526,7 +1468,7 @@ fn a_torrent_back_is_free_while_another_part_of_its_undo_runs() {
 /// changed), and they're refused as being put back.
 #[test]
 fn an_undo_behind_a_move_of_its_torrent_refuses_as_the_move() {
-    let before = [alone(2), alone(1), to_trash(1), trashed(3, 1), finished(1, 2, 0), UNDO];
+    let before = [alone(2), alone(1), to_trash(1), finished(3, 1, 1), finished(1, 2, 0), UNDO];
     let s = after(&before);
     assert_eq!(s.steps[&2].phase, StepPhase::Running, "the Move of 1 runs");
     assert_eq!(s.lanes.get(&1).map(|l| l.iter().copied().collect::<Vec<_>>()), Some(vec![2, 4]), "the undo behind it");

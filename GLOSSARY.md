@@ -292,9 +292,9 @@ Trash to where they were (those still there: one emptied from the Trash stays Of
 asked about has the priority it had, then the torrent is checked. Of a Remove or Delete: the torrent comes back as
 it was, with its id, its destination, its priorities and what it had downloaded, and a Delete's
 files come back from the Trash to where they were; of a selection's, every torrent in it, each on
-its own. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
-first, and an older file whose path is taken by then (the person's, written there and moved by the
-second) stays in the Trash. Every undo goes item by item: one in the Trash is put back, one already at
+its own. A Delete that failed partway undoes what it moved; tried again, each Delete is undone on its
+own, newest first: the first ⌘Z leaves the torrent in Error, as the Delete before it did, the last
+one whole. Every undo goes item by item: one in the Trash is put back, one already at
 its path (put back by hand) is left alone, and one whose path holds something
 else stays in the Trash, as does one emptied from it, and the
 undo says so; but of a Move to Trash, a file at the path that the torrent's note names (Phantom's own

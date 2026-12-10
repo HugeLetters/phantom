@@ -1333,7 +1333,7 @@ pub struct Happened {
 
 impl Happened {
     /// Why it can't be undone now (#200), as the service says why its entry left the stack: its undo
-    /// was refused, a newer Delete took its place, or it was pushed past the last 20. Or something
+    /// was refused, or it was pushed past the last 20. Or something
     /// newer is above it. `None`: its entry is the top of the stack.
     pub fn off(&self, stack: &[proto::Undoable], undos: &Undos) -> Option<UndoOff> {
         match stack.iter().rposition(|u| u.seq == self.seq) {
@@ -1343,7 +1343,6 @@ impl Happened {
                 // Its torrent moved or was replaced, or its files' paths changed under it (#1032).
                 Some(Leave::Refused { why: proto::CantUndo::Changed, .. }) | Some(Leave::Changed) => UndoOff::Changed,
                 Some(Leave::Refused { why }) => UndoOff::Refused(why.clone()),
-                Some(Leave::Absorbed { .. }) => UndoOff::Newer,
                 // Pushed off the stack, or undone (its notice leaves with it): the stack moved on.
                 // (No word yet: an undo of it under way elsewhere, which took its notice out of the list.)
                 Some(Leave::Aged | Leave::Dropped | Leave::Undone { .. }) | None => UndoOff::PastLimit,

@@ -611,7 +611,7 @@ impl Actor {
             self.torrents.iter().filter(|(_, t)| t.lifecycle.phase == Phase::Deleted).map(|(id, _)| *id).collect();
         for id in &deleted {
             let seq = self.delete_cut_short(*id);
-            let (ended, finished) = self.delete_ended(*id, true, seq).await;
+            let (ended, finished) = self.delete_ended(*id, true, seq, Vec::new()).await;
             if let Some(ended) = ended {
                 self.steps.unanswered(ended);
             }
@@ -2458,7 +2458,7 @@ impl Actor {
             return self.answer_step(ended, steps::Outcome::Done(removed.map_err(Failure::from)));
         };
         // What a crash cut short moved before counts as moved by this run: its torrent isn't as it was,
-        // and one undo covers all (one partly deleted before already has its entry).
+        // and one undo covers all.
         let earlier = match &torrent.lifecycle.phase {
             Phase::Deleting { was } if !matches!(**was, Phase::DeleteFailed { .. }) => torrent.record.trashed.len(),
             Phase::FetchingInfo
@@ -2533,11 +2533,16 @@ impl Actor {
             .into_iter()
             .map(|(path, why)| Kept { path: AbsolutePath::new(path).expect("librqbit's paths are absolute"), why })
             .collect();
+        // What a Delete that failed before this one left: undone, this one leaves the torrent so again.
+        let before = match self.torrents.get(&id).map(|t| t.lifecycle.phase.was()) {
+            Some(Phase::DeleteFailed { kept, .. }) => kept.clone(),
+            _ => Vec::new(),
+        };
         let (ended, answer) = match self.event(id, Event::Observed(Observation::Trashed { kept: kept.clone(), moved })).await {
             Err(e) => (seq.map(|seq| self.end(seq, id, steps::Over::Failed)), Err(e)),
             // Its step ends there, written ahead of its record going.
             Ok(()) => {
-                let (ended, taken_off) = self.delete_ended(id, moved, seq).await;
+                let (ended, taken_off) = self.delete_ended(id, moved, seq, before).await;
                 assert!(ended.is_some() == seq.is_some(), "a Delete with a step ends it");
                 let answer = match (taken_off, self.torrents.get(&id)) {
                     (Err(e), _) => Err(e),

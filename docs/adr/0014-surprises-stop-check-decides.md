@@ -77,5 +77,5 @@ The no-migration rule applies: `undo.json` entries, `parts/` logs and the record
 2. Move to Trash forgets the file at once: close, let go of its pieces, trash; its undo puts back, restores priorities and runs a Check; Phantom's own new copy at the path goes to the Trash first (told as today until gate PR 5's note takes over), anything else refuses. Deletes most of `trashed.rs`, the Trash watching and trashed files' parts, and trims the oracle and model in the same PR.
 3. Gate PRs 5 and 6 (notes, default deny, Files don't match), with no trashed files left to integrate; the new-copy check moves onto the note.
 4. The old decision points come out, as #374 set the bar, with #372's crash record, the in-run "is it back?" check, and the Move special cases (refused while files are missing), closing #404 and the #373 class.
-5. Every undo ends in a Check, and nothing is finished after a crash but a Delete (ADR 0015): an undo cut short leaves what happened, shown as Missing files, and Absorbed goes.
+5. Every undo ends in a Check, and nothing is finished after a crash but a Delete (ADR 0015): an undo cut short leaves what happened, shown as Missing files, and Absorbed goes (it did, with #1032).
 6. #361 and PR 7 stay parked.

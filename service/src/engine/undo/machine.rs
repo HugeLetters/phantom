@@ -14,10 +14,6 @@ impl ::undo::Runs for Running {
 }
 
 impl ::undo::Undoes for Entry {
-    fn absorbs(&self, older: &Entry) -> bool {
-        Entry::absorbs(self, older)
-    }
-
     fn named(&self) -> (proto::UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.id, name: self.name.clone() })
     }
@@ -56,7 +52,7 @@ pub fn samples(n: usize) -> Vec<Entry> {
                     previous: vec![(0, proto::Priority::Normal, "/d/0".into()), (1, proto::Priority::Off, "/d/1".into())],
                     notes: Default::default(),
                 },
-                2 => Back::InList { stash },
+                2 => Back::InList { kept: Vec::new() },
                 _ => Back::Gone { saved: super::Saved::sample(), source: Source::Stash(stash) },
             };
             let action = match i {
@@ -118,32 +114,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     );
     // Why entries left: one of each (#200).
     let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept };
-    let why = [
-        proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() },
-        refused,
-        proto::Leave::Aged,
-        proto::Leave::Absorbed { by: 3 },
-        proto::Leave::Dropped,
-    ];
+    let why = [proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() }, refused, proto::Leave::Aged, proto::Leave::Dropped];
     let left = why.into_iter().enumerate().map(|(i, why)| proto::Left { seq: 10 + i as u64, why });
     ::undo::State::restored(stack, steps, left, 6)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A Delete takes the place of its torrent's Delete before it, and of nothing else.
-    #[test]
-    fn a_delete_absorbs_only_its_own_torrents_delete() {
-        let entries = samples(6);
-        let partial = &entries[2];
-        let mut whole = partial.clone();
-        whole.back = super::super::Back::Gone { saved: super::super::Saved::sample(), source: super::super::Source::Magnet(String::new()) };
-        assert!(whole.absorbs(partial));
-        assert!(entries.iter().filter(|e| *e != partial).all(|e| !whole.absorbs(e)));
-        let mut again = whole.clone();
-        again.id += 100;
-        assert!(!again.absorbs(partial), "the same info hash, added again since: another torrent");
-    }
 }

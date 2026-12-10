@@ -37,8 +37,7 @@ impl Bar {
         self.state.next_due()
     }
 
-    /// These undo-stack entries left the stack, as the service says: the notices of those undone go,
-    /// those of absorbed ones follow what took their place.
+    /// These undo-stack entries left the stack, as the service says: the notices of those undone go.
     pub fn left(&mut self, left: Vec<proto::Left>) {
         if !left.is_empty() {
             self.send(Event::Observed(Observed::Left(left)));
