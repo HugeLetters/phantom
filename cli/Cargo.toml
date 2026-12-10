@@ -18,3 +18,4 @@ clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
 proptest = "1.12"
+tempfile = "3"
