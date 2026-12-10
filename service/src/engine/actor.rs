@@ -1224,8 +1224,9 @@ impl Actor {
                 let _ = std::fs::remove_dir_all(&aside.dir);
             }
             let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
-            // The pieces kept for a Cancel check are the Check's from Ready alone.
-            if !matches!(&torrent.lifecycle.phase, Phase::CheckDue { was } | Phase::Checking { was } if **was == Phase::Ready) {
+            // The pieces kept for a Cancel check are the Check's from Ready alone, kept through a Delete
+            // of it, which puts the Check back if it's refused (#1059).
+            if !matches!(torrent.lifecycle.phase.was(), Phase::CheckDue { was } | Phase::Checking { was } if **was == Phase::Ready) {
                 torrent.before_check = None;
             }
             // The person's Check or Resume: its check gets a file that went from nothing (#757). Asked
