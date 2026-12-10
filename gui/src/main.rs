@@ -467,7 +467,7 @@ fn main() {
     let settings_native: Rc<RefCell<Option<rune::WindowHandle>>> = Rc::default();
     let native = settings_native.clone();
     let settings_app = wide(App::new(spec))
-        .chrome(rune::Chrome { traffic_lights: Some(ui::TRAFFIC_LIGHTS), ..rune::Chrome::DEFAULT })
+        .titlebar(ui::titlebar(ui::HEADER, 1.0))
         .on_close(settings_on_close)
         .on_focus(settings_on_focus)
         .on_placement(settings_placed)

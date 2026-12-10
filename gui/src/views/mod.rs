@@ -69,7 +69,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let sp = ui.spacing();
     cx.help_look(ui.help_look());
     ui.motion(cx);
-    cx.zoom(s.screen.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::MAIN_MIN));
+    let zoom = s.screen.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::MAIN_MIN);
+    cx.zoom(zoom);
     let mut overlays = Vec::new();
     // The room the list and the pane share, as last laid out; the window's default size before
     // the first layout.
@@ -99,7 +100,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         }
     }
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
-    cx.titlebar_height(sp.toolbar);
+    cx.set_titlebar(crate::ui::titlebar(sp.toolbar, zoom));
     let ends = crate::platform::band::Ends::of(&*s.frame, cx);
     let inset = cx.titlebar_inset();
     // The band's room, as last laid out (the default window's before the first layout).

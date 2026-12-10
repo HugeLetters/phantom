@@ -84,9 +84,9 @@ pub struct Mac;
 
 #[cfg(any(target_os = "macos", test))]
 impl WindowFrame for Mac {
-    fn install(&self, app: App<Phantom>, _: f32) -> App<Phantom> {
-        // Only the band's empty parts move the window.
-        app.chrome(rune::Chrome { drag_regions: true, ..rune::Chrome::DEFAULT })
+    fn install(&self, app: App<Phantom>, height: f32) -> App<Phantom> {
+        // Only the band's empty parts move the window; the lights are centred in it (`ui::titlebar`).
+        app.titlebar(crate::ui::titlebar(height, 1.0))
     }
 
     fn buttons(&self, cx: &Cx<Phantom>) -> Buttons {

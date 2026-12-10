@@ -16,9 +16,17 @@ pub const TABS_PAD: f32 = 10.0;
 /// body is under it.
 pub const HEADER: f32 = TABS + 2.0 * TABS_PAD;
 
-/// The traffic lights' top-left, so they sit level with the tabs' middle: the band's middle less
-/// half a light.
-pub const TRAFFIC_LIGHTS: (f32, f32) = (7.0, (HEADER - rune::Chrome::TRAFFIC_LIGHT) / 2.0);
+/// The room from a window's left edge to its traffic lights.
+const LIGHTS_INSET: f32 = 7.0;
+
+/// A window's title bar, with its traffic lights centred in its band: the one rule for both
+/// windows. `band` is the band's height in view points, `zoom` the factor the window shows; the
+/// band scales with the zoom and the lights (14 pt) don't, so the top is (band × zoom − 14) / 2,
+/// in window points. The view sets it each run (`Cx::set_titlebar`).
+pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
+    let height = band * zoom;
+    rune::Titlebar::new(height).traffic_lights(LIGHTS_INSET, (height - rune::Chrome::TRAFFIC_LIGHT) / 2.0)
+}
 
 /// How much of the window a sheet over it leaves free below; above, it leaves the title band
 /// ([`HEADER`]) free: it fits its content up to the window less these, then scrolls.
@@ -73,8 +81,8 @@ impl Ui {
         let k = &self.k;
         let page = col().w_full().h_full().fill(k.c.layer_01);
         let Some(body) = body else { return page };
-        // The tabs centred in the band, level with the traffic lights ([`TRAFFIC_LIGHTS`]).
-        let header = col().key("header").w_full().h(HEADER).center().child(top);
+        // The tabs centred in the band, level with the traffic lights ([`titlebar`]).
+        let header = col().key("header").w_full().h(HEADER).center().window_drag().child(top);
         let body = col()
             .key("sheet-body")
             .w_full()

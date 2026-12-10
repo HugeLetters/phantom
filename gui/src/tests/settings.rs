@@ -2978,9 +2978,9 @@ fn open_with_shortcut(d: &mut Desk) {
 /// middle.
 #[test]
 fn the_tabs_have_room_above_them_and_the_lights_are_level_with_them() {
-    use crate::ui::TRAFFIC_LIGHTS;
-    // The lights are centred in the band, so it's twice their top, plus a light.
-    let band = 2.0 * TRAFFIC_LIGHTS.1 + rune::Chrome::TRAFFIC_LIGHT;
+    use crate::ui::{HEADER, titlebar};
+    let lights = titlebar(HEADER, 1.0).traffic_lights_origin().expect("the lights are placed");
+    let band = HEADER;
     let mut d = opened(MemoryService::new());
     for tab in Tab::ALL {
         crate::model::settings::show_tab(&mut d.settings.state, tab);
@@ -2990,7 +2990,7 @@ fn the_tabs_have_room_above_them_and_the_lights_are_level_with_them() {
         assert_eq!((header[1], header[3]), (0.0, band), "the band at the window's top");
         assert!(tabs[1] >= 8.0, "room above the {tab:?} tab: {tabs:?}");
         assert!((tabs[1] - (header[3] - tabs[1] - tabs[3])).abs() < 0.5, "centred in the band: {tabs:?}");
-        let lights_middle = TRAFFIC_LIGHTS.1 + rune::Chrome::TRAFFIC_LIGHT / 2.0;
+        let lights_middle = lights.1 + rune::Chrome::TRAFFIC_LIGHT / 2.0;
         assert!((lights_middle - (tabs[1] + tabs[3] / 2.0)).abs() < 0.5, "the lights level with the tabs: {tabs:?}");
     }
 }
@@ -5654,9 +5654,8 @@ fn tab_reaches_each_swatch_and_the_pickers_parts() {
 /// it starts under the title band they sit in, its title and first row clear of them.
 #[test]
 fn the_sheet_is_clear_of_the_traffic_lights() {
-    use crate::ui::TRAFFIC_LIGHTS;
-    let lights =
-        [TRAFFIC_LIGHTS.0, TRAFFIC_LIGHTS.1, 2.0 * rune::Chrome::TRAFFIC_PITCH + rune::Chrome::TRAFFIC_LIGHT, rune::Chrome::TRAFFIC_LIGHT];
+    let origin = crate::ui::titlebar(crate::ui::HEADER, 1.0).traffic_lights_origin().expect("the lights are placed");
+    let lights = [origin.0, origin.1, 2.0 * rune::Chrome::TRAFFIC_PITCH + rune::Chrome::TRAFFIC_LIGHT, rune::Chrome::TRAFFIC_LIGHT];
     for width in [960.0, 640.0] {
         for tall in [600.0, 320.0] {
             let mut d = appearance_tab();
