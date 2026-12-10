@@ -2274,9 +2274,23 @@ impl Actor {
     }
 
     async fn poll_librqbit(&mut self) {
+        self.feel_drives();
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
             self.poll_torrent(id).await;
+        }
+    }
+
+    /// Asks each destination's drive one question at every poll, `stat` of the folder: a drive that
+    /// stops answering is found silent, and its 10 s begin ([`drives`]), within a poll, as they did
+    /// when each poll size-checked every torrent (#835). The size checks of every 5 s decide what's seen
+    /// of it; only what they hold up is the same.
+    fn feel_drives(&self) {
+        let destinations: BTreeSet<_> =
+            self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| t.record.destination.clone()).collect();
+        for destination in destinations {
+            let at = destination.clone();
+            let _ = drives::ask(&destination, move || files::feel(&at));
         }
     }
 

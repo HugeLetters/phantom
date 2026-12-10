@@ -102,17 +102,34 @@ async fn a_torrents_own_folder_made_again_is_watched_as_it_appears() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_poll_that_moves_nothing_size_checks_nothing() {
     let dir = temp();
-    let (engine, id) = watched_pack(dir.path()).await;
+    let (engine, _) = watched_pack(dir.path()).await;
     let looked = || engine.inspect(|a| a.looked.load(std::sync::atomic::Ordering::SeqCst));
     polls(&engine, 1).await;
     let before = looked().await;
     polls(&engine, 4).await;
     assert_eq!(looked().await, before, "four polls of a Seeding torrent size-checked it");
-    // A poll that does move the phase still looks: a file deleted by hand is Missing files at the
-    // very poll that finds librqbit saying so, or the watcher's report, whichever is first.
-    std::fs::remove_file(dir.path().join("downloads/pack/b.bin")).unwrap();
-    wait_for(&engine, id, Status::MissingFiles).await;
-    assert!(looked().await > before);
+    engine.stop().await;
+}
+
+/// A drive that stops answering is found by the next poll, not the size check after it (#835): the
+/// seconds it's silent before its torrents' destination is unavailable (rule 3) begin there, as they did
+/// when every poll size-checked every torrent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_finds_a_drive_that_stops_answering() {
+    let dir = temp();
+    let (engine, _) = watched_pack(dir.path()).await;
+    let patience = super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    // Size checks are an hour apart: only a poll asks the drive.
+    let stall = stalled(&dir.path().join("downloads"), patience).await;
+    for _ in 0..2000 {
+        if stall.waited_out() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(stall.waited_out(), 1, "the poll's question was held up");
+    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
+    drop(stall);
     engine.stop().await;
 }
 

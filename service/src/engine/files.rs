@@ -152,6 +152,14 @@ pub fn unavailable(destination: &AbsolutePath) -> Option<Unavailable> {
     sight(destination).unwrap_or_else(|_| Some(Unavailable::CantOpen { path: destination.to_owned() }))
 }
 
+/// The cheapest question to a destination's drive: one `stat` of the folder, its answer thrown
+/// away. Asked on the drive's own thread ([`drives::ask`](super::drives::ask)), it finds a drive that
+/// has stopped answering without opening anything.
+pub fn feel(destination: &AbsolutePath) {
+    super::drives::stalls(destination);
+    let _ = std::fs::metadata(destination);
+}
+
 /// [`unavailable`], or that its drive is [`Silent`](super::drives::Silent): asked on the drive's own
 /// thread, waited for only so long.
 pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::drives::Silent> {
