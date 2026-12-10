@@ -1079,6 +1079,8 @@ impl StateMachineTest for Screen {
         // model's ⌘Z is the last Remove or Delete's. The fake answers with the app clock held still.
         if let Action::Undo(_) = &action {
             let on_top = |d: &Desk| matches!(d.main.state.undo.last().map(|u| u.action), Some(proto::UndoAction::SetPriority { .. }));
+            // Each selects its torrent, as an undo does: the person selects again what they had.
+            let selected = on_top(d).then(|| d.main.state.table.clone());
             for _ in 0..20 {
                 if !on_top(d) {
                     break;
@@ -1087,6 +1089,13 @@ impl StateMachineTest for Screen {
                 d.main.update(|_, tx| tx.blur());
                 d.main.key(shortcuts::keys(crate::commands::InApp::Undo)[0].event());
                 step(&mut d.main);
+                step(&mut d.main);
+            }
+            if let Some(table) = selected {
+                d.main.update(|s, _| {
+                    s.table = table;
+                    crate::model::follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane);
+                });
                 step(&mut d.main);
             }
         }
