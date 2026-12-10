@@ -3,8 +3,8 @@
 //! Rename… turns the file's name in the Files list into a field, Move to Folder… opens Phantom's own
 //! list of the torrent's folders, with New Folder…. What the GUI knows can't be done before anything
 //! is sent (a name a file can't have, another of its files at the path) keeps the field or the list
-//! open, saying why; something of the person's at a new path asks in the clash dialog, without
-//! Rename…; the row says Moving while the files move; a placed file's original path is its hover;
+//! open, saying why; something of the person's at a new path asks in the clash dialog, whose
+//! Rename… gives each clashing file a new name (#1019); the row says Moving while the files move; a placed file's original path is its hover;
 //! ⌘Z places them back.
 
 use proto::{File, Priority, TorrentCommand, TorrentId};
@@ -335,6 +335,10 @@ fn rename_in_a_places_clash_asks_a_new_name_for_each_file_and_sends_them_unanswe
     assert_eq!((first.anchor, first.focus, first.focused), (0, "01 Intro (2)".len(), true), "the stem selected, focused");
     assert!(texts(&rt, "clash").iter().any(|t| t == "New names for 2 files in Cover"), "{:?}", texts(&rt, "clash"));
     assert_eq!(buttons(&rt), ["clash-cancel", "clash-move"]);
+    // Tab goes to the next field.
+    key(&mut rt, Key::Tab);
+    let focused: Vec<bool> = rt.state.moving.dialog().unwrap().names.as_ref().unwrap().fields.iter().map(|f| f.field.focused).collect();
+    assert_eq!(focused, [false, true], "the second field has the focus");
     assert!(places_sent(&probe).iter().all(|(_, c)| matches!(c, TorrentCommand::PlaceFiles { clash: None, .. })));
 
     key(&mut rt, Key::Enter);

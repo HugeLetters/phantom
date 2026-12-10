@@ -13,7 +13,7 @@
 //! file can't have, a file's own path in another case, or a path another of its files has or is
 //! on the way to (a swap or a chain, Q8), by `proto::layout`'s rule, keeps the field or the
 //! list open, and a tooltip says why until the next keystroke. Something of the person's at a new
-//! path asks in Move's clash dialog, with no Rename… (Q2, Q6: `moving`); what the service refuses
+//! path asks in Move's clash dialog, whose Rename… names each clashing file anew (Q2, #1019: `moving`); what the service refuses
 //! is told in the status bar, as any command's failure.
 
 use std::collections::{BTreeMap, BTreeSet};
