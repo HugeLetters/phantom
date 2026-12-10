@@ -1059,11 +1059,12 @@ impl Pack {
 
     /// Its grant, which finds a file replaced by hand isn't the one its check read: it's checked
     /// again (#374, #438). The grant goes file by file (`Slots::grant`), so each file it gets that
-    /// nothing was at as it was added (none open) is made first, empty, at its path (#720).
+    /// nothing is at is made first, empty, at its path (#720): nothing was there as it was added, or the
+    /// person's was, gone since (#983).
     fn regrant(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], made: &mut Made, held: bool) {
         for f in 0..FILES {
             // Nor one a note names: gone, it's Missing files (#757).
-            if self.off[f] || disk[f] != OnDisk::Absent || self.open[f].is_some() || self.noted[f] != Note::None {
+            if self.off[f] || disk[f] != OnDisk::Absent || self.noted[f] != Note::None {
                 continue;
             }
             disk[f] = OnDisk::Sparse;
@@ -1092,6 +1093,11 @@ impl Pack {
         self.unchecked || (self.checking && self.was == Was::Unchecked)
     }
 
+    /// Whether a file set Off that it had is gone: let go of before anything is granted (the gate's `Start`).
+    fn off_gone(&self, disk: &[OnDisk; FILES]) -> bool {
+        (0..FILES).any(|f| self.off[f] && !self.stubbed[f] && self.have[f].any() && disk[f] == OnDisk::Absent)
+    }
+
     /// Whether file `f`, which it gets, is gone: had or noted, and not at its path.
     fn gone(&self, disk: &[OnDisk; FILES], f: usize) -> bool {
         !self.off[f] && disk[f] == OnDisk::Absent && (self.have[f].any() || self.noted[f] != Note::None)
@@ -1099,7 +1105,7 @@ impl Pack {
 
     /// The engine's size check: a file it gets that's gone makes it Missing files; once a file is at
     /// every missing one's path it's checked, and the gate judges whose each is.
-    fn size_check(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &[u32; FILES], held: bool) {
+    fn size_check(&mut self, disk: &mut [OnDisk; FILES], folder: &mut bool, inodes: &mut [u32; FILES], made: &mut Made, held: bool) {
         // Nothing is known of its files while they're checked, or until they are.
         if self.checking || self.unchecked {
             return;
@@ -1109,10 +1115,15 @@ impl Pack {
         let stopped = !self.dont_match.is_empty();
         self.dont_match.retain(|&f| !off[f] && disk[f] != OnDisk::Absent);
         // The last one gone or set Off, it's Ready in librqbit, as the engine keeps it (#993); it starts,
-        // and its grant finds a file replaced by hand isn't the one its check read (#374, #438).
+        // and its grant finds a file replaced by hand isn't the one its check read (#374, #438), making those
+        // that aren't there first (#720, #1064).
         let freed = stopped && self.dont_match.is_empty() && self.runs();
         if freed && (0..FILES).any(|f| !self.off[f] && disk[f] != OnDisk::Absent && self.open[f] != Some(inodes[f])) {
-            self.check(disk, folder, inodes, held);
+            match self.off_gone(disk) {
+                // Let go of first, which adds it back with a check: nothing is granted.
+                true => self.check(disk, folder, inodes, held),
+                false => self.regrant(disk, folder, inodes, made, held),
+            }
             return;
         }
         // One never had nor noted isn't missing: it's made as it's let run (#374, #385).
@@ -1353,8 +1364,7 @@ impl Model {
                 // So is one this frees from Files don't match as it runs: its grant comes before rule 6's read of
                 // the file, whatever was had of it (#1054). Paused, nothing is granted, and the read comes first.
                 // Nor is anything while a file set Off that it had is gone, let go of first (the gate's `Start`).
-                let lets_go = (0..FILES).any(|f| p.off[f] && !p.stubbed[f] && p.have[f].any() && disk[pack][f] == OnDisk::Absent);
-                let freed = stopped && p.runs() && !lets_go;
+                let freed = stopped && p.runs() && !p.off_gone(&disk[pack]);
                 if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
@@ -2573,7 +2583,8 @@ impl Model {
     fn destination_back(&mut self, pack: usize) {
         self.unavailable[pack] = false;
         let (disk, folder, inodes, held, stamps) =
-            (&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held, &self.stamps);
+            (&mut self.disk[pack], &mut self.folder[pack], &mut self.inodes[pack], self.checks_held, &self.stamps);
+        let made = &mut self.made;
         if let Some(p) = self.torrents.values_mut().find_map(|t| match t {
             Torrent::Pack(p) if p.pack == pack => Some(p),
             _ => None,
@@ -2594,7 +2605,7 @@ impl Model {
                     p.recheck(disk, inodes, stamps);
                 }
             } else {
-                p.size_check(disk, folder, inodes, held);
+                p.size_check(disk, folder, inodes, made, held);
                 // Missing files or not its own: what was saved of its pieces goes (the engine forgets it).
                 if !p.missing.is_empty() || !p.dont_match.is_empty() {
                     p.unsaved = true;
@@ -4073,14 +4084,14 @@ impl ReferenceStateMachine for EngineModel {
         for (k, f) in coming_back_off_and_gone {
             assert_eq!(model.disk[k][f], OnDisk::Absent, "file {f} of pack {k}, set Off and gone, is back after an undo");
         }
-        let Model { disk, folder, torrents, checks_held, inodes, .. } = &mut model;
+        let Model { disk, folder, torrents, checks_held, inodes, made, .. } = &mut model;
         for t in torrents.values_mut() {
             if let Torrent::Pack(p) = t
                 && !p.unavailable
                 && !p.delete_failed
                 && !p.deleting
             {
-                p.size_check(&mut disk[p.pack], &mut folder[p.pack], &inodes[p.pack], *checks_held);
+                p.size_check(&mut disk[p.pack], &mut folder[p.pack], &mut inodes[p.pack], made, *checks_held);
             }
         }
         // Added back first, then let go of once Ready (#993).
@@ -4288,7 +4299,7 @@ impl Model {
             // One a note names that's gone isn't made: the grant refuses it, and a size check finds it
             // Missing files (#757).
             if (0..FILES).any(|f| !p.off[f] && self.disk[p.pack][f] == OnDisk::Absent && p.noted[f] != Note::None) {
-                p.size_check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held);
+                p.size_check(&mut self.disk[p.pack], &mut self.folder[p.pack], &mut self.inodes[p.pack], &mut self.made, held);
                 continue;
             }
             let (disk, inodes) = (&self.disk[p.pack], &self.inodes[p.pack]);
@@ -9178,4 +9189,26 @@ fn a_file_moved_in_finder_and_placed_there_isnt_missing_beside_one_that_doesnt_m
         Burst(vec![Edit { pack: 0, file: 2 }, Move(0)]),
         Burst(vec![MoveAside { pack: 0, file: 1 }, Place { id: 0, files: vec![1], choice: None }]),
     ]);
+}
+
+/// #1064 (Long runs, `cc 21119df3…`): a file that didn't match, deleted by hand, frees a running torrent.
+/// Its start's grant makes that file (rule 3) before it finds another replaced by hand (#720). The model
+/// checked the torrent without making it.
+#[test]
+fn a_deleted_file_that_didnt_match_is_made_by_the_grant_that_finds_another_replaced() {
+    use Step::*;
+    let steps = [
+        Overwrite { pack: 0, file: 2 },
+        Add { pack: Some(0), paused: false },
+        Put { pack: 0, file: 0, what: OnDisk::Junk },
+        DeleteFile { pack: 0, file: 2 },
+    ];
+    replay(&steps);
+    // The check that grant ends in held.
+    replay(&[&steps[..3], &[HoldChecks], &steps[3..]].concat());
+    // A file set Off that it had, deleted too, is let go of first, which adds the torrent back with a check:
+    // nothing is granted before it.
+    replay(
+        &[&steps[..3], &[SetPriority { id: 0, file: 1, priority: Priority::Off }, DeleteFile { pack: 0, file: 1 }], &steps[3..]].concat(),
+    );
 }
