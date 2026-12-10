@@ -825,11 +825,11 @@
     Rename…  None Some(Rename) None  #rename
     Move to Folder…  None Some(MoveTo) None  #move-to-folder
     —
-    [Priority]
-    High  None None Some(false)  #priority-high
-    Normal  None Some(Check) Some(true)  #priority-normal
-    Low  None None Some(false)  #priority-low
-    Off  None None Some(false)  #priority-off
+    Priority ▸ None open: false  #priority-sub
+        High  None None Some(false)  #priority-high
+        Normal  None Some(Check) Some(true)  #priority-normal
+        Low  None None Some(false)  #priority-low
+        Off  None None Some(false)  #priority-off
     —
     Move to Trash  Some("⌘⌫") Some(Trash) None  #trash
  keys (torrent list):

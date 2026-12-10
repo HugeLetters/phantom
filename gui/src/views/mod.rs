@@ -46,6 +46,8 @@ pub struct Screen {
     pub main_menu: main_menu::Subs,
     /// The row menu whose Move to ▸ is open: its submenu shows while that menu is the one open.
     pub move_sub: Option<crate::menu::Open>,
+    /// The file menu's Priority ▸ is open: its submenu shows while that menu is the one open.
+    pub priority_sub: bool,
     /// The file list of the details pane has the focus, as it last said: ⌫ and ⌘⌫ are the files' then.
     pub files_focused: bool,
     /// An add sent by a click on Add is on its way. Once it's added the link field takes the focus

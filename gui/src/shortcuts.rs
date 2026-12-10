@@ -293,7 +293,7 @@ fn showing(entries: &[Entry], hint: &str) -> Option<(String, bool)> {
         Entry::Choice { id, hint: h, .. } if shows(h) => Some((id.to_string(), true)),
         Entry::Disabled { id, hint: h, .. } if shows(h) => Some((id.to_string(), false)),
         Entry::Sub { entries, .. } => showing(entries, hint),
-        Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Title(_) | Entry::Separator => None,
+        Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Separator => None,
     })
 }
 

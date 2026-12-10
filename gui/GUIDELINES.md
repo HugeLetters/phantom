@@ -74,12 +74,18 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   offered only with exactly one selected. A priority shows the cursor's value as current, but sets
   all.
 - **A file's Priority has four words, and a click on its cell only turns it on or off** (#10):
-  the file menu and the palette offer High, Normal, Low and Off ("Priority: High" and so on in the
-  palette; no keys), the menu checks the one every selected file has (none for a mix), and the
+  the file menu has one item, Priority ▸, whose submenu offers High, Normal, Low and Off, and the
+  palette offers the four ("Priority: High" and so on; no keys). The submenu is the kit's, as the
+  main menu's (☰) are: it opens when the pointer rests on the item, on a click, or with → or Return,
+  closes back to the item with ← or Escape, takes a slanting move into it, and opens to the left or
+  moves up where there's no room. It checks the one every selected file has (none for a mix), and the
   column shows the word, muted only for Off, sorting High, Normal, Low, Off. A click sends Off
   from High, Normal or Low, and Normal from Off; it never steps through High and Low.
   Enforced: `the_file_menu_offers_what_its_selection_allows`,
   `a_pick_in_the_file_menu_sets_every_selected_file_and_a_mix_has_no_check`,
+  `priority_is_one_item_that_opens_its_submenu_on_hover`, `a_diagonal_move_into_the_priority_submenu_keeps_it_open`,
+  `the_priority_submenu_opens_with_right_or_return_and_closes_back_with_left_or_escape`,
+  `the_priority_submenu_stays_inside_the_smallest_window`, `priority_is_greyed_with_its_tip_while_the_torrent_comes_back`,
   `a_click_on_a_files_priority_turns_high_normal_and_low_off_and_off_normal` and
   `the_files_sort_by_priority_high_normal_low_off` in `gui/src/tests/files.rs`, and
   `the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them`.
