@@ -69,11 +69,7 @@ fn every_flag_rune_has_is_refused_before_anything_starts() {
 
 #[test]
 fn a_flag_after_a_link_or_a_path_is_refused_too() {
-    for args in [
-        &["magnet:?xt=urn:btih:1", "--list-scenes"][..],
-        &["a.torrent", "--list-windows"],
-        &["-psn_0_1", "--snap", "x.png"],
-    ] {
+    for args in [&["magnet:?xt=urn:btih:1", "--list-scenes"][..], &["a.torrent", "--list-windows"], &["-psn_0_1", "--snap", "x.png"]] {
         let (out, dir) = run(args);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
         assert!(String::from_utf8_lossy(&out.stderr).ends_with(": not in this build\n"), "{args:?}");
