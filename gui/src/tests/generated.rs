@@ -1074,6 +1074,22 @@ impl StateMachineTest for Screen {
         // The windows, and ⌘Z in Settings: frames of both, the app clock held still.
         let d = &mut sut.d;
         let cmd = |c| KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ..Default::default() } };
+        // A priority change is a step on the stack too (#1032), and how many a click makes depends on
+        // what the pane had then: the person takes those on top first, in the main window, so the
+        // model's ⌘Z is the last Remove or Delete's. The fake answers with the app clock held still.
+        if let Action::Undo(_) = &action {
+            let on_top = |d: &Desk| matches!(d.main.state.undo.last().map(|u| u.action), Some(proto::UndoAction::SetPriority { .. }));
+            for _ in 0..20 {
+                if !on_top(d) {
+                    break;
+                }
+                d.front(Which::Main);
+                d.main.update(|_, tx| tx.blur());
+                d.main.key(shortcuts::keys(crate::commands::InApp::Undo)[0].event());
+                step(&mut d.main);
+                step(&mut d.main);
+            }
+        }
         match &action {
             Action::OpenSettings => d.key(cmd(',')),
             Action::CloseWindow => d.key(cmd('w')),
@@ -2673,6 +2689,35 @@ fn an_add_that_hides_the_focused_files_leaves_the_focus_on_the_list_row_it_selec
         }
     }
     panic!("no arrow key moved the list's selection: the focus is {:?}", focused_path(rt));
+}
+
+/// #1032, found by PR #1043's Long runs: the album's file set Off and Normal again is a priority change
+/// on the stack, above the Remove the model's ⌘Z takes back; the person takes the priority changes first.
+#[test]
+fn undo_after_a_priority_change_takes_back_the_remove_under_it() {
+    let setup = Setup {
+        add_frames: 47,
+        torrent_url_frames: 47,
+        default_destination: false,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let steps = [
+        Action::OffGoneNormal { row: 0, back: false },
+        Action::PasteMagnet(0),
+        Action::Select(1),
+        Action::Front(Which::Main),
+        Action::PasteMagnet(0),
+        Action::PasteMagnet(0),
+        Action::Undo(Which::Main),
+        Action::DoubleClick(1),
+        Action::SetFile { row: 0, select: false },
+        Action::ListReturn { id: 0, more: false },
+        Action::Undo(Which::Main),
+    ];
+    replay(setup, steps);
 }
 
 /// Runs `steps` in a screen set up as `setup`, the model and the checks after each step as in the
