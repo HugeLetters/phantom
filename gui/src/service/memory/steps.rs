@@ -428,7 +428,8 @@ impl MemoryService {
                 // All or nothing (#1032): as its first part ends, every part is checked, and one that can't
                 // be undone refuses them all.
                 let first = parts.values().all(|p| p.doing().is_some());
-                let refused = parts.values().filter(|_| first).filter_map(Part::doing).find_map(|e| self.can_undo(e).err());
+                let entries: Vec<&Left> = parts.values().filter(|_| first).filter_map(Part::doing).collect();
+                let refused = self.undo_refused(&entries);
                 let Some(why) = refused else {
                     let undone = self.undone(&entry, of);
                     return self.undo_part_over(seq, of, id, &entry, undone);

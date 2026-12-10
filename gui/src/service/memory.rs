@@ -1883,6 +1883,24 @@ impl MemoryService {
         Ok(())
     }
 
+    /// Why an undo of `parts` is refused, if it is: all of it, or none (#1032). Of two that share a path,
+    /// the first has the second's place (#371), as in the engine.
+    fn undo_refused(&self, parts: &[&Left]) -> Option<proto::CantUndo> {
+        // Only one that left the list comes back to a place.
+        let gone = |l: &Left| l.trashed.is_none() && l.renamed.is_none() && l.placed.is_none() && l.priorities.is_none();
+        parts.iter().enumerate().find_map(|(n, left)| {
+            if let Err(why) = self.can_undo(left) {
+                return Some(why);
+            }
+            let (other, path) = parts[..n].iter().filter(|o| gone(left) && gone(o)).find_map(|o| Some((o, Self::clash(left, o)?)))?;
+            Some(proto::CantUndo::AnotherHasFiles {
+                other: proto::Named { id: other.info.id, name: other.info.display_name().to_owned() },
+                path: AbsolutePath::new(path).expect("absolute"),
+                magnet: Some(client::magnet_link(&left.info)),
+            })
+        })
+    }
+
     /// Carries out the undo of action `of`, `left`, which [`MemoryService::can_undo`] found nothing in the
     /// way of: the torrent back as it was before it left, under its id.
     fn undone(&mut self, left: &Left, of: u64) -> Result<Undoable, Failure> {

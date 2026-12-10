@@ -253,6 +253,24 @@ async fn a_selection_isnt_undone_at_all_while_another_torrent_has_the_files_of_o
     engine.stop().await;
 }
 
+/// Two torrents with the same files, listed together and removed in one press: the first has the second's place,
+/// and two torrents never come back to write the same files (#371), so the undo is refused, all of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_selection_of_two_torrents_with_the_same_files_isnt_undone() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let a = add(&engine, &downloads, album(dir.path(), "A", 1).await, false).await.unwrap().id;
+    wait_for(&engine, a, Status::Seeding).await;
+    let b = add(&engine, &downloads, album(dir.path(), "A", 2).await, false).await.unwrap().id;
+    settled(&engine).await;
+    assert!(engine.commands(vec![a, b], TorrentCommand::Remove).await.unwrap().is_empty());
+    let (_, why) = cant_undo(engine.undo().await);
+    assert!(matches!(&why, proto::CantUndo::AnotherHasFiles { other, .. } if other.id == a), "{why:?}");
+    assert!(engine.listing().await.is_empty(), "neither is back");
+    engine.stop().await;
+}
+
 /// An undo all of which could go back as it started, one path taken as it runs: that file stays in the
 /// Trash and the rest is back, so the undo failed, saying which didn't go back. The person's file is
 /// untouched. A Delete's torrent is back, checked; a Move to Trash's file keeps Off.

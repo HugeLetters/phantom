@@ -397,23 +397,35 @@ struct Note {
     moved: bool,
     /// An undo's that another torrent's files refused (#371), named after the press it would have
     /// taken back: "Couldn't undo the Remove" (or "the Delete", #698), the two names (the fake's
-    /// own, which the model leaves to it) and Copy magnet link.
-    undo: Option<Press>,
+    /// own, which the model leaves to it) and Copy magnet link; or one of several refused as one of
+    /// them is in the list again (#1032).
+    undo: Option<NotUndone>,
+}
+
+/// Why an undo is refused, all of it, as an error notice tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotUndone {
+    /// Another torrent has the files of one of it (#371), or two of it have the same: the press it
+    /// would have taken back.
+    Clash(Press),
+    /// Of several, one is in the list again (#1032).
+    Changed,
 }
 
 impl Note {
     fn title(&self) -> String {
         match (self.undo, self.moved) {
-            (Some(Press::Remove), _) => "Couldn't undo the Remove".into(),
-            (Some(Press::Delete), _) => "Couldn't undo the Delete".into(),
+            (Some(NotUndone::Clash(Press::Remove)), _) => "Couldn't undo the Remove".into(),
+            (Some(NotUndone::Clash(Press::Delete)), _) => "Couldn't undo the Delete".into(),
+            (Some(NotUndone::Changed), _) => "Can't undo: something changed since".into(),
             (None, true) => client::display::commands_failed(Do::Move, 1, 1),
             (None, false) => client::display::torrents::adds_failed(self.failed.len(), self.total),
         }
     }
 
-    /// An undo of `press` that another torrent's files refused.
-    fn undo_refused(press: Press) -> Note {
-        Note { total: 1, failed: Vec::new(), moved: false, undo: Some(press) }
+    /// An undo refused for `why`.
+    fn undo_refused(why: NotUndone) -> Note {
+        Note { total: 1, failed: Vec::new(), moved: false, undo: Some(why) }
     }
 
     /// A move of torrent `id` that failed, for `why`.
@@ -484,10 +496,9 @@ struct Rows {
     /// The rows removed or deleted, oldest first, by press, as Undo brings them back: one press,
     /// one entry.
     removed: Vec<(Press, Vec<Brought>)>,
-    /// What the last Undo did: the rows it brought back, how many it couldn't, and how many of those
-    /// because another torrent has its files (#371), the rest because it was added again; nothing,
-    /// with nothing to undo.
-    undid: Option<(Vec<TorrentId>, usize, usize)>,
+    /// What the last Undo did: the rows it brought back, or why it's refused, all of it (none: its one
+    /// row was added again); nothing, with nothing to undo.
+    undid: Option<Result<Vec<TorrentId>, Option<NotUndone>>>,
     /// The windows that show, and the one in front.
     shown: Showing,
     /// The move on its way, the clash dialog open (its torrent and folder), the folder each torrent
@@ -979,35 +990,28 @@ impl ReferenceStateMachine for Screen {
             }
             Action::Front(which) => rows.shown.front = Some(*which),
             Action::Reopen => (rows.shown.main, rows.shown.front) = (true, Some(Which::Main)),
-            // All of the entry, each row on its own: refused while a row of its magnet is listed, and
-            // while another row of the same file is: two torrents of one file have its place, whatever
-            // their hashes (#371), the one put back first has it.
+            // All of the entry, or none of it (#1032): refused while a row of one's magnet is listed, and
+            // while another row of the same file is, or comes back with it: two torrents of one file have
+            // its place, whatever their hashes (#371). The first row refused says why.
             Action::Undo(which) => {
                 rows.shown.front = Some(*which);
                 rows.undid = rows.removed.pop().map(|(press, entry)| {
-                    let mut back: Vec<(TorrentId, Option<Link>)> = Vec::new();
-                    let (mut refused, mut places) = (0, 0);
-                    for (id, link) in entry {
-                        let listed = rows.rows.values().any(|l| l.is_some() && *l == link && !link.is_some_and(Link::is_file));
-                        let place =
-                            link.is_some_and(Link::is_file) && rows.rows.values().chain(back.iter().map(|(_, l)| l)).any(|l| *l == link);
-                        match (listed, place) {
-                            (true, _) => refused += 1,
-                            (false, true) => {
-                                (refused, places) = (refused + 1, places + 1);
-                                rows.errors.push(Note::undo_refused(press));
-                            }
-                            (false, false) => back.push((id, link)),
+                    let file = |link: &Option<Link>| link.is_some_and(Link::is_file);
+                    let refused = entry.iter().enumerate().find_map(|(n, (_, link))| {
+                        let beside = entry[..n].iter().map(|(_, l)| l);
+                        if link.is_some() && !file(link) && rows.rows.values().any(|l| l == link) {
+                            return Some((entry.len() > 1).then_some(NotUndone::Changed));
                         }
+                        (file(link) && rows.rows.values().chain(beside).any(|l| l == link)).then_some(Some(NotUndone::Clash(press)))
+                    });
+                    if let Some(why) = refused {
+                        rows.errors.extend(why.map(Note::undo_refused));
+                        return Err(why);
                     }
-                    for (id, link) in &back {
-                        rows.rows.insert(*id, *link);
-                    }
-                    let back: Vec<TorrentId> = back.into_iter().map(|(id, _)| id).collect();
-                    if let Some(&last) = back.iter().max() {
-                        rows.selected = Some(last);
-                    }
-                    (back, refused, places)
+                    rows.rows.extend(entry.iter().copied());
+                    let back: Vec<TorrentId> = entry.into_iter().map(|(id, _)| id).collect();
+                    rows.selected = back.iter().max().copied().or(rows.selected);
+                    Ok(back)
                 });
             }
             Action::Wait(secs) => rows.frame += (secs / FRAME) as u64,
@@ -1160,7 +1164,11 @@ impl StateMachineTest for Screen {
                 let note = rows.dismissed.as_ref().expect("dismissed");
                 let mut drawn = texts_under(rt, &format!("notice/{id}"));
                 match note.undo {
-                    Some(_) => {
+                    Some(NotUndone::Changed) => {
+                        assert_eq!(drawn.first(), Some(&note.title()), "the notice says what failed");
+                        assert!(drawn.iter().any(|l| l == "Already in the list:"), "{drawn:?}");
+                    }
+                    Some(NotUndone::Clash(_)) => {
                         assert_eq!(drawn.first(), Some(&note.title()), "the notice says what failed");
                         let apart = "Its files would clash with another torrent's:";
                         assert!(
@@ -1410,43 +1418,25 @@ impl StateMachineTest for Screen {
                 step(rt);
                 let short = newest_told(&rt.state).map(|n| n.short.clone()).unwrap_or_default();
                 match &rows.undid {
-                    Some((back, refused, places)) if !back.is_empty() => {
+                    Some(Ok(back)) => {
                         assert!(short.to_lowercase().contains("back"), "the status bar says what came back: {short:?}");
-                        // Told just before it, from the snapshot: each of a selection's that didn't, as it's
-                        // listed again (#235).
-                        let shorts: Vec<&str> = rt.state.bar.entries().iter().map(|e| e.notice.short.as_str()).collect();
-                        let before = &shorts[shorts.len().saturating_sub(1 + refused)..shorts.len().saturating_sub(1)];
-                        let again = before.iter().filter(|s| **s == "Already in the list").count();
-                        let taken = before.iter().filter(|s| s.starts_with("Couldn't undo the ")).count();
-                        assert!(
-                            before.len() == *refused && (again, taken) == (refused - places, *places),
-                            "the status bar says which didn't come back: {shorts:?}"
-                        );
                         let last = *back.iter().max().expect("some back");
                         assert_eq!(selected_torrents(&rt.state.table), [last], "the last row that came back is selected");
                     }
-                    // The fake refuses a torrent added again, which the app tells as such, and one whose
-                    // place another has, which it tells as an error (#371).
-                    Some((_, _, places)) => match places {
-                        0 => {
-                            assert_eq!(
-                                short,
-                                client::display::undo::already_in_list(),
-                                "the status bar says it's in the list already: {short:?}"
-                            )
-                        }
-                        // The refusal for a taken place is an error notice, which `newest_told` skips: the
-                        // bar's newest line of all is it (#512).
-                        _ => {
-                            let newest = rt.state.bar.entries().last().map(|e| e.notice.clone()).expect("a notice");
-                            assert!(
-                                newest.short == client::display::undo::already_in_list()
-                                    || (newest.severity == Severity::Error && newest.short.starts_with("Couldn't undo the ")),
-                                "the status bar says why: {:?}",
-                                newest.short
-                            )
-                        }
-                    },
+                    // The fake refuses one torrent added again, which the app tells as such.
+                    Some(Err(None)) => {
+                        assert_eq!(
+                            short,
+                            client::display::undo::already_in_list(),
+                            "the status bar says it's in the list already: {short:?}"
+                        )
+                    }
+                    // Any other refusal is an error notice (#371, #1032), which `newest_told` skips: the
+                    // bar's newest line of all is it (#512).
+                    Some(Err(Some(why))) => {
+                        let newest = rt.state.bar.entries().last().map(|e| e.notice.clone()).expect("a notice");
+                        assert_eq!((newest.short, newest.severity), (Note::undo_refused(*why).title(), Severity::Error));
+                    }
                     None => {}
                 }
             }
@@ -2495,6 +2485,24 @@ fn a_refused_undo_of_a_remove_tells_its_error_after_removed() {
         tight: false,
     };
     let steps = [Action::AddAll(vec![Link::File(2), Link::File(2)]), Action::Select(2), Action::Remove, Action::Undo(Which::Main)];
+    replay(setup, steps);
+}
+
+/// #1032, found by the generated test: two torrents of one file, removed in one press, then Undo. One
+/// has the other's place (#371), so neither comes back: the fake, checking each only against the list,
+/// put both back.
+#[test]
+fn an_undo_of_two_torrents_of_one_file_brings_back_neither() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: true,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let steps = [Action::AddAll(vec![Link::File(1), Link::File(1)]), Action::RemoveAll, Action::Undo(Which::Main)];
     replay(setup, steps);
 }
 
