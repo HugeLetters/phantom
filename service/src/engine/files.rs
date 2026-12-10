@@ -682,13 +682,11 @@ fn goes(kind: &EventKind) -> bool {
 /// macOS, not a write (inotify's kinds are exact; FSEvents folds a removal into a write's flags,
 /// see [`gone`]). Nothing the watcher reports comes of these, and each would arm the timer.
 fn matters(event: &notify::Result<Event>) -> bool {
-    match event {
-        Ok(event) => match event.kind {
-            EventKind::Access(_) => false,
-            EventKind::Modify(ModifyKind::Data(_)) => cfg!(target_os = "macos"),
-            _ => true,
-        },
-        Err(_) => true,
+    let Ok(event) = event else { return true };
+    match event.kind {
+        EventKind::Access(_) => false,
+        EventKind::Modify(ModifyKind::Data(_)) => cfg!(target_os = "macos"),
+        EventKind::Any | EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Other => true,
     }
 }
 
