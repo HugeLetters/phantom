@@ -50,6 +50,8 @@ Keeps the records in a libsql database in the data dir (`records.db`, #243, [ADR
 
 ## Adding (`machine/add.rs`)
 
+`places.rs`: the places undos put files back to, and where each first add has its files, as a plain value the actor owns (`Rules`: reserve, release, `claim`, `probed`, with the disk's answer passed in and unit-tested). An add task says its files by a message (`Message::Claim`); the actor records them first, probes the disk off itself (`actor/claiming.rs`) and parks the add's reply while an undo has the place; an undo's end, the add's end or a Remove of its torrent answers or drops it, and a stop drops it.
+
 `machine/add.rs`: an add's stages (#322: asked, held while its hash is busy, fetching, done, failed, existing, removed, or an orphan librqbit has that nobody listed), decided for the duplicate check, the add task's end and a Remove during it.
 
 ## Steps (`actor/steps.rs`)

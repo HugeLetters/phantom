@@ -69,6 +69,7 @@ use super::held::Held;
 use super::machine::add;
 use super::machine::librqbit::{self as lib, Librqbit};
 use super::notes;
+use super::places;
 use super::slots::{Granting, Refused};
 use super::snapshot::{Published, Snapshot};
 use super::space;
@@ -79,6 +80,7 @@ use super::{Failure, Prepared, default_folder};
 use lifecycle::{Broke, Event, Observation, Phase, Refusal, State, Wants, seeding};
 use lifecycle::{counting, gate};
 
+mod claiming;
 mod filetrash;
 #[cfg(test)]
 mod hooks;
@@ -144,6 +146,19 @@ pub(super) enum Message {
         /// then its undo), whose end this isn't.
         task: tokio::task::Id,
         added: Result<Fetched>,
+    },
+    /// The add task `task` of torrent `id` says where its `files` go ([`places::Claims::claim`]):
+    /// answered once no undo is putting files back there.
+    Claim {
+        id: TorrentId,
+        task: Option<tokio::task::Id>,
+        files: Vec<PathBuf>,
+        reply: oneshot::Sender<()>,
+    },
+    /// What the probe of an add's place found, off the actor ([`places::Probe::taken`]).
+    Probed {
+        probe: Arc<places::Probe>,
+        taken: bool,
     },
     /// The watcher saw these paths removed or renamed.
     FilesChanged(Vec<PathBuf>),
@@ -267,6 +282,11 @@ pub(super) struct Actor {
     pub(super) steps: steps::Steps,
     /// A stop has begun: an undo's part ends as its files are back, whatever its start.
     ending: bool,
+    /// The places undos are putting files back to, and where the adds under way have theirs
+    /// ([`places`], `claiming.rs`).
+    pub(super) places: places::Rules,
+    /// The adds parked until an undo is over, by torrent: each one's reply.
+    claims: BTreeMap<TorrentId, oneshot::Sender<()>>,
     /// The work under way off the actor's own turn, and what waits on it ([`InFlight`]).
     work: InFlight,
     /// What tests hold and read in the actor ([`Hooks`]).
@@ -573,6 +593,8 @@ impl Actor {
             seeding,
             steps: steps::Steps::new(undo),
             ending: false,
+            places: places::Rules::default(),
+            claims: BTreeMap::new(),
             work: InFlight::new(),
             #[cfg(test)]
             hooks: Hooks::default(),
@@ -893,6 +915,8 @@ impl Actor {
             | Message::FreeName { .. }
             | Message::FreePlaces { .. }
             | Message::AddFinished { .. }
+            | Message::Claim { .. }
+            | Message::Probed { .. }
             | Message::FilesChanged(_)
             | Message::OffRead { .. }
             | Message::Initialized(_)
@@ -914,6 +938,8 @@ impl Actor {
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
             Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
+            Message::Claim { id, task, files, reply } => self.claim(id, task, files, reply),
+            Message::Probed { probe, taken } => self.probed(&probe, taken),
             Message::FilesChanged(paths) => {
                 self.files_changed(&paths).await;
                 #[cfg(test)]
@@ -2297,8 +2323,8 @@ impl Actor {
     pub(super) fn fetch(&mut self, record: Record, add: AddTorrent<'static>) {
         let id = record.id;
         // Its own task: fetching info takes as long as it takes, and Remove can stop it.
-        let adding =
-            (self.add_into)(self.session.clone(), id, add, record.destination.clone(), self.download_dir.clone(), self.guard.clone());
+        let guard = self.guard.clone().claiming(places::Claims::new(self.inbox.clone()));
+        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), self.download_dir.clone(), guard);
         let inbox = self.inbox.clone();
         let task = tokio::spawn(async move {
             let added = adding.await;
@@ -2361,7 +2387,7 @@ impl Actor {
         };
         // Taken off, it said so then (`take_off_list`): what's said since is another task's.
         if stage == add::State::Fetching {
-            self.guard.places().added(id);
+            self.add_ended(id);
         }
         let ended = if added.is_ok() { add::Ended::Added } else { add::Ended::Failed };
         let Ok(stage) = add::decide(&stage, &add::Event::Observed(add::Observed::Ended(ended)));
@@ -2594,7 +2620,7 @@ impl Actor {
                 task.abort();
             }
             let _ = task.await;
-            self.guard.places().added(id);
+            self.add_ended(id);
         }
         let taken_out = match self.session.get(TorrentIdOrHash::Hash(hash)) {
             Some(t) => self.session.delete(TorrentIdOrHash::Id(t.id()), false).await,
@@ -3139,7 +3165,7 @@ pub(super) async fn add_from(
     let output_folder = destination.join(own_folder);
     // Never into a place an undo is putting files back to (#371): it waits till that's over.
     let paths: Vec<PathBuf> = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
-    guard.places().claim(id, paths.clone()).await;
+    guard.claim(id, paths.clone()).await?;
     // Before librqbit's add, which starts its check: what the notes of the files it ends up noting keep
     // (rule 10).
     let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
