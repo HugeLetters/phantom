@@ -96,6 +96,26 @@ async fn a_torrents_own_folder_made_again_is_watched_as_it_appears() {
     engine.stop().await;
 }
 
+/// A poll of a torrent that stays as it is looks at no file (#927): the size check it would make
+/// is thrown away unless the phase moved, and costs a `read_dir` and a stat per file, twice a
+/// second per torrent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_that_moves_nothing_size_checks_nothing() {
+    let dir = temp();
+    let (engine, id) = watched_pack(dir.path()).await;
+    let looked = || engine.inspect(|a| a.looked.load(std::sync::atomic::Ordering::SeqCst));
+    polls(&engine, 1).await;
+    let before = looked().await;
+    polls(&engine, 4).await;
+    assert_eq!(looked().await, before, "four polls of a Seeding torrent size-checked it");
+    // A poll that does move the phase still looks: a file deleted by hand is Missing files at the
+    // very poll that finds librqbit saying so, or the watcher's report, whichever is first.
+    std::fs::remove_file(dir.path().join("downloads/pack/b.bin")).unwrap();
+    wait_for(&engine, id, Status::MissingFiles).await;
+    assert!(looked().await > before);
+    engine.stop().await;
+}
+
 /// What the watcher watches follows the torrents: each destination one level deep and each own
 /// folder recursively, a torrent of one file only its destination; a Rename and a Move change
 /// them, a Remove drops them. The regular size check hands the set over, and the folder a Move
