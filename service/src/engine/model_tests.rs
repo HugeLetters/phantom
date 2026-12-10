@@ -2026,10 +2026,14 @@ impl Model {
             return self.undo_files(&undo, previous);
         }
         // A priority change's (#1032), as the command: never Normal over the person's file at its path.
+        // While its destination is away the engine can't see a file there, so it sets Normal, and the
+        // destination's return judges what's there (rule 10; #773).
         if let Some((f, was_off)) = undo.priority {
             let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return Answer::Err };
             let k = p.pack;
-            let theirs = self.disk[k][f] != OnDisk::Absent && !(matches!(p.noted[f], Note::Read) || p.noted[f].names(self.inodes[k][f]));
+            let theirs = !self.unavailable[k]
+                && self.disk[k][f] != OnDisk::Absent
+                && !(matches!(p.noted[f], Note::Read) || p.noted[f].names(self.inodes[k][f]));
             if !was_off && p.off[f] && theirs {
                 return Answer::Err;
             }
@@ -5643,6 +5647,21 @@ fn an_off_file_edited_in_place_then_a_restart_is_seen_by_rule_6() {
         SetPriority { id: 0, file: 0, priority: Priority::Off },
         Kill,
         Burst(vec![Edit { pack: 1, file: 0 }, Restart]),
+    ]);
+}
+
+/// #773 (`cc 1d06e288…`): the undo of a priority change, its torrent's destination away with the person's
+/// file at the path. The engine can't see the file, so it sets Normal (the decision of 2026-12-10); the
+/// destination's return judges it (rule 10), and leaves the person's file as it is (rules 1, 8).
+#[test]
+fn the_undo_of_a_priority_change_is_allowed_while_the_destination_is_away() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        Burst(vec![Edit { pack: 1, file: 1 }, DestinationGone { pack: 1 }]),
+        Undo,
+        DestinationBack { pack: 1 },
     ]);
 }
 
