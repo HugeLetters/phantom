@@ -1,6 +1,7 @@
 # Undo, simplified: for the "oops" moments
 
-A decision of 2026-12-09 (master `07ac91d0`), with a build plan (§6). Nothing is built yet. It answers the user's new
+A decision of 2026-12-09 (master `07ac91d0`), with a build plan (§6), built in #1032 but its step 4
+(all or nothing, §3.3), dropped on 2026-12-10. It answers the user's new
 principle for undo:
 
 > undo is an easy way to revert accidental changes: you deleted a file and then "oh shit, wrong
@@ -34,9 +35,9 @@ stay whatever is chosen here:
    `Observed::Moving`, `Undoes::files`, `Leave::Moved`, the Rename's "renamed since" check,
    `CantUndo::Moved`, `rename_would_wait` and `CantUndo::Busy`, and the special rules for
    priorities and Normal again.
-3. **An undo does all of it or nothing**, checked before anything moves ("Can't undo: something
-   changed since"). This removes the partial results (`stayed`, `refused` per torrent,
-   `Item::Merge`).
+3. ~~**An undo does all of it or nothing**~~, checked before anything moves ("Can't undo: something
+   changed since"). **Dropped 2026-12-10** (§6, step 4): an undo still puts back what it can and says
+   what stayed.
 4. **⌘Z during a running Delete still aborts it**, as today. The abort machinery stays.
 5. **Settings and theme undo** stay as they are.
 
@@ -287,6 +288,8 @@ it are gone, as today once the Move starts, but also when it's cancelled before 
 
 ### 3.3 All or nothing per undo
 
+**Dropped 2026-12-10** (§6, step 4). What follows is what was proposed.
+
 When the undo step starts, it judges every item of every torrent in the entry with
 `trash::judge`, before anything moves. If every item is in the Trash as it went, or already back
 at its path, and nothing else holds any path, it runs. Otherwise nothing moves and it's refused
@@ -331,7 +334,8 @@ flight when ⌘Z comes" stays.
   torrent added again while an entry brings the same one back.
 - #468: commands refused while a torrent is being put back, Restoring after half a second.
 - The Remove's stash and the kept-aside parts while its entry lives.
-- A partial Delete's own undo and absorbing (1.10): not part of this decision.
+- A partial Delete's own undo and absorbing (1.10): not part of this decision (since decided: §6,
+  step 5).
 - Every undo with items ends in a Check (ADR 0014).
 - Settings and theme undo (1.13).
 
@@ -386,9 +390,18 @@ the undo crate, and PR 2 needs `PlaceFiles` on the stack. Each PR changes ADR 00
    Normal still drops its stub (rule 6), which is the command's, not the undo's.*
 4. **All or nothing** (§3.3). Removes `Merge`, `stayed`, `NotBack`, the per-torrent report and
    their words. About −350 code, −15 tests. Reverses ADR 0015's Q1; the user accepted it.
+   *Dropped by the user on 2026-12-10, its PR (#1050) closed unmerged: partial undo is kinder when a
+   file can't go back and no less safe, and building it showed it saved only about 100 lines of app
+   code, not 350. ADR 0015's Q1 stands.*
+5. **A failed Delete's undo, simpler** (1.10, decided 2026-12-10). Nothing absorbs an entry any more:
+   a Delete that failed partway and the Delete tried again are undone one at a time, newest first. The
+   first undo leaves the torrent in Error, the last one whole. The torrent stays in the list while its
+   files go back, instead of being taken out and added again. Removes `Undoes::absorbs`,
+   `Leave::Absorbed`, `Rewritten`, `take_out_for_undo` and the "listed as before its first Delete"
+   lookup.
 
-Rough total: 900–1,000 lines of code net and 900 of tests, ±50 %. Settings and theme undo, the
-abort machinery and a partial Delete's undo are untouched.
+Rough total: 900–1,000 lines of code net and 900 of tests, ±50 %. Settings and theme undo and the
+abort machinery are untouched.
 
 ## Review
 

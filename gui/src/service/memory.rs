@@ -261,12 +261,7 @@ impl PartialEq for Left {
     }
 }
 
-/// As the engine's: a Delete of a torrent takes the place of its partial Delete before it (by id).
 impl ::undo::Undoes for Left {
-    fn absorbs(&self, older: &Self) -> bool {
-        self.action == UndoAction::Delete && older.action == UndoAction::Delete && self.info.id == older.info.id
-    }
-
     fn named(&self) -> (UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.info.id, name: self.info.display_name().to_owned() })
     }
@@ -2017,7 +2012,7 @@ impl MemoryService {
     }
 
     /// The undo of a partly done Delete: its torrent never left the list, and goes back to what it was
-    /// before, with the file that moved where it was.
+    /// before that Delete (in Error, if one before it failed too), with the file that moved where it was.
     fn partial_delete_back(&mut self, left: &Left, trashed: &FilesTrashed, of: u64) -> Result<(Undoable, Vec<proto::InTrash>), Failure> {
         let id = left.info.id;
         let refuse = |why| Err(Failure::Refused(Refusal::Undo { undo: left.undoable(of), why }));

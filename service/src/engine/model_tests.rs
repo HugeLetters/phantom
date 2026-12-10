@@ -416,16 +416,8 @@ enum Did {
     Stays,
 }
 
-/// How an undo brings its torrent back.
-enum Comes {
-    /// Added again, as this.
-    Add(Torrent),
-    /// In the list under its id already: back before a crash cut its undo short.
-    LeftAlone,
-}
-
 /// What undoes a Remove or a Delete: the torrent `id` as it comes back, after the items numbered
-/// `items` go back from the trash. `in_list`: a partial Delete, whose torrent is still listed.
+/// `items` go back from the trash. `in_list`: a failed Delete, whose torrent is still listed.
 /// `running`: the step of a Delete waiting at the gate, in its place on the stack since its command
 /// came (#190), and only that: what undoes it is known once it ends.
 #[derive(Debug, Clone)]
@@ -1836,8 +1828,7 @@ impl Model {
     }
 
     /// What undoes torrent `id`'s Delete, which moved something (or, `gone`, all of it): every item
-    /// its Deletes moved goes back, and it comes back as it was before the first. It takes the
-    /// place of the partial Delete before it.
+    /// its Deletes moved, but what an older one's entry still puts back as it's undone (#1032).
     fn deleted(&mut self, id: TorrentId, gone: bool) -> Option<Undo> {
         let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { unreachable!() };
         // Off the list it changed something, with nothing moved too (#190).
@@ -1850,7 +1841,7 @@ impl Model {
             running: false,
             id,
             delete: true,
-            back: Torrent::Pack(before_delete(p)),
+            back: Torrent::Pack(p.clone()),
             items: p.trashed.clone(),
             in_list: !gone,
             kept: Some(kept),
@@ -1858,7 +1849,6 @@ impl Model {
             place: None,
             priority: None,
         };
-        self.undo.retain(|old| old.running || !(old.delete && old.id == id));
         Some(undo)
     }
 
@@ -2055,33 +2045,39 @@ impl Model {
             (Torrent::Pack(p), Some(k)) => p.pack == k,
             _ => false,
         });
-        let comes = match (undo.in_list, listed) {
-            (false, None) => Some(Comes::Add(undo.back.clone())),
-            // A partial Delete's, still in the list, is taken out first, and comes back with its record
-            // as it is now: a Pause since its Delete holds, as the newest thing asked of it.
-            (true, Some((&id, Torrent::Pack(p)))) if id == undo.id && p.delete_failed => Some(Comes::Add(Torrent::Pack(before_delete(p)))),
-            // Its entry rewritten as it was taken out, then a crash before it left: taken out now.
-            (false, Some((&id, Torrent::Pack(p)))) if id == undo.id && p.delete_failed => Some(Comes::Add(undo.back.clone())),
-            // In the list under its id, whole: back before a crash cut its undo short, left alone.
-            (false, Some((&id, _))) if id == undo.id => Some(Comes::LeftAlone),
-            // Another torrent with its hash, or a partial Delete's gone from the list.
-            _ => None,
+        let back = match (undo.in_list, listed) {
+            (false, None) => undo.back.clone(),
+            // A failed Delete's, still in the list, with its record as it is now: a Pause since its Delete
+            // holds, as the newest thing asked of it.
+            (true, Some((&id, Torrent::Pack(p)))) if id == undo.id && p.delete_failed => Torrent::Pack(p.clone()),
+            // Another torrent with its hash, or a failed Delete's gone from the list.
+            _ => return Answer::Err,
         };
         let available = pack.is_none_or(|k| !self.unavailable[k]);
         // Refused only when nothing is in the Trash nor back (Q1).
         let any = undo.items.is_empty() || undo.items.iter().any(|&n| self.in_trash_or_back(n));
-        let Some(comes) = comes.filter(|_| available && any) else { return Answer::Err };
-        if matches!(comes, Comes::Add(_)) {
-            self.torrents.remove(&undo.id);
+        if !available || !any {
+            return Answer::Err;
         }
+        // A Delete's: whole again, or partly deleted as one that failed before it, not undone yet, left it.
+        let items = self.items(&undo);
+        let back = match back {
+            Torrent::Pack(p) if undo.delete && p.trashed.iter().any(|n| !items.contains(n)) => {
+                let trashed = p.trashed.iter().copied().filter(|n| !items.contains(n)).collect();
+                Torrent::Pack(Pack { delete_failed: true, deleting: false, trashed, ..p })
+            }
+            Torrent::Pack(p) if undo.delete => Torrent::Pack(before_delete(&p)),
+            back => back,
+        };
+        self.torrents.remove(&undo.id);
         // Back with the places it had (#358): what it puts back goes there.
-        if let Comes::Add(Torrent::Pack(p)) = &comes {
+        if let Torrent::Pack(p) = &back {
             self.orient(p.pack, p.placed);
         }
         // A stub it took is the torrent's own: back with it (rule 8), whether its torrent is listed now or
         // comes back below, from what it was before the Delete took the stub.
         let mut stubs_back = Vec::new();
-        for &n in undo.items.iter().rev() {
+        for &n in items.iter().rev() {
             if self.put_back_item(n) == Did::PutBack
                 && let Item::Stub(f) = self.went[&n].item
             {
@@ -2091,29 +2087,26 @@ impl Model {
         // Every undo with items is checked afterwards (rule 9, Q4); a Remove's follows the start's rule.
         let checked = !undo.items.is_empty();
         let held = self.checks_held;
-        let back = match comes {
-            Comes::LeftAlone => {
-                if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&undo.id)
-                    && checked
-                    && !p.unchecked
-                {
-                    p.asked = false;
-                    p.check(&mut self.disk[p.pack], &mut self.folder[p.pack], &self.inodes[p.pack], held);
-                }
-                return Answer::Ok;
-            }
-            Comes::Add(Torrent::Magnet) => Torrent::Magnet,
-            Comes::Add(Torrent::Pack(mut p)) => {
+        let back = match back {
+            Torrent::Magnet => Torrent::Magnet,
+            Torrent::Pack(mut p) => {
                 // Back as `put_back_item` puts it: only a file edited to `Junk` leaves a stub with something in it.
                 for &f in &stubs_back {
                     p.stub[f] = Held::Half;
+                }
+                // Still listed, still in Error: nothing else of it changes.
+                if undo.in_list && p.delete_failed {
+                    self.torrents.insert(undo.id, Torrent::Pack(p));
+                    return Answer::Ok;
                 }
                 let disk = &mut self.disk[p.pack];
                 // A check under way when it went is over: it's checked again in full, not as one asked for.
                 let checking = std::mem::take(&mut p.checking);
                 p.asked = false;
                 p.reopens = true;
-                p.last_read = [LastRead::Never; FILES];
+                if !undo.in_list {
+                    p.last_read = [LastRead::Never; FILES];
+                }
                 // Added again, it has no file open. One it had made or noted, gone since, is Missing
                 // files: an undo isn't the person's check, and a file that went is a surprise (#757,
                 // #688's decision). It was made again as it started (#374).
@@ -2165,6 +2158,20 @@ impl Model {
         };
         self.torrents.insert(undo.id, back);
         Answer::Ok
+    }
+
+    /// The items `undo` puts back: a Delete's, every one its torrent's Deletes moved, but those an older
+    /// one's entry still does (#1032).
+    fn items(&self, undo: &Undo) -> Vec<usize> {
+        if !undo.delete {
+            return undo.items.clone();
+        }
+        let moved = match self.torrents.get(&undo.id) {
+            Some(Torrent::Pack(p)) if undo.in_list => &p.trashed,
+            _ => &undo.items,
+        };
+        let older = |n: &usize| self.undo.iter().any(|u| u.delete && u.id == undo.id && u.items.contains(n));
+        moved.iter().copied().filter(|n| !older(n)).collect()
     }
 
     /// Undo of a Move to Trash, file by file (rule 9): its torrent must still be the one listed, with
@@ -2327,9 +2334,9 @@ impl Model {
         self.moved.remove(&(k, f));
     }
 
-    /// ⌘Z, held at the trash's gate once its first item is back, then killed: a partial Delete's
-    /// torrent is out of the list, the items before it are done, and the undo is gone with every entry
-    /// of its torrent (rule 9). Whether it gets there: one refused, a selection's (its parts side by
+    /// ⌘Z, held at the trash's gate once its first item is back, then killed: the items before it are
+    /// done, and the undo is gone with every entry of its torrent (rule 9). A failed Delete's torrent
+    /// stays listed, in Error. Whether it gets there: one refused, a selection's (its parts side by
     /// side), or one with nothing to move waits nowhere.
     fn undo_cut_short(&mut self) -> bool {
         let Some(top) = self.undo.last().cloned() else { return false };
@@ -2339,16 +2346,9 @@ impl Model {
         if self.clone().undo_entry(top.clone()) == Answer::Err {
             return false;
         }
-        let mut undo = self.undo.pop().expect("just found");
-        if undo.files.is_none()
-            && let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id)
-            && p.delete_failed
-        {
-            (undo.back, undo.in_list) = (Torrent::Pack(before_delete(p)), false);
-            self.torrents.remove(&undo.id);
-        }
+        let undo = self.undo.pop().expect("just found");
         let mut waits = false;
-        for &n in undo.items.iter().rev() {
+        for &n in self.items(&undo).iter().rev() {
             match self.put_back_item(n) {
                 Did::PutBack => {
                     waits = true;
@@ -6340,9 +6340,9 @@ fn a_delete_aborted_while_it_waits_is_undone_across_a_stop_or_a_crash() {
 
 /// #677: a Delete going file by file (a file of the person's beside them) left partial, the trash
 /// refusing b.bin (a crash used to leave it so; now a start finishes it); the person writes their own a.bin there, Deletes again, and takes that Delete
-/// back while it runs. Its rollback puts back what both Deletes moved, newest first: the person's
-/// a.bin, then the first Delete's would go back over it, so it stays in the Trash. The torrent is
-/// checked and its a.bin doesn't match. The engine recorded one item per path, so it put the old
+/// back while it runs. Its rollback puts back the person's a.bin, and the next ⌘Z the first Delete's
+/// (#1032), which would go back over it, so it stays in the Trash. The torrent is checked and its a.bin
+/// doesn't match. The engine recorded one item per path, so it put the old
 /// copy back and left the person's in the Trash.
 #[test]
 fn an_undo_of_a_delete_again_puts_back_the_file_written_by_hand_and_leaves_the_partial_ones_in_the_trash() {
@@ -6359,7 +6359,25 @@ fn an_undo_of_a_delete_again_puts_back_the_file_written_by_hand_and_leaves_the_p
         Delete(1),
         Undo,
         ReleaseTrash,
+        Undo,
     ]);
+}
+
+/// #1032: a Delete that failed on two files, tried again: it finishes, fails again, or is cut short by ⌘Z,
+/// or by a crash with ⌘Z waiting. Each ⌘Z undoes one, across a restart too.
+#[test]
+fn a_failed_delete_tried_again_is_undone_one_at_a_time() {
+    use Step::*;
+    let failed = [Add { pack: Some(0), paused: false }, WriteMine { pack: 0 }, Refuse(Some((0, Some(1)))), Delete(0)];
+    let with = |rest: &[Step]| replay(&[&failed[..], rest].concat());
+    with(&[Refuse(None), Delete(0), Undo, Undo]);
+    with(&[Refuse(None), Delete(0), Undo, Restart, Undo, Restart]);
+    with(&[Refuse(None), HoldTrash, Delete(0), Undo, ReleaseTrash, Delete(0), Undo, Undo]);
+    with(&[Refuse(None), HoldTrash, Delete(0), Undo, Kill, Undo]);
+    // Files of the person's where the first one's went from.
+    with(&[Put { pack: 0, file: 0, what: OnDisk::Junk }, Refuse(None), Delete(0), Undo, Undo]);
+    with(&[PutBack { pack: 0, file: 0 }, PutBack { pack: 0, file: 2 }, Delete(0), Undo, Restart, Undo]);
+    with(&[PutBack { pack: 0, file: 0 }, Delete(0), Delete(0), Undo, Pause(0), Delete(0), Undo, Undo]);
 }
 
 /// #691: a Delete held, taken back, finds the person's b.bin (other bytes) not its own: Files don't

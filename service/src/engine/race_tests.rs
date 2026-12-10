@@ -1644,9 +1644,10 @@ fn bytes_under(folder: &Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
 fn stash_of(entry: &super::undo::Entry) -> Option<std::path::PathBuf> {
     use super::undo::{Back, Source};
     match &entry.back {
-        Back::Gone { source: Source::Stash(stash), .. } | Back::InList { stash } => Some(stash.dir.clone()),
-        // A Move to Trash's undo adds nothing again: no stash.
+        Back::Gone { source: Source::Stash(stash), .. } => Some(stash.dir.clone()),
+        // A torrent still in the list isn't added again: no stash.
         Back::Gone { source: Source::Magnet(_), .. }
+        | Back::InList { .. }
         | Back::Files { .. }
         | Back::Renamed { .. }
         | Back::Placed { .. }

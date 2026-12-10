@@ -4131,66 +4131,231 @@ async fn a_refused_undo_says_why_to_every_client_and_after_a_restart() {
     engine.stop().await;
 }
 
-/// A Delete of a torrent whose partial Delete is on the stack takes its place: the partial one left
-/// as absorbed, by it, not undone.
+/// A Delete that failed partway, then Delete again, which finishes, fails again, or is taken back by ⌘Z
+/// while it runs: each is a ⌘Z of its own (#1032). The first leaves the torrent in Error, with the files
+/// that Delete moved back, and it stays so across a restart; the second brings back the rest, and it's
+/// whole. Then nothing is left to undo, nor in the Trash.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_delete_that_takes_a_partial_ones_place_leaves_it_absorbed() {
+async fn a_failed_delete_deleted_again_takes_two_undos() {
+    for (case, restart) in
+        [("finishes", false), ("finishes", true), ("fails", false), ("fails", true), ("aborted", false), ("aborted", true)]
+    {
+        let dir = temp();
+        let refusing = Arc::new(Mutex::new(Vec::new()));
+        let gate = super::trash::Gate::default();
+        let _opens = OpensTrash(gate.clone());
+        let start = || engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), gate.clone());
+        let engine = start().await;
+        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+        let before = pack_bytes(dir.path());
+        let refuse = |files: &[&str]| *refusing.lock().unwrap() = files.iter().map(|f| file(dir.path(), f)).collect();
+        refuse(&["a.bin", "c.bin"]);
+        refusal(engine.command(id, TorrentCommand::Delete).await);
+        let first = find(&engine, id).await.status;
+        assert!(
+            matches!(&first, Status::Error { failure: proto::TorrentFailure::NotTrashed { kept } } if kept.len() == 2),
+            "{case}: {first:?}"
+        );
+        refuse(if case == "fails" { &["a.bin"] } else { &[] });
+        match case {
+            "aborted" => {
+                super::trash::hold(&gate, true);
+                let delete = engine.sent(id, TorrentCommand::Delete).await;
+                held_at_the_gate(&gate).await;
+                let undo = engine.undo_sent().await;
+                engine.inspect(|_| ()).await;
+                super::trash::hold(&gate, false);
+                let _ = tokio::time::timeout(Duration::from_secs(20), delete).await.expect("the Delete is answered");
+                tokio::time::timeout(Duration::from_secs(20), undo).await.expect("the Undo is answered").unwrap();
+            }
+            _ => {
+                let deleted = engine.command(id, TorrentCommand::Delete).await;
+                assert_eq!(deleted.is_ok(), case == "finishes");
+                assert_eq!(seqs(&engine).len(), 2, "{case}: an entry each");
+                engine.undo().await.unwrap();
+            }
+        }
+        let halfway = |status: Status| {
+            assert_eq!(status, first, "{case}: as the first left it");
+            let there: Vec<_> = before.iter().filter(|(name, _)| name != "b.bin").cloned().collect();
+            assert_eq!(pack_bytes(dir.path()), there, "{case}: b.bin is in the Trash still");
+        };
+        halfway(find(&engine, id).await.status);
+        let engine = match restart {
+            true => {
+                engine.stop().await;
+                let engine = start().await;
+                size_checks(&engine, 2).await;
+                halfway(find(&engine, id).await.status);
+                engine
+            }
+            false => engine,
+        };
+        assert_eq!(refusal(engine.command(id, TorrentCommand::Resume).await), (id, TorrentRefusal::PartlyDeleted));
+        engine.undo().await.unwrap_or_else(|e| panic!("{case}, {restart}: {e:?}"));
+        assert_eq!(pack_bytes(dir.path()), before, "{case}");
+        wait_for(&engine, id, Status::Seeding).await;
+        assert_eq!(find(&engine, id).await.content.unwrap().progress_bytes, Some(3 * FULL));
+        assert!(matches!(engine.undo().await, Err(Failure::Refused(proto::Refusal::NothingToUndo))), "{case}");
+        assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().count(), 0, "{case}: nothing left in the Trash");
+        // Whole for good: nothing of it is taken for a Delete's at a start.
+        engine.stop().await;
+        let engine = start().await;
+        wait_for(&engine, id, Status::Seeding).await;
+        assert_eq!(pack_bytes(dir.path()), before, "{case}");
+        engine.stop().await;
+    }
+}
+
+/// Both ⌘Z pressed before the first is over: the older Delete's undo waits behind the newer's, which still
+/// leaves the torrent for it as that Delete left it (#1032).
+#[tokio::test(flavor = "multi_thread")]
+async fn two_undos_at_once_of_a_failed_delete_deleted_again_bring_it_all_back() {
+    for case in ["finishes", "fails", "aborted"] {
+        let dir = temp();
+        let refusing = Arc::new(Mutex::new(Vec::new()));
+        let gate = super::trash::Gate::default();
+        let _opens = OpensTrash(gate.clone());
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), gate.clone()).await;
+        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+        let before = pack_bytes(dir.path());
+        let refuse = |files: &[&str]| *refusing.lock().unwrap() = files.iter().map(|f| file(dir.path(), f)).collect();
+        refuse(&["a.bin", "c.bin"]);
+        refusal(engine.command(id, TorrentCommand::Delete).await);
+        refuse(if case == "fails" { &["a.bin"] } else { &[] });
+        if case != "aborted" {
+            let _ = engine.command(id, TorrentCommand::Delete).await;
+        }
+        super::trash::hold(&gate, true);
+        if case == "aborted" {
+            drop(engine.sent(id, TorrentCommand::Delete).await);
+            held_at_the_gate(&gate).await;
+        }
+        let newer = engine.undo_sent().await;
+        engine.inspect(|_| ()).await;
+        let older = engine.undo_sent().await;
+        engine.inspect(|_| ()).await;
+        super::trash::hold(&gate, false);
+        for undo in [newer, older] {
+            let undone = tokio::time::timeout(Duration::from_secs(20), undo).await.expect("answered");
+            undone.unwrap_or_else(|e| panic!("{case}: {e:?}"));
+        }
+        assert_eq!(pack_bytes(dir.path()), before, "{case}");
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.stop().await;
+    }
+}
+
+/// A failed Delete tried again, whose newer ⌘Z is refused (the drive away), or finds only its own files
+/// emptied from the Trash: the older one still brings back all that's in the Trash, and the torrent is out
+/// of Error.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_older_undo_of_a_failed_delete_brings_back_what_a_refused_newer_one_didnt() {
+    for case in ["refused", "emptied"] {
+        let dir = temp();
+        let refusing = Arc::new(Mutex::new(Vec::new()));
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), Default::default()).await;
+        let downloads = dir.path().join("downloads");
+        let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+        let before = pack_bytes(dir.path());
+        let refuse = |files: &[&str]| *refusing.lock().unwrap() = files.iter().map(|f| file(dir.path(), f)).collect();
+        refuse(&["a.bin", "c.bin"]);
+        refusal(engine.command(id, TorrentCommand::Delete).await);
+        refuse(if case == "refused" { &["a.bin"] } else { &[] });
+        let _ = engine.command(id, TorrentCommand::Delete).await;
+        assert!(!file(dir.path(), "c.bin").exists(), "{case}: the second Delete moved it");
+        if case == "refused" {
+            let away = dir.path().join("away");
+            std::fs::rename(&downloads, &away).unwrap();
+            until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+            assert!(matches!(cant_undo(engine.undo().await).1, proto::CantUndo::Destination { .. }));
+            std::fs::rename(&away, &downloads).unwrap();
+            until(&engine, id, |s| matches!(s, Status::Error { .. })).await;
+            engine.undo().await.unwrap();
+            assert_eq!(pack_bytes(dir.path()), before);
+            wait_for(&engine, id, Status::Seeding).await;
+        } else {
+            for item in std::fs::read_dir(dir.path().join("trash")).unwrap().flatten() {
+                if !item.file_name().to_string_lossy().contains("b.bin") {
+                    std::fs::remove_file(item.path()).unwrap();
+                }
+            }
+            engine.undo().await.unwrap();
+            assert!(matches!(find(&engine, id).await.status, Status::Error { .. }), "listed, in Error");
+            engine.undo().await.unwrap();
+            let names: Vec<String> = pack_bytes(dir.path()).into_iter().map(|(name, _)| name).collect();
+            assert_eq!(names, ["b.bin", "mine.txt"], "what was still in the Trash");
+            wait_for(&engine, id, Status::MissingFiles).await;
+        }
+        engine.stop().await;
+    }
+}
+
+/// A failed Delete's older entry gone from the stack, a Delete again undone leaves nothing to undo:
+/// the torrent is out of Error, every file either Delete moved back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_agains_undo_with_no_older_one_left_brings_back_what_both_moved() {
     let dir = temp();
     let refusing = Arc::new(Mutex::new(Vec::new()));
     let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), Default::default()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+    let before = pack_bytes(dir.path());
+    *refusing.lock().unwrap() = vec![file(dir.path(), "a.bin")];
+    refusal(engine.command(id, TorrentCommand::Delete).await);
     let downloads = dir.path().join("downloads");
-    let added = add_made(&engine, &downloads, multi_file_torrent(&["a.bin", "b.bin"]), true).await.unwrap();
-    std::fs::write(downloads.join("pack/mine.txt"), b"mine").unwrap();
-    *refusing.lock().unwrap() = vec![downloads.join("pack/a.bin")];
-    refusal(engine.command(added.id, TorrentCommand::Delete).await);
-    let partial = seqs(&engine)[0];
+    for n in 0..18u64 {
+        let other = add(&engine, &downloads, magnet(&format!("{n:040x}")), false).await.unwrap().id;
+        engine.command(other, TorrentCommand::Remove).await.unwrap();
+    }
     refusing.lock().unwrap().clear();
-    engine.command(added.id, TorrentCommand::Delete).await.unwrap();
-    let whole = seqs(&engine);
-    assert_eq!(whole.len(), 1, "one entry now: {whole:?}");
-    assert_eq!(left(&engine), [proto::Left { seq: partial, why: proto::Leave::Absorbed { by: whole[0] } }]);
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    // Past the last 20 only now: the Delete again ended with the failed one on the stack.
+    let other = add(&engine, &downloads, magnet(&format!("{:040x}", 99)), false).await.unwrap().id;
+    engine.command(other, TorrentCommand::Remove).await.unwrap();
+    engine.undo().await.unwrap();
+    engine.undo().await.unwrap();
+    assert_eq!(pack_bytes(dir.path()), before);
+    wait_for(&engine, id, Status::Seeding).await;
     engine.stop().await;
 }
 
-/// A Delete of a torrent whose partial Delete is on the stack, taken back by ⌘Z while it runs, takes
-/// the partial one with it: its rollback puts back what both moved, so the partial one leaves
-/// absorbed, and nothing is left to undo, every file back. Before, the partial one stayed on the
-/// stack with its items gone from the Trash.
+/// Rules 9 and 10: a crash while a failed Delete's undo puts its files back leaves its torrent listed in
+/// Error. What came back stays at its path at the next start, which finishes no Delete of it, and
+/// nothing is left to undo.
 #[tokio::test(flavor = "multi_thread")]
-async fn undo_of_a_running_delete_takes_back_its_torrents_partial_delete_with_it() {
+async fn a_crash_in_a_failed_deletes_undo_never_trashes_what_it_put_back() {
     let dir = temp();
     let refusing = Arc::new(Mutex::new(Vec::new()));
     let gate = super::trash::Gate::default();
     let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), gate.clone()).await;
-    let downloads = dir.path().join("downloads");
-    let added = add_made(&engine, &downloads, multi_file_torrent(&["a.bin", "b.bin"]), true).await.unwrap();
-    // Added paused, librqbit checks it first, and creates its files and sets their length as it
-    // does: what's on disk, and the Status the Deletes find, are settled once that's over.
-    until(&engine, added.id, |s| *s != Status::Checking).await;
-    let before = std::fs::read(downloads.join("pack/b.bin")).unwrap();
-    std::fs::write(downloads.join("pack/mine.txt"), b"mine").unwrap();
-    *refusing.lock().unwrap() = vec![downloads.join("pack/a.bin")];
-    refusal(engine.command(added.id, TorrentCommand::Delete).await);
-    let partial = seqs(&engine)[0];
-    assert!(!downloads.join("pack/b.bin").exists(), "b.bin went");
-    refusing.lock().unwrap().clear();
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
+    *refusing.lock().unwrap() = vec![file(dir.path(), "a.bin")];
+    refusal(engine.command(id, TorrentCommand::Delete).await);
     super::trash::hold(&gate, true);
-    let delete = engine.sent(added.id, TorrentCommand::Delete).await;
+    let undo = tokio::spawn(engine.undo_later());
     held_at_the_gate(&gate).await;
-    let undo = engine.undo_sent().await;
-    engine.inspect(|_| ()).await;
-    super::trash::hold(&gate, false);
-    let _ = tokio::time::timeout(Duration::from_secs(20), delete).await.expect("the Delete is answered");
-    tokio::time::timeout(Duration::from_secs(20), undo).await.expect("the Undo is answered").unwrap();
-    let left = left(&engine);
-    assert!(
-        left.iter().any(|l| l.seq == partial && matches!(l.why, proto::Leave::Absorbed { .. })),
-        "the partial Delete left absorbed: {left:?}"
-    );
-    assert!(matches!(left.last().map(|l| &l.why), Some(proto::Leave::Undone { .. })), "and the running one undone: {left:?}");
-    assert!(matches!(engine.undo().await, Err(Failure::Refused(proto::Refusal::NothingToUndo))), "nothing stale left to undo");
-    assert_eq!(std::fs::read(downloads.join("pack/b.bin")).unwrap(), before, "b.bin back");
-    assert!(downloads.join("pack/a.bin").exists());
+    engine.kill().await;
+    super::trash::abandon(&gate);
+    let _ = undo.await;
+    let left = pack_bytes(dir.path());
+    assert_eq!(left.len(), 3, "a.bin, mine.txt and the one put back: {left:?}");
+
+    refusing.lock().unwrap().clear();
+    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), Default::default()).await;
+    size_checks(&engine, 2).await;
+    assert!(matches!(find(&engine, id).await.status, Status::Error { .. }), "listed, in Error");
+    assert_eq!(pack_bytes(dir.path()), left, "as the crash left it");
+    assert_eq!(stack(&engine).await, []);
     engine.stop().await;
 }
 

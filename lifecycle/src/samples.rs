@@ -247,6 +247,7 @@ every!(Observation {
         Observation::Trashed { kept: kept(), moved: false },
         Observation::Trashed { kept: kept(), moved: true },
     ],
+    Observation::PutBack { .. } => [Observation::PutBack { kept: kept() }, Observation::PutBack { kept: Vec::new() }],
     Observation::DestinationGone { .. } => [
         Observation::DestinationGone { reason: drive() },
         Observation::DestinationGone { reason: Unavailable::NoPermission { path: AbsolutePath::new("/x").unwrap() } },

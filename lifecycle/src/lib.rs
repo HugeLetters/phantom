@@ -230,6 +230,11 @@ pub enum Observation {
         kept: Vec<Kept>,
         moved: bool,
     },
+    /// The undo of a Delete that failed partway put back what it moved. `kept`: what a Delete that
+    /// failed before that one left, its files in the Trash still (none: it's whole again).
+    PutBack {
+        kept: Vec<Kept>,
+    },
     /// Seeding, it reached a seeding limit ([`seeding::reached`]).
     LimitReached(Reached),
     /// The actor started moving its files to `to`, a Move having been decided.
@@ -742,6 +747,14 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::DeleteFailed { kept, unchecked, .. }, Observed(O::Files(_))) => {
             phase(P::DeleteFailed { kept: kept.clone(), away: None, unchecked: *unchecked })
         }
+
+        // Undone: partly deleted as the Delete before that one left it, or whole, as it was.
+        (P::DeleteFailed { away, unchecked, .. }, Observed(O::PutBack { kept })) => phase(match (kept.is_empty(), unchecked) {
+            (false, _) => P::DeleteFailed { kept: kept.clone(), away: away.clone(), unchecked: *unchecked },
+            (true, true) => P::Unchecked,
+            (true, false) => P::Ready,
+        }),
+        (_, Observed(O::PutBack { .. })) => stays(),
 
         // A check due waits for librqbit to have the torrent again; nothing it does before matters.
         (P::CheckDue { .. }, Command(C::Pause)) => pause(),
@@ -1481,6 +1494,19 @@ mod tests {
                         }
                         _ => stays(s, r),
                     }
+                },
+            },
+            Row {
+                says: "the undo of a failed Delete: partly deleted, it's as the Delete before that one left it, or, with none, \
+                       whole: Ready, or Unchecked as it was. Anywhere else it's stale",
+                when: |s, e| active(&s.phase) && matches!(observed(e), Some(Observation::PutBack { .. })),
+                then: |s, e, r| match (&s.phase, observed(e)) {
+                    (Phase::DeleteFailed { away, unchecked, .. }, Some(Observation::PutBack { kept })) if !kept.is_empty() => {
+                        becomes(s, r, Phase::DeleteFailed { kept: kept.clone(), away: away.clone(), unchecked: *unchecked })
+                    }
+                    (Phase::DeleteFailed { unchecked: true, .. }, _) => becomes(s, r, Phase::Unchecked),
+                    (Phase::DeleteFailed { .. }, _) => becomes(s, r, Phase::Ready),
+                    _ => stays(s, r),
                 },
             },
             Row {

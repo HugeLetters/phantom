@@ -374,12 +374,6 @@ impl Steps {
         Some(todo)
     }
 
-    /// What undo step `seq` puts back on torrent `id`, written again: a partial Delete's, once its
-    /// torrent is taken out of the list, puts back one gone.
-    pub(super) fn rewrite(&mut self, seq: u64, id: TorrentId, entry: undo::Entry) {
-        self.decide(::undo::Event::Observed(Observed::Rewritten { seq, torrent: id, entry }));
-    }
-
     fn decide(&mut self, event: ::undo::Event<Running, undo::Entry, TorrentCommand>) {
         self.machine =
             ::undo::decide(&self.machine, &event).expect("only an Undo is ever refused, of an empty stack, which `undo` answers");
@@ -993,20 +987,9 @@ impl Actor {
     /// record, but Ready where librqbit's restore decides (it's checked, or ready, as it was).
     /// A torrent in Error before its Delete shows Ready here until it's back, Error again then.
     fn coming_back(&self, entry: &undo::Entry) -> Option<State> {
-        let (saved, magnet) = match &entry.back {
-            Back::Gone { saved, source } => (saved.clone(), matches!(source, undo::Source::Magnet(_))),
-            Back::InList { .. } => (self.by_hash(&entry.info_hash)?.record.saved(), false),
-            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => return None,
-        };
-        let phase = match (magnet, !saved.delete_failed.is_empty(), saved.unchecked) {
-            (true, _, _) => lifecycle::Phase::FetchingInfo,
-            // A partial Delete's comes back whole.
-            (false, true, unchecked) if matches!(entry.back, Back::Gone { .. }) => {
-                lifecycle::Phase::DeleteFailed { kept: saved.delete_failed.clone(), away: None, unchecked }
-            }
-            (false, _, true) => lifecycle::Phase::Unchecked,
-            (false, _, false) => lifecycle::Phase::Ready,
-        };
+        let saved = self.comes_back(entry, &self.items(entry))?;
+        let magnet = matches!(&entry.back, Back::Gone { source: undo::Source::Magnet(_), .. });
+        let phase = if magnet { lifecycle::Phase::FetchingInfo } else { super::undoing::phase_back(&saved) };
         Some(State::new(saved.wants, phase))
     }
 

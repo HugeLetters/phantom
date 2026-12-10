@@ -183,10 +183,13 @@ pub enum Back {
     /// It left the list: it's added again with this record (its destination, what's wanted, its
     /// seeding round), from `source`.
     Gone { saved: Saved, source: Source },
-    /// It's still in the list, stopped, its files partly in the Trash (a partial Delete): it's
-    /// taken out and added again from its stash, with its record as it is then: a Pause since
-    /// its Delete holds.
-    InList { stash: Stash },
+    /// It's still in the list, stopped, its files partly in the Trash (a Delete that failed partway):
+    /// those it moved go back, and it's as it was before. `kept`: what a Delete that failed before
+    /// this one left, which its torrent is listed with again (#1032); none, it was whole.
+    InList {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kept: Vec<proto::Kept>,
+    },
     /// Only files were moved (#151): the torrent never left the list. Undoing puts back from the
     /// Trash those of them still there, and each file asked about (every file the trash was asked
     /// for, by index and path, including those that weren't on disk) back to its priority
@@ -239,13 +242,6 @@ impl Entry {
         Undoable { seq, action: self.action, torrents: vec![Named { id: self.id, name: self.name.clone() }] }
     }
 
-    /// A Delete takes the place of a Delete of the same torrent (by id: one added again since is
-    /// another) before it: its partial Delete, whose items its own hold too, or itself, ended
-    /// again at a start after a crash.
-    pub fn absorbs(&self, older: &Entry) -> bool {
-        self.action == UndoAction::Delete && older.action == UndoAction::Delete && self.id == older.id
-    }
-
     /// The stashes it names.
     fn stashes(&self) -> impl Iterator<Item = &Path> {
         let (named, saved) = match &self.back {
@@ -256,8 +252,7 @@ impl Entry {
                 },
                 saved.stash.as_ref(),
             ),
-            Back::InList { stash } => (Some(stash), None),
-            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => (None, None),
+            Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => (None, None),
         };
         named.into_iter().chain(saved).map(|s| s.dir.as_path())
     }
@@ -389,7 +384,7 @@ pub fn ids(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterat
 }
 
 /// Every entry on the stack, and of the steps under way, an undo's or an action's part over.
-fn entries(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = &Entry> {
+pub fn entries(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterator<Item = &Entry> {
     let done = state.stack().iter().filter_map(|p| p.done.as_ref()).flat_map(|d| d.values());
     // An action's parts over hold what undoes them until the action is committed.
     let undoing = state.steps().flat_map(|(_, s)| match &s.what {
@@ -479,7 +474,7 @@ mod tests {
         let named_by_a_record = stash(dir.path(), "bb", b"t", &[]).unwrap();
         let unnamed = stash(dir.path(), "cc", b"t", &[]).unwrap();
         let mut entry = machine::samples(1).pop().unwrap();
-        entry.back = Back::InList { stash: kept.clone() };
+        entry.back = Back::Gone { saved: Saved::sample(), source: Source::Stash(kept.clone()) };
         let one = std::iter::once(entry.id).collect();
         let done = Some(BTreeMap::from([(entry.id, entry)]));
         let state = ::undo::State::restored(vec![::undo::Pressed { seq: 1, torrents: one, done }], Default::default(), [], 1);
@@ -490,19 +485,5 @@ mod tests {
         assert!(kept.dir.exists() && named_by_a_record.dir.exists());
         assert!(!unnamed.dir.exists());
         assert_eq!(std::fs::read(kept.dir.join("torrent")).unwrap(), b"t", "the .torrent, without one in the session folder");
-    }
-
-    /// A Move to Trash takes the place of no entry and no entry takes its: the torrent stays in the
-    /// list, so it's a step of its own on the stack.
-    #[test]
-    fn a_file_trash_absorbs_nothing_and_is_absorbed_by_nothing() {
-        let entries = machine::samples(12);
-        let files: Vec<&Entry> = entries.iter().filter(|e| matches!(e.back, Back::Files { .. })).collect();
-        assert!(!files.is_empty());
-        for f in &files {
-            let same_torrent = Entry { id: f.id, action: UndoAction::Delete, ..entries[1].clone() };
-            assert!(entries.iter().all(|e| !f.absorbs(e)), "it absorbs none");
-            assert!(!same_torrent.absorbs(f), "a Delete of its torrent doesn't take its place");
-        }
     }
 }

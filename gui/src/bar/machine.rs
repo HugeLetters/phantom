@@ -11,7 +11,7 @@
 //!
 //! | State \ Event | Tell(n) | Dismiss(id) | DismissAll | Left(list) | Press | Close | Step(way) | Passed(now) |
 //! |---|---|---|---|---|---|---|---|---|
-//! | any | appended (past [`MAX_TOLD`] the oldest one goes, an error like any other); one whose every action has an Undo under way goes out of the list at once and costs the oldest nothing (#200); the popover opens or moves for none | it goes; none: refused | every one goes, the popover closes; none: refused | an entry of `list` undone: each notice that tells of it loses it from what it tells of, and goes when that was the last of them (an undone action's notice, #200); one absorbed by a newer entry: the notices telling of it tell of that one instead; one refused is no longer under way, so a notice out of the list for it is back in its place (past [`MAX_TOLD`] the oldest one goes, never one just back, #349, #474); the others (aged, dropped): nothing changes. Nothing changes at all: refused | a notice: open at the newest (open already: as it was), never a dismissal. None: refused | open: closed. Closed: refused, so Escape goes on to the page | open and one lies that way: it's shown. Else refused | every timed notice whose clock ran out goes, as a dismissal; a clock waiting to start starts, `now` + its length ([`BRIEF_SECS`](crate::notice::BRIEF_SECS) for a receipt, [`LONG_SECS`](crate::notice::LONG_SECS) for an action's notice with its Undo), while the popover is closed. Nothing changed: refused |
+//! | any | appended (past [`MAX_TOLD`] the oldest one goes, an error like any other); one whose every action has an Undo under way goes out of the list at once and costs the oldest nothing (#200); the popover opens or moves for none | it goes; none: refused | every one goes, the popover closes; none: refused | an entry of `list` undone: each notice that tells of it loses it from what it tells of, and goes when that was the last of them (an undone action's notice, #200); one refused is no longer under way, so a notice out of the list for it is back in its place (past [`MAX_TOLD`] the oldest one goes, never one just back, #349, #474); the others (aged, dropped): nothing changes. Nothing changes at all: refused | a notice: open at the newest (open already: as it was), never a dismissal. None: refused | open: closed. Closed: refused, so Escape goes on to the page | open and one lies that way: it's shown. Else refused | every timed notice whose clock ran out goes, as a dismissal; a clock waiting to start starts, `now` + its length ([`BRIEF_SECS`](crate::notice::BRIEF_SECS) for a receipt, [`LONG_SECS`](crate::notice::LONG_SECS) for an action's notice with its Undo), while the popover is closed. Nothing changed: refused |
 //!
 //! Opening the popover stops every clock; **Close** (or anything else that closes it) makes every timed notice's clock wait to start again, so each gets its full time again.
 //!
@@ -308,25 +308,16 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
         Event::Observed(Observed::Left(list)) => {
             let undone = |q: &u64| list.iter().any(|l| l.seq == *q && matches!(l.why, Leave::Undone { .. }));
             let refused = |q: &u64| list.iter().any(|l| l.seq == *q && matches!(l.why, Leave::Refused { .. }));
-            let taken_by = |q: &u64| {
-                list.iter().find_map(|l| if l.seq == *q { if let Leave::Absorbed { by } = l.why { Some(by) } else { None } } else { None })
-            };
             let refit = |e: &Entry| {
-                // What it tells of, once what's undone is off and what was absorbed is its absorber.
-                let mut of: Vec<u64> = Vec::new();
-                for q in &e.notice.of {
-                    let q = taken_by(q).unwrap_or(*q);
-                    if !undone(&q) && !of.contains(&q) {
-                        of.push(q);
-                    }
-                }
+                // What it tells of, once what's undone is off.
+                let of: Vec<u64> = e.notice.of.iter().copied().filter(|q| !undone(q)).collect();
                 let tells_of_some = !e.notice.of.is_empty();
                 (!tells_of_some || !of.is_empty()).then(|| Entry { notice: Notice { of, ..e.notice.clone() }, ..e.clone() })
             };
             next.entries = state.entries.iter().filter_map(refit).collect();
             next.hidden = state.hidden.iter().filter_map(refit).collect();
-            // What's undone or refused is no longer under way; what was absorbed follows its absorber.
-            next.pending = state.pending.iter().filter(|q| !refused(q)).map(|q| taken_by(q).unwrap_or(*q)).filter(|q| !undone(q)).collect();
+            // What's undone or refused is no longer under way.
+            next.pending = state.pending.iter().copied().filter(|q| !refused(q) && !undone(q)).collect();
         }
     }
     settle(&mut next);
@@ -543,9 +534,6 @@ mod tests {
                 vec![l(2, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
                 vec![l(1, Leave::Undone { refused: Vec::new(), stayed: Vec::new() }), l(2, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
                 vec![l(3, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
-                vec![l(1, Leave::Absorbed { by: 3 })],
-                vec![l(2, Leave::Absorbed { by: 1 })],
-                vec![l(1, Leave::Absorbed { by: 3 }), l(3, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
                 vec![l(1, refused.clone())],
                 vec![l(1, Leave::Aged), l(2, Leave::Dropped)],
                 vec![l(2, refused), l(1, Leave::Aged), l(3, Leave::Dropped)],
@@ -628,12 +616,6 @@ mod tests {
             }
             Event::Observed(Observed::Left(list)) => {
                 let says = |q: u64, f: fn(&Leave) -> bool| list.iter().any(|l| l.seq == q && f(&l.why));
-                let absorber = |q: u64| {
-                    list.iter().find_map(|l| match l.why {
-                        Leave::Absorbed { by } if l.seq == q => Some(by),
-                        _ => None,
-                    })
-                };
                 let undone = |q: u64| says(q, |w| matches!(w, Leave::Undone { .. }));
                 let refused = |q: u64| says(q, |w| matches!(w, Leave::Refused { .. }));
                 pool = pool
@@ -641,15 +623,14 @@ mod tests {
                     .filter_map(|(id, of)| {
                         let mut now: Vec<u64> = Vec::new();
                         for q in &of {
-                            let q = absorber(*q).unwrap_or(*q);
-                            if !undone(q) && !now.contains(&q) {
-                                now.push(q);
+                            if !undone(*q) {
+                                now.push(*q);
                             }
                         }
                         (of.is_empty() || !now.is_empty()).then_some((id, now))
                     })
                     .collect();
-                pending = pending.iter().filter(|q| !refused(**q)).map(|q| absorber(*q).unwrap_or(*q)).filter(|q| !undone(*q)).collect();
+                pending.retain(|q| !refused(*q) && !undone(*q));
             }
             _ => return None,
         }
@@ -810,7 +791,7 @@ mod tests {
                 },
             },
             Row {
-                says: "an entry undone goes from what each notice tells of and from what's under way (a notice goes when it was the last it told of, from the list or from out of it); one absorbed is replaced there by what took its place; one refused is no longer under way, so its notice is back in its place (on a full list, the oldest goes, #349); aged and dropped ones change nothing; nothing changed: refused",
+                says: "an entry undone goes from what each notice tells of and from what's under way (a notice goes when it was the last it told of, from the list or from out of it); one refused is no longer under way, so its notice is back in its place (on a full list, the oldest goes, #349); aged and dropped ones change nothing; nothing changed: refused",
                 when: |_, e| matches!(e, Event::Observed(Observed::Left(_))),
                 then: |s, e, out| match (reference(s, e), out) {
                     (Some(want), Ok(o)) => want != view(s) && view(o) == want,
@@ -839,7 +820,7 @@ mod tests {
             }),
             Row::always("entries refused, aged or dropped never lose a notice: those out of the list come back, none goes", |s, e, out| {
                 let (Event::Observed(Observed::Left(list)), Ok(o)) = (e, out) else { return true };
-                let keeps = list.iter().all(|l| !matches!(l.why, Leave::Undone { .. } | Leave::Absorbed { .. }));
+                let keeps = list.iter().all(|l| !matches!(l.why, Leave::Undone { .. }));
                 !keeps
                     || s.entries
                         .iter()
