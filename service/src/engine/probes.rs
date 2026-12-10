@@ -128,12 +128,33 @@ mod tests {
 
     use super::*;
 
-    /// A watch of `wanted` whose probe answers with the thread it ran on, and what it reported.
+    /// Sent the thread's id as a thread that probed ends: a thread-local's drop runs as its thread does.
+    struct Ends(tokio_mpsc::UnboundedSender<ThreadId>, ThreadId);
+
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            let _ = self.0.send(self.1);
+        }
+    }
+
+    thread_local! {
+        static ENDS: std::cell::RefCell<Option<Ends>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// A watch of `wanted` whose probe answers with the thread it ran on, what it reported, and
+    /// the threads that ended.
     fn watching(
         wanted: channel::Receiver<BTreeMap<u32, ()>>,
         every: Duration,
-    ) -> (Probe<u32, (), ThreadId>, tokio_mpsc::UnboundedReceiver<(u32, ThreadId)>) {
-        let probe: Probe<u32, (), ThreadId> = Arc::new(|_, _| std::thread::current().id());
+    ) -> (tokio_mpsc::UnboundedReceiver<(u32, ThreadId)>, tokio_mpsc::UnboundedReceiver<ThreadId>) {
+        let (ends, ended) = tokio_mpsc::unbounded_channel();
+        let probe: Probe<u32, (), ThreadId> = Arc::new(move |_, _| {
+            let thread = std::thread::current().id();
+            ENDS.with(|e| {
+                e.borrow_mut().get_or_insert_with(|| Ends(ends.clone(), thread));
+            });
+            thread
+        });
         let (reports, reported) = tokio_mpsc::unbounded_channel();
         watch(probe.clone(), wanted, every, move |key, found| {
             if let Probed::Read(thread) = found {
@@ -141,23 +162,17 @@ mod tests {
             }
             true
         });
-        (probe, reported)
+        (reported, ended)
     }
 
     /// A key probed seldom leaves no thread waiting for its next probe.
     #[tokio::test]
     async fn a_key_probed_seldom_keeps_no_thread() {
         let (_wanted, asked) = channel::channel(BTreeMap::from([(1, ())]));
-        let (probe, mut reported) = watching(asked, Duration::from_secs(60));
-        tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
-        // The watch's own `probe` and this test's are left.
-        tokio::time::timeout(Duration::from_secs(20), async {
-            while Arc::strong_count(&probe) > 2 {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-        })
-        .await
-        .expect("the key's thread stayed");
+        let (mut reported, mut ended) = watching(asked, Duration::from_secs(60));
+        let (_, thread) = tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
+        let gone = tokio::time::timeout(Duration::from_secs(20), ended.recv()).await.expect("the key's thread stayed").unwrap();
+        assert_eq!(gone, thread);
     }
 
     /// With no key to probe, the watch sleeps until it's given one: the runtime doesn't wake for it
@@ -165,7 +180,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread", start_paused = true)]
     async fn a_watch_with_nothing_to_probe_sleeps() {
         let (wanted, asked) = channel::channel(BTreeMap::new());
-        let (_probe, mut reported) = watching(asked, Duration::from_millis(500));
+        let (mut reported, _ended) = watching(asked, Duration::from_millis(500));
         tokio::task::yield_now().await;
         let metrics = tokio::runtime::Handle::current().metrics();
         let parked = metrics.worker_park_count(0);
@@ -184,7 +199,7 @@ mod tests {
     #[tokio::test]
     async fn each_key_is_probed_on_a_thread_of_its_own_while_asked_about() {
         let (wanted, asked) = channel::channel(BTreeMap::from([(1, ()), (2, ())]));
-        let (probe, mut reported) = watching(asked, Duration::from_millis(5));
+        let (mut reported, mut ended) = watching(asked, Duration::from_millis(5));
         let mut threads: BTreeMap<u32, HashSet<ThreadId>> = BTreeMap::new();
         for _ in 0..10 {
             let (key, thread) = tokio::time::timeout(Duration::from_secs(20), reported.recv()).await.unwrap().unwrap();
@@ -193,15 +208,16 @@ mod tests {
         assert_eq!(threads.len(), 2);
         assert!(threads.values().all(|t| t.len() == 1), "a key probed on more than one thread: {threads:?}");
         assert_ne!(threads[&1], threads[&2]);
-        // The watch's own `probe`, this test's and each key's thread's.
-        assert_eq!(Arc::strong_count(&probe), 4);
         wanted.send_replace(BTreeMap::new());
-        tokio::time::timeout(Duration::from_secs(20), async {
-            while Arc::strong_count(&probe) > 2 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("a key no longer asked about left its thread behind");
+        let mut gone = HashSet::new();
+        for _ in 0..2 {
+            let thread = tokio::time::timeout(Duration::from_secs(20), ended.recv())
+                .await
+                .expect("a key no longer asked about left its thread behind")
+                .unwrap();
+            gone.insert(thread);
+        }
+        let probed: HashSet<ThreadId> = threads.values().flatten().copied().collect();
+        assert_eq!(gone, probed, "the threads that ended are the ones that probed");
     }
 }

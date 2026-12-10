@@ -475,25 +475,31 @@ impl Peers {
 
     /// What the peer sends is added to `sent`. A .torrent whose tracker, asked each second, names a peer once `open`: one at a new address
     /// whenever none is connected, as one that went is tried again only after 10 s, then 60 s. The tracker ends with its case, once
-    /// `open` is dropped: every case shares the test's runtime, and one left running per case ran out of open files at 2048 cases.
-    async fn torrent(&self, which: usize, open: Weak<AtomicBool>, sent: Arc<AtomicU64>) -> AddSource {
+    /// `over`'s sender is dropped: every case shares the test's runtime, and one left running per case ran out of open files at 2048 cases.
+    async fn torrent(
+        &self,
+        which: usize,
+        open: Weak<AtomicBool>,
+        mut over: tokio::sync::watch::Receiver<()>,
+        sent: Arc<AtomicU64>,
+    ) -> AddSource {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::{TcpListener, TcpStream};
         let (info, port) = self.infos[which].clone();
         let tracker = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let announce = format!("http://{}/announce", tracker.local_addr().unwrap());
         tokio::spawn(async move {
-            // Held by the connection under way.
-            let connected = Arc::new(());
-            while open.strong_count() > 0 {
+            // Whether a connection is under way.
+            let connected = Arc::new(AtomicBool::new(false));
+            loop {
                 let accepted = tokio::select! {
                     accepted = tracker.accept() => accepted,
-                    () = tokio::time::sleep(Duration::from_secs(1)) => continue,
+                    _ = over.changed() => break,
                 };
                 let Some(open) = open.upgrade() else { break };
                 let Ok((mut stream, _)) = accepted else { continue };
                 let mut peers = Vec::new();
-                if open.load(Ordering::SeqCst) && Arc::strong_count(&connected) == 1 {
+                if open.load(Ordering::SeqCst) && !connected.swap(true, Ordering::SeqCst) {
                     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
                     peers.extend([127, 0, 0, 1]);
                     peers.extend(relay.local_addr().unwrap().port().to_be_bytes());
@@ -518,7 +524,7 @@ impl Peers {
                                 _ = tokio::io::copy(&mut asks, &mut asked) => {}
                             }
                         }
-                        drop(connected);
+                        connected.store(false, Ordering::SeqCst);
                     });
                 }
                 let body = [format!("d8:intervali1e5:peers{}:", peers.len()).as_bytes(), &peers, b"e"].concat();
@@ -599,6 +605,8 @@ struct World {
     source: AddSource,
     other: AddSource,
     open: Arc<AtomicBool>,
+    /// Dropped with the case: ends its trackers.
+    _ends: tokio::sync::watch::Sender<()>,
     id: Option<u64>,
     /// Where the torrent's folder is, or last was: in `downloads` as it's there.
     folder: PathBuf,
@@ -654,15 +662,17 @@ impl World {
         }
         let open = Arc::new(AtomicBool::new(case.peer));
         let sent: Arc<AtomicU64> = Arc::default();
+        let (ends, over) = tokio::sync::watch::channel(());
         let watched = Arc::default();
         tokio::spawn(Watched::watch(Arc::downgrade(&watched)));
         let mut world = World {
             gate: Arc::default(),
             trash: Default::default(),
             engine: None,
-            source: peers.torrent(0, Arc::downgrade(&open), sent.clone()).await,
-            other: peers.torrent(1, Arc::downgrade(&open), sent.clone()).await,
+            source: peers.torrent(0, Arc::downgrade(&open), over.clone(), sent.clone()).await,
+            other: peers.torrent(1, Arc::downgrade(&open), over, sent.clone()).await,
             open,
+            _ends: ends,
             id: None,
             folder: dir.join("downloads/pack"),
             away: false,
