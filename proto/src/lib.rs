@@ -79,6 +79,18 @@ pub enum Request {
         id: TorrentId,
         to: AbsolutePath,
     },
+    /// Free paths for a Place of torrent `id`'s files (#1019), as the clash dialog's Rename… offers:
+    /// `to` as `TorrentCommand::PlaceFiles` has it, answered with `FreePlaces`, the same files at
+    /// the same paths but those that would clash numbered (` (2)`, ` (3)`…, before the extension,
+    /// the name cut to fit 255 bytes): a path taken by anything on the disk that isn't the file's own,
+    /// by another torrent's file, by another of the torrent's own files, or by a file of `to` before
+    /// it (by index). A file sent where it already is stays. Decided on the disk as it is when asked.
+    /// Nothing is started or changed. Refused as a Place is for a torrent of one file, a file that
+    /// isn't listed, or a torrent not in the list.
+    FreePlaces {
+        id: TorrentId,
+        to: BTreeMap<usize, FilePath>,
+    },
     /// The service's settings, answered with `Settings`.
     Settings,
     /// Change one setting, answered with `SettingSet`: all of them, as they are now, once the change
@@ -454,6 +466,10 @@ pub enum Response {
     /// The name a `FreeName` found.
     FreeName {
         name: FileName,
+    },
+    /// The paths a `FreePlaces` found: its files, as sent, the clashing ones numbered.
+    FreePlaces {
+        to: BTreeMap<usize, FilePath>,
     },
     Settings(Settings),
     /// What an `Undo` undid.

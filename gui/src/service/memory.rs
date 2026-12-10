@@ -2189,6 +2189,16 @@ impl Service for MemoryService {
         self.incoming.push(answer(done, name));
     }
 
+    fn free_places(
+        &mut self,
+        id: TorrentId,
+        to: BTreeMap<usize, proto::FilePath>,
+        done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
+    ) {
+        let free = self.free_places_for(id, &to).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
+        self.incoming.push(answer(done, free));
+    }
+
     /// Sent to the mailbox, handled at the next poll.
     fn undo(&mut self, done: Done<Result<proto::Undone, Failure>>) {
         self.undos.push(done);

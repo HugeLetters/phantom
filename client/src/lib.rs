@@ -6,6 +6,7 @@
 //! lost ([`Client::connect_or_spawn`]); the app's connection thread runs it for as long as the app does,
 //! through the same [`Socket`].
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -255,6 +256,19 @@ impl Client {
     pub fn free_name(&mut self, id: TorrentId, to: AbsolutePath) -> Result<proto::FileName, Failure> {
         match self.call(&Request::FreeName { id, to })? {
             Response::FreeName { name } => Ok(name),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Free paths for a Place of torrent `id`'s files `to`: the same, the clashing ones numbered
+    /// ([`Request::FreePlaces`]).
+    pub fn free_places(
+        &mut self,
+        id: TorrentId,
+        to: BTreeMap<usize, proto::FilePath>,
+    ) -> Result<BTreeMap<usize, proto::FilePath>, Failure> {
+        match self.call(&Request::FreePlaces { id, to })? {
+            Response::FreePlaces { to } => Ok(to),
             other => Err(unexpected(other)),
         }
     }

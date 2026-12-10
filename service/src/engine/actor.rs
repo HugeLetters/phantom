@@ -131,6 +131,12 @@ pub(super) enum Message {
         to: AbsolutePath,
         reply: oneshot::Sender<Result<proto::FileName, Failure>>,
     },
+    /// Free paths for a Place of torrent `id`'s files (`proto::Request::FreePlaces`).
+    FreePlaces {
+        id: TorrentId,
+        to: BTreeMap<usize, proto::FilePath>,
+        reply: oneshot::Sender<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
+    },
     /// librqbit's add of torrent `id` ended.
     AddFinished {
         id: TorrentId,
@@ -885,6 +891,7 @@ impl Actor {
             Message::Add { .. }
             | Message::Clashes { .. }
             | Message::FreeName { .. }
+            | Message::FreePlaces { .. }
             | Message::AddFinished { .. }
             | Message::FilesChanged(_)
             | Message::OffRead { .. }
@@ -905,6 +912,7 @@ impl Actor {
             Message::Moves { to, moves, reply } => self.arrive_moves(to, moves, reply).await,
             Message::Clashes { ids, to, reply } => drop(reply.send(self.clashes(ids, to).await)),
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
+            Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
             Message::FilesChanged(paths) => {
                 self.files_changed(&paths).await;

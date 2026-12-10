@@ -637,6 +637,66 @@ impl Actor {
         Err(Failure::from(anyhow::anyhow!("no free name")))
     }
 
+    /// Free paths for a Place of torrent `id`'s files `to` (#1019, `Request::FreePlaces`): each as sent
+    /// unless a Place there would clash, and then numbered (` (2)`, ` (3)`…, before the extension,
+    /// cut to fit [`proto::FileName::MAX_BYTES`]) till nothing holds it. Held is: anything on the disk
+    /// but the file's own noted one (rule 7: its own, moved by hand, isn't a clash), another torrent's
+    /// path (never a question: refused), one of the torrent's own files where it is now, or a path a
+    /// file of `to` has already, those that need no number first, then the rest by index. A file sent
+    /// where it is stays as sent. Nothing is started or changed.
+    pub(super) fn free_places(&self, id: TorrentId, to: &BTreeMap<usize, FilePath>) -> Result<BTreeMap<usize, FilePath>, Failure> {
+        let refused = |why| Failure::torrent(id, why);
+        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
+        let info = record.info.as_ref().ok_or(refused(TorrentRefusal::NoInfoYet))?;
+        let not_placed = |why| refused(TorrentRefusal::NotPlaced { files: listed(record, to.keys()), why });
+        let (Some(own), false) = (record.own_folder(), info.single()) else { return Err(not_placed(NotPlaced::OneFile)) };
+        if let Some(&index) = to.keys().find(|&&i| i >= info.files.len()) {
+            return Err(refused(TorrentRefusal::NoFile { index }));
+        }
+        let destination = record.destination.clone();
+        let inside = own.strip_prefix(&destination).context("its own folder is in its destination")?.to_owned();
+        let fold = |p: &std::path::Path| moving::normalized(&p.to_string_lossy().to_lowercase());
+        let current: Vec<PathBuf> = info.files.iter().enumerate().map(|(i, f)| record.file_path(i, f)).collect();
+        let others: Vec<(TorrentId, PathBuf)> = self.others_files(id).collect();
+        let mut reserved: BTreeSet<String> = BTreeSet::new();
+        let held = |i: usize, path: &std::path::Path, reserved: &BTreeSet<String>| {
+            if reserved.contains(&fold(path)) || current.iter().any(|c| fold(c) == fold(path)) {
+                return true;
+            }
+            let there = own.join(path);
+            if std::fs::symlink_metadata(&there).is_ok() {
+                let note = record.notes.get(&i);
+                let own_there = note.zip(Identity::at(&there)).is_some_and(|(note, at)| note.file.is(&at));
+                if !own_there {
+                    return true;
+                }
+            }
+            moving::anothers(&destination, &[(i, inside.join(path))], others.iter().cloned()).is_some()
+        };
+        let mut free = BTreeMap::new();
+        let mut pending = Vec::new();
+        for (&i, path) in to {
+            let here = fold(&current[i]) == fold(&path.to_path_buf());
+            if here || !held(i, &path.to_path_buf(), &reserved) {
+                if !here {
+                    reserved.insert(fold(&path.to_path_buf()));
+                }
+                free.insert(i, path.clone());
+            } else {
+                pending.push((i, path));
+            }
+        }
+        for (i, path) in pending {
+            let numbered = (2..=FileName::MAX_NUMBER)
+                .filter_map(|n| numbered(path, n))
+                .find(|candidate| !held(i, &candidate.to_path_buf(), &reserved))
+                .ok_or_else(|| Failure::from(anyhow::anyhow!("no free name")))?;
+            reserved.insert(fold(&numbered.to_path_buf()));
+            free.insert(i, numbered);
+        }
+        Ok(free)
+    }
+
     /// Starts moving torrent `id` into `to`, decided on it as it is now ([`Actor::plan_move`]).
     async fn begin_move(
         &mut self,
@@ -1141,6 +1201,20 @@ fn not_done(record: &super::Record, kind: Kind, indices: &[usize]) -> impl Fn(No
         Kind::Move => TorrentRefusal::NotMoved { name: name.clone(), why },
         Kind::Place => TorrentRefusal::NotPlaced { files: files.clone(), why: NotPlaced::Failed { why } },
     }
+}
+
+/// `path` with its file name numbered: `a/b (n).c` for `a/b.c`. As a torrent's name is numbered for a
+/// Move's Rename… ([`FileName::numbered`]): the stem is cut to fit, the extension kept; none if no
+/// name fits.
+fn numbered(path: &FilePath, n: usize) -> Option<FilePath> {
+    let path = path.as_str();
+    let (folder, name) = path.rsplit_once('/').map_or(("", path), |(folder, name)| (folder, name));
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 && dot + 1 < name.len() => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let name = FileName::numbered(stem, n, extension)?;
+    FilePath::new(if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") }).ok()
 }
 
 /// `record`'s files `indices` (librqbit's), as listed: each one's path in its own folder.

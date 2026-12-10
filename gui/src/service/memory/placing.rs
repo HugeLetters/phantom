@@ -123,6 +123,53 @@ impl MemoryService {
         Ok(Some(was))
     }
 
+    /// Free paths for a Place of `to` (#1019), as the engine finds them: each as sent unless the pretend
+    /// disk has something there, or one of the torrent's files is, or a file of `to` takes it first
+    /// (by index, those needing no number before the rest): then it's numbered before its extension,
+    /// ` (2)`, ` (3)`…
+    pub(super) fn free_places_for(
+        &self,
+        id: TorrentId,
+        to: &BTreeMap<usize, FilePath>,
+    ) -> Result<BTreeMap<usize, FilePath>, TorrentRefusal> {
+        let files = self.files.get(&id).ok_or(TorrentRefusal::NotInList)?;
+        let names: Vec<String> =
+            files.iter().filter(|f| to.contains_key(&f.index)).map(|f| f.path.to_string_lossy().into_owned()).collect();
+        if files.len() < 2 {
+            return Err(TorrentRefusal::NotPlaced { files: names, why: NotPlaced::OneFile });
+        }
+        if let Some(&index) = to.keys().find(|i| !files.iter().any(|f| f.index == **i)) {
+            return Err(TorrentRefusal::NoFile { index });
+        }
+        let folder = self.place(id);
+        let mut held: BTreeSet<Vec<String>> = files.iter().map(|f| folded(&f.path)).collect();
+        held.extend(self.taken_on_disk.iter().filter_map(|p| p.strip_prefix(&folder).ok()).map(folded));
+        let (mut free, mut pending) = (BTreeMap::new(), Vec::new());
+        for (&i, path) in to {
+            let here = files.iter().any(|f| f.index == i && folded(&f.path) == folded(&path.to_path_buf()));
+            match here || held.insert(folded(&path.to_path_buf())) {
+                true => {
+                    free.insert(i, path.clone());
+                }
+                false => pending.push((i, path)),
+            }
+        }
+        for (i, path) in pending {
+            let (dir, name) = path.as_str().rsplit_once('/').unwrap_or(("", path.as_str()));
+            let (stem, extension) = match name.rfind('.') {
+                Some(dot) if dot > 0 && dot + 1 < name.len() => name.split_at(dot),
+                _ => (name, ""),
+            };
+            let numbered = (2..=proto::FileName::MAX_NUMBER)
+                .filter_map(|n| proto::FileName::numbered(stem, n, extension))
+                .map(|n| FilePath::new(if dir.is_empty() { n.to_string() } else { format!("{dir}/{n}") }).expect("a path"))
+                .find(|p| held.insert(folded(&p.to_path_buf())))
+                .ok_or(TorrentRefusal::NotInList)?;
+            free.insert(i, numbered);
+        }
+        Ok(free)
+    }
+
     /// Torrent `id`'s files of `paths` are at those paths from now: each shows its info's path as
     /// its original while it's elsewhere.
     pub(super) fn set_paths(&mut self, id: TorrentId, paths: &BTreeMap<usize, FilePath>) {
@@ -217,6 +264,17 @@ mod tests {
         assert_eq!(paths(&show()), paths(&fake), "nothing moved");
         let mut one = show().with_files(0, vec![fake.files[&0][0].clone()]);
         assert!(matches!(one.place_files(0, &to(&[(0, "x.mkv")]), None), Err(TorrentRefusal::NotPlaced { why: NotPlaced::OneFile, .. })));
+    }
+
+    /// Free paths: the person's file at a path numbers it, so do another of the torrent's files and
+    /// a file sent to the same name before it; the rest stay as sent.
+    #[test]
+    fn free_places_number_what_would_clash() {
+        let fake = show().taken_on_disk("/Users/me/Downloads/Show/S1/e01.mkv");
+        let free = fake.free_places_for(0, &to(&[(0, "S1/e01.mkv"), (1, "S1/e01.mkv"), (2, "e01.mkv")])).unwrap();
+        assert_eq!(free, to(&[(0, "S1/e01 (2).mkv"), (1, "S1/e01 (3).mkv"), (2, "e01 (2).mkv")]));
+        assert_eq!(fake.free_places_for(0, &to(&[(0, "e01.mkv"), (1, "S2/e02.mkv")])), Ok(to(&[(0, "e01.mkv"), (1, "S2/e02.mkv")])));
+        assert_eq!(fake.free_places_for(5, &to(&[])), Err(TorrentRefusal::NotInList));
     }
 
     /// Something of the person's at a new path is a clash, with what's there; answered for it, the
