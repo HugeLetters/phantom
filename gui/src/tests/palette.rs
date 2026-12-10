@@ -236,7 +236,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         .collect();
     drop(elements);
     let wording: Vec<&str> = file_menu.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(wording, ["Open", REVEAL, "Normal", "Off", "Move to Trash"]);
+    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Normal", "Off", "Move to Trash"]);
     press(&mut rt, Key::Escape);
 
     cmd_p(&mut rt);

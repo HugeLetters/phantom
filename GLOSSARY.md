@@ -164,6 +164,22 @@ Move to Trash, which puts back what's still in the Trash and each file's priorit
 checks the torrent.
 _Avoid_: delete (a file), discard
 
+**Move to Folder…**:
+Put the chosen files of a torrent of several files into a folder inside its own, each under its
+name (the file menu and the palette; `phantom move-files`). It asks in Phantom's own list of the
+torrent's folders, its own first, each folder under the one it's in, with **New Folder…** for one
+inside the chosen (made as the files go there): files never leave the torrent's folder this way.
+Done as a **Rename…** of the torrent is (rule 7): its own files are renamed, never copied, and it
+keeps what it had, without a check; it's **Moving** meanwhile. A missing file stays missing at its
+new path, the person's stays where it is, and the torrent's own already there (moved in Finder) is
+used as it is. Another of its files at a new path, or a folder on the way to one, now or once
+moved (a swap, a chain), refuses it before anything is sent, said under Move; anything else at a
+new path brings the **clash dialog**, about the folder: Use existing, Replace or Cancel, no
+Rename…. A placed file shows its new path in the Files list, and its info's on hover ("Original:
+Season 1/e01.mkv"). One step of Undo, which puts them back, asking nothing (anything at an old path
+refuses it).
+_Avoid_: organize, relocate (a file)
+
 ## The app
 
 **Service**:
@@ -247,7 +263,7 @@ finished first; one cut short by a crash is finished at the next start, with not
 don't match, only the files that are its own go; the others stay where they are.
 
 **Undo**:
-Take back the newest change: a Remove, Delete, Move to Trash or Rename, or a **Settings change**, whoever
+Take back the newest change: a Remove, Delete, Move to Trash, Rename or Move to Folder…, or a **Settings change**, whoever
 made it, in the order the app learned of them, its own as it makes them (⌘Z and Edit ▸ Undo, in the main window or in
 Settings; Edit ▸ Undo names it: "Undo Remove of Album", "Undo Port Change"). `phantom undo` takes
 the last Remove, Delete, Move to Trash or Rename, `phantom settings undo` the newest change of a service
@@ -379,7 +395,10 @@ merge into). A Rename waits its turn behind a Move being asked
 about. Its undo asks nothing: anything at its paths under the old name refuses it (the path is
 taken), and nothing moves.
 The list, search and sort go by the new name; its details show its info's own as **Original
-name**. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
+name**. A file's Rename… (the file menu, for one file; `phantom rename-file`) gives it a new name in
+its folder, as **Move to Folder…** places it: the name in its row becomes a field, its folder before
+it, and another of its files' path refuses it under the field, as a name a file can't have does. The
+file of a torrent of one file is the torrent: its Rename… is the torrent's. One step of Undo. Cut short by quitting or a crash, it's finished or put back at the next
 start; after a crash, with nothing of it to undo, as for its undo cut short.
 _Avoid_: move (for a rename), retitle
 

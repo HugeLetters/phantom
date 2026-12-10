@@ -28,6 +28,8 @@ pub(super) struct Run {
     pub previous: Vec<(usize, Priority)>,
     /// A Rename's new name, and what its clash dialog answered.
     pub rename: Option<(String, Option<proto::Answered>)>,
+    /// A Place's new paths (#358), and what its clash dialog answered.
+    pub place: Option<(BTreeMap<usize, proto::FilePath>, Option<proto::Answered>)>,
 }
 
 /// As the engine's: ⌘Z waits for a Move to Trash still running (ADR 0015).
@@ -38,6 +40,9 @@ impl undo::Runs for Run {
 }
 
 pub(super) type Machine = undo::State<Run, Left, TorrentCommand>;
+
+/// What the fake tells Undo's machine it saw.
+type Observation = Observed<Run, Left, TorrentCommand>;
 
 /// How the parts of an undo went so far, by the seq of the action it takes back.
 #[derive(Default)]
@@ -162,13 +167,13 @@ impl MemoryService {
             TorrentCommand::Delete => Some((UndoAction::Delete, Vec::new())),
             TorrentCommand::TrashFiles { files } => Some((UndoAction::TrashFiles { count: files.len() }, files.clone())),
             TorrentCommand::Rename { .. } => Some((UndoAction::Rename, Vec::new())),
+            TorrentCommand::PlaceFiles { to, .. } => Some((UndoAction::PlaceFiles { count: to.len() }, Vec::new())),
             TorrentCommand::Pause
             | TorrentCommand::Resume
             | TorrentCommand::Check
             | TorrentCommand::CancelCheck
             | TorrentCommand::SetPriority { .. }
             | TorrentCommand::Move { .. }
-            | TorrentCommand::PlaceFiles { .. }
             | TorrentCommand::CancelMove
             | TorrentCommand::Replace => None,
         };
@@ -184,7 +189,14 @@ impl MemoryService {
                     TorrentCommand::Rename { name, clash } => Some((name.to_string(), clash.clone())),
                     _ => None,
                 };
-                let parts = doing.iter().map(|&id| (id, Run { rename: rename.clone(), ..self.run(id, action, asked.clone()) })).collect();
+                let place = match &command {
+                    TorrentCommand::PlaceFiles { to, clash } => Some((to.clone(), clash.clone())),
+                    _ => None,
+                };
+                let parts = doing
+                    .iter()
+                    .map(|&id| (id, Run { rename: rename.clone(), place: place.clone(), ..self.run(id, action, asked.clone()) }))
+                    .collect();
                 self.decide(Observed::Arrived { seq: 0, what: Arrival::Action(parts) });
                 let seq = self.undo.last_seq();
                 self.batch_of.extend(doing.iter().map(|&id| ((seq, id), batch)));
@@ -208,7 +220,7 @@ impl MemoryService {
         if let Some(info) = self.listed(id) {
             left.info = TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info };
         }
-        Run { action, left, asked, previous: Vec::new(), rename: None }
+        Run { action, left, asked, previous: Vec::new(), rename: None, place: None }
     }
 
     pub(super) fn decide(&mut self, observed: Observed<Run, Left, TorrentCommand>) {
@@ -303,7 +315,11 @@ impl MemoryService {
                         let (name, clash) = run.rename.clone().unwrap_or_default();
                         return self.renamed(seq, id, name, clash.as_ref());
                     }
-                    UndoAction::PlaceFiles { .. } => unreachable!("the fake's Place is #358's PR 3: none arrives as an action"),
+                    // Placed as it starts; Moving for as long as a move takes.
+                    UndoAction::PlaceFiles { .. } => {
+                        let (to, clash) = run.place.clone().unwrap_or_default();
+                        return self.placed(seq, id, &to, clash.as_ref(), now);
+                    }
                 },
                 Some(Part::Over(_)) | None => return,
             },
@@ -373,7 +389,12 @@ impl MemoryService {
                         (how, failed)
                     }
                     // Over as it started (`renamed`).
-                    UndoAction::Rename | UndoAction::PlaceFiles { .. } => return,
+                    UndoAction::Rename => return,
+                    // Its files placed as it started: its move's time is over (`placed`).
+                    UndoAction::PlaceFiles { .. } => match self.place_over(seq, id) {
+                        Some(ended) => ended,
+                        None => return,
+                    },
                     UndoAction::Remove | UndoAction::TrashFiles { .. } => {
                         let (left, failed) = self.files_trashed(id, &run);
                         let how = match (left, aborted) {
@@ -500,6 +521,65 @@ impl MemoryService {
         self.ended(seq, id, how, failed, aborted);
     }
 
+    /// Place, step `seq`'s part on torrent `id` (#358), of its files to `to`, `clash` answering
+    /// what's there: placed now, or why not, as the engine's; a Remove or a Delete waiting behind it
+    /// cancels it. Placed, the torrent is Moving, out of the pretend librqbit, for as long as a move
+    /// takes, as the engine's.
+    fn placed(&mut self, seq: u64, id: TorrentId, to: &BTreeMap<usize, proto::FilePath>, clash: Option<&proto::Answered>, now: f64) {
+        let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
+        let refused = |why| Some((id, Failure::Refused(Refusal::Torrent { id, why })));
+        if self.removed_behind(seq, id) {
+            let files = self.files.get(&id).into_iter().flatten().filter(|f| to.contains_key(&f.index));
+            let files = files.map(|f| f.path.to_string_lossy().into_owned()).collect();
+            let why = proto::NotPlaced::Failed { why: proto::NotMoved::Cancelled };
+            return self.ended(seq, id, Observed::Failed(seq, id), refused(proto::TorrentRefusal::NotPlaced { files, why }), aborted);
+        }
+        let action = self.part(seq, id).map_or(UndoAction::PlaceFiles { count: to.len() }, |run| run.action);
+        match self.place_files(id, to, clash) {
+            Ok(Some(was)) => {
+                let left = Left { placed: Some(was), ..self.keep(id, action) };
+                let destination = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
+                let to = proto::AbsolutePath::new(destination).expect("absolute");
+                self.event(id, Event::Observed(lifecycle::Observation::MoveStarted { to }));
+                if let Some(m) = self.machines.get_mut(&id) {
+                    m.librqbit = super::Pretend::Stopped;
+                }
+                self.refresh(id);
+                self.placing.insert((seq, id), left);
+                match self.move_secs > 0.0 {
+                    true => drop(self.due.insert((seq, id), now + self.move_secs)),
+                    false => self.finish(seq, id),
+                }
+            }
+            Ok(None) => self.ended(seq, id, Observed::Finished(seq, id, None), None, aborted),
+            Err(why) => self.ended(seq, id, Observed::Failed(seq, id), refused(why), aborted),
+        }
+    }
+
+    /// Place step `seq`'s part on torrent `id`: its move's time is over, and it's back in the
+    /// pretend librqbit with what it had. How it ended, and its failure.
+    fn place_over(&mut self, seq: u64, id: TorrentId) -> Option<(Observation, Option<(TorrentId, Failure)>)> {
+        let left = self.placing.remove(&(seq, id))?;
+        let moves = |event| Event::Observed(lifecycle::Observation::Move(event));
+        // A Remove or a Delete came meanwhile: its files go back where they were, as the engine's.
+        let restoring = self
+            .machines
+            .get(&id)
+            .is_some_and(|m| matches!(&m.state.phase, Phase::Moving { stage: lifecycle::moving::Stage::Restoring { .. }, .. }));
+        if restoring {
+            self.set_paths(id, left.placed.as_ref().expect("a Place's"));
+            self.event(id, moves(lifecycle::moving::Event::Ended { here: None, left: Default::default() }));
+            let files = left.placed.iter().flatten().map(|(i, _)| self.files.get(&id).into_iter().flatten().find(|f| f.index == *i));
+            let files = files.flatten().map(|f| f.path.to_string_lossy().into_owned()).collect();
+            let why = proto::TorrentRefusal::NotPlaced { files, why: proto::NotPlaced::Failed { why: proto::NotMoved::Cancelled } };
+            return Some((Observed::Failed(seq, id), Some((id, Failure::Refused(Refusal::Torrent { id, why })))));
+        }
+        self.event(id, moves(lifecycle::moving::Event::Placed { adopted: Default::default() }));
+        self.event(id, moves(lifecycle::moving::Event::Ended { here: None, left: Default::default() }));
+        self.refresh(id);
+        Some((Observed::Finished(seq, id, Some(left)), None))
+    }
+
     /// What action `seq`'s part on torrent `id` holds, while it's under way.
     fn part(&self, seq: u64, id: TorrentId) -> Option<&Run> {
         match &self.undo.step(seq)?.what {
@@ -612,7 +692,7 @@ impl view::Torrents<Run, Left> for MemoryService {
 
     fn acting<'a>(&'a self, run: &'a Run) -> view::Acting<'a> {
         match (leaves(run.action), run.action) {
-            (_, UndoAction::Rename) => view::Acting::Renames,
+            (_, UndoAction::Rename | UndoAction::PlaceFiles { .. }) => view::Acting::Renames,
             (true, _) => {
                 view::Acting::Leaves { was: Some(view::Was { info: &run.left.info, state: Some(run.left.machine.state.clone()) }) }
             }
@@ -623,6 +703,7 @@ impl view::Torrents<Run, Left> for MemoryService {
     fn undoing<'a>(&'a self, left: &'a Left) -> view::Undoing<'a> {
         match (&left.trashed, &left.renamed) {
             (_, Some(_)) => view::Undoing::Renames,
+            _ if left.placed.is_some() => view::Undoing::Renames,
             (None, None) => {
                 view::Undoing::BringsBack { was: Some(view::Was { info: &left.info, state: Some(left.machine.state.clone()) }) }
             }

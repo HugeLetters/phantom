@@ -168,3 +168,39 @@ pub(crate) fn not_moved_reason(why: &NotMoved) -> Reason {
 pub fn rename() -> &'static str {
     "Rename…"
 }
+
+/// The file menu's item that places the selected files in a folder of their torrent's (#358): it
+/// asks which first.
+pub fn move_to_folder_files() -> &'static str {
+    "Move to Folder…"
+}
+
+/// The title of Move to Folder…'s list of folders: "Move front.jpg to", "Move 3 files to".
+pub fn place_picker(names: &[String]) -> String {
+    match names {
+        [one] => format!("Move {one} to"),
+        _ => format!("Move {} files to", names.len()),
+    }
+}
+
+/// Move to Folder…'s button that names a folder to make inside the one chosen.
+pub fn new_folder() -> &'static str {
+    "New Folder…"
+}
+
+/// Move to Folder…'s button that moves the files, and New Folder…'s field's label.
+pub fn place_choices() -> [&'static str; 3] {
+    ["Cancel", "Move", "Folder name"]
+}
+
+/// A placed file's hover in the Files list (Q8): "Original: Season 1/e01.mkv", its path as the
+/// torrent names it.
+pub fn original_path(path: &str) -> String {
+    format!("Original: {path}")
+}
+
+/// Why files can't go where they were asked to, known before anything is sent: under the field or
+/// the button that asked, as the service would refuse it ("Another of its files is at b.mkv").
+pub fn place_refused(why: &TorrentRefusal) -> String {
+    super::torrents::torrent_reason(why)
+}

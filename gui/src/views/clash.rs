@@ -15,7 +15,8 @@
 //! another name, whose field's button is Rename. Files of another listed torrent: "Album can't go
 //! into Films", "Another torrent in the list keeps its files there:" and its path, and only Show
 //! in list (which skips this torrent, as Cancel does, and selects that one in the list), Cancel and
-//! Rename… (the default).
+//! Rename… (the default). A Place of files inside a torrent's own folder (#358: Move to Folder…, a
+//! file's Rename…) asks about the folder they go into, with no Rename… (Q6).
 
 use client::display;
 use rune::{El, Key, KeyEvent, Tx, col, el, row};
@@ -109,7 +110,11 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             let use_existing = presses(use_existing.first_focus(true).build(), |s, _| choose(s, Some(proto::Clash::UseExisting)));
             let use_existing = explained("clash-use-existing", use_existing, use_help);
             let body = col().key("clash-body").w_full().child(paths);
-            let foot = foot(vec![cancel(), rename_button(false), replace, use_existing]);
+            // A Place of files asks with no Rename… (#358, Q6).
+            let foot = match clash.places {
+                true => foot(vec![cancel(), replace, use_existing]),
+                false => foot(vec![cancel(), rename_button(false), replace, use_existing]),
+            };
             let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || choose(s, Some(proto::Clash::UseExisting)));
             ui.dialog("clash", &title, body, foot, close, on_key, layer);
         }

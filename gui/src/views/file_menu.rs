@@ -1,6 +1,7 @@
 //! The context menu of the selected files, in the details pane (#151): the file commands available
-//! (`commands`): Open and Reveal in Finder for one file on disk, the priorities under their title
-//! with the current one checked (none for a mixed selection), and Move to Trash, each with its icon
+//! (`commands`): Open and Reveal in Finder for one file on disk, Rename… for one file and Move to
+//! Folder… (#358), the priorities under their title with the current one checked (none for a mixed
+//! selection), and Move to Trash, each with its icon
 //! and key. What it offers is the list's call; this groups the items and runs the one picked.
 
 use proto::Priority;
@@ -38,13 +39,14 @@ pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
     }
 }
 
-/// The menu's entries: Open and Reveal, then the priorities under their title, then Move to Trash,
+/// The menu's entries: Open and Reveal, then Rename… and Move to Folder…, then the priorities under
+/// their title, then Move to Trash,
 /// a separator between the groups that are there. The current priority is checked: a check in the
 /// icon gutter, left of its label (the priorities keep the gutter, `ui::menu::gutter`). Those an undo putting the torrent back keeps off are greyed
 /// and say so in their tip (`Offer::comes_back`, #468).
 pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Entry> {
     let mut entries = Vec::new();
-    for group in 0..3u8 {
+    for group in 0..4u8 {
         let in_group: Vec<(OnFiles, Offer)> = items.iter().filter(|(i, _)| i.group() == group).cloned().collect();
         if in_group.is_empty() {
             continue;
@@ -52,7 +54,7 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Ent
         if !entries.is_empty() {
             entries.push(Entry::Separator);
         }
-        if group == 1 {
+        if group == 2 {
             entries.push(Entry::Title(client::display::app::priority_title().into()));
         }
         for (item, offer) in in_group {
@@ -62,11 +64,11 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>) -> Vec<Ent
             // icons; the priorities have none of their own, and a mixed selection no check.
             let icon = match item {
                 OnFiles::Priority(p) => (checked == Some(p)).then_some(Icon::Check),
-                OnFiles::Open | OnFiles::Reveal | OnFiles::MoveToTrash => spec.icon,
+                OnFiles::Open | OnFiles::Reveal | OnFiles::Rename | OnFiles::MoveToFolder | OnFiles::MoveToTrash => spec.icon,
             };
             let checked = match item {
                 OnFiles::Priority(p) => Some(checked == Some(p)),
-                OnFiles::Open | OnFiles::Reveal | OnFiles::MoveToTrash => None,
+                OnFiles::Open | OnFiles::Reveal | OnFiles::Rename | OnFiles::MoveToFolder | OnFiles::MoveToTrash => None,
             };
             entries.push(match offer {
                 Offer::Enabled => Entry::Choice { id, label, hint: spec.hint(), icon, checked },

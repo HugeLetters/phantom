@@ -223,6 +223,7 @@ fn clash() -> crate::model::moving::Clash {
         of: 1,
         apply_to_rest: false,
         renames: None,
+        places: false,
         other: None,
         renaming: None,
         explained: None,

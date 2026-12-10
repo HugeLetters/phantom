@@ -1572,6 +1572,16 @@ impl StateMachineTest for Screen {
                     assert_eq!(trash, there > 0 && torrent.actions.does(Do::TrashFiles), "Move to Trash while a selected file is on disk");
                     let open = drawn.iter().flatten().any(|l| l == "Open");
                     assert_eq!(open, there > 0 && torrent.actions.does(Do::Open), "Open while a selected file is on disk");
+                    let (rename, move_to) =
+                        (drawn.iter().flatten().any(|l| l == "Rename…"), drawn.iter().flatten().any(|l| l == "Move to Folder…"));
+                    let renames = if details.files.len() == 1 { Do::Rename } else { Do::PlaceFiles };
+                    assert_eq!(rename, selected.len() == 1 && torrent.actions.does(renames), "Rename… for one file (#358)");
+                    let several = details.files.len() > 1;
+                    assert_eq!(
+                        move_to,
+                        several && torrent.actions.does(Do::PlaceFiles),
+                        "Move to Folder… for files of a torrent of several"
+                    );
                     let reveal = drawn.iter().flatten().any(|l| l == REVEAL);
                     assert_eq!(
                         reveal,
@@ -2202,6 +2212,9 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
             let names = [
                 (only_on_disk && t.actions.does(Do::Open), "Open"),
                 ((s.looked.reveals_files() || only_on_disk) && t.actions.does(Do::Reveal), REVEAL),
+                // A torrent of one file's file is the torrent: its Rename… is the torrent's (#358).
+                (files.len() == 1 && t.actions.does(if details.files.len() == 1 { Do::Rename } else { Do::PlaceFiles }), "Rename…"),
+                (details.files.len() > 1 && t.actions.does(Do::PlaceFiles), "Move to Folder…"),
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
                 (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),

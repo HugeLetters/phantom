@@ -467,6 +467,58 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.rename.field.focused = true;
         model::renaming::submit(s);
     }),
+    // Move to Folder… and Rename… of files (#358), in Big Buck Bunny's Files list: `place-menu` poster.jpg
+    // selected, for a script to open its file menu; `place-folders` the list of its folders, Making of chosen;
+    // `place-new-folder` New Folder…'s field for it; `place-rename` poster.jpg's field,
+    // its name selected; `place-refused` English.srt renamed to Deutsch.srt, said under the field;
+    // `place-moving` the row Moving while poster.jpg goes into Artwork (`--at 0.5`); `place-clash`
+    // something of the person's at Artwork/poster.jpg (`--at 0.5`); `placed` poster.jpg in
+    // Artwork, for a script to rest the pointer on for its original path.
+    ("place-menu", |s| bunny(s, demo_service(), 7)),
+    ("place-folders", |s| {
+        bunny(s, demo_service(), 7);
+        model::placing::open_folders(s);
+        model::placing::choose(s, 1);
+    }),
+    ("place-new-folder", |s| {
+        bunny(s, demo_service(), 7);
+        model::placing::open_folders(s);
+        model::placing::new_folder(s);
+        if let Some((field, _)) = s.placing.folders.as_mut().and_then(|f| f.naming.as_mut()) {
+            *field = rune::TextEdit::new("Artwork");
+            field.focused = true;
+        }
+    }),
+    ("place-rename", |s| {
+        bunny(s, demo_service(), 7);
+        model::placing::open_rename(s);
+    }),
+    ("place-refused", |s| {
+        bunny(s, demo_service(), 5);
+        model::placing::open_rename(s);
+        if let Some(r) = s.placing.rename.as_mut() {
+            r.field = rune::TextEdit::new("Deutsch.srt");
+            r.field.focused = true;
+        }
+        model::placing::submit_rename(s);
+    }),
+    ("place-moving", |s| {
+        bunny(s, demo_service().moves_take(60.0), 7);
+        let to = proto::FilePath::new("Artwork/poster.jpg").expect("a path");
+        model::moving::place_files(s, 4, std::collections::BTreeMap::from([(7, to)]));
+    }),
+    ("place-clash", |s| {
+        let taken = std::path::Path::new("/Users/me/Downloads/Big Buck Bunny (2008)/Artwork/poster.jpg");
+        bunny(s, demo_service().taken_on_disk(taken), 7);
+        let to = proto::FilePath::new("Artwork/poster.jpg").expect("a path");
+        model::moving::place_files(s, 4, std::collections::BTreeMap::from([(7, to)]));
+    }),
+    ("placed", |s| {
+        let mut files = bunny_files();
+        files[7].path = "Artwork/poster.jpg".into();
+        files[7].original = Some("poster.jpg".into());
+        bunny(s, demo_service().with_files(4, files), 7);
+    }),
     // Moves (#24): each takes 3 s; into Clash a file of each is already, into Full the disk fills
     // halfway. `moving` has one under way, `clash` its dialog open, `move-failed` the error.
     ("moves", |s| s.service = Box::new(moves())),
@@ -1493,6 +1545,19 @@ fn field_notes_files() -> Vec<File> {
 }
 
 /// An app talking to `service`, its list in already: what a scene acts on at once.
+/// Big Buck Bunny selected, its files in, and of them `file` selected (#358's scenes).
+fn bunny(s: &mut Phantom, service: MemoryService, file: usize) {
+    listed(s, service);
+    s.table.select("4");
+    model::follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane);
+    for incoming in s.service.poll(0.1) {
+        if let Incoming::Live(live) = incoming {
+            s.apply(live);
+        }
+    }
+    s.pane.files.select(file.to_string());
+}
+
 fn listed(s: &mut Phantom, service: MemoryService) {
     s.service = Box::new(service);
     for incoming in s.service.poll(0.0) {

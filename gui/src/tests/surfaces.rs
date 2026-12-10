@@ -256,6 +256,7 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
         of: 1,
         apply_to_rest: false,
         renames: None,
+        places: false,
         other: None,
         renaming: None,
         explained: None,

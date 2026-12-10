@@ -151,6 +151,11 @@ fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start:
         items.push(Some(("Open", Some(shortcuts::shown("⌘O")), None)));
     }
     items.extend([Some((REVEAL, Some(shortcuts::shown("⇧⌘O")), None)), None]);
+    // Where it goes (#358): Rename… for one file, Move to Folder… for files of a torrent of several.
+    if len == 1 {
+        items.push(Some(("Rename…", None, None)));
+    }
+    items.extend([Some(("Move to Folder…", None, None)), None]);
     items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
     // Hidden with no selected file on disk, as Open is.
     if any_on_disk {
@@ -378,7 +383,8 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_leaves_the_new_
     assert!(!gone.on_disk && gone.progress_bytes == Some(0), "in the Trash, it shows none of it: {gone:?}");
     right_click_file(&mut rt, 0);
     let menu: Vec<String> = drawn(&rt).into_iter().flatten().map(|(label, ..)| label).collect();
-    assert_eq!(menu, [REVEAL, "Normal", "Off"], "nothing to move or open, its folder to show");
+    // Placed elsewhere, it would only change where its torrent looks for it (#358).
+    assert_eq!(menu, [REVEAL, "Rename…", "Move to Folder…", "Normal", "Off"], "nothing to trash or open, its folder to show");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     tap(&mut rt, "files/viewport/rows/0/priority");

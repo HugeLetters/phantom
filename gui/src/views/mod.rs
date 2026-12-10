@@ -7,6 +7,7 @@ pub(crate) mod columns_menu;
 pub(crate) mod details;
 mod empty;
 pub(crate) mod file_menu;
+mod folders;
 pub(crate) mod main_menu;
 mod open_many;
 pub(crate) mod palette;
@@ -97,6 +98,10 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         if let Some(why) = s.rename.note().filter(|_| s.rename.editing(torrent.id)) {
             ui.tooltip_under("rename-note", details::RENAME_FIELD, &client::display::name_problem(why), &mut overlays);
         }
+        // Under a file's Rename… field, the same (#358).
+        if let Some(why) = s.placing.rename.as_ref().filter(|r| r.id == torrent.id).and_then(|r| r.note()) {
+            ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, &why, &mut overlays);
+        }
     }
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
     cx.titlebar_height(sp.toolbar);
@@ -130,6 +135,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     (look.screens.palette)(s, ui, window, &mut overlays);
     clash::overlay(s, ui, window, &mut overlays);
     open_many::overlay(s, ui, &mut overlays);
+    folders::overlay(s, ui, window, &mut overlays);
     replace::overlay(s, ui, &mut overlays);
     // On the root, where Rune routes window-level pastes and drops: drop .torrent files
     // anywhere, or paste a magnet link with no field focused.

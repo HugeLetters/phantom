@@ -1,7 +1,8 @@
 //! Where a torrent's files may be placed inside its own folder (#358): no two at one path, and none
 //! where a folder on the way to another is. Judged on the paths now and once placed, so a swap (A to
 //! B's path, B to A's) or a chain (A to B's path while B moves on) is refused: done in one go, each
-//! would land where the torrent's own file still is. The engine and the GUI's fake both call it.
+//! would land where the torrent's own file still is. The engine, the GUI (before it sends a Place) and the GUI's fake all call it,
+//! so it lives here, beside `FilePath`, which every build links.
 
 use std::collections::{BTreeMap, BTreeSet};
 
