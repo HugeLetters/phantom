@@ -76,7 +76,9 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let ui = &look.ui;
     cx.help_look(ui.help_look());
     ui.motion(cx);
-    cx.zoom(s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN));
+    let zoom = s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN);
+    cx.zoom(zoom);
+    cx.set_titlebar(crate::ui::titlebar(crate::ui::HEADER, zoom));
     let Some(sheet) = &s.sheet else {
         return ui.root(ui.window_page("settings", "Settings", el(), None, |_: &mut SettingsWindow| {}), Vec::new());
     };

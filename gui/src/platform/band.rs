@@ -9,8 +9,8 @@
 //! | Windows ([`Windows`]) | not built yet: the one Windows gap here | | |
 //!
 //! The band's layout ([`crate::views::toolbar::Band`]) is the same on every OS: it reads only the
-//! [`Ends`]. The window buttons sit where the OS puts them, in its order, in every theme: a
-//! theme may restyle them one day, never move them.
+//! [`Ends`]. The window buttons keep the OS's order, and on the Mac sit centred in the band
+//! (`ui::titlebar`), in every theme: a theme may restyle them one day, never move them.
 
 use rune::{App, Cx};
 
@@ -84,9 +84,9 @@ pub struct Mac;
 
 #[cfg(any(target_os = "macos", test))]
 impl WindowFrame for Mac {
-    fn install(&self, app: App<Phantom>, _: f32) -> App<Phantom> {
-        // Only the band's empty parts move the window.
-        app.chrome(rune::Chrome { drag_regions: true, ..rune::Chrome::DEFAULT })
+    fn install(&self, app: App<Phantom>, height: f32) -> App<Phantom> {
+        // Only the band's empty parts move the window; the lights are centred in it (`ui::titlebar`).
+        app.titlebar(crate::ui::titlebar(height, 1.0))
     }
 
     fn buttons(&self, cx: &Cx<Phantom>) -> Buttons {
