@@ -177,7 +177,7 @@ moved (a swap, a chain), refuses it before anything is sent, said under Move; an
 new path brings the **clash dialog**, about the folder: Use existing, Replace or Cancel, no
 Rename…. A placed file shows its new path in the Files list, and its info's on hover ("Original:
 Season 1/e01.mkv"). One step of Undo, which puts them back, asking nothing (anything at an old path
-refuses it); the torrent's Move to Trash undos are dropped, as a Rename drops them.
+refuses it).
 _Avoid_: organize, relocate (a file)
 
 ## The app

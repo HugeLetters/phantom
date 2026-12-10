@@ -524,7 +524,7 @@ impl MemoryService {
     /// Place, step `seq`'s part on torrent `id` (#358), of its files to `to`, `clash` answering
     /// what's there: placed now, or why not, as the engine's; a Remove or a Delete waiting behind it
     /// cancels it. Placed, the torrent is Moving, out of the pretend librqbit, for as long as a move
-    /// takes, and its files' Move to Trash undos are dropped, as the engine's.
+    /// takes, as the engine's.
     fn placed(&mut self, seq: u64, id: TorrentId, to: &BTreeMap<usize, proto::FilePath>, clash: Option<&proto::Answered>, now: f64) {
         let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
         let refused = |why| Some((id, Failure::Refused(Refusal::Torrent { id, why })));
@@ -537,7 +537,6 @@ impl MemoryService {
         let action = self.part(seq, id).map_or(UndoAction::PlaceFiles { count: to.len() }, |run| run.action);
         match self.place_files(id, to, clash) {
             Ok(Some(was)) => {
-                self.decide(Observed::Moving(id));
                 let left = Left { placed: Some(was), ..self.keep(id, action) };
                 let destination = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
                 let to = proto::AbsolutePath::new(destination).expect("absolute");
