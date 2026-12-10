@@ -462,7 +462,15 @@ fn set(gate: &Gate, hold: Hold) {
 /// as a locked file; after each item it waits while `gate` is held.
 #[cfg(test)]
 pub fn into(dir: PathBuf, refusing: Arc<std::sync::Mutex<Vec<PathBuf>>>, gate: Gate) -> Trash {
-    Arc::new(Folder { dir, refusing, gate })
+    Arc::new(Folder { dir, refusing, gate, gone: None })
+}
+
+/// [`into`], and a receiver that gets a message once the trash is dropped: every holder of it
+/// (the engine's, a trashing or put-back thread under way) has let go.
+#[cfg(test)]
+pub fn into_noting(dir: PathBuf, refusing: Arc<std::sync::Mutex<Vec<PathBuf>>>, gate: Gate) -> (Trash, std::sync::mpsc::Receiver<()>) {
+    let (gone, dropped) = std::sync::mpsc::channel();
+    (Arc::new(Folder { dir, refusing, gate, gone: Some(gone) }), dropped)
 }
 
 #[cfg(test)]
@@ -470,6 +478,16 @@ pub struct Folder {
     dir: PathBuf,
     refusing: Arc<std::sync::Mutex<Vec<PathBuf>>>,
     gate: Gate,
+    gone: Option<std::sync::mpsc::Sender<()>>,
+}
+
+#[cfg(test)]
+impl Drop for Folder {
+    fn drop(&mut self) {
+        if let Some(gone) = &self.gone {
+            let _ = gone.send(());
+        }
+    }
 }
 
 #[cfg(test)]

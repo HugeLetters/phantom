@@ -312,8 +312,8 @@ struct Sut {
     /// The undo held at the gate lost its stash's .torrent: its pack, its items, and whether its
     /// destination went since.
     stash_lost: Option<(usize, Vec<super::trash::Trashed>, bool)>,
-    /// The running engine's trash: once a killed engine's is gone, so is its put-back's thread.
-    trash: std::sync::Weak<dyn super::trash::Bin>,
+    /// Told once the running engine's trash is dropped: once a killed engine's is gone, so is its put-back's thread.
+    trash: Option<std::sync::mpsc::Receiver<()>>,
     /// The torrents (by id) whose destination is their pack's other one, `elsewhere<pack>`.
     elsewhere: BTreeSet<TorrentId>,
     /// The move's gate, which holds its copy after each chunk; the move under way.
@@ -446,6 +446,14 @@ fn content(pack: usize, file: usize) -> Vec<u8> {
 }
 
 impl Sut {
+    /// Waits for the running (killed) engine's trash to be dropped: every thread of it that was under way has ended.
+    fn trash_gone(&self, why: &str) {
+        use std::sync::mpsc::RecvTimeoutError::Timeout;
+        if let Some(Err(Timeout)) = self.trash.as_ref().map(|dropped| dropped.recv_timeout(SETTLE)) {
+            panic!("{why}");
+        }
+    }
+
     fn new() -> Self {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -473,7 +481,7 @@ impl Sut {
             undoing: None,
             waiting: Vec::new(),
             stash_lost: None,
-            trash: std::sync::Weak::<super::trash::Folder>::new(),
+            trash: None,
             elsewhere: BTreeSet::new(),
             move_gate: Default::default(),
             moving: None,
@@ -553,8 +561,8 @@ impl Sut {
             size_check_every: Duration::from_millis(50),
             poll_every: Duration::from_millis(50),
             trash: {
-                let trash = super::trash::into(self.dir.path().join("trash"), Default::default(), self.gate.clone());
-                self.trash = Arc::downgrade(&trash);
+                let (trash, dropped) = super::trash::into_noting(self.dir.path().join("trash"), Default::default(), self.gate.clone());
+                self.trash = Some(dropped);
                 trash
             },
             speed_limits: Default::default(),
@@ -982,11 +990,7 @@ impl Sut {
                 self.engine = None;
                 if abandoned {
                     self.gate = Default::default();
-                    let deadline = Instant::now() + SETTLE;
-                    while self.trash.strong_count() > 0 {
-                        assert!(Instant::now() < deadline, "the killed engine's trashing never ended");
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
+                    self.trash_gone("the killed engine's trashing never ended");
                 }
                 // A restart's sampling goes through the checks' gate: held, what's asked next waits behind it.
                 self.checks.hold(false);
@@ -1320,11 +1324,7 @@ impl Sut {
         }
         self.gate = Default::default();
         // Its put-back's thread, past the gate, ends: it doesn't make or remove folders meanwhile.
-        let deadline = Instant::now() + SETTLE;
-        while self.trash.strong_count() > 0 {
-            assert!(Instant::now() < deadline, "the killed engine's put-back never ended");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        self.trash_gone("the killed engine's put-back never ended");
         // While it's down: what's emptied from the trash, what's put where an item still there
         // goes back, and the stash.
         let reachable = !self.disk.lock().unwrap().unavailable[pack];
