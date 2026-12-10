@@ -118,7 +118,7 @@ async fn a_poll_that_moves_nothing_size_checks_nothing() {
 async fn a_poll_finds_a_drive_that_stops_answering() {
     let dir = temp();
     let (engine, _) = watched_pack(dir.path()).await;
-    let patience = super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let patience = super::super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
     // Size checks are an hour apart: only a poll asks the drive.
     let stall = stalled(&dir.path().join("downloads"), patience).await;
     for _ in 0..2000 {
