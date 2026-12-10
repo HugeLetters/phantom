@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use proto::{CantUndo, FileName, Leave, UndoAction};
 
 use super::letgo::{engine_counting, saved_pieces};
-use super::moving::{PER_FILE, bytes_in, many_pieces, move_to, moved};
+use super::moving::{PER_FILE, bytes_in, many_pieces, moved};
 use super::*;
 
 fn rename(name: &str) -> TorrentCommand {
@@ -332,41 +332,6 @@ async fn undo_renames_it_back_unless_something_is_at_the_old_name() {
     }
 }
 
-/// ⌘Z on a Rename whose torrent is moving to another folder now is refused at once rather than
-/// wait for the move: the move goes on, and the Rename is off the stack.
-#[tokio::test(flavor = "multi_thread")]
-async fn undo_of_a_rename_whose_torrent_is_moving_is_refused_rather_than_wait() {
-    let dir = temp();
-    let engine = engine(dir.path()).await;
-    let downloads = dir.path().join("downloads");
-    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
-    wait_for(&engine, id, Status::Seeding).await;
-    engine.command(id, rename("New")).await.unwrap();
-    moved(&engine, id).await;
-    let gate = super::super::trash::Gate::default();
-    engine
-        .inspect({
-            let gate = gate.clone();
-            move |a| a.hooks.move_hold = super::super::actor::moving::Hold { gate: Some(gate), copies: true, ..Default::default() }
-        })
-        .await;
-    super::super::trash::hold(&gate, true);
-    let _opens = OpensTrash(gate.clone());
-    let elsewhere = dir.path().join("elsewhere");
-    std::fs::create_dir_all(&elsewhere).unwrap();
-    let moving = tokio::spawn(engine.command_later(id, move_to(&elsewhere)));
-    until(&engine, id, |s| matches!(s, Status::Moving { done, .. } if *done > 0)).await;
-
-    let undone = tokio::time::timeout(Duration::from_secs(2), engine.undo()).await.expect("answered at once");
-    assert!(matches!(&undone, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::Busy, .. }))), "{undone:?}");
-    super::super::trash::hold(&gate, false);
-    moving.await.unwrap().expect("moved");
-    moved(&engine, id).await;
-    assert_eq!(find(&engine, id).await.location, at(elsewhere.join("New")), "moved, under the new name");
-    assert!(super::stack(&engine).await.is_empty());
-    engine.stop().await;
-}
-
 /// A crash at each point a rename writes ahead: before the torrent is taken out of librqbit, the
 /// next start puts it back under its old name, nothing staged; once its files are in place, before
 /// the record says it's over, the next start finishes it under the new name. Either way nothing is
@@ -508,31 +473,60 @@ async fn a_file_put_back_after_a_rename_is_counted() {
     }
 }
 
-/// ADR 0015 (amending ADR 0008's Rename): a Rename drops the undo of a Move to Trash of its torrent
-/// before it, as a Move does: its files would go back under the old name. ⌘Z undoes the Rename, and
-/// the file stays in the Trash, Off; nothing else is on the stack.
+/// #1032: a torrent's undo entries are a chain. A Rename keeps the undo of a Move to Trash before
+/// it: ⌘Z renames it back first, then puts the file back where it went from, Normal again.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_rename_drops_the_undo_of_a_move_to_trash_before_it() {
+async fn a_rename_keeps_the_undo_of_a_move_to_trash_before_it() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let downloads = dir.path().join("downloads");
     let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
+    let before = bytes_in(&downloads.join("pack"));
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
-    assert_eq!(super::stack(&engine).await, [UndoAction::TrashFiles { count: 1 }]);
     engine.command(id, rename("New")).await.unwrap();
     moved(&engine, id).await;
-    assert_eq!(super::stack(&engine).await, [UndoAction::Rename], "the Move to Trash's undo is dropped");
-    let left = engine.subscribe().borrow().snapshot.left.clone();
-    assert!(left.iter().any(|l| l.why == Leave::Moved), "dropped as moved: {left:?}");
-    engine.undo().await.unwrap();
-    moved(&engine, id).await;
+    assert_eq!(super::stack(&engine).await, [UndoAction::TrashFiles { count: 1 }, UndoAction::Rename], "both stay");
+    for _ in 0..2 {
+        engine.undo().await.unwrap();
+        moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
+    }
+    assert_eq!(find(&engine, id).await.location, at(downloads.join("pack")), "renamed back");
+    assert_eq!(bytes_in(&downloads.join("pack")), before, "the file is back where it went from");
+    assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Normal);
     assert!(super::stack(&engine).await.is_empty());
-    let pack = downloads.join("pack");
-    let listed = |dir: &Path| std::fs::read_dir(dir).map(|d| d.map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
-    assert!(pack.is_dir(), "renamed back: {:?}", listed(&downloads));
-    assert_eq!(listed(&pack).unwrap().len(), 2, "the file stays in the Trash");
-    assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Off);
+    engine.stop().await;
+}
+
+/// #1032, rule 1: a newer undo of the torrent refused leaves its chain broken. A Move to Trash's
+/// undo under a Rename whose undo was refused would put the file back under the old name, where the
+/// person's folder is now, not the torrent's: it's refused as changed, and the file stays in the
+/// Trash, Off.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_undo_of_a_move_to_trash_under_a_refused_renames_undo_is_refused_as_changed() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let ia = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![ia] }).await.unwrap();
+    engine.command(id, rename("New")).await.unwrap();
+    moved(&engine, id).await;
+    // The person's folder at the old name, with a file at one of the torrent's paths: the Rename's
+    // undo is refused. The trashed file's own path there is free.
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/b.bin"), b"mine").unwrap();
+
+    let first = engine.undo().await;
+    assert!(matches!(&first, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { .. }, .. }))), "{first:?}");
+    let second = engine.undo().await;
+    assert!(matches!(&second, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::Changed, .. }))), "{second:?}");
+    assert_eq!(bytes_in(&downloads.join("pack")), BTreeMap::from([(PathBuf::from("b.bin"), b"mine".to_vec())]), "nothing put in");
+    assert_eq!(bytes_in(&dir.path().join("trash")).len(), 1, "the file stays in the Trash");
+    assert_eq!(engine.details(id).await.unwrap().files[ia].priority, Priority::Off);
+    assert!(super::stack(&engine).await.is_empty());
     engine.stop().await;
 }
 
@@ -621,11 +615,11 @@ async fn a_name_differing_only_in_unicode_form_is_the_same_name() {
     engine.stop().await;
 }
 
-/// #335 review: after two Renames, the newer one's undo refused, the next ⌘Z doesn't skip past it:
-/// the older one's undo is refused as Moved (the torrent isn't under the name it gave), as a Move to
-/// Trash's is under a Rename. One press, one step; the torrent keeps its newest name.
+/// #335 review, #1032: after two Renames, the newer one's undo refused, the next ⌘Z takes the older
+/// one: it renames the torrent back to the name it had before it, from the name it has now. One
+/// press, one step.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_an_older_rename_is_refused_as_moved_once_a_newer_one_was_refused() {
+async fn the_undo_of_an_older_rename_renames_it_back_from_where_it_is_once_a_newer_ones_was_refused() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let downloads = dir.path().join("downloads");
@@ -640,11 +634,11 @@ async fn the_undo_of_an_older_rename_is_refused_as_moved_once_a_newer_one_was_re
 
     let first = engine.undo().await;
     assert!(matches!(&first, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { .. }, .. }))), "{first:?}");
-    let second = engine.undo().await;
-    assert!(matches!(&second, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::Moved, .. }))), "{second:?}");
+    engine.undo().await.unwrap();
     moved(&engine, id).await;
-    assert_eq!(find(&engine, id).await.location, at(downloads.join("C")), "it keeps its newest name");
-    assert!(downloads.join("C").is_dir() && !downloads.join("pack").exists());
+    assert_eq!(find(&engine, id).await.location, at(downloads.join("pack")), "its first name again");
+    assert!(downloads.join("pack").is_dir() && !downloads.join("C").exists());
+    assert_eq!(bytes_in(&downloads.join("B")), BTreeMap::from([(PathBuf::from("a.bin"), b"mine".to_vec())]), "the person's untouched");
     assert!(super::stack(&engine).await.is_empty(), "each press took one step");
     engine.stop().await;
 }

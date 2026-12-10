@@ -1278,8 +1278,8 @@ impl Happened {
             Some(at) if at + 1 == stack.len() => None,
             Some(_) => Some(UndoOff::Newer),
             None => Some(match undos.why(self.seq) {
-                // Its torrent moved while its undo waited behind the Move (#24): as one the Move dropped.
-                Some(Leave::Refused { why: proto::CantUndo::Moved, .. }) | Some(Leave::Moved) => UndoOff::Moved,
+                // Its torrent moved or was replaced, or its files' paths changed under it (#1032).
+                Some(Leave::Refused { why: proto::CantUndo::Changed, .. }) | Some(Leave::Changed) => UndoOff::Changed,
                 Some(Leave::Refused { why }) => UndoOff::Refused(why.clone()),
                 Some(Leave::Absorbed { .. }) => UndoOff::Newer,
                 // Pushed off the stack, or undone (its notice leaves with it): the stack moved on.

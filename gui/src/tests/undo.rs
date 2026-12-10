@@ -966,11 +966,11 @@ fn the_reason_an_undo_is_off_follows_where_its_entry_stands() {
     // Refused, with why.
     let refused = Leave::Refused { why: CantUndo::NotKept };
     assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Refused(CantUndo::NotKept)));
-    // Its torrent moved (#24): dropped as the Move started, or refused once its undo, pressed while
-    // the Move waited, came after it. Either way, moved since.
-    assert_eq!(one.off(&[], &said(vec![(1, Leave::Moved)])), Some(UndoOff::Moved));
-    let refused = Leave::Refused { why: CantUndo::Moved };
-    assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Moved));
+    // Its torrent moved, or was replaced (#1032): dropped as the command came. Or a Move to Trash's
+    // undo refused as its files' paths changed since. Either way, changed since.
+    assert_eq!(one.off(&[], &said(vec![(1, Leave::Changed)])), Some(UndoOff::Changed));
+    let refused = Leave::Refused { why: CantUndo::Changed };
+    assert_eq!(one.off(&[], &said(vec![(1, refused)])), Some(UndoOff::Changed));
     // A newer entry above it.
     assert_eq!(one.off(&[entry(1), entry(2)], &Undos::default()), Some(UndoOff::Newer));
     assert_eq!(Happened { seq: 2 }.off(&[entry(1), entry(2)], &Undos::default()), None);
@@ -1037,9 +1037,9 @@ fn a_partly_failed_deletes_error_leaves_when_it_is_undone() {
     assert_eq!(shorts(&rt), ["Back, with its files"], "the error went with its Delete; what came back is told");
 }
 
-/// Move to… goes ahead while files of the torrent are in the Trash for an undo (#24): as it starts,
-/// that Move to Trash leaves the stack, its files staying in the Trash, and its notice's Undo turns
-/// off, saying why.
+/// Move to… goes ahead while files of the torrent are in the Trash for an undo (#24): as it comes, it
+/// ends its torrent's chain (#1032). That Move to Trash leaves the stack, its files staying in the
+/// Trash, and its notice's Undo turns off, saying why.
 #[test]
 fn a_move_drops_the_undo_of_a_move_to_trash_of_its_torrent_and_its_notice_says_why() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Zero")]));
@@ -1057,7 +1057,7 @@ fn a_move_drops_the_undo_of_a_move_to_trash_of_its_torrent_and_its_notice_says_w
     quiet(&mut rt);
     assert_eq!(rt.state.torrents[0].location.as_deref(), Some(std::path::Path::new("/Films/Zero")), "moved");
     assert!(rt.state.undo.is_empty(), "the Move to Trash left the stack");
-    assert_eq!(press_undo_of(&mut rt, &trashed), Some("Moved to another folder since".to_owned()));
+    assert_eq!(press_undo_of(&mut rt, &trashed), Some("Changed since".to_owned()));
 }
 
 /// A Move to Trash that failed partway: its "Moved…" notice and its error both go with its undo.

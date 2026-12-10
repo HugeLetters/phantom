@@ -34,11 +34,9 @@
 //! | an action queued, on top | Undo | gone |
 //! | an action running, on top | Undo | aborting, off the stack (stopped after the item in flight; one a ⌘Z waits for, a Move to Trash, runs to its end: ADR 0015) |
 //! | an action committed, on top | Undo | off the stack; its undo arrives, a part per torrent it changed |
-//! | an action committed, on top | Refuse(why) | off the stack (left: refused for `why`): its undo can't run now and doesn't wait |
-//! | anything else | Refuse(why) | as for Undo |
 //! | a command that runs alone (a Move) queued | Dequeue | gone; it never started |
 //! | none of the torrent's waiting | Dequeue | refused: NotWaiting |
-//! | any | Arrived | queued in each of its lanes (an action on the stack too, past [`DEPTH`] the oldest off it), running if first in all; an action of no torrent is nothing; a command that runs alone, on no lane till its turn |
+//! | any | Arrived | queued in each of its lanes (an action on the stack too, past [`DEPTH`] the oldest off it), running if first in all; an action of no torrent is nothing; a command that runs alone, on no lane till its turn; a command that ends its torrent's chain (a Move, a Replace), every entry of that torrent off the stack (left: changed) |
 //! | an action's part running or aborting | Moved(r) | that part holding `r` |
 //! | an undo's part running | Rewritten(e) | that part holding `e` |
 //! | an action's part running or aborting | Finished(e), Failed | that part over, with `e` (Failed: none) |
@@ -48,7 +46,6 @@
 //! | an undo, every part over | | over; its action left: undone if a part came back (with each part refused, and why: #235, and what stayed in the Trash), else refused for the first part's `why`, else dropped |
 //! | a command running | Finished, Failed | over |
 //! | a part queued, over, or not the step's; an undo's or a command's (Moved), an action's or a command's (Rewritten, Refused) | Moved, Rewritten, Finished, Failed, Refused | as it was |
-//! | an action committed with a part putting files of torrent t back from the Trash | Moving(t) (a Move or a Rename of t begins) | without that part; left with none, off the stack (left: moved) |
 //! | any | Stopping | the actions and commands queued gone |
 //! | any | Restarting | no command that runs alone joins its lane any more; one queued there leaves it |
 //! | any | Restarted(touched) | the actions and commands queued, and the commands running, gone; each undo, queued or running, gone (its action left: dropped); each committed entry without its parts on the torrents `touched` or under way in an action or an undo, one left with none off the stack (left: dropped); commands that run alone join their lanes again |
@@ -59,12 +56,18 @@
 //! lane, so what comes for its torrent meanwhile runs as it would without it: a Move waiting its
 //! turn holds no lane. Then every step first in all its lanes is running.
 //!
+//! **A torrent's entries are a chain** (#1032): newest first, each undone before the one under it,
+//! which then finds its torrent as it left it. Only a Move of the whole torrent and Replace end the
+//! chain ([`Serial::ends_chain`]): as one arrives, every entry of its torrent leaves the stack, an
+//! entry of several torrents whole, and none comes back if it's cancelled later. Nothing else drops
+//! an entry for what came after it: a priority change, a Rename, a Place, or what Phantom does on its
+//! own.
+//!
 //! **Why an entry left the stack** (#200) is kept as it happens, in `left`, the last
 //! [`Left::KEPT`](proto::Left::KEPT), for clients to read: undone (its undo finished, or a ⌘Z took
 //! it before it ran or while it ran), refused (its undo was), aged (past [`DEPTH`]), absorbed (a
-//! newer entry took its place), moved (its torrent's files moved to another destination, #24) or
-//! dropped (it changed nothing, a stop dropped it, or a crash cut short what it or its torrent was
-//! doing).
+//! newer entry took its place), changed (a Move or a Replace of its torrent came) or dropped (it
+//! changed nothing, a stop dropped it, or a crash cut short what it or its torrent was doing).
 //!
 //! [ADR 0008]: ../../docs/adr/0008-undo-is-inverse-commands-in-the-service.md
 
@@ -87,9 +90,6 @@ pub trait Undoes: Clone + PartialEq {
     /// Of this torrent's part, what it undoes and the torrent, as clients name it: what a refusal
     /// of that part says (#235).
     fn named(&self) -> (proto::UndoAction, proto::Named);
-    /// Whether it puts files of a torrent still in the list back from the Trash, into the
-    /// destination they went from (a Move to Trash's): a Move of that torrent drops it.
-    fn files(&self) -> bool;
 }
 
 /// What the machine needs of an action's part under way.
@@ -106,11 +106,19 @@ pub trait Serial: Clone {
     /// it, of any torrent, has ended, so the Moves of a selection run one after another, in the
     /// order they came.
     fn serial(&self) -> bool;
+    /// Whether it ends its torrent's chain (#1032): a Move of the whole torrent, or Replace. As it
+    /// arrives, every entry of the torrent leaves the stack: what they'd put back no longer fits
+    /// where the torrent's files are, or what's at its paths.
+    fn ends_chain(&self) -> bool;
 }
 
 impl Serial for TorrentCommand {
     fn serial(&self) -> bool {
         matches!(self, TorrentCommand::Move { .. })
+    }
+
+    fn ends_chain(&self) -> bool {
+        matches!(self, TorrentCommand::Move { .. } | TorrentCommand::Replace)
     }
 }
 
@@ -424,6 +432,15 @@ impl<R, E, C> State<R, E, C> {
         }
     }
 
+    /// Torrent `t`'s chain ends (#1032): every entry of it leaves the stack, changed, one of
+    /// several torrents whole; an action still running goes on, off the stack.
+    fn end_chain(&mut self, t: TorrentId) {
+        let changed: Vec<u64> = self.stack.iter().filter(|p| p.torrents.contains(&t)).map(|p| p.seq).collect();
+        for seq in changed {
+            self.unstack(seq, Leave::Changed);
+        }
+    }
+
     /// Action `seq` left the stack for `why`.
     fn left(&mut self, seq: u64, why: Leave) {
         self.left.push_back(Left { seq, why });
@@ -658,10 +675,6 @@ pub enum Event<R, E, C> {
 pub enum Command {
     /// ⌘Z, Edit ▸ Undo, `phantom undo`, a notice's Undo.
     Undo,
-    /// ⌘Z on a committed action whose undo the actor can't run now and won't wait for, for `why`
-    /// (a Rename's torrent moving elsewhere, #331): refused, it leaves the stack. On any other top
-    /// it's an Undo.
-    Refuse(CantUndo),
     /// Cancel move, a Remove or a Delete: torrent `t`'s command that runs alone ([`Serial`]), if it
     /// still waits its turn, never starts (#270). One that has started isn't touched.
     Dequeue(TorrentId),
@@ -690,10 +703,6 @@ pub enum Observed<R, E, C> {
     Back { seq: u64, torrent: TorrentId, stayed: Vec<proto::InTrash> },
     /// Undo step `seq`'s part on `torrent` was refused, for `why`.
     Refused { seq: u64, torrent: TorrentId, why: CantUndo },
-    /// Torrent `t`'s files start moving (#24), to another destination or under a new name (a Rename,
-    /// #331): what would put files of it back from the Trash would put them at its old paths, so it
-    /// leaves the stack (ADR 0015).
-    Moving(TorrentId),
     /// The service is stopping: what waits doesn't start, but the undos, which were pressed.
     Stopping,
     /// An engine restart for new settings begins (ADR 0008): it waits only for what's under way,
@@ -716,7 +725,7 @@ impl<R, E, C> Observed<R, E, C> {
             | Observed::Failed(seq, t)
             | Observed::Back { seq, torrent: t, .. }
             | Observed::Refused { seq, torrent: t, .. } => Some((*seq, *t, true)),
-            Observed::Arrived { .. } | Observed::Moving(_) | Observed::Stopping | Observed::Restarting | Observed::Restarted { .. } => None,
+            Observed::Arrived { .. } | Observed::Stopping | Observed::Restarting | Observed::Restarted { .. } => None,
         }
     }
 }
@@ -766,11 +775,7 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
     };
     let mut next = state.clone();
     match (event, target) {
-        (Event::Command(Command::Refuse(why)), _) if state.top().is_some_and(|p| p.done.is_some()) => {
-            let top = next.stack.pop().expect("a top, committed");
-            next.left(top.seq, Leave::Refused { why: why.clone() });
-        }
-        (Event::Command(Command::Undo | Command::Refuse(_)), _) => {
+        (Event::Command(Command::Undo), _) => {
             let top = next.stack.pop().ok_or(Refusal::Nothing)?;
             match (top.done, next.steps.get(&top.seq).map(|s| s.phase)) {
                 (Some(entries), _) => {
@@ -802,7 +807,12 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
                 Arrival::Action(parts) => {
                     (parts.keys().copied().collect(), What::Action(parts.iter().map(|(t, r)| (*t, Part::Doing(r.clone()))).collect()))
                 }
-                Arrival::Command(t, c) => (BTreeSet::from([*t]), What::Command(c.clone())),
+                Arrival::Command(t, c) => {
+                    if c.ends_chain() {
+                        next.end_chain(*t);
+                    }
+                    (BTreeSet::from([*t]), What::Command(c.clone()))
+                }
             };
             let seq = (*seq).max(state.last_seq() + 1);
             next.last = seq;
@@ -855,24 +865,6 @@ pub fn decide<R: Clone, E: Undoes, C: Serial>(state: &State<R, E, C>, event: &Ev
         | (Event::Observed(Observed::Rewritten { .. }), Some(What::Action(_) | What::Command(_)) | None)
         | (Event::Observed(Observed::Finished(..) | Observed::Failed(..) | Observed::Back { .. } | Observed::Refused { .. }), None)
         | (Event::Observed(Observed::Back { .. } | Observed::Refused { .. }), Some(What::Action(_) | What::Command(_))) => {}
-        (Event::Observed(Observed::Moving(t)), _) => {
-            let mut moved = Vec::new();
-            for p in next.stack.iter_mut() {
-                if let Some(done) = &mut p.done
-                    && done.get(t).is_some_and(Undoes::files)
-                {
-                    done.remove(t);
-                    p.torrents = done.keys().copied().collect();
-                    if done.is_empty() {
-                        moved.push(p.seq);
-                    }
-                }
-            }
-            next.stack.retain(|p| !moved.contains(&p.seq));
-            for seq in moved {
-                next.left(seq, Leave::Moved);
-            }
-        }
         (Event::Observed(Observed::Restarting), _) => {
             next.restarting = true;
             let at_turn: Vec<(u64, BTreeSet<TorrentId>)> = state
@@ -957,7 +949,6 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
         R::NotInList => CantUndo::NotInList,
         R::Deleting | R::PartlyDeleted => CantUndo::Deleting,
         R::DestinationUnavailable { reason, .. } => CantUndo::Destination { reason },
-        R::Moving | R::WaitingToMove | R::BeingPutBack => CantUndo::Busy,
         R::NotRenamed { why: NotMoved::NotAFolder { path }, .. } => CantUndo::NotAFolder { path },
         R::NotRenamed { why: NotMoved::Taken { path }, .. } => CantUndo::PathTaken { path },
         R::NotRenamed { why: NotMoved::Unavailable { reason }, .. } => CantUndo::Destination { reason },
@@ -984,20 +975,13 @@ pub fn rename_undo_refused(id: proto::TorrentId, why: proto::TorrentRefusal) -> 
         | R::OnlyCase
         | R::OnlyNormalization
         | R::ClashChanged { .. }
-        | R::NotWaitingToMove) => CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id, why }) },
+        | R::NotWaitingToMove
+        // Never met: its undo runs on the lane before a Move of it, which dropped its entry as it
+        // came, and no two steps of a torrent run at once.
+        | R::Moving
+        | R::WaitingToMove
+        | R::BeingPutBack) => CantUndo::Refused { refusal: Box::new(proto::Refusal::Torrent { id, why }) },
     }
-}
-
-/// Whether the top of the stack is a committed Rename, or Place (#358), whose torrent is `moving` now,
-/// or has a Move waiting its turn on its lane: its undo would wait for the move, so it's refused
-/// instead (#331).
-/// The engine's and the fake's.
-pub fn rename_would_wait<R, E: Undoes, C: Serial>(state: &State<R, E, C>, moving: impl Fn(TorrentId) -> bool) -> bool {
-    let Some(done) = state.top().and_then(|p| p.done.as_ref()) else { return false };
-    done.values()
-        .map(Undoes::named)
-        .filter(|(action, _)| matches!(action, proto::UndoAction::Rename | proto::UndoAction::PlaceFiles { .. }))
-        .any(|(_, torrent)| moving(torrent.id) || state.lane(torrent.id).any(|(_, s)| matches!(&s.what, What::Command(c) if c.serial())))
 }
 
 /// Whether the files a Move to Trash moved can be put back into a torrent that's `torrent` now

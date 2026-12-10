@@ -81,6 +81,9 @@ entries of the torrents it touched; nothing goes back on the stack.*
 Error", and ADR 0008's resumed undo.*
 
 **⌘Z for Move to Trash stays, with fixed rules:** a Move or Rename of the torrent drops it.
+*Amended by #1032: only a Move of the whole torrent and Replace drop it, with every other entry of
+the torrent; a Rename's or a Place's undo runs first and puts the paths back, and if that one is
+refused, this one is refused as changed.*
 Priorities are restored for the files it puts back and for any the Move never moved (refused by the
 Trash: with ⌘Z waiting for it and a crash dropping it, nothing else cuts it short; amended 2026-12-04); a file that stays in the Trash keeps the priority it has. Undos run newest first. ⌘Z waits for a Move to Trash still running. A crash
 while it ran drops it. Setting the file Normal again doesn't drop it (amended 2026-12-04): the undo

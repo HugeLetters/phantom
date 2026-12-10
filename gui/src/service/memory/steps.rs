@@ -249,16 +249,6 @@ impl MemoryService {
             return self.ready.push((answer(done, Err(Failure::Refused(Refusal::NothingToUndo))), 0.0));
         };
         let asked = self.undoable(top.seq);
-        // A Rename's whose torrent is moving is refused rather than wait (#331), as the engine's.
-        let moving = |id| self.machines.get(&id).is_some_and(|m| matches!(m.state.phase, Phase::Moving { .. }));
-        if undo::rename_would_wait(&self.undo, moving)
-            && let Some(undo) = asked.clone()
-        {
-            let why = proto::CantUndo::Busy;
-            self.undo = undo::decide(&self.undo, &undo::Event::Command(undo::Command::Refuse(why.clone()))).expect("on the stack");
-            self.changed = true;
-            return self.ready.push((answer(done, Err(Failure::Refused(Refusal::Undo { undo, why }))), 0.0));
-        }
         let queued = self.undo.step(top.seq).filter(|s| s.phase == StepPhase::Queued).map(|s| s.torrents.clone());
         self.undo = undo::decide(&self.undo, &undo::Event::Command(undo::Command::Undo)).expect("something on the stack");
         self.changed = true;
@@ -501,8 +491,6 @@ impl MemoryService {
         }
         let (how, failed) = match self.rename(id, &name, clash) {
             Ok(Some(was)) => {
-                // As the engine's: its files moved, so a Move to Trash's undo of it is dropped (ADR 0015).
-                self.decide(Observed::Moving(id));
                 let left = Left { renamed: Some(was), ..self.keep(id, UndoAction::Rename) };
                 (Observed::Finished(seq, id, Some(left)), None)
             }

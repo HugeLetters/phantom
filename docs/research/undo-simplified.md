@@ -373,6 +373,10 @@ the undo crate, and PR 2 needs `PlaceFiles` on the stack. Each PR changes ADR 00
 2. **The chain** (§3.2, first half). Only a Move… of the whole torrent and Replace drop. Removes
    `Moving`, `files`, `Moved`, `CantUndo::Moved`, `Renamed::now`, `rename_would_wait`,
    `Busy`. About −200 code, −8 tests.
+   *Built, with one change: `can_undo`'s path check for a Move to Trash stays, as
+   `CantUndo::Changed`. A newer undo of the torrent that's refused (a Rename's, its old name taken)
+   breaks the chain, and the Move to Trash's undo under it would put files into whatever is at the old
+   paths now. `Placed::now` goes with `Renamed::now`, and `Command::Refuse` with `Busy`.*
 3. **Priority changes as steps** (§3.2, second half). Adds the step; removes rule 9's priority
    rules and #276's stub handling. About −60 code removed, +100 added: **the one PR that doesn't
    shrink the code**, but PR 2 can't drop the priority rules before it.

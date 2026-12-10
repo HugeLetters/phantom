@@ -234,7 +234,7 @@ impl Actor {
                 let placing = self.action_part(seq, id).and_then(|r| r.placing.clone());
                 let over = match (&outcome, placing.and_then(|p| Some((p.was?, p.to)))) {
                     (Ok(true), Some((was, now))) => {
-                        self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(placed_entry(t, was, now))))
+                        self.torrents.get(&id).map_or(Over::Failed, |t| Over::Finished(Some(placed_entry(t, was, now.len()))))
                     }
                     (Ok(true), None) => {
                         warn!(id, "a place without where its files were: it can't be undone");
@@ -698,9 +698,6 @@ impl Actor {
             return Ok(true);
         }
         self.work.moves.insert(id, Mover::default());
-        // Undo can't put files of it back from the Trash any more: they'd go to the old paths, in
-        // another destination or under another name (ADR 0015).
-        self.report(super::steps::Fact::Moving(id));
         // librqbit lets go of it.
         if let Err(e) = self.event(id, Event::Observed(Observation::MoveStarted { to })).await {
             let detail = format!("{e:?}");
@@ -1150,15 +1147,15 @@ fn listed<'a>(record: &super::Record, indices: impl Iterator<Item = &'a usize>) 
     indices.filter_map(|&i| Some(record.file_path(i, info.files.get(i)?).display().to_string())).collect()
 }
 
-/// What undoes a Place of torrent `t`'s files (#358): from where they `was` to where they're `now`.
-fn placed_entry(t: &super::Torrent, was: undo::Places, now: undo::Places) -> Entry {
+/// What undoes a Place of `count` of torrent `t`'s files (#358): back where they `was`.
+fn placed_entry(t: &super::Torrent, was: undo::Places, count: usize) -> Entry {
     let record = &t.record;
     Entry {
-        action: UndoAction::PlaceFiles { count: now.len() },
+        action: UndoAction::PlaceFiles { count },
         name: name_of(record),
         info_hash: record.info_hash.clone(),
         id: record.id,
-        back: Back::Placed { was, now },
+        back: Back::Placed { was },
         put_back: Vec::new(),
         listed: None,
     }
@@ -1170,14 +1167,13 @@ fn name_of(record: &super::Record) -> String {
 
 /// What undoes a Rename of torrent `t`, renamed from the name `was` it had on disk.
 fn renamed(t: &super::Torrent, was: String) -> Entry {
-    let now = t.record.disk_name().unwrap_or_default();
     let record = &t.record;
     Entry {
         action: UndoAction::Rename,
         name: name_of(record),
         info_hash: record.info_hash.clone(),
         id: record.id,
-        back: Back::Renamed { name: was, now },
+        back: Back::Renamed { name: was },
         put_back: Vec::new(),
         listed: None,
     }

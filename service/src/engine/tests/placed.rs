@@ -248,17 +248,27 @@ async fn a_file_moved_by_hand_is_used_where_it_is_once_placed_there() {
     engine.stop().await;
 }
 
-/// Q4: a Place drops every Move to Trash entry of its torrent, as a Rename does: they'd put files back at
-/// paths the torrent no longer has.
+/// #1032: a torrent's undo entries are a chain. A Place keeps the undo of a Move to Trash before it:
+/// ⌘Z places the file back first, then puts the trashed one back where it went from.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_place_drops_the_undo_of_a_move_to_trash_before_it() {
+async fn a_place_keeps_the_undo_of_a_move_to_trash_before_it() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let (id, b, c) = seeding(&engine, dir.path()).await;
+    let pack = dir.path().join("downloads/pack");
+    let before = super::moving::bytes_in(&pack);
     engine.command(id, TorrentCommand::TrashFiles { files: vec![c] }).await.unwrap();
     engine.command(id, place(&[(b, "S1/b.bin")])).await.unwrap();
     moved(&engine, id).await;
-    assert_eq!(super::stack(&engine).await, [proto::UndoAction::PlaceFiles { count: 1 }]);
+    let stack = super::stack(&engine).await;
+    assert_eq!(stack, [proto::UndoAction::TrashFiles { count: 1 }, proto::UndoAction::PlaceFiles { count: 1 }]);
+    for _ in 0..2 {
+        engine.undo().await.unwrap();
+        moved(&engine, id).await;
+        wait_for(&engine, id, Status::Seeding).await;
+    }
+    assert_eq!(listed(&engine, id).await, ["a.bin", "b.bin", "c.bin"]);
+    assert_eq!(super::moving::bytes_in(&pack), before, "everything back where it was");
     engine.stop().await;
 }
 
@@ -295,10 +305,11 @@ async fn a_crash_mid_place_is_put_back_or_finished_at_the_start() {
     }
 }
 
-/// Q3 and rule 9: a folder the Place empties keeps anything else in it (Finder's `.DS_Store`); and the
-/// undo of a Place whose file was placed again since is refused as moved, nothing moving.
+/// Q3 and rule 9: a folder the Place empties keeps anything else in it (Finder's `.DS_Store`); and,
+/// the newer Place's undo refused, the older one's places the file back from where it is now
+/// (#1032).
 #[tokio::test(flavor = "multi_thread")]
-async fn an_emptied_folder_with_litter_stays_and_an_undo_after_a_newer_place_is_refused() {
+async fn an_emptied_folder_with_litter_stays_and_an_older_places_undo_places_back_from_where_it_is() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let (id, b, _) = seeding(&engine, dir.path()).await;
@@ -314,8 +325,10 @@ async fn an_emptied_folder_with_litter_stays_and_an_undo_after_a_newer_place_is_
     std::fs::write(pack.join("S1/b.bin"), b"mine").unwrap();
     let refused = engine.undo().await.unwrap_err();
     assert!(format!("{refused:?}").contains("PathTaken"), "{refused:?}");
-    let refused = engine.undo().await.unwrap_err();
-    assert!(format!("{refused:?}").contains("Moved"), "{refused:?}");
-    assert!(pack.join("S2/b.bin").exists() && std::fs::read(pack.join("S1/b.bin")).unwrap() == b"mine", "nothing moved");
+    engine.undo().await.unwrap();
+    moved(&engine, id).await;
+    assert!(pack.join("b.bin").exists() && !pack.join("S2/b.bin").exists(), "back at its first path");
+    assert_eq!(std::fs::read(pack.join("S1/b.bin")).unwrap(), b"mine", "the person's untouched");
+    assert_eq!(listed(&engine, id).await, ["a.bin", "b.bin", "c.bin"]);
     engine.stop().await;
 }

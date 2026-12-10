@@ -272,9 +272,12 @@ else (Phantom's own new download there too) stays in the Trash, as does one empt
 undo says so; a folder whose path holds another folder goes back into it file by file. Then the
 torrent is checked (a Remove's isn't, as nothing was put back). A crash in the middle of an action or
 an undo leaves nothing of them to undo: at the next start the entries of the torrents it touched
-are gone, and no others. Of a Rename: it's renamed back, as a Rename is (never
-over something at its old name, nor while it moves to another folder, nor while it's Unchecked: "Check
-first". A file of it that's missing is nothing to carry, not a refusal). The last
+are gone, and no others. Of a Rename: it's renamed back from whatever name it has, as a Rename is (never
+over something at its old name, nor while it's Unchecked: "Check
+first". A file of it that's missing is nothing to carry, not a refusal). A torrent's undos are a
+chain, newest first: each finds the torrent as the newer ones' undos left it. Only a Move of the whole
+torrent and Replace end it: as either comes, every undo of the torrent is dropped ("Changed since"),
+and a Move cancelled later brings none back. The last
 20 Removes, Deletes, Moves to Trash and Renames can be undone, last first; Pause, Resume, a priority, Add
 and Check aren't undone, and there's no redo. Refused, with why, when
 it can't be done now (nothing of it is in the Trash any more, the drive isn't connected, the torrent

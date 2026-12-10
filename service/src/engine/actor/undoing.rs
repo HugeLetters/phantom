@@ -210,31 +210,22 @@ impl Actor {
     /// (ADR 0015). Refused, it's over and its client hears why.
     pub(super) async fn start_undo(&mut self, seq: u64, of: u64, entry: Entry) {
         let id = entry.id;
-        // A Rename's renames it back, as a Rename does (#331): nothing to put back from the Trash.
-        // One under that name already is done.
-        if let Back::Renamed { name, now } = &entry.back {
+        // A Rename's renames it back, as a Rename does (#331), from whatever name it has (#1032):
+        // nothing to put back from the Trash. One under that name already is done.
+        if let Back::Renamed { name } = &entry.back {
             let name = name.clone();
             let disk_name = self.torrents.get(&id).and_then(|t| t.record.disk_name());
             if disk_name.as_deref() == Some(name.as_str()) {
                 return self.undo_ended(seq, id, Ok((entry.undoable(of), Vec::new())));
             }
-            // Renamed since: it isn't under the name this Rename gave it.
-            if disk_name.as_deref() != Some(now.as_str()) {
-                return self.undo_ended(seq, id, Err(refused(entry.undoable(of), CantUndo::Moved)));
-            }
             return self.start_rename(id, name, None, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
-        // A Place's places them back, as a Place does (#358), judged on the record's map, not the disk:
-        // one whose files are there already is done.
-        if let Back::Placed { was, now } = &entry.back {
+        // A Place's places them back, as a Place does (#358), from wherever they are (#1032), judged
+        // on the record's map, not the disk: one whose files are there already is done.
+        if let Back::Placed { was } = &entry.back {
             let layout = self.torrents.get(&id).map(|t| t.record.layout.clone()).unwrap_or_default();
-            let at = |places: &undo::Places| places.iter().all(|(i, p)| layout.get(i) == p.as_ref());
-            if at(was) {
+            if was.iter().all(|(i, p)| layout.get(i) == p.as_ref()) {
                 return self.undo_ended(seq, id, Ok((entry.undoable(of), Vec::new())));
-            }
-            // Placed since: a file isn't where this Place put it.
-            if !at(now) {
-                return self.undo_ended(seq, id, Err(refused(entry.undoable(of), CantUndo::Moved)));
             }
             let was = was.clone();
             return self.start_place(id, was, None, super::moving::StepOf::Undo { seq, of, entry }).await;
@@ -331,13 +322,13 @@ impl Actor {
             Back::Files { previous, .. } => {
                 let there = in_list.filter(|t| t.id == entry.id);
                 ::undo::files_back(there.map(|t| &t.lifecycle))?;
-                // Moved since (#24): an undo pressed while a Move of it waited its turn comes after
-                // it. Its files' paths aren't the ones they went to the Trash from any more, even
-                // where the new destination holds the old one. Their own paths: one stubbed since it
-                // went is still at its path to the person.
+                // Its chain broken (#1032): a newer undo of it (a Rename's, a Place's) was refused, so
+                // its files' paths aren't the ones they went to the Trash from any more, and those may
+                // be in the person's folder now. Their own paths: one stubbed since it went is still at
+                // its path to the person.
                 let paths = there.map(|t| t.record.own_paths()).unwrap_or_default();
                 if previous.iter().any(|(i, _, path)| paths.get(*i) != Some(path)) {
-                    return Err(CantUndo::Moved);
+                    return Err(CantUndo::Changed);
                 }
                 in_list.map(|t| t.record.destination.clone())
             }

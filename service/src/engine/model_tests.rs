@@ -444,7 +444,8 @@ struct Undo {
     /// that moved it (none: it wasn't moved). The torrent never left the list, so `back` isn't used.
     files: Option<Vec<(usize, bool, Option<usize>)>>,
     /// A Place (#358): the files it placed, and where each is once placed (`true`: its other path).
-    /// Its undo places them back, asking nothing: refused if something is at an old path.
+    /// Its undo places those not back yet back, from where they are, asking nothing: refused if
+    /// something is at an old path.
     place: Option<(Vec<usize>, [bool; FILES])>,
 }
 
@@ -1613,11 +1614,19 @@ impl Model {
     fn movable(&self, pack: usize) -> bool {
         // Nothing at its files' other paths in its folder either (#358): the model keeps them at one place.
         let clean = !self.mine[pack] && !self.litter[pack] && self.aside[pack].iter().all(|d| *d == OnDisk::Absent);
-        // A Place's entry stays valid as it moves: its places are in its own folder.
+        // A Place's entry is dropped as the Move comes (#1032).
         let unstacked = self.in_trash.iter().all(|t| t.pack != pack)
             && self.undo.iter().all(|u| u.place.is_some() || !matches!(&u.back, Torrent::Pack(b) if b.pack == pack));
         clean && unstacked
     }
+    /// A Move of torrent `id` comes (#1032): one the engine takes in (listed, not being put back) ends
+    /// its chain, every entry of it off the stack, whatever the Move does then.
+    fn end_chain(&mut self, id: TorrentId) {
+        if self.torrents.contains_key(&id) && !self.putting_back(id) {
+            self.undo.retain(|u| u.id != id);
+        }
+    }
+
     /// A Remove (or, `delete`, a Delete) of each of `ids` in one press: each as on its own, every part
     /// on the stack one entry. Answered with how each went.
     fn selection(&mut self, delete: bool, ids: &[TorrentId]) -> Answer {
@@ -1991,18 +2000,15 @@ impl Model {
         if let Some(previous) = &undo.files {
             return self.undo_files(&undo, previous);
         }
-        // A Place's (#358), judged on where its torrent has its files: back already, it's done; placed
-        // again since, refused; else placed back, asking nothing.
+        // A Place's (#358), judged on where its torrent has its files: back already, it's done; else
+        // each not back is placed back from where it is (#1032), asking nothing.
         if let Some((files, now)) = &undo.place {
             let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return Answer::Err };
-            if files.iter().all(|&f| p.placed[f] != now[f]) {
+            let away: Vec<usize> = files.iter().copied().filter(|&f| p.placed[f] == now[f]).collect();
+            if away.is_empty() {
                 return Answer::Ok;
             }
-            if files.iter().any(|&f| p.placed[f] != now[f]) {
-                return Answer::Err;
-            }
-            let files = files.clone();
-            return self.place_files(undo.id, &files, None);
+            return self.place_files(undo.id, &away, None);
         }
         let pack = match &undo.back {
             Torrent::Pack(p) => Some(p.pack),
@@ -3739,8 +3745,6 @@ impl ReferenceStateMachine for EngineModel {
                     let before = pack.map(|k| model.placed[k]);
                     let answer = model.place_files(*id, files, choice.as_ref());
                     if let (Answer::Ok, Some(k)) = (&answer, pack) {
-                        // Its Moves to Trash leave the stack, as for a Move (Q4).
-                        model.undo.retain(|u| !(u.files.is_some() && u.id == *id));
                         let back = model.torrents[id].clone();
                         let place = Some((files.clone(), model.placed[k]));
                         let entry = Undo {
@@ -3838,6 +3842,7 @@ impl ReferenceStateMachine for EngineModel {
                         Some(Torrent::Magnet) | None => None,
                     };
                     let theirs = pack.map(|k| model.persons(k)).unwrap_or_default();
+                    model.end_chain(*id);
                     let answer = model.move_torrent(*id, None);
                     // What Phantom promises of a Move (rule 7): no file of the person's is moved, written or
                     // trashed, at either place, but by a clash's answer.
@@ -3854,6 +3859,7 @@ impl ReferenceStateMachine for EngineModel {
                     };
                     let theirs = pack.map(|k| model.persons(k)).unwrap_or_default();
                     let target = pack.map(|k| !model.elsewhere[k]);
+                    model.end_chain(*id);
                     let answer = model.move_torrent(*id, Some(choice));
                     // The same promise, but for what Replace sends to the Trash: the person's at the new
                     // paths, as they answered. Use Existing moves nothing of theirs.

@@ -700,12 +700,10 @@ pub enum CantUndo {
     PathTaken { path: AbsolutePath },
     /// A folder on the way back is a symbolic link or a file, not a real folder.
     NotAFolder { path: AbsolutePath },
-    /// A Move to Trash's torrent moved to another folder since (#24): its files stay in the Trash.
-    /// (An undo waiting behind the Move, pressed before it ran.)
-    Moved,
-    /// A Rename's torrent is moving to another folder now (#331): its undo is refused rather than
-    /// wait for the move.
-    Busy,
+    /// A Move to Trash's files aren't at the paths they went to the Trash from any more: a newer
+    /// undo of the torrent (a Rename's, a Place's) was refused, so the torrent stays as that left it
+    /// (#1032). Its files stay in the Trash.
+    Changed,
     /// The torrent's record names no destination.
     NoDestination,
     /// What was kept of the torrent to add it again can't be read.
@@ -1367,9 +1365,9 @@ pub enum Leave {
     /// A newer Delete of the same torrent took its place (`by` is that entry): undoing that one
     /// undoes this one's too.
     Absorbed { by: u64 },
-    /// A Move to Trash whose torrent's files moved to another destination since (#24): its undo
-    /// would put them back in the old one. They stay in the Trash.
-    Moved,
+    /// A Move of the whole torrent, or Replace, came for its torrent since (#1032): what its undo
+    /// would put back no longer fits where the torrent's files are. What's in the Trash stays there.
+    Changed,
     /// It changed nothing, or a stop dropped it while it waited: there was nothing to undo.
     Dropped,
 }

@@ -21,10 +21,6 @@ impl ::undo::Undoes for Entry {
     fn named(&self) -> (proto::UndoAction, proto::Named) {
         (self.action, proto::Named { id: self.id, name: self.name.clone() })
     }
-
-    fn files(&self) -> bool {
-        matches!(self.back, super::Back::Files { .. })
-    }
 }
 
 /// The torrents `stack` names, by info hash: each entry's, each part of a step under way's (an

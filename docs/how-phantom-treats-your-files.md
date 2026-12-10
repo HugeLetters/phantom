@@ -147,10 +147,17 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    An item emptied from the Trash stays gone, and the rest comes back. A folder whose path holds
    another folder now goes back file by file into it.
 
+   **A torrent's undos are a chain, newest first:** each newer one is undone first and leaves the
+   torrent as the older one expects it. Only a **Move of the whole torrent** and **Replace** drop the
+   torrent's undos, all of them, as the command comes. A Rename, a Place of its files or a priority
+   change drops nothing.
+
    **⌘Z for single files moved to the Trash:**
    - **you set that file Normal again:** Phantom's new download at its path is something else
      there, so the old copy stays in the Trash
-   - **the torrent is moved or renamed:** dropped
+   - **the torrent is moved, or replaced:** dropped. Renamed, or its files placed elsewhere: the
+     newer undo goes first, so the files go back where they were. If that newer undo was refused,
+     this one is refused too ("something changed since"), and the files stay in the Trash
    - **priorities changed:** the undo restores the ones it remembered, also for a file the Move
      never moved; one that stays in the Trash keeps the priority it has
    - **more files trashed, or the torrent deleted:** undos run newest first
