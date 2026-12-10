@@ -307,7 +307,12 @@ fn pick_choice_then(rt: &mut Runtime<Phantom>, menu: &str, label: &str, after: f
     let elements = rt.elements();
     let item = elements
         .iter()
-        .find(|e| !e.exiting && e.role == "menuitem" && e.path.contains(menu) && e.label.as_deref().is_some_and(|l| l.starts_with(label)))
+        .find(|e| {
+            !e.exiting
+                && e.role.starts_with("menuitem")
+                && e.path.contains(menu)
+                && e.label.as_deref().is_some_and(|l| l.starts_with(label))
+        })
         .unwrap_or_else(|| panic!("no choice {label:?} in {menu}: {:?}", drawn_menu(rt, menu)));
     // A menu that doesn't fit its window scrolls: scroll to the choice first.
     let key = item.key.clone().expect("a choice has a key");

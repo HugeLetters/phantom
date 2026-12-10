@@ -447,7 +447,11 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_the_old_co
     right_click_file(&mut rt, 0);
     let menu: Vec<String> = drawn(&rt).into_iter().flatten().map(|(label, ..)| label).collect();
     // Placed elsewhere, it would only change where its torrent looks for it (#358).
-    assert_eq!(menu, [REVEAL, "Rename…", "Move to Folder…", "Normal", "Off"], "nothing to trash or open, its folder to show");
+    assert_eq!(
+        menu,
+        [REVEAL, "Rename…", "Move to Folder…", "High", "Normal", "Low", "Off"],
+        "nothing to trash or open, its folder to show"
+    );
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     tap(&mut rt, "files/viewport/rows/0/priority");
