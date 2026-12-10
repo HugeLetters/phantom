@@ -38,7 +38,9 @@ Which color space the hex in a color picker's field (`#rrggbb`, always hex) is i
 switch beside it, shown only on a wide-color screen (on an sRGB screen everything is sRGB). A pick of a
 color only P3 has flips it to P3, one sRGB holds shows sRGB; a hex typed is read in the switch's
 space (sRGB to begin with, so a web hex means what it does on the web); flipping it by hand reads
-the typed text in the other space, so the color changes and the text doesn't.
+the typed text in the other space, so the color changes and the text doesn't. A color that's Original or
+Follow isn't set by a flip: it stays so, with no step of Undo, its hex written in the new space, until a hex is typed or a
+color picked (a hex then is read in the space the switch shows); closing the popup untouched leaves it so.
 _Avoid_: color mode, profile
 
 **Follows**:

@@ -329,8 +329,18 @@ fn picked(s: &SettingsWindow, at: Okhsl) -> Rgb {
 /// The `sRGB | P3` switch flipped by hand: the hex typed is read in `space` now, so the color
 /// changes and the text doesn't (text that's no hex is left as it is).
 pub fn set_space(s: &mut SettingsWindow, space: Space) {
+    let Some((icon, half, key)) = picker(s) else { return };
     let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()).filter(|p| p.gamut == Gamut::P3 && p.space != space) else { return };
     picker.space = space;
+    // Original or Follow stays so: the switch only says how the color's hex is written.
+    if !by_hand(s, icon, half, key) {
+        if let (Some(rgb), Some(picker)) = (shown_on(s, icon, half, key), open_sheet(s).and_then(|o| o.picker.as_mut())) {
+            picker.field = TextEdit::new(rgb.hex_in(space));
+            picker.field.focused = true;
+        }
+        return;
+    }
+    let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_ref()) else { return };
     if let Some(rgb) = Rgb::parse(&picker.field.text, space) {
         set(s, Tint::Color(rgb), None);
     }
@@ -365,6 +375,11 @@ pub fn field(s: &mut SettingsWindow) -> &mut TextEdit {
     }
 }
 
+/// Whether the setting `key` of `half` is set by hand, not Original or Follow.
+fn by_hand(s: &SettingsWindow, icon: &str, half: Side, key: &str) -> bool {
+    matches!(s.app_icon.tint(icon, half.appearances()[0], key), Tint::Color(_))
+}
+
 /// Return in the hex field, or the picker closing: a hex typed is set by hand; anything else
 /// goes back to the color shown.
 pub fn submit_hex(s: &mut SettingsWindow) {
@@ -372,8 +387,10 @@ pub fn submit_hex(s: &mut SettingsWindow) {
     let shown = shown_on(s, icon, half, key);
     let Some(text) = open_sheet(s).and_then(|o| o.picker.as_ref()).map(|p| p.field.text.clone()) else { return };
     let space = open_sheet(s).and_then(|o| o.picker.as_ref()).map_or(Space::Srgb, |p| p.space);
+    // Original or Follow, its hex still as the switch wrote it: nothing was typed.
+    let untyped = !by_hand(s, icon, half, key) && shown.is_some_and(|rgb| rgb.hex_in(space) == text.trim().to_ascii_lowercase());
     match Rgb::parse(&text, space) {
-        Some(rgb) if Some(rgb) != shown => set(s, Tint::Color(rgb), None),
+        Some(rgb) if Some(rgb) != shown && !untyped => set(s, Tint::Color(rgb), None),
         _ => {
             let kept = s.app_icon.tint(icon, half.appearances()[0], key);
             set(s, kept, None);
