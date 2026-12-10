@@ -746,6 +746,7 @@ listed_enum! {
         /// Places the selected files in a folder of their torrent's (#358).
         MoveToFolder,
         /// Sets every selected file to this priority; checked while they all have it.
+        /// High and Low aren't offered yet (#10).
         Priority(Priority) => [Priority::Normal, Priority::Off],
         /// Sets them Off, then moves those on disk to the Trash.
         MoveToTrash,
@@ -795,6 +796,17 @@ impl OnFiles {
                 when: Some(|ctx, c| ctx.pane(c) && (ctx.looked.reveals_files() || ctx.some_file_shown())),
                 run: |s, _, _| show_file(s, Show::Reveal),
             },
+            OnFiles::Priority(Priority::High) => Decl {
+                id: "priority-high",
+                hide_when_off: false,
+                name: display::priority(Priority::High),
+                icon: None,
+                keys: Keys::NONE,
+                keywords: &["first", "sooner", "before"],
+                scope,
+                when: Some(|ctx, c| ctx.pane(c)),
+                run: |s, _, _| set_selected_files(s, Priority::High),
+            },
             OnFiles::Priority(Priority::Normal) => Decl {
                 id: "priority-normal",
                 hide_when_off: false,
@@ -805,6 +817,17 @@ impl OnFiles {
                 scope,
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Normal),
+            },
+            OnFiles::Priority(Priority::Low) => Decl {
+                id: "priority-low",
+                hide_when_off: false,
+                name: display::priority(Priority::Low),
+                icon: None,
+                keys: Keys::NONE,
+                keywords: &["last", "later", "after"],
+                scope,
+                when: Some(|ctx, c| ctx.pane(c)),
+                run: |s, _, _| set_selected_files(s, Priority::Low),
             },
             OnFiles::Priority(Priority::Off) => Decl {
                 id: "priority-off",

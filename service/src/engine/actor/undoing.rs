@@ -567,7 +567,7 @@ impl Actor {
         if previous.iter().any(|&(i, p)| p.gets() && !torrent.record.gets(i) && theirs(i)) {
             return Err(CantUndo::Changed);
         }
-        for priority in [Priority::Off, Priority::Normal] {
+        for priority in Priority::ALL.into_iter().rev() {
             let files: Vec<usize> = previous.iter().filter(|(_, p)| *p == priority).map(|(i, _)| *i).collect();
             if files.is_empty() {
                 continue;
@@ -805,12 +805,13 @@ impl Actor {
     }
 }
 
-/// The priorities a Move to Trash's undo sets, in the order it sets them: those Off first, Normal
-/// last, so a failure between them leaves no file Normal that was Off. A file that isn't back
+/// The priorities a Move to Trash's undo sets, in the order it sets them: those Off first, High
+/// last, so a failure between them leaves no file downloaded that was Off. A file that isn't back
 /// (`came_back` says) keeps the priority it has now: Off, or Normal again since (ADR 0015, rule 9).
 fn restore_order(previous: &[(usize, Priority, PathBuf)], came_back: impl Fn(&PathBuf) -> bool) -> Vec<(Priority, Vec<usize>)> {
-    [Priority::Off, Priority::Normal]
+    Priority::ALL
         .into_iter()
+        .rev()
         .map(|priority| {
             let files = previous.iter().filter(|(_, p, path)| *p == priority && came_back(path)).map(|(i, _, _)| *i).collect();
             (priority, files)
@@ -856,22 +857,22 @@ mod tests {
 
     proptest! {
         /// For any files and any that didn't come back: each file is set at most once, those Off before
-        /// those Normal, and a file that didn't come back is never set (it keeps the priority it has).
+        /// the others, and a file that didn't come back is never set (it keeps the priority it has).
         #[test]
         fn priorities_are_restored_off_first_and_never_for_a_file_that_didnt_come_back(
-            files in prop::collection::vec((any::<bool>(), any::<bool>()), 0..8),
+            files in prop::collection::vec((prop::sample::select(Priority::ALL.to_vec()), any::<bool>()), 0..8),
         ) {
             let previous: Vec<(usize, Priority, PathBuf)> = files
                 .iter()
                 .enumerate()
-                .map(|(i, (off, _))| (i, if *off { Priority::Off } else { Priority::Normal }, PathBuf::from(format!("/d/{i}"))))
+                .map(|(i, (priority, _))| (i, *priority, PathBuf::from(format!("/d/{i}"))))
                 .collect();
             let back = |path: &PathBuf| files[path.to_string_lossy()[3..].parse::<usize>().unwrap()].1;
             let order = restore_order(&previous, back);
             let set: Vec<(Priority, usize)> = order.iter().flat_map(|(p, fs)| fs.iter().map(move |f| (*p, *f))).collect();
-            // Off before Normal.
+            // Off before the others.
             let firsts: Vec<Priority> = set.iter().map(|(p, _)| *p).collect();
-            prop_assert!(!firsts.windows(2).any(|w| w[0] == Priority::Normal && w[1] == Priority::Off));
+            prop_assert!(!firsts.windows(2).any(|w| w[0].gets() && !w[1].gets()));
             for (p, f) in &set {
                 prop_assert_eq!(*p, previous[*f].1);
                 prop_assert!(files[*f].1, "a file that didn't come back is never set");

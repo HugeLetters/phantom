@@ -787,10 +787,11 @@ pub fn selected_files(pane: &DetailsPane) -> Vec<usize> {
     pane.files.selected().filter_map(|i| i.parse().ok()).collect()
 }
 
-/// The priority after `p` in the cycle a click on a file's priority steps through.
+/// The priority a click on a file's priority `p` sets: Off, or Normal once it's Off. High and Low are
+/// only in the menus (#10).
 fn next_priority(p: Priority) -> Priority {
     match p {
-        Priority::Normal => Priority::Off,
+        Priority::High | Priority::Normal | Priority::Low => Priority::Off,
         Priority::Off => Priority::Normal,
     }
 }

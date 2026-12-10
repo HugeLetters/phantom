@@ -83,7 +83,7 @@ pub enum Noted {
     Differs,
 }
 
-/// What a size check found: each file the torrent is getting (those Normal), by index, and what's
+/// What a size check found: each file the torrent is getting (every one not Off), by index, and what's
 /// at its path. Facts only: what they mean for the torrent is the machine's to decide.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Disk {

@@ -2,8 +2,8 @@
 //! priorities and what's wanted); librqbit only runs it, and the engine adds it there itself, at
 //! a start too. [`Lib`] says whether librqbit is adding it, has it, or doesn't; [`reconcile`]
 //! says what makes librqbit match the torrent's lifecycle and record: add it, start or stop it,
-//! take it out, or push its priorities; or hold, as the gate (`gate::may_all`) doesn't allow a start,
-//! or a file handed to a running torrent, yet ([`Do::Hold`]). The gate's answers are [`Facts`], asked
+//! take it out, or push its priorities or its files' order; or hold, as the gate (`gate::may_all`)
+//! doesn't allow a start, or a file handed to a running torrent, yet ([`Do::Hold`]). The gate's answers are [`Facts`], asked
 //! when the decision comes to them.
 //!
 //! ```text
@@ -76,8 +76,11 @@ pub enum Do {
     Stop,
     /// Take it out of librqbit, keeping its files.
     TakeOut,
-    /// Have librqbit get the files the record says (those Normal).
+    /// Have librqbit get the files the record says (every one not Off).
     Priorities,
+    /// Have librqbit download the files it gets in the record's order (#10). The gate isn't asked: it
+    /// changes none of the files it gets, and opens none.
+    Order,
     /// What's to be done waits: the gate says why. Asked again at the next event.
     Hold(Why),
 }
@@ -100,8 +103,10 @@ pub struct Facts<'a, H, T> {
     pub state: &'a State,
     /// Where it is in librqbit.
     pub lib: &'a Lib<H, T>,
-    /// The files the record says it gets (those Normal).
+    /// The files the record says it gets (every one not Off).
     pub normal: &'a BTreeSet<usize>,
+    /// Whether librqbit, if it has it, downloads them in the record's order.
+    pub in_order: bool,
     /// Whether librqbit runs it (not paused, not checking), which hands it a file as it goes.
     pub live: bool,
     /// The gate's answer to a start, as a whole. Asked only when a start is next: its facts are read
@@ -116,7 +121,7 @@ pub struct Facts<'a, H, T> {
 /// the gate doesn't allow now is [`Do::Hold`].
 pub fn reconcile<H: Librqbit, T>(facts: &Facts<H, T>) -> Option<Do> {
     use Phase as P;
-    let Facts { state: s, lib, normal, live, may_start, may_run } = *facts;
+    let Facts { state: s, lib, normal, in_order, live, may_start, may_run } = *facts;
     match lib {
         // Nothing until the add ends, or librqbit trusts the pieces it had; but away, its sampling
         // can't go on: out, as any away.
@@ -152,6 +157,8 @@ pub fn reconcile<H: Librqbit, T>(facts: &Facts<H, T>) -> Option<Do> {
                 // A check reads files on their way to the Trash: it's taken out, which ends it, as a
                 // Delete's undo checks it again in full.
                 (P::Deleting { .. }, lifecycle::Librqbit::Checking) => Some(Do::TakeOut),
+                // Whatever librqbit does with it, and before a start, so that asks for nothing out of order.
+                _ if !in_order => Some(Do::Order),
                 (
                     P::FetchingInfo
                     | P::FetchFailed { .. }
@@ -315,7 +322,38 @@ mod tests {
     /// The facts of a torrent librqbit runs when it's in, the gate's answer being `may`.
     fn facts<'a>(state: &'a State, lib: &'a L, may: &'a dyn Fn() -> gate::May) -> Facts<'a, Fake, ()> {
         static NORMAL: std::sync::LazyLock<BTreeSet<usize>> = std::sync::LazyLock::new(normal);
-        Facts { state, lib, normal: &NORMAL, live: doing(lib).is_some_and(|d| d != Doing::Checking), may_start: may, may_run: may }
+        Facts {
+            state,
+            lib,
+            normal: &NORMAL,
+            in_order: true,
+            live: doing(lib).is_some_and(|d| d != Doing::Checking),
+            may_start: may,
+            may_run: may,
+        }
+    }
+
+    #[test]
+    fn its_files_order_is_set_first_whatever_the_gate_says() {
+        fn leaves(s: &State, lib: &L) -> bool {
+            !matches!(lib, Lib::In(_))
+                || out(&s.phase)
+                || (matches!(s.phase, Phase::Deleting { .. }) && doing(lib) == Some(Doing::Checking))
+        }
+        let denied = || gate::May::Deny(gate::Status::Waits);
+        let rows: [Row<State, L, Option<Do>>; 2] = [
+            Row {
+                says: "in librqbit, in another order, that's set before all else",
+                when: |s, lib| !leaves(s, lib),
+                then: |_, _, todo| *todo == Some(Do::Order),
+            },
+            Row {
+                says: "out of it, being added or read, or leaving it, it waits",
+                when: leaves,
+                then: |s, lib, todo| *todo == reconcile(&facts(s, lib, &|| gate::May::Allow)),
+            },
+        ];
+        table(|s, lib| reconcile(&Facts { in_order: false, ..facts(s, lib, &denied) }), &rows, &[]);
     }
 
     #[test]

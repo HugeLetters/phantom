@@ -61,7 +61,9 @@ pub fn name_problem(problem: proto::NameProblem) -> String {
 
 pub fn priority(priority: Priority) -> &'static str {
     match priority {
+        Priority::High => "High",
         Priority::Normal => "Normal",
+        Priority::Low => "Low",
         Priority::Off => "Off",
     }
 }

@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus five commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `stop-waits-for-torrent-write` (on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `5497e49e88651cc6a37040097904ee06490375af`. The root `Cargo.toml`
+librqbit **9.1.0** plus six commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `file-order` (on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `6c24d3d71a19c1207e90ca912e9e0f64e4d0478c`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and five commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and six commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -50,6 +50,13 @@ had sampled all along. The speeds and time remaining read the same as before at 
 the 100 ms grid's phase; the period and window (5 snapshots, so a speed is the average over the last
 0.5 s) are unchanged. Not offered upstream; that needs the user's OK. **Drop it** when upstream stops
 sampling idle torrents.
+
+**A settable file order** (#10, `6c24d3d7`): upstream downloads a torrent's files in name order, a list
+`TorrentStateLive::new` makes at each start (its `TODO: make it configurable`). The fork adds
+`ManagedTorrent::set_file_order` and `file_order`: the order is settable in any state (checking too),
+kept over pause and resume, and replaced at once on a live torrent; a file it doesn't list follows,
+by name, so it orders files and never selects them. Proposed upstream as
+[rqbit#759](https://github.com/ikatson/rqbit/issues/759), unanswered when last looked. **Drop it** when upstream has one.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in
 `~/.cargo/git/checkouts/rqbit-*/2806ab2/` after a build). **Unverified** marks what we couldn't check
@@ -136,9 +143,15 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
 - **The JSON persistence saves only torrents whose storage factory is `FilesystemStorageFactory`**
   (`session_persistence/json.rs:135`, checked by `is_type_id`). *Phantom:* its `Guard` answers
   `is_type_id` as if it were that factory (`engine/files.rs`), so librqbit keeps saving the `.bitv`.
-- **No file priorities beyond selected or not** (`only_files`; `update_only_files`, `session.rs:1654`).
-  *Phantom:* Normal and Off map to it; High and Low (#10) aren't built
-  ([ADR 0002](../adr/0002-librqbit-in-our-own-service.md)).
+- **Selected or not (`only_files`; `update_only_files`, `session.rs:1654`), and an order, the fork's
+  (`set_file_order`)**, are all the file priorities there are. The picker (`iter_queued_pieces` in
+  `chunk_tracker.rs`) walks the files in order, and in each its first piece, its last, then the rest,
+  and gives a peer the first queued one it has: a peer with none of the first files' pieces gets one of
+  the next, and pieces in flight aren't given up for a new order. Before that, a peer 10 times faster
+  takes over a slow one's piece, whatever its file. It walks the files not selected too, which have queued only the
+  pieces they share with a selected one: the storage decides where their part goes, never the order.
+  *Phantom:* Off is not selected; High, Normal and Low make the order (`Record::file_order`,
+  `Do::Order`, #10).
 
 ## Pausing
 
@@ -257,6 +270,7 @@ Each is described above; this is the list to scan, with what removes it.
 | `<info hash>.torrent` written in place, an add cut short leaves it empty | the fork writes it atomically | upstream does |
 | each torrent's speed sampled every 100 ms, idle or not | the fork waits while the counters can't move | upstream stops sampling idle torrents |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
+| files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
 | UPnP warns every minute while it fails | `log::Repeats` | typed outcomes upstream, or Phantom runs the forwarder |

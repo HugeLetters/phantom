@@ -40,7 +40,7 @@ reqwest = { version = "0.13", default-features = false, features = ["default-tls
 librqbit = { version = "9.1", default-features = false, features = ["default-tls"] }
 # The SHA-1 librqbit checks pieces with, for what Replace keeps of a person's file (`engine/reuse.rs`):
 # the same crate and implementation librqbit builds (CommonCrypto here, aws-lc-rs on Linux), nothing new.
-sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLetters/rqbit", rev = "5497e49e88651cc6a37040097904ee06490375af", default-features = false, features = ["sha1-crypto-hash"] }
+sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLetters/rqbit", rev = "6c24d3d71a19c1207e90ca912e9e0f64e4d0478c", default-features = false, features = ["sha1-crypto-hash"] }
 # Delete moves files to the Trash (NSFileManager); free space is what Finder says of a volume: its
 # name and its free space with purgeable space counted. The version and the objc2 the GUI already uses.
 objc2 = "0.6"
@@ -54,7 +54,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 # `default-tls` takes it from `crypto-hash`, which is CommonCrypto on macOS but OpenSSL on Linux, whose
 # headers are a system package; `rust-tls` takes aws-lc-rs's (`sha1-ring`), which rustls builds already.
 librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
-sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLetters/rqbit", rev = "5497e49e88651cc6a37040097904ee06490375af", default-features = false, features = ["sha1-ring"] }
+sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLetters/rqbit", rev = "6c24d3d71a19c1207e90ca912e9e0f64e4d0478c", default-features = false, features = ["sha1-ring"] }
 # Keeping the machine awake (`awake.rs`): an idle-sleep inhibitor.
 keepawake = "0.6"
 # Delete's FreeDesktop trash, and the items in it, for where one went.

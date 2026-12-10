@@ -1600,13 +1600,13 @@ impl MemoryService {
         self.event(id, Event::Command(command.action()));
         match command {
             TorrentCommand::SetPriority { files, priority } => {
-                // Normal again, one not on disk is made there and downloaded from nothing (#276), as
+                // Normal again from Off, one not on disk is made there and downloaded from nothing (#276), as
                 // the engine's; not one missing, which vanished while it was Normal.
                 let missing = self.missing(id);
                 if let (true, Some(m), Some(all)) = (priority.gets(), self.machines.get_mut(&id), self.files.get_mut(&id))
                     && m.unavailable.is_none()
                 {
-                    for f in all.iter_mut().filter(|f| files.contains(&f.index) && !missing.contains(&f.index)) {
+                    for f in all.iter_mut().filter(|f| files.contains(&f.index) && !f.priority.gets() && !missing.contains(&f.index)) {
                         if m.on_disk.get(&f.index).is_none_or(Option::is_none) {
                             self.made += 1;
                             m.on_disk.insert(f.index, Some(file_stamp(self.made, f)));
@@ -1921,7 +1921,7 @@ impl MemoryService {
         if previous.iter().any(|&(i, p)| p.gets() && off(i) && theirs(i)) {
             return Err(proto::CantUndo::Changed);
         }
-        for priority in [Priority::Off, Priority::Normal] {
+        for priority in Priority::ALL.into_iter().rev() {
             let files: Vec<usize> = previous.iter().filter(|(_, p)| *p == priority).map(|(i, _)| *i).collect();
             if files.is_empty() {
                 continue;

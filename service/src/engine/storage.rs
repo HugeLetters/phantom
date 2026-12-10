@@ -420,7 +420,7 @@ fn unlinked(opened: &Opened) -> bool {
 pub struct Layout {
     /// librqbit's output folder: the destination, or the torrent's own folder in it.
     folder: PathBuf,
-    /// The files it gets (those Normal); `None`: all of them.
+    /// The files it gets (every one not Off); `None`: all of them.
     normal: Option<Arc<BTreeSet<usize>>>,
     /// Each file's path, by librqbit's index, whatever librqbit calls it: as the record has it
     /// ([`super::store::Record::paths`]: a torrent of one file renamed (#331), a file placed (#358), a

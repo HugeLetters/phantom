@@ -121,7 +121,11 @@ _Avoid_: share limit, seed goal
 One of the files inside a torrent.
 
 **Priority**:
-Whether and how eagerly a file is downloaded: **Normal** or **Off**. A file set to Off isn't
+Whether a file is downloaded, and in what order among its torrent's: **High**, **Normal**, **Low** or
+**Off**. High files download first and Low ones last, by name within each, and a piece two files share
+goes with the first of them. It's an order, not a wait: a peer with none of the first files gives of
+the next. It orders the files of one torrent, never one torrent against another. In all else High and
+Low count as Normal, and "set Normal" in these docs means any of the three. A file set to Off isn't
 downloaded, and nothing is ever made at its path. One set Off whose bytes aren't at its path (deleted
 or moved away by hand, or in the Trash) shows none of it, and nothing of it is offered to peers; one
 changed since Phantom noted it shows only the pieces of it that still match. Either way its part of a

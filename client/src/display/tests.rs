@@ -310,7 +310,7 @@ fn statuses_priorities_adds_and_link_problems_have_their_words() {
     assert_eq!(status_reason("x", &again).as_deref(), Some("Couldn't check it: disk full"), "Phantom's part worded here");
     let full = Status::Error { failure: TorrentFailure::DiskFull };
     assert_eq!(status_reason("x", &full).as_deref(), Some("The disk is full: free some space, then Resume"));
-    assert_eq!(priority(Priority::Off), "Off");
+    assert_eq!(Priority::ALL.map(priority), ["High", "Normal", "Low", "Off"]);
     let new = Added { id: 3, name: Some("Big Buck Bunny".into()), already_existed: false };
     assert_eq!(added(&new), "Added Big Buck Bunny");
     assert_eq!(added_line(&new), "Added the torrent", "the name is the list's");
