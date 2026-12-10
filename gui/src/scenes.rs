@@ -49,17 +49,10 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("4");
     }),
     // The Files list with all four priorities (#10): the first file High, the second Off, the third
-    // Normal, the fourth Low. Only Off is muted.
+    // Normal, the fourth Low. Only Off is muted. A script right-clicks a file for the menu (✓ on its
+    // priority), or selects several first (no ✓ for a mix).
     ("files-priorities", |s| {
         priorities_demo(s);
-    }),
-    // The same with the first file selected and its menu open: ✓ on High. A selection of several
-    // files with different priorities (a script: click the first, shift-click the fourth, right-click)
-    // has no ✓.
-    ("files-priority-menu", |s| {
-        priorities_demo(s);
-        s.pane.files.select("0");
-        overlay::open_menu(s, menu::Open::File { at: (300.0, 330.0) });
     }),
     // Open with many torrents selected (more than 10): the dialog asks first.
     ("open-many", |s| {
