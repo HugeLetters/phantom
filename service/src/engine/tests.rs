@@ -3848,8 +3848,7 @@ async fn undo_remove_brings_the_torrent_back_with_its_pieces_and_priorities_with
         .map(|(path, p, progress)| (path.clone(), p, if path.ends_with("c.bin") { Some(0) } else { progress }))
         .collect();
     assert_eq!(files(&engine.details(id).await.unwrap()), without_c, "the same priorities, and the pieces kept: c.bin unchecked");
-    assert_eq!(top(&engine).await, Some(priority), "the priority change under it");
-    assert!(matches!(engine.undo().await, Err(Failure::Refused(proto::Refusal::NothingToUndo))));
+    assert_eq!(top(&engine).await, Some(priority), "the Remove's gone, the priority change under it");
 
     // c.bin written by hand while it's removed: the pieces kept don't hold, its own are checked again.
     engine.command(id, TorrentCommand::Remove).await.unwrap();

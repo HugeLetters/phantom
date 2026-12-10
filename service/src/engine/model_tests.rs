@@ -3631,6 +3631,11 @@ impl ReferenceStateMachine for EngineModel {
         let disk_before = model.disk;
         let (placed_before, undoes_a_place) = (model.placed, model.undo.last().is_some_and(|u| u.place.is_some()));
         let (folders_before, inodes_before) = (model.folder, model.inodes);
+        // The files at a pack's paths its torrent's notes name: its own (rule 1).
+        let own_before: BTreeSet<(usize, usize)> = (0..PACKS)
+            .flat_map(|k| (0..FILES).map(move |f| (k, f)))
+            .filter(|&(k, f)| model.pack_torrent_ref(k).is_some_and(|p| p.noted[f].names(model.inodes[k][f])))
+            .collect();
         if let Step::Burst(steps) = step {
             let mut trail = Vec::new();
             for step in steps {
@@ -3977,14 +3982,20 @@ impl ReferenceStateMachine for EngineModel {
             model.folder[k] = true;
         }
         // What Phantom promises of an undo: it never moves a file at a path it didn't take from the
-        // Trash (rule 9). (A rollback, of a Delete ⌘Z aborted, is the Delete's.)
+        // Trash (rule 9), but its torrent's own, which a Move to Trash's undo sends to the Trash (#1032).
+        // (A rollback, of a Delete ⌘Z aborted, is the Delete's.)
         // A Place's undo places files back, as a Place does (#358); a path is followed where an undo bringing
         // a torrent back places its files.
         if matches!(step, Step::Undo | Step::UndoCutShort) && model.answer != Answer::Pending && !undoes_a_place {
             for (k, f) in (0..PACKS).flat_map(|k| (0..FILES).map(move |f| (k, f))) {
                 let (disk, inodes) =
                     if model.placed[k][f] == placed_before[k][f] { (model.disk, model.inodes) } else { (model.aside, model.aside_inodes) };
-                if disk_before[k][f] != OnDisk::Absent && !rolled_back.contains(&(k, f)) {
+                let trashed = |inode: u32| {
+                    model.in_trash.iter().any(|t| t.pack == k && model.went[&t.n].files.iter().any(|&(g, i)| g == f && i == inode))
+                };
+                if own_before.contains(&(k, f)) && inodes[k][f] != inodes_before[k][f] {
+                    assert!(trashed(inodes_before[k][f]), "file {f} of pack {k}, the torrent's own, went to the Trash by {step:?}");
+                } else if disk_before[k][f] != OnDisk::Absent && !rolled_back.contains(&(k, f)) {
                     assert_eq!(
                         (disk[k][f] != OnDisk::Absent, inodes[k][f]),
                         (true, inodes_before[k][f]),
