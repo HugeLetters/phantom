@@ -142,7 +142,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
    **A priority change** is an undo of its own, one per command. Its undo sets each file it changed
    back to the priority it had, as you would. It never sets a file Normal over your own file at its
-   path: then it's refused ("something changed since"), and nothing is set.
+   path: then it's refused ("something changed since"), and nothing is set. While the torrent's
+   destination is away Phantom can't see what's at the path, so the undo goes through; when the
+   destination returns it checks what's there before using it (rule 10), and your file stays.
 
    **A crash in the middle of an action or an undo** drops, at the next start, the undo entries of
    the torrents it touched, and no others. Nothing of it is resumed or put back on the stack: what
