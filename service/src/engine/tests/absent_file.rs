@@ -98,7 +98,7 @@ async fn files_absent_as_its_destination_is_back_are_missing_files_and_nothing_m
         }
         assert_eq!(librqbit_torrent(&engine, id).await, added, "{case}: not added, so not checked and nothing made");
         for &f in &absent {
-            std::fs::write(file(dir, NAMES[f]), &own[f]).unwrap();
+            put_whole(dir, &file(dir, NAMES[f]), &own[f]);
         }
         let done = if paused { Status::Done { reached: None } } else { Status::Seeding };
         wait_for(&engine, id, done).await;

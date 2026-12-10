@@ -300,7 +300,7 @@ async fn the_rest_of_a_returned_torrent_is_checked_in_full_once_the_file_is_set_
         // (ADR 0015, rule 2).
         let mut a = std::fs::read(file(dir.path(), "a.bin")).unwrap();
         a[..PIECE].fill(0);
-        std::fs::write(file(dir.path(), "a.bin"), &a).unwrap();
+        edit_in_place(&file(dir.path(), "a.bin"), &a);
         let b = index_of(&engine, id, "b.bin").await;
         engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
         wait_for(&engine, id, Status::Downloading).await;
