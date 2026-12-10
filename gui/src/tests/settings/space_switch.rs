@@ -14,7 +14,7 @@ use crate::model::settings::{AppIcon, Side, shown_color};
 use crate::theme::icon::Tint;
 use crate::theme::oklab::{Gamut, Okhsl};
 use crate::theme::preset::{Appearance, Looks};
-use crate::theme::setting::{Rgb, Space};
+use crate::theme::setting::{Rgb, Space, Value};
 
 const TILE: &str = "tile";
 const SIDES: [Side; 3] = [Side::Both, Side::Only(Appearance::Light), Side::Only(Appearance::Dark)];
@@ -47,6 +47,8 @@ enum Step {
     /// The popup closed and opened again.
     Reopen,
     Undo,
+    /// Original (Customize) or Follow / Reset (the editor) pressed: the color is no longer set by hand.
+    Unset,
 }
 
 /// What a popup's parts show.
@@ -117,11 +119,22 @@ impl Popup {
         self.side.appearances().iter().map(|&half| of(half).expect("a color")).collect()
     }
 
+    /// Whether the color is set by hand: not Original, not Follow.
+    fn by_hand(self, d: &Desk) -> bool {
+        let half = self.side.appearances()[0];
+        match self.place {
+            Place::Customize => matches!(d.settings.state.app_icon.tint("phantom", half, TILE), Tint::Color(_)),
+            Place::Editor => matches!(d.main.state.looks.borrow().preset().get(half).settings.get("accent"), Some(Value::Color(Some(_)))),
+        }
+    }
+
     /// Does `step`; the color that's to show after it, where the step says, and the text.
     fn step(self, d: &mut Desk, step: &Step) -> Option<(Rgb, String)> {
         let was = self.shown(d).expect("the popup is open");
+        let hand = self.by_hand(d);
         match step {
             Step::Flip(times) => {
+                let before = self.colors(d)[0];
                 let mut space = was.space;
                 for _ in 0..*times {
                     space = if space == Space::Srgb { Space::P3 } else { Space::Srgb };
@@ -129,6 +142,11 @@ impl Popup {
                     d.settings.state.app_icon.hold_renders = false;
                     d.settings.state.app_icon.poll_drawn();
                     self.press(d, &self.key(&format!("-space-{name}")));
+                }
+                if !hand {
+                    // Original or Follow stays so (#1080): the switch only says how it's written.
+                    assert!(!self.by_hand(d), "a flip set {before:?} by hand");
+                    return Some((before, before.hex_in(space)));
                 }
                 let text = was.text.to_lowercase();
                 Some((Rgb::parse(&text, space).expect("the field holds a hex"), text))
@@ -165,6 +183,8 @@ impl Popup {
             Step::Reopen => {
                 let before = self.colors(d)[0];
                 let kept = Rgb::parse(&was.text, was.space) == Some(before);
+                // Not set by hand, and nothing typed: the field shows the color in the switch's space.
+                let untyped = !hand && was.text == before.hex_in(was.space);
                 match self.place {
                     Place::Customize => d.settings.update(|s, _| crate::model::settings::customize::close_picker(s)),
                     Place::Editor => d.settings.update(|s, _| crate::model::settings::close_picker(s)),
@@ -174,8 +194,16 @@ impl Popup {
                 // A hex left in the field is applied, in the space it was typed in.
                 let left = Rgb::parse(&was.text, was.space).unwrap_or(before);
                 assert!(rgb == before || (!kept && rgb == left), "closing it: {before:?} is {rgb:?}, {was:?}");
+                assert!(!untyped || (rgb == before && !self.by_hand(d)), "closing it untouched set {before:?} by hand: {rgb:?}, {was:?}");
                 self.press(d, &self.key("-swatch"));
                 Some((rgb, rgb.hex_in(rgb.space())))
+            }
+            Step::Unset => {
+                if hand {
+                    let name = if self.place == Place::Customize { "-original" } else { "-follow" };
+                    self.press(d, &self.key(name));
+                }
+                None
             }
             Step::Undo => {
                 d.settings.key(super::cmd('z'));
@@ -247,6 +275,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => ((unit(), unit()), unit(), any::<bool>()).prop_map(|(square, bar, drag)| Step::Pick { square, bar, drag }),
         1 => Just(Step::Reopen),
         1 => Just(Step::Undo),
+        1 => Just(Step::Unset),
     ]
 }
 
@@ -328,6 +357,41 @@ fn a_hex_that_rounds_stays_through_flips() {
         }
         for (want, color, text) in read {
             assert_eq!(want, Some((color, text.expect("open"))), "in {place:?}");
+        }
+    }
+}
+
+/// A flip of the switch on a color that's Original or Follow (#1080) only changes the space its hex
+/// is written in: the color stays so, no step of Undo; a hex typed then is read in that space, and
+/// closing the popup untouched leaves it so.
+#[test]
+fn a_flip_on_original_or_follow_sets_nothing_by_hand() {
+    for place in [Place::Customize, Place::Editor] {
+        for side in SIDES {
+            let popup = Popup { place, side };
+            let mut d = popup.open();
+            let color = popup.colors(&d)[0];
+            assert!(!popup.by_hand(&d), "{place:?} starts so");
+            for flip in 1..=3 {
+                popup.step(&mut d, &Step::Flip(1));
+                let shown = popup.shown(&d).expect("open");
+                let want = if flip % 2 == 1 { Space::P3 } else { Space::Srgb };
+                assert_eq!((shown.space, shown.text.as_str()), (want, color.hex_in(want).as_str()), "{place:?} {side:?}");
+                assert_eq!(popup.colors(&d)[0], color);
+                assert!(!popup.by_hand(&d), "flip {flip} in {place:?} {side:?}");
+                popup.agrees(&mut d, "flipped");
+            }
+            // Closed without typing or picking, on P3.
+            popup.step(&mut d, &Step::Flip(1));
+            popup.step(&mut d, &Step::Reopen);
+            assert!(!popup.by_hand(&d), "closed untouched in {place:?} {side:?}");
+            assert_eq!(popup.colors(&d)[0], color);
+            // A hex typed after a flip is read in the switch's space.
+            let mut d = popup.open();
+            popup.step(&mut d, &Step::Flip(1));
+            popup.step(&mut d, &Step::Type([0xff, 0x66, 0x0d], true));
+            assert!(popup.by_hand(&d));
+            assert_eq!(popup.colors(&d)[0], Rgb::DisplayP3([0xff, 0x66, 0x0d]), "in {place:?} {side:?}");
         }
     }
 }
