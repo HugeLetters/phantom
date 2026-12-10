@@ -153,7 +153,7 @@ impl Model {
     /// frame after its notice was told or the list closed, so one that's within two frames of
     /// running out may be either; then the bar says which, and the model follows it.
     fn reconcile(&mut self, shorts: &[String], step: &Step) {
-        let sure = |h: &Held| h.hi < Self::secs(&h.told);
+        let sure = |h: &Held| h.hi < Self::secs(&h.told) - 2.0 * super::FRAME;
         let gone = |h: &Held| h.lo >= Self::secs(&h.told) + 2.0 * super::FRAME;
         let held: Vec<Held> = std::mem::take(&mut self.told).into_iter().filter(|h| !gone(h)).collect();
         let mut kept = Vec::new();
@@ -1390,6 +1390,17 @@ fn the_model_times_a_receipt_from_when_its_undo_closed_the_list() {
     use Step::*;
     let go = Go { n: 0, all: false, delete: false };
     run(&[go.clone(), Press { n: 0 }, go.clone(), go.clone(), go.clone(), go.clone(), Z, Trash { n: 0 }, go.clone(), Z, go.clone(), Z, go]);
+}
+
+/// A notice whose clock may have run out by the step's last frame may be gone, the bar deciding
+/// (#1040): "Back in the list", told as its Undo closed the list, has been closed exactly 5 s at the
+/// last Remove's end, and the bar lets it go then, while the model's sum of frames made it a hair
+/// under 5 s and held it.
+#[test]
+fn a_receipt_at_exactly_its_time_may_be_gone() {
+    use Step::*;
+    let go = Go { n: 0, all: false, delete: false };
+    run(&[go.clone(), Press { n: 0 }, Awake, Awake, Awake, Awake, Awake, Trash { n: 0 }, Z, Z, go, Go { n: 0, all: true, delete: false }]);
 }
 
 /// The bar's Undo (#87): right after the newest notice's words, before the pill and ›, in the
