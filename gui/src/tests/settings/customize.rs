@@ -212,6 +212,22 @@ fn customize_shows_only_for_an_icon_with_settings() {
     assert!(!shown(&mut d, Some(Icons::One { icon: file_id(0) })), "an image added");
 }
 
+/// The preview of a tile past sRGB is drawn wide (#1029): rendered from the drawing's P3 bytes and
+/// shown as Display P3 pixels; an sRGB tile's stays sRGB's.
+#[test]
+fn a_p3_tiles_preview_is_drawn_as_display_p3() {
+    let mut icon = AppIcon::new(Some(manifest()), None, Looks::default().app_icons(), |_| {});
+    icon.load_images(Rc::new(rune::ImageCache::new(Arc::new(|| {}))));
+    let looks = Looks::default();
+    icon.set_tint("phantom", Appearance::Dark, TILE, Tint::Color(Rgb::DisplayP3([0xff, 0x66, 0x0d])));
+    icon.set_tint("phantom", Appearance::Light, TILE, Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0])));
+    icon.redraw(&looks);
+    settle(&mut icon);
+    let gamut = |half| icon.image_in("phantom", half).expect("drawn").pixels().gamut();
+    assert_eq!(gamut(Appearance::Dark), rune::ColorGamut::DisplayP3, "a P3 tile");
+    assert_eq!(gamut(Appearance::Light), rune::ColorGamut::Srgb, "an sRGB tile");
+}
+
 /// A fresh install's icon is Original in both halves: nothing is drawn, the row and tiles show the
 /// shipped picture itself, and nothing is kept. A tile color draws it (resvg) and shows that.
 #[test]
@@ -302,6 +318,60 @@ fn a_pick_sets_the_tile_by_hand_and_it_sticks() {
         serde_json::to_value(&kept[0]).unwrap(),
         serde_json::json!({"phantom": {"light": {"tile": {"srgb": rgb.srgb()}}, "dark": {"tile": {"srgb": [0x69, 0x33, 0xc2]}}}})
     );
+}
+
+/// The Tile's picker is the theme colors' (#1029): on a wide-color screen it's P3's with the
+/// `sRGB | P3` switch, a pick of a color only P3 has is stored as P3 and flips the switch, the same
+/// hex typed is read in the switch's space; the icon is drawn keeping P3. On an sRGB screen it
+/// has no switch and stores sRGB.
+#[test]
+fn the_tile_picker_reaches_p3_on_a_wide_screen() {
+    use crate::theme::oklab::Gamut;
+    use crate::theme::setting::Space;
+    let (mut d, _) = sheet(960.0);
+    let switch = |d: &Desk| d.settings.find("customize-tile-light-space").is_some();
+    press(&mut d, "customize-tile-light-swatch");
+    assert!(switch(&d), "the switch is there on a wide-color screen");
+    // Full saturation at a red hue is past sRGB: a P3 color, its P3 hex in the field.
+    let (x, y) = d.settings.find("customize-tile-light-square").expect("its square");
+    d.settings.pointer_down(x - 150.0, y - 60.0);
+    d.settings.pointer_up(x - 150.0, y - 60.0);
+    d.settle();
+    let (bx, by) = d.settings.find("customize-tile-light-bar").expect("its bar");
+    d.settings.pointer_down(bx, by - 80.0);
+    d.settings.pointer_up(bx, by - 80.0);
+    d.settle();
+    let Tint::Color(picked) = tint(&d, Appearance::Light) else { panic!("set by hand") };
+    assert!(matches!(picked, Rgb::DisplayP3(_)), "a color only P3 has is stored as P3: {picked:?}");
+    let picker = |d: &Desk| {
+        d.settings
+            .state
+            .sheet
+            .as_ref()
+            .and_then(|s| s.customize())
+            .and_then(|c| c.picker.as_ref().map(|p| (p.gamut, p.space, p.field.text.clone())))
+    };
+    assert_eq!(picker(&d), Some((Gamut::P3, Space::P3, picked.hex_in(Space::P3))), "the switch on P3, its hex");
+    assert!(
+        d.settings.state.app_icon.drawing("phantom", Appearance::Light).is_some_and(|svg| svg.contains("color(display-p3")),
+        "drawn keeping P3"
+    );
+    // The same text, flipped, is sRGB's: the color changes, the text doesn't.
+    let text = picked.hex_in(Space::P3);
+    press(&mut d, "customize-tile-light-space-srgb");
+    assert_eq!(tint(&d, Appearance::Light), Tint::Color(Rgb::parse(&text, Space::Srgb).unwrap()));
+    assert_eq!(picker(&d).map(|p| p.2), Some(text.clone()), "the text stays");
+    assert!(
+        d.settings.state.app_icon.drawing("phantom", Appearance::Light).is_some_and(|svg| !svg.contains("display-p3")),
+        "an sRGB tile is drawn as before"
+    );
+    // On an sRGB screen: no switch, sRGB.
+    d.settings.update(|s, _| {
+        crate::model::settings::to_screen(s, Gamut::Srgb);
+    });
+    d.settle();
+    assert!(!switch(&d), "no switch on an sRGB screen");
+    assert_eq!(picker(&d).map(|p| (p.0, p.1)), Some((Gamut::Srgb, Space::Srgb)));
 }
 
 /// The dock shows the tints kept: a pick in Customize, Escape and Cancel leave it as it was, Done
@@ -430,10 +500,19 @@ fn the_keyboard_reaches_and_presses_everything() {
     }
     key(&mut d, Key::Text(" ".into()));
     assert!(picker_open(&d), "Space opens the picker");
-    let mut stops = round(&mut d, 4);
+    let mut stops = round(&mut d, 5);
     let first = stops.iter().position(|k| k == "customize-tile-dark-square").unwrap_or_else(|| panic!("{stops:?}"));
     stops.rotate_left(first);
-    assert_eq!(stops, ["customize-tile-dark-square", "customize-tile-dark-bar", "customize-tile-dark", "customize-tile-dark-follow"]);
+    assert_eq!(
+        stops,
+        [
+            "customize-tile-dark-square",
+            "customize-tile-dark-bar",
+            "customize-tile-dark",
+            "customize-tile-dark-space-srgb",
+            "customize-tile-dark-follow"
+        ]
+    );
     while keyed(focus_path(&d.settings).unwrap_or_default()) != "customize-tile-dark-follow" {
         key(&mut d, Key::Tab);
     }

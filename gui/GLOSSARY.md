@@ -128,7 +128,7 @@ Light and a Dark value each, kept outside any Look Preset, as the App icon is. *
 the App icon's Edit… opens them while the icon shown has any. A color one is **Original** (the icon's
 own colors, the default: the shipped picture), **Follow the look** (neutral: the tile is the Background of the look that half
 shows, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom look is a light tile with a dark ghost in Light and the
-reverse in Dark; only when it's the icon's theme's) or set by hand in the color picker. The Dock shows them
+reverse in Dark; only when it's the icon's theme's) or set by hand in the color picker, the theme colors' own (P3 on a wide-color screen, with its `sRGB | P3` switch for the hex: **Hex space**). A tile past sRGB is drawn as Display P3: the Dock gets a Display P3-tagged image and the previews are drawn wide; Finder and the bundle never show a drawing, as before. The Dock shows them
 as kept: Customize's picks reach it on Done.
 Customize is laid out as the Look Preset editor is: a ☀ Light and a ☾ Dark column, a row for each setting, **joined**
 (one swatch for both halves) or **split** (one each), with the editor's Join or Split button, only while the same icon is in

@@ -471,7 +471,7 @@ fn refresh_field(s: &mut SettingsWindow, side: Side, key: &'static str) {
 /// The open picker follows the screen the window is on, as the window says it: the picker redraws
 /// when the window moves to a screen of another gamut. Whether it changed.
 pub fn follow_screen(s: &mut SettingsWindow) -> bool {
-    let open = s.sheet.as_ref().and_then(|sheet| sheet.editor()).is_some_and(|e| e.picker.is_some());
+    let open = s.sheet.as_ref().and_then(|sheet| sheet.editor()).is_some_and(|e| e.picker.is_some()) || super::customize::picking(s);
     match s.window.wide().filter(|_| open) {
         Some(wide) => to_screen(s, if wide { Gamut::P3 } else { Gamut::Srgb }),
         None => false,
@@ -486,6 +486,7 @@ pub fn to_screen(s: &mut SettingsWindow, gamut: Gamut) -> bool {
         return false;
     }
     s.screen = gamut;
+    super::customize::to_screen(s, gamut);
     let Some(sheet) = &mut s.sheet else { return true };
     let Some(preset) = sheet.target().and_then(|t| Presets::of(&s.looks.borrow(), &s.saved).get(t).cloned()) else { return true };
     let Some(editor) = sheet.editor_mut() else { return true };
@@ -507,7 +508,7 @@ pub fn to_screen(s: &mut SettingsWindow, gamut: Gamut) -> bool {
 
 /// The space the hex field of `rgb` is in on a screen of `gamut`: its own on a wide one, sRGB on
 /// an sRGB one, where everything is sRGB.
-fn space_on(gamut: Gamut, rgb: Rgb) -> Space {
+pub fn space_on(gamut: Gamut, rgb: Rgb) -> Space {
     match gamut {
         Gamut::P3 => rgb.space(),
         Gamut::Srgb => Space::Srgb,

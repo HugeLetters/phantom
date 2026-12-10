@@ -64,18 +64,36 @@ fn draw(values: &IconValues, look: Option<&Look>, half: Appearance) -> Option<St
     let eye = if follows { tile } else { mix(tile, Rgb::Srgb([0; 3]), if dark { 0.60 } else { 0.55 }) };
     Some(
         PICTURE
-            .replacen(TILE_TOP, &format!(r#"<stop offset="0" stop-color="{}"/>"#, top.hex()), 1)
-            .replacen(TILE_BOTTOM, &format!(r#"<stop offset="1" stop-color="{}"/></linearGradient>"#, bottom.hex()), 1)
-            .replacen(GHOST, &format!(r#"fill="{0}" stroke="{0}""#, ghost.hex()), 1)
-            .replace(EYE, &format!(r#"fill="{}"/>"#, eye.hex())),
+            .replacen(TILE_TOP, &format!(r#"<stop offset="0" stop-color="{}"/>"#, svg_color(top)), 1)
+            .replacen(TILE_BOTTOM, &format!(r#"<stop offset="1" stop-color="{}"/></linearGradient>"#, svg_color(bottom)), 1)
+            .replacen(GHOST, &format!(r#"fill="{0}" stroke="{0}""#, svg_color(ghost)), 1)
+            .replace(EYE, &format!(r#"fill="{}"/>"#, svg_color(eye))),
     )
 }
 
-/// `a` moved `t` of the way to `b`, byte by byte, as the mockups mixed them (a P3 color as it
-/// draws for now, clipped to sRGB).
+/// A color as the drawing writes it: `#rrggbb` for one in sRGB, CSS's `color(display-p3 r g b)`
+/// for one past it, which the drawing keeps ([`wide`](crate::platform::app_icon::wide::wide)).
+fn svg_color(rgb: Rgb) -> String {
+    match rgb {
+        Rgb::Srgb(_) => rgb.hex(),
+        Rgb::DisplayP3(bytes) => {
+            let [r, g, b] = bytes.map(|c| format!("{:.4}", f64::from(c) / 255.0).trim_end_matches('0').trim_end_matches('.').to_owned());
+            format!("color(display-p3 {r} {g} {b})")
+        }
+    }
+}
+
+/// `a` moved `t` of the way to `b`, byte by byte, as the mockups mixed them: in sRGB's bytes for
+/// two sRGB colors, in Display P3's when either is P3 (the mix of two colors only sRGB holds is
+/// sRGB's, as ever).
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    let (a, b) = (a.srgb(), b.srgb());
-    Rgb::Srgb(std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8))
+    let towards = |a: [u8; 3], b: [u8; 3]| -> [u8; 3] {
+        std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
+    };
+    match (a, b) {
+        (Rgb::Srgb(a), Rgb::Srgb(b)) => Rgb::Srgb(towards(a, b)),
+        (a, b) => Rgb::p3(towards(a.p3_bytes(), b.p3_bytes())),
+    }
 }
 
 #[cfg(test)]
@@ -94,6 +112,45 @@ mod tests {
         assert_eq!(PICTURE.matches(TILE_BOTTOM).count(), 1);
         assert_eq!(PICTURE.matches(GHOST).count(), 1);
         assert_eq!(PICTURE.matches(EYE).count(), 2);
+    }
+
+    /// A tile past sRGB is drawn keeping P3: its gradient's stops and the eyes mixed from it are
+    /// `color(display-p3 …)`, each in P3's bytes; one sRGB holds is drawn as ever.
+    #[test]
+    fn a_p3_tile_is_drawn_keeping_p3() {
+        let look = super::super::look(false);
+        let green = Rgb::DisplayP3([0, 255, 0]);
+        let svg = draw(&values(Tint::Color(green)), Some(&look), Appearance::Light).expect("drawn");
+        assert!(svg.contains(r#"<stop offset="0" stop-color="color(display-p3 "#), "the top stop: {svg}");
+        assert!(svg.contains(r#"<stop offset="1" stop-color="color(display-p3 "#), "the bottom stop");
+        let blue = draw(&values(Tint::Color(Rgb::Srgb([0x3f, 0x7e, 0xd0]))), Some(&look), Appearance::Light).expect("drawn");
+        assert!(!blue.contains("display-p3"), "an sRGB tile is as it was");
+        assert_eq!(mix(Rgb::Srgb([0, 0, 0]), Rgb::Srgb([255; 3]), 0.5), Rgb::Srgb([128; 3]), "two sRGB colors mix in sRGB");
+        assert_eq!(mix(green, Rgb::Srgb([0; 3]), 0.0), green, "a P3 end stays P3");
+        assert!(matches!(mix(green, Rgb::Srgb([0; 3]), 0.5), Rgb::DisplayP3(_)), "half-way to black is still past sRGB");
+    }
+
+    /// The Phantom icon with a P3 orange tile, as the Dock gets it: a PNG tagged Display P3 with the
+    /// orange's P3 bytes in its tile (`PHANTOM_DUMP_P3_PNG=<dir>` writes it for a look, to open on
+    /// a P3 screen).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_docks_png_of_a_p3_tile_is_tagged_display_p3() {
+        let look = super::super::look(false);
+        let svg = draw(&values(Tint::Color(Rgb::DisplayP3([0xff, 0x66, 0x0d]))), Some(&look), Appearance::Light).expect("drawn");
+        let png = crate::platform::app_icon::appkit::drawn_png(&svg, &rune::ImageCache::new(std::sync::Arc::new(|| {}))).expect("drawn");
+        if let Some(dir) = std::env::var_os("PHANTOM_DUMP_P3_PNG") {
+            std::fs::write(std::path::Path::new(&dir).join("dock-p3-tile.png"), &png).unwrap();
+        }
+        // The PNG's chunks, by type.
+        let mut chunks = Vec::new();
+        let mut at = 8;
+        while at + 8 <= png.len() {
+            let len = u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize;
+            chunks.push(String::from_utf8_lossy(&png[at + 4..at + 8]).into_owned());
+            at += 12 + len;
+        }
+        assert!(chunks.iter().any(|c| c == "iCCP" || c == "cICP"), "tagged: {chunks:?}");
     }
 
     #[test]

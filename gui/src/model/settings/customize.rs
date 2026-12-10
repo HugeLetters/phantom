@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use rune::TextEdit;
 
-use super::{Over, SettingsSheet, SettingsWindow, Side, follow_focus};
+use super::{Over, SettingsSheet, SettingsWindow, Side, follow_focus, space_on};
 use crate::changes::Was;
 use crate::theme::icon::{IconSettings, ThemeIcon, Tint, find, of_theme};
 use crate::theme::oklab::{Gamut, Okhsl};
@@ -39,6 +39,10 @@ pub struct TintPicker {
     pub key: &'static str,
     /// Where its markers are.
     pub at: Okhsl,
+    /// The gamut it's measured against: the screen's ([`SettingsWindow::screen`]).
+    pub gamut: Gamut,
+    /// The space its hex field is in, as the editor's picker's ([`super::ColorPicker::space`]).
+    pub space: Space,
     /// Its hex field: the color shown, or what's typed over it until it's applied.
     pub field: TextEdit,
     /// The icons' settings as a drag began: the drag is one step of Undo, from these, and one
@@ -148,10 +152,15 @@ pub fn open_picker(s: &mut SettingsWindow, half: Side, key: &'static str) {
     close_picker(s);
     let Some(icon) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).map(|c| c.icon) else { return };
     let Some(rgb) = shown_on(s, icon, half, key) else { return };
-    let mut field = TextEdit::new(rgb.hex());
+    if let Some(wide) = s.window.wide() {
+        s.screen = if wide { Gamut::P3 } else { Gamut::Srgb };
+    }
+    let gamut = s.screen;
+    let space = space_on(gamut, rgb);
+    let mut field = TextEdit::new(rgb.hex_in(space));
     field.focused = true;
     if let Some(open) = open_sheet(s) {
-        open.picker = Some(TintPicker { half, key, at: Okhsl::of_rgb(Gamut::Srgb, rgb), field, drag: None });
+        open.picker = Some(TintPicker { half, key, at: Okhsl::of_rgb(gamut, rgb), gamut, space, field, drag: None });
     }
 }
 
@@ -169,9 +178,10 @@ pub fn close_picker(s: &mut SettingsWindow) {
 /// there was a picker to take it.
 pub fn escape_picker(s: &mut SettingsWindow) -> bool {
     let Some((icon, half, key)) = picker(s) else { return false };
-    let shown = shown_on(s, icon, half, key).map(Rgb::hex).unwrap_or_default();
+    let shown = shown_on(s, icon, half, key);
     let open = open_sheet(s).expect("a picker is open");
     let picker = open.picker.as_mut().expect("a picker is open");
+    let shown = shown.map(|rgb| rgb.hex_in(picker.space)).unwrap_or_default();
     if picker.field.text != shown {
         picker.field = TextEdit::new(shown);
         picker.field.focused = true;
@@ -254,9 +264,14 @@ fn show_color(s: &mut SettingsWindow, at: Option<Okhsl>) {
     let Some((icon, half, key)) = picker(s) else { return };
     let rgb = shown_on(s, icon, half, key);
     if let (Some(picker), Some(rgb)) = (open_sheet(s).and_then(|o| o.picker.as_mut()), rgb) {
-        picker.at = at.unwrap_or_else(|| Okhsl::of_rgb(Gamut::Srgb, rgb));
+        // A pick sets the switch (P3 for a color only P3 has, else sRGB); a typed hex or an undo
+        // leaves it where it is.
+        picker.at = at.unwrap_or_else(|| Okhsl::of_rgb(picker.gamut, rgb));
+        if at.is_some() {
+            picker.space = space_on(picker.gamut, rgb);
+        }
         let focused = picker.field.focused;
-        picker.field = TextEdit::new(rgb.hex());
+        picker.field = TextEdit::new(rgb.hex_in(picker.space));
         picker.field.focused = focused;
     }
 }
@@ -283,11 +298,11 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
             if let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()) {
                 picker.drag = Some(tints);
             }
-            set(s, Tint::Color(Rgb::of(at.color())), Some(at));
+            set(s, Tint::Color(picked(s, at)), Some(at));
         }
-        Pick::Move(at) => set(s, Tint::Color(Rgb::of(at.color())), Some(at)),
+        Pick::Move(at) => set(s, Tint::Color(picked(s, at)), Some(at)),
         Pick::Up(at) => {
-            set(s, Tint::Color(Rgb::of(at.color())), Some(at));
+            set(s, Tint::Color(picked(s, at)), Some(at));
             // The drag ends: what it changed is one step.
             if let Some(was) = open_sheet(s).and_then(|o| o.picker.as_mut()).and_then(|p| p.drag.take())
                 && s.app_icon.tints != was
@@ -305,6 +320,48 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
     }
 }
 
+/// The color a pick at `at` stores, measured against the open picker's gamut.
+fn picked(s: &SettingsWindow, at: Okhsl) -> Rgb {
+    let gamut = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| c.picker.as_ref()).map_or(s.screen, |p| p.gamut);
+    at.rgb(gamut)
+}
+
+/// The `sRGB | P3` switch flipped by hand: the hex typed is read in `space` now, so the color
+/// changes and the text doesn't (text that's no hex is left as it is).
+pub fn set_space(s: &mut SettingsWindow, space: Space) {
+    let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()).filter(|p| p.gamut == Gamut::P3 && p.space != space) else { return };
+    picker.space = space;
+    let typed = picker.field.text.trim().to_ascii_lowercase();
+    if let Some(rgb) = Rgb::parse(&typed, space) {
+        set(s, Tint::Color(rgb), None);
+        if let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()) {
+            let focused = picker.field.focused;
+            picker.field = TextEdit::new(typed);
+            picker.field.focused = focused;
+        }
+    }
+}
+
+/// The window is on a screen of `gamut` now: the open picker is measured against it, its markers
+/// where the color it shows sits there and its switch where that leaves it. Nothing stored changes.
+pub(super) fn to_screen(s: &mut SettingsWindow, gamut: Gamut) {
+    let Some((icon, half, key)) = picker(s) else { return };
+    let Some(rgb) = shown_on(s, icon, half, key) else { return };
+    if let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()) {
+        picker.gamut = gamut;
+        picker.at = Okhsl::of_rgb(gamut, rgb);
+        picker.space = space_on(gamut, rgb);
+        let focused = picker.field.focused;
+        picker.field = TextEdit::new(rgb.hex_in(picker.space));
+        picker.field.focused = focused;
+    }
+}
+
+/// Whether a picker is open.
+pub(super) fn picking(s: &SettingsWindow) -> bool {
+    picker(s).is_some()
+}
+
 /// The picker's hex field, for its edits.
 pub fn field(s: &mut SettingsWindow) -> &mut TextEdit {
     let sheet = s.sheet.as_mut().expect("the sheet is open");
@@ -320,7 +377,8 @@ pub fn submit_hex(s: &mut SettingsWindow) {
     let Some((icon, half, key)) = picker(s) else { return };
     let shown = shown_on(s, icon, half, key);
     let Some(text) = open_sheet(s).and_then(|o| o.picker.as_ref()).map(|p| p.field.text.clone()) else { return };
-    match Rgb::parse(&text, Space::Srgb) {
+    let space = open_sheet(s).and_then(|o| o.picker.as_ref()).map_or(Space::Srgb, |p| p.space);
+    match Rgb::parse(&text, space) {
         Some(rgb) if Some(rgb) != shown => set(s, Tint::Color(rgb), None),
         _ => {
             let kept = s.app_icon.tint(icon, half.appearances()[0], key);

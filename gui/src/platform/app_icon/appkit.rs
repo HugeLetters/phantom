@@ -2,7 +2,8 @@
 //! `NSApplication.applicationIconImage`, and on the bundle through `NSWorkspace.setIcon`, which
 //! Finder, Spotlight, Launchpad and launchers read. Both are applied once the app finishes
 //! launching (AppKit shows the bundle's icon over an earlier one) and when the choice changes.
-//! An icon drawn from the tints kept ([`drawn`]) shows in the Dock alone, drawn at 1024 px off the
+//! An icon drawn from the tints kept ([`drawn`]) shows in the Dock alone (a drawing that keeps
+//! Display P3, [`super::wide`], as a PNG tagged Display P3), drawn at 1024 px off the
 //! main thread; the bundle keeps that icon's own picture.
 //! When the effective Appearance changes only the Dock swaps a pair's sides: the bundle keeps the
 //! side from launch, since each write is a main-thread stall of some 50-100 ms that rewrites the
@@ -31,6 +32,7 @@ use objc2_foundation::{
 
 use crate::settings::file;
 
+use super::wide::wide;
 use super::{BundleStep, Icon, Icons, Manifest, SETTING, WRITTEN, Written, bundle_of, bundle_step, custom_icon_data, fingerprint, resolve};
 
 struct State {
@@ -309,10 +311,13 @@ fn drawn_arrived(svg: String, png: Vec<u8>) {
 /// `svg` drawn [`DRAWN_PX`] pixels square with `cache`, as a PNG; `None` if it can't be drawn.
 /// Safe on any thread.
 pub(crate) fn drawn_png(svg: &str, cache: &rune::ImageCache) -> Option<Vec<u8>> {
-    let image = cache.svg(svg.as_bytes().to_vec(), DRAWN_PX as f32, 1.0);
+    // A drawing that keeps P3 is drawn as P3's bytes, and its PNG tagged Display P3, so the Dock
+    // shows the color as it is.
+    let wide = wide(svg);
+    let image = cache.svg(wide.as_deref().unwrap_or(svg).as_bytes().to_vec(), DRAWN_PX as f32, 1.0);
     image.wait().ok()?;
     let (w, h, rgba) = image.to_rgba()?;
-    png_of_rgba(w, h, &rgba)
+    png_of_rgba(w, h, &rgba, wide.is_some())
 }
 
 /// Runs work on the main thread, through libdispatch's main queue, which AppKit's run loop drains.
@@ -468,7 +473,9 @@ mod imageio {
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
+        pub static kCGColorSpaceDisplayP3: Ref;
         pub fn CGColorSpaceCreateDeviceRGB() -> Ref;
+        pub fn CGColorSpaceCreateWithName(name: Ref) -> Ref;
         pub fn CGDataProviderCreateWithCFData(data: Ref) -> Ref;
         pub fn CGImageCreate(
             width: usize,
@@ -535,8 +542,9 @@ mod imageio {
     }
 }
 
-/// `rgba`, `w` by `h` pixels, not premultiplied, as a PNG. Safe on any thread.
-pub(crate) fn png_of_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+/// `rgba`, `w` by `h` pixels, not premultiplied, as a PNG, tagged Display P3 if `p3` (the bytes
+/// are P3's, [`wide`]), else untagged. Safe on any thread.
+pub(crate) fn png_of_rgba(w: u32, h: u32, rgba: &[u8], p3: bool) -> Option<Vec<u8>> {
     use imageio::*;
     if rgba.len() != (w as usize) * (h as usize) * 4 {
         return None;
@@ -547,7 +555,7 @@ pub(crate) fn png_of_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     unsafe {
         let data = made.keep(CFDataCreateWithBytesNoCopy(std::ptr::null(), rgba.as_ptr(), rgba.len() as isize, kCFAllocatorNull));
         let provider = made.keep(CGDataProviderCreateWithCFData(data));
-        let space = made.keep(CGColorSpaceCreateDeviceRGB());
+        let space = made.keep(if p3 { CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3) } else { CGColorSpaceCreateDeviceRGB() });
         if provider.is_null() || space.is_null() {
             return None;
         }

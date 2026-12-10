@@ -1230,6 +1230,21 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::customize::open(s);
         split_open(s, preset::Appearance::Dark);
     }),
+    // A P3 orange past sRGB as Light's Tile, its picker open: P3's, the switch on P3 (#1029).
+    ("settings-customize-p3-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        tint(s, &[(preset::Appearance::Light, Tint::Color(P3_TILE))]);
+        model::settings::customize::open(s);
+        split_open(s, preset::Appearance::Light);
+    }),
+    // The same on an sRGB screen: the sRGB picker, the color at its nearest sRGB place.
+    ("settings-customize-p3-picker-srgb-screen", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        tint(s, &[(preset::Appearance::Light, Tint::Color(P3_TILE))]);
+        s.screen = theme::oklab::Gamut::Srgb;
+        model::settings::customize::open(s);
+        split_open(s, preset::Appearance::Light);
+    }),
     // The tile in a few colors set by hand, the same in both halves.
     ("settings-customize-orange", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -1584,6 +1599,9 @@ fn split_open(s: &mut SettingsWindow, half: preset::Appearance) {
 
 /// An orange past sRGB (a hex in P3's space), which only a wide-color screen shows.
 const P3_ORANGE: &str = "p3:#ff660d";
+
+/// An orange past sRGB for the scenes' Tile, which only a wide-color screen shows.
+const P3_TILE: theme::setting::Rgb = theme::setting::Rgb::DisplayP3([0xff, 0x66, 0x0d]);
 
 /// A blue for the scenes' Tile set by hand.
 const BLUE: theme::setting::Rgb = theme::setting::Rgb::Srgb([0x3f, 0x7e, 0xd0]);

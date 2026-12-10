@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 pub const SETTING: &str = "app_icon";
 
 pub mod loader;
+pub mod wide;
 
 /// The image file `id` names ([`FILE`]), read, and checked to decode as an image (a file's
 /// extension says nothing); its name is the file's, without the extension. Any size: it reads the

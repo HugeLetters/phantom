@@ -34,9 +34,10 @@ fn main() {}
 #[cfg(target_os = "macos")]
 fn main() {
     assert!(objc2::MainThreadMarker::new().is_some(), "not on the main thread");
-    let tests: [(&str, fn()); 6] = [
+    let tests: [(&str, fn()); 7] = [
         ("the_dock_shows_a_drawing_where_the_tints_draw_one", macos::the_dock_shows_a_drawing_where_the_tints_draw_one),
         ("a_drawing_becomes_a_1024_px_png", macos::a_drawing_becomes_a_1024_px_png),
+        ("a_p3_drawing_becomes_a_display_p3_png", macos::a_p3_drawing_becomes_a_display_p3_png),
         ("a_shown_key_is_no_key_of_the_menu", macos::a_shown_key_is_no_key_of_the_menu),
         ("the_standard_items_are_worded_greyed_and_left_out", macos::the_standard_items_are_worded_greyed_and_left_out),
         ("phantom_writes_the_bundle_icon_once_and_resets_only_its_own", macos::phantom_writes_the_bundle_icon_once_and_resets_only_its_own),
@@ -115,6 +116,34 @@ mod macos {
         // A PNG without a resolution is read at 72 dpi: a point per pixel.
         let size = image.size();
         assert_eq!((size.width, size.height), (1024.0, 1024.0));
+    }
+
+    /// A drawing that keeps Display P3 (`color(display-p3 …)`) is drawn as P3's bytes into a PNG
+    /// tagged Display P3, which AppKit reads as P3 and the Dock shows as it is (#1029); an sRGB one
+    /// stays untagged, as before.
+    pub fn a_p3_drawing_becomes_a_display_p3_png() {
+        use crate::app_icon::appkit::drawn_png;
+        let drawing = |fill: &'static str| {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" fill="{fill}"/></svg>"##
+            );
+            std::thread::spawn(move || drawn_png(&svg, &rune::ImageCache::new(std::sync::Arc::new(|| {})))).join().unwrap().expect("drawn")
+        };
+        // A chunk of the PNG by its type: the profile's is `iCCP` (its name is inside, compressed).
+        let has = |png: &[u8], what: &[u8; 4]| {
+            let mut at = 8;
+            while at + 8 <= png.len() {
+                if &png[at + 4..at + 8] == what {
+                    return true;
+                }
+                at += 12 + u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize;
+            }
+            false
+        };
+        let p3 = drawing("color(display-p3 0 1 0)");
+        assert!(has(&p3, b"iCCP"), "tagged with a profile (Display P3, as sips reads it)");
+        assert!(image(&p3).is_some(), "AppKit reads it");
+        assert!(!has(&drawing("#3f7ed0"), b"iCCP"), "an sRGB drawing is untagged, as before");
     }
 
     pub fn phantom_writes_the_bundle_icon_once_and_resets_only_its_own() {
