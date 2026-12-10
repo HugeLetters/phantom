@@ -677,6 +677,21 @@ fn goes(kind: &EventKind) -> bool {
     matches!(kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Metadata(_) | ModifyKind::Any))
 }
 
+/// Whether an event is worth gathering at all: not a read or a close (`Access`: inotify tells of
+/// every open of a watched folder, which the size checks make several times a second), and, off
+/// macOS, not a write (inotify's kinds are exact; FSEvents folds a removal into a write's flags,
+/// see [`gone`]). Nothing the watcher reports comes of these, and each would arm the timer.
+fn matters(event: &notify::Result<Event>) -> bool {
+    match event {
+        Ok(event) => match event.kind {
+            EventKind::Access(_) => false,
+            EventKind::Modify(ModifyKind::Data(_)) => cfg!(target_os = "macos"),
+            _ => true,
+        },
+        Err(_) => true,
+    }
+}
+
 /// Whether nothing is at `path` now. A path removed moments after it was made or written comes
 /// from FSEvents with the flags of all that, and it comes as a creation or a write
 /// ([`goes`] says no): a path that's gone is gone whatever the event's kind says. Only on macOS:
@@ -741,7 +756,7 @@ pub struct Watcher {
     /// What the thread has started watching, as [`Watching::folders`].
     #[cfg(all(test, not(target_os = "macos")))]
     folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
-    /// Every path an event came for, of any kind, after the watcher reported what went (so a test
+    /// Every path an event came for, of any kind [`matters`] gathers, after the watcher reported what went (so a test
     /// that sees a path here knows what the watcher reported before it has been sent on).
     #[cfg(test)]
     heard: Arc<Mutex<Vec<PathBuf>>>,
@@ -1043,7 +1058,14 @@ impl Watching {
             let Ok(real) = path.canonicalize() else { continue };
             if self.listener.is_none() {
                 let gathered = self.gathered.clone();
-                match RecommendedWatcher::new(move |event| gathered.push(event), notify::Config::default()) {
+                match RecommendedWatcher::new(
+                    move |event| {
+                        if matters(&event) {
+                            gathered.push(event)
+                        }
+                    },
+                    notify::Config::default(),
+                ) {
                     Ok(listener) => self.listened(Some(listener)),
                     // Tried again with the next set: the regular size check sends one.
                     Err(e) => {
@@ -1124,6 +1146,50 @@ mod tests {
             watcher.watch(BTreeMap::new());
             until(round, &|| !watcher.listening());
         }
+    }
+
+    /// The reporter sleeps with nothing gathered and wakes for the first event; it reports a batch
+    /// [`DEBOUNCE`] after its first event, with every event that came meanwhile, and none after
+    /// the watcher closes.
+    #[test]
+    fn events_are_reported_together_a_debounce_after_the_first() {
+        let gathered = Arc::<Gathered>::default();
+        let reporting = gathered.clone();
+        let reporter = std::thread::spawn(move || {
+            let mut batches = Vec::new();
+            while let Some(batch) = reporting.next() {
+                batches.push((std::time::Instant::now(), batch.len()));
+            }
+            batches
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        let event = || Ok(Event::new(EventKind::Remove(notify::event::RemoveKind::File)));
+        let first = std::time::Instant::now();
+        gathered.push(event());
+        std::thread::sleep(DEBOUNCE / 2);
+        gathered.push(event());
+        std::thread::sleep(DEBOUNCE * 2);
+        gathered.push(event());
+        std::thread::sleep(DEBOUNCE * 2);
+        gathered.close();
+        let batches = reporter.join().unwrap();
+        assert_eq!(batches.iter().map(|(_, n)| *n).collect::<Vec<_>>(), [2, 1]);
+        assert!(batches[0].0.duration_since(first) >= DEBOUNCE, "not before a debounce from the first");
+    }
+
+    /// Reads, closes and (off macOS) writes arm nothing; what can mean a path went does.
+    #[test]
+    fn only_events_that_can_matter_are_gathered() {
+        use notify::event::{AccessKind, AccessMode, CreateKind, DataChange, RemoveKind, RenameMode};
+        let of = |kind| matters(&Ok(Event::new(kind)));
+        assert!(!of(EventKind::Access(AccessKind::Open(AccessMode::Any))));
+        assert!(!of(EventKind::Access(AccessKind::Close(AccessMode::Write))));
+        assert_eq!(of(EventKind::Modify(ModifyKind::Data(DataChange::Any))), cfg!(target_os = "macos"));
+        assert!(of(EventKind::Create(CreateKind::File)));
+        assert!(of(EventKind::Remove(RemoveKind::File)));
+        assert!(of(EventKind::Modify(ModifyKind::Name(RenameMode::From))));
+        assert!(of(EventKind::Modify(ModifyKind::Metadata(notify::event::MetadataKind::Any))));
+        assert!(matters(&Err(notify::Error::generic("x"))));
     }
 
     fn found(path: PathBuf, size_bytes: u64, progress_bytes: u64) -> Found {
