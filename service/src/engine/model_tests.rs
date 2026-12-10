@@ -5859,8 +5859,9 @@ fn a_file_edited_after_an_undone_delete_then_a_restart_is_checked_at_the_start()
     let steps = [
         Add { pack: Some(1), paused: true },
         Add { pack: Some(0), paused: false },
-        Burst(vec![HoldTrash, Delete(1)]),
+        // Before the Delete: a priority change is on the stack, and the ⌘Z is the Delete's (#1032).
         SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Burst(vec![HoldTrash, Delete(1)]),
         Burst(vec![Undo, TrashFiles { id: 1, files: vec![0] }]),
         ReleaseTrash,
         Burst(vec![Edit { pack: 0, file: 1 }, Restart]),
