@@ -1,0 +1,21 @@
+name: Linux system packages
+description: >-
+  Installs the GUI's build libraries. `apt-get update` sometimes fetches only
+  packages.microsoft.com and none of the Ubuntu archive (#1015), so it is retried
+  until the packages can be found.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        pkgs=(libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+          libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config)
+        for attempt in 1 2 3 4 5; do
+          sudo apt-get update -o Acquire::Retries=3
+          # The Ubuntu archive is missing from a bad update: no candidate for the first package.
+          if apt-cache policy "${pkgs[0]}" | grep -q 'Candidate: [^(]'; then break; fi
+          [ "$attempt" = 5 ] && { echo "apt-get update never fetched the Ubuntu archive"; exit 1; }
+          echo "Ubuntu archive missing after update (try $attempt); retrying"
+          sleep $((attempt * 10))
+        done
+        sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 "${pkgs[@]}"
