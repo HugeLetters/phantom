@@ -194,7 +194,7 @@ impl Model {
                 UndoAction::TrashFiles { .. } => drop(self.gone.remove(&id)),
                 UndoAction::Remove | UndoAction::Delete => drop(self.rows.insert(id)),
                 // No act renames: the Rename's own tests are `tests/renaming.rs`.
-                UndoAction::Rename | UndoAction::PlaceFiles { .. } => {}
+                UndoAction::Rename | UndoAction::PlaceFiles { .. } | UndoAction::SetPriority { .. } => {}
             }
         }
         self.told.retain(|h| h.told != Told::Act(a));

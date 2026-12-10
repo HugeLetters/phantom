@@ -214,6 +214,22 @@ fn a_move_to_trash_says_how_many_files_moved() {
     assert_eq!(why.plain(), "Album\nNot in the Trash any more\n/d/Album/a.flac");
 }
 
+/// A priority change on the stack (#1032): Edit ▸ Undo names it, and its undo says the priorities are back.
+#[test]
+fn a_priority_change_is_named_in_the_undo_menu_and_its_undo_says_what_came_back() {
+    let undo = |count| Undoable {
+        seq: 1,
+        action: UndoAction::SetPriority { count },
+        torrents: vec![proto::Named { id: 3, name: "Album".into() }],
+    };
+    assert_eq!(undo_entry(&undo(1)), "Undo Priority Change of Album");
+    assert_eq!(undone_line(&undo(1)), "A file has its priority back");
+    assert_eq!(undone_line(&undo(2)), "2 files have their priorities back");
+    assert_eq!(undone(&undo(1)), "A file of Album has its priority back");
+    let (short, why) = cant_undo_line(&undo(1), &CantUndo::Changed);
+    assert_eq!((short.as_str(), why.plain().as_str()), ("Couldn't undo the Priority Change", "Album\nSomething changed since"));
+}
+
 /// What a Remove or a Rename lists carries no note: "Its files stay where they are" and "Its
 /// files have this name on disk now" went (rule 2); a Delete's files are in the Trash.
 #[test]

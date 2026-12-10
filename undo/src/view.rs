@@ -9,9 +9,11 @@
 //! | a Remove, a Delete | aborting | listed as it was, while what it did is rolled back |
 //! | a Move to Trash | queued, running | its files Off (they are already, once it's carried out) |
 //! | a Move to Trash | aborting | its files back to the priorities they had |
+//! | a priority change (#1032) | queued, running | done already, as a command is: its files' priorities set |
+//! | a priority change | aborting | as it is: what it changed is rolled back by its undo |
 //! | a Rename, or its undo | any | as it is: its name follows its files, once they're renamed |
 //! | an undo bringing its torrent back | any | listed as it was, until it's back |
-//! | an undo of a Move to Trash | any | its files back to the priorities they had |
+//! | an undo of a Move to Trash, or of a priority change | any | its files back to the priorities they had |
 //! | an undo's part, or an aborted action's that changed something | any, aborting | being put back: what it would do is refused, and nothing waits for it (#468); behind a Move of it, refused as the Move's (Moving) |
 //! | a Move waiting its turn (on no lane yet, or queued on its lane) | any | Waiting to move, its rates as they are (it runs meanwhile): its Move is refused, Cancel move is offered (#270); nothing else of it is shown done, as it's judged at its turn |
 //! | a command | queued, running | done already: its lifecycle as the command leaves it (a check due under way), a priority set |
@@ -63,6 +65,8 @@ pub enum Acting<'a> {
     Trashes { asked: &'a [usize], previous: Vec<(usize, Priority)> },
     /// A Rename (#331): as it is, Moving while it's renamed, with its new name once it is.
     Renames,
+    /// A priority change (#1032) of the files `asked`: done already, as the command is.
+    Sets { asked: &'a [usize], priority: Priority },
 }
 
 /// What an undo on a torrent's lane is to its row.
@@ -70,7 +74,7 @@ pub enum Acting<'a> {
 pub enum Undoing<'a> {
     /// It brings its torrent back: listed as it `was` (if kept) until it's back.
     BringsBack { was: Option<Was<'a>> },
-    /// It puts back a Move to Trash: its files get the priorities `previous`.
+    /// It puts back a Move to Trash, or a priority change: its files get the priorities `previous`.
     Restores { previous: Vec<(usize, Priority)> },
     /// It renames its torrent back: as it is.
     Renames,
@@ -109,7 +113,11 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
                         set(&mut shown, asked.iter().map(|i| (*i, Priority::Off)))
                     }
                     (Acting::Trashes { previous, .. }, StepPhase::Aborting) => set(&mut shown, previous),
-                    (Acting::Renames, StepPhase::Queued | StepPhase::Running | StepPhase::Aborting) => {}
+                    (Acting::Sets { asked, priority }, StepPhase::Queued | StepPhase::Running) => {
+                        done(&mut shown, &TorrentCommand::SetPriority { files: asked.to_vec(), priority })
+                    }
+                    (Acting::Renames, StepPhase::Queued | StepPhase::Running | StepPhase::Aborting)
+                    | (Acting::Sets { .. }, StepPhase::Aborting) => {}
                 },
                 // Its part here is over while others run: aborted, it's rolled back here too.
                 (Some(Part::Over(Some(entry))), StepPhase::Aborting) => undo(&mut shown, torrents.undoing(entry)),
@@ -127,22 +135,7 @@ pub fn shown<'a, R, E, T: Torrents<R, E>>(torrents: &'a T, machine: &'a Machine<
             // its client hears why.
             // A Move at its turn that hasn't started is judged then: nothing of it is done yet.
             (What::Command(_), StepPhase::Queued) if step.alone() => {}
-            (What::Command(command), StepPhase::Queued | StepPhase::Running) => {
-                if let Some(shown) = &mut shown {
-                    if let Some(mut next) = shown.state.as_ref().and_then(|s| lifecycle::decide(s, &Event::Command(command.action())).ok())
-                    {
-                        // A check due is under way as soon as it runs: the adapter hands it to
-                        // librqbit then. So it can be cancelled, as it shows.
-                        if let lifecycle::Phase::CheckDue { was } = next.phase {
-                            next.phase = lifecycle::Phase::Checking { was };
-                        }
-                        shown.state = Some(next);
-                    }
-                    if let TorrentCommand::SetPriority { files, priority } = command {
-                        shown.priorities.extend(files.iter().map(|i| (*i, *priority)));
-                    }
-                }
-            }
+            (What::Command(command), StepPhase::Queued | StepPhase::Running) => done(&mut shown, command),
             (What::Command(_), StepPhase::Aborting) => {}
         }
     }
@@ -256,6 +249,22 @@ pub fn seen_as(mut info: TorrentInfo, state: Option<&State>) -> TorrentInfo {
         info.actions = state.actions();
     }
     info
+}
+
+/// What a command does to the row, shown done already: the lifecycle it leaves, the priorities it sets.
+fn done(shown: &mut Option<Shown<'_>>, command: &TorrentCommand) {
+    let Some(shown) = shown else { return };
+    if let Some(mut next) = shown.state.as_ref().and_then(|s| lifecycle::decide(s, &Event::Command(command.action())).ok()) {
+        // A check due is under way as soon as it runs: the adapter hands it to librqbit then. So it
+        // can be cancelled, as it shows.
+        if let lifecycle::Phase::CheckDue { was } = next.phase {
+            next.phase = lifecycle::Phase::Checking { was };
+        }
+        shown.state = Some(next);
+    }
+    if let TorrentCommand::SetPriority { files, priority } = command {
+        shown.priorities.extend(files.iter().map(|i| (*i, *priority)));
+    }
 }
 
 /// What an undo of a part does to the row: back as it was until it's back, or its files' priorities.

@@ -3817,7 +3817,8 @@ async fn undo_remove_brings_the_torrent_back_with_its_pieces_and_priorities_with
     let c_index = index_of(&engine, id, "c.bin").await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
     let before = engine.details(id).await.unwrap();
-    assert_eq!(top(&engine).await, None);
+    let priority = undoable(proto::UndoAction::SetPriority { count: 1 }, id, "pack");
+    assert_eq!(top(&engine).await, Some(priority.clone()), "a priority change is a step of its own (#1032)");
 
     engine.command(id, TorrentCommand::Remove).await.unwrap();
     assert!(!session.join(format!("{hash}.bitv")).exists(), "librqbit deletes the pieces with the torrent");
@@ -3847,7 +3848,7 @@ async fn undo_remove_brings_the_torrent_back_with_its_pieces_and_priorities_with
         .map(|(path, p, progress)| (path.clone(), p, if path.ends_with("c.bin") { Some(0) } else { progress }))
         .collect();
     assert_eq!(files(&engine.details(id).await.unwrap()), without_c, "the same priorities, and the pieces kept: c.bin unchecked");
-    assert_eq!(top(&engine).await, None);
+    assert_eq!(top(&engine).await, Some(priority), "the priority change under it");
     assert!(matches!(engine.undo().await, Err(Failure::Refused(proto::Refusal::NothingToUndo))));
 
     // c.bin written by hand while it's removed: the pieces kept don't hold, its own are checked again.
@@ -6094,6 +6095,7 @@ mod start;
 mod stop_adds;
 mod stubs;
 mod undo_place;
+mod undo_priority;
 mod watching;
 
 /// A .torrent that can't be read at a start keeps its torrent (#244's review): listed under its id,
@@ -6367,40 +6369,6 @@ async fn a_move_to_trash_does_nothing_for_a_file_not_on_disk() {
     let trashed = std::fs::read_dir(dir.path().join("trash")).unwrap().count();
     assert_eq!(trashed, 2, "b.bin once, a.bin once");
     engine.stop().await;
-}
-
-/// ADR 0015, Q3: a file a Move to Trash took, set Normal again, is made at its path and downloaded
-/// there. ⌘Z leaves that new download alone (something else at its path), the old copy stays in the
-/// Trash and the undo says so, the file keeps its priority now (Normal), and the torrent is checked.
-/// Set Off before the move or not.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_leaves_a_new_download_and_the_old_copy_in_the_trash() {
-    for off in [false, true] {
-        let dir = temp();
-        let engine = engine(dir.path()).await;
-        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
-        wait_for(&engine, id, Status::Seeding).await;
-        let b = index_of(&engine, id, "b.bin").await;
-        let path = file(dir.path(), "b.bin");
-        let old = std::fs::read(&path).unwrap();
-        if off {
-            engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
-        }
-        engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
-        engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Normal }).await.unwrap();
-        until(&engine, id, |s| *s == Status::Downloading).await;
-        assert!(eventually(10, || path.exists()).await, "made again at its path");
-        assert_eq!(stayed_of(engine.undo().await), [("b.bin".to_owned(), proto::Stayed::Taken)], "off: {off}");
-        assert_ne!(std::fs::read(&path).unwrap(), old, "the new download stays (off: {off})");
-        let trashed: Vec<Vec<u8>> =
-            std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();
-        assert_eq!(trashed, [old], "the old copy stays in the Trash");
-        until(&engine, id, |s| *s != Status::Checking).await;
-        assert_eq!(engine.details(id).await.unwrap().files[b].priority, Priority::Normal, "off: {off}");
-        assert_eq!(find(&engine, id).await.status, Status::Downloading);
-        assert!(stack(&engine).await.is_empty());
-        engine.stop().await;
-    }
 }
 
 /// #643: a stop, or a kill as a crash would, answers once the engine's connection to the records is

@@ -350,17 +350,22 @@ fn on_the_way(destination: &Path, path: &Path) -> bool {
 /// and never through a symbolic link; left alone where it's back already; a folder whose path holds
 /// another merged into it, each of its files and folders an item of its own; else it stays where it
 /// is. Never fails whole and never takes anything back to the Trash, so running it again, after a
-/// crash, does only what's left. What it did with each, the items a merge met among them.
-pub fn put_back(items: &[Trashed], destination: &Path, trash: &Trash) -> Vec<(Trashed, Item)> {
+/// crash, does only what's left. An item whose path is taken asks `clear` first, which may send
+/// what's there to the Trash and say so (a Move to Trash's undo: its torrent's own file, #1032); then
+/// it's judged again. What it did with each, the items a merge met among them.
+pub fn put_back(items: &[Trashed], destination: &Path, trash: &Trash, clear: &dyn Fn(&Path) -> bool) -> Vec<(Trashed, Item)> {
     let mut done = Vec::new();
     for item in items.iter().rev() {
-        put_back_one(item, destination, trash, &mut done);
+        put_back_one(item, destination, trash, clear, &mut done);
     }
     done
 }
 
-fn put_back_one(item: &Trashed, destination: &Path, trash: &Trash, done: &mut Vec<(Trashed, Item)>) {
-    let (in_trash, at) = judge(item, destination);
+fn put_back_one(item: &Trashed, destination: &Path, trash: &Trash, clear: &dyn Fn(&Path) -> bool, done: &mut Vec<(Trashed, Item)>) {
+    let (in_trash, mut at) = judge(item, destination);
+    if (in_trash, at) == (InTrash::AsItWent, AtPath::Other) && clear(&item.from) {
+        at = judge(item, destination).1;
+    }
     let what = match (::undo::item(in_trash, at), &item.to) {
         (Item::PutBack, Some(to)) => {
             let given = make_way(&item.from, destination).and_then(|()| trash.give_back(to, &item.from));
@@ -376,7 +381,7 @@ fn put_back_one(item: &Trashed, destination: &Path, trash: &Trash, done: &mut Ve
             for path in inside {
                 let Some(name) = path.file_name() else { continue };
                 let child = Trashed { from: item.from.join(name), seen: identity(&path), to: Some(path) };
-                put_back_one(&child, destination, trash, done);
+                put_back_one(&child, destination, trash, clear, done);
             }
             Item::Merge
         }
@@ -767,7 +772,7 @@ mod tests {
             let mut told = Vec::new();
             let carried = carry_out(&plan(&location, &files, t.single), &trash, |m| told.push(m.clone()));
             prop_assert_eq!(&told, &carried.moved, "told of each item as it went");
-            let done = put_back(&carried.moved, root.path(), &trash);
+            let done = put_back(&carried.moved, root.path(), &trash, &|_| false);
             prop_assert!(done.iter().all(|(_, i)| *i == Item::PutBack), "{:?}", done);
             prop_assert_eq!(done.len(), carried.moved.len());
             prop_assert_eq!(contents(root.path()), before);
@@ -787,9 +792,9 @@ mod tests {
             prop_assume!(!moved.is_empty());
             // Newest first: the last k went back before the crash.
             let k = cut.index(moved.len() + 1);
-            let first = put_back(&moved[moved.len() - k..], root.path(), &trash);
+            let first = put_back(&moved[moved.len() - k..], root.path(), &trash, &|_| false);
             prop_assert!(first.iter().all(|(_, i)| *i == Item::PutBack));
-            let again = did(&put_back(&moved, root.path(), &trash));
+            let again = did(&put_back(&moved, root.path(), &trash, &|_| false));
             for (n, item) in moved.iter().enumerate() {
                 let want = if n >= moved.len() - k { Item::LeftAlone } else { Item::PutBack };
                 prop_assert_eq!(&again[&item.from], &want, "{}", item.from.display());
@@ -810,7 +815,7 @@ mod tests {
             let taken = &moved[pick.index(moved.len())];
             write(&taken.from);
             std::fs::write(&taken.from, b"mine").unwrap();
-            let done = did(&put_back(&moved, root.path(), &trash));
+            let done = did(&put_back(&moved, root.path(), &trash, &|_| false));
             prop_assert_eq!(&done[&taken.from], &Item::Stays(Stayed::Taken));
             prop_assert_eq!(std::fs::read(&taken.from).unwrap(), b"mine".to_vec());
             prop_assert!(taken.to.as_ref().unwrap().exists(), "it's still in the trash");
@@ -836,7 +841,7 @@ mod tests {
             } else {
                 std::fs::write(&to, b"another").unwrap();
             }
-            let done = did(&put_back(&moved, root.path(), &trash));
+            let done = did(&put_back(&moved, root.path(), &trash, &|_| false));
             prop_assert_eq!(&done[&swapped.from], &Item::Stays(Stayed::Emptied));
             prop_assert!(std::fs::symlink_metadata(&swapped.from).is_err(), "nothing is put at its path");
             prop_assert!(to.exists(), "what's in the trash now stays there");
@@ -856,7 +861,7 @@ mod tests {
             std::fs::create_dir(&elsewhere).unwrap();
             std::fs::rename(&location, root.path().join("was-pack")).unwrap();
             std::os::unix::fs::symlink(&elsewhere, &location).unwrap();
-            let done = put_back(&moved, root.path(), &trash);
+            let done = put_back(&moved, root.path(), &trash, &|_| false);
             prop_assert!(done.iter().all(|(_, i)| *i == Item::Stays(Stayed::NotAFolder)), "{:?}", done);
             prop_assert!(tree(&elsewhere).is_empty(), "nothing behind the link: {:?}", tree(&elsewhere));
         }
@@ -878,14 +883,14 @@ mod tests {
         write(&pack.join("a"));
         std::fs::write(pack.join("a"), b"mine").unwrap();
         write(&pack.join("theirs"));
-        let done = did(&put_back(&moved, root.path(), &trash));
+        let done = did(&put_back(&moved, root.path(), &trash, &|_| false));
         assert_eq!(done[&pack], Item::Merge);
         assert_eq!(done[&pack.join("a")], Item::Stays(Stayed::Taken));
         assert_eq!(done[&pack.join("sub")], Item::PutBack);
         assert_eq!(std::fs::read(pack.join("a")).unwrap(), b"mine");
         assert!(pack.join("sub/b").exists() && pack.join("theirs").exists());
         assert!(moved[0].to.as_ref().unwrap().join("a").exists(), "the clashing file is still in the trash");
-        let again = did(&put_back(&moved, root.path(), &trash));
+        let again = did(&put_back(&moved, root.path(), &trash, &|_| false));
         assert_eq!(again[&pack.join("a")], Item::Stays(Stayed::Taken));
         assert!(!again.contains_key(&pack.join("sub")), "what merged in left the trash");
     }
@@ -910,7 +915,7 @@ mod tests {
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
         let moved = carry_out(&plan(&file, std::slice::from_ref(&file), true), &trash, |_| {}).moved;
         let racing: Trash = Arc::new(Races(trash));
-        let done = put_back(&moved, root.path(), &racing);
+        let done = put_back(&moved, root.path(), &racing, &|_| false);
         assert!(matches!(&done[..], [(_, Item::Stays(Stayed::Failed { .. }))]), "{done:?}");
         assert_eq!(std::fs::read(&file).unwrap(), b"mine", "what was put there stays");
         assert!(moved[0].to.as_ref().unwrap().exists(), "and the item stays in the trash");
@@ -927,7 +932,7 @@ mod tests {
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
         let moved = carry_out(&plan(&destination.join("pack"), &files, false), &trash, |_| {}).moved;
         std::fs::remove_dir_all(&destination).unwrap();
-        let done = put_back(&moved, &destination, &trash);
+        let done = put_back(&moved, &destination, &trash, &|_| false);
         assert!(done.iter().all(|(_, i)| matches!(i, Item::Stays(Stayed::Failed { .. }))), "{done:?}");
         assert!(!destination.exists());
     }
@@ -1004,7 +1009,7 @@ mod tests {
             assert_ne!(old_to, new_to);
             assert_eq!(std::fs::read(&old_to).unwrap(), b"old");
             assert_eq!(std::fs::read(&new_to).unwrap(), b"new");
-            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system());
+            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system(), &|_| false);
             assert_eq!(back, vec![(older, Item::PutBack)]);
             assert_eq!(std::fs::read(&file).unwrap(), b"old");
             assert!(!sandbox.lists(&old_to, &file), "what's back isn't listed");

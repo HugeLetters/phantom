@@ -30,6 +30,8 @@ pub(super) struct Run {
     pub rename: Option<(String, Option<proto::Answered>)>,
     /// A Place's new paths (#358), and what its clash dialog answered.
     pub place: Option<(BTreeMap<usize, proto::FilePath>, Option<proto::Answered>)>,
+    /// A priority change's priority (#1032), for the files `asked`.
+    pub setting: Option<Priority>,
 }
 
 /// As the engine's: ⌘Z waits for a Move to Trash still running (ADR 0015).
@@ -78,7 +80,7 @@ pub(super) struct Batch {
 fn leaves(action: UndoAction) -> bool {
     match action {
         UndoAction::Remove | UndoAction::Delete => true,
-        UndoAction::TrashFiles { .. } | UndoAction::Rename | UndoAction::PlaceFiles { .. } => false,
+        UndoAction::TrashFiles { .. } | UndoAction::Rename | UndoAction::PlaceFiles { .. } | UndoAction::SetPriority { .. } => false,
     }
 }
 
@@ -168,11 +170,12 @@ impl MemoryService {
             TorrentCommand::TrashFiles { files } => Some((UndoAction::TrashFiles { count: files.len() }, files.clone())),
             TorrentCommand::Rename { .. } => Some((UndoAction::Rename, Vec::new())),
             TorrentCommand::PlaceFiles { to, .. } => Some((UndoAction::PlaceFiles { count: to.len() }, Vec::new())),
+            // A step of its own on the stack, as the engine's (#1032).
+            TorrentCommand::SetPriority { files, .. } => Some((UndoAction::SetPriority { count: files.len() }, files.clone())),
             TorrentCommand::Pause
             | TorrentCommand::Resume
             | TorrentCommand::Check
             | TorrentCommand::CancelCheck
-            | TorrentCommand::SetPriority { .. }
             | TorrentCommand::Move { .. }
             | TorrentCommand::CancelMove
             | TorrentCommand::Replace => None,
@@ -193,9 +196,13 @@ impl MemoryService {
                     TorrentCommand::PlaceFiles { to, clash } => Some((to.clone(), clash.clone())),
                     _ => None,
                 };
+                let setting = match &command {
+                    TorrentCommand::SetPriority { priority, .. } => Some(*priority),
+                    _ => None,
+                };
                 let parts = doing
                     .iter()
-                    .map(|&id| (id, Run { rename: rename.clone(), place: place.clone(), ..self.run(id, action, asked.clone()) }))
+                    .map(|&id| (id, Run { rename: rename.clone(), place: place.clone(), setting, ..self.run(id, action, asked.clone()) }))
                     .collect();
                 self.decide(Observed::Arrived { seq: 0, what: Arrival::Action(parts) });
                 let seq = self.undo.last_seq();
@@ -220,7 +227,7 @@ impl MemoryService {
         if let Some(info) = self.listed(id) {
             left.info = TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info };
         }
-        Run { action, left, asked, previous: Vec::new(), rename: None, place: None }
+        Run { action, left, asked, previous: Vec::new(), rename: None, place: None, setting: None }
     }
 
     pub(super) fn decide(&mut self, observed: Observed<Run, Left, TorrentCommand>) {
@@ -320,6 +327,11 @@ impl MemoryService {
                         let (to, clash) = run.place.clone().unwrap_or_default();
                         return self.placed(seq, id, &to, clash.as_ref(), now);
                     }
+                    // Set as it starts, as the command is.
+                    UndoAction::SetPriority { .. } => {
+                        let (asked, setting) = (run.asked.clone(), run.setting);
+                        return self.priority_set(seq, id, &asked, setting);
+                    }
                 },
                 Some(Part::Over(_)) | None => return,
             },
@@ -388,8 +400,8 @@ impl MemoryService {
                         };
                         (how, failed)
                     }
-                    // Over as it started (`renamed`).
-                    UndoAction::Rename => return,
+                    // Over as it started (`renamed`, `priority_set`).
+                    UndoAction::Rename | UndoAction::SetPriority { .. } => return,
                     // Its files placed as it started: its move's time is over (`placed`).
                     UndoAction::PlaceFiles { .. } => match self.place_over(seq, id) {
                         Some(ended) => ended,
@@ -517,6 +529,31 @@ impl MemoryService {
             }
             Ok(None) => (Observed::Finished(seq, id, None), None),
             Err(why) => (Observed::Failed(seq, id), refused(why)),
+        };
+        self.ended(seq, id, how, failed, aborted);
+    }
+
+    /// A priority change, step `seq`'s part on torrent `id` (#1032): its files `asked` set to `setting`
+    /// now, as the command is, or why not; what it changed is on the stack, as the engine's.
+    fn priority_set(&mut self, seq: u64, id: TorrentId, asked: &[usize], setting: Option<Priority>) {
+        let aborted = self.undo.step(seq).is_some_and(|s| s.phase == StepPhase::Aborting);
+        let Some(priority) = setting else { return self.ended(seq, id, Observed::Failed(seq, id), None, aborted) };
+        let previous: Vec<(usize, Priority)> = self
+            .files
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .filter(|f| asked.contains(&f.index) && f.priority != priority)
+            .map(|f| (f.index, f.priority))
+            .collect();
+        let failed = self.command_now(id, &TorrentCommand::SetPriority { files: asked.to_vec(), priority });
+        let how = match (&failed, previous.is_empty()) {
+            (Some(_), _) => Observed::Failed(seq, id),
+            (None, true) => Observed::Finished(seq, id, None),
+            (None, false) => {
+                let action = UndoAction::SetPriority { count: previous.len() };
+                Observed::Finished(seq, id, Some(Left { priorities: Some(previous), ..self.keep(id, action) }))
+            }
         };
         self.ended(seq, id, how, failed, aborted);
     }
@@ -693,6 +730,10 @@ impl view::Torrents<Run, Left> for MemoryService {
     fn acting<'a>(&'a self, run: &'a Run) -> view::Acting<'a> {
         match (leaves(run.action), run.action) {
             (_, UndoAction::Rename | UndoAction::PlaceFiles { .. }) => view::Acting::Renames,
+            (_, UndoAction::SetPriority { .. }) => match run.setting {
+                Some(priority) => view::Acting::Sets { asked: &run.asked, priority },
+                None => view::Acting::Renames,
+            },
             (true, _) => {
                 view::Acting::Leaves { was: Some(view::Was { info: &run.left.info, state: Some(run.left.machine.state.clone()) }) }
             }
@@ -701,6 +742,9 @@ impl view::Torrents<Run, Left> for MemoryService {
     }
 
     fn undoing<'a>(&'a self, left: &'a Left) -> view::Undoing<'a> {
+        if let Some(previous) = &left.priorities {
+            return view::Undoing::Restores { previous: previous.clone() };
+        }
         match (&left.trashed, &left.renamed) {
             (_, Some(_)) => view::Undoing::Renames,
             _ if left.placed.is_some() => view::Undoing::Renames,

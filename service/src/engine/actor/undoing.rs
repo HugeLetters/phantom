@@ -78,7 +78,11 @@ impl Actor {
                 // Listed as before its first Delete: a partial one's, if it takes its place.
                 let partial = self.steps.machine().stack().iter().filter_map(|p| p.done.as_ref()?.get(&id)).find_map(|e| match e.action {
                     UndoAction::Delete => e.listed.clone(),
-                    UndoAction::Remove | UndoAction::TrashFiles { .. } | UndoAction::Rename | UndoAction::PlaceFiles { .. } => None,
+                    UndoAction::Remove
+                    | UndoAction::TrashFiles { .. }
+                    | UndoAction::Rename
+                    | UndoAction::PlaceFiles { .. }
+                    | UndoAction::SetPriority { .. } => None,
                 });
                 let partial = partial.or_else(|| self.action_part(seq?, id)?.listed.clone());
                 Some(Entry { action: UndoAction::Delete, name, info_hash: hash, id, back, put_back, listed: partial })
@@ -230,6 +234,18 @@ impl Actor {
             let was = was.clone();
             return self.start_place(id, was, None, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
+        // A priority change's sets the priorities back, as the command does (#1032): nothing to put back
+        // from the Trash, and nothing waits for the torrent to start.
+        if let Back::Priorities { previous } = &entry.back {
+            let answer = self.priorities_back(id, previous).await.map(|()| (entry.undoable(of), Vec::new()));
+            let answer = answer.map_err(|why| refused(entry.undoable(of), why));
+            let over = match &answer {
+                Ok(_) => Over::Back(Vec::new()),
+                Err(failure) => Over::Refused(failure.cant_undo()),
+            };
+            let ended = self.end(seq, id, over);
+            return self.answer_step(ended, super::steps::Outcome::Undone(answer));
+        }
         // Kept for it from before it's checked till it's over, whatever comes meanwhile (#371).
         self.reserve(&entry);
         // A file its storage made since it last asked (a stub a write made of a trashed file) is
@@ -303,7 +319,11 @@ impl Actor {
     fn can_undo(&self, entry: &Entry) -> Result<(), CantUndo> {
         let kept = match &entry.back {
             Back::Gone { source: Source::Stash(stash), .. } | Back::InList { stash } => Some(stash),
-            Back::Gone { source: Source::Magnet(_), .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => None,
+            Back::Gone { source: Source::Magnet(_), .. }
+            | Back::Files { .. }
+            | Back::Renamed { .. }
+            | Back::Placed { .. }
+            | Back::Priorities { .. } => None,
         };
         if kept.is_some_and(|stash| !stash.readable()) {
             return Err(CantUndo::NotKept);
@@ -346,7 +366,7 @@ impl Actor {
                 Some((_, _)) => return Err(CantUndo::Deleting),
             },
             // Renamed back as a Rename is (`start_undo`), never put back from the Trash.
-            Back::Renamed { .. } | Back::Placed { .. } => in_list.map(|t| t.record.destination.clone()),
+            Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => in_list.map(|t| t.record.destination.clone()),
         };
         // Without one, nothing says which folders it may make.
         let Some(destination) = destination else { return Err(CantUndo::NoDestination) };
@@ -373,7 +393,11 @@ impl Actor {
                 Some(Record::parse(&entry.info_hash, saved.clone(), Some(info)))
             }
             Back::InList { .. } => Some(self.torrents.get(&entry.id)?.record.clone()),
-            Back::Gone { source: Source::Magnet(_), .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => None,
+            Back::Gone { source: Source::Magnet(_), .. }
+            | Back::Files { .. }
+            | Back::Renamed { .. }
+            | Back::Placed { .. }
+            | Back::Priorities { .. } => None,
         }
     }
 
@@ -412,7 +436,7 @@ impl Actor {
                 self.taking_out(seq, entry, stash)?;
                 stash
             }
-            Back::Gone { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => return Ok(()),
+            Back::Gone { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => return Ok(()),
         };
         let pieces = self.pieces(entry.id);
         self.take_off_list(entry.id).await?;
@@ -435,10 +459,11 @@ impl Actor {
         let destination = match &entry.back {
             Back::Gone { saved, .. } => Some(saved.destination.to_path_buf()),
             Back::InList { .. } => None,
-            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => {
+            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => {
                 self.by_hash(&entry.info_hash).map(|t| t.record.destination.to_path_buf())
             }
         };
+        let clear = self.clearing(&entry);
         let (items, trash) = (entry.put_back, self.trash.clone());
         self.work.putting_back.spawn_blocking(move || {
             let stays = |detail: &str| {
@@ -446,7 +471,7 @@ impl Actor {
             };
             // Checked before it started; a partial Delete's is a torrent that left by now.
             let Some(destination) = destination else { return (seq, id, stays("no destination")) };
-            let put = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trash::put_back(&items, &destination, &trash)));
+            let put = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trash::put_back(&items, &destination, &trash, &clear)));
             (seq, id, put.unwrap_or_else(|_| stays("putting back stopped")))
         });
     }
@@ -469,8 +494,8 @@ impl Actor {
         let added = match &entry.back {
             Back::Gone { saved, source } => self.add_back(entry.id, &entry.info_hash, saved.clone(), source.clone()).await,
             Back::InList { .. } => Err(anyhow!("a partial Delete's torrent is taken out before its undo").into()),
-            Back::Renamed { .. } | Back::Placed { .. } => {
-                Err(anyhow!("a Rename's or a Place's undo puts nothing back from the Trash").into())
+            Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => {
+                Err(anyhow!("a Rename's, a Place's or a priority change's undo puts nothing back from the Trash").into())
             }
             Back::Files { previous, notes } => {
                 let restored = self.restore_priorities(entry.id, previous, &entry.put_back, &back).await;
@@ -494,11 +519,68 @@ impl Actor {
             let why = match &entry.back {
                 Back::Files { .. } => CantUndo::PriorityFailed { detail },
                 Back::Gone { .. } | Back::InList { .. } => CantUndo::AddFailed { detail },
-                Back::Renamed { .. } | Back::Placed { .. } => CantUndo::Failed { detail },
+                Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => CantUndo::Failed { detail },
             };
             refused(entry.undoable(of), why)
         });
         self.undo_ended(seq, id, answer);
+    }
+
+    /// What a Move to Trash's undo, `entry`, does with a path an item would go back to that's taken
+    /// (#1032): a file there that its torrent's note names (a new copy Phantom made since, or one a
+    /// Check vouched for) goes to the Trash first, closed as it goes, as a Move to Trash takes it
+    /// (`Storage::take`); then the item goes back. Whether it went. Anything else there, the person's,
+    /// stays, and so does the item (rule 1). Any other undo clears nothing.
+    fn clearing(&self, entry: &Entry) -> impl Fn(&std::path::Path) -> bool + Send + 'static + use<> {
+        let torrent = self.by_hash(&entry.info_hash).filter(|t| t.id == entry.id && matches!(entry.back, Back::Files { .. }));
+        let ours: Vec<(usize, PathBuf, Identity)> = torrent.map_or_else(Vec::new, |t| {
+            let paths = t.record.own_paths();
+            let noted = |i: usize, path: &PathBuf| t.record.notes.get(&i).and_then(|n| Identity::at(path).filter(|at| n.file.is(at)));
+            paths.iter().enumerate().filter_map(|(i, path)| Some((i, path.clone(), noted(i, path)?))).collect()
+        });
+        let location = torrent.and_then(|t| t.record.location()).unwrap_or_default();
+        let (hash, storage, trash) = (entry.info_hash.clone(), self.guard.storage().clone(), self.trash.clone());
+        move |path: &std::path::Path| {
+            let Some((i, path, seen)) = ours.iter().find(|(_, p, _)| p == path) else { return false };
+            // Still the one noted: nothing else is ever taken for it.
+            if !Identity::at(path).is_some_and(|now| seen.is(&now)) {
+                return false;
+            }
+            let plan = trash::Plan { location: location.clone(), items: vec![path.clone()] };
+            let carried = storage.take(&hash, &plan, &[(*i, path.clone())], &trash, |_| (), &std::sync::atomic::AtomicBool::new(false));
+            !carried.moved.is_empty()
+        }
+    }
+
+    /// A priority change's undo (#1032): each of torrent `id`'s files `previous` names set back to the
+    /// priority it had, those Off first, as the person's command sets it. Refused, before anything is
+    /// set, as changed when a file it sets Normal has a file at its path that no note of the torrent
+    /// names, the person's: it never reaches Replace.
+    async fn priorities_back(&mut self, id: TorrentId, previous: &[(usize, Priority)]) -> Result<(), CantUndo> {
+        let torrent = self.torrents.get(&id).ok_or(CantUndo::NotInList)?;
+        let paths = torrent.record.own_paths();
+        let theirs = |i: usize| {
+            let at = paths.get(i).and_then(|p| Identity::at(p));
+            at.is_some_and(|at| !torrent.record.notes.get(&i).is_some_and(|n| n.file.is(&at)))
+        };
+        if previous.iter().any(|&(i, p)| p == Priority::Normal && !torrent.record.gets(i) && theirs(i)) {
+            return Err(CantUndo::Changed);
+        }
+        for priority in [Priority::Off, Priority::Normal] {
+            let files: Vec<usize> = previous.iter().filter(|(_, p)| *p == priority).map(|(i, _)| *i).collect();
+            if files.is_empty() {
+                continue;
+            }
+            self.command(id, proto::TorrentCommand::SetPriority { files, priority }).await.map_err(|failure| {
+                let detail = match &failure {
+                    Failure::Refused(r) => format!("{r:?}"),
+                    Failure::Error(proto::ServiceError::Internal { detail }) => detail.clone(),
+                    Failure::Error(e) => format!("{e:?}"),
+                };
+                CantUndo::PriorityFailed { detail }
+            })?;
+        }
+        Ok(())
     }
 
     /// A Move to Trash's undo put its files back: each that's the file that went, `previous` by index and

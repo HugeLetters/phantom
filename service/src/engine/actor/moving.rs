@@ -112,7 +112,9 @@ impl StepOf {
             StepOf::Place(_) => Kind::Place,
             StepOf::Undo { entry, .. } => match entry.back {
                 Back::Placed { .. } => Kind::Place,
-                Back::Gone { .. } | Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } => Kind::Rename,
+                Back::Gone { .. } | Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Priorities { .. } => {
+                    Kind::Rename
+                }
             },
         }
     }

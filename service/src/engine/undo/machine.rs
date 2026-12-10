@@ -88,6 +88,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
         asked: Vec::new(),
         renaming: None,
         placing: None,
+        setting: None,
     };
     stack.push(::undo::Pressed { seq: 4, torrents: one(9), done: None });
     steps.insert(

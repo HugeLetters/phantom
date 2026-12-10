@@ -14,6 +14,8 @@ pub fn happened(action: UndoAction, torrents: usize) -> String {
         UndoAction::Rename => "Renamed",
         UndoAction::PlaceFiles { count: 1 } => return "Moved a file".into(),
         UndoAction::PlaceFiles { count } => return format!("Moved {count} files"),
+        UndoAction::SetPriority { count: 1 } => return "Changed the priority of a file".into(),
+        UndoAction::SetPriority { count } => return format!("Changed the priority of {count} files"),
     };
     match torrents {
         1 => done.into(),
@@ -29,7 +31,7 @@ pub fn happened_listing(action: UndoAction, count: usize, names: &[String]) -> L
         (UndoAction::Delete, 1) => "Its files are in the Trash.",
         (UndoAction::Delete, _) => "Their files are in the Trash.",
         (UndoAction::TrashFiles { .. }, _) => "Set to Off",
-        (UndoAction::Remove | UndoAction::Rename | UndoAction::PlaceFiles { .. }, _) => "",
+        (UndoAction::Remove | UndoAction::Rename | UndoAction::PlaceFiles { .. } | UndoAction::SetPriority { .. }, _) => "",
     };
     Listing::new(&names_listed(names), note)
 }
@@ -83,6 +85,7 @@ pub(super) fn undo_action(action: UndoAction) -> &'static str {
         UndoAction::TrashFiles { .. } => "Move to Trash",
         UndoAction::Rename => "Rename",
         UndoAction::PlaceFiles { .. } => "Move of files",
+        UndoAction::SetPriority { .. } => "Priority Change",
     }
 }
 
@@ -99,6 +102,8 @@ pub fn undone(undo: &Undoable) -> String {
         (UndoAction::Rename, _) => format!("{name} has its old name back"),
         (UndoAction::PlaceFiles { count: 1 }, _) => format!("A file of {name} is back where it was"),
         (UndoAction::PlaceFiles { count }, _) => format!("{count} files of {name} are back where they were"),
+        (UndoAction::SetPriority { count: 1 }, _) => format!("A file of {name} has its priority back"),
+        (UndoAction::SetPriority { count }, _) => format!("{count} files of {name} have their priorities back"),
     }
 }
 
@@ -178,6 +183,8 @@ pub fn undone_line(undo: &Undoable) -> String {
         (UndoAction::Rename, _) => "Renamed back".into(),
         (UndoAction::PlaceFiles { count: 1 }, _) => "A file is back where it was".into(),
         (UndoAction::PlaceFiles { count }, _) => format!("{count} files are back where they were"),
+        (UndoAction::SetPriority { count: 1 }, _) => "A file has its priority back".into(),
+        (UndoAction::SetPriority { count }, _) => format!("{count} files have their priorities back"),
     }
 }
 
@@ -280,7 +287,7 @@ pub(super) fn refused_of_undo(why: &Refusal, torrents: &[proto::Named]) -> Strin
 }
 
 /// Edit ▸ Undo naming the torrent action it takes back: "Undo Remove of Album", "Undo Delete of 3
-/// torrents", "Undo Move to Trash of Album".
+/// torrents", "Undo Move to Trash of Album", "Undo Priority Change of Album".
 pub fn undo_entry(undo: &Undoable) -> String {
     format!("Undo {} of {}", undo_action(undo.action), undo_names(undo))
 }
