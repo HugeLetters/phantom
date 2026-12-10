@@ -150,7 +150,7 @@ Of the GUI's 55 threads, 16 are `rune-gpu-warm` (one per core, from `render/warm
 
 ## What would differ on macOS
 
-- **GUI memory:** Metal draws instead of the CPU painter and lavapipe. No `libLLVM` (49 MB), no `llvmpipe` threads, no shared-memory frames, and surfaces count as IOSurface/GPU memory in `phys_footprint`. Measure with `footprint` and `vmmap --summary`, not RSS.
+- **GUI memory** (measured since, below): Metal draws instead of the CPU painter and lavapipe. No `libLLVM` (49 MB), no `llvmpipe` threads, no shared-memory frames, and surfaces count as IOSurface/GPU memory in `phys_footprint`. Measure with `footprint` and `vmmap --summary`, not RSS.
 - **File events:** FSEvents doesn't report opens, and it coalesces writes, so finding 4 shrinks or goes away. Finding 1's opens and stats stay as costs in themselves.
 - **Disk writes:** APFS rather than btrfs, so finding 7's share is unknown.
 - **Runtime size:** 8 workers rather than 16 on the user's Mac.
@@ -158,6 +158,51 @@ Of the GUI's 55 threads, 16 are `rune-gpu-warm` (one per core, from `render/warm
 - **GUI wakeups:** no `zbus`, so finding 11 doesn't apply, and the idle GUI should be at about 0.
 - **Startup:** CoreText font loading and code signing checks add to the GUI's start. The service's start should be about the same.
 
+## macOS: where the memory goes
+
+Measured 2026-12-10 on the user's own Phantom, read-only: the installed release build on a MacBook Air (M3, 16 GB, macOS 27.2.1), 6 hours after launch, with 4 torrents. `footprint`, `vmmap`, `heap` and `top` need no restart. Sizes are MiB of physical footprint, what Activity Monitor calls Memory. They include compressed pages (170 MB of the GUI's), so RSS (34 MB) says little.
+
+| Process | Footprint | Peak | CPU | Idle wakeups |
+|---|---|---|---|---|
+| GUI, window visible | 281 MB | 538 MB | 0.0% (0.25% over 6 h) | 0 |
+| GUI, window covered | 250 MB, later 218 | | 0.0% | 0 |
+| Service | 12 MB | 13 MB | 2.1–2.4% (2.5% over 6 h) | under 1/s |
+
+Which of the two window states each GUI reading was taken in is inferred: the 31 MB between them is the kept frame below, which Rune drops when the window can't be seen. The later 218 MB had two drawables left, not three. What made the 538 MB peak wasn't found.
+
+### The GUI's 281 MB
+
+| What | MB | Whose | How sure |
+|---|---|---|---|
+| App icon pictures for Settings | 75 | Phantom | High: sizes and counts match, no backtrace |
+| Window drawables (3) | 91 | Phantom's settings, Rune's surface | Measured (`vmmap` names them) |
+| Rune's kept copy of the last frame | 32 | Rune | High: the size fits, and it goes when the window is covered |
+| The Dock icon's bitmap | 32 | Phantom | Reproduced |
+| Everything else | ≈51 | AppKit, Rune, Phantom | Not broken down |
+
+- **App icon pictures:** `setup` in `gui/src/main.rs` runs when Settings' window is made, which on macOS is at launch, hidden. `load_images` (`gui/src/model/settings/app_icon.rs`) decodes all 14 shipped icons at 1024 px with mips and keeps them. The heap holds exactly 14 blocks of 4 MiB and 14 of 1 MiB. The picker draws them at 40 pt.
+- **Drawables:** `wide` in `gui/src/main.rs` turns on `wide_color`, so a pixel is 8 bytes (`Rgba16Float`), not 4. Rune keeps 3 drawables by default. Two are 1920×2134 (32 MB each) and one, from an earlier window size, 1654×2134 (28 MB). They grow with the window's area. Rune frees them when a window is hidden or closed, not when it's only covered.
+- **Kept frame:** one window-sized texture in the same 8-byte format, for partial redraws (`crates/rune/src/render/damaged.rs`).
+- **Dock icon:** a drawn icon is a 1024 px PNG with no size in points, so AppKit takes it as 1024 pt and draws it at 2048×2048, 8 bytes a pixel. A small program that sets such a PNG as `applicationIconImage` gets the same 32 MB block: 8 MB at 512 pt, 0.5 MB at 128 pt. A shipped `.icns` costs 8 MB.
+- **The rest** has the icons' `.icns` bytes, apparently held twice (3.2 MB each time). Fonts, glyph atlases and stacks aren't big: stacks are 0.7 MB.
+
+The service has nothing worth trimming in memory. Its CPU is findings 1 to 8.
+
+### What to do, ranked
+
+Gains are estimates from the sizes above; none has been built.
+
+| | Change | Saves | Where | Would the user see it? | Sure? |
+|---|---|---|---|---|---|
+| 1 | Decode the App icons at 256 px (`load_scaled`), or when Settings opens | ≈70 MB | Phantom, a few lines | No | High |
+| 2 | Give the Dock icon a size in points before setting it | 24 MB at 512 pt, 31 at 128 | Phantom, one line | No at 512 pt | High |
+| 3 | `frame_latency(1)`: 2 drawables, not 3 | ≈32 MB | Phantom, one line | Maybe: a dropped frame in fast animation | High on size, untested on smoothness |
+| 4 | 4-byte pixels: 10-bit P3, or wide color only while a P3 color is in use | ≈61 MB, ≈48 after 3 | Rune; the second may need a window remade | 10-bit: maybe, in translucency and gradients | Medium |
+| 5 | Free drawables when the window is covered, not only hidden | 91 MB, while covered | Rune | Maybe: a late first frame | Medium |
+| 6 | Read the icons' bytes when needed | ≈6 MB | Phantom | No | Medium |
+
+1 and 2 take a visible GUI from 281 to about 180 MB; with 3, about 150; with 4, about 100. The few tens of MB in #478 isn't reachable with a window this size: two 4-byte drawables and the kept frame alone are 47 MB.
+
 ## Not covered yet
 
-From #478's list: memory after a long session, the GUI with its window hidden or closed, the app bundle's size, macOS figures, and comparisons with other clients. The first four need the Mac, and the comparisons need the same torrents run in Transmission and qBittorrent.
+From #478's list: the GUI with its window hidden or closed, growth over a session (one reading at 6 hours doesn't show it), the app bundle's size, and comparisons with other clients. On macOS also: what makes the peak, the ≈51 MB of everything else, no torrents, many torrents, downloading, and a minimal Rune app to compare with.
