@@ -39,7 +39,7 @@ fn asked(rt: &Runtime<Phantom>) -> Option<(u64, usize)> {
     rt.state.moving.dialog().map(|c| (c.id, c.remaining))
 }
 
-fn press(rt: &mut Runtime<Phantom>, key: &str) {
+pub(super) fn press(rt: &mut Runtime<Phantom>, key: &str) {
     tap(rt, key);
     settle(rt);
 }
@@ -452,7 +452,7 @@ proptest! {
 // listed torrent's files, only Rename… and Cancel, naming that torrent.
 
 /// The dialog's choices, by key, as drawn (Reveal in Finder, by the files, is no choice).
-fn buttons(rt: &Runtime<Phantom>) -> Vec<&'static str> {
+pub(super) fn buttons(rt: &Runtime<Phantom>) -> Vec<&'static str> {
     ["clash-show-in-list", "clash-cancel", "clash-rename", "clash-replace", "clash-use-existing", "clash-move"]
         .into_iter()
         .filter(|k| rt.find(k).is_some())

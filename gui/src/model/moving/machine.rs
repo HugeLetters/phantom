@@ -223,6 +223,7 @@ mod tests {
             apply_to_rest: false,
             renames: None,
             places: false,
+            names: None,
             other: None,
             renaming: None,
             explained: None,

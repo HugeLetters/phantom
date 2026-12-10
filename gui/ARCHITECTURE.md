@@ -60,7 +60,7 @@ The main window's state, `Phantom` (the service connection, the list, the undo l
 
 `model/renaming.rs`: Rename… (#331): the field in the details pane's header, the name parsed as one a file can have (`proto::FileName`), the Rename sent.
 
-`model/placing.rs`: Move to Folder… and a file's Rename… (#358): the field in a file's row, the list of the torrent's folders (`views/folders.rs`) with New Folder…, what the app knows can't be done before sending (`proto::layout`), the Place sent through Move's machine, whose clash dialog asks with no Rename….
+`model/placing.rs`: Move to Folder… and a file's Rename… (#358): the field in a file's row, the list of the torrent's folders (`views/folders.rs`) with New Folder…, what the app knows can't be done before sending (`proto::layout`), the Place sent through Move's machine, whose clash dialog asks about the folder, its Rename… turning the paths into a name field for each clashing file (#1019: `model/moving.rs` `Names`, sent again through Move's machine).
 
 `model/layout.rs`: the main window's layout rules as plain functions of its size (#33): which of the list's columns fit (in the person's order, hiding from the right end, never cut, never all), where a dragged column lands, how tall the details pane is (its content, up to its share, the room a short list leaves or the divider's height), and the columns' order, those hidden, the pane's height and tab kept in `gui.json`.
 

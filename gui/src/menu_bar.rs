@@ -213,8 +213,10 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
 
 /// A text field of the main window has the focus.
 fn main_field(s: &Phantom) -> bool {
-    let clash = crate::model::moving::shown(s).and_then(|c| c.renaming.as_ref());
-    s.palette.is_open() || (s.rename.id.is_some() && s.rename.field.focused) || s.magnet.focused || clash.is_some_and(|n| n.field.focused)
+    let clash = crate::model::moving::shown(s);
+    let naming = clash.and_then(|c| c.renaming.as_ref()).is_some_and(|n| n.field.focused);
+    let names = clash.and_then(|c| c.names.as_ref()).is_some_and(|n| n.fields.iter().any(|f| f.field.focused));
+    s.palette.is_open() || (s.rename.id.is_some() && s.rename.field.focused) || s.magnet.focused || naming || names
 }
 
 /// ⌘C and ⌘Z are a field's while one has the focus; else Copy is Copy Magnet Link and Undo the

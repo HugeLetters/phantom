@@ -3,14 +3,15 @@
 //! Rename… turns the file's name in the Files list into a field, Move to Folder… opens Phantom's own
 //! list of the torrent's folders, with New Folder…. What the GUI knows can't be done before anything
 //! is sent (a name a file can't have, another of its files at the path) keeps the field or the list
-//! open, saying why; something of the person's at a new path asks in the clash dialog, without
-//! Rename…; the row says Moving while the files move; a placed file's original path is its hover;
+//! open, saying why; something of the person's at a new path asks in the clash dialog, whose
+//! Rename… gives each clashing file a new name (#1019); the row says Moving while the files move; a placed file's original path is its hover;
 //! ⌘Z places them back.
 
 use proto::{File, Priority, TorrentCommand, TorrentId};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::files::selected;
+use super::moving::{buttons, press};
 use super::*;
 
 const RENAME: &str = "Rename…";
@@ -237,11 +238,11 @@ fn new_folder_adds_one_inside_the_chosen_and_the_files_go_there() {
     assert_eq!(paths(&rt)[2], "Cover/Scans/front.jpg");
 }
 
-/// Something of the person's at a new path asks in the clash dialog, as a Rename's does, but with
-/// no Rename… (Q6): Use existing, Replace or Cancel. Replace sends the Place again, answered, and
+/// Something of the person's at a new path asks in the clash dialog, as a Rename's does: Use existing,
+/// Replace, Rename… (#1019) or Cancel. Replace sends the Place again, answered, and
 /// the file goes.
 #[test]
-fn something_at_a_new_path_asks_in_the_clash_dialog_without_rename() {
+fn something_at_a_new_path_asks_in_the_clash_dialog() {
     let service = album_and_movie().taken_on_disk("/Users/me/Downloads/Album/Cover/back.jpg");
     let probe = service.probe();
     let mut rt = selected(service, 2, 1);
@@ -250,7 +251,7 @@ fn something_at_a_new_path_asks_in_the_clash_dialog_without_rename() {
     key(&mut rt, Key::Enter);
     settle(&mut rt);
     assert!(rt.find("clash-replace").is_some() && rt.find("clash-use-existing").is_some(), "the clash dialog");
-    assert!(rt.find("clash-rename").is_none(), "no Rename… (Q6)");
+    assert!(rt.find("clash-rename").is_some(), "Rename… is offered (#1019)");
     assert!(texts(&rt, "clash").iter().any(|t| t.contains("back.jpg") && t.contains("Cover")), "{:?}", texts(&rt, "clash"));
     assert_eq!(paths(&rt)[2], "Cover/front.jpg", "nothing moved yet");
     tap(&mut rt, "clash-replace");
@@ -276,4 +277,167 @@ fn the_row_says_moving_while_the_files_move() {
     wait(&mut rt, 2.5);
     assert!(!texts(&rt, "rows/1/status").iter().any(|t| t.starts_with("Moving")), "{:?}", texts(&rt, "rows/1/status"));
     assert_eq!(paths(&rt)[0], "Prelude.flac");
+}
+
+// Rename… in a Place's clash dialog (#1019): the paths become one name field per clashing file, each
+// filled with a free name (the fake's `FreePlaces`), its stem selected. Return sends them all as a new
+// Place, with no clash answered, so nothing is replaced or taken.
+
+/// The album's first two files go into `Cover/`, where the person has files of those names, one
+/// of them also under its first free name: asks about both.
+fn two_clashes() -> (MemoryService, crate::service::Probe) {
+    let service = album_and_movie()
+        .taken_on_disk("/Users/me/Downloads/Album/Cover/01 Intro.flac")
+        .taken_on_disk("/Users/me/Downloads/Album/Cover/02 Song.flac")
+        .taken_on_disk("/Users/me/Downloads/Album/Cover/02 Song (2).flac");
+    let probe = service.probe();
+    (service, probe)
+}
+
+fn to_cover(rt: &mut Runtime<Phantom>) {
+    let to = [(0, "Cover/01 Intro.flac"), (1, "Cover/02 Song.flac")].map(|(i, p)| (i, proto::FilePath::new(p).unwrap()));
+    rt.update(move |s, _| crate::model::moving::place_files(s, 1, to.into()));
+    settle(rt);
+}
+
+/// The name fields of the open dialog: their texts.
+fn fields(rt: &Runtime<Phantom>) -> Vec<String> {
+    rt.state
+        .moving
+        .dialog()
+        .and_then(|c| c.names.as_ref())
+        .map(|n| n.fields.iter().map(|f| f.field.text.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// Types `text` into name field `i`.
+fn type_in(rt: &mut Runtime<Phantom>, i: usize, text: &str) {
+    rt.update(move |s, _| {
+        let f = &mut s.moving.dialog_mut().and_then(|c| c.names.as_mut()).expect("the name fields are open").fields[i];
+        f.field = rune::TextEdit::new(text);
+        f.field.focused = true;
+    });
+    settle(rt);
+}
+
+/// Two files clash in a Move to Folder…: Rename… turns the paths into two fields, each with a free
+/// name (the one taken is passed), the first with its stem selected and the focus. Return sends the
+/// Place again with the new paths and no answer; both files go, and no dialog is left.
+#[test]
+fn rename_in_a_places_clash_asks_a_new_name_for_each_file_and_sends_them_unanswered() {
+    let (service, probe) = two_clashes();
+    let mut rt = selected(service, 0, 2);
+    to_cover(&mut rt);
+    assert!(rt.find("clash-rename").is_some(), "Rename… is offered for a Place");
+    press(&mut rt, "clash-rename");
+    assert_eq!(fields(&rt), ["01 Intro (2).flac", "02 Song (3).flac"], "free names");
+    let first = &rt.state.moving.dialog().unwrap().names.as_ref().unwrap().fields[0].field;
+    assert_eq!((first.anchor, first.focus, first.focused), (0, "01 Intro (2)".len(), true), "the stem selected, focused");
+    assert!(texts(&rt, "clash").iter().any(|t| t == "New names for 2 files in Cover"), "{:?}", texts(&rt, "clash"));
+    assert_eq!(buttons(&rt), ["clash-cancel", "clash-move"]);
+    // Tab goes to the next field.
+    key(&mut rt, Key::Tab);
+    let focused: Vec<bool> = rt.state.moving.dialog().unwrap().names.as_ref().unwrap().fields.iter().map(|f| f.field.focused).collect();
+    assert_eq!(focused, [false, true], "the second field has the focus");
+    assert!(places_sent(&probe).iter().all(|(_, c)| matches!(c, TorrentCommand::PlaceFiles { clash: None, .. })));
+
+    key(&mut rt, Key::Enter);
+    let sent = places_sent(&probe);
+    assert_eq!(
+        sent.last().map(|(_, c)| c.clone()),
+        Some(place(&[(0, "Cover/01 Intro (2).flac"), (1, "Cover/02 Song (3).flac")])),
+        "sent again with the new paths, no answer"
+    );
+    assert!(rt.state.moving.dialog().is_none(), "nothing left to ask");
+    assert_eq!(paths(&rt)[..2], ["Cover/01 Intro (2).flac", "Cover/02 Song (3).flac"]);
+}
+
+/// A file's Rename… that clashes: one field titled with the file's name, its button says Rename.
+#[test]
+fn a_file_renames_clash_has_one_field_and_a_rename_button() {
+    let service = album_and_movie().taken_on_disk("/Users/me/Downloads/Album/Cover/back.jpg");
+    let probe = service.probe();
+    let mut rt = selected(service, 2, 1);
+    file_pick(&mut rt, 2, RENAME);
+    rt.paste("back");
+    key(&mut rt, Key::Enter);
+    press(&mut rt, "clash-rename");
+    assert_eq!(fields(&rt), ["back (2).jpg"]);
+    assert!(texts(&rt, "clash").iter().any(|t| t == "A new name for back.jpg in Cover"), "{:?}", texts(&rt, "clash"));
+    assert!(texts(&rt, "clash-move").iter().any(|t| t == "Rename"), "{:?}", texts(&rt, "clash-move"));
+    key(&mut rt, Key::Enter);
+    assert_eq!(places_sent(&probe).last().map(|(_, c)| c.clone()), Some(place(&[(2, "Cover/back (2).jpg")])));
+    assert_eq!(paths(&rt)[2], "Cover/back (2).jpg");
+}
+
+/// Escape goes back to the choices, the dialog's default as it was; Cancel moves nothing, not even
+/// a file that didn't clash.
+#[test]
+fn escape_goes_back_to_the_choices_and_cancel_moves_nothing() {
+    let (service, probe) = two_clashes();
+    let mut rt = selected(service, 0, 3);
+    let to = [(0, "Cover/01 Intro.flac"), (1, "Cover/02 Song.flac"), (2, "Cover/Scans/front.jpg")]
+        .map(|(i, p)| (i, proto::FilePath::new(p).unwrap()));
+    rt.update(move |s, _| crate::model::moving::place_files(s, 1, to.into()));
+    settle(&mut rt);
+    press(&mut rt, "clash-rename");
+    assert_eq!(fields(&rt).len(), 2, "one field per clashing file, not for the third");
+    key(&mut rt, Key::Escape);
+    assert!(fields(&rt).is_empty() && rt.find("clash-use-existing").is_some(), "back to the choices");
+    press(&mut rt, "clash-rename");
+    tap(&mut rt, "clash-cancel");
+    assert!(rt.state.moving.dialog().is_none());
+    let sent = places_sent(&probe);
+    assert!(sent.iter().all(|(_, c)| matches!(c, TorrentCommand::PlaceFiles { clash: None, .. })), "{sent:?}");
+    assert_eq!(sent.len(), 1, "only the first, unanswered, check");
+    assert_eq!(paths(&rt)[2], "Cover/front.jpg", "the file that didn't clash stayed too");
+}
+
+/// A name not allowed sends nothing and says why under its field: empty, a `/`, another of the
+/// torrent's files, two fields alike, or only the case differing.
+#[test]
+fn a_name_not_allowed_sends_nothing_and_says_why_under_its_field() {
+    let (service, probe) = two_clashes();
+    let mut rt = selected(service, 0, 2);
+    to_cover(&mut rt);
+    press(&mut rt, "clash-rename");
+    let before = places_sent(&probe).len();
+    for (first, second, bad) in [
+        ("", "x.flac", 0),
+        ("a/b.flac", "x.flac", 0),
+        ("front.jpg", "x.flac", 0),
+        ("same.flac", "same.flac", 0),
+        ("same.flac", "SAME.flac", 0),
+        ("x.flac", "X.FLAC", 0),
+    ] {
+        type_in(&mut rt, 0, first);
+        type_in(&mut rt, 1, second);
+        key(&mut rt, Key::Enter);
+        assert_eq!(places_sent(&probe).len(), before, "{first:?} {second:?}: nothing sent");
+        assert!(!texts(&rt, &format!("clash-name-note-{bad}")).is_empty(), "{first:?} {second:?}: a tooltip under field {bad}");
+        assert!(texts(&rt, &format!("clash-name-note-{}", 1 - bad)).is_empty(), "{first:?} {second:?}: none under the other");
+        assert!(rt.state.moving.dialog().is_some_and(|c| c.names.is_some()), "still open");
+    }
+}
+
+/// A name taken before it's sent: the service refuses the whole Place, nothing moves, and the dialog
+/// asks again only about the file still clashing, the other new name kept.
+#[test]
+fn a_name_taken_meanwhile_asks_again_only_about_the_files_still_clashing() {
+    let (service, probe) = two_clashes();
+    let mut rt = selected(service, 0, 2);
+    to_cover(&mut rt);
+    press(&mut rt, "clash-rename");
+    type_in(&mut rt, 1, "02 Song (2).flac");
+    key(&mut rt, Key::Enter);
+    assert!(rt.state.moving.dialog().is_some_and(|c| c.names.is_none() && c.files.len() == 1), "asks about one file");
+    assert!(texts(&rt, "clash").iter().any(|t| t.contains("02 Song (2).flac")), "{:?}", texts(&rt, "clash"));
+    assert_eq!(paths(&rt)[..2], ["01 Intro.flac", "02 Song.flac"], "nothing moved");
+    // Its other new name is kept: Rename… again numbers the name that clashes now, and the first goes too.
+    press(&mut rt, "clash-rename");
+    assert_eq!(fields(&rt), ["02 Song (2) (2).flac"]);
+    key(&mut rt, Key::Enter);
+    let last = places_sent(&probe).last().map(|(_, c)| c.clone());
+    assert_eq!(last, Some(place(&[(0, "Cover/01 Intro (2).flac"), (1, "Cover/02 Song (2) (2).flac")])));
+    assert_eq!(paths(&rt)[..2], ["Cover/01 Intro (2).flac", "Cover/02 Song (2) (2).flac"]);
 }

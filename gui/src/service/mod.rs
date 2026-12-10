@@ -51,7 +51,6 @@ pub trait Service {
     /// `proto::Request::FreeName`: a name torrent `id` could take in `to`, nothing at it there.
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>);
     /// `proto::Request::FreePlaces`: `to` for a Place of torrent `id`'s files, the clashing paths numbered.
-    #[allow(dead_code, reason = "the clash dialog's Rename… asks it in the next PR (#1019)")]
     fn free_places(
         &mut self,
         id: TorrentId,

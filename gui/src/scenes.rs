@@ -526,6 +526,37 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         let to = proto::FilePath::new("Artwork/poster.jpg").expect("a path");
         model::moving::place_files(s, 4, std::collections::BTreeMap::from([(7, to)]));
     }),
+    // Rename… in a Place's clash dialog (#1019), which a script opens by pressing it: `place-clash-names`
+    // Deutsch.srt and English.srt going into Making of, both names taken; `place-clash-rename` the
+    // Rename… of English.srt to Spanish.srt, taken; `place-clash-many` every file going into Artwork,
+    // each name taken.
+    ("place-clash-names", |s| {
+        let at = |name: &str| std::path::PathBuf::from(format!("/Users/me/Downloads/Big Buck Bunny (2008)/Making of/{name}"));
+        let taken = demo_service().taken_on_disk(at("Deutsch.srt")).taken_on_disk(at("English.srt")).taken_on_disk(at("English (2).srt"));
+        bunny(s, taken, 4);
+        let to = ["Deutsch.srt", "English.srt"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (4 + i, proto::FilePath::new(format!("Making of/{n}")).expect("a path")));
+        model::moving::place_files(s, 4, to.collect());
+    }),
+    ("place-clash-rename", |s| {
+        let taken = std::path::Path::new("/Users/me/Downloads/Big Buck Bunny (2008)/Subtitles/Spanish.srt");
+        bunny(s, demo_service().taken_on_disk(taken), 5);
+        let to = proto::FilePath::new("Subtitles/Spanish.srt").expect("a path");
+        model::moving::place_files(s, 4, std::collections::BTreeMap::from([(5, to)]));
+    }),
+    ("place-clash-many", |s| {
+        let mut service = demo_service();
+        let mut to = std::collections::BTreeMap::new();
+        for f in bunny_files() {
+            let name = f.path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            service = service.taken_on_disk(std::path::PathBuf::from(format!("/Users/me/Downloads/Big Buck Bunny (2008)/Artwork/{name}")));
+            to.insert(f.index, proto::FilePath::new(format!("Artwork/{name}")).expect("a path"));
+        }
+        bunny(s, service, 0);
+        model::moving::place_files(s, 4, to);
+    }),
     ("placed", |s| {
         let mut files = bunny_files();
         files[7].path = "Artwork/poster.jpg".into();
