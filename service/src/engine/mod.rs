@@ -385,6 +385,7 @@ impl Engine {
     }
 
     /// What `proto::Request::Clashes` says it does.
+    #[cfg(test)]
     pub async fn clashes(&self, ids: Vec<TorrentId>, to: AbsolutePath) -> Result<Vec<proto::Clashing>, Failure> {
         self.clashes_named(ids, to, std::collections::BTreeMap::new()).await
     }
