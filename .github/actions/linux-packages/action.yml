@@ -1,8 +1,9 @@
 name: Linux system packages
 description: >-
-  Installs the GUI's build libraries. `apt-get update` sometimes fetches only
-  packages.microsoft.com and none of the Ubuntu archive (#1015), so it is retried
-  until the packages can be found.
+  Installs the GUI's build libraries. Some runners come up with no Ubuntu source in
+  apt's configuration at all (#1015): `apt-get update` then fetches only
+  packages.microsoft.com, exits 0, and retrying never changes that. So the Ubuntu
+  archive is written out explicitly when the first update finds no candidate.
 runs:
   using: composite
   steps:
@@ -10,12 +11,25 @@ runs:
       run: |
         pkgs=(libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
           libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config)
-        for attempt in 1 2 3 4 5; do
-          sudo apt-get update -o Acquire::Retries=3
-          # The Ubuntu archive is missing from a bad update: no candidate for the first package.
-          if apt-cache policy "${pkgs[0]}" | grep -q 'Candidate: [^(]'; then break; fi
-          [ "$attempt" = 5 ] && { echo "apt-get update never fetched the Ubuntu archive"; exit 1; }
-          echo "Ubuntu archive missing after update (try $attempt); retrying"
-          sleep $((attempt * 10))
-        done
+        has_ubuntu() { apt-cache policy "${pkgs[0]}" | grep -q 'Candidate: [^(]'; }
+        sudo apt-get update -o Acquire::Retries=3
+        if ! has_ubuntu; then
+          echo "::warning::apt had no Ubuntu source (#1015); writing archive.ubuntu.com and azure.archive.ubuntu.com"
+          ls -la /etc/apt/sources.list /etc/apt/sources.list.d/ /etc/apt/apt-mirrors.txt || true
+          . /etc/os-release
+          # Both URIs in one stanza: apt falls back to the second when the first fails.
+          sudo tee /etc/apt/sources.list.d/phantom-ubuntu.sources >/dev/null <<EOF
+        Types: deb
+        URIs: http://azure.archive.ubuntu.com/ubuntu/ http://archive.ubuntu.com/ubuntu/
+        Suites: $VERSION_CODENAME $VERSION_CODENAME-updates $VERSION_CODENAME-backports $VERSION_CODENAME-security
+        Components: main universe restricted multiverse
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+        EOF
+          for attempt in 1 2 3; do
+            sudo apt-get update -o Acquire::Retries=3
+            has_ubuntu && break
+            [ "$attempt" = 3 ] && { echo "apt-get update never fetched the Ubuntu archive"; exit 1; }
+            sleep $((attempt * 10))
+          done
+        fi
         sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 "${pkgs[@]}"
