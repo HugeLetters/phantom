@@ -336,7 +336,7 @@ pub fn open_picker(s: &mut SettingsWindow, side: Side, key: &'static str) {
 /// The picker closes (Escape, a press outside): its hex field is left, so what's typed in it is
 /// applied as a field losing the focus applies it.
 pub fn close_picker(s: &mut SettingsWindow) {
-    let Some(picker) = s.sheet.as_mut().and_then(|sheet| sheet.editor_mut()).and_then(|e| e.picker.take()) else { return };
+    let Some(picker) = s.sheet.as_ref().and_then(|sheet| sheet.editor()).and_then(|e| e.picker.as_ref()) else { return };
     let row = Row::Color(picker.side, picker.key);
     if let Some(sheet) = &mut s.sheet {
         let focused = sheet.had_focus.contains(&row) || sheet.field(row).is_some_and(|f| f.focused);
@@ -344,9 +344,13 @@ pub fn close_picker(s: &mut SettingsWindow) {
         if let Some(field) = sheet.field_mut(row) {
             field.focused = false;
         }
+        // The picker still open: what's typed is in its switch's space.
         if focused {
             leave(s, row);
         }
+    }
+    if let Some(editor) = s.sheet.as_mut().and_then(|sheet| sheet.editor_mut()) {
+        editor.picker = None;
     }
 }
 
@@ -447,7 +451,8 @@ fn pick_live(s: &mut SettingsWindow, target: &Target, side: Side, key: &'static 
     looks_changed(s);
 }
 
-/// The field of `key` on `side` shows what's stored again, and the picker's markers with it.
+/// The field of `key` on `side` shows what's stored again, and the picker's markers with it. Text
+/// that reads as that color in the switch's space stays, and the switch with it.
 fn refresh_field(s: &mut SettingsWindow, side: Side, key: &'static str) {
     let screen = s.screen;
     let Some(sheet) = &mut s.sheet else { return };
@@ -455,15 +460,18 @@ fn refresh_field(s: &mut SettingsWindow, side: Side, key: &'static str) {
     let Some(rgb) = shown_color(&preset, side, key) else { return };
     sheet.refused.retain(|r| r.row != Row::Color(side, key));
     let Some(editor) = sheet.editor_mut() else { return };
+    let text = editor.color(side, key).map(|f| f.text.text.clone());
     let mut space = rgb.space();
     if let Some(picker) = editor.picker.as_mut().filter(|p| p.side == side && p.key == key) {
         picker.at = Okhsl::of_rgb(screen, rgb);
-        picker.space = space_on(picker.gamut, rgb);
+        if text.as_deref().and_then(|t| Rgb::parse(t, picker.space)) != Some(rgb) {
+            picker.space = space_on(picker.gamut, rgb);
+        }
         space = picker.space;
     }
     if let Some(field) = editor.color_mut(side, key) {
         let focused = field.text.focused;
-        field.text = TextEdit::new(rgb.hex_in(space));
+        field.text = TextEdit::new(rgb.hex_kept(&field.text.text, space));
         field.text.focused = focused;
     }
 }
@@ -636,11 +644,11 @@ impl Editor {
         for (side, setting, value) in theme_rows(preset, self).controls() {
             let Value::Color(_) = value else { continue };
             let picker = &self.picker;
-            let hex = || {
+            let hex = |held: &str| {
                 shown_color(preset, side, setting.key)
                     .map(|rgb| {
                         let open = picker.as_ref().filter(|p| p.side == side && p.key == setting.key);
-                        rgb.hex_in(open.map_or(rgb.space(), |p| p.space))
+                        rgb.hex_kept(held, open.map_or(rgb.space(), |p| p.space))
                     })
                     .unwrap_or_default()
             };
@@ -648,8 +656,11 @@ impl Editor {
             // that follows changes with its Tone or its base.
             let field = match self.colors.iter().position(|f| f.side == side && f.key == setting.key) {
                 Some(i) if self.colors[i].text.focused => self.colors.swap_remove(i),
-                Some(i) => ColorField { text: TextEdit::new(hex()), ..self.colors.swap_remove(i) },
-                None => ColorField { side, key: setting.key, text: TextEdit::new(hex()) },
+                Some(i) => {
+                    let field = self.colors.swap_remove(i);
+                    ColorField { text: TextEdit::new(hex(&field.text.text)), ..field }
+                }
+                None => ColorField { side, key: setting.key, text: TextEdit::new(hex("")) },
             };
             fields.push(field);
         }

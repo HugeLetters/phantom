@@ -184,6 +184,15 @@ impl Rgb {
         format!("#{r:02x}{g:02x}{b:02x}")
     }
 
+    /// What the hex field shows of it in `space`, holding `text`: that text while it reads as it
+    /// (a P3 hex that rounds to sRGB's bytes isn't what [`Rgb::hex_in`] gives back), else its hex.
+    pub fn hex_kept(self, text: &str, space: Space) -> String {
+        match Rgb::parse(text, space) {
+            Some(read) if read == self => text.trim().to_ascii_lowercase(),
+            _ => self.hex_in(space),
+        }
+    }
+
     /// What a line says of it (a swatch's hover, the palette): its hex in its own space, and
     /// "(P3)" after one in P3.
     pub fn text(self) -> String {

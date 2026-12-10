@@ -181,7 +181,7 @@ pub fn escape_picker(s: &mut SettingsWindow) -> bool {
     let shown = shown_on(s, icon, half, key);
     let open = open_sheet(s).expect("a picker is open");
     let picker = open.picker.as_mut().expect("a picker is open");
-    let shown = shown.map(|rgb| rgb.hex_in(picker.space)).unwrap_or_default();
+    let shown = shown.map(|rgb| rgb.hex_kept(&picker.field.text, picker.space)).unwrap_or_default();
     if picker.field.text != shown {
         picker.field = TextEdit::new(shown);
         picker.field.focused = true;
@@ -271,7 +271,7 @@ fn show_color(s: &mut SettingsWindow, at: Option<Okhsl>) {
             picker.space = space_on(picker.gamut, rgb);
         }
         let focused = picker.field.focused;
-        picker.field = TextEdit::new(rgb.hex_in(picker.space));
+        picker.field = TextEdit::new(rgb.hex_kept(&picker.field.text, picker.space));
         picker.field.focused = focused;
     }
 }
@@ -331,14 +331,8 @@ fn picked(s: &SettingsWindow, at: Okhsl) -> Rgb {
 pub fn set_space(s: &mut SettingsWindow, space: Space) {
     let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()).filter(|p| p.gamut == Gamut::P3 && p.space != space) else { return };
     picker.space = space;
-    let typed = picker.field.text.trim().to_ascii_lowercase();
-    if let Some(rgb) = Rgb::parse(&typed, space) {
+    if let Some(rgb) = Rgb::parse(&picker.field.text, space) {
         set(s, Tint::Color(rgb), None);
-        if let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()) {
-            let focused = picker.field.focused;
-            picker.field = TextEdit::new(typed);
-            picker.field.focused = focused;
-        }
     }
 }
 

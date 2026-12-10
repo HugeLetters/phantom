@@ -634,7 +634,7 @@ fn the_tile_picker_fits_the_minimum_window() {
 }
 
 /// Every render done and shown.
-fn settle(icon: &mut AppIcon) {
+pub(super) fn settle(icon: &mut AppIcon) {
     while icon.rendering() {
         for image in icon.drawn_images() {
             let _ = image.wait();
