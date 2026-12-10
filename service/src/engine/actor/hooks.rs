@@ -31,6 +31,9 @@ pub(in crate::engine) struct Hooks {
     /// Where a test kills it: as the last of torrents `.0` to be taken off the list is, before its
     /// record goes (after what undoes it is kept), whichever that is; `.1` says it did.
     pub(in crate::engine) crash_before_forgetting: Option<(BTreeSet<TorrentId>, Arc<std::sync::atomic::AtomicBool>)>,
+    /// Where a test kills it as a Delete begins: its torrent saved as Deleting, nothing moved yet. Set
+    /// once it did.
+    pub(in crate::engine) crash_deleting: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Where a test kills it while it lets go of a file; `.1` says it did.
     pub(in crate::engine) crash_letting_go: Option<(letgo::CrashAt, Arc<std::sync::atomic::AtomicBool>)>,
     /// A test's gate on letting go: while it's held, nothing is let go of, the torrent left in
