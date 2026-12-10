@@ -112,6 +112,15 @@ pub fn clash_new_name(name: &str, to: &AbsolutePath) -> String {
     format!("A new name for {name} in {}", folder_name(to))
 }
 
+/// What the clash dialog asks once Rename… is pressed for a Place's clashing files (#1019): "A new name
+/// for poster.jpg in Season 1", "New names for 2 files in Season 1". `was` are the names that clash.
+pub fn clash_new_names(was: &[String], to: &AbsolutePath) -> String {
+    match was {
+        [one] => format!("A new name for {one} in {}", folder_name(to)),
+        _ => format!("New names for {} files in {}", was.len(), folder_name(to)),
+    }
+}
+
 /// The choices a clash offers, in order: use what's there, put the torrent's over it, don't move,
 /// show them, and move it in under another name; and the name field's own, which moves it.
 pub fn clash_choices() -> [&'static str; 6] {

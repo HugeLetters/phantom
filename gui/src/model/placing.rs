@@ -134,6 +134,11 @@ fn pane_files(s: &Phantom) -> Option<(TorrentId, &[File], Vec<usize>)> {
 /// on another's way, now or once placed (`proto::layout`). Names are compared as a drive that
 /// tells no case apart does.
 pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>) -> Result<(), Refused> {
+    check_at(files, to).map_err(|(_, why)| why)
+}
+
+/// [`check`], with the index of the file the problem is found for: the first, in index order.
+pub fn check_at(files: &[File], to: &BTreeMap<usize, FilePath>) -> Result<(), (usize, Refused)> {
     let folded = |p: &Path| -> Vec<String> { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
     let now: BTreeMap<usize, Vec<String>> = files.iter().map(|f| (f.index, folded(&f.path))).collect();
     let mut after = now.clone();
@@ -145,7 +150,7 @@ pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>) -> Result<(), Refus
             continue;
         }
         if folded(&target) == folded(&f.path) {
-            return Err(Refused::Placed(TorrentRefusal::OnlyCase));
+            return Err((f.index, Refused::Placed(TorrentRefusal::OnlyCase)));
         }
         after.insert(f.index, folded(&target));
         placed.insert(f.index);
@@ -157,7 +162,7 @@ pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>) -> Result<(), Refus
             proto::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
             proto::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
         };
-        Refused::Placed(TorrentRefusal::NotPlaced { files: Vec::new(), why })
+        (i, Refused::Placed(TorrentRefusal::NotPlaced { files: Vec::new(), why }))
     })
 }
 

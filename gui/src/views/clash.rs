@@ -16,13 +16,20 @@
 //! into Films", "Another torrent in the list keeps its files there:" and its path, and only Show
 //! in list (which skips this torrent, as Cancel does, and selects that one in the list), Cancel and
 //! Rename… (the default). A Place of files inside a torrent's own folder (#358: Move to Folder…, a
-//! file's Rename…) asks about the folder they go into, with no Rename… (Q6).
+//! file's Rename…) asks about the folder they go into. Its Rename… (#1019) turns the paths into a name
+//! field for each clashing file, each holding a free name, the part before the extension selected:
+//! "A new name for poster.jpg in Season 1", or "New names for 2 files in Season 1", scrolling when
+//! they don't fit. Return sends them all (the button says Rename if a file's Rename… started it, else
+//! Move), Tab goes to the next field, Escape goes back to the choices; a name not allowed is said in a
+//! tooltip under its field.
 
 use client::display;
-use rune::{El, Key, KeyEvent, Tx, col, el, row};
+use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row};
 
 use crate::model::Phantom;
-use crate::model::moving::{Clash, apply_to_rest, choose, close_name, explain, rename, reveal, show_in_list, submit_name};
+use crate::model::moving::{
+    Clash, Names, apply_to_rest, choose, close_name, explain, rename, reveal, show_in_list, submit_name, submit_names,
+};
 use crate::ui::{Icon, Ui};
 
 /// The most paths it shows, and the most at a window shorter than [`ROOMY`].
@@ -47,6 +54,9 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     };
     let cancel = || presses(ui.button("clash-cancel", cancel).on_press(|s: &mut Phantom| choose(s, None)).build(), |s, _| choose(s, None));
     let close = |s: &mut Phantom| choose(s, None);
+    if let Some(names) = &clash.names {
+        return names_dialog(clash, names, ui, window, cancel(), layer);
+    }
     if clash.renaming.is_some() {
         let title = display::moving::clash_title(&display::moving::clash_new_name(&clash.name, &clash.to), clash.at, clash.of);
         let foot = row()
@@ -110,11 +120,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             let use_existing = presses(use_existing.first_focus(true).build(), |s, _| choose(s, Some(proto::Clash::UseExisting)));
             let use_existing = explained("clash-use-existing", use_existing, use_help);
             let body = col().key("clash-body").w_full().child(paths);
-            // A Place of files asks with no Rename… (#358, Q6).
-            let foot = match clash.places {
-                true => foot(vec![cancel(), replace, use_existing]),
-                false => foot(vec![cancel(), rename_button(false), replace, use_existing]),
-            };
+            let foot = foot(vec![cancel(), rename_button(false), replace, use_existing]);
             let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || choose(s, Some(proto::Clash::UseExisting)));
             ui.dialog("clash", &title, body, foot, close, on_key, layer);
         }
@@ -165,6 +171,62 @@ fn paths(clash: &Clash, ui: &Ui, most: usize) -> El {
     let more = files.len().saturating_sub(most);
     let more = (more > 0).then(|| ui.dialog_line(&display::moving::clash_more(more)));
     col().key("clash-files").w_full().gap(ui.spacing().s1).children(first).children(more)
+}
+
+/// The tallest the name fields grow before they scroll, and at least, however short the window; what
+/// the dialog takes around them (its title, its buttons, its padding): as the list of folders.
+const NAMES_MAX: f32 = 240.0;
+const NAMES_MIN: f32 = 84.0;
+const NAMES_AROUND: f32 = 170.0;
+
+/// Rename… of a Place's clashing files (#1019): the paths become a name field for each, scrolling when
+/// they don't fit, with Cancel and Rename (or Move) along the bottom. Return in a field sends them all,
+/// Tab goes to the next field, Escape goes back to the choices; a name not allowed is said in a
+/// tooltip under its field.
+fn names_dialog(clash: &Clash, names: &Names, ui: &Ui, window: Option<(f32, f32)>, cancel: El, layer: &mut Vec<El>) {
+    let [.., move_in] = display::moving::clash_choices();
+    let [_, rename_in] = display::moving::clash_renaming();
+    let go = if names.renames { rename_in } else { move_in };
+    let was: Vec<String> = names.fields.iter().map(|f| f.was.clone()).collect();
+    let title = display::moving::clash_new_names(&was, &clash.to);
+    let foot = row()
+        .key("buttons")
+        .w_full()
+        .gap(ui.spacing().s4)
+        .child(el().grow(1.0))
+        .child(cancel)
+        .child(ui.button("clash-move", go).primary().on_press(submit_names).build());
+    let fields = names.fields.iter().enumerate().map(|(i, f)| {
+        ui.text_field(format!("clash-name-field-{i}"), &f.field, "Name")
+            .on_edit(move |s: &mut Phantom| {
+                &mut s.moving.dialog_mut().and_then(|c| c.names.as_mut()).expect("Rename… is open").fields[i].field
+            })
+            .on_submit(|s: &mut Phantom, _| submit_names(s))
+            .on_key(|s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| match ev.key {
+                Key::Escape => {
+                    close_name(s);
+                    true
+                }
+                _ => false,
+            })
+            .build()
+    });
+    let body = col()
+        .key("clash-names")
+        .w_full()
+        .gap(ui.spacing().s3)
+        .px(2.0)
+        .py(2.0)
+        .max_h(window.map_or(NAMES_MAX, |(_, h)| (h - NAMES_AROUND).clamp(NAMES_MIN, NAMES_MAX)))
+        .scroll(ScrollSpec { stick_bottom: false })
+        .children(fields);
+    ui.dialog("clash", &title, body, foot, |s: &mut Phantom| choose(s, None), |_: &mut Phantom, _: &KeyEvent, _: &mut Tx| false, layer);
+    // Over the dialog, under its field.
+    for (i, f) in names.fields.iter().enumerate() {
+        if let Some(why) = f.note() {
+            ui.tooltip_under(&format!("clash-name-note-{i}"), &format!("clash-name-field-{i}"), &why, layer);
+        }
+    }
 }
 
 /// Rename…'s field: Return moves the torrent in under the name, Escape goes back to the choices; a
