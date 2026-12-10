@@ -2031,7 +2031,9 @@ impl Model {
         if let Some((f, was_off)) = undo.priority {
             let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return Answer::Err };
             let k = p.pack;
-            let theirs = !self.unavailable[k] && self.disk[k][f] != OnDisk::Absent && !(matches!(p.noted[f], Note::Read) || p.noted[f].names(self.inodes[k][f]));
+            let theirs = !self.unavailable[k]
+                && self.disk[k][f] != OnDisk::Absent
+                && !(matches!(p.noted[f], Note::Read) || p.noted[f].names(self.inodes[k][f]));
             if !was_off && p.off[f] && theirs {
                 return Answer::Err;
             }
