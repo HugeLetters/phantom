@@ -1077,7 +1077,7 @@ impl StateMachineTest for Screen {
         // A priority change is a step on the stack too (#1032), and how many a click makes depends on
         // what the pane had then: the person takes those on top first, in the main window, so the
         // model's ⌘Z is the last Remove or Delete's. The fake answers with the app clock held still.
-        if let Action::Undo(_) = &action {
+        if let Action::Undo(which) = &action {
             let on_top = |d: &Desk| matches!(d.main.state.undo.last().map(|u| u.action), Some(proto::UndoAction::SetPriority { .. }));
             // Each selects its torrent, as an undo does: the person selects again what they had.
             let selected = on_top(d).then(|| d.main.state.table.selected().map(str::to_owned).collect::<Vec<String>>());
@@ -1085,9 +1085,20 @@ impl StateMachineTest for Screen {
                 if !on_top(d) {
                     break;
                 }
-                d.front(Which::Main);
-                d.main.update(|_, tx| tx.blur());
-                d.main.key(shortcuts::keys(crate::commands::InApp::Undo)[0].event());
+                // In the window the action names, as it presses its own (Settings hands it to the main window).
+                match which {
+                    Which::Main => {
+                        d.front(Which::Main);
+                        d.main.update(|_, tx| tx.blur());
+                        d.main.key(shortcuts::keys(crate::commands::InApp::Undo)[0].event());
+                    }
+                    Which::Settings => {
+                        d.front(Which::Settings);
+                        d.settings.update(|_, tx| tx.blur());
+                        d.key(shortcuts::keys(crate::commands::InApp::Undo)[0].event());
+                        d.frame(0.0);
+                    }
+                }
                 step(&mut d.main);
                 step(&mut d.main);
             }
@@ -2728,6 +2739,28 @@ fn undo_after_a_priority_change_takes_back_the_remove_under_it() {
         Action::SetFile { row: 0, select: false },
         Action::ListReturn { id: 0, more: false },
         Action::Undo(Which::Main),
+    ];
+    replay(setup, steps);
+}
+
+/// The same, from Settings with the main window closed: the priority change is taken there.
+#[test]
+fn undo_in_settings_after_a_priority_change_with_the_main_window_closed() {
+    let setup = Setup {
+        add_frames: 0,
+        torrent_url_frames: 0,
+        default_destination: false,
+        details_frames: 0,
+        stale_frames: 0,
+        paused: false,
+        tight: false,
+    };
+    let steps = [
+        Action::SetFile { row: 0, select: false },
+        Action::OpenSettings,
+        Action::Front(Which::Main),
+        Action::CloseWindow,
+        Action::Undo(Which::Settings),
     ];
     replay(setup, steps);
 }
