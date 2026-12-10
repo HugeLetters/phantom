@@ -120,6 +120,8 @@ async fn crashed_letting_go(dir: &Path, at: CrashAt) -> (u64, String) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(crashed.load(Ordering::SeqCst), "{at:?}: killed there");
+    // Till it's gone, the records closed: the next start opens them.
+    engine.kill().await;
     (id, hash)
 }
 

@@ -6559,20 +6559,34 @@ async fn a_move_to_trash_does_nothing_for_a_file_not_on_disk() {
     engine.stop().await;
 }
 
-/// #643: a stop, or a kill as a crash would, answers once the engine's connection to the records is
+/// #643, #1066: a stop, or a kill as a crash would, answers once the engine's connection to the records is
 /// closed: the next start opens them at once, as after a process that ended. The last connection
 /// closing takes the database's log (`records.db-wal`) with it.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_records_are_closed_when_a_stop_or_a_kill_answers() {
-    for crash in [false, true] {
+    #[derive(Debug)]
+    enum End {
+        Stop,
+        Kill,
+        /// #1066: crashed on its own, where a test has it crash (`Hooks::killed`), then killed: the
+        /// kill finds it ending, or gone.
+        CrashThenKill,
+    }
+    for end in [End::Stop, End::Kill, End::CrashThenKill] {
         let dir = temp();
         let engine = engine(dir.path()).await;
         assert!(dir.path().join("data/records.db-wal").exists(), "open, it has a log");
-        match crash {
-            true => engine.kill().await,
-            false => engine.stop().await,
+        match end {
+            End::Stop => engine.stop().await,
+            End::Kill => engine.kill().await,
+            End::CrashThenKill => {
+                // It ends after the next message, whichever it is: ahead of the kill.
+                engine.inspect(|a| a.hooks.killed = true).await;
+                engine.set_seeding(Default::default()).await;
+                engine.kill().await
+            }
         }
-        assert!(!dir.path().join("data/records.db-wal").exists(), "closed when it answers (crash: {crash})");
+        assert!(!dir.path().join("data/records.db-wal").exists(), "closed when it answers: {end:?}");
         drop(engine);
     }
 }
