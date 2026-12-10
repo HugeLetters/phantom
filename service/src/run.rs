@@ -754,7 +754,9 @@ impl Service {
                 let failed = failed.into_iter().map(|(id, failure)| proto::TorrentFailed { id, failure: failure.into() }).collect();
                 Response::Commanded { failed }
             }
-            Request::Clashes { ids, to } => Response::Clashes { clashing: self.running().await?.engine.clashes(ids, to).await? },
+            Request::Clashes { ids, to, names } => {
+                Response::Clashes { clashing: self.running().await?.engine.clashes_named(ids, to, names).await? }
+            }
             Request::FreeName { id, to } => Response::FreeName { name: self.running().await?.engine.free_name(id, to).await? },
             Request::FreePlaces { id, to } => Response::FreePlaces { to: self.running().await?.engine.free_places(id, to).await? },
             Request::Undo => Response::Undone(self.running().await?.engine.undo().await?),

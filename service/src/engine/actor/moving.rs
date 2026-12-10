@@ -580,24 +580,41 @@ impl Actor {
     /// where another listed torrent's are is in, with that torrent and the files there now: only a
     /// new name moves it (#270). Another listed torrent includes one an earlier id of `ids` would
     /// move there: the second of two with the same paths is told as clashing with the first.
-    pub(super) async fn clashes(&mut self, ids: Vec<TorrentId>, to: AbsolutePath) -> Vec<proto::Clashing> {
+    ///
+    /// A torrent with a name in `names` (#1019) is asked about as its Move under that name would be:
+    /// its files' paths are inside the name's folder, or the name itself for one file, and what's at
+    /// them is what clashes.
+    pub(super) async fn clashes(
+        &mut self,
+        ids: Vec<TorrentId>,
+        to: AbsolutePath,
+        names: BTreeMap<TorrentId, FileName>,
+    ) -> Vec<proto::Clashing> {
         let mut found = Vec::new();
         let mut earlier: Vec<(TorrentId, PathBuf)> = Vec::new();
         for id in ids {
-            let own = match self.plan_move(id, to.clone(), None, None).await {
+            let name = names.get(&id).map(FileName::as_str);
+            // Its files' paths in `to`, under its name there.
+            let paths = |record: &super::Record| -> Vec<(usize, PathBuf)> {
+                inside(record).into_iter().map(|(i, path)| (i, moving::new_path(&path, name))).collect()
+            };
+            let own = match self.plan_move(id, to.clone(), name, None).await {
                 Ok(_) => None,
                 Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::Clash { files }, .. })) => Some(files),
-                Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::AnothersFiles { .. }, .. })) => {
+                Err(Failure::Refused(proto::Refusal::Torrent {
+                    why: TorrentRefusal::AnothersFiles { .. } | TorrentRefusal::NameOfAnother { .. },
+                    ..
+                })) => {
                     let Some(record) = self.torrents.get(&id).map(|t| &t.record) else { continue };
-                    let Some((_, other)) = moving::anothers(&to, &inside(record), self.others_files(id)) else { continue };
-                    let files = moving::found_at(&to, &inside(record));
+                    let Some((_, other)) = moving::anothers(&to, &paths(record), self.others_files(id)) else { continue };
+                    let files = moving::found_at(&to, &paths(record));
                     found.push(proto::Clashing { id, files, other: Some(other) });
                     continue;
                 }
                 Err(_) => continue,
             };
             let Some(record) = self.torrents.get(&id).map(|t| &t.record) else { continue };
-            let files = inside(record);
+            let files = paths(record);
             if let Some((_, other)) = moving::anothers(&to, &files, earlier.iter().cloned()) {
                 found.push(proto::Clashing { id, files: moving::found_at(&to, &files), other: Some(other) });
                 continue;

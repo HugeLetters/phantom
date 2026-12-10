@@ -515,6 +515,37 @@ fn a_clash_offers_rename_and_the_move_lands_under_the_name_typed() {
     assert_eq!(a.location, Some(to("/Films/A (2)")));
 }
 
+/// A name typed in Rename… that's taken asks again (#1019), about the torrent under that name, with
+/// nothing sent, instead of failing at its turn; Rename… there gives another free name, and a name
+/// nothing is at moves it. Only a name taken after that, while the Move waits its turn, is a notice.
+#[test]
+fn a_taken_name_asks_again_and_a_free_one_moves() {
+    let service = three().holding("/Films").taken_on_disk("/Films/A (2)").taken_on_disk("/Films/A (3)");
+    let probe = service.probe();
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    settle(&mut rt);
+    press(&mut rt, "clash-rename");
+    let field = |rt: &Runtime<Phantom>| rt.state.moving.dialog().and_then(|c| c.renaming.as_ref()).map(|n| n.field.text.clone());
+    assert_eq!(field(&rt).as_deref(), Some("A (4)"), "the first free name");
+    type_name(&mut rt, "A (2)");
+    enter(&mut rt);
+    let dialog = rt.state.moving.dialog().expect("asks again");
+    assert_eq!((dialog.name.as_str(), dialog.renaming.is_none(), dialog.files.len()), ("A (2)", true, 1), "about A under that name");
+    assert!(super::texts(&rt, "clash").iter().any(|t| t == "A (2) is already in Films"), "{:?}", super::texts(&rt, "clash"));
+    assert_eq!(buttons(&rt), ["clash-cancel", "clash-rename", "clash-replace", "clash-use-existing"]);
+    wait(&mut rt, 3.0);
+    assert!(names_sent(&probe).is_empty(), "nothing sent yet");
+
+    press(&mut rt, "clash-rename");
+    assert_eq!(field(&rt).as_deref(), Some("A (4)"));
+    enter(&mut rt);
+    assert!(rt.state.moving.dialog().is_none(), "answered, and nothing at the name");
+    wait(&mut rt, 3.0);
+    assert_eq!(names_sent(&probe), [(0, Some("A (4)".into()))]);
+}
+
 /// A clash with another listed torrent's files (B is called A too, and is in /Films): only Show in
 /// list, Cancel and Rename…, in that order along the bottom; its title says A can't go there, and
 /// its body that another torrent in the list keeps its files there, and the path, with no word of

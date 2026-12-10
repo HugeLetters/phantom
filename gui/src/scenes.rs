@@ -576,6 +576,13 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.table.select("1");
         model::moving::start(s, vec![1], archive("/Clash"));
     }),
+    // `clash` where "Ubuntu Noble.iso" is taken too (#1019): a script presses Rename… and types that
+    // name, and the dialog asks again about it.
+    ("clash-name-taken", |s| {
+        s.service = Box::new(moves().taken_on_disk(format!("{ARCHIVE}/Clash/Ubuntu Noble.iso")));
+        s.table.select("1");
+        model::moving::start(s, vec![1], archive("/Clash"));
+    }),
     ("move-failed", |s| {
         s.service = Box::new(moves().moves_take(0.0));
         s.table.select("1");

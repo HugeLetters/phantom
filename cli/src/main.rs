@@ -465,7 +465,7 @@ fn moves(client: &mut Client, ids: &[TorrentId], to: proto::AbsolutePath, choice
         failure => failure.to_string(),
     };
     let found = match choice {
-        Some(_) => client.clashes(&ids, to.clone())?,
+        Some(_) => client.clashes(&ids, to.clone(), Default::default())?,
         None => Vec::new(),
     };
     let answered = |id: TorrentId| {

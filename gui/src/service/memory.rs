@@ -2145,13 +2145,31 @@ impl Service for MemoryService {
         self.probe.3.lock().unwrap().holding = true;
     }
 
-    fn clashes(&mut self, ids: Vec<TorrentId>, to: AbsolutePath, done: Done<Result<Vec<proto::Clashing>, Failure>>) {
+    fn clashes(
+        &mut self,
+        ids: Vec<TorrentId>,
+        to: AbsolutePath,
+        names: BTreeMap<TorrentId, proto::FileName>,
+        done: Done<Result<Vec<proto::Clashing>, Failure>>,
+    ) {
         // What an earlier torrent of the selection would put at its place in `to`, as the engine counts it.
         let mut earlier: Vec<(TorrentId, String)> = Vec::new();
         let mut found = Vec::new();
         let folded = |name: &str| name.to_lowercase();
         for id in ids {
             if !self.listed(id).is_some_and(|t| t.actions.does(proto::Action::Move)) {
+                continue;
+            }
+            // Under a name (#1019): what's at it, or another torrent's place there, is the clash.
+            if let Some(name) = names.get(&id) {
+                let at = AbsolutePath::new(to.join(name.as_str())).expect("absolute");
+                let lower = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
+                let there = proto::Found { path: at.clone(), dev: 1, ino: id, len: 0, secs: 0, nanos: 0 };
+                if let Some(other) = self.anothers(id, &to, Some(name.as_str())) {
+                    found.push(proto::Clashing { id, files: vec![there], other: Some(other) });
+                } else if self.taken_on_disk.iter().any(|p| lower(p) == lower(&at)) {
+                    found.push(proto::Clashing { id, files: vec![there], other: None });
+                }
                 continue;
             }
             if let Some(other) = self.anothers(id, &to, None) {

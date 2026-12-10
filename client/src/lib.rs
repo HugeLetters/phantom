@@ -245,8 +245,14 @@ impl Client {
     }
 
     /// Which of `ids` a Move into `to` would find files of its own at already, in the order of `ids`.
-    pub fn clashes(&mut self, ids: &[TorrentId], to: AbsolutePath) -> Result<Vec<proto::Clashing>, Failure> {
-        match self.call(&Request::Clashes { ids: ids.to_vec(), to })? {
+    /// `names` are those some would take there ([`Request::Clashes`]).
+    pub fn clashes(
+        &mut self,
+        ids: &[TorrentId],
+        to: AbsolutePath,
+        names: BTreeMap<TorrentId, proto::FileName>,
+    ) -> Result<Vec<proto::Clashing>, Failure> {
+        match self.call(&Request::Clashes { ids: ids.to_vec(), to, names })? {
             Response::Clashes { clashing } => Ok(clashing),
             other => Err(unexpected(other)),
         }

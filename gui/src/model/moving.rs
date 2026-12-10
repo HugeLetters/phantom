@@ -6,7 +6,10 @@
 //! torrent's choice, Cancel skips only it, and "Apply to the remaining N" gives the same answer to
 //! the rest (those it's offered to: another torrent's files are never replaced nor used). Rename…
 //! moves that torrent in under a name typed in the dialog, a field with #335's rules and notes; a
-//! name is one torrent's, so the box is hidden meanwhile. For a clash with another listed
+//! name is one torrent's, so the box is hidden meanwhile. Names given are checked again before
+//! anything is sent (`Request::Clashes` with `names`, #1019: the machine's Asking → Checking): a name
+//! something is at asks again, about that torrent under it, the other answers kept; only a name taken
+//! after that, while the Move waits its turn, is told in a notice. For a clash with another listed
 //! torrent's files the dialog offers only Show in list (which skips it, as Cancel does, and selects
 //! that torrent), Cancel and Rename…. Then one request moves them all (`Request::Moves`), which the service runs one after
 //! another in that order, each saying Waiting to move till its turn.
@@ -192,7 +195,17 @@ impl Moving {
     pub fn showing(clash: Clash) -> Self {
         let (to, order, rename) = (clash.to.clone(), vec![clash.id], clash.renames.clone());
         let place = clash.places.then(|| Place { to: BTreeMap::new(), renames: false });
-        let move_ = Move { to, order, skipped: Vec::new(), selected: 1, leaves: None, rename, place };
+        let move_ = Move {
+            to,
+            order,
+            skipped: Vec::new(),
+            selected: 1,
+            leaves: None,
+            rename,
+            place,
+            named: BTreeMap::new(),
+            answered: BTreeMap::new(),
+        };
         let clashing = VecDeque::from([(clash.id, Vec::new(), clash.other)]);
         let now = Asking { move_, clashing, chosen: BTreeMap::new(), of: 1, dialog: clash };
         Moving { state: State::Asking { now, waiting: VecDeque::new() }, begun: machine::Begun::Nothing }
@@ -230,6 +243,11 @@ pub struct Move {
     rename: Option<FileName>,
     /// A Place of its one torrent's files (#358): as a Rename, the Place sent is its check.
     place: Option<Place>,
+    /// The names given in the dialogs to torrents of the Move (Rename…, #1019): checked again before
+    /// anything is sent, and the Move of each is under its name.
+    named: BTreeMap<TorrentId, FileName>,
+    /// What was answered already, for the torrents the check asks about again: those aren't asked again.
+    answered: BTreeMap<TorrentId, (Choice, Vec<Found>)>,
 }
 
 /// A Place's files, by index, at these paths in the torrent's own folder.
@@ -405,7 +423,17 @@ fn prepare(s: &Phantom, ids: Vec<TorrentId>, to: AbsolutePath, leaves: Option<No
     if order.is_empty() {
         return None;
     }
-    Some(Move { to, order, skipped, selected: ids.len(), leaves, rename: None, place: None })
+    Some(Move {
+        to,
+        order,
+        skipped,
+        selected: ids.len(),
+        leaves,
+        rename: None,
+        place: None,
+        named: BTreeMap::new(),
+        answered: BTreeMap::new(),
+    })
 }
 
 /// Renames torrent `id` to `name` on disk, as a Move of it into its own folder under that name: it
@@ -419,7 +447,17 @@ pub fn rename_torrent(s: &mut Phantom, id: TorrentId, name: FileName) {
     let Some(to) = folder.and_then(|folder| AbsolutePath::new(folder).ok()) else {
         return super::send_rename(s, id, name, None, |_, _| {});
     };
-    let move_ = Move { to, order: vec![id], skipped: Vec::new(), selected: 1, leaves: None, rename: Some(name), place: None };
+    let move_ = Move {
+        to,
+        order: vec![id],
+        skipped: Vec::new(),
+        selected: 1,
+        leaves: None,
+        rename: Some(name),
+        place: None,
+        named: BTreeMap::new(),
+        answered: BTreeMap::new(),
+    };
     if step(s, Command::Start(move_).into()) {
         drive(s, None);
     }
@@ -442,7 +480,17 @@ pub fn place_files(s: &mut Phantom, id: TorrentId, to: BTreeMap<usize, FilePath>
         .collect();
     let renames = matches!(moved.as_slice(), [(old, new)] if old == new);
     let place = Place { to, renames };
-    let move_ = Move { to: dialog, order: vec![id], skipped: Vec::new(), selected: 1, leaves: None, rename: None, place: Some(place) };
+    let move_ = Move {
+        to: dialog,
+        order: vec![id],
+        skipped: Vec::new(),
+        selected: 1,
+        leaves: None,
+        rename: None,
+        place: Some(place),
+        named: BTreeMap::new(),
+        answered: BTreeMap::new(),
+    };
     if step(s, Command::Start(move_).into()) {
         drive(s, None);
     }
@@ -457,10 +505,21 @@ fn check(s: &mut Phantom, move_: Move) {
     if let (Some(place), [id]) = (move_.place.clone(), move_.order.as_slice()) {
         return check_place(s, *id, place.to, move_);
     }
-    let (order, to) = (move_.order.clone(), move_.to.clone());
+    let to = move_.to.clone();
+    // Checked again after Rename… (#1019): only the torrents given a name that nothing was answered for.
+    let (ids, names) = match move_.named.is_empty() {
+        true => (move_.order.clone(), BTreeMap::new()),
+        false => {
+            let ids: Vec<TorrentId> =
+                move_.order.iter().copied().filter(|id| move_.named.contains_key(id) && !move_.answered.contains_key(id)).collect();
+            let names = ids.iter().filter_map(|id| Some((*id, move_.named.get(id)?.clone()))).collect();
+            (ids, names)
+        }
+    };
     s.service.clashes(
-        order,
+        ids,
         to,
+        names,
         Box::new(move |s: &mut Phantom, found: Result<Vec<proto::Clashing>, Failure>, tx: &mut Tx| {
             s.moving.begun = machine::Begun::Nothing;
             match found {
@@ -469,14 +528,16 @@ fn check(s: &mut Phantom, move_: Move) {
                     match dialog(s, &move_, &clashing, clashing.len()) {
                         Some(dialog) => {
                             let of = clashing.len();
-                            step(s, Observed::Clashing(Asking { move_, clashing, chosen: BTreeMap::new(), of, dialog }).into());
+                            let chosen = move_.answered.clone();
+                            step(s, Observed::Clashing(Asking { move_, clashing, chosen, of, dialog }).into());
                             // The question beats what's open to look at, which closes; behind the
                             // open dialog, another question, it waits.
                             crate::overlay::opening(s, Overlay::Clash);
                         }
                         None => {
                             step(s, Observed::Over.into());
-                            send(s, move_, BTreeMap::new());
+                            let answered = move_.answered.clone();
+                            send(s, move_, answered);
                         }
                     }
                 }
@@ -536,7 +597,8 @@ fn dialog(s: &Phantom, move_: &Move, clashing: &VecDeque<(TorrentId, Vec<Found>,
     let (id, files, to, remaining) = (*id, Found::paths(files), move_.to.clone(), clashing.len() - 1);
     // Those answered by "Apply to the remaining" count as asked: it's the next one's place.
     let at = of - clashing.len() + 1;
-    let name = name(s, id);
+    // Asked again about a name it was given: the question is about the torrent under it.
+    let name = move_.named.get(&id).map_or_else(|| name(s, id), |named| named.to_string());
     let (renames, places) = (move_.rename.clone(), move_.place.is_some());
     Some(Clash {
         id,
@@ -566,7 +628,23 @@ fn go_on(s: &mut Phantom) {
             }
         }
         None => {
-            let Asking { move_, chosen, .. } = asking.clone();
+            let Asking { mut move_, mut chosen, .. } = asking.clone();
+            // A Move of torrents (not a Rename's or a Place's own asking again): the names given are
+            // checked again before anything is sent (#1019), the other answers kept.
+            if move_.rename.is_none() && move_.place.is_none() {
+                let renamed: Vec<TorrentId> =
+                    chosen.iter().filter(|(_, (c, _))| matches!(c, Choice::Rename(_))).map(|(id, _)| *id).collect();
+                for id in &renamed {
+                    if let Some((Choice::Rename(name), _)) = chosen.remove(id) {
+                        move_.named.insert(*id, name);
+                    }
+                }
+                if !renamed.is_empty() {
+                    move_.answered = chosen;
+                    step(s, Observed::Renamed(move_).into());
+                    return drive(s, None);
+                }
+            }
             step(s, Observed::Over.into());
             send(s, move_, chosen);
             drive(s, None);
@@ -819,20 +897,22 @@ fn send(s: &mut Phantom, move_: Move, chosen: BTreeMap<TorrentId, (Choice, Vec<F
         }
         return;
     }
-    let Move { to, order, mut skipped, selected, leaves, .. } = move_;
+    let Move { to, order, mut skipped, selected, leaves, named, .. } = move_;
     let mut moves = Vec::new();
     for id in order {
         match chosen.get(&id) {
             Some((Choice::Skip, _)) => {
                 skipped.push(Unmoved { id, name: name(s, id), why: display::moving::not_moved(&NotMoved::Cancelled).into() })
             }
-            Some((Choice::Use(choice), found)) => {
-                moves.push(MoveOf { id, clash: Some(proto::Answered { choice: *choice, found: found.clone() }), name: None })
-            }
+            Some((Choice::Use(choice), found)) => moves.push(MoveOf {
+                id,
+                clash: Some(proto::Answered { choice: *choice, found: found.clone() }),
+                name: named.get(&id).cloned(),
+            }),
             Some((Choice::Rename(name), _)) => moves.push(MoveOf { id, clash: None, name: Some(name.clone()) }),
             // Only a Place's files are renamed so.
             Some((Choice::Place(_), _)) => {}
-            None => moves.push(MoveOf { id, clash: None, name: None }),
+            None => moves.push(MoveOf { id, clash: None, name: named.get(&id).cloned() }),
         }
     }
     if moves.is_empty() {
