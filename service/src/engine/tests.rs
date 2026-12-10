@@ -271,8 +271,8 @@ async fn settled(engine: &Engine) {
 /// reached the engine: a file is made there, a new one each time, until an event for it comes.
 /// FSEvents starts watching a moment after it's asked to, and a loaded machine stretches that.
 ///
-/// The probe is a file made and kept: a file made and removed may come as no event (the debouncer
-/// drops a path created and removed in one batch), and macOS reports a change to a file made
+/// The probe is a file made and kept: a file made and removed may come as no event (FSEvents
+/// folds a path created and removed in one batch), and macOS reports a change to a file made
 /// moments ago as another creation, so a removal or a mode change of the probe was heard on some
 /// runs and on a loaded macOS runner on none for 30 s (#678).
 async fn reported_in(engine: &Engine, folder: &Path) {

@@ -29,7 +29,6 @@ libsql = { version = "0.10", default-features = false, features = ["core"] }
 # statfs, for free space (`engine/space.rs`); already built for librqbit and tokio.
 libc = "0.2"
 notify = "8"
-notify-debouncer-full = "0.6"
 # The version and TLS librqbit builds: fetches a .torrent URL without the engine. In reqwest 0.13
 # `default-tls` is rustls (with aws-lc-rs), on macOS and Linux alike.
 reqwest = { version = "0.13", default-features = false, features = ["default-tls"] }
