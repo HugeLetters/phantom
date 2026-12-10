@@ -9,8 +9,8 @@
 //! | Windows ([`Windows`]) | not built yet: the one Windows gap here | | |
 //!
 //! The band's layout ([`crate::views::toolbar::Band`]) is the same on every OS: it reads only the
-//! [`Ends`]. The window buttons sit where the OS puts them, in its order, in every theme: a
-//! theme may restyle them one day, never move them.
+//! [`Ends`]. The window buttons keep the OS's order, and on the Mac sit centred in the band
+//! (`ui::titlebar`), in every theme: a theme may restyle them one day, never move them.
 
 use rune::{App, Cx};
 

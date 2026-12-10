@@ -103,8 +103,7 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 | Delete: ⌘⌫ | Delete: Ctrl+Delete (Backspace is only text's) |
 | Reveal in Finder | Show in Files |
 
-- **The window buttons sit where the OS puts them, in its order, in every theme; a theme restyles
-  them, never moves them.** The band's ends swap with their side, the main menu (☰) at the
+- **The window buttons (the traffic lights) are centred vertically in their window's title band, 7 pt from the left edge, in the OS's order, in every theme; a theme restyles them, never moves them.** The top is (band − 14) / 2: 20 pt to their middle in the main window (40 pt band), 24 pt in Settings (48 pt). The band scales with the zoom and the lights don't, so they stay centred at every zoom (`ui::titlebar`, `gui/src/tests/lights.rs`). The band's ends swap with their side, the main menu (☰) at the
   other end (the field, Add and Add file… keep their order), nothing cut at the 640 pt minimum but the link field's placeholder, which ends in "…" (`gui/src/tests/band.rs`,
   `the_band_fits_whole_wherever_the_window_buttons_are`).
 - **Off the Mac the menu bar is the main menu (☰)**: the same items, keys and greying, from one
