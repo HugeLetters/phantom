@@ -1709,8 +1709,9 @@ fn undone(s: &mut Phantom, refused: Option<fn(proto::AbsolutePath) -> proto::Can
     for notice in model::undo_notices(&answer, &s.undos) {
         s.bar.tell(notice);
     }
-    // The list of what's in the way is in the popover.
+    // Not back in the list; what's in the way is in the popover.
     if refused.is_some() {
+        s.service.command(&[4], proto::TorrentCommand::Remove, Box::new(|_, _, _| {}));
         s.bar.press();
     }
 }

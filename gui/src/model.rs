@@ -945,7 +945,9 @@ pub(crate) fn refused_asked(s: &mut Phantom, mut seqs: Vec<u64>, failure: &clien
 /// An undo that couldn't be done: an error, as every "Couldn't undo" is, with Reveal in Finder for
 /// what's in its way, while that's on disk.
 fn cant_undo(short: String, list: crate::notice::Listing, why: &proto::CantUndo, name: Option<&str>) -> Notice {
-    let path = display::undo::cant_undo_reason(why, &[]).paths.first().map(std::path::PathBuf::from);
+    // What isn't in the Trash any more isn't at its path either.
+    let shows = !matches!(why, proto::CantUndo::NotInTrash { .. });
+    let path = display::undo::cant_undo_reason(why, &[]).paths.first().filter(|_| shows).map(std::path::PathBuf::from);
     let mut actions: Vec<NoticeAction> = path.iter().map(|p| NoticeAction::reveal(p)).collect();
     // Another torrent has its files (#371): the refused one stays off the list and its step is
     // dropped, so its link, kept in the refusal, is how to add it again.

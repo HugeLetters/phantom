@@ -279,9 +279,7 @@ while the undo still puts back another torrent of the same selection. Of a Move 
 Trash to where they were and each file
 asked about has the priority it had, then the torrent is checked. Of a Remove or Delete: the torrent comes back as
 it was, with its id, its destination, its priorities and what it had downloaded, and a Delete's
-files come back from the Trash to where they were; of a selection's, every torrent in it, or none. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
-first, and an older file whose path is taken by then (the person's, written there and moved by the
-second) stays in the Trash. Every undo does all of it or nothing, checked before anything moves: each file must
+files come back from the Trash to where they were; of a selection's, every torrent in it, or none. A partial Delete undoes what it moved; Deleted again, what both moved goes back. Every undo does all of it or nothing, checked before anything moves: each file must
 be in the Trash with nothing at its path, or back at it already (put back by hand). Else it's refused, "Can't
 undo: something changed since": one emptied from the Trash, or a file or a folder at its path. But of a Move to
 Trash, a file at the path that the torrent's note names (Phantom's own
