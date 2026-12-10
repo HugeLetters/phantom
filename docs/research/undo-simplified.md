@@ -380,6 +380,10 @@ the undo crate, and PR 2 needs `PlaceFiles` on the stack. Each PR changes ADR 00
 3. **Priority changes as steps** (§3.2, second half). Adds the step; removes rule 9's priority
    rules and #276's stub handling. About −60 code removed, +100 added: **the one PR that doesn't
    shrink the code**, but PR 2 can't drop the priority rules before it.
+   *Built, with one change the user chose (Q3 of ADR 0015, partly reversed): a Move to Trash's undo
+   sends a file at a path that its torrent's note names to the Trash first, then puts the old copy
+   back, so the example above ends with the old copy back. #276's stub handling stays: setting a file
+   Normal still drops its stub (rule 6), which is the command's, not the undo's.*
 4. **All or nothing** (§3.3). Removes `Merge`, `stayed`, `NotBack`, the per-torrent report and
    their words. About −350 code, −15 tests. Reverses ADR 0015's Q1; the user accepted it.
 

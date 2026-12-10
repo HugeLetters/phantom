@@ -365,11 +365,12 @@ fn move_to_trash_of_a_mixed_selection_moves_only_the_files_on_disk() {
 
 /// #276, the user's steps: a file downloaded, set Off, then moved to the Trash shows none of it,
 /// and its menu offers no Move to Trash (nor Open). Set Normal again, it's downloaded from nothing,
-/// not Missing files. ⌘Z goes file by file (ADR 0015, Q3): the new download at its path is
-/// something else there, so the old copy stays in the Trash, and the undo says so; the priority it
+/// not Missing files. That's a priority change on the stack (#1032): Edit ▸ Undo names it, and ⌘Z
+/// sets the file Off again, the new download staying at its path. ⌘Z again (ADR 0015's Q3, amended):
+/// the new download, the torrent's own, goes to the Trash, the old copy comes back, and the priority it
 /// remembered, Off, is restored.
 #[test]
-fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_leaves_the_new_download() {
+fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_the_old_copy_back() {
     let service = album([true, false, false], [true; 3], None);
     let probe = service.probe();
     let mut rt = selected(service, 0, 1);
@@ -397,16 +398,24 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_leaves_the_new_
         "downloaded from nothing: {again:?}"
     );
     assert_ne!(rt.state.torrents.iter().find(|t| t.id == 1).unwrap().status, proto::Status::MissingFiles);
+    let album = rt.state.torrents.iter().find(|t| t.id == 1).unwrap().display_name().to_owned();
+    assert_eq!(crate::changes::menu_title(&rt.state), format!("Undo Priority Change of {album}"));
+    rt.key(shortcuts::keys(InApp::Undo)[0].event());
+    for _ in 0..200 {
+        settle(&mut rt);
+    }
+    let off = file(&rt);
+    assert_eq!((off.priority, off.on_disk), (Priority::Off, true), "Off again, the new download where it is: {off:?}");
+    assert_eq!(crate::changes::menu_title(&rt.state), format!("Undo Move to Trash of {album}"));
     rt.key(shortcuts::keys(InApp::Undo)[0].event());
     for _ in 0..200 {
         settle(&mut rt);
     }
     let back = file(&rt);
-    assert_eq!((back.priority, back.on_disk), (Priority::Normal, true), "it keeps the priority it has now: {back:?}");
-    assert_ne!(back.progress_bytes, Some(10 * MIB), "the new download stays, not the old copy: {back:?}");
+    assert_eq!((back.priority, back.on_disk), (Priority::Off, true), "the priority it had: {back:?}");
+    assert_eq!(back.progress_bytes, Some(10 * MIB), "the old copy is back: {back:?}");
     let told = rt.state.bar.newest().expect("told");
-    let listed = told.more.as_ref().expect("a list").plain();
-    assert!(listed.contains("Stayed in the Trash: something is already at its path:"), "{listed}");
+    assert_eq!(told.short, "A file is back from the Trash");
     assert!(probe.commands().iter().all(|(_, c)| !matches!(c, TorrentCommand::Check)), "the service checks it itself");
 }
 

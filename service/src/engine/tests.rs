@@ -4769,6 +4769,8 @@ async fn a_delete_waits_off_the_actor_for_a_change_to_its_files_under_way() {
 
     touches.hold(false);
     tokio::time::timeout(Duration::from_secs(10), deleting).await.expect("answered").unwrap().unwrap();
+    assert_eq!(top(&engine).await.map(|u| u.id()), Some(other), "the priority change came after the Delete (#1032)");
+    engine.undo().await.unwrap();
     assert_eq!(top(&engine).await.map(|u| u.id()), Some(id));
     let undone = engine.undo().await;
     assert!(undone.is_ok(), "the file in the Trash is the one that went: {undone:?}");
@@ -4843,6 +4845,8 @@ async fn listed_now(engine: &Engine) -> Vec<u64> {
 async fn two_torrents(dir: &Path) -> (Engine, super::trash::Gate, u64, u64) {
     let (engine, gate, a) = gated_pack(dir).await;
     engine.command(a, TorrentCommand::SetPriority { files: vec![2], priority: Priority::Off }).await.unwrap();
+    // Setup, not what the tests are of: the priority change off the stack (#1032).
+    engine.inspect(|a| a.steps.forget_stack()).await;
     let b = add_made(&engine, &dir.join("downloads"), torrent_file("other.bin"), true).await.unwrap().id;
     (engine, gate, a, b)
 }
@@ -5065,7 +5069,8 @@ async fn a_command_waiting_behind_a_move_to_trash_shows_done_at_once() {
     // One for a file it doesn't have is known now: refused at once, never on the stack.
     let missing = tokio::time::timeout(Duration::from_secs(5), engine.command(id, TorrentCommand::TrashFiles { files: vec![9] })).await;
     assert_eq!(refusal(missing.expect("answered at once")), (id, TorrentRefusal::NoFile { index: 9 }));
-    assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 1 }]);
+    let set_off = proto::UndoAction::SetPriority { count: 1 };
+    assert_eq!(stack(&engine).await, [proto::UndoAction::TrashFiles { count: 1 }, set_off], "the priority change is a step too (#1032)");
     super::trash::hold(&gate, false);
     moving.await.unwrap();
     resume.await.unwrap();

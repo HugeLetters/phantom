@@ -1619,9 +1619,12 @@ impl Model {
     fn movable(&self, pack: usize) -> bool {
         // Nothing at its files' other paths in its folder either (#358): the model keeps them at one place.
         let clean = !self.mine[pack] && !self.litter[pack] && self.aside[pack].iter().all(|d| *d == OnDisk::Absent);
-        // A Place's entry is dropped as the Move comes (#1032).
+        // A Place's entry, and a priority change's, is dropped as the Move comes (#1032).
         let unstacked = self.in_trash.iter().all(|t| t.pack != pack)
-            && self.undo.iter().all(|u| u.place.is_some() || !matches!(&u.back, Torrent::Pack(b) if b.pack == pack));
+            && self
+                .undo
+                .iter()
+                .all(|u| u.place.is_some() || u.priority.is_some() || !matches!(&u.back, Torrent::Pack(b) if b.pack == pack));
         clean && unstacked
     }
     /// A Move of torrent `id` comes (#1032): one the engine takes in (listed, not being put back) ends

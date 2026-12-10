@@ -133,6 +133,14 @@ pub(super) enum Answer {
 }
 
 impl Steps {
+    /// The stack emptied, what's under way kept: a test's setup that isn't what it's about.
+    #[cfg(test)]
+    pub(in super::super) fn forget_stack(&mut self) {
+        let steps = self.machine.steps().map(|(seq, step)| (seq, step.clone())).collect();
+        let left: Vec<proto::Left> = self.machine.why_left().cloned().collect();
+        self.machine = ::undo::State::restored(Vec::new(), steps, left, self.machine.last_seq());
+    }
+
     pub(super) fn new(machine: ::undo::State<Running, undo::Entry, TorrentCommand>) -> Self {
         Self {
             machine,
