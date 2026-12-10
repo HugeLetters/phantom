@@ -1080,7 +1080,7 @@ impl StateMachineTest for Screen {
         if let Action::Undo(_) = &action {
             let on_top = |d: &Desk| matches!(d.main.state.undo.last().map(|u| u.action), Some(proto::UndoAction::SetPriority { .. }));
             // Each selects its torrent, as an undo does: the person selects again what they had.
-            let selected = on_top(d).then(|| d.main.state.table.clone());
+            let selected = on_top(d).then(|| d.main.state.table.selected().map(str::to_owned).collect::<Vec<String>>());
             for _ in 0..20 {
                 if !on_top(d) {
                     break;
@@ -1091,9 +1091,12 @@ impl StateMachineTest for Screen {
                 step(&mut d.main);
                 step(&mut d.main);
             }
-            if let Some(table) = selected {
+            if let Some(selected) = selected {
                 d.main.update(|s, _| {
-                    s.table = table;
+                    match &selected[..] {
+                        [one] => s.table.select(one.clone()),
+                        _ => s.table.clear_selection(),
+                    }
                     crate::model::follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane);
                 });
                 step(&mut d.main);
