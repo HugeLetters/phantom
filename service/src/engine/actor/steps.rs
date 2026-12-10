@@ -133,6 +133,14 @@ pub(super) enum Answer {
 }
 
 impl Steps {
+    /// The stack emptied, what's under way kept: a test's setup that isn't what it's about.
+    #[cfg(test)]
+    pub(in super::super) fn forget_stack(&mut self) {
+        let steps = self.machine.steps().map(|(seq, step)| (seq, step.clone())).collect();
+        let left: Vec<proto::Left> = self.machine.why_left().cloned().collect();
+        self.machine = ::undo::State::restored(Vec::new(), steps, left, self.machine.last_seq());
+    }
+
     pub(super) fn new(machine: ::undo::State<Running, undo::Entry, TorrentCommand>) -> Self {
         Self {
             machine,
@@ -494,11 +502,12 @@ impl Actor {
             TorrentCommand::TrashFiles { files } => Some(UndoAction::TrashFiles { count: files.len() }),
             TorrentCommand::Rename { .. } => Some(UndoAction::Rename),
             TorrentCommand::PlaceFiles { to, .. } => Some(UndoAction::PlaceFiles { count: to.len() }),
+            // A priority change is a step of its own on the stack (#1032).
+            TorrentCommand::SetPriority { files, .. } => Some(UndoAction::SetPriority { count: files.len() }),
             TorrentCommand::Pause
             | TorrentCommand::Resume
             | TorrentCommand::Check
             | TorrentCommand::CancelCheck
-            | TorrentCommand::SetPriority { .. }
             | TorrentCommand::Move { .. }
             | TorrentCommand::CancelMove
             | TorrentCommand::Replace => None,
@@ -531,20 +540,20 @@ impl Actor {
                 let parts: BTreeMap<TorrentId, Running> = doing
                     .iter()
                     .map(|(id, own)| {
-                        let asked = match own {
-                            TorrentCommand::TrashFiles { files } => files.clone(),
+                        let (asked, setting) = match own {
+                            TorrentCommand::TrashFiles { files } => (files.clone(), None),
+                            TorrentCommand::SetPriority { files, priority } => (files.clone(), Some(*priority)),
                             TorrentCommand::Pause
                             | TorrentCommand::Resume
                             | TorrentCommand::Check
                             | TorrentCommand::CancelCheck
                             | TorrentCommand::Remove
                             | TorrentCommand::Delete
-                            | TorrentCommand::SetPriority { .. }
                             | TorrentCommand::Move { .. }
                             | TorrentCommand::Rename { .. }
                             | TorrentCommand::PlaceFiles { .. }
                             | TorrentCommand::CancelMove
-                            | TorrentCommand::Replace => Vec::new(),
+                            | TorrentCommand::Replace => (Vec::new(), None),
                         };
                         // Its places as librqbit indexes the files, as asked.
                         let placing = match own {
@@ -566,7 +575,7 @@ impl Actor {
                             | TorrentCommand::CancelMove
                             | TorrentCommand::Replace => None,
                         };
-                        (*id, Running { renaming: renaming.clone(), placing, ..self.running(*id, action, asked) })
+                        (*id, Running { renaming: renaming.clone(), placing, setting, ..self.running(*id, action, asked) })
                     })
                     .collect();
                 if !parts.is_empty() {
@@ -676,7 +685,7 @@ impl Actor {
             _ => l,
         });
         let listed = listed.map(|l| Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..l } });
-        Running { action, name, info_hash, id, listed, previous: Vec::new(), asked, renaming: None, placing: None }
+        Running { action, name, info_hash, id, listed, previous: Vec::new(), asked, renaming: None, placing: None, setting: None }
     }
 
     /// Starts each part the machine says to, and stops each step it says to abort: after every message
@@ -834,6 +843,12 @@ impl Actor {
                         Some((to, clash)) => self.start_place(id, to, clash, super::moving::StepOf::Place(seq)).await,
                         None => self.step_ended(seq, id, Over::Failed, Err(anyhow::anyhow!("a Place without its places").into())),
                     },
+                    UndoAction::SetPriority { .. } => match running.setting {
+                        Some(priority) => self.set_priority_step(id, seq, running.asked.clone(), priority).await,
+                        None => {
+                            self.step_ended(seq, id, Over::Failed, Err(anyhow::anyhow!("a priority change without its priority").into()))
+                        }
+                    },
                 },
                 Some(Part::Over(_)) | None => {}
             },
@@ -870,6 +885,31 @@ impl Actor {
             Err(e) => (self.end(seq, id, Over::Failed), Err(e)),
         };
         self.answer_step(ended, Outcome::Done(removed));
+    }
+
+    /// A priority change, step `seq` (#1032): torrent `id`'s files `asked` set to `priority`, as the
+    /// command is. What it changed is on the stack, with the priorities those files had; nothing
+    /// changed (each had it already), nothing is.
+    async fn set_priority_step(&mut self, id: TorrentId, seq: u64, asked: Vec<usize>, priority: Priority) {
+        let previous: Vec<(usize, Priority)> = self.torrents.get(&id).map_or_else(Vec::new, |t| {
+            let had = |i: usize| if t.record.gets(i) { Priority::Normal } else { Priority::Off };
+            asked.iter().map(|&i| (i, had(i))).filter(|(_, had)| *had != priority).collect()
+        });
+        let answer = self.command(id, TorrentCommand::SetPriority { files: asked, priority }).await;
+        let over = match (&answer, self.torrents.get(&id)) {
+            (Ok(()), Some(torrent)) if !previous.is_empty() => Over::Finished(Some(undo::Entry {
+                action: UndoAction::SetPriority { count: previous.len() },
+                name: name_of(torrent),
+                info_hash: torrent.record.info_hash.clone(),
+                id,
+                back: Back::Priorities { previous },
+                put_back: Vec::new(),
+                listed: None,
+            })),
+            (Ok(()), _) => Over::Finished(None),
+            (Err(_), _) => Over::Failed,
+        };
+        self.step_ended(seq, id, over, answer);
     }
 
     /// Step `seq`'s part on torrent `id` is over as `over` says, its client answered `answer` at once.
@@ -956,7 +996,7 @@ impl Actor {
         let (saved, magnet) = match &entry.back {
             Back::Gone { saved, source } => (saved.clone(), matches!(source, undo::Source::Magnet(_))),
             Back::InList { .. } => (self.by_hash(&entry.info_hash)?.record.saved(), false),
-            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => return None,
+            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => return None,
         };
         let phase = match (magnet, !saved.delete_failed.is_empty(), saved.unchecked) {
             (true, _, _) => lifecycle::Phase::FetchingInfo,
@@ -1020,6 +1060,10 @@ impl view::Torrents<Running, undo::Entry> for Actor {
                 view::Acting::Trashes { asked: &running.asked, previous: running.previous.iter().map(|(i, p, _)| (*i, *p)).collect() }
             }
             UndoAction::Rename | UndoAction::PlaceFiles { .. } => view::Acting::Renames,
+            UndoAction::SetPriority { .. } => match running.setting {
+                Some(priority) => view::Acting::Sets { asked: &running.asked, priority },
+                None => view::Acting::Renames,
+            },
         }
     }
 
@@ -1032,6 +1076,7 @@ impl view::Torrents<Running, undo::Entry> for Actor {
             },
             Back::Files { previous, .. } => view::Undoing::Restores { previous: previous.iter().map(|(i, p, _)| (*i, *p)).collect() },
             Back::Renamed { .. } | Back::Placed { .. } => view::Undoing::Renames,
+            Back::Priorities { previous } => view::Undoing::Restores { previous: previous.clone() },
         }
     }
 }
@@ -1046,7 +1091,7 @@ fn touches<E>(what: &What<Running, E, TorrentCommand>, id: TorrentId) -> (Option
                 UndoAction::TrashFiles { .. } => (Some(proto::Action::TrashFiles), true),
                 UndoAction::Rename => (Some(proto::Action::Rename), true),
                 UndoAction::PlaceFiles { .. } => (Some(proto::Action::PlaceFiles), true),
-                UndoAction::Remove => (None, true),
+                UndoAction::Remove | UndoAction::SetPriority { .. } => (None, true),
             },
             Some(Part::Over(_)) | None => (None, true),
         },

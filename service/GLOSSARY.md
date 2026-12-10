@@ -48,8 +48,9 @@ its turn, so it holds none meanwhile: the torrent's other commands run as they c
 Remove or a Delete takes it out of the queue; a stop drops it with the rest that wait, and a restart
 for new settings hands it to the engine that starts next.
 A Rename is a Move within its destination under a new name, on Undo's stack as a Move to Trash is
-(#331). A Move of the whole torrent drops every undo entry of its torrent as it comes (#1032); a
-Rename drops none.
+(#331). A priority change is on the stack too, a step of its own per command (#1032). A Move of the
+whole torrent drops every undo entry of its torrent as it comes (#1032); a Rename or a priority
+change drops none.
 _Avoid_: job, task, transaction (for the thing itself)
 
 **Step phase**:

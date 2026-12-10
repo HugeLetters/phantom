@@ -673,6 +673,10 @@ pub enum UndoAction {
     PlaceFiles {
         count: usize,
     },
+    /// The priority of `count` files set (#1032): its undo sets the ones they had back.
+    SetPriority {
+        count: usize,
+    },
 }
 
 /// Why an Undo can't be carried out, found before anything moves (but [`CantUndo::AddFailed`] and

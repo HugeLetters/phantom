@@ -242,6 +242,9 @@ struct Left {
     renamed: Option<String>,
     /// A Place (#358): where each file it placed was, which its undo places it back at.
     placed: Option<BTreeMap<usize, proto::FilePath>>,
+    /// A priority change (#1032): each file it changed with the priority it had, which its undo sets
+    /// back.
+    priorities: Option<Vec<(usize, Priority)>>,
 }
 
 /// What a Move to Trash changed: each file asked about with the priority it had, and what was at the
@@ -1820,6 +1823,7 @@ impl MemoryService {
             trashed: None,
             renamed: None,
             placed: None,
+            priorities: None,
         }
     }
 
@@ -1850,6 +1854,12 @@ impl MemoryService {
         }
         if let Some(trashed) = &left.trashed {
             return self.files_back(left, trashed, of);
+        }
+        if let Some(previous) = &left.priorities {
+            return self
+                .priorities_back(left, previous)
+                .map(|()| (left.undoable(of), Vec::new()))
+                .map_err(|why| Failure::Refused(Refusal::Undo { undo: left.undoable(of), why }));
         }
         // A Rename's renames it back, as a Rename does, never over what's at the old name.
         if let Some(was) = &left.renamed {
@@ -1899,10 +1909,34 @@ impl MemoryService {
         Ok((left.undoable(of), Vec::new()))
     }
 
+    /// A priority change's undo (#1032), as the engine's: each file `previous` names set back to the
+    /// priority it had, those Off first, as the command does; refused as changed, before anything is
+    /// set, when a file it sets Normal has the person's at its path.
+    fn priorities_back(&mut self, left: &Left, previous: &[(usize, Priority)]) -> Result<(), proto::CantUndo> {
+        let id = left.info.id;
+        let same = self.torrents.iter().any(|t| t.id == id && t.info_hash == left.info.info_hash);
+        let Some(m) = self.machines.get(&id).filter(|_| same) else { return Err(proto::CantUndo::NotInList) };
+        let off = |i: usize| self.files.get(&id).into_iter().flatten().any(|f| f.index == i && f.priority == Priority::Off);
+        let theirs = |i: usize| m.theirs.contains(&i) && m.on_disk.get(&i).is_some_and(Option::is_some);
+        if previous.iter().any(|&(i, p)| p == Priority::Normal && off(i) && theirs(i)) {
+            return Err(proto::CantUndo::Changed);
+        }
+        for priority in [Priority::Off, Priority::Normal] {
+            let files: Vec<usize> = previous.iter().filter(|(_, p)| *p == priority).map(|(i, _)| *i).collect();
+            if files.is_empty() {
+                continue;
+            }
+            if let Some((_, failure)) = self.command_now(id, &TorrentCommand::SetPriority { files, priority }) {
+                return Err(proto::CantUndo::PriorityFailed { detail: format!("{failure:#}") });
+            }
+        }
+        Ok(())
+    }
+
     /// Each file `moved` puts back of torrent `id`, as the engine's put-back does (`undo::item`,
     /// rule 9): the fake's Trash is never emptied, so each is where it went; at its path, nothing
-    /// (put back), the same file (left alone) or another (it stays in the Trash). What came back,
-    /// by index, and what stayed.
+    /// (put back), the same file (left alone) or another (it stays in the Trash), but the torrent's
+    /// own, which goes to the Trash first (#1032). What came back, by index, and what stayed.
     fn items_back(
         &mut self,
         id: TorrentId,
@@ -1910,11 +1944,14 @@ impl MemoryService {
         on_disk: &mut BTreeMap<usize, Option<Stamp>>,
     ) -> (Vec<usize>, Vec<proto::InTrash>) {
         let (mut back, mut stayed) = (Vec::new(), Vec::new());
+        let theirs = self.machines.get(&id).map(|m| m.theirs.clone()).unwrap_or_default();
         for (index, stamp, _) in moved.iter().rev() {
             let at = match on_disk.get(index).copied().flatten() {
                 None => undo::AtPath::Free,
                 // The file that went, by its inode, whatever was written into it since.
                 Some(s) if s.inode == stamp.inode => undo::AtPath::Same,
+                // The torrent's own new copy goes to the Trash first: the path is free.
+                Some(_) if !theirs.contains(index) => undo::AtPath::Free,
                 Some(_) => undo::AtPath::Other,
             };
             match undo::item(undo::InTrash::AsItWent, at) {

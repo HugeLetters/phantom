@@ -1,7 +1,8 @@
 //! Undo's machine (#150, #190, [ADR 0008]): one pure machine, as the lifecycle is, holding the undo
 //! stack, which decides which step a ⌘Z takes, and a lane per torrent, which decides when steps run.
 //!
-//! A **step** is an action (a Remove, a Delete or a Move to Trash), an undo, or another command for
+//! A **step** is an action (a Remove, a Delete, a Move to Trash, a Rename, a Place or a priority
+//! change, #1032), an undo, or another command for
 //! a torrent. It goes into the lane of every torrent it touches, all at once, as it arrives (a
 //! Move only at its turn, below), so lanes that share steps always agree on their order; it runs
 //! once it's first in all of them. An

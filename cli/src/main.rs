@@ -132,9 +132,9 @@ enum Command {
         #[arg(long, value_enum)]
         clash: Option<ClashArg>,
     },
-    /// Undo the last Remove, Delete, Move to Trash, Rename or file move (up to 20): the torrents come
-    /// back as they were, Delete's files out of the Trash, where they were, a Rename's old name, and
-    /// files moved in a torrent back where they were
+    /// Undo the last Remove, Delete, Move to Trash, Rename, file move or priority change (up to 20): the
+    /// torrents come back as they were, Delete's files out of the Trash, where they were, a Rename's old
+    /// name, files moved in a torrent back where they were, and the priorities files had
     Undo,
     /// List a torrent's files with their progress, size and priority
     Files {

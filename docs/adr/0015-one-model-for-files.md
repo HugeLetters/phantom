@@ -90,6 +90,12 @@ while it ran drops it. Setting the file Normal again doesn't drop it (amended 20
 goes file by file, so Phantom's new download at the file's path is something else there, and the old
 copy stays in the Trash; a free path gets it back. *Replaces ADR 0014's "Undo after re-downloading a
 trashed file is allowed" (Phantom's new copy to the Trash first).*
+*Partly reversed by #1032 (Q3): setting the file Normal is a priority change on the stack, undone
+first. Then the Move to Trash's undo finds, at the path, a file the torrent's note names (Phantom made
+it, or a Check vouched for it): that file goes to the Trash first, closed as it goes, and the old copy
+comes back. Rule 1 holds, as only a noted file moves; rule 8 holds, as it goes to the Trash. A file no
+note names, the person's, still blocks, and the old copy stays in the Trash. Nothing new is stored, and
+the new copy's trip to the Trash is no undo entry of its own: Finder's Put Back brings it back.*
 
 **Every start follows one rule.** Each file's note gains its modified time, saved with what the
 torrent has. At start, a torrent with a file whose size, modified time or identity differs from its

@@ -263,10 +263,10 @@ finished first; one cut short by a crash is finished at the next start, with not
 don't match, only the files that are its own go; the others stay where they are.
 
 **Undo**:
-Take back the newest change: a Remove, Delete, Move to Trash, Rename or Move to Folder…, or a **Settings change**, whoever
+Take back the newest change: a Remove, Delete, Move to Trash, Rename, Move to Folder… or priority change, or a **Settings change**, whoever
 made it, in the order the app learned of them, its own as it makes them (⌘Z and Edit ▸ Undo, in the main window or in
-Settings; Edit ▸ Undo names it: "Undo Remove of Album", "Undo Port Change"). `phantom undo` takes
-the last Remove, Delete, Move to Trash or Rename, `phantom settings undo` the newest change of a service
+Settings; Edit ▸ Undo names it: "Undo Remove of Album", "Undo Priority Change of Album", "Undo Port Change"). `phantom undo` takes
+the last of them, `phantom settings undo` the newest change of a service
 setting; the Undo in the notice of an action takes that action while it's the last of them (⌘Z
 shows beside it while ⌘Z would take it too). A
 setting's undo opens Settings at it (see **Settings change**); an action's undo brings it back in
@@ -284,17 +284,21 @@ its own. A partial Delete undoes what it moved; Deleted again, what both moved g
 first, and an older file whose path is taken by then (the person's, written there and moved by the
 second) stays in the Trash. Every undo goes item by item: one in the Trash is put back, one already at
 its path (put back by hand) is left alone, and one whose path holds something
-else (Phantom's own new download there too) stays in the Trash, as does one emptied from it, and the
-undo says so; a folder whose path holds another folder goes back into it file by file. Then the
+else stays in the Trash, as does one emptied from it, and the
+undo says so; but of a Move to Trash, a file at the path that the torrent's note names (Phantom's own
+new download there, or one a Check vouched for) goes to the Trash first, and the old copy comes back; a folder whose path holds another folder goes back into it file by file. Then the
 torrent is checked (a Remove's isn't, as nothing was put back). A crash in the middle of an action or
 an undo leaves nothing of them to undo: at the next start the entries of the torrents it touched
 are gone, and no others. Of a Rename: it's renamed back from whatever name it has, as a Rename is (never
 over something at its old name, nor while it's Unchecked: "Check
-first". A file of it that's missing is nothing to carry, not a refusal). A torrent's undos are a
+first". A file of it that's missing is nothing to carry, not a refusal). Of a priority change (one
+command, a selection's files together): each file it changed gets the priority it had, as the command
+sets it, but never Normal over the person's file at its path ("something changed since"); one that
+changed nothing isn't on the stack. A torrent's undos are a
 chain, newest first: each finds the torrent as the newer ones' undos left it. Only a Move of the whole
 torrent and Replace end it: as either comes, every undo of the torrent is dropped ("Changed since"),
 and a Move cancelled later brings none back. The last
-20 Removes, Deletes, Moves to Trash and Renames can be undone, last first; Pause, Resume, a priority, Add
+20 of them can be undone, last first; Pause, Resume, Add
 and Check aren't undone, and there's no redo. Refused, with why, when
 it can't be done now (nothing of it is in the Trash any more, the drive isn't connected, the torrent
 was added again); a refused undo is gone, the next one is under it.

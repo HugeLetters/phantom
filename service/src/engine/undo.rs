@@ -39,7 +39,7 @@ const STASHES: &str = "undo";
 /// start (`parts.rs` keeps it now).
 pub const OLD_PARTS: &str = "undo-parts";
 
-/// What it takes to reverse one Remove, Delete or Move to Trash.
+/// What it takes to reverse one Remove, Delete, Move to Trash, Rename, Place or priority change.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Entry {
     pub action: UndoAction,
@@ -90,6 +90,9 @@ pub struct Running {
     /// A Place's (#358): where its files go, and, written ahead once it starts, where they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placing: Option<Placing>,
+    /// A priority change's (#1032): the priority it sets the files `asked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<Priority>,
 }
 
 /// Where a Place's files go or were, by librqbit's index: each one's path in the torrent's own folder,
@@ -204,6 +207,10 @@ pub enum Back {
     /// A Place (#358): its undo places the files back where they `was`, from wherever they are then
     /// (#1032), as a Place does, asking no clash.
     Placed { was: Places },
+    /// A priority change (#1032): its undo sets each file it changed back to the priority it had,
+    /// `previous`, by index, as the person's command does; never Normal over a file at its path that
+    /// no note names (`CantUndo::Changed`).
+    Priorities { previous: Vec<(usize, Priority)> },
 }
 
 /// What a torrent is added again from.
@@ -250,7 +257,7 @@ impl Entry {
                 saved.stash.as_ref(),
             ),
             Back::InList { stash } => (Some(stash), None),
-            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => (None, None),
+            Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => (None, None),
         };
         named.into_iter().chain(saved).map(|s| s.dir.as_path())
     }
@@ -375,7 +382,7 @@ pub fn ids(state: &::undo::State<Running, Entry, TorrentCommand>) -> impl Iterat
     entries(state).flat_map(|e| {
         let saved = match &e.back {
             Back::Gone { saved, .. } => Some(saved.id),
-            Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } => None,
+            Back::InList { .. } | Back::Files { .. } | Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => None,
         };
         std::iter::once(e.id).chain(saved)
     })

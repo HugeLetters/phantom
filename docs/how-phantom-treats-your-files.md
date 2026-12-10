@@ -130,13 +130,19 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    exception is Phantom's folder, which holds only Phantom's own files: a Remove deletes the torrent's
    stubs, and setting a file Normal again or ⌘Z of its Move to Trash deletes its stub.
 
-9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename or setting, also after a restart.**
+9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename, priority change or setting, also after a restart.**
    The stack keeps the last 20. Running an undo is safe to repeat, file by file:
    - **in the Trash:** put back
    - **already at its path,** recognised as the torrent's own: left alone
-   - **something else at its path:** that file stays in the Trash, and the undo says so
+   - **something else at its path:** that file stays in the Trash, and the undo says so. But for a
+     Move to Trash: a file there that the torrent's note names (its own new download, rule 1) goes to
+     the Trash first, and the old copy comes back. Nothing is erased (rule 8).
 
    The torrent is checked afterwards.
+
+   **A priority change** is an undo of its own, one per command. Its undo sets each file it changed
+   back to the priority it had, as you would. It never sets a file Normal over your own file at its
+   path: then it's refused ("something changed since"), and nothing is set.
 
    **A crash in the middle of an action or an undo** drops, at the next start, the undo entries of
    the torrents it touched, and no others. Nothing of it is resumed or put back on the stack: what
@@ -153,13 +159,15 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    change drops nothing.
 
    **⌘Z for single files moved to the Trash:**
-   - **you set that file Normal again:** Phantom's new download at its path is something else
-     there, so the old copy stays in the Trash
+   - **you set that file Normal again:** that's a priority change, undone first: the file is Off
+     again, and Phantom's new download stays at its path (rule 6). The next ⌘Z sends the new download
+     to the Trash and puts the old copy back (#1032)
    - **the torrent is moved, or replaced:** dropped. Renamed, or its files placed elsewhere: the
      newer undo goes first, so the files go back where they were. If that newer undo was refused,
      this one is refused too ("something changed since"), and the files stay in the Trash
-   - **priorities changed:** the undo restores the ones it remembered, also for a file the Move
-     never moved; one that stays in the Trash keeps the priority it has
+   - **its priorities:** the undo restores the ones it remembered, also for a file the Move never
+     moved; one that stays in the Trash keeps the priority it has. A priority change since is undone
+     first
    - **more files trashed, or the torrent deleted:** undos run newest first
    - **still running:** ⌘Z waits for it to finish
    - **a crash while it ran:** dropped. The files stay in the Trash, set Off.
@@ -206,7 +214,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 - undo progress written ahead, its resume after a crash, and the crash-only refusals (#722, #739)
 - an undo cut short by a crash put back on the stack, and `undo.json` repaired entry by entry
   (#1032): a crash drops the entries of the torrents it touched, and a file that doesn't read is reset
-- sending Phantom's new copy to the Trash before a Move to Trash undo
+- sending Phantom's new copy to the Trash before a Move to Trash undo (back since #1032, for a file
+  the torrent's note names: rule 9)
 - progress counting for halted torrents (#822's shared rule shrinks to running torrents)
 - #633's "Check first" refusal of a Move or Rename with a file missing, and #517's "find it here"
 - Replace in the menus and palette (it stays in the clash dialog and in Resume's ask)

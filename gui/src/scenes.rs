@@ -141,6 +141,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.screen.main_menu = views::main_menu::Subs::at("Torrent");
     }),
     // Its View ▸, with the zoom items (#1018): at Phantom's bottom, 75%, Zoom Out is greyed.
+    // Edit ▸ Undo after a priority change (#1032): a step of its own on the stack, named.
+    ("main-menu-edit-priority", |s| {
+        bunny(s, demo_service(), 0);
+        model::command(&mut *s.service, &[4], proto::TorrentCommand::SetPriority { files: vec![0], priority: Priority::Off });
+        for incoming in s.service.poll(0.1) {
+            if let Incoming::Live(live) = incoming {
+                s.apply(live);
+            }
+        }
+        s.frame = Box::new(platform::band::Still::gnome("appmenu:close"));
+        s.menu = menu::Menu::Open(menu::Open::Main);
+        s.screen.main_menu = views::main_menu::Subs::at("Edit");
+    }),
     ("main-menu-view", |s| {
         band_scene(s, "appmenu:close");
         s.menu = menu::Menu::Open(menu::Open::Main);
