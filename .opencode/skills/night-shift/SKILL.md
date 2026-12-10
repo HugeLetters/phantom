@@ -13,17 +13,16 @@ for answers: every open question goes to the desk with a recommendation.
 
 1. **Read the quota:** the 5-hour and 7-day windows left on the subscription, by whatever means
    the machine offers that spends no tokens.
-2. **Set the night's budget:** weekly % left ÷ days until the weekly reset.
-3. **Read the rules:** `AGENTS.md` and `docs/agent-workflow.md` (step 3c for bug fixes, step 4 for
+2. **Read the rules:** `AGENTS.md` and `docs/agent-workflow.md` (step 3c for bug fixes, step 4 for
    tests and merging).
-4. **Build the queue,** in this order:
+3. **Build the queue,** in this order:
    1. bugs that touch the user's files
    2. approved decisions not built yet (desk entries the user answered, issues with a "Decided:" line)
    3. open issues and review findings
    4. paused work (WIP branches)
 
    Leave out anything a pending desk decision could throw away.
-5. **Post one desk entry, "Night shift: the plan":** the queue, and what waits for the user.
+4. **Post one desk entry, "Night shift: the plan":** the queue, and what waits for the user.
 
 ## Work the queue
 
@@ -56,7 +55,8 @@ for answers: every open question goes to the desk with a recommendation.
   already waiting, cancel it.
 
 **Quota:** read it again whenever an agent reports back. Start no new agent below 25% of the 5-hour
-window or once the night's budget is spent; then stop starting work and write the morning summary.
+window or below 10% of the week; then stop starting work and write the morning summary. There's no
+nightly budget: work done tonight or tomorrow costs the same, and other sessions share the quota.
 Run one or two agents at a time.
 
 **Agents:** brief each with the full context and the rules above. They report to you, never to the
@@ -64,7 +64,7 @@ desk. Start a fresh agent when one grows large.
 
 ## Morning
 
-The night ends when the queue is done, the budget is spent, or the rest waits on the user. Post one
+The night ends when the queue is done, the quota reaches its floor, or the rest waits on the user. Post one
 desk entry, **"Morning summary"**:
 1. **to review,** most important first: PRs with stills, design write-ups, decisions
 2. **merged:** PR numbers, one line each
