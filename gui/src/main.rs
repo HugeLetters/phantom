@@ -405,9 +405,10 @@ fn main() {
         eprintln!("unsupported on Windows: the main window's band (docs/platform-parity.md, Windows gaps)");
         std::process::exit(1);
     }
-    // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else.
+    // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else:
+    // as the only argument, so a harness flag after it is refused, not run past a file written.
     #[cfg(target_os = "linux")]
-    if std::env::args_os().nth(1).is_some_and(|a| a == platform::desktop_entry::WRITE_FLAG) {
+    if std::env::args_os().len() == 2 && std::env::args_os().nth(1).is_some_and(|a| a == platform::desktop_entry::WRITE_FLAG) {
         platform::desktop_entry::write_and_exit();
     }
     #[cfg(not(feature = "headless"))]

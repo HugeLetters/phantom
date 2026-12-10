@@ -4,7 +4,7 @@
 //! started the app on the person's data, and its older service fought the installed one.
 //!
 //! Only this build has the refusal (a headless one takes the flags), so the test is built with
-//! `cargo test -p gui --no-default-features --test unaccepted_flags` (CI's Lint job does).
+//! `cargo test -p gui --no-default-features --test unaccepted_flags` (CI's Linux tests job does).
 #![cfg(not(feature = "headless"))]
 
 use std::process::Command;
@@ -72,7 +72,24 @@ fn a_flag_after_a_link_or_a_path_is_refused_too() {
     for args in [&["magnet:?xt=urn:btih:1", "--list-scenes"][..], &["a.torrent", "--list-windows"], &["-psn_0_1", "--snap", "x.png"]] {
         let (out, dir) = run(args);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
-        assert!(String::from_utf8_lossy(&out.stderr).ends_with(": not in this build\n"), "{args:?}");
+        let flag = args.iter().find(|a| a.starts_with("--")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stderr), format!("{flag}: not in this build\n"), "{args:?}");
         leaves_nothing(&dir);
     }
+}
+
+/// The install script's `phantom-gui --write-desktop-entry` is the one argument a launch passes that
+/// starts nothing: it writes the menu entry and exits. With another argument after it, it's refused.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_menu_entry_flag_writes_alone_and_is_refused_with_company() {
+    let (out, dir) = run(&["--write-desktop-entry", "--snap", "x.png"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "--write-desktop-entry: not in this build\n");
+    leaves_nothing(&dir);
+
+    let (out, dir) = run(&["--write-desktop-entry"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let apps = dir.path().join("home/.local/share/applications");
+    assert!(std::fs::read_dir(apps).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".desktop")), "no entry written");
 }
