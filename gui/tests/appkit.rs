@@ -34,7 +34,17 @@ fn main() {}
 #[cfg(target_os = "macos")]
 fn main() {
     assert!(objc2::MainThreadMarker::new().is_some(), "not on the main thread");
-    let tests: [(&str, fn()); 7] = [
+    let tests: [(&str, fn()); 11] = [
+        (
+            "a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread",
+            macos::a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread,
+        ),
+        (
+            "a_drawing_is_written_off_the_main_thread_and_remembered_by_its_hash",
+            macos::a_drawing_is_written_off_the_main_thread_and_remembered_by_its_hash,
+        ),
+        ("a_drawn_bundle_icon_has_a_p3_picture_at_each_size", macos::a_drawn_bundle_icon_has_a_p3_picture_at_each_size),
+        ("only_the_newest_write_goes_ahead", macos::only_the_newest_write_goes_ahead),
         ("the_dock_shows_a_drawing_where_the_tints_draw_one", macos::the_dock_shows_a_drawing_where_the_tints_draw_one),
         ("a_drawing_becomes_a_1024_px_png", macos::a_drawing_becomes_a_1024_px_png),
         ("a_p3_drawing_becomes_a_display_p3_png", macos::a_p3_drawing_becomes_a_display_p3_png),
@@ -54,8 +64,8 @@ fn main() {
 mod macos {
     use std::path::{Path, PathBuf};
 
-    use crate::app_icon::appkit::{image, set_bundle_icon, update_bundle};
-    use crate::app_icon::{Icon, WRITTEN, Written, custom_icon_data};
+    use crate::app_icon::appkit::{image, save_pending, set_bundle_icon, update_bundle, update_bundle_drawn};
+    use crate::app_icon::{Icon, WRITTEN, Written, custom_icon_data, drawn_bundle_id};
 
     fn icon(id: &str) -> Icon {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../design/icons/app/{id}.icns"));
@@ -166,6 +176,144 @@ mod macos {
         assert!(!bundle.has_custom_icon());
         assert!(!bundle.0.join("Icon\r").exists());
         assert!(crate::settings::file::read_at::<Written>(&gui_json, WRITTEN).is_none());
+    }
+
+    /// A drawing's SVG: a tile of one color.
+    fn tile(fill: &str) -> String {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" fill="{fill}"/></svg>"##
+        )
+    }
+
+    /// A Customize… drawing reaches the bundle (#1039), written from a thread other than the main
+    /// one and remembered by a hash of the drawing: the same drawing isn't written again, a
+    /// changed color is, and the stock icon again removes it.
+    pub fn a_drawing_is_written_off_the_main_thread_and_remembered_by_its_hash() {
+        let bundle = Bundle::new("drawn");
+        let gui_json = bundle.0.parent().unwrap().join("gui.json");
+        let write = |svg: String| {
+            let (gui_json, app) = (gui_json.clone(), bundle.0.clone());
+            std::thread::spawn(move || update_bundle_drawn(&gui_json, &app, &svg)).join().unwrap();
+            save_pending();
+        };
+        let modified = || std::fs::metadata(custom_icon_data(&bundle.0)).unwrap().modified().unwrap();
+        let remembered = || crate::settings::file::read_at::<Written>(&gui_json, WRITTEN).expect("remembered");
+
+        let green = tile("color(display-p3 0 1 0)");
+        write(green.clone());
+        assert!(bundle.has_custom_icon());
+        let first = remembered();
+        assert_eq!(first.id, drawn_bundle_id(&green));
+
+        let before = modified();
+        write(green.clone());
+        assert_eq!(modified(), before, "the same drawing is left alone");
+        assert_eq!(remembered(), first);
+
+        write(tile("color(display-p3 1 0 0)"));
+        assert_ne!(remembered().fingerprint, first.fingerprint, "a changed color is written");
+        assert_eq!(remembered().id, drawn_bundle_id(&tile("color(display-p3 1 0 0)")));
+
+        // Going back to the stock icon removes it, as it does a picked one.
+        update_bundle(&gui_json, &bundle.0, None, None);
+        assert!(!bundle.has_custom_icon());
+        assert!(crate::settings::file::read_at::<Written>(&gui_json, WRITTEN).is_none());
+
+        // The user's own Finder icon survives a drawing's reset.
+        write(green);
+        assert!(set_bundle_icon(&bundle.0, image(&icon("full-moon").bytes).as_deref()));
+        update_bundle(&gui_json, &bundle.0, None, None);
+        assert!(bundle.has_custom_icon(), "not Phantom's to remove");
+    }
+
+    /// `gui.json` is written from the main thread only: a drawing written on another thread leaves
+    /// the file alone until the main thread saves what was reported, so no change there is lost to
+    /// a read-modify-write racing with it, and a write in between counts the report as remembered.
+    pub fn a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread() {
+        use crate::settings::file::{keep_at, read_at};
+        let bundle = Bundle::new("race");
+        let gui_json = bundle.0.parent().unwrap().join("gui.json");
+        keep_at(&gui_json, "look_preset", Some(&1)).unwrap();
+        let before = std::fs::read(&gui_json).unwrap();
+        let (json, app) = (gui_json.clone(), bundle.0.clone());
+        std::thread::spawn(move || {
+            for fill in ["#3f7ed0", "#d03f3f", "#3fd05a"] {
+                update_bundle_drawn(&json, &app, &tile(fill));
+            }
+        })
+        .join()
+        .unwrap();
+        assert_eq!(std::fs::read(&gui_json).unwrap(), before, "the writer thread leaves gui.json alone");
+        // Meanwhile the main thread changes a setting; its change and the report both land.
+        keep_at(&gui_json, "look_preset", Some(&2)).unwrap();
+        save_pending();
+        assert_eq!(read_at::<i32>(&gui_json, "look_preset"), Some(2), "the change isn't lost");
+        assert_eq!(read_at::<Written>(&gui_json, WRITTEN).expect("saved").id, drawn_bundle_id(&tile("#3fd05a")));
+
+        // A pick before the report is saved still sees the drawing as Phantom's own, and resets it.
+        let json = gui_json.clone();
+        let app = bundle.0.clone();
+        std::thread::spawn(move || update_bundle_drawn(&json, &app, &tile("#101010"))).join().unwrap();
+        update_bundle(&gui_json, &bundle.0, None, None);
+        assert!(!bundle.has_custom_icon(), "reset though the report wasn't saved yet");
+        assert!(read_at::<Written>(&gui_json, WRITTEN).is_none());
+    }
+
+    /// The pictures of the `icns` a bundle's custom icon is stored as (its resource fork), by type,
+    /// each with whether it has a color profile.
+    fn stored_pictures(bundle: &Bundle) -> Vec<(String, bool)> {
+        let fork = std::fs::read(custom_icon_data(&bundle.0)).unwrap();
+        let start = fork.windows(4).position(|w| w == b"icns").expect("an icns");
+        let total = u32::from_be_bytes(fork[start + 4..start + 8].try_into().unwrap()) as usize;
+        let icns = &fork[start..start + total];
+        let mut at = 8;
+        let mut pictures = Vec::new();
+        while at + 8 <= icns.len() {
+            let len = u32::from_be_bytes(icns[at + 4..at + 8].try_into().unwrap()) as usize;
+            let body = &icns[at + 8..at + len];
+            if body.starts_with(b"\x89PNG") {
+                let mut chunk = 8;
+                let mut profile = false;
+                while chunk + 8 <= body.len() {
+                    profile |= &body[chunk + 4..chunk + 8] == b"iCCP";
+                    chunk += 12 + u32::from_be_bytes(body[chunk..chunk + 4].try_into().unwrap()) as usize;
+                }
+                pictures.push((String::from_utf8_lossy(&icns[at..at + 4]).into_owned(), profile));
+            }
+            at += len;
+        }
+        pictures
+    }
+
+    /// A P3 drawing is given as a picture at each size, so what the bundle stores as PNGs stays
+    /// Display P3 at every size (given one image, macOS stores everything under 1024 px as sRGB).
+    pub fn a_drawn_bundle_icon_has_a_p3_picture_at_each_size() {
+        let bundle = Bundle::new("p3");
+        let gui_json = bundle.0.parent().unwrap().join("gui.json");
+        update_bundle_drawn(&gui_json, &bundle.0, &tile("color(display-p3 1 0.4 0)"));
+        let pictures = stored_pictures(&bundle);
+        // ic07 to ic14: 128 px to 1024 px, 1x and 2x of each size from 16 pt up that macOS keeps as PNGs.
+        let kinds: Vec<&str> = pictures.iter().map(|(kind, _)| kind.as_str()).collect();
+        for kind in ["ic07", "ic08", "ic09", "ic10", "ic11", "ic12", "ic13", "ic14"] {
+            assert!(kinds.contains(&kind), "{kind} is stored: {kinds:?}");
+        }
+        for (kind, profile) in &pictures {
+            assert!(*profile, "{kind} lost its Display P3 profile: {pictures:?}");
+        }
+    }
+
+    /// A write goes ahead only while it's the newest asked for: a pick made after a drawing was
+    /// asked for makes the drawing's stale, and a write that's ahead excludes the others.
+    pub fn only_the_newest_write_goes_ahead() {
+        use crate::app_icon::appkit::{ahead, ask};
+        let (first, second) = (ask(), ask());
+        let mut ran = Vec::new();
+        assert!(!ahead(first, || ran.push("first")), "the first is stale");
+        assert!(ahead(second, || ran.push("second")));
+        assert_eq!(ran, ["second"]);
+        let third = ask();
+        assert!(!ahead(second, || ran.push("again")), "a newer one was asked for");
+        assert!(ahead(third, || ran.push("third")));
     }
 
     pub fn the_users_own_finder_icon_survives_a_reset() {
