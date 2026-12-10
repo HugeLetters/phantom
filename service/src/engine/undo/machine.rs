@@ -99,6 +99,17 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
             phase: ::undo::StepPhase::Running,
         },
     );
+    // A priority change (#1032), done.
+    let priorities = Entry {
+        action: proto::UndoAction::SetPriority { count: 2 },
+        name: "t8".into(),
+        info_hash: format!("{:040x}", 8),
+        id: 8,
+        back: super::Back::Priorities { previous: vec![(0, proto::Priority::Off), (2, proto::Priority::Normal)] },
+        put_back: Vec::new(),
+        listed: None,
+    };
+    stack.push(::undo::Pressed { seq: 6, torrents: one(8), done: Some(std::collections::BTreeMap::from([(8, priorities)])) });
     let undoing = samples(6).pop().unwrap();
     let parts = [(undoing.id, ::undo::Part::Doing(undoing.clone()))].into();
     steps.insert(
@@ -115,7 +126,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
         proto::Leave::Dropped,
     ];
     let left = why.into_iter().enumerate().map(|(i, why)| proto::Left { seq: 10 + i as u64, why });
-    ::undo::State::restored(stack, steps, left, 5)
+    ::undo::State::restored(stack, steps, left, 6)
 }
 
 #[cfg(test)]

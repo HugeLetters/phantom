@@ -1,11 +1,12 @@
 //! The fake's side of Undo's machine ([`::undo`], #190), the engine's own: every command
-//! for a torrent is a step in its lane from the moment it comes; a Remove, a Delete and a Move to
-//! Trash are on the undo stack too, in the order they came. The machine says which to start; the
+//! for a torrent is a step in its lane from the moment it comes; a Remove, a Delete, a Move to
+//! Trash, a Rename, a Place and a priority change (#1032) are on the undo stack too, in the order they
+//! came. The machine says which to start; the
 //! fake carries each out, at once or once its time on the app clock has passed (`trash_takes`,
 //! `undo_takes`), and reports how it ended. What the snapshot lists is what the steps make of the
 //! torrents, as the engine's: a torrent whose Remove or Delete came is gone from the list at once;
-//! one an Undo is bringing back is listed again as it was; files a Move to Trash or its undo is for
-//! have their new priorities at once.
+//! one an Undo is bringing back is listed again as it was; files a Move to Trash, a priority change
+//! or their undo is for have their new priorities at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 
