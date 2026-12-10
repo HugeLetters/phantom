@@ -68,11 +68,6 @@ pub fn already_in_list() -> &'static str {
     "Already in the list"
 }
 
-/// An undo of a selection that brought back only some of it: "Couldn't undo 1 of 3".
-pub fn partly_undone(not_back: usize, total: usize) -> String {
-    format!("Couldn't undo {not_back} of {total}")
-}
-
 /// What came back of an undo of several: "3 torrents are back".
 pub fn several_undone(count: usize) -> String {
     format!("{count} torrents are back")
@@ -105,69 +100,6 @@ pub fn undone(undo: &Undoable) -> String {
         (UndoAction::SetPriority { count: 1 }, _) => format!("A file of {name} has its priority back"),
         (UndoAction::SetPriority { count }, _) => format!("{count} files of {name} have their priorities back"),
     }
-}
-
-/// An undo that couldn't be done, as the CLI prints it: "Couldn't undo Delete of Album", and why.
-pub(crate) fn cant_undo(undo: &Undoable, why: &CantUndo) -> (String, String) {
-    let more = sentence(&cant_undo_why(why, &undo.torrents));
-    (format!("Couldn't undo {} of {}", undo_action(undo.action), undo_names(undo)), with_magnet(more, why))
-}
-
-/// `said`, a refusal in words, with the link to add the torrent again when another torrent has its
-/// files (#371): the entry is dropped, and the CLI has no button to copy it.
-pub(super) fn with_magnet(said: String, why: &CantUndo) -> String {
-    match why {
-        CantUndo::AnotherHasFiles { magnet: Some(link), .. } => format!("{said}. Its magnet link: {link}"),
-        _ => said,
-    }
-}
-
-/// A torrent of an undo of several that didn't come back, as the CLI prints it; one added again
-/// since: "Album is already in the list", and nothing more (nothing was touched).
-pub fn not_back(not: &proto::NotBack) -> (String, String) {
-    match &not.why {
-        CantUndo::InList => (format!("{} is already in the list", not.torrent.name), String::new()),
-        why => cant_undo(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why),
-    }
-}
-
-/// A file or folder an undo didn't put back, as the CLI prints it (ADR 0015, rule 9): "/d/Album/a.flac
-/// stayed in the Trash: something is already at its path." One emptied from the Trash stays gone.
-pub fn stayed(item: &proto::InTrash) -> String {
-    let path = item.path.display();
-    match &item.why {
-        proto::Stayed::Emptied => format!("{path} isn't in the Trash any more."),
-        why => format!("{path} stayed in the Trash: {}.", stayed_why(why)),
-    }
-}
-
-/// Why an item stayed in the Trash, as a sentence goes on after a colon.
-fn stayed_why(why: &proto::Stayed) -> String {
-    match why {
-        proto::Stayed::Taken | proto::Stayed::NotAFolder => "something is already at its path".into(),
-        proto::Stayed::Emptied => "it isn't there any more".into(),
-        proto::Stayed::Failed { detail } => format!("it couldn't go back ({})", without_os_code(detail)),
-    }
-}
-
-/// What an undo's list shows after the torrents that came back: each file or folder that stayed in
-/// the Trash, under why, a path a line.
-pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
-    let mut lines = Vec::new();
-    type Group = (&'static str, fn(&proto::Stayed) -> bool);
-    let groups: [Group; 3] = [
-        ("Stayed in the Trash: something is already at its path", |w| matches!(w, proto::Stayed::Taken | proto::Stayed::NotAFolder)),
-        ("Not in the Trash any more", |w| matches!(w, proto::Stayed::Emptied)),
-        ("Stayed in the Trash: it couldn't go back", |w| matches!(w, proto::Stayed::Failed { .. })),
-    ];
-    for (lead, of) in groups {
-        let paths: Vec<Line> = stayed.iter().filter(|s| of(&s.why)).map(|s| Line::Path(s.path.display().to_string())).collect();
-        if !paths.is_empty() {
-            lines.push(Line::Muted(format!("{lead}:")));
-            lines.extend(paths);
-        }
-    }
-    lines
 }
 
 /// What an undo did, as the bar's line: "Back in the list", "Back, with its files", "3 torrents
@@ -209,8 +141,14 @@ pub(super) fn undo_names(undo: &Undoable) -> String {
     }
 }
 
-/// An undo that couldn't be done, as a notice: "Couldn't undo the Delete" for the bar's line; the
-/// list has the torrents' names, then why.
+/// What the bar says of an undo refused as something isn't as it was left: all of it is done, or none
+/// (#1032). The list has the torrents' names, and what changed.
+pub fn changed_since() -> &'static str {
+    "Can't undo: something changed since"
+}
+
+/// An undo that couldn't be done, as a notice: "Can't undo: something changed since", or "Couldn't undo
+/// the Delete", for the bar's line; the list has the torrents' names, then why.
 pub fn cant_undo_line(undo: &Undoable, why: &CantUndo) -> (String, Listing) {
     let names: Vec<String> = undo.torrents.iter().map(|t| t.name.clone()).collect();
     let reason = match why {
@@ -218,24 +156,40 @@ pub fn cant_undo_line(undo: &Undoable, why: &CantUndo) -> (String, Listing) {
         CantUndo::AnotherHasFiles { other, path, .. } => {
             vec![Line::Muted(files_would_clash().into()), Line::Name(other.name.clone()), Line::Path(path.display().to_string())]
         }
+        // Which of a selection is there again: none of it came back.
+        CantUndo::InList { torrent } => vec![Line::Muted(format!("{}:", already_in_list())), Line::Name(torrent.name.clone())],
+        // The bar's line says it.
+        CantUndo::Changed => Vec::new(),
         why => cant_undo_reason(why, &undo.torrents).lines(),
     };
-    (format!("Couldn't undo the {}", undo_action(undo.action)), Listing::new(&names_listed(&names), "").then(reason))
+    let action = undo_action(undo.action);
+    let short = match why {
+        CantUndo::Changed
+        | CantUndo::InList { .. }
+        | CantUndo::NotInTrash { .. }
+        | CantUndo::PathTaken { .. }
+        | CantUndo::NotAFolder { .. } => changed_since().to_owned(),
+        // The rest of it is back.
+        CantUndo::NotAllBack { .. } => format!("Couldn't undo all of the {action}"),
+        CantUndo::AnotherHasFiles { .. }
+        | CantUndo::NotInList
+        | CantUndo::Deleting
+        | CantUndo::NoDestination
+        | CantUndo::NotKept
+        | CantUndo::AddFailed { .. }
+        | CantUndo::Destination { .. }
+        | CantUndo::PriorityFailed { .. }
+        | CantUndo::Failed { .. }
+        | CantUndo::Error { .. }
+        | CantUndo::Refused { .. } => format!("Couldn't undo the {action}"),
+    };
+    (short, Listing::new(&names_listed(&names), "").then(reason))
 }
 
 /// What leads into the name of the torrent whose files clash with those of one an Undo would bring
 /// back, and the path where they do.
 pub(super) fn files_would_clash() -> &'static str {
     "Its files would clash with another torrent's:"
-}
-
-/// A torrent of an undo of several that didn't come back, as [`cant_undo_line`] words it; one added
-/// again since: "Already in the list", its name in the list (nothing was touched).
-pub fn not_back_line(not: &proto::NotBack) -> (String, Listing) {
-    match &not.why {
-        CantUndo::InList => (already_in_list().into(), Listing::new(&not.torrent.name, "")),
-        why => cant_undo_line(&Undoable { seq: 0, action: not.action, torrents: vec![not.torrent.clone()] }, why),
-    }
 }
 
 /// Why an undo couldn't be done, as a list says it: short words, the path of what's in the way on
@@ -245,6 +199,9 @@ pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named]) -> Reason {
         CantUndo::NotInTrash { path } => Reason::at("Not in the Trash any more", path),
         CantUndo::PathTaken { path } => Reason::at("Something is already at", path),
         CantUndo::NotAFolder { path } => Reason::at("A link or a file is where a folder should be", path),
+        CantUndo::NotAllBack { paths } => {
+            Reason::new("").still("Not back from the Trash:", paths.iter().map(|p| p.display().to_string()).collect())
+        }
         CantUndo::Destination { reason } => unavailable_reason(reason),
         other => Reason::new(sentence(&cant_undo_why(other, torrents))),
     }
@@ -254,7 +211,10 @@ pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named]) -> Reason {
 pub(super) fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> String {
     match why {
         // As the app says it ("Already in the list"): added again since, nothing touched.
-        CantUndo::InList => already_in_list().to_lowercase(),
+        CantUndo::InList { torrent } => match torrents {
+            [_, _, ..] => format!("{} is already in the list", torrent.name),
+            _ => already_in_list().to_lowercase(),
+        },
         CantUndo::AnotherHasFiles { other, path, .. } => {
             format!("its files would clash with another torrent's, {}, at {}", other.name, path.display())
         }
@@ -263,6 +223,10 @@ pub(super) fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> String
         CantUndo::NotInTrash { path } => format!("{} isn't in the Trash any more", path.display()),
         CantUndo::PathTaken { path } => format!("something else is at {} now", path.display()),
         CantUndo::NotAFolder { path } => format!("{} isn't a folder: a link or a file is there now", path.display()),
+        CantUndo::NotAllBack { paths } => {
+            let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+            format!("not back from the Trash: {}", paths.join(", "))
+        }
         CantUndo::Changed => "something changed since".into(),
         CantUndo::NoDestination => "Phantom doesn't know where its files go".into(),
         CantUndo::NotKept => "what Phantom kept of it can't be read".into(),

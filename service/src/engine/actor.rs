@@ -287,8 +287,8 @@ pub(super) enum Ending {
 /// A torrent's librqbit side, with librqbit's own torrent and the task of its first add.
 pub(super) type Lib = lib::Lib<Held, JoinHandle<()>>;
 
-/// How an undo's put-back went: what it did with each item ([`trash::put_back`]).
-type PutBack = Vec<(Trashed, ::undo::Item)>;
+/// How an undo's put-back went: whether each item is at its path again ([`trash::put_back`]).
+type PutBack = Vec<(Trashed, bool)>;
 
 /// A Delete under way: its step, and what stops it after the item in flight.
 struct Deleting {

@@ -440,14 +440,6 @@ impl Phantom {
                 if !undoing.is_empty() {
                     self.bar.undoing(undoing);
                 }
-                // What of a selection didn't come back, whoever undid it: told once, as the service says.
-                for l in &left {
-                    if let Leave::Undone { refused, .. } = &l.why {
-                        for not in refused {
-                            self.bar.tell(not_back_notice(not));
-                        }
-                    }
-                }
                 self.bar.left(left);
                 if let Some((column, dir)) = self.table.sort() {
                     let column = column.to_owned();
@@ -950,15 +942,6 @@ pub(crate) fn refused_asked(s: &mut Phantom, mut seqs: Vec<u64>, failure: &clien
     s.bar.left(new);
 }
 
-/// A torrent of a selection's undo that didn't come back (#235): one added again since says so, short
-/// (nothing was touched); another, "Couldn't undo Delete of X", and why (more, in the popover).
-pub(crate) fn not_back_notice(not: &proto::NotBack) -> Notice {
-    match display::undo::not_back_line(not) {
-        (short, list) if matches!(not.why, proto::CantUndo::InList) => Notice::new(short).brief().nothing_done().with_listing(list),
-        (short, list) => cant_undo(short, list, &not.why, Some(&not.torrent.name)),
-    }
-}
-
 /// An undo that couldn't be done: an error, as every "Couldn't undo" is, with Reveal in Finder for
 /// what's in its way, while that's on disk.
 fn cant_undo(short: String, list: crate::notice::Listing, why: &proto::CantUndo, name: Option<&str>) -> Notice {
@@ -972,22 +955,21 @@ fn cant_undo(short: String, list: crate::notice::Listing, why: &proto::CantUndo,
     Notice::error(short).with_listing(list).with_actions(actions)
 }
 
-/// What the status bar tells of an undo's answer: what came back (what of a selection didn't, the
-/// snapshot before it told), or why none could (more, in the popover); nothing when there was
-/// nothing to undo.
+/// What the status bar tells of an undo's answer: what came back, or why it couldn't (more, in the
+/// popover); nothing when there was nothing to undo.
 pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Undos) -> Vec<Notice> {
     let did = |undo: &proto::Undoable| undos.did(undo.seq);
     match undone {
-        // What didn't come back the snapshot told already, as it comes first (`Leave::Undone`).
-        // What stayed in the Trash (rule 9) is listed after, a path a line; then it stays till read.
         Ok(undone) => {
-            let list = display::undo::undone_listing(&undone.undo, did(&undone.undo)).then(display::undo::stayed_lines(&undone.stayed));
-            let notice = Notice::new(display::undo::undone_line(&undone.undo)).with_listing(list);
-            vec![if undone.stayed.is_empty() { notice.brief() } else { notice }]
+            let list = display::undo::undone_listing(&undone.undo, did(&undone.undo));
+            vec![Notice::new(display::undo::undone_line(&undone.undo)).with_listing(list).brief()]
         }
         Err(client::Failure::Refused(proto::Refusal::NothingToUndo)) => Vec::new(),
-        // Added again by hand: nothing to bring back, and nothing touched.
-        Err(client::Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::InList, undo, .. })) => {
+        // Added again by hand: nothing to bring back, and nothing touched. (Of a selection, the others
+        // don't come back either: an error.)
+        Err(client::Failure::Refused(proto::Refusal::Undo { why: proto::CantUndo::InList { .. }, undo, .. }))
+            if undo.torrents.len() == 1 =>
+        {
             vec![
                 Notice::new(display::undo::already_in_list())
                     .brief()
@@ -1345,7 +1327,7 @@ impl Happened {
                 Some(Leave::Absorbed { .. }) => UndoOff::Newer,
                 // Pushed off the stack, or undone (its notice leaves with it): the stack moved on.
                 // (No word yet: an undo of it under way elsewhere, which took its notice out of the list.)
-                Some(Leave::Aged | Leave::Dropped | Leave::Undone { .. }) | None => UndoOff::PastLimit,
+                Some(Leave::Aged | Leave::Dropped | Leave::Undone) | None => UndoOff::PastLimit,
             }),
         }
     }

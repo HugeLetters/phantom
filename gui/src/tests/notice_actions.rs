@@ -646,7 +646,7 @@ fn every_notice_line() -> Vec<String> {
         d::app::copied_magnets(1),
         d::app::copied_magnets(999),
     ]);
-    lines.extend([d::undo::several_undone(999), d::partly_undone(999, 999), d::undo::already_in_list().into()]);
+    lines.extend([d::undo::several_undone(999), d::undo::changed_since().into(), d::undo::already_in_list().into()]);
     for added in [false, true] {
         let added = proto::Added { id: 0, name: None, already_existed: added };
         lines.push(d::torrents::added_line(&added).into());

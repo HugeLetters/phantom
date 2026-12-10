@@ -131,12 +131,17 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    stubs, and setting a file Normal again or ⌘Z of its Move to Trash deletes its stub.
 
 9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename, priority change or setting, also after a restart.**
-   The stack keeps the last 20. Running an undo is safe to repeat, file by file:
-   - **in the Trash:** put back
+   The stack keeps the last 20. **An undo does all of it or nothing** (#1032): every file of it, of every
+   torrent you took the action on, is checked before anything moves. Running one again is safe, file by file:
+   - **in the Trash, its path free:** put back
    - **already at its path,** recognised as the torrent's own: left alone
-   - **something else at its path:** that file stays in the Trash, and the undo says so. But for a
-     Move to Trash: a file there that the torrent's note names (its own new download, rule 1) goes to
-     the Trash first, and the old copy comes back. Nothing is erased (rule 8).
+   - **anything else** (emptied from the Trash, or something else at its path): the whole undo is refused,
+     "Can't undo: something changed since", and nothing moves. But for a Move to Trash: a file at its path
+     that the torrent's note names (its own new download, rule 1) goes to the Trash first, and the old copy
+     comes back. Nothing is erased (rule 8).
+
+   A file that can't go back all the same (something came to its path while the others went back) stays in the
+   Trash, never over what's there. The rest is back, the undo says which didn't, and a Move to Trash's stays Off.
 
    The torrent is checked afterwards.
 
@@ -149,9 +154,6 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    went back stays back, the rest stays in the Trash for Finder's Put Back, and a Delete's torrent is
    added again by hand. A `undo.json` that doesn't read whole is reset, and kept beside it as
    `undo.invalid.json`.
-
-   An item emptied from the Trash stays gone, and the rest comes back. A folder whose path holds
-   another folder now goes back file by file into it.
 
    **A torrent's undos are a chain, newest first:** each newer one is undone first and leaves the
    torrent as the older one expects it. Only a **Move of the whole torrent** and **Replace** drop the
@@ -166,8 +168,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      newer undo goes first, so the files go back where they were. If that newer undo was refused,
      this one is refused too ("something changed since"), and the files stay in the Trash
    - **its priorities:** the undo restores the ones it remembered, also for a file the Move never
-     moved; one that stays in the Trash keeps the priority it has. A priority change since is undone
-     first
+     moved. A priority change since is undone first
    - **more files trashed, or the torrent deleted:** undos run newest first
    - **still running:** ⌘Z waits for it to finish
    - **a crash while it ran:** dropped. The files stay in the Trash, set Off.
@@ -214,6 +215,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 - undo progress written ahead, its resume after a crash, and the crash-only refusals (#722, #739)
 - an undo cut short by a crash put back on the stack, and `undo.json` repaired entry by entry
   (#1032): a crash drops the entries of the torrents it touched, and a file that doesn't read is reset
+- an undo in part (#1032): an item left in the Trash while the rest comes back, a folder merged into another
+  at its path, a selection's torrents each on its own
 - sending Phantom's new copy to the Trash before a Move to Trash undo (back since #1032, for a file
   the torrent's note names: rule 9)
 - progress counting for halted torrents (#822's shared rule shrinks to running torrents)

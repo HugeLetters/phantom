@@ -187,7 +187,7 @@ async fn another_torrent_added_while_the_files_go_back_waits_for_the_undo() {
             continue;
         }
         super::super::trash::hold(&gate, false);
-        assert_eq!(stayed_of(undoing.await.unwrap()), []);
+        undoing.await.unwrap().unwrap();
         wait_for(&engine, a, Status::Seeding).await;
         settled(&engine).await;
         let listed: Vec<u64> = engine.listing().await.iter().map(|t| t.id).collect();
@@ -227,10 +227,10 @@ async fn a_delete_dropped_by_the_refusal_leaves_every_file_it_moved_in_the_trash
     engine.stop().await;
 }
 
-/// Two torrents removed together, one's files taken by another torrent since: the other comes back
-/// by itself, and the answer, and the word every client reads, say which didn't and why.
+/// Two torrents removed together, one's files taken by another torrent since: neither comes back (rule
+/// 9), and the answer says which torrent has the files.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_selection_undone_brings_back_the_torrent_whose_files_are_free_and_says_which_isnt() {
+async fn a_selection_isnt_undone_at_all_while_another_torrent_has_the_files_of_one() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let downloads = dir.path().join("downloads");
@@ -243,19 +243,52 @@ async fn a_selection_undone_brings_back_the_torrent_whose_files_are_free_and_say
     let b = add(&engine, &downloads, album(dir.path(), "A", 2).await, false).await.unwrap().id;
     wait_for(&engine, b, Status::Seeding).await;
 
-    let undone = engine.undo().await.unwrap();
-    assert_eq!(undone.undo.torrents.iter().map(|t| t.id).collect::<Vec<_>>(), [c], "the other is back");
-    let refused: Vec<u64> = undone.refused.iter().map(|r| r.torrent.id).collect();
-    assert_eq!(refused, [a]);
-    assert!(
-        matches!(&undone.refused[0].why, proto::CantUndo::AnotherHasFiles { other, magnet: Some(_), .. } if other.id == b),
-        "{:?}",
-        undone.refused
-    );
-    wait_for(&engine, c, Status::Seeding).await;
-    let listed: BTreeSet<u64> = engine.listing().await.iter().map(|t| t.id).collect();
-    assert_eq!(listed, [b, c].into(), "A stays off the list");
+    let (undo, why) = cant_undo(engine.undo().await);
+    assert_eq!(undo.torrents.iter().map(|t| t.id).collect::<Vec<_>>(), [a, c], "neither is back");
+    assert!(matches!(&why, proto::CantUndo::AnotherHasFiles { other, magnet: Some(_), .. } if other.id == b), "{why:?}");
+    assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [b]);
+    // The places kept for both are let go of: C can be added again.
+    let again = add(&engine, &downloads, album(dir.path(), "C", 3).await, false).await.unwrap().id;
+    wait_for(&engine, again, Status::Seeding).await;
     engine.stop().await;
+}
+
+/// An undo all of which could go back as it started, one path taken as it runs: that file stays in the
+/// Trash and the rest is back, so the undo failed, saying which didn't go back. The person's file is
+/// untouched. A Delete's torrent is back, checked; a Move to Trash's file keeps Off.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_whose_path_is_taken_as_it_runs_fails_and_says_what_stayed() {
+    for delete in [true, false] {
+        let dir = temp();
+        let (engine, gate, id) = gated_pack(dir.path()).await;
+        let _opens = OpensTrash(gate.clone());
+        let pack = dir.path().join("downloads/pack");
+        // So each file goes on its own.
+        std::fs::write(pack.join("mine.txt"), b"mine").unwrap();
+        let command = if delete { TorrentCommand::Delete } else { TorrentCommand::TrashFiles { files: vec![0, 1, 2] } };
+        engine.command(id, command).await.unwrap();
+        super::super::trash::hold(&gate, true);
+        let undo = engine.undo_sent().await;
+        held_at_the_gate(&gate).await;
+        // Newest first: c.bin is back, a.bin is last.
+        assert!(pack.join("c.bin").exists() && !pack.join("a.bin").exists());
+        std::fs::write(pack.join("a.bin"), b"the person's").unwrap();
+        super::super::trash::hold(&gate, false);
+        let (_, why) = cant_undo(undo.await);
+        let path = proto::AbsolutePath::new(pack.join("a.bin")).unwrap();
+        assert_eq!(why, proto::CantUndo::NotAllBack { paths: vec![path] }, "delete: {delete}");
+        assert_eq!(std::fs::read(pack.join("a.bin")).unwrap(), b"the person's");
+        assert!(pack.join("b.bin").exists(), "the rest is back");
+        assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().count(), 1, "a.bin stays in the Trash");
+        assert_eq!(top(&engine).await, None, "dropped");
+        until(&engine, id, |s| *s != Status::Checking).await;
+        if delete {
+            assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
+        } else {
+            assert_eq!(priorities(&engine, id).await, [Priority::Off, Priority::Normal, Priority::Normal]);
+        }
+        engine.stop().await;
+    }
 }
 
 /// `complete_torrent`, seeding in `downloads`, deleted, and its undo held with its folder back and
@@ -318,7 +351,7 @@ async fn an_add_into_the_place_waits_while_the_files_go_back() {
     assert_eq!(bytes_in(&place), ours, "the add touched nothing yet");
 
     super::super::trash::hold(&gate, false);
-    assert_eq!(stayed_of(undoing.await.unwrap()), []);
+    undoing.await.unwrap().unwrap();
     wait_for(&engine, a, Status::Seeding).await;
     until(&engine, b, |s| !matches!(s, Status::FetchingInfo | Status::Checking)).await;
     settled(&engine).await;

@@ -613,48 +613,11 @@ pub struct Named {
     pub name: String,
 }
 
-/// What an `Undo` undid: the entry, with the torrents that came back in `undo`, and those of it
-/// that couldn't, each with why (an undo of several torrents brings back each on its own), and the
-/// files or folders of those back that stayed in the Trash ([`InTrash`]). One whose torrents none
-/// came back is refused instead ([`Refusal::Undo`]).
+/// What an `Undo` undid: the entry, all of it (#1032). One that couldn't be is refused instead
+/// ([`Refusal::Undo`]).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Undone {
     pub undo: Undoable,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub refused: Vec<NotBack>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stayed: Vec<InTrash>,
-}
-
-/// A torrent of an undo that didn't come back, and why: nothing of it moved. `action` is what it
-/// undid of that torrent (of a Delete's selection, a torrent without info was removed).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct NotBack {
-    pub torrent: Named,
-    pub action: UndoAction,
-    pub why: CantUndo,
-}
-
-/// A file or folder an undo didn't put back (ADR 0015, rule 9): `path` is the one it had, and
-/// `why` why it's where it went.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct InTrash {
-    pub path: AbsolutePath,
-    pub why: Stayed,
-}
-
-/// Why an item an undo would put back stayed in the Trash, or gone from it.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Stayed {
-    /// Something else is at its path: it stays in the Trash.
-    Taken,
-    /// It's gone from the Trash (emptied, or taken out by hand) and isn't at its path: it stays gone.
-    Emptied,
-    /// A folder on its way back is a symbolic link or a file: it stays in the Trash.
-    NotAFolder,
-    /// Moving it back failed: `detail` is the system's text. It stays in the Trash.
-    Failed { detail: String },
 }
 
 /// The actions Undo can undo.
@@ -679,14 +642,15 @@ pub enum UndoAction {
     },
 }
 
-/// Why an Undo can't be carried out, found before anything moves (but [`CantUndo::AddFailed`] and
-/// [`CantUndo::PriorityFailed`]): it's dropped from the stack. An item that can't go back doesn't
-/// refuse it: it stays in the Trash, and the undo says so ([`InTrash`]).
+/// Why an Undo couldn't be carried out: it's dropped from the stack. All of it is checked before
+/// anything moves, and one file that can't go back refuses it whole (#1032). Only
+/// [`CantUndo::NotAllBack`], [`CantUndo::AddFailed`] and [`CantUndo::PriorityFailed`] (and one that
+/// failed for a reason of the service's) come after.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CantUndo {
-    /// The torrent is in the list again: added since.
-    InList,
+    /// The torrent is in the list again: added since. `torrent` says which, of a selection.
+    InList { torrent: Named },
     /// Another torrent in the list has the files now (#371): at the torrent's paths, or its own
     /// folder, in any spelling, or a Move of it that is waiting or under way. Bringing the torrent
     /// back would have two torrents write the same files. `other` is that torrent, `path` the one of
@@ -705,6 +669,9 @@ pub enum CantUndo {
     PathTaken { path: AbsolutePath },
     /// A folder on the way back is a symbolic link or a file, not a real folder.
     NotAFolder { path: AbsolutePath },
+    /// These didn't go back from the Trash, though nothing was in their way as the undo started: their
+    /// path was taken or they left the Trash meanwhile, or the system refused. The rest did go back.
+    NotAllBack { paths: Vec<AbsolutePath> },
     /// A Move to Trash's files aren't at the paths they went to the Trash from any more: a newer
     /// undo of the torrent (a Rename's, a Place's) was refused, so the torrent stays as that left it
     /// (#1032). Its files stay in the Trash.
@@ -1354,16 +1321,9 @@ impl Left {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Leave {
-    /// Its undo finished: what it did is undone (a partly emptied Trash's too). Of a selection,
-    /// `refused` are its torrents that didn't come back, each with why (#235); the rest did.
-    /// `stayed`: what of those back stayed in the Trash.
-    Undone {
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        refused: Vec<NotBack>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        stayed: Vec<InTrash>,
-    },
-    /// Its undo was refused, whoever asked: nothing was undone, and the entry is dropped.
+    /// Its undo finished: what it did is undone, all of it.
+    Undone,
+    /// Its undo was refused, or failed as it ran, whoever asked: the entry is dropped.
     Refused { why: CantUndo },
     /// Newer ones pushed it past the last 20.
     Aged,

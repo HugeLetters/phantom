@@ -279,25 +279,7 @@ fn main() -> Result<()> {
             let to = renamed_file(&client.details(id)?, file, name)?;
             answered(&mut client, id, TorrentCommand::PlaceFiles { to, clash: None }, clash.map(ClashArg::choice))?;
         }
-        // Of a selection, each torrent that didn't come back says why, and then how many: a partial
-        // failure, as a Remove's is.
-        Command::Undo => {
-            let undone = client.undo()?;
-            println!("{}", display::undone(&undone.undo));
-            for item in &undone.stayed {
-                eprintln!("{}", display::undo::stayed(item));
-            }
-            for not in &undone.refused {
-                match display::not_back(not) {
-                    (short, why) if why.is_empty() => eprintln!("{short}"),
-                    (short, why) => eprintln!("{short}: {why}"),
-                }
-            }
-            if !undone.refused.is_empty() {
-                let total = undone.undo.torrents.len() + undone.refused.len();
-                anyhow::bail!("{}", display::partly_undone(undone.refused.len(), total));
-            }
-        }
+        Command::Undo => println!("{}", display::undone(&client.undo()?.undo)),
         Command::Magnet { id } => println!("{}", magnet_of(&client.snapshot(Vec::new())?, id)?),
         Command::Files { id } => print_files(&client.details(id)?),
         Command::Priority { id, priority, files } => {

@@ -495,7 +495,12 @@ fn an_undo_of_a_torrent_added_again_says_already_in_the_list() {
             why,
         })
     };
-    let notice = crate::model::undo_notices(&Err(refused(proto::CantUndo::InList)), &Default::default()).pop().expect("a notice");
+    let notice = crate::model::undo_notices(
+        &Err(refused(proto::CantUndo::InList { torrent: Named { id: 3, name: "Album".into() } })),
+        &Default::default(),
+    )
+    .pop()
+    .expect("a notice");
     assert_eq!((notice.short.as_str(), notice.severity), (display::undo::already_in_list(), crate::notice::Severity::Info));
     assert_eq!(display::undo::already_in_list(), "Already in the list");
     assert!(notice.more.is_some(), "the torrent's name is the list's");
@@ -874,10 +879,10 @@ fn another_clients_undo_under_way_takes_the_notice_out_at_once() {
     }
 }
 
-/// Another client undid a selection, and one of its torrents was added again meanwhile: the app
-/// says so too, from the service's word on the entry (#235), though it never asked.
+/// Another client undid a selection, and one of its torrents was added again meanwhile: all or nothing
+/// (#1032), so neither comes back. The notice of the Remove stays, its Undo off, saying why (#235).
 #[test]
-fn another_clients_partial_undo_of_a_selection_says_which_torrent_didnt_come_back() {
+fn another_clients_refused_undo_of_a_selection_brings_back_none_of_it() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0xaa, "Big Buck Bunny"), torrent(1, "One")]));
     quiet(&mut rt);
     tap(&mut rt, "rows/1");
@@ -892,9 +897,10 @@ fn another_clients_partial_undo_of_a_selection_says_which_torrent_didnt_come_bac
     quiet(&mut rt);
     rt.update(|s, _| s.service.undo(Box::new(|_, _, _| {})));
     quiet(&mut rt);
-    assert!(listed(&rt).contains(&1), "One is back");
-    assert!(shorts(&rt).iter().any(|s| s == "Already in the list"), "{:?}", shorts(&rt));
-    assert!(!shorts(&rt).iter().any(|s| s == "Removed 2 torrents"), "undone: its notice gone: {:?}", shorts(&rt));
+    assert!(!listed(&rt).contains(&1), "One isn't back either");
+    assert!(shorts(&rt).iter().any(|s| s == "Removed 2 torrents"), "not undone: its notice stays: {:?}", shorts(&rt));
+    let why = press_undo_of(&mut rt, "Removed 2 torrents").expect("off, with why");
+    assert!(why.starts_with("Couldn't be undone: "), "{why}");
 }
 
 /// A refused undo changes nothing: the notice stays, its Undo off, and says why: "Couldn't be undone: ".
@@ -1265,7 +1271,7 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
     let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
     let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let seven = |seq| Some(Entry { seq, torrents: vec![7] });
-    assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2), refused: Vec::new(), stayed: Vec::new() })), seven(2), "undone");
+    assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2) })), seven(2), "undone");
     assert_eq!(taken_entry(&Err(refused)), seven(3), "refused: gone too");
     assert_eq!(taken_entry(&Err(client::Failure::Refused(proto::Refusal::NothingToUndo))), None);
     assert_eq!(taken_entry(&Err(client::Failure::Error(anyhow::anyhow!("connection lost")))), None);

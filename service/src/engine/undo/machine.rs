@@ -17,10 +17,6 @@ impl ::undo::Undoes for Entry {
     fn absorbs(&self, older: &Entry) -> bool {
         Entry::absorbs(self, older)
     }
-
-    fn named(&self) -> (proto::UndoAction, proto::Named) {
-        (self.action, proto::Named { id: self.id, name: self.name.clone() })
-    }
 }
 
 /// The torrents `stack` names, by info hash: each entry's, each part of a step under way's (an
@@ -118,13 +114,7 @@ pub fn sample_state() -> ::undo::State<Running, Entry, TorrentCommand> {
     );
     // Why entries left: one of each (#200).
     let refused = proto::Leave::Refused { why: proto::CantUndo::NotKept };
-    let why = [
-        proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() },
-        refused,
-        proto::Leave::Aged,
-        proto::Leave::Absorbed { by: 3 },
-        proto::Leave::Dropped,
-    ];
+    let why = [proto::Leave::Undone, refused, proto::Leave::Aged, proto::Leave::Absorbed { by: 3 }, proto::Leave::Dropped];
     let left = why.into_iter().enumerate().map(|(i, why)| proto::Left { seq: 10 + i as u64, why });
     ::undo::State::restored(stack, steps, left, 6)
 }

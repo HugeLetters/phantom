@@ -76,10 +76,10 @@ async fn a_file_overwritten_while_stopped_is_checked_at_the_start() {
     .await;
 }
 
-/// A file a person put where a trashed one was, before a restart: after it, the undo leaves that
-/// file alone, the old copy stays in the Trash, and the undo says so (rule 9).
+/// A file a person put where a trashed one was, before a restart: after it, the undo is refused and
+/// leaves that file alone, the old copy in the Trash (rule 9).
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_leaves_a_persons_file_after_a_restart() {
+async fn the_undo_of_a_move_to_trash_is_refused_with_a_persons_file_after_a_restart() {
     let temp = temp();
     let dir = temp.path();
     let engine = engine(dir).await;
@@ -92,8 +92,8 @@ async fn the_undo_of_a_move_to_trash_leaves_a_persons_file_after_a_restart() {
     std::fs::write(&path, b"mine").unwrap();
     let engine = super::engine(dir).await;
     wait_for(&engine, id, Status::Seeding).await;
-    let undone = engine.undo().await.expect("answered");
-    assert_eq!(undone.stayed.iter().map(|s| s.why.clone()).collect::<Vec<_>>(), [proto::Stayed::Taken]);
+    let (_, why) = cant_undo(engine.undo().await);
+    assert!(matches!(why, proto::CantUndo::PathTaken { .. }), "{why:?}");
     assert_eq!(std::fs::read(&path).unwrap(), b"mine", "the person's file stays");
     engine.stop().await;
 }

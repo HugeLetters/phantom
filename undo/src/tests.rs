@@ -38,10 +38,6 @@ impl Undoes for Entry {
     fn absorbs(&self, older: &Self) -> bool {
         self.torrent == older.torrent && !self.files && !older.files && older.partial
     }
-
-    fn named(&self) -> (proto::UndoAction, proto::Named) {
-        (proto::UndoAction::Delete, proto::Named { id: self.torrent, name: format!("t{}", self.torrent) })
-    }
 }
 
 /// A command waiting its turn: `Cmd(2)` runs alone, as a Move does (#270); it and `Cmd(3)`, as
@@ -200,7 +196,6 @@ fn generated_events() -> impl Strategy<Value = E> {
             Just(rewritten(seq, t)),
             Just(Event::Observed(Observed::Failed(seq, t))),
             Just(Event::Observed(Observed::Refused { seq, torrent: t, why: CantUndo::NotKept })),
-            Just(Event::Observed(Observed::Back { seq, torrent: t, stayed: stayed(t) })),
         ]
     });
     let arrivals = proptest::collection::btree_set(torrent(), 0..=3).prop_map(|ts| action(&ts.into_iter().collect::<Vec<_>>()));
@@ -220,9 +215,6 @@ every!(Event<Run, Entry, Cmd> {
     Event::Observed(Observed::Failed(..)) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| [1, 2].map(|t| Event::Observed(Observed::Failed(seq, t)))),
     Event::Observed(Observed::Refused { .. }) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| {
         [1, 2].map(|torrent| Event::Observed(Observed::Refused { seq, torrent, why: CantUndo::NotKept }))
-    }),
-    Event::Observed(Observed::Back { .. }) => [1, 2, 3, 4, 99].into_iter().flat_map(|seq| {
-        [1, 2].map(|torrent| Event::Observed(Observed::Back { seq, torrent, stayed: stayed(torrent) }))
     }),
     Event::Observed(Observed::Stopping) => [Event::Observed(Observed::Stopping)],
     Event::Observed(Observed::Restarting) => [RESTARTING],
@@ -248,7 +240,7 @@ fn seq_of(e: &E) -> u64 {
 
 /// Whether `e` ends its part (rather than reporting a move).
 fn ends(e: &E) -> bool {
-    matches!(e, Event::Observed(Observed::Finished(..) | Observed::Failed(..) | Observed::Back { .. } | Observed::Refused { .. }))
+    matches!(e, Event::Observed(Observed::Finished(..) | Observed::Failed(..) | Observed::Refused { .. }))
 }
 
 /// Whether the part `e` ends is the last of its step under way.
@@ -340,17 +332,6 @@ fn absorbing(s: &S, seq: u64, entries: &BTreeMap<TorrentId, Entry>) -> (Stacked,
     (want, absorbed)
 }
 
-/// Undo part `t` of `parts` refused for `why`, as the machine records it: its torrent and action.
-fn refused_part(parts: &BTreeMap<TorrentId, Part<Entry, Undid>>, t: TorrentId, why: &CantUndo) -> proto::NotBack {
-    let (action, torrent) = parts[&t].doing().expect("under way").named();
-    proto::NotBack { torrent, action, why: why.clone() }
-}
-
-/// What a stayed item says: one per torrent, so a test sees whose it is.
-fn stayed(t: TorrentId) -> Vec<proto::InTrash> {
-    vec![proto::InTrash { path: proto::AbsolutePath::new(format!("/d/{t}")).unwrap(), why: proto::Stayed::Taken }]
-}
-
 fn decide_rows() -> Vec<DecideRow<M>> {
     vec![
         Row {
@@ -380,10 +361,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             when: |s, e| *e == UNDO && s.top().is_some_and(|p| s.steps.get(&p.seq).is_some_and(|st| st.phase == StepPhase::Queued)),
             then: |s, _, out| {
                 let top = s.top().unwrap().seq;
-                out.as_ref().is_ok_and(|out| {
-                    shape(out) == without(s, top)
-                        && new_left(s, out) == [left(top, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })]
-                })
+                out.as_ref().is_ok_and(|out| shape(out) == without(s, top) && new_left(s, out) == [left(top, Leave::Undone)])
             },
         },
         Row {
@@ -485,25 +463,14 @@ fn decide_rows() -> Vec<DecideRow<M>> {
         },
         Row {
             says: "an action's part that ends while others run is over, with how it went; nothing else changes",
-            when: |s, e| {
-                ends(e)
-                    && is_action(target(s, e))
-                    && !last_part(s, e)
-                    && !matches!(e, Event::Observed(Observed::Refused { .. } | Observed::Back { .. }))
-            },
+            when: |s, e| ends(e) && is_action(target(s, e)) && !last_part(s, e) && !matches!(e, Event::Observed(Observed::Refused { .. })),
             then: |s, e, out| {
                 let want = with_part(s, e, |what, t| match (what, e) {
                     (What::Action(parts), Event::Observed(Observed::Finished(_, _, entry))) => drop(parts.insert(t, Part::Over(*entry))),
                     (What::Action(parts), _) => drop(parts.insert(t, Part::Over(None))),
-                    (What::Undo { parts, .. }, Event::Observed(Observed::Finished(..))) => {
-                        drop(parts.insert(t, Part::Over(Undid::Back { stayed: Vec::new() })))
-                    }
-                    (What::Undo { parts, .. }, Event::Observed(Observed::Back { stayed, .. })) => {
-                        drop(parts.insert(t, Part::Over(Undid::Back { stayed: stayed.clone() })))
-                    }
+                    (What::Undo { parts, .. }, Event::Observed(Observed::Finished(..))) => drop(parts.insert(t, Part::Over(Undid::Back))),
                     (What::Undo { parts, .. }, Event::Observed(Observed::Refused { why, .. })) => {
-                        let not = refused_part(parts, t, why);
-                        drop(parts.insert(t, Part::Over(Undid::Refused { not })))
+                        drop(parts.insert(t, Part::Over(Undid::Refused { why: why.clone() })))
                     }
                     (What::Undo { parts, .. }, _) => drop(parts.insert(t, Part::Over(Undid::Failed))),
                     (What::Command(_), _) => {}
@@ -517,15 +484,9 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             then: |s, e, out| {
                 let (seq, t) = part_of(e).unwrap();
                 let mut want = with_part(s, e, |what, t| match (what, e) {
-                    (What::Undo { parts, .. }, Event::Observed(Observed::Finished(..))) => {
-                        drop(parts.insert(t, Part::Over(Undid::Back { stayed: Vec::new() })))
-                    }
-                    (What::Undo { parts, .. }, Event::Observed(Observed::Back { stayed, .. })) => {
-                        drop(parts.insert(t, Part::Over(Undid::Back { stayed: stayed.clone() })))
-                    }
+                    (What::Undo { parts, .. }, Event::Observed(Observed::Finished(..))) => drop(parts.insert(t, Part::Over(Undid::Back))),
                     (What::Undo { parts, .. }, Event::Observed(Observed::Refused { why, .. })) => {
-                        let not = refused_part(parts, t, why);
-                        drop(parts.insert(t, Part::Over(Undid::Refused { not })))
+                        drop(parts.insert(t, Part::Over(Undid::Refused { why: why.clone() })))
                     }
                     (What::Undo { parts, .. }, _) => drop(parts.insert(t, Part::Over(Undid::Failed))),
                     (What::Action(_) | What::Command(_), _) => {}
@@ -576,7 +537,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 // One a ⌘Z took off the stack is undone; one that changed nothing had nothing to undo.
                 // (One pushed past the last 20 meanwhile has said so already.)
                 let want = match (s.steps[&seq].phase, s.stack.iter().any(|p| p.seq == seq)) {
-                    (StepPhase::Aborting, _) => vec![left(seq, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })],
+                    (StepPhase::Aborting, _) => vec![left(seq, Leave::Undone)],
                     (_, true) => vec![left(seq, Leave::Dropped)],
                     (_, false) => Vec::new(),
                 };
@@ -607,16 +568,15 @@ fn decide_rows() -> Vec<DecideRow<M>> {
             },
         },
         Row {
-            says: "an undo whose last part ends is over; its action left: undone if a part came back (with each part refused, and why), else refused (the first part's why), else dropped",
+            says: "an undo whose last part ends is over; its action left: refused if a part was (the first one's why), else undone if a part came back, else dropped",
             when: |s, e| ends(e) && is_undo(target(s, e)) && last_part(s, e),
             then: |s, e, out| {
                 let seq = seq_of(e);
                 let What::Undo { of, parts } = &s.steps[&seq].what else { return false };
                 let (_, t) = part_of(e).unwrap();
                 let ended = match e {
-                    Event::Observed(Observed::Finished(..)) => Undid::Back { stayed: Vec::new() },
-                    Event::Observed(Observed::Back { stayed, .. }) => Undid::Back { stayed: stayed.clone() },
-                    Event::Observed(Observed::Refused { why, .. }) => Undid::Refused { not: refused_part(parts, t, why) },
+                    Event::Observed(Observed::Finished(..)) => Undid::Back,
+                    Event::Observed(Observed::Refused { why, .. }) => Undid::Refused { why: why.clone() },
                     _ => Undid::Failed,
                 };
                 let all: Vec<Undid> = parts
@@ -626,27 +586,15 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                         (Part::Over(_) | Part::Doing(_), true) | (Part::Doing(_), false) => ended.clone(),
                     })
                     .collect();
-                // Each part refused, in torrent order, with its reason.
-                let refused: Vec<proto::NotBack> = all
-                    .iter()
-                    .filter_map(|u| match u {
-                        Undid::Refused { not } => Some(not.clone()),
-                        Undid::Back { .. } | Undid::Failed => None,
-                    })
-                    .collect();
-                // What stayed in the Trash, of each part back, in torrent order.
-                let stayed: Vec<proto::InTrash> = all
-                    .iter()
-                    .flat_map(|u| match u {
-                        Undid::Back { stayed } => stayed.clone(),
-                        Undid::Refused { .. } | Undid::Failed => Vec::new(),
-                    })
-                    .collect();
-                let back = all.iter().any(|u| matches!(u, Undid::Back { .. }));
-                let why = match (back, refused.first()) {
-                    (true, _) => Leave::Undone { refused: refused.clone(), stayed },
-                    (false, Some(first)) => Leave::Refused { why: first.why.clone() },
-                    (false, None) => Leave::Dropped,
+                // The first part refused, in torrent order.
+                let refused = all.iter().find_map(|u| match u {
+                    Undid::Refused { why } => Some(why.clone()),
+                    Undid::Back | Undid::Failed => None,
+                });
+                let why = match (refused, all.contains(&Undid::Back)) {
+                    (Some(why), _) => Leave::Refused { why },
+                    (None, true) => Leave::Undone,
+                    (None, false) => Leave::Dropped,
                 };
                 out.as_ref().is_ok_and(|out| shape(out) == without(s, seq) && new_left(s, out) == [left(*of, why)])
             },
@@ -665,7 +613,7 @@ fn decide_rows() -> Vec<DecideRow<M>> {
                 part_of(e).is_some()
                     && target(s, e).is_none_or(|t| {
                         (matches!(e, Event::Observed(Observed::Moved(..))) && !matches!(t.what, What::Action(_)))
-                            || (matches!(e, Event::Observed(Observed::Rewritten { .. } | Observed::Refused { .. } | Observed::Back { .. }))
+                            || (matches!(e, Event::Observed(Observed::Rewritten { .. } | Observed::Refused { .. }))
                                 && !matches!(t.what, What::Undo { .. }))
                     })
             },
@@ -1462,7 +1410,7 @@ fn undo_of_a_running_move_to_trash_waits_for_it_then_puts_back_all_it_moved() {
     assert!(matches!(&sim.state.steps[&1].what, What::Undo { of: 1, parts } if parts[&1] == Part::Doing(entry(1, 3))), "{:?}", sim.state);
     sim.drain(None);
     assert_eq!(sim.away[&1], 0);
-    assert_eq!(sim.state.left.back(), Some(&left(1, Leave::Undone { refused: Vec::new(), stayed: Vec::new() })));
+    assert_eq!(sim.state.left.back(), Some(&left(1, Leave::Undone)));
 }
 
 /// The user's sequence (#190), on the machine: Move to Trash file 1 of A, file 2 of A, Delete A,
@@ -1566,10 +1514,10 @@ fn the_record_of_why_entries_left_is_bounded_to_the_newest() {
     assert_eq!(s.left.back().map(|l| l.seq), Some(s.stack[0].seq - 1), "the newest to leave is the one just under the stack");
 }
 
-/// The undo of a selection with one part refused: the entry left undone, saying which part didn't
-/// come back and why, for every client to read (#235).
+/// The undo of a selection with one part refused (it failed as it ran: all of it is checked first): the
+/// entry left refused, saying why, for every client to read (#235).
 #[test]
-fn an_undo_of_a_selection_refused_in_part_says_which_part_in_why_it_left() {
+fn an_undo_of_a_selection_with_a_part_that_failed_says_why_as_it_left() {
     let mut sim = Sim::default();
     sim.run(&Op::Action(on(&[0, 1])));
     for t in 0..2 {
@@ -1580,9 +1528,7 @@ fn an_undo_of_a_selection_refused_in_part_says_which_part_in_why_it_left() {
     let undo = *sim.state.steps.keys().next().expect("its undo");
     sim.ends(undo, 0, false);
     sim.ends(undo, 1, true);
-    let not =
-        proto::NotBack { torrent: proto::Named { id: 1, name: "t1".into() }, action: proto::UndoAction::Delete, why: CantUndo::NotKept };
-    assert_eq!(sim.state.left.back(), Some(&left(1, Leave::Undone { refused: vec![not], stayed: Vec::new() })));
+    assert_eq!(sim.state.left.back(), Some(&left(1, Leave::Refused { why: CantUndo::NotKept })));
 }
 
 /// A Move to Trash's undo is carried out only for a torrent that's in the list, the same one, and
@@ -1720,13 +1666,18 @@ fn a_renames_undo_refused_says_why_in_undos_words() {
 /// alone wherever the Trash is, and one gone from the Trash never comes from nothing.
 #[test]
 fn an_item_never_goes_over_what_is_at_its_path() {
-    use super::{AtPath, InTrash, Item, item};
-    let paths = [AtPath::Free, AtPath::Same, AtPath::Other, AtPath::Folder, AtPath::NotAFolder];
-    for trash in [InTrash::AsItWent, InTrash::Gone] {
-        for path in paths {
-            let moves = matches!(item(trash, path), Item::PutBack | Item::Merge);
-            assert_eq!(moves, trash == InTrash::AsItWent && matches!(path, AtPath::Free | AtPath::Folder), "{trash:?} {path:?}");
-            assert_eq!(item(trash, path) == Item::LeftAlone, path == AtPath::Same, "{trash:?} {path:?}");
-        }
+    use super::{AtPath, Blocked, InTrash, Item, item};
+    let table = [
+        (InTrash::AsItWent, AtPath::Free, Item::PutBack),
+        (InTrash::AsItWent, AtPath::Same, Item::LeftAlone),
+        (InTrash::AsItWent, AtPath::Other, Item::Blocked(Blocked::Taken)),
+        (InTrash::AsItWent, AtPath::NotAFolder, Item::Blocked(Blocked::NotAFolder)),
+        (InTrash::Gone, AtPath::Free, Item::Blocked(Blocked::Emptied)),
+        (InTrash::Gone, AtPath::Same, Item::LeftAlone),
+        (InTrash::Gone, AtPath::Other, Item::Blocked(Blocked::Emptied)),
+        (InTrash::Gone, AtPath::NotAFolder, Item::Blocked(Blocked::Emptied)),
+    ];
+    for (trash, path, want) in table {
+        assert_eq!(item(trash, path), want, "{trash:?} {path:?}");
     }
 }

@@ -150,10 +150,10 @@ fn the_removes_notice_says_why_its_undo_is_off() {
     );
 }
 
-/// Several removed together: the one whose place is free comes back by itself, the other is told
-/// as the torrent that didn't, with its own magnet link to copy.
+/// Several removed together, another torrent at the place of one: none of them comes back (#1032), and
+/// the notice lists them, with the magnet link of that one to copy.
 #[test]
-fn a_selection_brings_back_what_it_can_and_tells_the_one_it_cant() {
+fn a_selection_isnt_undone_at_all_while_one_of_it_cant_be() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "Album"), torrent(2, "Other"), torrent(5, "Album")]));
     quiet(&mut rt);
     tap(&mut rt, "rows/0");
@@ -163,16 +163,11 @@ fn a_selection_brings_back_what_it_can_and_tells_the_one_it_cant() {
     key(&mut rt, shortcuts::keys(OnTorrents::Remove)[0].event());
     assert_eq!(listed(&rt), [5], "Album and Other removed with one press");
     undo(&mut rt);
-    assert_eq!(listed(&rt), [2, 5], "Other is back by itself; Album stays off");
-    let refused = rt
-        .state
-        .bar
-        .entries()
-        .iter()
-        .find(|e| e.notice.short == "Couldn't undo the Remove")
-        .expect("the one that didn't come back")
-        .clone();
+    assert_eq!(listed(&rt), [5], "neither is back");
+    let refused = rt.state.bar.entries().iter().find(|e| e.notice.short == "Couldn't undo the Remove").expect("why not").clone();
     assert_eq!(refused.notice.severity, Severity::Error);
     assert_eq!(refused.notice.actions.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(), ["Copy magnet link"]);
-    assert!(shorts(&rt).contains(&"Back in the list".to_owned()), "{:?}", shorts(&rt));
+    let list = refused.notice.more.as_ref().expect("a list").plain();
+    assert!(list.starts_with("Album\nOther\n"), "both are named: {list}");
+    assert!(!shorts(&rt).contains(&"Back in the list".to_owned()), "{:?}", shorts(&rt));
 }

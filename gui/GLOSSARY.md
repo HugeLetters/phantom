@@ -196,13 +196,13 @@ magnet link") 5 s after, an **action's notice** (Removed, Deleted, Moved to the 
 Undo button) 1 minute after. Its clock runs only while the list is closed: opening the list stops
 it, closing gives every timed notice in it its full time again, and one told while the list is open
 starts no clock until it closes. It leaves whether or not it's the one the bar shows, as a dismissal
-would. Warnings, errors, the settings-reset, and torrent-list-set-aside notices and a partly failed undo are until dismissed. A
+would. Warnings, errors, the settings-reset, and torrent-list-set-aside notices are until dismissed. A
 notice's length is its `Lasts`.
 _Avoid_: toast, transient notice, auto-dismiss
 
 **Error notice**:
-A notice of severity Error, "Couldn't undo the change" (or "Couldn't undo the Delete", with the
-names in the list) among them, for a setting as for a torrent: where errors with no better place show: the adds made outside the window
+A notice of severity Error, "Couldn't undo the change" (or "Can't undo: something changed since" and "Couldn't
+undo the Delete", with the names and what changed in the list) among them, for a setting as for a torrent: where errors with no better place show: the adds made outside the window
 (files dropped on it or opened from Finder, a magnet clicked in a browser), Add file…, the folder
 picker and failed commands. In the status bar in the error color, the pill red, explained in the
 popover a click opens (an error never opens it by itself), and dismissed with ×; a batch of adds stays one notice ("Couldn't add 2 of

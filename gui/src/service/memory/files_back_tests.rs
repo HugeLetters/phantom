@@ -3,9 +3,9 @@
 
 use ::machine::Every;
 use lifecycle::{Phase, State};
-use proto::{CantUndo, Refusal, UndoAction};
+use proto::{CantUndo, UndoAction};
 
-use super::{Failure, FilesTrashed, MemoryService};
+use super::{FilesTrashed, MemoryService};
 use crate::tests::torrent;
 
 /// What the fake's undo of a Move to Trash says of a torrent in `phase` (`None`: it goes ahead).
@@ -13,13 +13,9 @@ fn refused_in(state: &State) -> Option<CantUndo> {
     let mut fake = MemoryService::new().with_torrents(vec![torrent(0, "Zero")]);
     let mut left = fake.keep(0, UndoAction::TrashFiles { count: 1 });
     let trashed = FilesTrashed { previous: Vec::new(), moved: Vec::new() };
-    left.trashed = Some(trashed.clone());
+    left.trashed = Some(trashed);
     fake.machines.get_mut(&0).expect("listed").state = state.clone();
-    match fake.files_back(&left, &trashed, 1) {
-        Ok(_) => None,
-        Err(Failure::Refused(Refusal::Undo { why, .. })) => Some(why),
-        Err(other) => panic!("not an undo's refusal: {other:?}"),
-    }
+    fake.can_undo(&left).err()
 }
 
 #[test]

@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::undo::{Arrival, Command, Do, Observed, Part, StepPhase, What, view};
-use proto::{Named, NotBack, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
+use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
 
@@ -74,8 +74,7 @@ struct Batch {
 struct Tally {
     action: Option<UndoAction>,
     back: Vec<Named>,
-    refused: Vec<NotBack>,
-    stayed: Vec<proto::InTrash>,
+    refused: Vec<(Named, proto::CantUndo)>,
     /// A part's failure, as it was: an undo of one torrent is answered with it.
     failed: Option<Failure>,
 }
@@ -98,8 +97,6 @@ pub(super) enum Fact {
 pub(super) enum Over {
     Finished(Option<undo::Entry>),
     Failed,
-    /// An undo carried out, but what stayed in the Trash (ADR 0015).
-    Back(Vec<proto::InTrash>),
     /// An undo refused, for this reason (#200).
     Refused(proto::CantUndo),
 }
@@ -122,8 +119,8 @@ pub(super) struct Ended {
 /// How a step's part went, for its client: a command's or an action's, or an undo's.
 pub(super) enum Outcome {
     Done(Result<(), Failure>),
-    /// What came back, and what of it stayed in the Trash.
-    Undone(Result<(Undoable, Vec<proto::InTrash>), Failure>),
+    /// What came back.
+    Undone(Result<Undoable, Failure>),
 }
 
 /// An answer to hand a client, once what it did is published.
@@ -260,7 +257,6 @@ impl Steps {
         let observed = match over {
             Over::Finished(entry) => Observed::Finished(seq, id, entry),
             Over::Failed => Observed::Failed(seq, id),
-            Over::Back(stayed) => Observed::Back { seq, torrent: id, stayed },
             Over::Refused(why) => Observed::Refused { seq, torrent: id, why },
         };
         self.decide(::undo::Event::Observed(observed));
@@ -290,7 +286,7 @@ impl Steps {
                     && !rolling_back
                     && let Some((reply, Some(undo))) = self.undo_replies.remove(&seq)
                 {
-                    answers.push(Answer::Undo(reply, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })));
+                    answers.push(Answer::Undo(reply, Ok(Undone { undo })));
                 }
                 answers
             }
@@ -299,15 +295,14 @@ impl Steps {
                 let tally = self.tallies.entry(of).or_default();
                 let (action, named) = ended.named.unwrap_or_else(|| (UndoAction::Remove, Named { id, name: format!("torrent {id}") }));
                 match answer {
-                    Ok((undo, stayed)) => {
+                    Ok(undo) => {
                         tally.action.get_or_insert(undo.action);
                         tally.back.extend(undo.torrents);
-                        tally.stayed.extend(stayed);
                     }
                     Err(failure) => {
                         let why = failure.cant_undo();
                         tally.action.get_or_insert(action);
-                        tally.refused.push(NotBack { torrent: named, action, why });
+                        tally.refused.push((named, why));
                         // Of one torrent, answered with its failure as it was.
                         tally.failed = Some(failure);
                     }
@@ -325,7 +320,7 @@ impl Steps {
                     // Of one torrent, its failure as it was.
                     (true, Some(failed), [_]) => Err(failed),
                     (false, _, _) | (true, None, _) | (true, Some(_), [] | [_, _, ..]) => {
-                        ::undo::undone(of, action, tally.back, tally.refused, tally.stayed).map_err(Failure::Refused)
+                        ::undo::undone(of, action, tally.back, tally.refused).map_err(Failure::Refused)
                     }
                 };
                 match reply {
@@ -353,7 +348,7 @@ impl Steps {
             (Some(torrents), Some(undo)) => {
                 let mut answers: Vec<Answer> =
                     torrents.into_iter().flat_map(|id| self.answered(top.seq, id, Err(proto::Refusal::Undone.into()))).collect();
-                answers.push(Answer::Undo(reply, Ok(Undone { undo, refused: Vec::new(), stayed: Vec::new() })));
+                answers.push(Answer::Undo(reply, Ok(Undone { undo })));
                 answers
             }
             // Running or done: the Undo's client hears once it's back, or why not.
@@ -706,7 +701,7 @@ impl Actor {
             .held
             .iter()
             .copied()
-            .filter(|(seq, id)| !self.holds(*id) && !(self.reading_off(*id) && self.reads_off(*seq, *id)))
+            .filter(|(seq, id)| !self.held_back(*seq, *id) && !(self.reading_off(*id) && self.reads_off(*seq, *id)))
             .collect();
         for (seq, id) in over {
             self.work.held.remove(&(seq, id));
@@ -741,6 +736,9 @@ impl Actor {
     pub(super) fn end(&mut self, seq: u64, id: TorrentId, over: Over) -> Ended {
         let ended = self.steps.end(seq, id, over);
         self.save_undo();
+        if self.steps.machine().step(seq).is_none() {
+            self.work.undos.remove(&seq);
+        }
         for (prepared, paused, reply) in std::mem::take(&mut self.adds_waiting) {
             self.add_again(prepared, paused, reply);
         }
@@ -784,7 +782,7 @@ impl Actor {
         if !self.holds(id) && reads {
             self.let_go_of(id, Some(seq)).await;
         }
-        if self.holds(id) || (reads && self.reading_off(id)) {
+        if self.held_back(seq, id) || (reads && self.reading_off(id)) {
             self.work.held.insert((seq, id));
             return;
         }
@@ -808,6 +806,13 @@ impl Actor {
         self.torrents
             .get(&id)
             .is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_)) || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. }))
+    }
+
+    /// Whether step `seq`'s part on torrent `id` is held: while its lane is ([`Actor::holds`]), and an
+    /// undo's not started yet while any of its torrents' is, as all of it is checked at once (#1032).
+    fn held_back(&self, seq: u64, id: TorrentId) -> bool {
+        let others = if self.work.undos.contains(&seq) { Vec::new() } else { self.undo_parts(seq) };
+        self.holds(id) || others.iter().any(|part| self.holds(part.id))
     }
 
     /// Starts what [`Actor::start`] held, whatever librqbit is doing: the service stops.

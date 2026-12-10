@@ -160,27 +160,30 @@ fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
             Line::Path("/d/Album/a.flac".into()),
         ]
     );
-    assert_eq!(cant_undo(&undo, &why).1, "Its files would clash with another torrent's, Album, at /d/Album/a.flac");
+    assert_eq!(
+        refusal(&Refusal::Undo { undo, why }),
+        "can't undo Remove of Album: its files would clash with another torrent's, Album, at /d/Album/a.flac"
+    );
 }
 
-/// What stayed in the Trash of an undo (rule 9): the CLI's sentence, and in the list a path a
-/// line under why, never a path inside a sentence.
+/// What an undo couldn't put back as it ran: the CLI's sentence, and in the list a path a line, never a
+/// path inside a sentence.
 #[test]
-fn what_stayed_in_the_trash_is_said_with_its_path_on_a_line() {
-    let taken = proto::InTrash { path: at("/d/A/a.flac"), why: proto::Stayed::Taken };
-    let emptied = proto::InTrash { path: at("/d/A/b.flac"), why: proto::Stayed::Emptied };
-    assert_eq!(undo::stayed(&taken), "/d/A/a.flac stayed in the Trash: something is already at its path.");
-    assert_eq!(undo::stayed(&emptied), "/d/A/b.flac isn't in the Trash any more.");
-    let lines = undo::stayed_lines(&[taken, emptied]);
+fn what_didnt_come_back_from_the_trash_is_said_with_its_path_on_a_line() {
+    let why = CantUndo::NotAllBack { paths: vec![at("/d/A/a.flac"), at("/d/A/b.flac")] };
+    let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: vec![proto::Named { id: 1, name: "A".into() }] };
+    let (short, list) = cant_undo_line(&undo, &why);
+    assert_eq!(short, "Couldn't undo all of the Delete");
     assert_eq!(
-        lines,
+        list.lines().cloned().collect::<Vec<_>>(),
         [
-            Line::Muted("Stayed in the Trash: something is already at its path:".into()),
+            Line::Name("A".into()),
+            Line::Muted("Not back from the Trash:".into()),
             Line::Path("/d/A/a.flac".into()),
-            Line::Muted("Not in the Trash any more:".into()),
             Line::Path("/d/A/b.flac".into()),
         ]
     );
+    assert_eq!(refusal(&Refusal::Undo { undo, why }), "can't undo Delete of A: not back from the Trash: /d/A/a.flac, /d/A/b.flac");
 }
 
 /// An add of a magnet link names the link's `dn=` name, else the link as a line of its own; a
@@ -210,7 +213,7 @@ fn a_move_to_trash_says_how_many_files_moved() {
     assert_eq!(undone_listing(&undo(1), Some(&named)).plain(), "Album\n01 Intro.flac", "the file is named too");
     assert_eq!(undone_line(&undo(2)), "2 files are back from the Trash");
     let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() });
-    assert_eq!(short, "Couldn't undo the Move to Trash");
+    assert_eq!(short, "Can't undo: something changed since");
     assert_eq!(why.plain(), "Album\nNot in the Trash any more\n/d/Album/a.flac");
 }
 
@@ -227,7 +230,7 @@ fn a_priority_change_is_named_in_the_undo_menu_and_its_undo_says_what_came_back(
     assert_eq!(undone_line(&undo(2)), "2 files have their priorities back");
     assert_eq!(undone(&undo(1)), "A file of Album has its priority back");
     let (short, why) = cant_undo_line(&undo(1), &CantUndo::Changed);
-    assert_eq!((short.as_str(), why.plain().as_str()), ("Couldn't undo the Priority Change", "Album\nSomething changed since"));
+    assert_eq!((short.as_str(), why.plain().as_str()), ("Can't undo: something changed since", "Album"));
 }
 
 /// What a Remove or a Rename lists carries no note: "Its files stay where they are" and "Its
@@ -275,28 +278,29 @@ fn an_undo_refused_for_a_torrent_names_it() {
 
 #[test]
 fn an_undo_of_a_torrent_in_the_list_again_says_so_as_the_app_does() {
-    let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![proto::Named { id: 3, name: "X".into() }] };
-    let refused = Refusal::Undo { undo, why: CantUndo::InList };
+    let x = proto::Named { id: 3, name: "X".into() };
+    let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![x.clone()] };
+    let refused = Refusal::Undo { undo, why: CantUndo::InList { torrent: x } };
     assert_eq!(refusal(&refused), "can't undo Remove of X: already in the list");
 }
 
-/// An undo of a selection says how many came back, and of one that didn't, which and why (#235).
+/// An undo of a selection says how many came back; refused, it says all of them didn't, and which one is
+/// why (#1032).
 #[test]
-fn an_undo_of_several_says_how_many_are_back_and_which_one_isnt() {
+fn an_undo_of_several_says_how_many_are_back_or_which_one_refused_it() {
     let named = |id: u64| proto::Named { id, name: format!("T{id}") };
     let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: (1..=3).map(named).collect() };
     assert_eq!(undone(&undo), "3 torrents are back");
-    assert_eq!(cant_undo(&undo, &CantUndo::NotKept).0, "Couldn't undo Delete of 3 torrents");
     assert_eq!(
         cant_undo_line(&undo, &CantUndo::NotKept),
         ("Couldn't undo the Delete".into(), Listing::new("T1\nT2\nT3", "What Phantom kept of it can't be read"))
     );
     assert_eq!(undo_entry(&undo), "Undo Delete of 3 torrents", "Edit ▸ Undo names it so (#255)");
-    let not = proto::NotBack { torrent: named(2), action: UndoAction::Delete, why: CantUndo::NotKept };
-    assert_eq!(not_back(&not), ("Couldn't undo Delete of T2".into(), "What Phantom kept of it can't be read".into()));
-    let again = proto::NotBack { why: CantUndo::InList, ..not };
-    assert_eq!(not_back(&again), ("T2 is already in the list".into(), String::new()), "nothing touched: nothing more to say");
-    assert_eq!(not_back_line(&again), ("Already in the list".into(), Listing::new("T2", "")), "the name is the list's");
+    let again = CantUndo::InList { torrent: named(2) };
+    let (short, list) = cant_undo_line(&undo, &again);
+    assert_eq!((short.as_str(), list.plain().as_str()), ("Can't undo: something changed since", "T1\nT2\nT3\nAlready in the list:\nT2"));
+    let refused = Refusal::Undo { undo, why: again };
+    assert_eq!(refusal(&refused), "can't undo Delete of 3 torrents: T2 is already in the list");
 }
 
 #[test]

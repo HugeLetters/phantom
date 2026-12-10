@@ -84,7 +84,7 @@ async fn the_undo_of_a_move_to_trash_sends_a_new_download_to_the_trash_and_puts_
         engine.undo().await.unwrap();
         assert_eq!(priority(&engine, id, b).await, Priority::Off, "the priority change undone first (off: {off})");
         assert!(path.exists(), "Off leaves the torrent's own file where it is (rule 6)");
-        assert!(stayed_of(engine.undo().await).is_empty(), "nothing stayed in the Trash (off: {off})");
+        engine.undo().await.unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), old, "the old copy is back (off: {off})");
         let trashed: Vec<Vec<u8>> =
             std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();

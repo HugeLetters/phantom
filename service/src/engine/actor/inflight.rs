@@ -37,7 +37,9 @@ pub(super) struct InFlight {
     /// The undos' parts whose files are back but whose torrent, to run, hasn't started yet
     /// ([`Actor::start_put_off`], #468's review), by step and torrent: over once it starts (or is no
     /// longer to), so no command overtakes the start meanwhile ([`Actor::end_started`]).
-    pub(super) starting: BTreeMap<(u64, TorrentId), (proto::Undoable, Vec<proto::InTrash>)>,
+    pub(super) starting: BTreeMap<(u64, TorrentId), proto::Undoable>,
+    /// The undos under way by step: all of each was checked as its first part started (#1032).
+    pub(super) undos: BTreeSet<u64>,
     /// Each move under way (`moving.rs`), by torrent, and the tasks moving their files.
     pub(super) moves: BTreeMap<TorrentId, moving::Mover>,
     pub(super) move_tasks: JoinSet<(TorrentId, moving::Moved)>,
@@ -62,6 +64,7 @@ impl InFlight {
             putting_back: JoinSet::new(),
             held: BTreeSet::new(),
             starting: BTreeMap::new(),
+            undos: BTreeSet::new(),
             moves: BTreeMap::new(),
             move_tasks: JoinSet::new(),
             copied,

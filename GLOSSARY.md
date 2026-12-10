@@ -276,17 +276,17 @@ hasn't started is dropped. Either way the list shows it undone at once: a torren
 old place and status, and starts once its files are back; meanwhile its commands are off (greyed
 in menus, not in the palette, refused by `phantom`), and they work as soon as it's back, even
 while the undo still puts back another torrent of the same selection. Of a Move to Trash: the files come back from the
-Trash to where they were (those still there: one emptied from the Trash stays Off) and each file
+Trash to where they were and each file
 asked about has the priority it had, then the torrent is checked. Of a Remove or Delete: the torrent comes back as
 it was, with its id, its destination, its priorities and what it had downloaded, and a Delete's
-files come back from the Trash to where they were; of a selection's, every torrent in it, each on
-its own. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
+files come back from the Trash to where they were; of a selection's, every torrent in it, or none. A partial Delete undoes what it moved; Deleted again, what both moved goes back, newest
 first, and an older file whose path is taken by then (the person's, written there and moved by the
-second) stays in the Trash. Every undo goes item by item: one in the Trash is put back, one already at
-its path (put back by hand) is left alone, and one whose path holds something
-else stays in the Trash, as does one emptied from it, and the
-undo says so; but of a Move to Trash, a file at the path that the torrent's note names (Phantom's own
-new download there, or one a Check vouched for) goes to the Trash first, and the old copy comes back; a folder whose path holds another folder goes back into it file by file. Then the
+second) stays in the Trash. Every undo does all of it or nothing, checked before anything moves: each file must
+be in the Trash with nothing at its path, or back at it already (put back by hand). Else it's refused, "Can't
+undo: something changed since": one emptied from the Trash, or a file or a folder at its path. But of a Move to
+Trash, a file at the path that the torrent's note names (Phantom's own
+new download there, or one a Check vouched for) goes to the Trash first, and the old copy comes back. A file
+whose path is taken while the others go back stays in the Trash, and the undo says so. Then the
 torrent is checked (a Remove's isn't, as nothing was put back). A crash in the middle of an action or
 an undo leaves nothing of them to undo: at the next start the entries of the torrents it touched
 are gone, and no others. Of a Rename: it's renamed back from whatever name it has, as a Rename is (never
@@ -300,7 +300,7 @@ torrent and Replace end it: as either comes, every undo of the torrent is droppe
 and a Move cancelled later brings none back. The last
 20 of them can be undone, last first; Pause, Resume, Add
 and Check aren't undone, and there's no redo. Refused, with why, when
-it can't be done now (nothing of it is in the Trash any more, the drive isn't connected, the torrent
+it can't be done now (something changed since, the drive isn't connected, the torrent
 was added again); a refused undo is gone, the next one is under it.
 _Avoid_: revert, restore, put back (for the action)
 

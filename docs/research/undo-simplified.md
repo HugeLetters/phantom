@@ -386,6 +386,8 @@ the undo crate, and PR 2 needs `PlaceFiles` on the stack. Each PR changes ADR 00
    Normal still drops its stub (rule 6), which is the command's, not the undo's.*
 4. **All or nothing** (§3.3). Removes `Merge`, `stayed`, `NotBack`, the per-torrent report and
    their words. About −350 code, −15 tests. Reverses ADR 0015's Q1; the user accepted it.
+   *Built: a path taken while the undo runs fails it as `CantUndo::NotAllBack`, naming what stayed. So does a
+   partial Delete's absorbed older copy of a file (1.10), whose path its newer copy goes back to first: left to PR 5.*
 
 Rough total: 900–1,000 lines of code net and 900 of tests, ±50 %. Settings and theme undo, the
 abort machinery and a partial Delete's undo are untouched.

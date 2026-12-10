@@ -41,7 +41,7 @@ pub use torrents::{
     add_failure, added, commands_failed, move_progress, name_problem, not_added, priority, service_error, status, status_reason,
     unavailable,
 };
-pub use undo::{not_back, partly_undone, undone};
+pub use undo::undone;
 
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];

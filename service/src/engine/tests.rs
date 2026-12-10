@@ -1154,10 +1154,10 @@ async fn a_pause_the_moment_a_put_back_is_over_doesnt_overtake_a_start_put_off()
 }
 
 /// #468's review, rule 9: an aborted Delete's rollback with something of the person's where a file
-/// goes back leaves that file in the Trash and says so; the rest is back, and the torrent is listed,
-/// whole, no longer being put back, and checked: its files don't match.
+/// goes back is refused: what went stays in the Trash, the person's file as it is, and the torrent is
+/// listed, partly deleted, no longer being put back.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_aborted_deletes_rollback_leaves_in_the_trash_a_file_whose_path_was_taken() {
+async fn an_aborted_deletes_rollback_is_refused_where_a_files_path_was_taken() {
     let dir = temp();
     let (engine, gate, id) = gated_pack(dir.path()).await;
     let _opens = OpensTrash(gate.clone());
@@ -1176,27 +1176,27 @@ async fn an_aborted_deletes_rollback_leaves_in_the_trash_a_file_whose_path_was_t
     for name in ["a.bin", "b.bin", "c.bin"] {
         if !pack.join(name).exists() {
             std::fs::write(pack.join(name), b"the user's").unwrap();
-            taken.push((name.to_owned(), proto::Stayed::Taken));
+            taken.push(name);
         }
     }
     super::trash::hold(&gate, false);
     let _ = delete.await;
-    assert_eq!(stayed_of(undo.await), taken);
-    for (name, _) in &taken {
+    let (_, why) = cant_undo(undo.await);
+    assert!(matches!(&why, proto::CantUndo::PathTaken { path } if path.ends_with(taken[0])), "{why:?}");
+    for name in &taken {
         assert_eq!(std::fs::read(pack.join(name)).unwrap(), b"the user's", "{name} untouched");
     }
+    assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().count(), 1, "what went stays in the Trash");
     let shown = find(&engine, id).await;
     assert!(!listed_put_back(&shown), "nothing listed as being put back: {:?}", shown.actions);
-    until(&engine, id, |s| *s != Status::Checking).await;
-    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch);
+    assert!(matches!(shown.status, Status::Error { .. }), "partly deleted: {:?}", shown.status);
     engine.stop().await;
 }
 
-/// A Move to Trash of two files, one of which is taken out of the Trash by hand: its Undo puts back
-/// the other with its priority, and the file that's gone stays Off, so the torrent is never missing
-/// a file it gets.
+/// A Move to Trash of two files, one of which is taken out of the Trash by hand: its Undo is refused,
+/// and nothing moves (rule 9): the other stays in the Trash, both Off.
 #[tokio::test(flavor = "multi_thread")]
-async fn undoing_a_move_to_trash_with_one_file_emptied_from_the_trash_keeps_that_file_off() {
+async fn undoing_a_move_to_trash_with_one_file_emptied_from_the_trash_moves_nothing() {
     let dir = temp();
     let (engine, _gate, id) = gated_pack(dir.path()).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1] }).await.unwrap();
@@ -1206,15 +1206,12 @@ async fn undoing_a_move_to_trash_with_one_file_emptied_from_the_trash_keeps_that
         .find(|e| e.file_name().to_string_lossy().ends_with("%a.bin"))
         .unwrap();
     std::fs::remove_file(emptied.path()).unwrap();
-    engine.undo().await.unwrap();
     let pack = dir.path().join("downloads/pack");
-    assert!(!pack.join("a.bin").exists() && pack.join("b.bin").exists(), "b is back; a is gone for good");
-    let priorities: Vec<Priority> = engine.details(id).await.unwrap().files.iter().map(|f| f.priority).collect();
-    assert_eq!(priorities, [Priority::Off, Priority::Normal, Priority::Normal], "a stays Off, b has the priority it had");
-    for _ in 0..3 {
-        size_checks(&engine, 1).await;
-        assert_ne!(find(&engine, id).await.status, Status::MissingFiles);
-    }
+    let (_, why) = cant_undo(engine.undo().await);
+    assert_eq!(why, proto::CantUndo::NotInTrash { path: proto::AbsolutePath::new(pack.join("a.bin")).unwrap() });
+    assert!(!pack.join("a.bin").exists() && !pack.join("b.bin").exists(), "neither is back");
+    assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().count(), 1, "b stays in the Trash");
+    assert_eq!(priorities(&engine, id).await, [Priority::Off, Priority::Off, Priority::Normal]);
     assert_eq!(stack(&engine).await, []);
     engine.stop().await;
 }
@@ -1264,31 +1261,6 @@ async fn a_crash_mid_action_or_mid_undo_drops_its_torrents_entries_and_keeps_ano
         assert_eq!(stack(&engine).await, [], "mid-undo: {mid_undo}");
         engine.stop().await;
     }
-}
-
-/// A Move to Trash undone with one of its files emptied from the Trash, and a stub where it was (as
-/// a shared piece makes after a restart: it's Off, and librqbit writes into it): the others come
-/// back with their priority, the stub is untouched, that file stays Off, and nothing is refused.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_file_at_an_emptied_files_path_doesnt_stop_the_rest_of_a_move_to_trash_coming_back() {
-    let dir = temp();
-    let (engine, _gate, id) = gated_pack(dir.path()).await;
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1] }).await.unwrap();
-    let emptied = std::fs::read_dir(dir.path().join("trash"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().ends_with("%a.bin"))
-        .unwrap();
-    std::fs::remove_file(emptied.path()).unwrap();
-    let pack = dir.path().join("downloads/pack");
-    std::fs::write(pack.join("a.bin"), b"stub").unwrap();
-    engine.undo().await.unwrap();
-    assert_eq!(std::fs::read(pack.join("a.bin")).unwrap(), b"stub", "what's at its path is untouched");
-    assert!(pack.join("b.bin").exists(), "the other file is back");
-    let priorities: Vec<Priority> = engine.details(id).await.unwrap().files.iter().map(|f| f.priority).collect();
-    assert_eq!(priorities, [Priority::Off, Priority::Normal, Priority::Normal], "the stub's file stays Off");
-    assert_eq!(stack(&engine).await, []);
-    engine.stop().await;
 }
 
 /// A Move to Trash asked while another torrent's Delete is trashing runs at once, beside it (#190),
@@ -1649,10 +1621,10 @@ async fn a_deletes_undo_is_checked_and_a_removes_is_not() {
     }
 }
 
-/// ADR 0015, Q1: a Delete's file emptied from the Trash stays gone, and the undo says so; the rest
-/// comes back, and the torrent, checked, is Missing files: only the person gets a file from nothing.
+/// Rule 9: a Delete one of whose files was emptied from the Trash isn't undone at all: the others stay
+/// in the Trash, and the torrent off the list.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_emptied_from_the_trash_stays_gone_and_the_rest_comes_back() {
+async fn a_delete_with_a_file_emptied_from_the_trash_isnt_undone_at_all() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
@@ -1665,10 +1637,12 @@ async fn a_file_emptied_from_the_trash_stays_gone_and_the_rest_comes_back() {
             std::fs::remove_file(item.path()).unwrap();
         }
     }
-    assert_eq!(stayed_of(engine.undo().await), [("a.bin".to_owned(), proto::Stayed::Emptied)]);
-    assert!(!file(dir.path(), "a.bin").exists() && file(dir.path(), "b.bin").exists() && file(dir.path(), "c.bin").exists());
-    until(&engine, id, |s| *s != Status::Checking).await;
-    assert!(matches!(find(&engine, id).await.status, Status::MissingFiles), "{:?}", find(&engine, id).await.status);
+    let (_, why) = cant_undo(engine.undo().await);
+    assert_eq!(why, proto::CantUndo::NotInTrash { path: proto::AbsolutePath::new(file(dir.path(), "a.bin")).unwrap() });
+    assert!(["a.bin", "b.bin", "c.bin"].iter().all(|name| !file(dir.path(), name).exists()), "nothing is back");
+    assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().count(), 2, "the others stay in the Trash");
+    assert!(engine.listing().await.is_empty(), "nor is the torrent");
+    assert_eq!(top(&engine).await, None, "dropped");
     engine.stop().await;
 }
 
@@ -3763,18 +3737,11 @@ impl Undid for proto::Undoable {
 
 impl Undid for proto::Undone {
     fn undoable(self) -> proto::Undoable {
-        assert!(self.refused.is_empty(), "all of it came back: {self:?}");
         self.undo
     }
     fn id(&self) -> u64 {
         self.undo.id()
     }
-}
-
-/// What stayed in the Trash, by file name, of an undo answered (ADR 0015, rule 9).
-fn stayed_of(undone: Result<proto::Undone, Failure>) -> Vec<(String, proto::Stayed)> {
-    let undone = undone.expect("answered, not refused");
-    undone.stayed.into_iter().map(|s| (s.path.file_name().unwrap().to_string_lossy().into_owned(), s.why)).collect()
 }
 
 /// The undo refusal `result` is.
@@ -4010,28 +3977,23 @@ async fn an_undo_after_the_trash_was_emptied_is_refused_and_dropped() {
 }
 
 /// A Delete took the torrent's folder whole; another folder is at its path since, with the person's
-/// files in it, one of them at a.bin's path. ⌘Z merges the folder back file by file (ADR 0015, Q2):
-/// b.bin and c.bin go back, a.bin stays in the Trash and the undo says so, and the person's files
-/// are as they were.
+/// files in it. ⌘Z is refused (rule 9): nothing goes back into that folder, and the person's files are
+/// as they were.
 #[tokio::test(flavor = "multi_thread")]
-async fn undo_merges_a_folder_into_one_at_its_path_and_never_puts_a_file_back_over_one_there() {
+async fn undo_never_merges_a_folder_into_one_at_its_path() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
-    let before = pack_bytes(dir.path());
     engine.command(id, TorrentCommand::Delete).await.unwrap();
-    std::fs::create_dir_all(dir.path().join("downloads/pack")).unwrap();
+    let pack = dir.path().join("downloads/pack");
+    std::fs::create_dir_all(&pack).unwrap();
     std::fs::write(file(dir.path(), "mine.txt"), b"mine").unwrap();
-    std::fs::write(file(dir.path(), "a.bin"), b"mine too").unwrap();
-    assert_eq!(stayed_of(engine.undo().await), [("a.bin".to_owned(), proto::Stayed::Taken)]);
-    let mut want: Vec<(String, Vec<u8>)> = before.into_iter().filter(|(name, _)| name != "a.bin").collect();
-    want.extend([("a.bin".to_owned(), b"mine too".to_vec()), ("mine.txt".to_owned(), b"mine".to_vec())]);
-    want.sort();
-    assert_eq!(pack_bytes(dir.path()), want, "merged, the person's files as they were");
-    assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().count(), 1, "the folder, a.bin in it");
-    until(&engine, id, |s| *s != Status::Checking).await;
-    assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "checked: a.bin isn't its own");
+    let (_, why) = cant_undo(engine.undo().await);
+    assert_eq!(why, proto::CantUndo::PathTaken { path: proto::AbsolutePath::new(pack).unwrap() });
+    assert_eq!(pack_bytes(dir.path()), [("mine.txt".to_owned(), b"mine".to_vec())], "the person's files as they were");
+    assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().count(), 1, "the folder stays in the Trash");
+    assert!(engine.listing().await.is_empty(), "and the torrent off the list");
     engine.stop().await;
 }
 
@@ -4090,7 +4052,7 @@ async fn an_entry_pushed_past_twenty_is_aged_even_when_an_undo_follows_at_once()
     assert_eq!(left.len(), 3, "{left:?}");
     assert_eq!((left[0].seq, &left[0].why), (first, &proto::Leave::Aged));
     assert_eq!(left[1].why, proto::Leave::Aged, "pushed out by the 22nd");
-    assert_eq!(left[2], proto::Left { seq: newest, why: proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() } });
+    assert_eq!(left[2], proto::Left { seq: newest, why: proto::Leave::Undone });
     engine.stop().await;
 }
 
@@ -4170,18 +4132,17 @@ async fn undo_of_a_running_delete_takes_back_its_torrents_partial_delete_with_it
         left.iter().any(|l| l.seq == partial && matches!(l.why, proto::Leave::Absorbed { .. })),
         "the partial Delete left absorbed: {left:?}"
     );
-    assert!(matches!(left.last().map(|l| &l.why), Some(proto::Leave::Undone { .. })), "and the running one undone: {left:?}");
+    assert!(matches!(left.last().map(|l| &l.why), Some(proto::Leave::Undone)), "and the running one undone: {left:?}");
     assert!(matches!(engine.undo().await, Err(Failure::Refused(proto::Refusal::NothingToUndo))), "nothing stale left to undo");
     assert_eq!(std::fs::read(downloads.join("pack/b.bin")).unwrap(), before, "b.bin back");
     assert!(downloads.join("pack/a.bin").exists());
     engine.stop().await;
 }
 
-/// Remove two torrents in one press, add one again by hand, ⌘Z: the other comes back, and the
-/// answer and the service's word on the entry (which every client reads) say the one added again
-/// didn't, and why (#235).
+/// Remove two torrents in one press, add one again by hand, ⌘Z: neither comes back (rule 9), and the
+/// answer and the service's word on the entry (which every client reads) say which is in the list.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_partial_undo_of_a_selection_says_which_torrent_didnt_come_back_to_every_client() {
+async fn an_undo_of_a_selection_brings_back_all_of_it_or_none() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let downloads = dir.path().join("downloads");
@@ -4191,14 +4152,12 @@ async fn a_partial_undo_of_a_selection_says_which_torrent_didnt_come_back_to_eve
     let seq = seqs(&engine)[0];
     let again = add(&engine, &downloads, magnet(&format!("{:040x}", 0xa1)), true).await.unwrap();
     assert!(!again.already_existed);
-    let undone = engine.undo().await.unwrap();
-    assert_eq!(undone.undo.torrents.iter().map(|t| t.id).collect::<Vec<_>>(), [b], "the other is back");
-    let refused: Vec<(u64, proto::CantUndo)> = undone.refused.iter().map(|r| (r.torrent.id, r.why.clone())).collect();
-    assert_eq!(refused, [(a, proto::CantUndo::InList)], "the answer says which didn't, and why");
+    let (undo, why) = cant_undo(engine.undo().await);
+    assert_eq!(undo.torrents.iter().map(|t| t.id).collect::<Vec<_>>(), [a, b], "neither is back");
+    assert!(matches!(&why, proto::CantUndo::InList { torrent } if torrent.id == a), "{why:?}");
+    assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [again.id], "only the one added again");
     let left = left(&engine);
-    let Some(proto::Left { seq: last, why: proto::Leave::Undone { refused, .. } }) = left.last() else { panic!("{left:?}") };
-    assert_eq!(*last, seq);
-    assert_eq!(refused, &undone.refused, "and so does the word every client reads");
+    assert_eq!(left.last(), Some(&proto::Left { seq, why: proto::Leave::Refused { why } }), "and so says the word every client reads");
     engine.stop().await;
 }
 
@@ -4212,14 +4171,10 @@ async fn an_undo_that_finished_is_undone_in_the_snapshot_and_after_a_restart() {
     engine.command(id, TorrentCommand::Delete).await.unwrap();
     let seq = seqs(&engine)[0];
     engine.undo().await.unwrap();
-    assert_eq!(left(&engine), [proto::Left { seq, why: proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() } }]);
+    assert_eq!(left(&engine), [proto::Left { seq, why: proto::Leave::Undone }]);
     engine.stop().await;
     let engine = self::engine(dir.path()).await;
-    assert_eq!(
-        left(&engine),
-        [proto::Left { seq, why: proto::Leave::Undone { refused: Vec::new(), stayed: Vec::new() } }],
-        "kept in undo.json"
-    );
+    assert_eq!(left(&engine), [proto::Left { seq, why: proto::Leave::Undone }], "kept in undo.json");
     engine.stop().await;
 }
 
@@ -4239,7 +4194,7 @@ async fn the_engine_starts_whatever_undo_json_holds() {
 }
 
 /// The torrent's folder replaced by a link to a folder elsewhere after a Delete that went file by
-/// file: nothing goes back through it. Each file stays in the Trash, and the undo says so.
+/// file: nothing goes back through it. Each file stays in the Trash, the undo refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_never_puts_files_back_through_a_link() {
     let dir = temp();
@@ -4254,10 +4209,8 @@ async fn undo_never_puts_files_back_through_a_link() {
     std::fs::create_dir(&elsewhere).unwrap();
     std::fs::rename(&pack, dir.path().join("was-pack")).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &pack).unwrap();
-    let mut stayed = stayed_of(engine.undo().await);
-    stayed.sort_by(|a, b| a.0.cmp(&b.0));
-    let names = ["a.bin", "b.bin", "c.bin"];
-    assert_eq!(stayed, names.map(|n| (n.to_owned(), proto::Stayed::NotAFolder)), "every file stays in the Trash");
+    let (_, why) = cant_undo(engine.undo().await);
+    assert!(matches!(why, proto::CantUndo::NotAFolder { .. }), "{why:?}");
     assert_eq!(std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().count(), 3);
     assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "nothing behind the link");
     engine.stop().await;
@@ -4342,7 +4295,10 @@ async fn undo_after_the_same_torrent_was_added_again_by_hand_is_refused_and_leav
     wait_for(&engine, again.id, Status::Seeding).await;
 
     let (undo, why) = cant_undo(engine.undo().await);
-    assert_eq!((undo, why), (undoable(proto::UndoAction::Remove, id, "pack"), proto::CantUndo::InList));
+    assert_eq!(
+        (undo, why),
+        (undoable(proto::UndoAction::Remove, id, "pack"), proto::CantUndo::InList { torrent: proto::Named { id, name: "pack".into() } })
+    );
     assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [again.id], "the one added by hand, alone");
     assert_eq!(top(&engine).await, None, "dropped");
     assert_eq!(std::fs::read_dir(dir.path().join("data/undo")).unwrap().count(), 0, "nothing kept for it any more");
@@ -5404,8 +5360,7 @@ async fn the_undo_of_a_move_to_trash_puts_the_old_file_back_and_drops_its_stub()
         let stub = phantoms.join(&hash).join(files[0].path.file_name().unwrap());
         assert!(!first.exists() && stub.exists(), "restart {restart}: its stub holds the piece it shares");
         assert_eq!(std::fs::read(&second).unwrap().len(), 24576, "the other file is complete");
-        let stayed = stayed_of(engine.undo().await);
-        assert!(stayed.is_empty(), "restart {restart}: {stayed:?}");
+        engine.undo().await.unwrap();
         assert_eq!(std::fs::read(&first).unwrap(), before, "restart {restart}: back at its path");
         assert!(!stub.exists() && !phantoms.exists(), "restart {restart}: its stub dropped");
         until(&engine, id, |s| *s != Status::Checking).await;
@@ -5795,10 +5750,10 @@ mod restore {
     }
 }
 
-/// Rule 9: a file of the person's at a trashed file's path stays as it is, the old copy stays in the
-/// Trash (for Finder's Put Back), and the undo says so. The file keeps the priority it has.
+/// Rule 9: a file of the person's at a trashed file's path stays as it is, and the undo is refused, all
+/// of it: every file it would put back stays in the Trash (for Finder's Put Back), Off.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_undo_of_a_move_to_trash_leaves_a_persons_file_at_its_path() {
+async fn the_undo_of_a_move_to_trash_is_refused_with_a_persons_file_at_a_path() {
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
@@ -5806,14 +5761,18 @@ async fn the_undo_of_a_move_to_trash_leaves_a_persons_file_at_its_path() {
     let b = index_of(&engine, id, "b.bin").await;
     let path = file(dir.path(), "b.bin");
     let old = std::fs::read(&path).unwrap();
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![b] }).await.unwrap();
+    let c = index_of(&engine, id, "c.bin").await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![b, c] }).await.unwrap();
     std::fs::write(&path, b"mine").unwrap();
-    assert_eq!(stayed_of(engine.undo().await), [("b.bin".to_owned(), proto::Stayed::Taken)]);
+    let (_, why) = cant_undo(engine.undo().await);
+    assert_eq!(why, proto::CantUndo::PathTaken { path: proto::AbsolutePath::new(path.clone()).unwrap() });
     assert_eq!(std::fs::read(&path).unwrap(), b"mine", "the person's file stays");
+    assert!(!file(dir.path(), "c.bin").exists(), "c.bin isn't put back either");
     let trashed: Vec<Vec<u8>> =
         std::fs::read_dir(dir.path().join("trash")).unwrap().flatten().map(|e| std::fs::read(e.path()).unwrap()).collect();
-    assert_eq!(trashed, [old], "the old copy stays in the Trash");
-    assert_eq!(engine.details(id).await.unwrap().files[b].priority, Priority::Off, "it keeps the priority it has");
+    assert!(trashed.len() == 2 && trashed.contains(&old), "both stay in the Trash");
+    let files = engine.details(id).await.unwrap().files;
+    assert_eq!((files[b].priority, files[c].priority), (Priority::Off, Priority::Off), "each keeps the priority it has");
     assert!(stack(&engine).await.is_empty(), "the undo is over");
     engine.stop().await;
 }

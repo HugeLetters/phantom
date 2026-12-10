@@ -411,8 +411,6 @@ struct Went {
 enum Did {
     PutBack,
     LeftAlone,
-    /// A folder item merged into the folder at its path, file by file: whether any moved.
-    Merged(bool),
     Stays,
 }
 
@@ -1998,7 +1996,7 @@ impl Model {
 
     /// Undo: the top step, at once (#190): a Delete waiting at the gate is aborted, and answered once
     /// it opens; else the last Remove or Delete reversed, or refused (and dropped) as nothing moves.
-    /// A selection's comes back whole, each part on its own: done if any part came back (#235).
+    /// A selection's comes back whole, or none of it does (#1032).
     fn undo(&mut self) -> Answer {
         let Some(undo) = self.undo.pop() else { return Answer::Err };
         let mut parts = vec![undo];
@@ -2006,8 +2004,11 @@ impl Model {
             parts.push(self.undo.pop().expect("just found"));
         }
         if parts.len() > 1 {
+            if parts.iter().any(|part| self.undo_refused(part)) {
+                return Answer::Err;
+            }
             let back: Vec<Answer> = parts.into_iter().map(|part| self.undo_entry(part)).collect();
-            return if back.contains(&Answer::Ok) { Answer::Ok } else { Answer::Err };
+            return if back.iter().all(|a| *a == Answer::Ok) { Answer::Ok } else { Answer::Err };
         }
         let undo = parts.pop().expect("one");
         if undo.running {
@@ -2019,33 +2020,56 @@ impl Model {
         self.undo_entry(undo)
     }
 
-    /// `undo` carried out, file by file (ADR 0015, rule 9), or refused as nothing of it is in the
-    /// Trash or back, or as it can't bring its torrent back. Running it again does only what's left.
-    fn undo_entry(&mut self, undo: Undo) -> Answer {
-        if let Some(previous) = &undo.files {
-            return self.undo_files(&undo, previous);
+    /// Whether `undo` is refused, all of it, before anything moves (rule 9): its torrent can't be brought
+    /// back, or an item of it isn't in the Trash with its path free, nor back. (A Place's is refused as a
+    /// Place is, and leaves everything as it was too.)
+    fn undo_refused(&self, undo: &Undo) -> bool {
+        if undo.files.is_some() {
+            let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
+            return !listed || undo.items.iter().any(|&n| !self.goes_back(n, Some(undo.id)));
         }
-        // A priority change's (#1032), as the command: never Normal over the person's file at its path.
+        // A priority change's (#1032): never Normal over the person's file at its path.
         if let Some((f, was_off)) = undo.priority {
-            let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return Answer::Err };
+            let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return true };
             let k = p.pack;
             let theirs = self.disk[k][f] != OnDisk::Absent && !(matches!(p.noted[f], Note::Read) || p.noted[f].names(self.inodes[k][f]));
-            if !was_off && p.off[f] && theirs {
-                return Answer::Err;
-            }
-            let priority = if was_off { Priority::Off } else { Priority::Normal };
-            return self.command(undo.id, &Step::SetPriority { id: undo.id, file: f, priority });
+            return !was_off && p.off[f] && theirs;
         }
-        // A Place's (#358), judged on where its torrent has its files: back already, it's done; else
-        // each not back is placed back from where it is (#1032), asking nothing.
-        if let Some((files, now)) = &undo.place {
-            let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return Answer::Err };
-            let away: Vec<usize> = files.iter().copied().filter(|&f| p.placed[f] == now[f]).collect();
-            if away.is_empty() {
-                return Answer::Ok;
-            }
-            return self.place_files(undo.id, &away, None);
+        if undo.place.is_some() {
+            return false;
         }
+        let Some(comes) = self.comes(undo) else { return true };
+        // Where it would go: the places its torrent had (#358).
+        let mut there = self.clone();
+        if let Comes::Add(Torrent::Pack(p)) = &comes {
+            there.orient(p.pack, p.placed);
+        }
+        undo.items.iter().any(|&n| !there.goes_back(n, None))
+    }
+
+    /// Whether item `n` can go back, or is: in the Trash as it went with nothing at its path (for a Move
+    /// to Trash's undo, of torrent `clears`, but a file its note names, which goes to the Trash first).
+    fn goes_back(&self, n: usize, clears: Option<TorrentId>) -> bool {
+        if self.at_its_path(n) {
+            return true;
+        }
+        let went = &self.went[&n];
+        let k = went.pack;
+        let own = |f: usize| match clears.and_then(|id| self.torrents.get(&id)) {
+            Some(Torrent::Pack(p)) => p.noted[f].names(self.inodes[k][f]),
+            Some(Torrent::Magnet) | None => false,
+        };
+        let free = match went.item {
+            Item::File(f) => self.disk[k][f] == OnDisk::Absent || own(f),
+            Item::Folder => !self.folder[k],
+            Item::Stub(_) => true,
+        };
+        free && self.in_trash.iter().any(|t| t.n == n)
+    }
+
+    /// How `undo`, a Remove or a Delete, brings its torrent back, if it can: where it is, and its
+    /// destination, reachable.
+    fn comes(&self, undo: &Undo) -> Option<Comes> {
         let pack = match &undo.back {
             Torrent::Pack(p) => Some(p.pack),
             Torrent::Magnet => None,
@@ -2068,9 +2092,34 @@ impl Model {
             _ => None,
         };
         let available = pack.is_none_or(|k| !self.unavailable[k]);
-        // Refused only when nothing is in the Trash nor back (Q1).
-        let any = undo.items.is_empty() || undo.items.iter().any(|&n| self.in_trash_or_back(n));
-        let Some(comes) = comes.filter(|_| available && any) else { return Answer::Err };
+        comes.filter(|_| available)
+    }
+
+    /// `undo` carried out, every item of it (rule 9), or refused, before anything moves
+    /// (`undo_refused`).
+    fn undo_entry(&mut self, undo: Undo) -> Answer {
+        if self.undo_refused(&undo) {
+            return Answer::Err;
+        }
+        if let Some(previous) = &undo.files {
+            return self.undo_files(&undo, previous);
+        }
+        // A priority change's (#1032), as the command.
+        if let Some((f, was_off)) = undo.priority {
+            let priority = if was_off { Priority::Off } else { Priority::Normal };
+            return self.command(undo.id, &Step::SetPriority { id: undo.id, file: f, priority });
+        }
+        // A Place's (#358), judged on where its torrent has its files: back already, it's done; else
+        // each not back is placed back from where it is (#1032), asking nothing.
+        if let Some((files, now)) = &undo.place {
+            let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return Answer::Err };
+            let away: Vec<usize> = files.iter().copied().filter(|&f| p.placed[f] == now[f]).collect();
+            if away.is_empty() {
+                return Answer::Ok;
+            }
+            return self.place_files(undo.id, &away, None);
+        }
+        let Some(comes) = self.comes(&undo) else { return Answer::Err };
         if matches!(comes, Comes::Add(_)) {
             self.torrents.remove(&undo.id);
         }
@@ -2167,15 +2216,10 @@ impl Model {
         Answer::Ok
     }
 
-    /// Undo of a Move to Trash, file by file (rule 9): its torrent must still be the one listed, with
-    /// its files as a priority can be set. The files it puts back or finds back have the priority
+    /// Undo of a Move to Trash (rule 9), not refused (`undo_refused`). The files it puts back or finds back have the priority
     /// they had and their notes again, as does one that never moved; one that stays in the Trash keeps the
     /// priority it has now.
     fn undo_files(&mut self, undo: &Undo, previous: &[(usize, bool, Option<usize>)]) -> Answer {
-        let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
-        if !listed || !undo.items.iter().any(|&n| self.in_trash_or_back(n)) {
-            return Answer::Err;
-        }
         let mut back = BTreeSet::new();
         for &n in undo.items.iter().rev() {
             self.clear_for(undo.id, n);
@@ -2244,11 +2288,6 @@ impl Model {
         self.disk[k][f] = OnDisk::Absent;
     }
 
-    /// Whether item `n` is in the Trash as it went, or at its path already.
-    fn in_trash_or_back(&self, n: usize) -> bool {
-        self.in_trash.iter().any(|t| t.n == n) || self.at_its_path(n)
-    }
-
     /// Whether what item `n` took is at its path: the file, or the folder, that went.
     fn at_its_path(&self, n: usize) -> bool {
         let went = &self.went[&n];
@@ -2262,8 +2301,8 @@ impl Model {
     }
 
     /// What an undo does with item `n` (rule 9), written out, and done: in the Trash with its path
-    /// free, put back; at its path already, left alone; a folder whose path holds another, merged
-    /// into it file by file; else it stays (another file at its path, or it's gone from the Trash).
+    /// free, put back; at its path already, left alone; else it stays (another file or folder at its
+    /// path, or it's gone from the Trash).
     /// Never anything over what's at a path.
     fn put_back_item(&mut self, n: usize) -> Did {
         if self.at_its_path(n) {
@@ -2298,22 +2337,7 @@ impl Model {
                 self.litter[k] |= t.litter;
                 Did::PutBack
             }
-            Item::Folder => {
-                let mut moved = false;
-                let files = std::mem::take(&mut self.in_trash[at].files);
-                for (f, on_disk) in files {
-                    if self.disk[k][f] == OnDisk::Absent {
-                        self.restore(k, f, on_disk, inode(f));
-                        moved = true;
-                    } else {
-                        self.in_trash[at].files.push((f, on_disk));
-                    }
-                }
-                if self.in_trash[at].litter && !self.litter[k] {
-                    (self.in_trash[at].litter, self.litter[k]) = (false, true);
-                }
-                Did::Merged(moved)
-            }
+            Item::Folder => Did::Stays,
         }
     }
 
@@ -2354,9 +2378,7 @@ impl Model {
                     waits = true;
                     break;
                 }
-                // Cut short within a merge: not the model's to follow.
-                Did::Merged(true) => return false,
-                Did::Merged(false) | Did::LeftAlone | Did::Stays => {}
+                Did::LeftAlone | Did::Stays => {}
             }
         }
         self.undo.retain(|u| u.id != undo.id);
@@ -3030,7 +3052,7 @@ impl ReferenceStateMachine for EngineModel {
             let paired = (proptest::sample::select(at_paths), any::<bool>(), then).prop_map(|((pack, file), by_hand, then)| {
                 let first = match (file, by_hand) {
                     (Some(file), false) => Step::Overwrite { pack, file },
-                    // Another folder at a folder item's path: the undo merges into it.
+                    // Another folder at a folder item's path: the undo is refused.
                     (None, false) => Step::Overwrite { pack, file: 0 },
                     (file, true) => Step::PutBackByHand { pack, file },
                 };

@@ -2247,7 +2247,7 @@ fn an_undo_that_fails_takes_its_row_away_with_one_notice() {
         .filter(|e| e.notice.severity == crate::notice::Severity::Error)
         .map(|e| e.notice.short.clone())
         .collect();
-    assert!(matches!(&errors[..], [one] if one.starts_with("Couldn't")), "one notice, saying why: {errors:?}");
+    assert!(matches!(&errors[..], [one] if one == "Can't undo: something changed since"), "one notice, saying why: {errors:?}");
     let refused = pause(&mut rt);
     assert!(refused.contains("NotInList") && !refused.contains("BeingPutBack"), "not in the list: {refused}");
 }

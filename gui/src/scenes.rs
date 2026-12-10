@@ -770,11 +770,11 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             s.bar.tell(notice);
         }
     }),
-    // An undo's answer (ADR 0015, rule 9): everything back, one file that stayed in the Trash because
-    // something is at its path, one that isn't in the Trash any more.
+    // An undo's answer (rule 9): all of it back; or refused, none of it back, as something is at a file's
+    // path, or a file isn't in the Trash any more.
     ("undone", |s| undone(s, None)),
-    ("undone-taken", |s| undone(s, Some(proto::Stayed::Taken))),
-    ("undone-emptied", |s| undone(s, Some(proto::Stayed::Emptied))),
+    ("undone-taken", |s| undone(s, Some(|path| proto::CantUndo::PathTaken { path }))),
+    ("undone-emptied", |s| undone(s, Some(|path| proto::CantUndo::NotInTrash { path }))),
     // Adds take 1 s, a .torrent URL 3 s, as from a busy service; the magnet named Nobody fails.
     ("adds", |s| s.service = Box::new(slow_adds())),
     ("no-default", |s| s.service = Box::new(slow_adds().with_default_destination(None))),
@@ -1693,8 +1693,8 @@ fn stand_in_dark(s: &mut SettingsWindow) {
     }
 }
 
-/// The notice of an undo of a Delete of Big Buck Bunny, with its trailer file `stayed` if it did.
-fn undone(s: &mut Phantom, stayed: Option<proto::Stayed>) {
+/// The notice of an undo of a Delete of Big Buck Bunny, `refused` for its trailer file or not.
+fn undone(s: &mut Phantom, refused: Option<fn(proto::AbsolutePath) -> proto::CantUndo>) {
     s.service = Box::new(demo_service());
     let undo = proto::Undoable {
         seq: 1,
@@ -1702,13 +1702,15 @@ fn undone(s: &mut Phantom, stayed: Option<proto::Stayed>) {
         torrents: vec![proto::Named { id: 9, name: "Big Buck Bunny (2008)".into() }],
     };
     let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008)/Big_Buck_Bunny_trailer.mp4").expect("absolute");
-    let has_stayed = stayed.is_some();
-    let stayed = stayed.into_iter().map(|why| proto::InTrash { path: path.clone(), why }).collect();
-    for notice in model::undo_notices(&Ok(proto::Undone { undo, refused: Vec::new(), stayed }), &s.undos) {
+    let answer = match refused {
+        None => Ok(proto::Undone { undo }),
+        Some(why) => Err(client::Failure::Refused(proto::Refusal::Undo { undo, why: why(path) })),
+    };
+    for notice in model::undo_notices(&answer, &s.undos) {
         s.bar.tell(notice);
     }
-    // The list of what stayed is in the popover.
-    if has_stayed {
+    // The list of what's in the way is in the popover.
+    if refused.is_some() {
         s.bar.press();
     }
 }
