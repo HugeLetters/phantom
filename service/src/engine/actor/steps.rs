@@ -891,10 +891,10 @@ impl Actor {
     /// command is. What it changed is on the stack, with the priorities those files had; nothing
     /// changed (each had it already), nothing is.
     async fn set_priority_step(&mut self, id: TorrentId, seq: u64, asked: Vec<usize>, priority: Priority) {
-        let previous: Vec<(usize, Priority)> = self.torrents.get(&id).map_or_else(Vec::new, |t| {
-            let had = |i: usize| if t.record.gets(i) { Priority::Normal } else { Priority::Off };
-            asked.iter().map(|&i| (i, had(i))).filter(|(_, had)| *had != priority).collect()
-        });
+        let previous: Vec<(usize, Priority)> = self
+            .torrents
+            .get(&id)
+            .map_or_else(Vec::new, |t| asked.iter().map(|&i| (i, t.record.priority(i))).filter(|(_, had)| *had != priority).collect());
         let answer = self.command(id, TorrentCommand::SetPriority { files: asked, priority }).await;
         let over = match (&answer, self.torrents.get(&id)) {
             (Ok(()), Some(torrent)) if !previous.is_empty() => Over::Finished(Some(undo::Entry {

@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use proto::{AbsolutePath, FilePath, TorrentId};
+use proto::{AbsolutePath, FilePath, Priority, TorrentId};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -114,9 +114,12 @@ pub struct Saved {
     /// The trackers it names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trackers: Vec<String>,
-    /// The files it gets (those Normal), by index; `None`: every one, until a priority changes.
+    /// The files it gets (every one not Off), by index; `None`: every one, until a priority changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub normal: Option<BTreeSet<usize>>,
+    /// The files it gets set High or Low, by index (#10); the others it gets are Normal.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ranks: BTreeMap<usize, Rank>,
     /// Run or stop, as the user last said (or stopped at a seeding limit): kept whenever it changes.
     pub wants: Wants,
     /// Its check was cancelled and nothing has checked it since ([`Phase::Unchecked`](lifecycle::Phase::Unchecked)):
@@ -233,8 +236,10 @@ pub struct Record {
     /// Its info, once it arrived.
     pub info: Option<Info>,
     pub trackers: Vec<String>,
-    /// The files it gets (those Normal), by index.
+    /// The files it gets (every one not Off), by index.
     pub gets: Gets,
+    /// Those of them set High or Low: the others are Normal ([`Record::priority`]).
+    pub ranks: BTreeMap<usize, Rank>,
     pub wants: Wants,
     pub unchecked: bool,
     pub round: lifecycle::seeding::Round,
@@ -250,7 +255,15 @@ pub struct Record {
     pub layout: BTreeMap<usize, FilePath>,
 }
 
-/// The files a torrent gets (those Normal).
+/// A priority that orders a file among those its torrent gets.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Rank {
+    High,
+    Low,
+}
+
+/// The files a torrent gets (every one not Off).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gets {
     /// Every one, until a priority changes: as many as its info has, once it's known.
@@ -368,6 +381,7 @@ impl Record {
             destination,
             trackers,
             normal,
+            ranks,
             wants,
             unchecked,
             round,
@@ -395,6 +409,7 @@ impl Record {
             info,
             trackers,
             gets,
+            ranks,
             wants,
             unchecked,
             round,
@@ -429,6 +444,7 @@ impl Record {
             info: None,
             trackers,
             gets: Gets::Every,
+            ranks: BTreeMap::new(),
             wants,
             unchecked: false,
             round: Default::default(),
@@ -457,6 +473,7 @@ impl Record {
                 Gets::Every => None,
                 Gets::Only(only) => Some(only.clone()),
             },
+            ranks: self.ranks.clone(),
             wants: self.wants,
             unchecked: self.unchecked,
             round: self.round,
@@ -481,7 +498,7 @@ impl Record {
         self.letting_go = true;
     }
 
-    /// The files it gets (those Normal), by index; none known before its info.
+    /// The files it gets (every one not Off), by index; none known before its info.
     pub fn normal(&self) -> BTreeSet<usize> {
         match &self.gets {
             Gets::Only(only) => only.clone(),
@@ -495,6 +512,66 @@ impl Record {
             Gets::Only(only) => only.contains(&index),
             Gets::Every => true,
         }
+    }
+
+    /// File `index`'s priority.
+    pub fn priority(&self, index: usize) -> Priority {
+        match (self.gets(index), self.ranks.get(&index)) {
+            (false, _) => Priority::Off,
+            (true, Some(Rank::High)) => Priority::High,
+            (true, None) => Priority::Normal,
+            (true, Some(Rank::Low)) => Priority::Low,
+        }
+    }
+
+    /// Sets its files `indices` to `priority`. Which files it gets changes only as one is set Off, or
+    /// to another from Off: High, Normal and Low only order those it gets.
+    pub fn set_priority(&mut self, indices: &[usize], priority: Priority) {
+        if indices.iter().any(|&i| self.gets(i) != priority.gets())
+            && let Some(info) = &self.info
+        {
+            let set = |i: usize| if indices.contains(&i) { priority.gets() } else { self.gets(i) };
+            // Clients choose among the files they see: not the padding.
+            let files = info.files.iter().enumerate().filter(|(i, f)| !f.padding && set(*i));
+            self.gets = Gets::Only(files.map(|(i, _)| i).collect());
+        }
+        let rank = match priority {
+            Priority::High => Some(Rank::High),
+            Priority::Low => Some(Rank::Low),
+            Priority::Normal | Priority::Off => None,
+        };
+        for &i in indices {
+            match rank {
+                Some(rank) => self.ranks.insert(i, rank),
+                None => self.ranks.remove(&i),
+            };
+        }
+    }
+
+    /// The order librqbit downloads its files in, by index: its High ones, its Normal ones, then its
+    /// Low ones, by name within each, as librqbit orders files. Those Off aren't in it: librqbit puts
+    /// them last, and gets only the pieces they share with files it gets. Empty, librqbit's own
+    /// order, while none is High or Low.
+    pub fn file_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = if self.ranks.is_empty() { Vec::new() } else { self.normal().into_iter().collect() };
+        order.sort_by(|a, b| self.order_key(*a).cmp(&self.order_key(*b)));
+        order
+    }
+
+    /// Whether `order` is [`Record::file_order`], without sorting it.
+    pub fn is_file_order(&self, order: &[usize]) -> bool {
+        if self.ranks.is_empty() {
+            return order.is_empty();
+        }
+        order.len() == self.normal().len()
+            && order.iter().all(|&i| self.gets(i))
+            && order.windows(2).all(|w| self.order_key(w[0]) < self.order_key(w[1]))
+    }
+
+    /// What [`Record::file_order`] sorts file `index` by.
+    fn order_key(&self, index: usize) -> (Priority, Option<&Path>, usize) {
+        let path = self.info.as_ref().and_then(|info| info.files.get(index)).map(|f| f.path.as_path());
+        (self.priority(index), path, index)
     }
 
     /// The folder librqbit puts its files in: its destination, or its own folder there, under the
@@ -1107,6 +1184,75 @@ mod tests {
         store.save([]).unwrap();
         assert_eq!(load(dir.path()).records, Vec::new());
         assert_eq!(saved_torrent(dir.path(), &record.info_hash), None);
+    }
+
+    /// #10: a record kept before High and Low reads as it did, its Off files Off and the rest Normal; one
+    /// with none High or Low is kept as that one was.
+    #[test]
+    fn a_record_without_ranks_reads_its_files_normal_or_off() {
+        let mut record = {
+            let dir = tempfile::tempdir().unwrap();
+            record(&mut load(dir.path()).store, &torrent(), Wants::Run)
+        };
+        record.gets = Gets::Only([1].into());
+        let kept = serde_json::to_value(record.saved()).unwrap();
+        assert_eq!(kept.get("ranks"), None);
+        let read = Record::parse(&record.info_hash, serde_json::from_value(kept).unwrap(), record.info.clone());
+        assert_eq!(read, record);
+        assert_eq!([read.priority(0), read.priority(1)], [Priority::Off, Priority::Normal]);
+        assert_eq!(read.file_order(), Vec::<usize>::new());
+
+        record.set_priority(&[1], Priority::High);
+        let kept = serde_json::to_value(record.saved()).unwrap();
+        assert_eq!(kept.get("ranks"), Some(&serde_json::json!({ "1": "high" })));
+    }
+
+    proptest! {
+        /// Whatever files are set to, in any order: each has the priority it was last set to, kept too, the files it gets are
+        /// those not Off, and they download High, Normal, Low, by name within each.
+        #[test]
+        fn files_download_in_the_order_of_their_priorities(
+            names in prop::sample::subsequence(vec!["a", "b", "c/a", "c/b", "d"], 1..=5).prop_shuffle(),
+            sets in prop::collection::vec((prop::collection::vec(0..5usize, 1..4), prop::sample::select(Priority::ALL.to_vec())), 0..6),
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let mut record = record(&mut load(dir.path()).store, &torrent(), Wants::Run);
+            let file = |name: &&str| FileOf { path: name.into(), len: 1, padding: false, pieces: 0..1 };
+            record.info.as_mut().unwrap().files = names.iter().map(file).collect();
+            let mut want = vec![Priority::Normal; names.len()];
+            for (files, priority) in sets {
+                let files: Vec<usize> = files.into_iter().filter(|&f| f < names.len()).collect();
+                let got = record.normal();
+                let before = record.gets.clone();
+                record.set_priority(&files, priority);
+                files.iter().for_each(|&f| want[f] = priority);
+                if got == record.normal() {
+                    prop_assert_eq!(&record.gets, &before, "only their order changed");
+                }
+            }
+            prop_assert_eq!((0..names.len()).map(|f| record.priority(f)).collect::<Vec<_>>(), want.clone());
+            let saved = serde_json::to_string(&record.saved()).unwrap();
+            prop_assert_eq!(&Record::parse(&record.info_hash, serde_json::from_str(&saved).unwrap(), record.info.clone()), &record);
+            let mut sorted: Vec<usize> = (0..names.len()).filter(|&f| want[f].gets()).collect();
+            prop_assert_eq!(record.normal(), sorted.iter().copied().collect::<BTreeSet<usize>>());
+            sorted.sort_by_key(|&f| (want[f], names[f]));
+            let order = record.file_order();
+            if want.iter().any(|p| matches!(p, Priority::High | Priority::Low)) {
+                prop_assert_eq!(&order, &sorted);
+            } else {
+                prop_assert!(order.is_empty());
+            }
+            prop_assert!(record.is_file_order(&order));
+            // Any other order isn't.
+            for n in 1..order.len() {
+                let mut other = order.clone();
+                other.swap(n - 1, n);
+                prop_assert!(!record.is_file_order(&other));
+            }
+            if !order.is_empty() {
+                prop_assert!(!record.is_file_order(&order[1..]) && !record.is_file_order(&[]));
+            }
+        }
     }
 
     /// A record without its .torrent goes at a start (it was fetching info), but for one librqbit

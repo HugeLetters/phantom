@@ -394,3 +394,43 @@ async fn an_off_file_written_just_before_its_read_started_is_read_again() {
     assert_eq!(std::fs::read(&path).unwrap(), edit(), "the person's file stays");
     engine.stop().await;
 }
+
+/// #10: High and Low order what's downloaded and nothing else. Whatever the others are set to, through a
+/// Check and a restart, the person's file at an Off file's path isn't written, its part of the piece it
+/// shares goes into its stub, and the files librqbit gets stay the same; only setting that file itself High
+/// checks it, as Normal does, and it stops, Files don't match (rules 2 and 6).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_persons_file_at_an_off_files_path_is_untouched_whatever_the_order() {
+    let dir = temp();
+    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
+    let set = |file, priority| TorrentCommand::SetPriority { files: vec![file], priority };
+    engine.command(id, set(chapter, Priority::High)).await.unwrap();
+    std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
+    engine.command(id, set(chapter, Priority::Low)).await.unwrap();
+    until_stubbed(&engine, id, readme).await;
+    engine.command(id, set(chapter, Priority::High)).await.unwrap();
+    until_sliver(&stub(dir.path(), &hash), &torrents[..SLIVER]).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    let added = librqbit_torrent(&engine, id).await;
+    for priority in [Priority::Low, Priority::Normal, Priority::High] {
+        engine.command(id, set(chapter, priority)).await.unwrap();
+        settled(&engine).await;
+        assert_eq!(librqbit_only_files(&engine, id).await, Some([chapter].into()), "{priority:?}");
+        assert_eq!(find(&engine, id).await.status, Status::Seeding, "{priority:?}");
+        assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "{priority:?}");
+    }
+    assert_eq!(librqbit_torrent(&engine, id).await, added, "not checked");
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    until(&engine, id, |s| !matches!(s, Status::Checking)).await;
+    engine.stop().await;
+    let engine = super::engine(dir.path()).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "after a Check and a restart");
+    engine.command(id, set(readme, Priority::High)).await.unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "High, it doesn't match");
+    assert!(trashed(dir.path()).is_empty());
+    engine.stop().await;
+}

@@ -625,6 +625,8 @@ struct World {
     made: usize,
     paused: bool,
     renames: usize,
+    /// How many times a file was set to be downloaded.
+    normals: usize,
     /// The person's files a Rename's clash dialog answered for (by inode), and whether with Replace.
     answered: Option<(bool, Vec<u64>)>,
     /// What may still be under way: since it last settled.
@@ -688,6 +690,7 @@ impl World {
             made: 0,
             paused: case.paused,
             renames: 0,
+            normals: 0,
             answered: None,
             recent: BTreeSet::new(),
             missing: Default::default(),
@@ -1197,7 +1200,10 @@ impl World {
             }
             Do::Normal { file } => {
                 self.off.remove(&file);
-                TorrentCommand::SetPriority { files: vec![file], priority: Priority::Normal }
+                // High and Low as Normal: they only order what it gets (#10).
+                self.normals += 1;
+                let priority = [Priority::Normal, Priority::High, Priority::Low][self.normals % 3];
+                TorrentCommand::SetPriority { files: vec![file], priority }
             }
             Do::RenameAnswered { replace } => {
                 self.renames += 1;

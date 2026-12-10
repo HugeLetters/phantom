@@ -75,6 +75,8 @@ use proptest_state_machine::{ReferenceStateMachine, StateMachineTest};
 use proto::{AbsolutePath, AddSource, Added, Priority, Status, TorrentCommand, TorrentId, TorrentRefusal, Unavailable};
 use tempfile::TempDir;
 
+use super::machine::librqbit::Lib;
+use super::store::Rank;
 use super::{Config as EngineConfig, Destination, Engine, Failure};
 
 const PACKS: usize = 2;
@@ -440,16 +442,16 @@ struct Undo {
     in_list: bool,
     /// Its pack's files when it was kept aside; none for a magnet.
     kept: Option<Kept>,
-    /// A Move to Trash: each file it was asked for, with whether it was Off and the number of the item
+    /// A Move to Trash: each file it was asked for, with the priority it had and the number of the item
     /// that moved it (none: it wasn't moved). The torrent never left the list, so `back` isn't used.
-    files: Option<Vec<(usize, bool, Option<usize>)>>,
+    files: Option<Vec<(usize, Priority, Option<usize>)>>,
     /// A Place (#358): the files it placed, and where each is once placed (`true`: its other path).
     /// Its undo places those not back yet back, from where they are, asking nothing: refused if
     /// something is at an old path.
     place: Option<(Vec<usize>, [bool; FILES])>,
-    /// A priority change (#1032): the file it set, and whether it was Off. Its undo sets it back, as the
-    /// command does: refused when it would set it Normal over the person's file at its path.
-    priority: Option<(usize, bool)>,
+    /// A priority change (#1032): the file it set, and the priority it had. Its undo sets it back, as the
+    /// command does: refused when it would have it downloaded over the person's file at its path.
+    priority: Option<(usize, Priority)>,
 }
 
 /// Each file of a pack as it is: what's there, and which file it is (`Model::inodes`): one edited in
@@ -474,13 +476,13 @@ struct Pending {
     trash: Option<TrashRun>,
 }
 
-/// A Move to Trash under way: each file asked for with whether it was Off, those still to go, what
+/// A Move to Trash under way: each file asked for with the priority it had, those still to go, what
 /// went (by item number, and each file's), and how many the trash refused.
 #[derive(Debug, Clone)]
 struct TrashRun {
     /// The files as asked, which clients see Off while it runs.
     asked: Vec<usize>,
-    previous: Vec<(usize, bool)>,
+    previous: Vec<(usize, Priority)>,
     left: Vec<usize>,
     items: Vec<usize>,
     moved_as: BTreeMap<usize, usize>,
@@ -536,6 +538,8 @@ struct Pack {
     /// Wanted running, rather than stopped: set by the add, Pause and Resume only.
     running: bool,
     off: [bool; FILES],
+    /// The files it gets set High or Low (#10): the others are Normal. Nothing but their order hangs on it.
+    ranks: BTreeMap<usize, Rank>,
     /// Whether librqbit has the file: what its last check found.
     have: [Held; FILES],
     /// The files found missing; it's Missing files while there are any.
@@ -735,7 +739,7 @@ impl Pack {
                     Held::Half => FULL / 2,
                     Held::Whole => FULL,
                 },
-                wanted: if self.off[f] { Priority::Off } else { Priority::Normal },
+                wanted: self.priority(f),
                 at: match () {
                     () if self.missing.contains(&f) => counting::At::Missing,
                     () if theirs(f) => counting::At::NotItsOwn,
@@ -747,6 +751,26 @@ impl Pack {
             })
             .collect();
         Facts { halted, check, librqbit, files }
+    }
+
+    /// File `f`'s priority.
+    fn priority(&self, f: usize) -> Priority {
+        match (self.off[f], self.ranks.get(&f)) {
+            (true, _) => Priority::Off,
+            (false, Some(Rank::High)) => Priority::High,
+            (false, None) => Priority::Normal,
+            (false, Some(Rank::Low)) => Priority::Low,
+        }
+    }
+
+    fn set_priority(&mut self, f: usize, priority: Priority) {
+        self.off[f] = !priority.gets();
+        self.ranks.remove(&f);
+        match priority {
+            Priority::High => drop(self.ranks.insert(f, Rank::High)),
+            Priority::Low => drop(self.ranks.insert(f, Rank::Low)),
+            Priority::Normal | Priority::Off => {}
+        }
     }
 
     /// File `f` is let go of (rule 6): librqbit's handle is closed, none of its pieces are had, and its
@@ -1160,6 +1184,7 @@ impl Model {
                     pack,
                     running: !paused,
                     off: [false; FILES],
+                    ranks: BTreeMap::new(),
                     have: [Held::No; FILES],
                     missing: BTreeSet::new(),
                     uncounted: BTreeSet::new(),
@@ -1290,10 +1315,10 @@ impl Model {
             }
             Step::SetPriority { file, priority, .. } => {
                 let live = matches!(p.status(), Status::Seeding | Status::Downloading);
-                let changed = p.off[*file] != (*priority == Priority::Off);
+                let changed = p.off[*file] == priority.gets();
                 let stopped = !p.dont_match.is_empty();
-                p.off[*file] = *priority == Priority::Off;
-                if *priority == Priority::Off {
+                p.set_priority(*file, *priority);
+                if !priority.gets() {
                     // Missing, set Off: no longer missing. Its pieces are let go of once the torrent is
                     // free (rule 6, `let_go_off_and_gone`).
                     p.missing.remove(file);
@@ -1877,14 +1902,14 @@ impl Model {
         // Nor one stubbed: its own path isn't the torrent's.
         let files: Vec<usize> = files.iter().copied().filter(|&f| self.disk[pack][f] != OnDisk::Absent && !p.stubbed[f]).collect();
         let files = &files[..];
-        let previous: Vec<(usize, bool)> = files.iter().map(|&f| (f, p.off[f])).collect();
+        let previous: Vec<(usize, Priority)> = files.iter().map(|&f| (f, p.priority(f))).collect();
         let live = matches!(p.status(), Status::Seeding | Status::Downloading);
         let stopped = !p.dont_match.is_empty();
         let changed = files.iter().any(|&f| !p.off[f]);
         let replaced: [bool; FILES] =
             std::array::from_fn(|f| self.disk[pack][f] != OnDisk::Absent && p.open[f] != Some(self.inodes[pack][f]));
         for &f in files {
-            p.off[f] = true;
+            p.set_priority(f, Priority::Off);
             // Missing, set Off: no longer missing, as by a priority.
             p.missing.remove(&f);
             // Not its own, set Off: it no longer stops the torrent, as by a priority (#973). The last
@@ -1916,7 +1941,7 @@ impl Model {
                 in_list: true,
                 kept: None,
                 // Told, while it runs, as asked: one per file.
-                files: Some(vec![(0, false, None); asked.len()]),
+                files: Some(vec![(0, Priority::Normal, None); asked.len()]),
                 place: None,
                 priority: None,
             });
@@ -1978,7 +2003,7 @@ impl Model {
         // The torrent stays listed, its files Off: its folder stays too, empty or not (#993).
         let entry = (!items.is_empty()).then(|| {
             let back = Torrent::Pack(whole(p_of(&self.torrents, id)));
-            let files = previous.into_iter().map(|(f, off)| (f, off, moved_as.get(&f).copied())).collect();
+            let files = previous.into_iter().map(|(f, had)| (f, had, moved_as.get(&f).copied())).collect();
             Undo {
                 press: 0,
                 running: false,
@@ -2025,19 +2050,18 @@ impl Model {
         if let Some(previous) = &undo.files {
             return self.undo_files(&undo, previous);
         }
-        // A priority change's (#1032), as the command: never Normal over the person's file at its path.
-        // While its destination is away the engine can't see a file there, so it sets Normal, and the
+        // A priority change's (#1032), as the command: never downloaded over the person's file at its path.
+        // While its destination is away the engine can't see a file there, so it sets it, and the
         // destination's return judges what's there (rule 10; #773).
-        if let Some((f, was_off)) = undo.priority {
+        if let Some((f, priority)) = undo.priority {
             let Some(Torrent::Pack(p)) = self.torrents.get(&undo.id) else { return Answer::Err };
             let k = p.pack;
             let theirs = !self.unavailable[k]
                 && self.disk[k][f] != OnDisk::Absent
                 && !(matches!(p.noted[f], Note::Read) || p.noted[f].names(self.inodes[k][f]));
-            if !was_off && p.off[f] && theirs {
+            if priority.gets() && p.off[f] && theirs {
                 return Answer::Err;
             }
-            let priority = if was_off { Priority::Off } else { Priority::Normal };
             return self.command(undo.id, &Step::SetPriority { id: undo.id, file: f, priority });
         }
         // A Place's (#358), judged on where its torrent has its files: back already, it's done; else
@@ -2175,7 +2199,7 @@ impl Model {
     /// its files as a priority can be set. The files it puts back or finds back have the priority
     /// they had and their notes again, as does one that never moved; one that stays in the Trash keeps the
     /// priority it has now.
-    fn undo_files(&mut self, undo: &Undo, previous: &[(usize, bool, Option<usize>)]) -> Answer {
+    fn undo_files(&mut self, undo: &Undo, previous: &[(usize, Priority, Option<usize>)]) -> Answer {
         let listed = matches!(self.torrents.get(&undo.id), Some(Torrent::Pack(p)) if !p.deleting && !p.delete_failed && !p.unavailable);
         if !listed || !undo.items.iter().any(|&n| self.in_trash_or_back(n)) {
             return Answer::Err;
@@ -2205,15 +2229,15 @@ impl Model {
         for (f, note) in renoted {
             p.noted[f] = note;
         }
-        for &(f, off, moved_as) in previous {
+        for &(f, had, moved_as) in previous {
             // A file it put back (or found back) has its priority again, and one that never moved
             // (the Trash refused it, or the Move was cut short); one that stays in the Trash keeps
             // the one it has now.
             if !moved_as.is_none_or(|n| back.contains(&n)) {
                 continue;
             }
-            p.off[f] = off;
-            if off {
+            p.set_priority(f, had);
+            if !had.gets() {
                 p.missing.remove(&f);
             }
         }
@@ -2700,10 +2724,10 @@ impl Model {
                     for w in self.pending.iter().filter(|w| w.id == id) {
                         let Some(run) = &w.trash else { continue };
                         match w.aborted {
-                            false => run.asked.iter().for_each(|&f| shown.off[f] = true),
+                            false => run.asked.iter().for_each(|&f| shown.set_priority(f, Priority::Off)),
                             true => {
-                                for &(f, off) in &run.previous {
-                                    shown.off[f] = off;
+                                for &(f, had) in &run.previous {
+                                    shown.set_priority(f, had);
                                     if self.disk[p.pack][f] == OnDisk::Absent {
                                         shown.have[f] = Held::No;
                                     }
@@ -2726,9 +2750,8 @@ impl Model {
                         true => Vec::new(),
                         false => (0..FILES)
                             .map(|f| {
-                                let priority = if p.off[f] { Priority::Off } else { Priority::Normal };
                                 (
-                                    priority,
+                                    p.priority(f),
                                     !p.unavailable && p.missing.contains(&f),
                                     !self.unavailable[p.pack] && self.disk[p.pack][f] != OnDisk::Absent && !p.stubbed[f],
                                 )
@@ -2930,7 +2953,7 @@ impl ReferenceStateMachine for EngineModel {
         let id = proptest::sample::select(ids);
         let pack = 0..PACKS;
         let file = 0..FILES;
-        let priority = prop_oneof![Just(Priority::Normal), Just(Priority::Off)];
+        let priority = any_priority();
         // Two listed torrents make a selection possible: adds come more often until then.
         let few = model.torrents.keys().filter(|id| model.listed(**id)).count() < 2;
         let mut steps: Vec<(u32, BoxedStrategy<Step>)> = vec![
@@ -3331,7 +3354,7 @@ impl ReferenceStateMachine for EngineModel {
             steps.push((3, one.clone().prop_map(Step::Resume).boxed()));
             steps.push((3, one.clone().prop_map(Step::Pause).boxed()));
             steps.push((2, one.clone().prop_map(Step::Delete).boxed()));
-            let priority = prop_oneof![Just(Priority::Normal), Just(Priority::Off)];
+            let priority = any_priority();
             steps.push((
                 4,
                 (one.clone(), 0..FILES, priority).prop_map(|(id, file, priority)| Step::SetPriority { id, file, priority }).boxed(),
@@ -3395,7 +3418,7 @@ impl ReferenceStateMachine for EngineModel {
             let one = proptest::sample::select(partly);
             steps.push((2, one.clone().prop_map(|(id, _)| Step::Resume(id)).boxed()));
             steps.push((2, one.clone().prop_map(|(id, _)| Step::Check(id)).boxed()));
-            let priority = prop_oneof![Just(Priority::Normal), Just(Priority::Off)];
+            let priority = any_priority();
             steps.push((
                 1,
                 (one.clone(), 0..FILES, priority).prop_map(|((id, _), file, priority)| Step::SetPriority { id, file, priority }).boxed(),
@@ -3714,12 +3737,12 @@ impl ReferenceStateMachine for EngineModel {
                 // A step of its own on the stack, when it changes the file's priority (#1032).
                 Step::SetPriority { id, file, priority } => {
                     let was = match model.torrents.get(id) {
-                        Some(Torrent::Pack(p)) => Some(p.off[*file]),
+                        Some(Torrent::Pack(p)) => Some(p.priority(*file)),
                         Some(Torrent::Magnet) | None => None,
                     };
                     let answer = model.command(*id, step);
-                    if let (Answer::Ok, Some(was_off)) = (&answer, was)
-                        && was_off != (*priority == Priority::Off)
+                    if let (Answer::Ok, Some(was)) = (&answer, was)
+                        && was != *priority
                     {
                         let back = model.torrents[id].clone();
                         model.undo.push(Undo {
@@ -3733,7 +3756,7 @@ impl ReferenceStateMachine for EngineModel {
                             kept: None,
                             files: None,
                             place: None,
-                            priority: Some((*file, was_off)),
+                            priority: Some((*file, was)),
                         });
                     }
                     answer
@@ -4741,7 +4764,7 @@ impl Sut {
                 };
                 // Of the files it gets: the note of one set Off goes as it's let go of, and comes back with its
                 // file from the Trash, which the model doesn't follow.
-                let gets = |f: &usize| files.get(*f).is_some_and(|(priority, ..)| *priority == Priority::Normal);
+                let gets = |f: &usize| files.get(*f).is_some_and(|(priority, ..)| priority.gets());
                 let leaves: BTreeSet<usize> = match status {
                     Status::Checking | Status::Unchecked => BTreeSet::new(),
                     _ => theirs.get(&t.id).map(|l| l.iter().copied().filter(gets).collect()).unwrap_or_default(),
@@ -5464,6 +5487,17 @@ impl StateMachineTest for EngineModel {
                     let checking = matches!(handle.stats().state, librqbit::TorrentStatsState::Initializing { .. });
                     Some((handle.gets(), checking))
                 }));
+                // The order it downloads them in (#10), as librqbit has it whatever it's doing with it, but
+                // reading the pieces it saved, when nothing is done to it.
+                let order = sut.rt.block_on(sut.engine().inspect(move |actor| {
+                    let t = &actor.torrents[&id];
+                    let in_order = match &t.lib {
+                        Lib::In(h) => h.file_order().unwrap_or_default() == t.record.file_order(),
+                        Lib::Adding(_) | Lib::Resuming(_) | Lib::Out => true,
+                    };
+                    (t.record.ranks.clone(), in_order)
+                }));
+                assert_eq!(order, (p.ranks.clone(), true), "torrent {id}: the order its files download in after {step:?}");
                 let out = matches!(p.status(), Status::Unchecked | Status::DestinationUnavailable { .. });
                 // Out of librqbit only away or not checked, missing files since a start (it isn't added
                 // until it's checked or Ready again), its files not matching once it was out (a Move:
@@ -5545,6 +5579,11 @@ cases::prop_state_machine! {
 /// its preconditions.
 fn replay(steps: &[Step]) {
     replay_with(steps, |_, _| ());
+}
+
+/// Any priority, Off and Normal most often: High and Low only order what's downloaded.
+fn any_priority() -> impl Strategy<Value = Priority> + Clone {
+    prop_oneof![3 => Just(Priority::Normal), 3 => Just(Priority::Off), 1 => Just(Priority::High), 1 => Just(Priority::Low)]
 }
 
 /// What's asked of torrent `id`, any of its commands: while it's put back, each is refused (#468).

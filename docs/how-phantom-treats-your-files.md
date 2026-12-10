@@ -89,7 +89,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    Unchecked, and Move is refused until a Check. For this the pieces from before the Check are held
    in memory (`before_check`): the Check replaces the saved ones, and notes hold none.
 
-6. **Off means not downloaded.** Phantom never makes or writes a file at an Off file's path. Whenever
+6. **Off means not downloaded.** (High and Low are Normal here and everywhere below: they only set which
+   files download first.) Phantom never makes or writes a file at an Off file's path. Whenever
    the file there isn't the torrent's (it changed since Phantom noted it, it's gone, or it was never
    there), the torrent's file is a **stub** in Phantom's folder (`.phantom`, hidden, in the torrent's
    destination under its info hash, never in the torrent's own folder; on the same drive):
@@ -141,7 +142,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    The torrent is checked afterwards.
 
    **A priority change** is an undo of its own, one per command. Its undo sets each file it changed
-   back to the priority it had, as you would. It never sets a file Normal over your own file at its
+   back to the priority it had, as you would. It never sets a file back from Off over your own file at its
    path: then it's refused ("something changed since"), and nothing is set. While the torrent's
    destination is away Phantom can't see what's at the path, so the undo goes through; when the
    destination returns it checks what's there before using it (rule 10), and your file stays.

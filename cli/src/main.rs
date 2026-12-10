@@ -144,7 +144,8 @@ enum Command {
     Magnet {
         id: TorrentId,
     },
-    /// Set the priority of a torrent's files, by the indices `files` lists (Off isn't downloaded)
+    /// Set the priority of a torrent's files, by the indices `files` lists (High ones download
+    /// first and Low ones last; Off isn't downloaded)
     Priority {
         id: TorrentId,
         priority: PriorityArg,
@@ -209,7 +210,9 @@ impl ClashArg {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum PriorityArg {
+    High,
     Normal,
+    Low,
     Off,
 }
 
@@ -302,7 +305,9 @@ fn main() -> Result<()> {
         Command::Files { id } => print_files(&client.details(id)?),
         Command::Priority { id, priority, files } => {
             let priority = match priority {
+                PriorityArg::High => Priority::High,
                 PriorityArg::Normal => Priority::Normal,
+                PriorityArg::Low => Priority::Low,
                 PriorityArg::Off => Priority::Off,
             };
             client.command(id, TorrentCommand::SetPriority { files, priority })?;

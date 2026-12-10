@@ -1831,23 +1831,27 @@ impl Status {
     }
 }
 
-/// Whether a file is downloaded.
-// Only Normal and Off: librqbit can include or skip a file, nothing more, and downloads the
-// files it includes in name order (its "TODO: make it configurable" in
-// `TorrentStateLive::new`). High and Low wait for that: issue #10.
+/// Whether a file is downloaded, and in what order: a torrent's High files before its Normal ones,
+/// and those before its Low ones, by name within each. An order, not a wait: peers without any of
+/// the first give of the next. Ordered as a list sorted by priority reads.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Priority {
+    High,
     Normal,
+    Low,
     /// Not downloaded.
     Off,
 }
 
 impl Priority {
+    /// Every one, High first.
+    pub const ALL: [Self; 4] = [Self::High, Self::Normal, Self::Low, Self::Off];
+
     /// Whether a file of it is downloaded, and counts in the torrent's Size and progress.
     pub const fn gets(self) -> bool {
         match self {
-            Priority::Normal => true,
+            Priority::High | Priority::Normal | Priority::Low => true,
             Priority::Off => false,
         }
     }

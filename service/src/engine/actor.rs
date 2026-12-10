@@ -1313,8 +1313,8 @@ impl Actor {
     /// Makes librqbit match the torrent, its lifecycle and its record ([`lib::reconcile`]), step by
     /// step: one in librqbit to be checked is taken out, then added again.
     pub(super) async fn carry_out(&mut self, id: TorrentId) -> Result<(), Failure> {
-        // Out, then in: no more steps than that make it match.
-        for _ in 0..3 {
+        // Out, then in, its files' order set on the way: no more steps than that make it match.
+        for _ in 0..4 {
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
             let Some(todo) = self.reconcile(id, torrent) else { return Ok(()) };
             let handle = torrent.lib.torrent().cloned();
@@ -1359,7 +1359,10 @@ impl Actor {
                     }
                     self.session.update_only_files(&handle, &normal).await?;
                 }
-                (lib::Do::Start | lib::Do::Stop | lib::Do::Priorities, None) => unreachable!("only on a torrent librqbit has"),
+                (lib::Do::Order, Some(handle)) => handle.set_file_order(torrent.record.file_order())?,
+                (lib::Do::Start | lib::Do::Stop | lib::Do::Priorities | lib::Do::Order, None) => {
+                    unreachable!("only on a torrent librqbit has")
+                }
             }
         }
         Ok(())
@@ -1452,7 +1455,8 @@ impl Actor {
         let to_run = t.lifecycle.wants == Wants::Run && t.lifecycle.phase == Phase::Ready;
         match self.reconcile(id, t) {
             _ if matches!(t.lib, lib::Lib::Adding(_) | lib::Lib::Resuming(_)) => to_run,
-            Some(lib::Do::Resume) => to_run,
+            // Its start comes after.
+            Some(lib::Do::Resume | lib::Do::Order) => to_run,
             Some(lib::Do::Start | lib::Do::Hold(lib::Why::Start(gate::Status::Waits))) => true,
             Some(lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop | lib::Do::Priorities | lib::Do::Hold(_)) | None => false,
         }
@@ -2101,6 +2105,7 @@ impl Actor {
             state: &t.lifecycle,
             lib: &t.lib,
             normal: &t.record.normal(),
+            in_order: t.lib.torrent().is_none_or(|h| t.record.is_file_order(&h.file_order().unwrap_or_default())),
             live: t.lib.torrent().is_some_and(|h| h.live().is_some()),
             may_start: &|| self.may_start(id, t),
             may_run: &|| self.may_run(id),
@@ -2651,12 +2656,6 @@ impl Actor {
         if let Some(bad) = indices.iter().find(|&&i| !files.iter().any(|f| f.index == i)) {
             return Err(Failure::torrent(id, Refusal::NoFile { index: *bad }));
         }
-        let normal: BTreeSet<usize> = files
-            .iter()
-            .map(|f| (f.index, if indices.contains(&f.index) { priority } else { f.priority }))
-            .filter(|(_, p)| p.gets())
-            .map(|(i, _)| i)
-            .collect();
         // What librqbit wrote of the files is theirs as it left them, before any is set Off: rule 6 reads a
         // file set Off that changed since it was noted, and these didn't change by hand.
         let wrote = self.torrents[&id].written();
@@ -2665,7 +2664,7 @@ impl Actor {
         }
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let was_off: BTreeSet<usize> = indices.iter().copied().filter(|i| !torrent.record.gets(*i)).collect();
-        torrent.record.gets = Gets::Only(normal);
+        torrent.record.set_priority(indices, priority);
         // A stubbed one's stub goes (rule 6): it's its file at its own path again, whatever's there, and
         // librqbit's storage reads it there once it's added again, checked: one of the person's there
         // is a changed file, Files don't match. One just put back by an undo is checked by the undo.
@@ -3394,7 +3393,7 @@ pub(super) fn progress(torrent: &Torrent) -> Vec<u64> {
     }
 }
 
-/// The files the torrent is getting (those Normal), as they must be on disk: of one that was away,
+/// The files the torrent is getting (every one not Off), as they must be on disk: of one that was away,
 /// by its record, which says what was had as it went, or before a start with it away, and nothing
 /// while a check was to say.
 fn expected(torrent: &Torrent) -> Vec<Expected> {
@@ -3468,7 +3467,7 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
             path: record.file_path(index, f),
             size_bytes: f.len,
             progress_bytes: Some(progress.get(index).copied().unwrap_or(0)),
-            priority: if record.gets(index) { Priority::Normal } else { Priority::Off },
+            priority: record.priority(index),
             missing: missing.contains(&index),
             mismatched: false,
             on_disk: false,

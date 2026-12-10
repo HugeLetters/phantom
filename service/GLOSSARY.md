@@ -13,6 +13,13 @@ service adds it to librqbit from its record, at every start too, and librqbit on
 keeps which pieces it has.
 _Avoid_: librqbit's session (for what Phantom keeps), saved state
 
+**File order**:
+The order librqbit downloads a torrent's files in: its High ones, its Normal ones, then its Low ones,
+by name within each (#10). The record keeps which are High or Low (`ranks`), and librqbit is
+told the order whenever it has another. It changes neither the files the torrent gets nor what's
+checked or written.
+_Avoid_: queue, piece priority
+
 **Wants**:
 Whether the user wants a torrent running or stopped. Set when it's added and by Pause and
 Resume, and by a seeding limit reached while it seeds, and by nothing else: a torrent wanted
