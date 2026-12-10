@@ -1679,7 +1679,6 @@ impl Model {
     fn delete(&mut self, id: TorrentId, pack: usize) -> Answer {
         // What ran before it on the lane has started.
         self.grant_running(None);
-        // A folder that isn't there (every file moved to the Trash by a Move to Trash took it) has nothing to go.
         // Some file at its path isn't noted: only those noted go, each, never the folder (#374, rule 8).
         let theirs = self.torrents.get(&id).and_then(|t| match t {
             Torrent::Pack(p) if !p.leaves(&self.disk[pack], &self.inodes[pack]).is_empty() => Some(p.noted),
@@ -1693,8 +1692,9 @@ impl Model {
         let each = |taken: &dyn Fn(usize) -> bool| -> Vec<Item> {
             (0..FILES).filter_map(|f| if stubs[f] { Some(Item::Stub(f)) } else { taken(f).then_some(Item::File(f)) }).collect()
         };
+        // A folder that isn't there has nothing to go; its stubs, outside it, go still.
         let items: Vec<Item> = if !self.folder[pack] {
-            Vec::new()
+            each(&|_| false)
         } else if let Some(noted) = theirs {
             let inodes = self.inodes[pack];
             each(&|f| self.disk[pack][f] != OnDisk::Absent && (noted[f] == Note::Read || noted[f].names(inodes[f])))
@@ -8767,6 +8767,34 @@ fn a_delete_takes_the_stub_of_an_off_file_edited_and_leaves_the_file() {
         Step::HoldTrash,
         Step::Delete(0),
     ]);
+}
+
+/// Rules 6 and 8 (`cc 45e92630…`): a Delete takes the stub of a file set Off with the torrent's own folder
+/// moved away by hand too, as the stub isn't in it. The model had nothing for such a Delete to take, so
+/// with the trash held it expected an answer at once, while the engine's Delete waited at the gate.
+#[test]
+fn a_delete_takes_the_stub_of_a_torrent_whose_folder_was_moved_away() {
+    use Step::*;
+    let stubbed = [
+        Add { pack: Some(0), paused: false },
+        SetPriority { id: 0, file: 0, priority: Priority::Off },
+        Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
+        Relocate { pack: 0 },
+    ];
+    let ends = [
+        vec![Delete(0), Undo],
+        vec![Burst(vec![HoldTrash, Delete(0)]), ReleaseTrash, Undo],
+        vec![Burst(vec![HoldTrash, Delete(0)]), Undo, ReleaseTrash],
+        vec![Burst(vec![HoldTrash, Delete(0)]), Restart, Undo],
+        vec![Burst(vec![HoldTrash, Delete(0)]), Kill],
+        vec![Delete(0), EmptyTrash, Undo],
+        vec![Delete(0), PutBack { pack: 0, file: 1 }, Undo],
+    ];
+    std::thread::scope(|scope| {
+        for end in &ends {
+            scope.spawn(|| replay(&[&stubbed[..], end].concat()));
+        }
+    });
 }
 
 /// Rule 6: a Delete that the trash refuses a file of has taken the stub of a file set Off; a Delete
