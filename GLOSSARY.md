@@ -377,8 +377,11 @@ notices popover) opening over the dialog only hides it: the Move waits with the 
 far, and the dialog is back once that overlay closes. A dialog whose answer comes closes the
 popover, a menu or the palette (a Move's question beats what's open to look at), and waits only
 behind another question (the dialog of an Open of many). Only Cancel (or Escape) cancels. Rename… moves the
-torrent in under a name typed in the dialog (a Rename's rules: anything at that name when its turn
-comes refuses it); the field opens with a free name (`name (2)`, `(3)`… up to 999, the name's stem cut to keep it within 255 bytes, before the extension for a
+torrent in under a name typed in the dialog (a Rename's rules). A name something is at asks again (#1019):
+before anything is sent the service is asked once more (`Request::Clashes` with the `names` given), and the
+dialog asks only about the torrents whose names clash, about each under its name, the answers already
+given kept; only a name taken after that, while the Move waits its turn, refuses it at its turn, in a
+notice. The field opens with a free name (`name (2)`, `(3)`… up to 999, the name's stem cut to keep it within 255 bytes, before the extension for a
 file), asked of the service as it opens (`Request::FreeName`); a name is one torrent's, so the box
 is hidden meanwhile. A clash with another listed torrent's files offers only **Show in list**, Cancel and Rename…,
 and says where it keeps its files ("Album can't go into Films", "Another torrent in the list keeps its files there:" and the path); Show in list skips this torrent, as Cancel does, and selects that one in the list; that torrent can be an earlier torrent of the same selection with the same paths; Replace or Use

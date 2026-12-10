@@ -46,8 +46,15 @@ pub trait Service {
     /// `proto::Request::Moves`: each of `moves` into `to`, one after another in the order given,
     /// each with its own choice for a clash (#270): `done` gets the ones that didn't move, with why.
     fn moves(&mut self, to: AbsolutePath, moves: Vec<proto::MoveOf>, done: Done<Vec<(TorrentId, Failure)>>);
-    /// `proto::Request::Clashes`: which of `ids` a Move into `to` would find files at already.
-    fn clashes(&mut self, ids: Vec<TorrentId>, to: AbsolutePath, done: Done<Result<Vec<proto::Clashing>, Failure>>);
+    /// `proto::Request::Clashes`: which of `ids` a Move into `to` would find files at already, those
+    /// in `names` under the name they'd take there.
+    fn clashes(
+        &mut self,
+        ids: Vec<TorrentId>,
+        to: AbsolutePath,
+        names: BTreeMap<TorrentId, proto::FileName>,
+        done: Done<Result<Vec<proto::Clashing>, Failure>>,
+    );
     /// `proto::Request::FreeName`: a name torrent `id` could take in `to`, nothing at it there.
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>);
     /// `proto::Request::FreePlaces`: `to` for a Place of torrent `id`'s files, the clashing paths numbered.

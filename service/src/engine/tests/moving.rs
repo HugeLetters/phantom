@@ -966,6 +966,47 @@ async fn a_clash_is_found_for_each_torrent_and_each_move_takes_its_own_choice() 
     engine.stop().await;
 }
 
+/// `Clashes` for a Move under new names (#1019): what's at the name's paths in the folder clashes (as
+/// the Move would be refused unanswered at its turn), a name that nothing is at doesn't, another listed
+/// torrent's place is told with that torrent, and two torrents given one name clash with each other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_under_a_new_name_clashes_with_what_is_at_that_name() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let [a, b, c] = three(dir.path(), &engine).await;
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let to = AbsolutePath::new(&elsewhere).unwrap();
+    engine.command(c, move_to(&elsewhere)).await.unwrap();
+    moved(&engine, c).await;
+    let theirs = at(dir.path(), "elsewhere", "A (2)");
+    std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    std::fs::write(&theirs, vec![9; 2 * PIECE]).unwrap();
+    let named = |of: &[(u64, &str)]| {
+        of.iter().map(|(id, n)| (*id, proto::FileName::new(*n).unwrap())).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let paths = |found: &[proto::Clashing]| found.iter().map(|c| (c.id, proto::Found::paths(&c.files), c.other)).collect::<Vec<_>>();
+
+    let found = engine.clashes_named(vec![a], to.clone(), named(&[(a, "A (2)")])).await.unwrap();
+    assert_eq!(paths(&found), [(a, vec![AbsolutePath::new(&theirs).unwrap()], None)], "something at the new name");
+    assert!(engine.clashes_named(vec![a], to.clone(), named(&[(a, "A (3)")])).await.unwrap().is_empty(), "a free name");
+    assert!(engine.clashes(vec![a], to.clone()).await.unwrap().is_empty(), "no name: its own, free");
+
+    let found = engine.clashes_named(vec![a], to.clone(), named(&[(a, "C")])).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].id, found[0].other), (a, Some(c)), "another torrent's place");
+
+    let found = engine.clashes_named(vec![a, b], to.clone(), named(&[(a, "X"), (b, "X")])).await.unwrap();
+    assert_eq!(found.iter().map(|f| (f.id, f.other)).collect::<Vec<_>>(), [(b, Some(a))], "the second is told as clashing with the first");
+
+    // Asked as the Move is sent: nothing at the name is replaced unanswered, and the answer holds.
+    let moves = vec![proto::MoveOf { id: a, clash: None, name: Some(proto::FileName::new("A (2)").unwrap()) }];
+    let failed = engine.moves(to, moves).await.unwrap();
+    assert!(matches!(only_failed(&failed, a), TorrentRefusal::Clash { .. }), "unanswered, refused at its turn");
+    assert_eq!(std::fs::read(&theirs).unwrap(), vec![9; 2 * PIECE], "theirs untouched");
+    engine.stop().await;
+}
+
 // A clash answer holds for what the person was shown (#270's review, blocking 1): what's in the new
 // folder when a Move's turn comes is compared with what `Clashes` found when the person was asked.
 

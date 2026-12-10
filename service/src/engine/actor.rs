@@ -125,6 +125,7 @@ pub(super) enum Message {
     Clashes {
         ids: Vec<TorrentId>,
         to: AbsolutePath,
+        names: BTreeMap<TorrentId, proto::FileName>,
         reply: oneshot::Sender<Vec<proto::Clashing>>,
     },
     /// A free name for torrent `id` in `to` (`proto::Request::FreeName`).
@@ -934,7 +935,7 @@ impl Actor {
             Message::Add { prepared, paused, reply } => self.add(prepared, paused, reply),
             Message::Command { ids, command, reply } => self.arrive(ids, command, reply).await,
             Message::Moves { to, moves, reply } => self.arrive_moves(to, moves, reply).await,
-            Message::Clashes { ids, to, reply } => drop(reply.send(self.clashes(ids, to).await)),
+            Message::Clashes { ids, to, names, reply } => drop(reply.send(self.clashes(ids, to, names).await)),
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
             Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,

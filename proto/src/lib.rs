@@ -67,9 +67,15 @@ pub enum Request {
     /// in the order of `ids`. Nothing is started or changed. A torrent that can't move at all is
     /// left out: its Move is refused as it would be on its own. One whose files would go where
     /// another listed torrent's are is in, with that torrent ([`Clashing::other`]).
+    ///
+    /// `names` (#1019) are the names some of them would take there, as `MoveOf::name` gives them: a
+    /// torrent of it is asked about as its Move under that name would be, what's at the name's paths
+    /// being what clashes. It's how a client asks again about a name the person typed for Rename….
     Clashes {
         ids: Vec<TorrentId>,
         to: AbsolutePath,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        names: BTreeMap<TorrentId, FileName>,
     },
     /// A name torrent `id` could take in the folder `to`, as its Move's Rename… (#270) offers: its
     /// own with ` (2)`, ` (3)`… added (before the extension, for a torrent of one file), the first

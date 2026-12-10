@@ -385,8 +385,19 @@ impl Engine {
     }
 
     /// What `proto::Request::Clashes` says it does.
+    #[cfg(test)]
     pub async fn clashes(&self, ids: Vec<TorrentId>, to: AbsolutePath) -> Result<Vec<proto::Clashing>, Failure> {
-        self.ask(|reply| Message::Clashes { ids, to, reply }).await
+        self.clashes_named(ids, to, std::collections::BTreeMap::new()).await
+    }
+
+    /// [`Engine::clashes`] for Moves under `names` (#1019).
+    pub async fn clashes_named(
+        &self,
+        ids: Vec<TorrentId>,
+        to: AbsolutePath,
+        names: std::collections::BTreeMap<TorrentId, proto::FileName>,
+    ) -> Result<Vec<proto::Clashing>, Failure> {
+        self.ask(|reply| Message::Clashes { ids, to, names, reply }).await
     }
 
     /// What `proto::Request::FreePlaces` says it does.

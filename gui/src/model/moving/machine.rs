@@ -3,16 +3,20 @@
 //! first in, first out, as adds are ([`picker`](super::super::picker)): a Move started while
 //! another is asked about waits, and none is lost.
 //!
-//! | State \ Event  | Pick(p)              | Start(m)           | Chosen(m)        | Clashing(a)      | Over                      |
-//! |----------------|----------------------|--------------------|------------------|------------------|---------------------------|
-//! | Idle           | Picking(p)           | Checking(m)        | refused: unasked | refused: unasked | refused: unasked          |
-//! | Picking(p), q  | refused: picker open | Picking(p), q + m  | Checking(m), q   | refused: unasked | the first of q, else Idle |
-//! | Checking(m), q | Checking(m), q + p   | Checking(m), q + m | refused: unasked | Asking(a), q     | the first of q, else Idle |
-//! | Asking(a), q   | Asking(a), q + p     | Asking(a), q + m   | refused: unasked | refused: unasked | the first of q, else Idle |
+//! | State \ Event  | Pick(p)              | Start(m)           | Chosen(m)        | Clashing(a)      | Renamed(m)       | Over                      |
+//! |----------------|----------------------|--------------------|------------------|------------------|------------------|---------------------------|
+//! | Idle           | Picking(p)           | Checking(m)        | refused: unasked | refused: unasked | refused: unasked | refused: unasked          |
+//! | Picking(p), q  | refused: picker open | Picking(p), q + m  | Checking(m), q   | refused: unasked | refused: unasked | the first of q, else Idle |
+//! | Checking(m), q | Checking(m), q + p   | Checking(m), q + m | refused: unasked | Asking(a), q     | refused: unasked | the first of q, else Idle |
+//! | Asking(a), q   | Asking(a), q + p     | Asking(a), q + m   | refused: unasked | refused: unasked | Checking(m), q   | the first of q, else Idle |
 //!
 //! "The first of q": a Pick waiting opens the picker (Picking), a Move waiting is checked
 //! (Checking). Pure; the model carries out [`next`]: it opens the picker and sends the check, and
 //! keeps each dialog's progress in the `Asking` it has the floor with.
+//!
+//! A Move whose dialogs ended with a new name given to some torrent (Rename…, #1019) isn't over: the
+//! service is asked again whether those names clash (Asking → Checking, `Renamed`), and the dialogs
+//! ask only about those that still do, the answers already given kept.
 //!
 //! What ends a Move is one event, `Over`, whatever it was: the picker cancelled or failing, no
 //! clash found (the Moves sent at once), the check failing, or the last dialog answered (Cancel and
@@ -69,6 +73,8 @@ pub enum Observed {
     Chosen(Move),
     /// The service found torrents of the Move that clash: the dialogs ask about them.
     Clashing(Asking),
+    /// The dialogs ended with names given for some torrents (#1019): the Move, with them, is checked again.
+    Renamed(Move),
     /// The Move on the floor ended: sent, cancelled, or failed.
     Over,
 }
@@ -111,14 +117,14 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
     match (state, event) {
         (State::Idle, C(Command::Pick(p))) => Ok(State::Picking { now: p.clone(), waiting: VecDeque::new() }),
         (State::Idle, C(Command::Start(m))) => Ok(State::Checking { now: m.clone(), waiting: VecDeque::new() }),
-        (State::Idle, O(Observed::Chosen(_) | Observed::Clashing(_) | Observed::Over)) => Err(Refusal::Unasked),
+        (State::Idle, O(Observed::Chosen(_) | Observed::Clashing(_) | Observed::Renamed(_) | Observed::Over)) => Err(Refusal::Unasked),
 
         (State::Picking { .. }, C(Command::Pick(_))) => Err(Refusal::PickerOpen),
         (State::Picking { now, waiting }, C(Command::Start(m))) => {
             Ok(State::Picking { now: now.clone(), waiting: behind(waiting, Turn::Move(m.clone())) })
         }
         (State::Picking { waiting, .. }, O(Observed::Chosen(m))) => Ok(State::Checking { now: m.clone(), waiting: waiting.clone() }),
-        (State::Picking { .. }, O(Observed::Clashing(_))) => Err(Refusal::Unasked),
+        (State::Picking { .. }, O(Observed::Clashing(_) | Observed::Renamed(_))) => Err(Refusal::Unasked),
         (State::Picking { waiting, .. }, O(Observed::Over)) => Ok(after(waiting)),
 
         (State::Checking { now, waiting }, C(Command::Pick(p))) => {
@@ -127,7 +133,7 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
         (State::Checking { now, waiting }, C(Command::Start(m))) => {
             Ok(State::Checking { now: now.clone(), waiting: behind(waiting, Turn::Move(m.clone())) })
         }
-        (State::Checking { .. }, O(Observed::Chosen(_))) => Err(Refusal::Unasked),
+        (State::Checking { .. }, O(Observed::Chosen(_) | Observed::Renamed(_))) => Err(Refusal::Unasked),
         (State::Checking { waiting, .. }, O(Observed::Clashing(a))) => Ok(State::Asking { now: a.clone(), waiting: waiting.clone() }),
         (State::Checking { waiting, .. }, O(Observed::Over)) => Ok(after(waiting)),
 
@@ -138,6 +144,7 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Refusal> {
             Ok(State::Asking { now: now.clone(), waiting: behind(waiting, Turn::Move(m.clone())) })
         }
         (State::Asking { .. }, O(Observed::Chosen(_) | Observed::Clashing(_))) => Err(Refusal::Unasked),
+        (State::Asking { waiting, .. }, O(Observed::Renamed(m))) => Ok(State::Checking { now: m.clone(), waiting: waiting.clone() }),
         (State::Asking { waiting, .. }, O(Observed::Over)) => Ok(after(waiting)),
     }
 }
@@ -208,6 +215,8 @@ mod tests {
             leaves: None,
             rename: None,
             place: None,
+            named: BTreeMap::new(),
+            answered: BTreeMap::new(),
         }
     }
 
@@ -291,6 +300,7 @@ mod tests {
     every!(Observed {
         Observed::Chosen(_) => [Observed::Chosen(mv(1))],
         Observed::Clashing(_) => [Observed::Clashing(ask(1))],
+        Observed::Renamed(_) => [Observed::Renamed(mv(1))],
         Observed::Over => [Observed::Over],
     });
 
@@ -376,6 +386,14 @@ mod tests {
                 },
             },
             Row {
+                says: "names given in the dialogs make the Move checked again, the others still waiting",
+                when: |s, e| matches!(s, State::Asking { .. }) && matches!(e, Event::Observed(Observed::Renamed(_))),
+                then: |s, e, r| {
+                    let Event::Observed(Observed::Renamed(m)) = e else { return false };
+                    *r == Ok(State::Checking { now: m.clone(), waiting: queue_of(s) })
+                },
+            },
+            Row {
                 says: "a Move that ends gives the floor to the one that waited longest (a picker opens or a check is sent), else none",
                 when: |s, e| *s != State::Idle && *e == Event::Observed(Observed::Over),
                 then: |s, _, r| {
@@ -393,6 +411,7 @@ mod tests {
                     Event::Command(_) => false,
                     Event::Observed(Observed::Chosen(_)) => !picking(s),
                     Event::Observed(Observed::Clashing(_)) => !checking(s),
+                    Event::Observed(Observed::Renamed(_)) => !matches!(s, State::Asking { .. }),
                     Event::Observed(Observed::Over) => *s == State::Idle,
                 },
                 then: |_, _, r| *r == Err(Refusal::Unasked),
@@ -414,7 +433,9 @@ mod tests {
                         after.len() == before.len() + 1 && after.last() == m.order.first() && after[..before.len()] == before[..]
                     }
                     // The floor's Move goes on as another shape of itself; those waiting stay.
-                    Event::Observed(Observed::Chosen(_) | Observed::Clashing(_)) => after.len() == before.len() && s.queue() == n.queue(),
+                    Event::Observed(Observed::Chosen(_) | Observed::Clashing(_) | Observed::Renamed(_)) => {
+                        after.len() == before.len() && s.queue() == n.queue()
+                    }
                     Event::Observed(Observed::Over) => before.split_first().is_some_and(|(_, rest)| after == rest),
                 }
             },

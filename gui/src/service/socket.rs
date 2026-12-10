@@ -175,8 +175,14 @@ impl Service for SocketService {
         );
     }
 
-    fn clashes(&mut self, ids: Vec<TorrentId>, to: AbsolutePath, done: Done<Result<Vec<proto::Clashing>, Failure>>) {
-        self.run(move |c| c.clashes(&ids, to), done);
+    fn clashes(
+        &mut self,
+        ids: Vec<TorrentId>,
+        to: AbsolutePath,
+        names: BTreeMap<TorrentId, proto::FileName>,
+        done: Done<Result<Vec<proto::Clashing>, Failure>>,
+    ) {
+        self.run(move |c| c.clashes(&ids, to, names), done);
     }
 
     fn free_name(&mut self, id: TorrentId, to: AbsolutePath, done: Done<Result<proto::FileName, Failure>>) {
