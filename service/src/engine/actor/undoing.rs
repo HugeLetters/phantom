@@ -283,7 +283,7 @@ impl Actor {
             Err(failure) => Over::Refused(failure.cant_undo()),
         };
         let ended = self.end(seq, id, over);
-        self.guard.places().release(id);
+        self.release_place(id);
         self.answer_step(ended, super::steps::Outcome::Undone(answer));
         // A test's Pause, as a client's sent right after the put-back: next in the inbox.
         #[cfg(test)]
@@ -396,10 +396,10 @@ impl Actor {
     }
 
     /// Keeps the place `entry` puts its torrent's files back to for its undo ([`super::super::places`]).
-    fn reserve(&self, entry: &Entry) {
+    fn reserve(&mut self, entry: &Entry) {
         if let Some(record) = self.coming(entry) {
             let items = entry.put_back.iter().map(|t| t.from.clone()).collect();
-            self.guard.places().reserve(entry.id, entry.name.clone(), record.paths(), items);
+            self.places.reserve(entry.id, entry.name.clone(), record.paths(), items);
         }
     }
 
@@ -413,7 +413,7 @@ impl Actor {
         let record = self.coming(entry)?;
         let files = super::moving::inside(&record);
         let (clash, other) = super::super::moving::anothers(&record.destination, &files, self.others_files(entry.id))?;
-        let name = self.torrents.get(&other).map(name_of).or_else(|| self.guard.places().name(other))?;
+        let name = self.torrents.get(&other).map(name_of).or_else(|| self.places.name(other))?;
         // Kept in the refusal: the step is dropped, and this is all that's left of a torrent off the
         // list to add again. Its info's own name, as the app's Copy magnet link has it, not one a
         // Rename gave it.

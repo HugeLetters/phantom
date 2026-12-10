@@ -283,7 +283,7 @@ async fn add_now(engine: &Engine, source: AddSource, destination: &Path) -> u64 
 /// Waits until the add of torrent `id` got as far as its info: it says where its files go.
 async fn says_its_place(engine: &Engine, id: u64) {
     for _ in 0..1000 {
-        if engine.inspect(move |actor| actor.guard.places().says(id)).await {
+        if engine.inspect(move |actor| actor.places.says(id)).await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -294,7 +294,7 @@ async fn says_its_place(engine: &Engine, id: u64) {
 /// Waits until the add of torrent `id` waits for the undo putting files back where its go.
 async fn waits_for_its_place(engine: &Engine, id: u64) {
     for _ in 0..1000 {
-        if engine.inspect(move |actor| actor.guard.places().waits(id)).await {
+        if engine.inspect(move |actor| actor.places.waits(id)).await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -426,14 +426,14 @@ async fn an_add_taken_off_the_list_says_its_place_no_more() {
     let b = add_now(&engine, torrent_file("a.bin"), &place).await;
     says_its_place(&engine, b).await;
     engine.command(b, TorrentCommand::Remove).await.unwrap();
-    assert!(!engine.inspect(move |actor| actor.guard.places().says(b)).await, "gone with it");
+    assert!(!engine.inspect(move |actor| actor.places.says(b)).await, "gone with it");
     // Added once more: an end of the first one's add that was still on its way.
     let b = add_now(&engine, torrent_file("a.bin"), &place).await;
     says_its_place(&engine, b).await;
     engine.inspect(move |actor| actor.old_add_ends(b)).await;
     // Handled before this.
     engine.inspect(|_| ()).await;
-    assert!(engine.inspect(move |actor| actor.guard.places().says(b)).await, "the add under way still says it");
+    assert!(engine.inspect(move |actor| actor.places.says(b)).await, "the add under way still says it");
     engine.command(b, TorrentCommand::Remove).await.unwrap();
 
     super::super::trash::hold(&gate, false);
@@ -452,19 +452,23 @@ async fn an_undos_place_is_let_go_of_once_its_end_is_saved() {
     let _opens = OpensTrash(gate.clone());
     let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), gate.clone()).await;
     let (a, _, undoing) = held_putting_back(dir.path(), &engine, &gate).await;
-    let places = engine.inspect(|actor| actor.guard.places().clone()).await;
-    assert!(places.name(a).is_some(), "kept");
+    assert!(engine.inspect(move |actor| actor.places.name(a).is_some()).await, "kept");
     let data = dir.path().join("data");
-    // Looked at without a pause, off the actor: saving takes far longer than this takes to see it.
-    let saved = tokio::task::spawn_blocking(move || {
-        while places.name(a).is_some() {
-            std::hint::spin_loop();
-        }
-        super::super::undo::load(&data)
-    });
-    super::super::trash::hold(&gate, false);
-    undoing.await.unwrap().unwrap();
-    let saved = saved.await.unwrap();
+    // The place belongs to the actor now: it's seen let go of between two of its turns, never in the
+    // middle of one, so what's saved by then is what it saved before it let go.
+    let saved = {
+        let engine = &engine;
+        let looking = async move {
+            while engine.inspect(move |actor| actor.places.name(a).is_some()).await {
+                tokio::task::yield_now().await;
+            }
+            super::super::undo::load(&data)
+        };
+        super::super::trash::hold(&gate, false);
+        let (saved, ended) = tokio::join!(looking, undoing);
+        ended.unwrap().unwrap();
+        saved
+    };
     assert_eq!(super::super::undo::undoing(&saved).count(), 0, "its end is saved");
     engine.stop().await;
 }

@@ -569,9 +569,9 @@ impl Actor {
                 let moving = t.record.moving.iter().flat_map(|m| m.plan.paths());
                 t.record.paths().into_iter().chain(moving.collect::<Vec<_>>()).map(|p| (*other, p))
             })
-            .chain(self.guard.places().others(id).into_iter().filter(|(other, _)| {
+            .chain(self.places.others(id).into_iter().filter(|(other, _)| {
                 // Not an add taken off the list meanwhile.
-                self.torrents.contains_key(other) || self.guard.places().name(*other).is_some()
+                self.torrents.contains_key(other) || self.places.name(*other).is_some()
             }))
     }
 

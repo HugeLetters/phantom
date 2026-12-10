@@ -224,8 +224,10 @@ pub struct Guard {
     /// The files in the Trash, which every storage of Phantom's own reads where they went and keeps
     /// librqbit off (`storage.rs`).
     storage: Storage,
-    /// The places undos are putting files back to, which an add waits for.
-    places: super::places::Places,
+    /// How an add says where its files go, and waits for an undo putting files back there to be
+    /// over: through the actor, which has none until it hands the guard to an add task
+    /// ([`Guard::claiming`]).
+    claims: Option<super::places::Claims>,
     /// The one torrent's destination and layout, for its add.
     layout: Option<(AbsolutePath, Layout)>,
     /// How many storages it made that aren't Phantom's own (`Files`), for a test.
@@ -285,7 +287,7 @@ impl Guard {
             untouched: Arc::default(),
             init_in,
             storage: Storage::default(),
-            places: Default::default(),
+            claims: None,
             layout: None,
             #[cfg(test)]
             unguarded: Arc::default(),
@@ -366,9 +368,18 @@ impl Guard {
         Self { storage: self.storage.clone().keeping_parts_in(dir), ..self }
     }
 
-    /// The places undos are putting files back to.
-    pub fn places(&self) -> &super::places::Places {
-        &self.places
+    /// This guard, for an add task, claiming through the actor ([`super::places::Claims`]).
+    pub(super) fn claiming(self, claims: super::places::Claims) -> Self {
+        Self { claims: Some(claims), ..self }
+    }
+
+    /// Says where torrent `id`, being added, has its `files`, and returns once no undo is putting
+    /// anything back there. With no actor to ask, nothing is.
+    pub async fn claim(&self, id: proto::TorrentId, files: Vec<PathBuf>) -> Result<()> {
+        match &self.claims {
+            Some(claims) => claims.claim(id, files).await,
+            None => Ok(()),
+        }
     }
 
     /// The gate's state: every torrent's open files ([`Storage`]).
