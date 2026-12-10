@@ -8785,7 +8785,7 @@ fn an_edited_file_a_check_found_the_persons_is_downloaded_once_deleted() {
         let found = [Add { pack: Some(0), paused: false }, Burst(found.to_vec())];
         let with = |rest: &[Step]| ends(&[&found[..], rest].concat(), &Status::Downloading);
         let delete = DeleteFile { pack: 0, file: 2 };
-        with(&[delete.clone()]);
+        with(std::slice::from_ref(&delete));
         // Deleted while Phantom is off, after a stop or a crash, or while its drive is away.
         with(&[Burst(vec![delete.clone(), Restart])]);
         with(&[Burst(vec![delete.clone(), Kill])]);
