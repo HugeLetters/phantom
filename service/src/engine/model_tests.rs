@@ -5400,7 +5400,17 @@ impl StateMachineTest for EngineModel {
         sut.placed = model.placed;
         if let Some(before) = files_before {
             let after = sut.files_at_paths();
+            // A Move to Trash's undo sends its torrent's own file at a path to the Trash (#1032): the
+            // model says it was the torrent's; here, it's in the Trash, nothing erased.
+            let trashed: BTreeSet<(u64, u64)> = {
+                use std::os::unix::fs::MetadataExt;
+                let entries = std::fs::read_dir(sut.dir.path().join("trash")).into_iter().flatten().flatten();
+                entries.filter_map(|e| std::fs::symlink_metadata(e.path()).ok()).map(|m| (m.dev(), m.ino())).collect()
+            };
             for (path, file) in before {
+                if after.get(&path) != Some(&file) && trashed.contains(&file) {
+                    continue;
+                }
                 assert_eq!(after.get(&path), Some(&file), "{} moved by {step:?}", path.display());
             }
         }
