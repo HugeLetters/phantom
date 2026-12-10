@@ -4916,6 +4916,38 @@ impl Sut {
         }
     }
 
+    /// Sets file `file` of torrent `id` Off, with `set`, its read before any let-go. While another file set Off
+    /// is gone, the torrent starts only once that one is let go of, and the engine's read of this one races
+    /// the size check that lets go. Either order follows the rules: the read first, this file is let go of
+    /// with the other; the let-go first, the torrent starts, and a file replaced by hand stops it at Files
+    /// don't match with this one still to be let go of (#1071). The model has the read first.
+    fn off_read_first<T>(&self, id: TorrentId, file: usize, set: impl FnOnce() -> T) -> T {
+        self.rt.block_on(self.engine().inspect(|actor| actor.hooks.letting_go_held = true));
+        let answer = set();
+        // Nothing to wait for: no other file to let go of first, or this one read, as noted or gone.
+        let state = || {
+            self.rt.block_on(self.engine().inspect(move |actor| {
+                let due = actor.torrents.get(&id).is_some_and(|t| {
+                    let there = t.record.own_paths().get(file).is_some_and(|p| super::files::stamp(p).is_some());
+                    there && super::actor::letgo::off_to_read(&t.record).contains(&file) && !t.off_read.contains_key(&file)
+                });
+                (due && !actor.off_gone(id).is_empty(), actor.size_checks)
+            }))
+        };
+        let (lag, deadline) = (Instant::now() + super::files::WRITE_LAG, Instant::now() + SETTLE);
+        let mut start = None;
+        loop {
+            let (due, checks) = state();
+            if !due || (Instant::now() >= lag && checks >= *start.get_or_insert(checks) + 2) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "file {file} of torrent {id}, set Off, wasn't read in {SETTLE:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.rt.block_on(self.engine().inspect(|actor| actor.hooks.letting_go_held = false));
+        answer
+    }
+
     /// Waits, while a torrent free to let go has pieces of a file set Off and gone, until it's let go of
     /// them, or two size checks have passed (a let-go is taken at one): then [`Sut::offered_off_gone`] is
     /// compared every time, not only when the size check comes before the next step.
@@ -5154,7 +5186,8 @@ impl StateMachineTest for EngineModel {
             }
             Step::Delete(id) => ok(sut.call(engine.command(*id, TorrentCommand::Delete))),
             Step::SetPriority { id, file, priority } => {
-                ok(sut.call(engine.command(*id, TorrentCommand::SetPriority { files: vec![*file], priority: *priority })))
+                let set = || ok(sut.call(engine.command(*id, TorrentCommand::SetPriority { files: vec![*file], priority: *priority })));
+                if priority.gets() { set() } else { sut.off_read_first(*id, *file, set) }
             }
             // Waits at the gate after its first file, as a Delete does.
             Step::TrashFiles { id, files } if model.answer == Answer::Pending => {
@@ -5698,7 +5731,7 @@ fn an_off_file_edited_in_place_then_a_restart_is_seen_by_rule_6() {
 /// #1054 (`cc 3b1a785a…`): the last file that didn't match is set Off, another since replaced by hand. A
 /// running torrent's grant finds that one first (#993), so its files don't match, and the file set Off
 /// isn't read nor stubbed till it's Ready again (rule 6). A paused torrent's is read and stubbed first, as
-/// is that of one that can't start yet, another file set Off gone.
+/// is that of one that can't start yet, another file set Off gone (`Sut::off_read_first`, #1071).
 #[test]
 fn a_file_set_off_beside_one_replaced_by_hand_is_read_after_the_grant() {
     use Step::*;
