@@ -1333,7 +1333,11 @@ impl Model {
                 }
                 // Running, its new choice is handed to librqbit once its files are granted: one a file
                 // replaced by hand isn't the one its check read, so it's checked again (#374, #438).
-                let freed = stopped && p.dont_match.is_empty() && !p.have[*file].any();
+                // So is one this frees from Files don't match as it runs: its grant comes before rule 6's read of
+                // the file, whatever was had of it (#1054). Paused, nothing is granted, and the read comes first.
+                // Nor is anything while a file set Off that it had is gone, let go of first (the gate's `Start`).
+                let lets_go = (0..FILES).any(|f| p.off[f] && !p.stubbed[f] && p.have[f].any() && disk[pack][f] == OnDisk::Absent);
+                let freed = stopped && p.runs() && !lets_go;
                 if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
@@ -5647,6 +5651,31 @@ fn an_off_file_edited_in_place_then_a_restart_is_seen_by_rule_6() {
         SetPriority { id: 0, file: 0, priority: Priority::Off },
         Kill,
         Burst(vec![Edit { pack: 1, file: 0 }, Restart]),
+    ]);
+}
+
+/// #1054 (`cc 3b1a785a…`): the last file that didn't match is set Off, another since replaced by hand. A
+/// running torrent's grant finds that one first (#993), so its files don't match, and the file set Off
+/// isn't read nor stubbed till it's Ready again (rule 6). A paused torrent's is read and stubbed first, as
+/// is that of one that can't start yet, another file set Off gone.
+#[test]
+fn a_file_set_off_beside_one_replaced_by_hand_is_read_after_the_grant() {
+    use Step::*;
+    for (paused, change) in [(false, Edit { pack: 1, file: 2 }), (true, Overwrite { pack: 1, file: 2 })] {
+        replay(&[
+            Add { pack: Some(1), paused },
+            Burst(vec![change, Restart]),
+            Overwrite { pack: 1, file: 0 },
+            SetPriority { id: 0, file: 2, priority: Priority::Off },
+        ]);
+    }
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![Overwrite { pack: 1, file: 2 }, Check(0)]),
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        DeleteFile { pack: 1, file: 1 },
+        Overwrite { pack: 1, file: 0 },
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
     ]);
 }
 
