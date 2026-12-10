@@ -292,6 +292,17 @@ pub fn close_menu(s: &mut SettingsWindow) {
     }
 }
 
+/// The Look Preset the open sheet edits.
+fn sheet_preset(s: &SettingsWindow) -> Option<LookPreset> {
+    let sheet = s.sheet.as_ref()?;
+    Presets::of(&s.looks.borrow(), &s.saved).get(sheet.target()?).cloned()
+}
+
+/// Whether the color setting `key` on `side` of `preset` is set by hand, not following.
+fn set_by_hand(preset: &LookPreset, side: Side, key: &str) -> bool {
+    matches!(preset.get(side.appearances()[0]).settings.get(key), Some(Value::Color(Some(_))))
+}
+
 /// What the color setting `key` on `side` of `preset` shows: set by hand, that; else what its
 /// theme works it out to be.
 pub fn shown_color(preset: &LookPreset, side: Side, key: &str) -> Option<Rgb> {
@@ -530,6 +541,17 @@ pub fn set_space(s: &mut SettingsWindow, space: Space) {
     let Some(picker) = editor.picker.as_mut().filter(|p| p.gamut == Gamut::P3 && p.space != space) else { return };
     picker.space = space;
     let (side, key) = (picker.side, picker.key);
+    // A color that follows stays so: the switch only says how its hex is written.
+    let followed = sheet_preset(s).filter(|preset| !set_by_hand(preset, side, key)).and_then(|preset| shown_color(&preset, side, key));
+    if let Some(rgb) = followed {
+        if let Some(field) = s.sheet.as_mut().and_then(|sheet| sheet.editor_mut()).and_then(|e| e.color_mut(side, key)) {
+            let focused = field.text.focused;
+            field.text = TextEdit::new(rgb.hex_in(space));
+            field.text.focused = focused;
+        }
+        return;
+    }
+    let Some(editor) = s.sheet.as_mut().and_then(|sheet| sheet.editor_mut()) else { return };
     let Some(text) = editor.color(side, key).map(|f| f.text.text.clone()) else { return };
     if let Some(rgb) = Rgb::parse(&text, space) {
         apply_color(s, Row::Color(side, key), rgb, &text);
