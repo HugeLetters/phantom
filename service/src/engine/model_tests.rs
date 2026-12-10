@@ -1547,6 +1547,8 @@ impl Model {
         // Missing a file, it isn't added back: the size check that follows says where it is.
         let missing = !p.missing.is_empty() || (0..FILES).any(|f| p.gone(&disk, f));
         p.reopens = !missing;
+        // Checked in full once it is, as it would be now.
+        p.unsaved |= missing && (!left.is_empty() || p.differs_back(&disk, &inodes));
         // Added back as at a start (rule 10): checked in full if a file isn't the one its note names, or
         // it left one; else with the pieces it had, a file edited in place, carried, checked again (#910).
         if !missing && (due || !left.is_empty() || p.differs_back(&disk, &inodes)) {
@@ -8569,6 +8571,20 @@ fn a_file_put_back_by_hand_that_a_move_leaves_behind_isnt_missing_at_the_new_pla
         Add { pack: Some(0), paused: false },
         Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]),
         Burst(vec![DeleteFile { pack: 0, file: 1 }, DeleteFile { pack: 0, file: 2 }, PutBack { pack: 0, file: 2 }, Resume(0), Move(0)]),
+    ]);
+}
+
+/// #1069 (Long runs, `cc beb9bba3…`): a Move leaves a file replaced by hand at the old place, with another
+/// missing. Once that one is set Off, the torrent is added back, and checked in full for the one left
+/// (rule 10), as it would have been had none been missing. The model ran it with no check.
+#[test]
+fn a_move_that_leaves_a_file_with_another_missing_checks_it_once_its_free() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        Burst(vec![DeleteFile { pack: 1, file: 2 }, DeleteFile { pack: 1, file: 0 }, PutBack { pack: 1, file: 0 }, Move(0)]),
+        HoldChecks,
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
     ]);
 }
 
