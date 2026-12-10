@@ -56,6 +56,9 @@ jobs:
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       - run: cargo nextest run --workspace --no-fail-fast
+      # What users install has no headless run: it refuses every Rune flag and any `--` argument it
+      # doesn't take, before anything starts (#1085). Only a build without the feature has that.
+      - run: cargo test -p gui --no-default-features --test unaccepted_flags
 
   macos-tests:
     name: macOS tests

@@ -31,6 +31,8 @@ mod shortcuts;
 mod tests;
 mod theme;
 mod ui;
+#[cfg(any(test, not(feature = "headless")))]
+mod unaccepted;
 mod views;
 mod windows;
 
@@ -365,15 +367,16 @@ fn headless_service() -> Box<dyn Service> {
     unreachable!("a build without `headless` has no headless run")
 }
 
-/// The flags of a headless run, which a build without the `headless` feature (what users install)
-/// doesn't have: it says so and exits rather than open the app on the person's own data. Rune
-/// parses no flags in a release build without its tooling, so they're looked for here too.
+/// The arguments of a headless run or of Rune's harness, which a build without the `headless`
+/// feature (what users install) doesn't have, and any other `--` argument it doesn't take
+/// ([`unaccepted`]): it says so and exits 2 rather than open the app on the person's own data.
+/// Rune parses no flags in a release build without its tooling, so they're looked for here.
 #[cfg(not(feature = "headless"))]
 fn refuse_headless() {
-    const FLAGS: [&str; 3] = ["--snap", "--tree", "--script"];
-    let asked = std::env::args().skip(1).find(|a| FLAGS.iter().any(|f| a == f || a.starts_with(&format!("{f}="))));
-    if let Some(flag) = asked.or_else(|| rune::is_headless().then(|| "a headless run".to_owned())) {
-        eprintln!("{}: not in this build", flag.split('=').next().unwrap_or_default());
+    if let Some(flag) =
+        unaccepted::unaccepted(std::env::args_os().skip(1)).or_else(|| rune::is_headless().then(|| "a headless run".to_owned()))
+    {
+        eprintln!("{flag}: not in this build");
         std::process::exit(2);
     }
 }
@@ -402,9 +405,10 @@ fn main() {
         eprintln!("unsupported on Windows: the main window's band (docs/platform-parity.md, Windows gaps)");
         std::process::exit(1);
     }
-    // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else.
+    // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else:
+    // as the only argument, so a harness flag after it is refused, not run past a file written.
     #[cfg(target_os = "linux")]
-    if std::env::args_os().nth(1).is_some_and(|a| a == platform::desktop_entry::WRITE_FLAG) {
+    if std::env::args_os().len() == 2 && std::env::args_os().nth(1).is_some_and(|a| a == platform::desktop_entry::WRITE_FLAG) {
         platform::desktop_entry::write_and_exit();
     }
     #[cfg(not(feature = "headless"))]

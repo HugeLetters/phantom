@@ -16,7 +16,9 @@
 2. **Isolation:** a real service only ever runs with `PHANTOM_DATA_DIR` and
    `PHANTOM_DOWNLOAD_DIR` in a temp dir. The GUI runs headless (`--snap`, `--tree`, `--script`;
    `PHANTOM_HEADLESS_SERVICE=1` to show a real service); never open windows, never run
-   `scripts/install-mac.sh`. Still set both variables to a temp dir for every render and GIF
+   `scripts/install-mac.sh`. A build without the `headless` feature (what users install) refuses
+   every `--` argument, and `phantom-service` every argument, before anything starts (#1085): never
+   rely on that to run a binary without the two variables below. Still set both variables to a temp dir for every render and GIF
    run: a headless GUI falls back to a fresh temp dir by itself (`isolate_headless` in
    `gui/src/main.rs`), but the explicit variables are the rule, the fallback a safety net.
    Diagnosing a failure in a real install or a test that spawns a service: [docs/service-log.md](service-log.md) reads `service.log`.
