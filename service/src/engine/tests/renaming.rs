@@ -510,7 +510,8 @@ async fn the_undo_of_a_move_to_trash_under_a_refused_renames_undo_is_refused_as_
     let downloads = dir.path().join("downloads");
     let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
-    engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }).await.unwrap();
+    let ia = index_of(&engine, id, "a.bin").await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![ia] }).await.unwrap();
     engine.command(id, rename("New")).await.unwrap();
     moved(&engine, id).await;
     // The person's folder at the old name, with a file at one of the torrent's paths: the Rename's
@@ -518,22 +519,13 @@ async fn the_undo_of_a_move_to_trash_under_a_refused_renames_undo_is_refused_as_
     std::fs::create_dir_all(downloads.join("pack")).unwrap();
     std::fs::write(downloads.join("pack/b.bin"), b"mine").unwrap();
 
-    let listed = |d: &Path| bytes_in(d).into_iter().map(|(p, b)| (p, b.len())).collect::<Vec<_>>();
-    let before = listed(&downloads);
     let first = engine.undo().await;
-    assert!(
-        matches!(&first, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { .. }, .. }))),
-        "{first:?}: before {before:?}, after {:?} at {:?}, trash {:?}, left {:?}",
-        listed(&downloads),
-        find(&engine, id).await.location,
-        listed(&dir.path().join("trash")),
-        super::left(&engine)
-    );
+    assert!(matches!(&first, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::PathTaken { .. }, .. }))), "{first:?}");
     let second = engine.undo().await;
     assert!(matches!(&second, Err(Failure::Refused(proto::Refusal::Undo { why: CantUndo::Changed, .. }))), "{second:?}");
     assert_eq!(bytes_in(&downloads.join("pack")), BTreeMap::from([(PathBuf::from("b.bin"), b"mine".to_vec())]), "nothing put in");
     assert_eq!(bytes_in(&dir.path().join("trash")).len(), 1, "the file stays in the Trash");
-    assert_eq!(engine.details(id).await.unwrap().files[0].priority, Priority::Off);
+    assert_eq!(engine.details(id).await.unwrap().files[ia].priority, Priority::Off);
     assert!(super::stack(&engine).await.is_empty());
     engine.stop().await;
 }
