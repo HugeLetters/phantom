@@ -199,7 +199,10 @@ impl Popup {
                 Some((rgb, rgb.hex_in(rgb.space())))
             }
             Step::Unset => {
-                if hand {
+                // A joined row whose halves' own colors differ splits when both follow, closing its
+                // popup (the editor's rule: a row is joined where its colors are the same); the
+                // test below holds that.
+                if hand && !(self.place == Place::Editor && self.side == Side::Both) {
                     let name = if self.place == Place::Customize { "-original" } else { "-follow" };
                     self.press(d, &self.key(name));
                 }
@@ -208,6 +211,10 @@ impl Popup {
             Step::Undo => {
                 d.settings.key(super::cmd('z'));
                 d.settle();
+                // Undoing the join that set the row up leaves it split: join it again.
+                if self.shown(d).is_none() && self.side == Side::Both && d.settings.find(&self.key("-swatch")).is_none() {
+                    self.press(d, "edit-accent-join");
+                }
                 if self.shown(d).is_none() {
                     self.press(d, &self.key("-swatch"));
                 }
@@ -394,4 +401,39 @@ fn a_flip_on_original_or_follow_sets_nothing_by_hand() {
             assert_eq!(popup.colors(&d)[0], Rgb::DisplayP3([0xff, 0x66, 0x0d]), "in {place:?} {side:?}");
         }
     }
+}
+
+/// #1084: Follow pressed on a joined row of the editor whose halves' own colors differ (Light's and
+/// Dark's Accent) splits the row by the editor's rule, so its popup closes; any other popup stays.
+#[test]
+fn follow_splits_a_joined_row_whose_halves_differ_and_nothing_else_closes_the_popup() {
+    for place in [Place::Customize, Place::Editor] {
+        for side in SIDES {
+            let popup = Popup { place, side };
+            let mut d = popup.open();
+            popup.step(&mut d, &Step::Type([0, 0, 0], true));
+            assert!(popup.by_hand(&d), "typed, in {place:?} {side:?}");
+            assert!(popup.shown(&d).is_some(), "open after typing in {place:?} {side:?}");
+            let name = if place == Place::Customize { "-original" } else { "-follow" };
+            popup.press(&mut d, &popup.key(name));
+            assert!(!popup.by_hand(&d), "unset, in {place:?} {side:?}");
+            let splits = place == Place::Editor && side == Side::Both;
+            assert_eq!(popup.shown(&d).is_none(), splits, "the popup in {place:?} {side:?}");
+            if splits {
+                assert!(d.settings.find(&popup.key("-swatch")).is_none(), "the row is split");
+            }
+        }
+    }
+}
+
+/// #1084's second find, at more cases: a flip that sets nothing leaves the join that set the editor's
+/// joined row up as the only step, so Undo splits the row; the popup is opened again joined.
+#[test]
+fn undo_after_a_flip_on_a_joined_row_leaves_a_popup_to_go_on_with() {
+    let popup = Popup { place: Place::Editor, side: Side::Both };
+    let mut d = popup.open();
+    for step in [Step::Flip(1), Step::Undo] {
+        popup.step(&mut d, &step);
+    }
+    assert!(popup.shown(&d).is_some());
 }
