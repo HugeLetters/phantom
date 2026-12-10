@@ -48,6 +48,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.finder = Box::new(CantStart);
         s.table.select("4");
     }),
+    // The Files list with all four priorities (#10): the first file High, the second Off, the third
+    // Normal, the fourth Low. Only Off is muted. A script right-clicks a file for the menu (✓ on its
+    // priority), or selects several first (no ✓ for a mix).
+    ("files-priorities", |s| {
+        priorities_demo(s);
+    }),
     // Open with many torrents selected (more than 10): the dialog asks first.
     ("open-many", |s| {
         s.service = Box::new(demo_service());
@@ -1421,6 +1427,15 @@ fn demo_service() -> MemoryService {
             TorrentInfo { uploaded_bytes: 960 * mib, ..t(4, "Big Buck Bunny (2008)", Status::Downloading, 0, 0, 24 * mib, 0, 18) },
         ])
         .with_files(4, bunny_files())
+}
+
+/// Big Buck Bunny's pane open on its files, which have each priority (#10).
+fn priorities_demo(s: &mut Phantom) {
+    s.service = Box::new(demo_service());
+    s.table.select("4");
+    for (file, priority) in [(0, Priority::High), (3, Priority::Low)] {
+        model::command(&mut *s.service, &[4], proto::TorrentCommand::SetPriority { files: vec![file], priority });
+    }
 }
 
 /// Big Buck Bunny's files in the demo, some downloaded, one set Off.

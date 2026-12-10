@@ -72,7 +72,6 @@ fn ui_entries(entries: &[ui::Entry], indent: &str, out: &mut Vec<String>) {
                 out.push(format!("{indent}{label} ▸ {icon:?} open: {open}  #{id}"));
                 ui_entries(entries, &format!("{indent}    "), out);
             }
-            ui::Entry::Title(t) => out.push(format!("{indent}[{t}]")),
             ui::Entry::Separator => out.push(format!("{indent}—")),
         }
     }
@@ -117,7 +116,7 @@ fn main_surfaces(d: &Desk, out: &mut Vec<String>) {
     let rows = crate::views::row_menu::entries(&on_torrents_offered(s), selected_torrents(&s.table).len(), &recent::offered(s), false);
     ui_entries(&rows, "    ", out);
     out.push(" file menu:".into());
-    let files = crate::views::file_menu::entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane));
+    let files = crate::views::file_menu::entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), false);
     ui_entries(&files, "    ", out);
     out.push(" keys (torrent list):".into());
     for chord in chords() {

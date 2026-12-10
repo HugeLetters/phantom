@@ -1,8 +1,8 @@
 //! The file menu and the file list's shortcuts (#151), over generated selections of generated files:
-//! each file Normal or Off, maybe one missing, a contiguous selection of them. After a right-click on
+//! each file High, Normal, Low or Off, maybe one missing, a contiguous selection of them. After a right-click on
 //! a selected file:
 //! - the menu offers exactly what its selection allows: Open and Reveal in Finder for one file that
-//!   is on disk, the priorities under their title (the common one checked, none for a mix), and Move
+//!   is on disk, Priority ▸, whose submenu has the four, the common one checked, none for a mix, and Move
 //!   to Trash while a selected file is on disk, which sets those Off and moves them (#276);
 //! - every hint it shows is its command's from the one shortcuts table, and pressing that key with
 //!   the file list focused does what picking the item does (the same commands, the same Finder
@@ -15,7 +15,7 @@ use proptest::test_runner::Config;
 use proto::{File, Priority, TorrentCommand};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{MIB, REVEAL, app, pick_choice, row_pick, settle, shift, tap, torrent};
+use super::{MIB, REVEAL, app, pick_choice, row_pick, settle, shift, tap, torrent, wait};
 use crate::commands::{InApp, OnTorrents};
 use crate::model::Phantom;
 use crate::platform::{Show, Shown};
@@ -26,13 +26,18 @@ const NAMES: [&str; 3] = ["01 Intro.flac", "02 Song.flac", "Cover/front.jpg"];
 
 /// The album, its files with these priorities, one of them maybe missing (which stops the torrent).
 pub(super) fn album(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>) -> MemoryService {
+    album_of(offs.map(|off| if off { Priority::Off } else { Priority::Normal }), progress, missing)
+}
+
+/// The same, each file with the priority given.
+pub(super) fn album_of(priorities: [Priority; 3], progress: [bool; 3], missing: Option<usize>) -> MemoryService {
     let file = |index: usize| File {
         original: None,
         index,
         path: NAMES[index].into(),
         size_bytes: (index as u64 + 1) * 100 * MIB,
         progress_bytes: Some(if progress[index] { 10 * MIB } else { 0 }),
-        priority: if offs[index] { Priority::Off } else { Priority::Normal },
+        priority: priorities[index],
         missing: false,
         mismatched: false,
         on_disk: false,
@@ -68,6 +73,251 @@ fn right_click_file(rt: &mut Runtime<Phantom>, row: usize) {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(rt);
+}
+
+/// A click on a file's Priority stays on/off (#10): High, Normal or Low goes Off, Off goes Normal. It
+/// doesn't step through the four.
+#[test]
+fn a_click_on_a_files_priority_turns_high_normal_and_low_off_and_off_normal() {
+    let mut rt = selected(album_of([Priority::High, Priority::Low, Priority::Off], [false; 3], None), 0, 1);
+    let priorities = |rt: &Runtime<Phantom>| rt.state.pane.details.as_ref().unwrap().files.iter().map(|f| f.priority).collect::<Vec<_>>();
+    for row in 0..3 {
+        super::click_priority(&mut rt, row);
+        settle(&mut rt);
+    }
+    assert_eq!(priorities(&rt), [Priority::Off, Priority::Off, Priority::Normal]);
+    super::click_priority(&mut rt, 2);
+    settle(&mut rt);
+    assert_eq!(priorities(&rt)[2], Priority::Off, "Normal goes Off too");
+}
+
+/// Files with different priorities show no check, and a pick sets all of them; then the pick is checked.
+#[test]
+fn a_pick_in_the_file_menu_sets_every_selected_file_and_a_mix_has_no_check() {
+    let mut rt = selected(album_of([Priority::High, Priority::Normal, Priority::Low], [false; 3], None), 0, 3);
+    let checks = |rt: &Runtime<Phantom>| priority_sub(rt);
+    right_click_file(&mut rt, 0);
+    open_priority_sub(&mut rt);
+    let every = |c: bool| ["High", "Normal", "Low", "Off"].map(|l| (l.to_owned(), c)).to_vec();
+    assert_eq!(checks(&rt), every(false), "a mix: no check");
+    click_in_sub(&mut rt, "Low");
+    settle(&mut rt);
+    let priorities: Vec<Priority> = rt.state.pane.details.as_ref().unwrap().files.iter().map(|f| f.priority).collect();
+    assert_eq!(priorities, [Priority::Low; 3]);
+    right_click_file(&mut rt, 0);
+    open_priority_sub(&mut rt);
+    let want: Vec<(String, bool)> = ["High", "Normal", "Low", "Off"].map(|l| (l.to_owned(), l == "Low")).to_vec();
+    assert_eq!(checks(&rt), want);
+}
+
+/// The center of the open menu's item whose label starts with `label`, anywhere on screen.
+fn item_center(rt: &Runtime<Phantom>, label: &str) -> (f32, f32) {
+    let e = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.role.starts_with("menuitem") && e.label.as_deref().is_some_and(|l| l.starts_with(label)))
+        .unwrap_or_else(|| panic!("no item {label:?}"));
+    (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0)
+}
+
+/// Rests the pointer on Priority ▸ until its submenu has opened, as a person's hover does.
+fn open_priority_sub(rt: &mut Runtime<Phantom>) {
+    let (x, y) = item_center(rt, "Priority");
+    rt.pointer_move(x, y);
+    wait(rt, 0.4);
+    assert!(!priority_sub(rt).is_empty(), "Priority ▸ opens on hover");
+}
+
+/// The priority submenu as drawn: each item's label and whether it has the ✓ in its gutter; empty
+/// while it's closed.
+fn priority_sub(rt: &Runtime<Phantom>) -> Vec<(String, bool)> {
+    let elements = rt.elements();
+    let Some(surface) = elements.iter().find(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-sub-menu"))) else {
+        return Vec::new();
+    };
+    let inside = format!("{}/", surface.path);
+    elements
+        .iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&inside) && e.role.starts_with("menuitem"))
+        .filter_map(|e| {
+            let below = format!("{}/", e.path);
+            let ticked = elements.iter().any(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("icon") && !c.exiting);
+            Some((e.label.clone()?, ticked))
+        })
+        .collect()
+}
+
+/// A click on `label` in the open submenu.
+fn click_in_sub(rt: &mut Runtime<Phantom>, label: &str) {
+    let (x, y) = item_center(rt, label);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+/// The label of the menu item with the keyboard focus.
+fn focused_item(rt: &Runtime<Phantom>) -> Option<String> {
+    rt.elements().into_iter().find(|e| e.focused && e.role.starts_with("menuitem")).and_then(|e| e.label)
+}
+
+fn press(rt: &mut Runtime<Phantom>, key: Key) {
+    rt.key(KeyEvent { key, mods: Mods::default() });
+    wait(rt, 0.1);
+}
+
+/// The file menu has one item, Priority ▸, not a section of four (the user's review of #1080): it
+/// opens its submenu when the pointer rests on it, not at once, and a pass over it opens nothing;
+/// resting on another item closes it. The current priority is checked, none for a mix.
+#[test]
+fn priority_is_one_item_that_opens_its_submenu_on_hover() {
+    let mut rt = selected(album_of([Priority::High, Priority::Normal, Priority::Low], [false; 3], None), 0, 1);
+    right_click_file(&mut rt, 0);
+    let labels: Vec<String> = drawn(&rt).into_iter().flatten().map(|(l, ..)| l).collect();
+    assert!(labels.iter().any(|l| l == "Priority"), "{labels:?}");
+    assert!(!labels.iter().any(|l| l == "High" || l == "Off"), "not the four, {labels:?}");
+    assert!(priority_sub(&rt).is_empty(), "closed at first");
+    let (x, y) = item_center(&rt, "Priority");
+    rt.pointer_move(x, y);
+    wait(&mut rt, 0.1);
+    assert!(priority_sub(&rt).is_empty(), "not at once");
+    wait(&mut rt, 0.2);
+    let ticks = |p: Priority| Priority::ALL.map(|q| (client::display::priority(q).to_owned(), q == p)).to_vec();
+    assert_eq!(priority_sub(&rt), ticks(Priority::High), "after the pause, the current one checked");
+    // Another item: it closes after its pause, the menu stays.
+    let (ox, oy) = item_center(&rt, "Move to Folder");
+    rt.pointer_move(ox, oy);
+    wait(&mut rt, 0.4);
+    assert!(priority_sub(&rt).is_empty(), "closed on another item");
+    assert!(rt.state.menu.is_open(), "the menu stays");
+    // A pass shorter than the pause opens nothing.
+    rt.pointer_move(x, y);
+    wait(&mut rt, 0.05);
+    rt.pointer_move(ox, oy);
+    wait(&mut rt, 0.4);
+    assert!(priority_sub(&rt).is_empty(), "a pass opens nothing");
+}
+
+/// Moving the pointer on a slant from Priority ▸ into its submenu, across the rows beside it, keeps
+/// the submenu open, and a click on a choice there sets it.
+#[test]
+fn a_diagonal_move_into_the_priority_submenu_keeps_it_open() {
+    let service = album_of([Priority::Normal; 3], [false; 3], None);
+    let probe = service.probe();
+    let mut rt = selected(service, 0, 1);
+    right_click_file(&mut rt, 0);
+    open_priority_sub(&mut rt);
+    let (x, y) = item_center(&rt, "Priority");
+    let (tx, ty) = item_center(&rt, "Low");
+    assert!(tx > x && (ty - y).abs() > 20.0, "the submenu opens to the right, its Low on another row: {:?} {:?}", (x, y), (tx, ty));
+    for step in 1..=20 {
+        let t = step as f32 / 20.0;
+        rt.pointer_move(x + (tx - x) * t, y + (ty - y) * t);
+        wait(&mut rt, 0.03);
+        assert!(!priority_sub(&rt).is_empty(), "still open at {step}/20");
+    }
+    click_in_sub(&mut rt, "Low");
+    assert!(
+        probe.commands().contains(&(vec![1], TorrentCommand::SetPriority { files: vec![0], priority: Priority::Low })),
+        "{:?}",
+        probe.commands()
+    );
+    assert!(!rt.state.menu.is_open(), "a pick closes the menu");
+}
+
+/// The keyboard opens and closes it as the ☰ menu's submenus: → or Return on Priority ▸ opens it
+/// with its first choice focused, ← or Escape closes it back to the item, the menu staying open;
+/// Escape once more closes the menu.
+#[test]
+fn the_priority_submenu_opens_with_right_or_return_and_closes_back_with_left_or_escape() {
+    let mut rt = selected(album_of([Priority::Normal; 3], [false; 3], None), 0, 1);
+    right_click_file(&mut rt, 0);
+    for _ in 0..10 {
+        if focused_item(&rt).as_deref() == Some("Priority") {
+            break;
+        }
+        press(&mut rt, Key::Down);
+    }
+    assert_eq!(focused_item(&rt).as_deref(), Some("Priority"));
+    for (open, close) in [(Key::Right, Key::Left), (Key::Enter, Key::Escape)] {
+        press(&mut rt, open.clone());
+        assert_eq!(priority_sub(&rt).len(), 4, "{open:?} opens it");
+        assert_eq!(focused_item(&rt).as_deref(), Some("High"), "its first choice is focused");
+        press(&mut rt, close.clone());
+        assert!(priority_sub(&rt).is_empty(), "{close:?} closes it");
+        assert_eq!(focused_item(&rt).as_deref(), Some("Priority"), "back on the item");
+        assert!(rt.state.menu.is_open(), "the menu stays");
+    }
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.menu.is_open(), "Escape closes the menu");
+}
+
+/// A click on Priority ▸ opens its submenu too, and → then Down and Return pick a choice in it.
+#[test]
+fn a_click_on_priority_opens_its_submenu_and_the_keys_pick_in_it() {
+    let service = album_of([Priority::Normal; 3], [false; 3], None);
+    let probe = service.probe();
+    let mut rt = selected(service, 0, 1);
+    right_click_file(&mut rt, 0);
+    let (x, y) = item_center(&rt, "Priority");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(priority_sub(&rt).len(), 4, "a click opens it");
+    press(&mut rt, Key::Right);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    settle(&mut rt);
+    assert!(
+        probe.commands().contains(&(vec![1], TorrentCommand::SetPriority { files: vec![0], priority: Priority::Low })),
+        "{:?}",
+        probe.commands()
+    );
+}
+
+/// In the smallest window the submenu has little room: it opens to the left or moves up, and shows
+/// whole inside the window.
+#[test]
+fn the_priority_submenu_stays_inside_the_smallest_window() {
+    let mut rt = selected(album_of([Priority::Normal; 3], [false; 3], None), 0, 1);
+    rt.set_viewport((640.0, 320.0), 2.0);
+    settle(&mut rt);
+    right_click_file(&mut rt, 2);
+    open_priority_sub(&mut rt);
+    let elements = rt.elements();
+    let sub = elements.iter().find(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-sub-menu"))).expect("the submenu");
+    let [x, y, w, h] = sub.rect;
+    assert!(x >= -0.5 && y >= -0.5 && x + w <= 640.5 && y + h <= 320.5, "inside the window: {:?}", sub.rect);
+    assert_eq!(priority_sub(&rt).len(), 4, "every choice shows");
+}
+
+/// While an undo puts the torrent back, its files can't have their priority changed: the menu still
+/// lists Priority ▸, greyed, with the tip the other greyed items have, and it opens nothing.
+#[test]
+fn priority_is_greyed_with_its_tip_while_the_torrent_comes_back() {
+    use crate::commands::{Offer, OnFiles};
+    use crate::ui::Entry;
+    use proto::{Answer, TorrentRefusal};
+    let off = Offer::Disabled(Some(Answer::Refused { why: TorrentRefusal::BeingPutBack }));
+    let items: Vec<(OnFiles, Offer)> = Priority::ALL.map(|p| (OnFiles::Priority(p), off.clone())).to_vec();
+    let entries = crate::views::file_menu::entries(&items, None, false);
+    let [Entry::Disabled { label, why, .. }] = entries.as_slice() else { panic!("one greyed item, {}", entries.len()) };
+    assert_eq!(label, "Priority");
+    assert_eq!(why.as_deref(), Some("Coming back from an Undo"));
+}
+
+/// Sorted by Priority, the files go High, Normal, Low, Off; descending, the other way round.
+#[test]
+fn the_files_sort_by_priority_high_normal_low_off() {
+    use rune_kit::SortDir;
+    let rt = selected(album_of([Priority::Off, Priority::Low, Priority::High], [false; 3], None), 0, 1);
+    let mut details = rt.state.pane.details.clone().unwrap();
+    crate::model::sort_files(&mut details, "priority", SortDir::Ascending);
+    let order = |d: &proto::Details| d.files.iter().map(|f| f.priority).collect::<Vec<_>>();
+    assert_eq!(order(&details), [Priority::High, Priority::Low, Priority::Off]);
+    crate::model::sort_files(&mut details, "priority", SortDir::Descending);
+    assert_eq!(order(&details), [Priority::Off, Priority::Low, Priority::High]);
 }
 
 /// A right-click in a file row's padding opens the file menu, selecting that file, as one on its
@@ -107,7 +357,7 @@ pub(super) fn drawn(rt: &Runtime<Phantom>) -> Vec<Option<Item>> {
                 let icon = elements.iter().find(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("icon") && !c.exiting);
                 let text = elements.iter().find(|c| c.path.starts_with(&below) && c.text.as_deref() == Some(label.as_str()));
                 match (e.role, icon, text) {
-                    ("menuitem", None, _) => panic!("{label:?} has its icon"),
+                    ("menuitem", None, _) if label != client::display::app::priority_title() => panic!("{label:?} has its icon"),
                     (_, Some(icon), Some(text)) => {
                         assert!(icon.rect[0] + icon.rect[2] <= text.rect[0] + 0.5, "{label:?}: the icon is left of it")
                     }
@@ -122,30 +372,27 @@ pub(super) fn drawn(rt: &Runtime<Phantom>) -> Vec<Option<Item>> {
         .collect()
 }
 
-/// Whether the menu draws its section title.
-fn has_title(rt: &Runtime<Phantom>, title: &str) -> bool {
-    let elements = rt.elements();
-    let Some(surface) = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("file-menu-menu")) else { return false };
-    let inside = format!("{}/", surface.path);
-    elements.iter().any(|e| !e.exiting && e.path.starts_with(&inside) && e.text.as_deref() == Some(title))
-}
-
 /// A menu item as the test compares it: its label, its hint and its check.
 type Wanted<'a> = (&'a str, Option<String>, Option<bool>);
 
 /// What the menu must offer, from the files and the selection alone: items with their hints and
 /// checks, `None` for a separator. A priority is checked only while every selected file has it.
-fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start: usize, len: usize) -> Vec<Option<Wanted<'static>>> {
+fn expected(
+    priorities: [Priority; 3],
+    progress: [bool; 3],
+    missing: Option<usize>,
+    start: usize,
+    len: usize,
+) -> Vec<Option<Wanted<'static>>> {
     // A file set Off isn't one the torrent misses; one it gets that's gone stops the torrent at
     // Missing files, which Open then doesn't offer, and Reveal does (#611). On disk is what's at a
     // file's path, whatever it downloaded (#276): every file but the one deleted, Off or not. Open
     // and Reveal act on every selected file: Open needs one on disk; Reveal, with its destination
     // there, shows the folder of one that isn't.
     let _ = progress;
-    let torrent_missing = missing.is_some_and(|i| !offs[i]);
+    let torrent_missing = missing.is_some_and(|i| priorities[i] != Priority::Off);
     let on_disk = |i: usize| missing != Some(i);
     let any_on_disk = (start..start + len).any(on_disk);
-    let all = |off: bool| offs[start..start + len].iter().all(|o| *o == off);
     let mut items = Vec::new();
     if !torrent_missing && any_on_disk {
         items.push(Some(("Open", Some(shortcuts::shown("⌘O")), None)));
@@ -156,7 +403,8 @@ fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start:
         items.push(Some(("Rename…", None, None)));
     }
     items.extend([Some(("Move to Folder…", None, None)), None]);
-    items.extend([Some(("Normal", None, Some(all(false)))), Some(("Off", None, Some(all(true))))]);
+    // The four priorities are one item that opens a submenu (`priority_sub`).
+    items.push(Some((client::display::app::priority_title(), None, None)));
     // Hidden with no selected file on disk, as Open is.
     if any_on_disk {
         items.extend([None, Some(("Move to Trash", Some(shortcuts::hint(OnTorrents::Delete)), None))]);
@@ -167,6 +415,11 @@ fn expected(offs: [bool; 3], progress: [bool; 3], missing: Option<usize>, start:
 fn config() -> Config {
     let cases = std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(32);
     Config { cases, ..Config::default() }
+}
+
+/// Each of the three files' priority: all four values, so a selection can be a mix.
+fn priorities() -> impl Strategy<Value = [Priority; 3]> {
+    prop::array::uniform3(prop::sample::select(Priority::ALL.to_vec()))
 }
 
 /// A selection: where it starts and how many files, within the three.
@@ -181,19 +434,23 @@ proptest! {
     /// priority is checked only when every selected file has it.
     #[test]
     fn the_file_menu_offers_what_its_selection_allows(
-        offs in any::<[bool; 3]>(),
+        priorities in priorities(),
         progress in any::<[bool; 3]>(),
         missing in prop::option::weighted(0.3, 0..3usize),
         (start, len) in selection(),
     ) {
-        let mut rt = selected(album(offs, progress, missing), start, len);
+        let mut rt = selected(album_of(priorities, progress, missing), start, len);
         right_click_file(&mut rt, start);
         let menu = drawn(&rt);
-        let want = expected(offs, progress, missing, start, len);
+        let want = expected(priorities, progress, missing, start, len);
         let shown: Vec<Option<Wanted>> =
             menu.iter().map(|i| i.as_ref().map(|(l, h, c)| (l.as_str(), h.clone(), *c))).collect();
         prop_assert_eq!(shown, want);
-        prop_assert!(has_title(&rt, "Priority"), "the priorities sit under their title");
+        // The priorities are one item, its submenu the four words with the common one checked.
+        let all = |p: Priority| priorities[start..start + len].iter().all(|o| *o == p);
+        open_priority_sub(&mut rt);
+        let want: Vec<(String, bool)> = Priority::ALL.map(|p| (client::display::priority(p).to_owned(), all(p))).to_vec();
+        prop_assert_eq!(priority_sub(&rt), want);
         // Each hint is the one the table shows for the item's command.
         for (label, hint, _) in menu.iter().flatten() {
             let command = match label.as_str() {
@@ -205,16 +462,13 @@ proptest! {
             let shown_for = command.map(shortcuts::hint);
             prop_assert_eq!(hint.as_deref(), shown_for.as_deref(), "{}", label);
         }
-        // The title isn't something to pick.
-        let picked = rt.elements().iter().filter(|e| e.role == "menuitem" && e.label.as_deref() == Some("Priority")).count();
-        prop_assert_eq!(picked, 0);
     }
 
     /// Each item with a hint does the same picked as keyed (with the file list focused): the same
     /// commands, for the torrent's files, and the same call to Finder.
     #[test]
     fn every_hint_the_file_menu_shows_runs_its_item(
-        offs in any::<[bool; 3]>(),
+        priorities in priorities(),
         missing in prop::option::weighted(0.3, 0..3usize),
         (start, len) in selection(),
         which in 0..3usize,
@@ -222,7 +476,7 @@ proptest! {
         let command = [OnTorrents::Open, OnTorrents::Reveal, OnTorrents::Delete][which];
         let label = ["Open", REVEAL, "Move to Trash"][which];
         let effect = |keyed: bool| {
-            let service = album(offs, [false; 3], missing);
+            let service = album_of(priorities, [false; 3], missing);
             let probe = service.probe();
             let mut rt = selected(service, start, len);
             let shown = Shown::default();
@@ -316,7 +570,7 @@ fn the_file_menu_offers_open_and_reveal_only_for_a_file_on_disk_now() {
     right_click_file(&mut rt, 1);
     assert!(!labels(&rt).iter().any(|l| l == "Open"), "gone: {:?}", labels(&rt));
     assert!(labels(&rt).contains(&REVEAL.to_owned()), "its folder is shown instead (`tests::reveal_destination`)");
-    assert!(labels(&rt).contains(&"Normal".to_owned()), "the rest stays");
+    assert!(labels(&rt).contains(&"Priority".to_owned()), "the rest stays");
     close(&mut rt);
 
     rt.key(shortcuts::keys(OnTorrents::Open)[0].event());
@@ -385,7 +639,7 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_the_old_co
     right_click_file(&mut rt, 0);
     let menu: Vec<String> = drawn(&rt).into_iter().flatten().map(|(label, ..)| label).collect();
     // Placed elsewhere, it would only change where its torrent looks for it (#358).
-    assert_eq!(menu, [REVEAL, "Rename…", "Move to Folder…", "Normal", "Off"], "nothing to trash or open, its folder to show");
+    assert_eq!(menu, [REVEAL, "Rename…", "Move to Folder…", "Priority"], "nothing to trash or open, its folder to show");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
     tap(&mut rt, "files/viewport/rows/0/priority");

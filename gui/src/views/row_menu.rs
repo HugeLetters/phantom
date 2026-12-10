@@ -37,7 +37,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
         .filter_map(|(i, e)| match e {
             Entry::Choice { .. } | Entry::Disabled { .. } => Some((i, false)),
             Entry::Sub { .. } => Some((i, true)),
-            Entry::Title(_) | Entry::Separator => None,
+            Entry::Separator => None,
         })
         .collect();
     ui.context_menu(

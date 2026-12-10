@@ -47,7 +47,7 @@ fn main_menu(s: &Phantom) -> Vec<(String, bool)> {
                 Entry::Choice { id, .. } => out.push((id.to_string(), true)),
                 Entry::Disabled { id, .. } => out.push((id.to_string(), false)),
                 Entry::Sub { id, entries, .. } if id.starts_with("menu:Torrent") => leaves(entries, out),
-                Entry::Sub { .. } | Entry::Title(_) | Entry::Separator => {}
+                Entry::Sub { .. } | Entry::Separator => {}
             }
         }
     }
@@ -64,7 +64,7 @@ fn row(s: &Phantom) -> Vec<(String, bool)> {
         .filter_map(|e| match e {
             Entry::Choice { id, .. } | Entry::Sub { id, .. } => Some((id.to_string(), true)),
             Entry::Disabled { id, .. } => Some((id.to_string(), false)),
-            Entry::Title(_) | Entry::Separator => None,
+            Entry::Separator => None,
         })
         .collect()
 }

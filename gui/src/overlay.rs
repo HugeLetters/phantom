@@ -127,6 +127,7 @@ pub fn open_menu(s: &mut Phantom, open: menu::Open) {
     opening(s, Overlay::Menu);
     // A menu opens with its Move to ▸ closed.
     s.screen.move_sub = None;
+    s.screen.priority_sub = false;
     s.menu = s.menu.then(menu::Event::Open(open));
 }
 

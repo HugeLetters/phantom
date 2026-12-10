@@ -47,8 +47,6 @@ pub enum Entry {
         entries: Vec<Entry>,
         open: bool,
     },
-    /// A section title: not clickable, not focusable.
-    Title(String),
     Separator,
 }
 
@@ -151,7 +149,6 @@ impl Ui {
         };
         for entry in entries {
             menu = match entry {
-                Entry::Title(title) => menu.group_label(title),
                 Entry::Separator => menu.separator(),
                 item => menu.item(self.menu_item(item, with_gutter, &on_pick, on_sub.as_ref())),
             };
@@ -175,7 +172,7 @@ impl Ui {
             Entry::Choice { id, label, icon, .. } | Entry::Sub { id, label, icon, .. } | Entry::Disabled { id, label, icon, .. } => {
                 (id.clone(), label.clone(), *icon)
             }
-            Entry::Title(_) | Entry::Separator => unreachable!("not an item"),
+            Entry::Separator => unreachable!("not an item"),
         };
         let pick = on_pick.clone();
         let mut item = MenuItem::new(label).on_select_tx(move |s: &mut S, tx: &mut Tx| pick(s, &id, tx));
@@ -215,7 +212,6 @@ impl Ui {
                 let sub = entries
                     .into_iter()
                     .map(|e| match e {
-                        Entry::Title(title) => MenuEntry::Label(title),
                         Entry::Separator => MenuEntry::Separator,
                         item => MenuEntry::item(self.menu_item(item, sub_gutter, on_pick, on_sub)),
                     })
@@ -229,7 +225,7 @@ impl Ui {
                     None => item,
                 }
             }
-            Entry::Title(_) | Entry::Separator => unreachable!("not an item"),
+            Entry::Separator => unreachable!("not an item"),
         }
     }
 
@@ -254,7 +250,6 @@ impl Ui {
             Entry::Disabled { label, hint, .. } => item(label, hint),
             // Its chevron at the right edge, the width of a key's gap and a glyph.
             Entry::Sub { label, .. } => item(label, &None) + GAP + 16.0,
-            Entry::Title(title) => 24.0 + measure(title, k.ty.small_medium),
             Entry::Separator => 0.0,
         });
         // A point to spare, as widths round.
@@ -281,11 +276,45 @@ impl Ui {
         on_close: impl Fn(&mut S) + 'static,
         layer: &mut Vec<El>,
     ) {
+        self.context_menu_with(key, at, window, entries, on_pick, None, on_close, layer);
+    }
+
+    /// [`Ui::context_menu`] whose submenus the kit opens and closes, as a [`Ui::pull_down`]'s do: by the
+    /// pointer resting on their row, by → / Return and ← / Escape, flipping to the left where there's
+    /// no room on the right. `on_sub` hears a submenu's id and whether it's to be open, which the
+    /// next frame's entries say back (`Entry::Sub::open`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn context_menu_subs<S: 'static>(
+        &self,
+        key: &'static str,
+        at: Option<(f32, f32)>,
+        window: Option<(f32, f32)>,
+        entries: Vec<Entry>,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_sub: impl Fn(&mut S, &str, bool) + 'static,
+        on_close: impl Fn(&mut S) + 'static,
+        layer: &mut Vec<El>,
+    ) {
+        self.context_menu_with(key, at, window, entries, on_pick, Some(std::rc::Rc::new(on_sub)), on_close, layer);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn context_menu_with<S: 'static>(
+        &self,
+        key: &'static str,
+        at: Option<(f32, f32)>,
+        window: Option<(f32, f32)>,
+        entries: Vec<Entry>,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
+        on_sub: Option<OnSub<S>>,
+        on_close: impl Fn(&mut S) + 'static,
+        layer: &mut Vec<El>,
+    ) {
         let at = at.map(|(x, y)| match window {
             Some((_, h)) => (x, y.min(h - EDGE - menu_height(&entries)).max(EDGE)),
             None => (x, y),
         });
-        let anchor = self.menu(key, el(), at.map(|(x, y)| At::Point(x, y)), entries, on_pick, on_close, layer);
+        let anchor = self.built_menu(MIN_WIDTH, key, el(), at.map(|(x, y)| At::Point(x, y)), entries, on_pick, on_sub, on_close, layer);
         layer.push(anchor);
     }
 }
@@ -297,7 +326,7 @@ pub fn gutter(entries: &[Entry]) -> bool {
     entries.iter().any(|e| match e {
         Entry::Choice { icon, checked, .. } | Entry::Disabled { icon, checked, .. } => icon.is_some() || checked.is_some(),
         Entry::Sub { icon, .. } => icon.is_some(),
-        Entry::Title(_) | Entry::Separator => false,
+        Entry::Separator => false,
     })
 }
 

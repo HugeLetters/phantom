@@ -278,7 +278,7 @@ fn the_main_menus_torrent_menu_shows_the_row_menus_icons() {
                 Entry::Choice { id, icon, .. } | Entry::Disabled { id, icon, .. } | Entry::Sub { id, icon, .. } => {
                     Some((id.to_string(), *icon))
                 }
-                Entry::Title(_) | Entry::Separator => None,
+                Entry::Separator => None,
             })
             .collect()
     };

@@ -825,9 +825,11 @@
     Rename…  None Some(Rename) None  #rename
     Move to Folder…  None Some(MoveTo) None  #move-to-folder
     —
-    [Priority]
-    Normal  None Some(Check) Some(true)  #priority-normal
-    Off  None None Some(false)  #priority-off
+    Priority ▸ None open: false  #priority-sub
+        High  None None Some(false)  #priority-high
+        Normal  None Some(Check) Some(true)  #priority-normal
+        Low  None None Some(false)  #priority-low
+        Off  None None Some(false)  #priority-off
     —
     Move to Trash  Some("⌘⌫") Some(Trash) None  #trash
  keys (torrent list):
@@ -871,7 +873,9 @@
     Torrents | Delete torrent (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     Files | Rename… | None | Some(Rename) | None | None | choices: false | Action(Files(Rename))
     Files | Move to Folder… | None | Some(MoveTo) | None | None | choices: false | Action(Files(MoveToFolder))
+    Files | Priority: High | None | None | None | None | choices: false | Action(Files(Priority(High)))
     Files | Priority: Normal | None | None | None | None | choices: false | Action(Files(Priority(Normal)))
+    Files | Priority: Low | None | None | None | None | choices: false | Action(Files(Priority(Low)))
     Files | Priority: Off | None | None | None | None | choices: false | Action(Files(Priority(Off)))
     Files | Move to Trash | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Files(MoveToTrash))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))

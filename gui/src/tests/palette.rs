@@ -52,7 +52,7 @@ fn drawn_rows(rt: &Runtime<Phantom>, only_commands: bool) -> Vec<(String, Option
             // Every command has its icon but the priorities, which have none (the file menu marks the
             // current one with a check).
             let icon = elements.iter().any(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("icon"));
-            let priority = matches!(row.label.as_deref(), Some("Priority: Normal" | "Priority: Off"));
+            let priority = matches!(row.label.as_deref(), Some("Priority: High" | "Priority: Normal" | "Priority: Low" | "Priority: Off"));
             // A setting or a choice has none: its place and value take the room.
             let setting = elements.iter().any(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("place"));
             if !setting && settings_at.is_none_or(|y| row.rect[1] < y) {
@@ -236,7 +236,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         .collect();
     drop(elements);
     let wording: Vec<&str> = file_menu.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Normal", "Off", "Move to Trash"]);
+    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Priority", "Move to Trash"]);
     press(&mut rt, Key::Escape);
 
     cmd_p(&mut rt);
@@ -246,14 +246,28 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
     // The palette has no heading over the priorities, so each item names what it sets.
     let in_palette: Vec<(String, Option<String>)> = file_menu
         .iter()
-        .map(|(l, k)| (if matches!(l.as_str(), "Normal" | "Off") { format!("Priority: {l}") } else { l.clone() }, k.clone()))
+        .flat_map(|(l, k)| match l.as_str() {
+            // The menu's Priority ▸ is the palette's four.
+            "Priority" => ["High", "Normal", "Low", "Off"].map(|p| (format!("Priority: {p}"), None)).to_vec(),
+            _ => vec![(l.clone(), k.clone())],
+        })
         .collect();
     assert_eq!(files, in_palette, "the file commands, as the file menu has them but for the priorities, before the app's");
-    for query in ["priority", "normal", "off"] {
+    // Each priority is found by its own word, and "priority" finds all four; "high" is no longer a
+    // word for Normal.
+    let priorities = ["Priority: High", "Priority: Normal", "Priority: Low", "Priority: Off"];
+    for (query, wanted) in [
+        ("priority", &priorities[..]),
+        ("high", &priorities[..1]),
+        ("normal", &priorities[1..2]),
+        ("low", &priorities[2..3]),
+        ("off", &priorities[3..]),
+    ] {
         type_text(&mut rt, query);
         let found = labels(&rt);
-        assert!(found.iter().any(|l| l == "Priority: Normal") || query == "off", "{query:?} finds Priority: Normal: {found:?}");
-        assert!(found.iter().any(|l| l == "Priority: Off") || query == "normal", "{query:?} finds Priority: Off: {found:?}");
+        for p in priorities {
+            assert_eq!(found.iter().any(|l| l == p), wanted.contains(&p), "{query:?} and {p:?}: {found:?}");
+        }
         for _ in query.chars() {
             press(&mut rt, Key::Backspace);
         }
