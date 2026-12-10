@@ -887,7 +887,9 @@ impl Pack {
                 continue;
             }
             let (matches, other, empty) = disk[f].read();
-            let own = !other && (noted[f].names(inodes[f]) || matches || empty);
+            // A read earlier in the step (`Note::Read`) names the file at its path, as the note it becomes.
+            let named = noted[f] == Note::Read || noted[f].names(inodes[f]);
+            let own = !other && (named || matches || empty);
             self.noted[f] = if own { Note::Read } else { Note::None };
             if !own && !self.off[f] {
                 self.dont_match.insert(f);
@@ -8919,6 +8921,39 @@ fn a_place_finished_at_the_start_after_another_beside_the_persons_file() {
             Place { id: 1, files: vec![0], choice: None },
         ]),
         PlaceCrashed { id: 1, files: vec![1], once_moved: true },
+    ]);
+}
+
+/// #773 cause 6 (`cc 216dc38f…`): a Place a crash cut short once its files were in place, of a file
+/// Phantom made (sparse) at a torrent that doesn't match. The model judged the torrent twice in the step
+/// (the Place's add-back, then the start's check), and the second forgot the note the first had just
+/// read (`Note::Read`), so it had Phantom's own file as the person's. A rename keeps a note (rule 1):
+/// a Delete takes it.
+#[test]
+fn a_place_finished_at_the_start_keeps_the_note_of_a_file_phantom_made() {
+    use Step::*;
+    replay(&[
+        DeleteFile { pack: 0, file: 0 },
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 1 }, Kill]),
+        PlaceCrashed { id: 0, files: vec![0], once_moved: true },
+    ]);
+}
+
+/// #773 cause 7 (`cc 8c4d87bc…`): ⌘Z on a Place whose torrent isn't in the list (its Remove's undo was
+/// refused, its destination gone) is refused. The engine judged the record's map of a torrent it doesn't
+/// have as empty, so the Place's files were "back already" and the undo answered done.
+#[test]
+fn an_undo_of_a_place_whose_torrent_isnt_listed_is_refused() {
+    use Step::*;
+    replay(&[
+        Add { pack: None, paused: false },
+        Add { pack: Some(0), paused: true },
+        Place { id: 1, files: vec![2], choice: None },
+        Burst(vec![Edit { pack: 0, file: 0 }, DestinationGone { pack: 0 }]),
+        Selection { delete: false, ids: vec![0, 1] },
+        Undo,
+        Undo,
     ]);
 }
 

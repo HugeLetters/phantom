@@ -225,10 +225,11 @@ impl Actor {
             return self.start_rename(id, name, None, super::moving::StepOf::Undo { seq, of, entry }).await;
         }
         // A Place's places them back, as a Place does (#358), from wherever they are (#1032), judged
-        // on the record's map, not the disk: one whose files are there already is done.
+        // on the record's map, not the disk: one whose files are there already is done. A torrent not in
+        // the list has no map: the Place refuses it.
         if let Back::Placed { was } = &entry.back {
-            let layout = self.torrents.get(&id).map(|t| t.record.layout.clone()).unwrap_or_default();
-            if was.iter().all(|(i, p)| layout.get(i) == p.as_ref()) {
+            let layout = self.torrents.get(&id).map(|t| &t.record.layout);
+            if layout.is_some_and(|layout| was.iter().all(|(i, p)| layout.get(i) == p.as_ref())) {
                 return self.undo_ended(seq, id, Ok((entry.undoable(of), Vec::new())));
             }
             let was = was.clone();
