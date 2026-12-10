@@ -31,11 +31,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
+        uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: scripts/check-crate-map.sh
@@ -50,11 +46,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
+        uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -143,11 +135,7 @@ jobs:
         if: steps.scope.outputs.run == 'true'
       - name: System packages
         if: steps.scope.outputs.run == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libxkbcommon-x11-dev libfontconfig1-dev libvulkan-dev mesa-vulkan-drivers libssl-dev pkg-config
+        uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
         if: steps.scope.outputs.run == 'true'
       - uses: taiki-e/install-action@v2
