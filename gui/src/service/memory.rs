@@ -1136,7 +1136,7 @@ impl MemoryService {
         if matches!(m.librqbit, Pretend::Checking { .. }) {
             return None;
         }
-        let found = files.iter().filter(|f| f.priority == Priority::Normal).map(|f| {
+        let found = files.iter().filter(|f| f.priority.gets()).map(|f| {
             let file =
                 Expected { index: f.index, path: f.path.clone(), size_bytes: f.size_bytes, progress_bytes: f.progress_bytes.unwrap_or(0) };
             // One the pretend disk had is the torrent's, open for writing as the engine's are.
@@ -1328,7 +1328,7 @@ impl MemoryService {
                 // The pretend disk has no pieces: a file had any of is had whole or not at all, as one
                 // piece standing for them all. The torrent's own holds it; the person's holds other bytes.
                 let found = lifecycle::gate::Found { matches: !theirs && f.progress_bytes > Some(0), other: theirs, shared: false };
-                let read = lifecycle::gate::Read { gets: f.priority == Priority::Normal, missing: missing.contains(&f.index), at, found };
+                let read = lifecycle::gate::Read { gets: f.priority.gets(), missing: missing.contains(&f.index), at, found };
                 (f.index, read)
             })
             .collect()
@@ -1344,7 +1344,7 @@ impl MemoryService {
         if let Some(progress) = shown {
             sync(t, files, progress);
         }
-        let normal = || files.iter().filter(|f| f.priority == Priority::Normal);
+        let normal = || files.iter().filter(|f| f.priority.gets());
         let complete = normal().all(|f| f.progress_bytes == Some(f.size_bytes));
         // Not listed while it's leaving: as it was.
         let Some(status) = m.state.status(complete) else { return };
@@ -1419,7 +1419,7 @@ impl MemoryService {
         let state = shown.or(m.map(|m| &m.state));
         let (missing, theirs) = (self.missing(id), self.mismatched(id));
         let had = |f: &File| f.progress_bytes.unwrap_or(0);
-        let normal: u64 = files.iter().filter(|f| f.priority == Priority::Normal).map(had).sum();
+        let normal: u64 = files.iter().filter(|f| f.priority.gets()).map(had).sum();
         let check = match (state, m.map(|m| m.librqbit)) {
             (Some(s), Some(Pretend::Checking { .. })) if s.status(false) == Some(Status::Checking) => {
                 counting::Check::UnderWay { checked: normal }
@@ -1484,7 +1484,7 @@ impl MemoryService {
             if t.status == Status::Downloading {
                 let files = self.files.entry(t.id).or_default();
                 let mut got = (t.download_bytes_per_sec as f64 * dt) as u64;
-                for f in files.iter_mut().filter(|f| f.priority == Priority::Normal) {
+                for f in files.iter_mut().filter(|f| f.priority.gets()) {
                     let had = f.progress_bytes.get_or_insert(0);
                     let more = got.min(f.size_bytes - *had);
                     *had += more;
@@ -1603,7 +1603,7 @@ impl MemoryService {
                 // Normal again, one not on disk is made there and downloaded from nothing (#276), as
                 // the engine's; not one missing, which vanished while it was Normal.
                 let missing = self.missing(id);
-                if let (Priority::Normal, Some(m), Some(all)) = (priority, self.machines.get_mut(&id), self.files.get_mut(&id))
+                if let (true, Some(m), Some(all)) = (priority.gets(), self.machines.get_mut(&id), self.files.get_mut(&id))
                     && m.unavailable.is_none()
                 {
                     for f in all.iter_mut().filter(|f| files.contains(&f.index) && !missing.contains(&f.index)) {
@@ -1918,7 +1918,7 @@ impl MemoryService {
         let Some(m) = self.machines.get(&id).filter(|_| same) else { return Err(proto::CantUndo::NotInList) };
         let off = |i: usize| self.files.get(&id).into_iter().flatten().any(|f| f.index == i && f.priority == Priority::Off);
         let theirs = |i: usize| m.theirs.contains(&i) && m.on_disk.get(&i).is_some_and(Option::is_some);
-        if previous.iter().any(|&(i, p)| p == Priority::Normal && off(i) && theirs(i)) {
+        if previous.iter().any(|&(i, p)| p.gets() && off(i) && theirs(i)) {
             return Err(proto::CantUndo::Changed);
         }
         for priority in [Priority::Off, Priority::Normal] {
@@ -2104,7 +2104,7 @@ fn file_stamp(n: u64, f: &File) -> Stamp {
 
 /// The torrent's Size and Full size, from its files, and its `progress` as counted.
 fn sync(t: &mut TorrentInfo, files: &[File], progress: Option<u64>) {
-    let normal = || files.iter().filter(|f| f.priority == Priority::Normal);
+    let normal = || files.iter().filter(|f| f.priority.gets());
     t.content = Some(Content {
         size_bytes: normal().map(|f| f.size_bytes).sum(),
         progress_bytes: progress,

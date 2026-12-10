@@ -804,7 +804,7 @@ impl Actor {
         }
         let record = &torrent.record;
         let folder = record.output_folder()?;
-        let getting = files(record, &[], &BTreeSet::new()).into_iter().filter(|f| f.priority == Priority::Normal);
+        let getting = files(record, &[], &BTreeSet::new()).into_iter().filter(|f| f.priority.gets());
         Some((&record.destination, getting.map(|f| (folder.join(&f.path), f.size_bytes)).collect()))
     }
 
@@ -2646,7 +2646,7 @@ impl Actor {
         let normal: BTreeSet<usize> = files
             .iter()
             .map(|f| (f.index, if indices.contains(&f.index) { priority } else { f.priority }))
-            .filter(|(_, p)| *p == Priority::Normal)
+            .filter(|(_, p)| p.gets())
             .map(|(i, _)| i)
             .collect();
         // What librqbit wrote of the files is theirs as it left them, before any is set Off: rule 6 reads a
@@ -2661,8 +2661,8 @@ impl Actor {
         // A stubbed one's stub goes (rule 6): it's its file at its own path again, whatever's there, and
         // librqbit's storage reads it there once it's added again, checked: one of the person's there
         // is a changed file, Files don't match. One just put back by an undo is checked by the undo.
-        let unstubbed = if priority == Priority::Normal { self.unstub(id, &was_off) } else { BTreeSet::new() };
-        let mut checks = priority == Priority::Normal && self.normal_again(id, &was_off, back);
+        let unstubbed = if priority.gets() { self.unstub(id, &was_off) } else { BTreeSet::new() };
+        let mut checks = priority.gets() && self.normal_again(id, &was_off, back);
         if !unstubbed.is_empty() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
             torrent.unstubbed.extend(unstubbed.iter().copied());
@@ -3408,7 +3408,7 @@ fn expected(torrent: &Torrent) -> Vec<Expected> {
     };
     had_of(&torrent.record, &had)
         .into_iter()
-        .filter(|f| f.priority == Priority::Normal)
+        .filter(|f| f.priority.gets())
         .map(|f| Expected {
             index: f.index,
             path: paths[f.index].clone(),
@@ -3476,7 +3476,7 @@ fn torrent_info(id: TorrentId, t: &Torrent, priorities: &BTreeMap<usize, Priorit
     // spill into neighbouring files that may be Off.
     let mut files = files(&t.record, &stats.file_progress, &missing(&t.lifecycle.phase));
     shown_as(&mut files, priorities);
-    let size_bytes = files.iter().filter(|f| f.priority == Priority::Normal).map(|f| f.size_bytes).sum();
+    let size_bytes = files.iter().filter(|f| f.priority.gets()).map(|f| f.size_bytes).sum();
     let status = lifecycle.status(stats.finished)?;
     // Shown as commands waiting for it will leave it (#190): its rates and progress are of that too.
     let progress_bytes = shown_had(t, lifecycle, &mut files).bytes();
@@ -3523,8 +3523,7 @@ impl Polled {
     /// What librqbit last said of `record`'s torrent, before it has it again: it `had` this of each
     /// file (as the service stopped), and is finished once it has every file it gets.
     fn kept(record: &Record, had: Vec<u64>) -> Self {
-        let finished =
-            !had.is_empty() && had_of(record, &had).iter().all(|f| f.priority == Priority::Off || f.progress_bytes >= Some(f.size_bytes));
+        let finished = !had.is_empty() && had_of(record, &had).iter().all(|f| !f.priority.gets() || f.progress_bytes >= Some(f.size_bytes));
         Self { finished, file_progress: had, ..Self::default() }
     }
 
