@@ -9,7 +9,9 @@
 //! thread, so a drawing is drawn and written by a thread of its own ([`write_drawn`]), one write
 //! at a time, the newest asked for winning (a pick on the main thread that comes after it
 //! counts as newer). What was written is remembered by a hash of the drawing
-//! ([`super::drawn_bundle_id`]).
+//! ([`super::drawn_bundle_id`]), saved in `gui.json` by the main thread alone: the writer reports
+//! what it wrote ([`save_pending`]), and one the app quits before saving is just written again at the
+//! next launch.
 //! When the effective Appearance changes only the Dock swaps a pair's sides: the bundle keeps the
 //! side from launch or the last icon change, since each write is a stall of some 50-100 ms that
 //! rewrites the signed bundle. Run outside a bundle (`cargo run`), nothing happens.
@@ -101,6 +103,21 @@ fn drawn_id(svg: &str) -> String {
     format!("drawn\n{svg}")
 }
 
+/// How long the bundle waits to hear of the drawings after launch, in seconds.
+const DRAWINGS_WAIT: i64 = 5;
+
+/// The wait for [`drawn`] is over: with none reported, there are none to show.
+fn drawings_unreported() {
+    let waiting = STATE.with_borrow_mut(|state| {
+        let state = state.as_mut().filter(|state| !state.drawn_known)?;
+        state.drawn_known = true;
+        Some(())
+    });
+    if waiting.is_some() {
+        apply(Bundle::Write);
+    }
+}
+
 /// How many pixels a drawing is drawn at for the Dock.
 const DRAWN_PX: u32 = 1024;
 
@@ -117,6 +134,29 @@ thread_local! {
 static NEWEST: AtomicU64 = AtomicU64::new(0);
 /// Held by whoever writes the bundle's icon, so there's one write at a time.
 static WRITING: Mutex<()> = Mutex::new(());
+
+/// What the writer thread wrote and the main thread has yet to save in `gui.json` ([`save_pending`]);
+/// `gui.json` is only ever written from the main thread, so a setting changed there is never lost to a
+/// read-modify-write racing on another thread. Until saved, a write on any thread counts it as
+/// remembered.
+static PENDING: Mutex<Option<(PathBuf, Written)>> = Mutex::new(None);
+
+/// Saves what the writer thread reported, if anything. Main thread only.
+pub(crate) fn save_pending() {
+    let pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some((gui_json, written)) = pending {
+        file::keep_logged_at(&gui_json, WRITTEN, Some(&written));
+    }
+}
+
+/// What Phantom last wrote: the writer's, not yet saved, else `gui.json`'s.
+fn written_at(gui_json: &Path) -> Option<Written> {
+    let pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    match pending {
+        Some((path, written)) if path == gui_json => Some(written),
+        _ => file::read_at(gui_json, WRITTEN),
+    }
+}
 
 /// Asks for a write: what [`ahead`] is later asked about.
 pub(crate) fn ask() -> u64 {
@@ -144,6 +184,9 @@ define_class!(
             guarded(|| {
                 STATE.with_borrow_mut(|state| state.as_mut().map(|state| state.launched = true));
                 apply(Bundle::Write);
+                // Settings reports the drawings on its first frame; if it never does (nothing to show
+                // yet), the bundle is written as it stands rather than never.
+                main_thread::run_after(DRAWINGS_WAIT, || guarded(drawings_unreported));
                 let Some(mtm) = MainThreadMarker::new() else { return };
                 let key = NSString::from_str("effectiveAppearance");
                 // SAFETY: the observer implements the KVO callback and lives for the process; no context.
@@ -398,6 +441,21 @@ mod main_thread {
         work();
     }
 
+    #[link(name = "System", kind = "dylib")]
+    unsafe extern "C" {
+        fn dispatch_time(when: u64, delta: i64) -> u64;
+        fn dispatch_after_f(when: u64, queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+    }
+
+    /// `work` runs on the main thread after `seconds`.
+    pub fn run_after(seconds: i64, work: impl FnOnce() + Send + 'static) {
+        let work: Box<Work> = Box::new(Box::new(work));
+        // SAFETY: as `run`; `DISPATCH_TIME_NOW` is 0.
+        unsafe {
+            dispatch_after_f(dispatch_time(0, seconds * 1_000_000_000), &raw const _dispatch_main_q, Box::into_raw(work).cast(), trampoline)
+        };
+    }
+
     /// `work` runs on the main thread, later.
     pub fn run(work: impl FnOnce() + Send + 'static) {
         let work: Box<Work> = Box::new(Box::new(work));
@@ -431,28 +489,57 @@ fn guarded(f: impl FnOnce()) {
 
 /// Sets, keeps or resets the bundle's custom icon, remembering in the `gui.json` at `gui_json` the
 /// one Phantom wrote.
+/// Main thread: it saves in `gui.json` itself.
 pub(crate) fn update_bundle(gui_json: &Path, bundle: &Path, target: Option<&Icon>, image: Option<&NSImage>) {
-    write_bundle(gui_json, bundle, target.map(|icon| icon.id.as_str()), || image);
+    save_pending();
+    write_bundle(gui_json, bundle, target.map(|icon| icon.id.as_str()), || image, Keep::Here);
 }
 
 /// [`update_bundle`] for a drawing: `svg`, drawn at each size ([`drawn_icon`]) only if it's to be
-/// written, since a drawing already on the bundle is left. Safe on any thread.
+/// written, since a drawing already on the bundle is left. Off the main thread: what it wrote is
+/// left for the main thread to save in `gui.json` ([`Keep::Later`]).
 pub(crate) fn update_bundle_drawn(gui_json: &Path, bundle: &Path, svg: &str) {
-    write_bundle(gui_json, bundle, Some(&drawn_bundle_id(svg)), || drawn_icon(svg));
+    write_bundle(gui_json, bundle, Some(&drawn_bundle_id(svg)), || drawn_icon(svg), Keep::Later);
+}
+
+/// Where what was written is remembered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    /// In `gui.json`, now: the main thread.
+    Here,
+    /// By the main thread, soon ([`PENDING`]).
+    Later,
 }
 
 /// Sets, keeps or resets the bundle's custom icon: `id` names the icon to show, `image` makes it
 /// when it's to be written; `None` is the bundle's own.
-fn write_bundle<I: Deref<Target = NSImage>>(gui_json: &Path, bundle: &Path, id: Option<&str>, image: impl FnOnce() -> Option<I>) {
+fn write_bundle<I: Deref<Target = NSImage>>(
+    gui_json: &Path,
+    bundle: &Path,
+    id: Option<&str>,
+    image: impl FnOnce() -> Option<I>,
+    keep: Keep,
+) {
     let data = custom_icon_data(bundle);
     let current = std::fs::read(&data).ok().map(|bytes| fingerprint(&bytes));
-    let written: Option<Written> = file::read_at(gui_json, WRITTEN);
+    let written = written_at(gui_json);
     let saved = match bundle_step(id, current, written.as_ref()) {
         BundleStep::Leave => return,
         BundleStep::Set(id) => {
             let Some(image) = image() else { return eprintln!("phantom: the app icon {id} can't be drawn for {}", bundle.display()) };
             set_bundle_icon(bundle, Some(&image)).then(|| match std::fs::read(&data) {
-                Ok(bytes) => file::keep_at(gui_json, WRITTEN, Some(&Written { id: id.to_owned(), fingerprint: fingerprint(&bytes) })),
+                Ok(bytes) => {
+                    let written = Written { id: id.to_owned(), fingerprint: fingerprint(&bytes) };
+                    match keep {
+                        Keep::Here => file::keep_at(gui_json, WRITTEN, Some(&written)),
+                        Keep::Later => {
+                            *PENDING.lock().unwrap_or_else(PoisonError::into_inner) = Some((gui_json.to_owned(), written));
+                            // If the app quits first, the next launch writes the icon again.
+                            main_thread::run(|| guarded(save_pending));
+                            Ok(())
+                        }
+                    }
+                }
                 // Not remembered, so the next launch writes it again rather than mistaking it for the user's.
                 Err(e) => {
                     eprintln!("phantom: can't read back the icon written to {}: {e}", bundle.display());

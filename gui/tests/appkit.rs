@@ -34,7 +34,11 @@ fn main() {}
 #[cfg(target_os = "macos")]
 fn main() {
     assert!(objc2::MainThreadMarker::new().is_some(), "not on the main thread");
-    let tests: [(&str, fn()); 10] = [
+    let tests: [(&str, fn()); 11] = [
+        (
+            "a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread",
+            macos::a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread,
+        ),
         (
             "a_drawing_is_written_off_the_main_thread_and_remembered_by_its_hash",
             macos::a_drawing_is_written_off_the_main_thread_and_remembered_by_its_hash,
@@ -60,7 +64,7 @@ fn main() {
 mod macos {
     use std::path::{Path, PathBuf};
 
-    use crate::app_icon::appkit::{image, set_bundle_icon, update_bundle, update_bundle_drawn};
+    use crate::app_icon::appkit::{image, save_pending, set_bundle_icon, update_bundle, update_bundle_drawn};
     use crate::app_icon::{Icon, WRITTEN, Written, custom_icon_data, drawn_bundle_id};
 
     fn icon(id: &str) -> Icon {
@@ -190,6 +194,7 @@ mod macos {
         let write = |svg: String| {
             let (gui_json, app) = (gui_json.clone(), bundle.0.clone());
             std::thread::spawn(move || update_bundle_drawn(&gui_json, &app, &svg)).join().unwrap();
+            save_pending();
         };
         let modified = || std::fs::metadata(custom_icon_data(&bundle.0)).unwrap().modified().unwrap();
         let remembered = || crate::settings::file::read_at::<Written>(&gui_json, WRITTEN).expect("remembered");
@@ -219,6 +224,39 @@ mod macos {
         assert!(set_bundle_icon(&bundle.0, image(&icon("full-moon").bytes).as_deref()));
         update_bundle(&gui_json, &bundle.0, None, None);
         assert!(bundle.has_custom_icon(), "not Phantom's to remove");
+    }
+
+    /// `gui.json` is written from the main thread only: a drawing written on another thread leaves
+    /// the file alone until the main thread saves what was reported, so no change there is lost to
+    /// a read-modify-write racing with it, and a write in between counts the report as remembered.
+    pub fn a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread() {
+        use crate::settings::file::{keep_at, read_at};
+        let bundle = Bundle::new("race");
+        let gui_json = bundle.0.parent().unwrap().join("gui.json");
+        keep_at(&gui_json, "look_preset", Some(&1)).unwrap();
+        let before = std::fs::read(&gui_json).unwrap();
+        let (json, app) = (gui_json.clone(), bundle.0.clone());
+        std::thread::spawn(move || {
+            for fill in ["#3f7ed0", "#d03f3f", "#3fd05a"] {
+                update_bundle_drawn(&json, &app, &tile(fill));
+            }
+        })
+        .join()
+        .unwrap();
+        assert_eq!(std::fs::read(&gui_json).unwrap(), before, "the writer thread leaves gui.json alone");
+        // Meanwhile the main thread changes a setting; its change and the report both land.
+        keep_at(&gui_json, "look_preset", Some(&2)).unwrap();
+        save_pending();
+        assert_eq!(read_at::<i32>(&gui_json, "look_preset"), Some(2), "the change isn't lost");
+        assert_eq!(read_at::<Written>(&gui_json, WRITTEN).expect("saved").id, drawn_bundle_id(&tile("#3fd05a")));
+
+        // A pick before the report is saved still sees the drawing as Phantom's own, and resets it.
+        let json = gui_json.clone();
+        let app = bundle.0.clone();
+        std::thread::spawn(move || update_bundle_drawn(&json, &app, &tile("#101010"))).join().unwrap();
+        update_bundle(&gui_json, &bundle.0, None, None);
+        assert!(!bundle.has_custom_icon(), "reset though the report wasn't saved yet");
+        assert!(read_at::<Written>(&gui_json, WRITTEN).is_none());
     }
 
     /// The pictures of the `icns` a bundle's custom icon is stored as (its resource fork), by type,
