@@ -44,8 +44,8 @@
 # one shape rebuilt them all for the next (120-374 s). Left alone: `cargo test` (it has no filter),
 # commands with target, feature or filter flags (--test, --bin, --features, -E...), and any `--workspace`
 # already there. PHANTOM_HEAVY_DRYRUN=1 prints the command that would run and exits.
-# A landing (scripts/land.sh: run from its worktree, land-<PR>) goes first: while one waits, other runs
-# leave it the worker's next free slot.
+# Runs wait for the worker in a queue: landings (scripts/land.sh: run from its worktree, land-<PR>)
+# first, then the longest waiting. scripts/test-heavy-queue.sh checks it.
 # The Mac's slots are only locks (each worktree has its own target/), so there is no warm slot to prefer
 # here; the worker's slots are chosen by affinity (scripts/remote.sh).
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
@@ -57,7 +57,7 @@ main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktr
 # Routing is master's, whatever branch the worktree started from: a copy that differs from the main
 # checkout's hands over to it. The tree it works on is still the caller's (the cwd).
 if [[ -z ${PHANTOM_HEAVY_REEXEC:-} && -n $main && $here != "$main/scripts" && -f $main/scripts/heavy.sh ]] &&
-    ! cmp -s "$0" "$main/scripts/heavy.sh"; then
+    ! { cmp -s "$0" "$main/scripts/heavy.sh" && cmp -s "$here/remote.sh" "$main/scripts/remote.sh"; }; then
     export PHANTOM_HEAVY_REEXEC=1
     exec /bin/bash "$main/scripts/heavy.sh" "$@"
 fi
@@ -230,6 +230,7 @@ worker_url() { # the worker's clone, as a git ssh URL (scp-like: a path relative
 }
 worker_git() { GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=3" git "$@"; }
 cleanup() {
+    [[ -n ${ticket:-} ]] && rm -f "$ticket"
     [[ -n $snap_ref ]] && worker_git push -q "$snap_url" ":$snap_ref" >/dev/null 2>&1
     return 0
 }
@@ -355,23 +356,24 @@ fi
 # The worker comes first for what Linux can run, and busy means waiting; the Mac takes only what
 # Linux can't, or everything when the worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
 # offline worker costs one 3 s probe a minute, not one per run.
-waited=0
-# A landing (scripts/land.sh) that finds every slot busy touches this file at each try, and other runs
-# leave a slot that frees to it while the file is fresh: merges don't queue behind test runs.
-land_file=/tmp/phantom-land.waiting
-landing=
-[[ $PWD =~ /land-[0-9]+$ ]] && landing=yes
+
+# The queue for the worker: a file per waiting run, named by its turn (0 for a landing, else 1; when
+# it came; its pid). Each run touches its own every second, so a file untouched for 20 s is a run that
+# was killed, and is passed over. Only the first in turn tries the worker.
+queue=${PHANTOM_HEAVY_QUEUE:-/tmp/phantom-heavy.queue}
+turn=1
+[[ $PWD =~ /land-[0-9]+$ ]] && turn=0
+ticket=$queue/$turn-$(date +%s)-$$
+ahead() { # how many wait ahead of this run
+    local f n=0
+    for f in $(find "$queue" -type f -mtime -20s 2>/dev/null); do
+        [[ $f < $ticket ]] && n=$((n + 1))
+    done
+    echo "$n"
+}
+mkdir -p "$queue"
+said=-60
 while :; do
-    if [[ $use_remote == yes && -z $landing && -n $(find "$land_file" -mtime -20s 2>/dev/null) ]]; then
-        if [[ -n $if_free ]]; then
-            echo "heavy: a landing is waiting for a slot; skipped (--if-free), rely on CI" >&2
-            exit 75
-        fi
-        if ((waited % 60 == 0)); then echo "heavy: a landing goes first (${waited}s)" >&2; fi
-        sleep 5
-        waited=$((waited + 5))
-        continue
-    fi
     busy=
     if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
         if [[ $where != remote && -z $up ]] && ! reachable; then
@@ -386,8 +388,25 @@ while :; do
                 use_remote=no
                 continue
             fi
-            on_remote "$@"
-            rc=$?
+            touch "$ticket"
+            n=$(ahead)
+            if ((n > 0)); then
+                rc=75
+            else
+                # It takes a free slot within a second or two, and its turn ends then; an answer of
+                # "busy" comes sooner, and keeps it.
+                (sleep 4 && rm -f "$ticket") >/dev/null 2>&1 &
+                leave=$!
+                disown
+                on_remote "$@"
+                rc=$?
+                if [[ $rc == 75 ]]; then
+                    kill "$leave" 2>/dev/null
+                    touch "$ticket"
+                else
+                    rm -f "$ticket"
+                fi
+            fi
             case $rc in
             75) busy=yes ;;
             76)
@@ -404,8 +423,14 @@ while :; do
         echo "heavy: no free slot right now; skipped (--if-free), rely on CI" >&2
         exit 75
     fi
-    [[ -z $landing ]] || touch "$land_file"
-    if ((waited % 60 == 0)); then echo "heavy: waiting for a free slot (${waited}s)" >&2; fi
-    sleep 5
-    waited=$((waited + 5))
+    if ((SECONDS >= said + 60)); then
+        said=$SECONDS
+        echo "heavy: waiting for a free slot (${SECONDS}s${busy:+, ${n} ahead})" >&2
+    fi
+    if [[ -n $busy ]]; then
+        # The first in turn asks the worker again every 2 s; the others watch the queue.
+        sleep $((n > 0 ? 1 : 2))
+    else
+        sleep 5
+    fi
 done
