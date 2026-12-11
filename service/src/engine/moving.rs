@@ -41,6 +41,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Progress;
 use super::trash::{self, Trash};
+use crate::platform::Names;
 use crate::platform::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why};
 
 /// How much a copy reads at a time: what it says it copied, and stops, between.
@@ -216,13 +217,6 @@ fn folder(path: &Path) -> Option<Ino> {
     fs::metadata(path).ok().filter(|m| m.is_dir()).map(|m| Ino::of(&m))
 }
 
-/// `name` as the drive compares it ([`crate::platform::normalized`]: in Unicode's composed form,
-/// NFC, on macOS, where a drive that doesn't tell the forms apart, APFS, keeps one name for `é` as
-/// one character and as `e` and an accent).
-pub fn normalized(name: &str) -> String {
-    crate::platform::normalized(name)
-}
-
 /// Whether `a` and `b` are the same folder on disk: through a link, in another case on a drive
 /// that ignores case, with `..`, or as written.
 pub fn same_folder(a: &Path, b: &Path) -> bool {
@@ -341,58 +335,31 @@ pub fn plan(
     Plan { from: from.to_owned(), to: to.to_owned(), staging, renames, within, items: items.collect() }
 }
 
-/// Whether the drive tells `a.txt` from `A.txt`, asked of it: whether `path`, which is there, isn't found
-/// by its name with each letter's case swapped. `None`: not there, or a name with no letter to swap.
-pub fn tells_cases(path: &Path) -> Option<bool> {
-    super::drives::stalls(path);
-    let name = path.file_name()?.to_str()?;
-    let swap = |c: char| if c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() };
-    let swapped: String = name.chars().map(swap).collect();
-    if swapped == name {
-        return None;
-    }
-    let there = ino(path)?;
-    match fs::symlink_metadata(path.with_file_name(swapped)) {
-        Ok(other) => Some(Ino::of(&other) != there),
-        // Not for the file itself gone meanwhile.
-        Err(e) => (e.kind() == std::io::ErrorKind::NotFound && ino(path) == Some(there)).then_some(true),
-    }
-}
-
-/// [`tells_cases`], asked of what's in `folder`; not, with nothing in it to ask about.
-pub fn tells_cases_in(folder: &Path) -> bool {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    entries.into_iter().find_map(|e| tells_cases(&e.path())).unwrap_or(false)
-}
-
-/// `path` as a drive that does, or doesn't, tell cases apart compares it.
-pub fn folded(path: &Path, tells_cases: bool) -> String {
-    let path = path.to_string_lossy();
-    normalized(&if tells_cases { path.into_owned() } else { path.to_lowercase() })
-}
-
-/// Where a folder is ([`folder_place`]): its nearest folder on disk, and the path from there, as a drive
-/// that tells cases apart compares it and as one that doesn't. The same place in another spelling
-/// [is](Place::is) the same.
+/// Where a folder is ([`folder_place`]): its nearest folder on disk, and the path from there. The same place
+/// in another spelling [is](Place::is) the same.
 #[derive(Debug, Clone)]
 pub struct Place {
     near: PathBuf,
-    /// Which folder `near` is, and the rest as a drive that tells no case apart compares it: the same for two
-    /// places that may be one.
+    rest: PathBuf,
+    /// Which folder `near` is, and the rest as the drive that tells the least apart compares it: the same for
+    /// two places that may be one.
     pub key: (Option<Ino>, String),
-    rest: String,
 }
 
 impl Place {
-    /// Whether `other` is the same place: the drive is asked only where they differ by case.
+    fn new(near: &Path, ino: Option<Ino>, rest: PathBuf) -> Place {
+        Place { near: near.to_owned(), key: (ino, Names::default().key(&rest)), rest }
+    }
+
+    /// Whether `other` is the same place: the drive is asked only where they're spelled apart.
     pub fn is(&self, other: &Place) -> bool {
-        self.key == other.key && (self.rest == other.rest || !tells_cases_in(&self.near))
+        let same = || super::drives::names(&self.near).same(&self.rest, &other.rest).is_some();
+        self.key == other.key && (self.rest == other.rest || same())
     }
 
     /// The file `name` in this folder.
     fn file(&self, name: &std::ffi::OsStr) -> Place {
-        let joined = |rest: &str, tells_cases| format!("{rest}/{}", folded(Path::new(name), tells_cases));
-        Place { near: self.near.clone(), key: (self.key.0, joined(&self.key.1, false)), rest: joined(&self.rest, true) }
+        Place::new(&self.near, self.key.0, self.rest.join(name))
     }
 }
 
@@ -403,10 +370,8 @@ pub fn folder_place(path: &Path) -> Place {
         Some((near, ino)) => (near, Some(ino)),
         None => (Path::new(""), None),
     };
-    let rest = path.strip_prefix(near).unwrap_or(path);
-    Place { near: near.to_owned(), key: (ino, folded(rest, false)), rest: folded(rest, true) }
+    Place::new(near, ino, path.strip_prefix(near).unwrap_or(path).to_owned())
 }
-
 /// The first of `files`' paths in `to` (each with its path inside the destination) that is one of
 /// `others`' (other torrents' files, wherever they are, each with whose it is, which it's returned
 /// with), or whose file is one of theirs: the same

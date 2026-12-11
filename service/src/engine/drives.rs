@@ -21,6 +21,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::platform::Names;
+
 /// How long a question is waited for, and how long a drive is silent before its torrents' destination is
 /// unavailable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +188,16 @@ fn start(drive: PathBuf) -> mpsc::Sender<Job> {
 /// The name librqbit knows `destination`'s drive by: what hangs on one holds up the torrents on it alone (#1135).
 pub fn name(destination: &Path) -> String {
     drive_of(destination).to_string_lossy().into_owned()
+}
+
+/// How the drive of `folder` takes names, asked of it; as one that tells the least apart while it doesn't answer.
+pub fn names(folder: &Path) -> Names {
+    let at = folder.to_owned();
+    ask(folder, move || {
+        stalls(&at);
+        Names::of(&at)
+    })
+    .unwrap_or_default()
 }
 
 /// The drive `destination` is on, as far as can be told without asking it, else the destination itself.

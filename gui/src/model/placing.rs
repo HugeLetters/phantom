@@ -139,8 +139,9 @@ pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) 
 
 /// [`check`], with the index of the file the problem is found for: the first, in index order.
 pub fn check_at(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) -> Result<(), (usize, Refused)> {
-    let part = |p: &str| if tells_cases { p.to_owned() } else { p.to_lowercase() };
-    let folded = |p: &Path| -> Vec<String> { p.components().map(|c| part(&c.as_os_str().to_string_lossy())).collect() };
+    let folded = |p: &Path| -> Vec<String> {
+        p.components().map(|c| proto::layout::folded(&c.as_os_str().to_string_lossy(), tells_cases)).collect()
+    };
     let now: BTreeMap<usize, Vec<String>> = files.iter().map(|f| (f.index, folded(&f.path))).collect();
     let mut after = now.clone();
     let mut placed = BTreeSet::new();

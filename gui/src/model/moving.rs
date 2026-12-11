@@ -821,7 +821,7 @@ pub fn submit_names(s: &mut Phantom) {
         let details = s.pane.details.as_ref().filter(|d| d.id == id);
         let (files, tells_cases) = details.map(|d| (d.files.as_slice(), d.tells_cases)).unwrap_or_default();
         if let Err((index, why)) = placing::check_at(files, &to, tells_cases) {
-            let folded = |p: &FilePath| if tells_cases { p.to_string() } else { p.as_str().to_lowercase() };
+            let folded = |p: &FilePath| proto::layout::folded(p.as_str(), tells_cases);
             let at = names
                 .fields
                 .iter()

@@ -114,12 +114,13 @@ pub(super) fn full_fsync(_dir: &std::fs::File) -> bool {
     false
 }
 
+pub(super) use super::names::cases_by_looking as cases;
+
 /// `name` as it is: Linux's drives tell Unicode's forms apart, and the service has no table of them
 /// without Foundation.
-pub fn normalized(name: &str) -> String {
+pub(super) fn composed(name: &str) -> String {
     name.to_owned()
 }
-
 /// A FreeDesktop home trash of a test's own: `XDG_DATA_HOME` points into a temp dir while it's
 /// held, and the files the test trashes go in [`Sandbox::files`], in that same temp dir, so on the
 /// same drive: the `trash` crate then takes them to that home trash, never to the user's.
