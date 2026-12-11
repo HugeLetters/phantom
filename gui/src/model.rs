@@ -853,6 +853,18 @@ pub fn add_files(s: &mut Phantom, files: &[PathBuf]) {
     add(s, files.iter().cloned().map(AddRequest::File).collect(), Vec::new());
 }
 
+/// Add file…: picks a .torrent file and adds it.
+pub fn add_torrent_file(_: &mut Phantom, tx: &mut Tx) {
+    let options = FileDialogOptions { title: "Add torrent file".into(), ..Default::default() }.filter("Torrent", &["torrent"]);
+    tx.open_file(options, |s: &mut Phantom, result, _| match result {
+        Ok(Some(path)) => add_files(s, &[path]),
+        Ok(None) => {}
+        Err(e) => s
+            .bar
+            .tell(Notice::error(client::display::settings::cant_ask_for_file()).with_text(client::display::sentence(&format!("{e:#}")))),
+    });
+}
+
 /// Adds the torrents into the default destination, for adds with no control in the window; the
 /// `refused` ones never reach the service, and fail in the same note as the rest. Without a
 /// default destination the service says so ([`AddError::NoDestination`]), and the user picks a

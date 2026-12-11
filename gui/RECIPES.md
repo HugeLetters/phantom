@@ -16,7 +16,7 @@ no key match in `shortcuts.rs`, no `when` rule in a view.
    [proto/RECIPES.md](../proto/RECIPES.md)) and in `group`; one worded for a selection, its arm in `wording`.
 2. **Its icon**, if it has one: a variant of `Icon` in `gui/src/ui/icon.rs` with its row in that
    file's `every!`, drawn in `gui/src/theme/phantom/icons.rs`.
-3. **Its words** in `client::display` (`client/src/display.rs`), so the CLI shares them.
+3. **Its words** in `client::display` (`client/src/display/`), so the CLI shares them.
 4. **The menu bar** places commands by hand: `torrent()` in `gui/src/menu_bar.rs` for an
    `OnTorrents`, or an `app(InApp::…, &ctx)` item in the menu that holds it.
 5. **The screen that offers it** registers it with `Mounted::offer`, in `gui/src/views/table.rs`
@@ -35,7 +35,8 @@ Tests, in `gui/src/commands.rs` unless said:
   must show only the places this command appears.
 
 Examples: [`635d24f2`](https://github.com/HugeLetters/phantom/commit/635d24f2) (#485) made every
-command a `Decl` and added `OnSheet`; no command has been added since. [`2a4a4892`](https://github.com/HugeLetters/phantom/commit/2a4a4892)
+command a `Decl` and added `OnSheet`; [`35baf765`](https://github.com/HugeLetters/phantom/commit/35baf765)
+(#358) added the file commands, Rename… and Move to Folder…. [`2a4a4892`](https://github.com/HugeLetters/phantom/commit/2a4a4892)
 (#398) placed the commands in the menu bar.
 
 ## A new GUI-only setting
@@ -54,7 +55,7 @@ A value the app keeps in `gui.json`, not the service's (a service setting is
 3. **The app opens it**: `Stores::open` is called once, in `gui/src/main.rs`; the store is a field
    of `Phantom` (`gui/src/model.rs`).
 4. **Shown in Settings**, if a person sets it: its name in `APPEARANCE` (`gui/src/model/settings.rs`),
-   its words in `setting_label` and `setting_short` (`client/src/display.rs`), its row in
+   its words in `setting_label` and `setting_short` (`client/src/display/settings.rs`), its row in
    `gui/src/views/settings.rs`. If ⌘Z takes it back, a kind in `AppSetting`
    (`gui/src/changes/machine.rs`) and its row in that machine's tables.
 

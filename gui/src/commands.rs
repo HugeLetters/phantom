@@ -62,9 +62,9 @@ pub struct Decl<C: 'static, H: 'static> {
     /// What a test, a script or a menu picks it by.
     pub id: &'static str,
     /// Whether the menu bar and the main menu (☰) leave it out while it can't be done, instead of
-    /// greying it (the row menu and the palette leave out every command that can't be done). For
-    /// the few that only matter in a state (a check or a move under way, files that don't match):
-    /// greyed, they'd be noise in every torrent's menu. Judged as if the window had the keyboard:
+    /// greying it (the row menu and the palette leave out what can't be done, except that the row
+    /// menu greys a torrent's commands while an Undo puts it back). For the few that only matter in
+    /// a state (a check or a move under way): greyed, they'd be noise in every torrent's menu. Judged as if the window had the keyboard:
     /// what's behind a dialog is greyed, not left out, so the menu keeps its shape.
     pub hide_when_off: bool,
     /// Its name: what the palette filters by, and the menus show unless they word it for the
@@ -760,10 +760,10 @@ impl OnFiles {
 
     /// The same keys as the torrent commands that do the same to a torrent: the file list keeps them
     /// for files while it has the focus. Offered only for what the service lists for the torrent
-    /// (Set priority, and Move to Trash, which does what Set priority does, while a selected file is
-    /// on disk: it moves only those), Open for exactly one file that's on disk, as the service says
-    /// and as the disk looked at when the menu opened says (#307); Reveal for exactly one file, on
-    /// disk or, while the torrent's destination is, not (it shows its folder, else the torrent's).
+    /// (the four priorities for any selected file, and Move to Trash while a selected file is on
+    /// disk: it moves only those), Open for the selected files that are on disk, as the service says
+    /// and as the disk looked at when the menu opened says (#307); Reveal for those, or, while the
+    /// torrent's destination is on disk, for files that aren't (it shows its folder, else the torrent's).
     /// Rename… for exactly one file, where the torrent's Place (or, of a torrent of one file, its
     /// Rename) does something; Move to Folder… for files of a torrent of several, where its Place
     /// does: on a missing file too, as Reveal is (#358).
@@ -947,7 +947,7 @@ impl InApp {
                 scope: Scope::MAIN,
                 // Also with Settings in front, or no window: the main one comes back for it.
                 when: Some(|ctx, _| !matches!(ctx.focus, Focus::Modal | Focus::Panel)),
-                run: |s, _, tx| crate::views::toolbar::add_torrent_file(s, tx),
+                run: |s, _, tx| crate::model::add_torrent_file(s, tx),
             },
             InApp::Undo => Decl {
                 id: "undo",

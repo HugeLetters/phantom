@@ -16,7 +16,7 @@ The path comes from `proto::files::data_dir` (`proto/src/files.rs`). The client 
 
 - **Read it, never start a service on the user's data dir.**
 - **Capped at two files** (`service/src/log.rs`): when `service.log` reaches 5 MiB (`log::CAP`) the service renames it to `service.log.1`, replacing the one before, and a new `service.log` takes over its stderr, so panics follow. At most 10 MiB stay, the oldest lines go first, and a long run's start may be gone: read `service.log.1` first when `service.log` begins mid-run. A run starts after its `service listening` line. 5 MiB is weeks of a normal run (info lines are few); a noisy `RUST_LOG` fills it in hours, and the older half is lost then. Only a stderr that is the data dir's own `service.log` rotates: a terminal, or a log a test redirects the service to elsewhere, grows as before. The check runs on each line written, so a log already over the cap at start rotates with its first line.
-- **GUI and CLI write no log.** Neither initialises `tracing`; the GUI shows the file through Show log (`gui/src/views/status_bar.rs:78`), and the CLI's start errors point at it (`client/src/display.rs:1485`).
+- **GUI and CLI write no log.** Neither initialises `tracing`; the GUI shows the file through Show log (`gui/src/views/status_bar.rs:78`), and the CLI's start errors point at it (`client/src/display/connection.rs`).
 
 ## Verbosity
 
