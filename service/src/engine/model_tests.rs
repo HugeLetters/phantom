@@ -1039,7 +1039,9 @@ impl Pack {
             }
             // The check's add dropped what librqbit had saved of its pieces, and nothing puts it back:
             // once it's added again it's checked in full (#897).
-            Was::Stopped { missing, dont_match } => {
+            Was::Stopped { mut missing, dont_match } => {
+                // One set Off meanwhile isn't missing (rule 6).
+                missing.retain(|&f| !self.off[f]);
                 self.missing = missing;
                 self.dont_match = dont_match;
                 self.out = true;
@@ -9504,4 +9506,18 @@ fn a_file_not_its_own_set_off_and_normal_while_away_still_doesnt_match() {
     replay(&[&away[..], &[set(Priority::Normal), gone.clone(), DestinationBack { pack: 0 }]].concat());
     // Left Off, it stops nothing.
     replay(&[&away[..], &[gone, DestinationBack { pack: 0 }]].concat());
+}
+
+/// #1123 (`cc 09997be7…`): a file missing as a Check began, set Off while the Check is held. Cancelled, the
+/// torrent is as it was (rule 5), but a file set Off isn't missing (rule 6). The model still had it so.
+#[test]
+fn a_missing_file_set_off_during_a_check_isnt_missing_once_its_cancelled() {
+    use Step::*;
+    let cancelled = [HoldChecks, Check(0), SetPriority { id: 0, file: 0, priority: Priority::Off }, CancelCheck(0)];
+    let add = Add { pack: Some(0), paused: false };
+    replay(&[&[add.clone(), Relocate { pack: 0 }], &cancelled[..]].concat());
+    let delete = |file| DeleteFile { pack: 0, file };
+    replay(&[&[add.clone(), delete(0), delete(1)], &cancelled[..]].concat());
+    // The only one missing: nothing is then.
+    replay(&[&[add.clone(), delete(0)], &cancelled[..]].concat());
 }
