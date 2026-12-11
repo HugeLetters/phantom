@@ -35,15 +35,15 @@ pub fn fix(cause: HardToReach, port: NonZeroU16) -> String {
     match cause {
         HardToReach::LocalNetwork => "In System Settings, turn on phantom-service under Local Network".into(),
         HardToReach::NoRouter => {
-            format!("Turn on UPnP on your router, or forward port {port} to this computer there")
+            format!("Turn on UPnP on your router, or forward port {port} there")
         }
         // It speaks UPnP: it's the port it won't forward, as when another device has it.
         HardToReach::Refused => {
-            format!("Pick another port in Phantom's settings, or forward port {port} to this computer on your router")
+            format!("Pick another port in settings, or forward port {port} to this computer on your router")
         }
         HardToReach::NoPublicAddress => {
             format!("Forward port {port} on the other router too, or ask your provider for a public address")
         }
-        HardToReach::UpnpOff => format!("Turn on UPnP in Phantom's settings, or forward port {port} on your router"),
+        HardToReach::UpnpOff => format!("Turn on UPnP in settings, or forward port {port} on your router"),
     }
 }
