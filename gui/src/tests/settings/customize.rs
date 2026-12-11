@@ -230,14 +230,14 @@ fn a_p3_tiles_preview_is_drawn_as_display_p3() {
 
 /// The icons' pictures are decoded at the size the tiles draw them at, at most (a 1024 px picture
 /// with mips is 5.6 MB, 14 of them 75 MB: #478), never smaller than the largest tile needs, and
-/// keep the gamut they have at full size.
+/// keep the gamut they have at full size (the shipped ones are all sRGB; an added image's: see
+/// `an_added_p3_image_stays_p3_at_tile_size`).
 #[test]
 fn the_tiles_pictures_are_decoded_at_the_size_they_are_drawn_at() {
     let cache = Rc::new(rune::ImageCache::new(Arc::new(|| {})));
     let mut icon = AppIcon::new(Some(manifest()), None, Looks::default().app_icons(), |_| {});
     icon.load_images(cache.clone());
     let manifest = manifest();
-    let mut p3 = 0;
     for shipped in manifest.icons() {
         let image = icon.image(&shipped.id).expect("a picture");
         // 64 pt, at the largest zoom (200%), on a 2x display.
@@ -245,9 +245,7 @@ fn the_tiles_pictures_are_decoded_at_the_size_they_are_drawn_at() {
         let full = cache.load(shipped.bytes.clone());
         full.wait().expect("the full picture");
         assert_eq!(image.pixels().gamut(), full.pixels().gamut(), "{} keeps its gamut", shipped.id);
-        p3 += usize::from(image.pixels().gamut() == rune::ColorGamut::DisplayP3);
     }
-    assert!(p3 > 0, "some shipped icon is P3, or this checks nothing");
 }
 
 /// A fresh install's icon is Original in both halves: nothing is drawn, the row and tiles show the
