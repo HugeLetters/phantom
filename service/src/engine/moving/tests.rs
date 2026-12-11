@@ -914,19 +914,20 @@ fn a_move_off_exfat_or_fat_and_back_leaves_nothing_behind() {
             std::fs::write(away.join(path), contents(*n)).unwrap();
         }
         for (from, to) in [(&away, &local), (&local, &away)] {
-            let mut plan = plan(from, to, None, "h", &list, &BTreeSet::new(), None, false).unwrap();
-            written_long_ago(&plan);
+            // Before the plan: there, setting an empty file's time gives it another inode too.
+            written_long_ago(&plan(from, to, None, "h", &list, &BTreeSet::new(), None, false).unwrap());
             if from == &local {
                 let file = std::fs::OpenOptions::new().write(true).open(from.join("t/a.bin")).unwrap();
                 file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(5 * 365 * 24 * 3600)).unwrap();
             }
+            let mut plan = plan(from, to, None, "h", &list, &BTreeSet::new(), None, false).unwrap();
             staged(&mut plan);
             assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()), "{kind}");
             for (n, path) in &list {
                 assert!(holds(&to.join(path), &contents(*n)), "{kind}: {path:?} in {to:?}");
             }
             assert!(!from.join("t").exists(), "{kind}: left in {from:?}");
-            assert!(phantoms(from).is_empty() && phantoms(to).is_empty(), "{kind}");
+            assert_eq!([phantoms(from), phantoms(to)], [Vec::<PathBuf>::new(), Vec::new()], "{kind}");
             assert!(all_bytes(&dir.path().join("trash")).is_empty(), "{kind}: in the Trash, from {from:?}");
         }
     }

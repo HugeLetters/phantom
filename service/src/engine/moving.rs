@@ -1044,14 +1044,23 @@ fn landing_note(plan: &Plan, item: &Item) -> PathBuf {
 fn land_by_copy(plan: &Plan, item: &Item, at: &Path, new: &Path, trash: &Trash) -> std::io::Result<()> {
     let note = landing_note(plan, item);
     drop(std::fs::OpenOptions::new().write(true).create_new(true).open(&note)?);
-    let made = |dst: &std::fs::File| {
-        let m = Ino::of(&dst.metadata()?);
+    let tell = |m: Ino| {
         let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(&note)?;
         file.write_all(format!("{}:{}", m.dev, m.ino).as_bytes())?;
         file.sync_all()
     };
+    let first = std::cell::Cell::new(None);
+    let made = |dst: &std::fs::File| {
+        let m = Ino::of(&dst.metadata()?);
+        first.set(Some(m));
+        tell(m)
+    };
     match copy_noting(at, new, &mut |_| {}, &AtomicBool::new(false), &|| true, &made) {
-        Ok(_) => Ok(()),
+        // exFAT and FAT give a file another inode at its first write, and an empty one as its time is set.
+        Ok(_) => match ino(new) {
+            Some(now) if first.get() != Some(now) => tell(now),
+            _ => Ok(()),
+        },
         // Nothing made: the path was taken (or couldn't be made); nothing of Phantom's is there.
         Err(Copy::Create(e)) => {
             let _ = std::fs::remove_file(&note);
