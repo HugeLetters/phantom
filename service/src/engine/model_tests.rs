@@ -9408,8 +9408,8 @@ fn an_off_files_pieces_are_kept_across_a_restart_while_the_destination_is_away()
     }
 }
 
-/// #773 (master `5bfbf12f`): an Unchecked torrent has no pieces saved, so once its destination is back it's
-/// checked (rule 10's compare needs them), here held. The model started it.
+/// #773 (master `5bfbf12f`): an Unchecked torrent has no pieces saved to resume with (the gate's
+/// `ResumeWithoutCheck`), so once its destination is back it's checked, here held. The model started it.
 #[test]
 fn an_unchecked_torrent_is_checked_once_its_destination_is_back() {
     use Step::*;
