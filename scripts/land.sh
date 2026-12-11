@@ -9,8 +9,9 @@
 # 1. The PR's required checks must be green on its head (the usual gate).
 # 2. It's merged onto the latest origin/master in a scratch worktree. A conflict stops here:
 #    rebase the PR.
-# 3. `cargo check` and `cargo clippy -D warnings` on the whole workspace, plus gui without its
-#    default features (what users install, #778), run on that merge through scripts/heavy.sh.
+# 3. `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
+#    `cargo check` of gui without its default features (what users install, #778), run on that
+#    merge through scripts/heavy.sh.
 # 4. If origin/master moved meanwhile, go back to 2 (at most 5 times). Otherwise squash-merge
 #    with the head pinned (`sha`), so nothing newer slips in.
 #
@@ -19,6 +20,10 @@
 set -euo pipefail
 
 pr=${1:?usage: scripts/land.sh PR [--dry-run]}
+# One landing at a time: two would keep moving master under each other.
+if [[ -z ${PHANTOM_LAND_LOCKED:-} ]]; then
+	exec env PHANTOM_LAND_LOCKED=1 lockf -k /tmp/phantom-land.lock "$0" "$@"
+fi
 dry=${2:-}
 repo=HugeLetters/phantom
 main=$(git rev-parse --show-toplevel)
@@ -52,10 +57,10 @@ for attempt in 1 2 3 4 5; do
 	fi
 	echo "PR $pr (${head:0:8}) on master ${base:0:8}: checking the merge (attempt $attempt)"
 	(
-		cd "$scratch"
-		scripts/heavy.sh 1800 cargo check --workspace --all-targets --locked
-		scripts/heavy.sh 1800 cargo clippy --workspace --all-targets --locked -- -D warnings
-		scripts/heavy.sh 1800 cargo check -p gui --no-default-features --locked
+		# `&&`: errexit is off on the left of `||`.
+		cd "$scratch" &&
+			scripts/heavy.sh 1800 cargo clippy --workspace --all-targets --locked -- -D warnings &&
+			scripts/heavy.sh 1800 cargo check -p gui --no-default-features --locked
 	) || { echo "PR $pr breaks the build on top of master ${base:0:8}"; exit 1; }
 	git -C "$main" fetch -q origin master
 	if [ "$(git -C "$main" rev-parse origin/master)" != "$base" ]; then
