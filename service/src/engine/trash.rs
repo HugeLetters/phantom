@@ -73,8 +73,8 @@ pub struct Stamp {
 
 /// What's at `path`, not following a symbolic link there.
 pub fn identity(path: &Path) -> Option<Identity> {
-    use std::os::unix::fs::MetadataExt;
-    let m = std::fs::symlink_metadata(path).ok()?;
+    use crate::platform::fs::{self, MetadataExt};
+    let m = fs::symlink_metadata(path).ok()?;
     let file = m.file_type().is_file().then(|| Stamp { len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() });
     Some(Identity { dev: m.dev(), ino: m.ino(), file, birth: m.created().ok() })
 }

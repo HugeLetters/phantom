@@ -22,6 +22,7 @@
 //! | [`Quit`]: the process asked to quit (`run.rs`) | SIGTERM, SIGINT |
 //! | [`make_private`]: a folder only this user may reach (`run.rs`, the data dir) | mode 0700 |
 //! | [`rotate_stderr`]: `service.log`'s cap (`log.rs`) | the file renamed, a new one `dup2`ed over stderr |
+//! | [`fs`]: which file is at a path or open, reading and writing one at an offset, opening one never through a link, and why one of these failed (`engine`) | `std::os::unix`, `O_NOFOLLOW`, `errno` (`fs.rs`) |
 //! | [`interfaces`]: the network interfaces' addresses (`engine/reach.rs`) | `getifaddrs` |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
 //!
@@ -31,6 +32,8 @@
 
 #[cfg(any(target_os = "linux", test))]
 pub mod freedesktop;
+#[cfg(unix)]
+pub mod fs;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -65,6 +68,15 @@ pub enum Hold {
     /// `InteractiveAuthorizationRequired`), and this one is better than none.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Idle,
+}
+
+/// Why the OS wouldn't do what was asked of a file, where a caller acts on it ([`fs::why`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Something is at the path already.
+    Taken,
+    /// A symbolic link is at the path.
+    Link,
 }
 
 /// What [`disk`] says of the file system a folder is on.

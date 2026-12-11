@@ -40,6 +40,7 @@ use super::drives;
 use super::notes::{Identity, Note};
 use super::parts::Parts;
 use super::store::Info;
+use crate::platform::fs::{self, MetadataExt, OpenOptionsExt, Why};
 
 /// A torrent's open files, outliving the storages librqbit gets of it.
 #[derive(Default)]
@@ -115,7 +116,6 @@ impl Slots {
     /// [`Opened::Open`]); one open already is looked at again. Waits for the file's writes
     /// under way: on a blocking task, never the actor's.
     pub fn grant(&self, index: usize, want: &Want) -> Result<(), Refused> {
-        use std::os::unix::fs::MetadataExt;
         let Some(opening) = self.lock().clone() else { return Err(Refused::Changed) };
         let (Some(Some(path)), Some(slot)) = (opening.paths.get(index), opening.files.get(index)) else { return Ok(()) };
         // One open already is only looked at, beside the writes under way.
@@ -141,7 +141,7 @@ impl Slots {
                     self.was_made(index, &file);
                     (Arc::new(file), true)
                 }
-                Err(e) if matches!(e.raw_os_error(), Some(libc::EEXIST | libc::ELOOP)) => return Err(there(path)),
+                Err(e) if matches!(fs::why(&e), Some(Why::Taken | Why::Link)) => return Err(there(path)),
                 Err(e) => return Err(Refused::Failed(format!("making {path:?}: {e}"))),
             },
             Opened::Open(file) => {
@@ -157,7 +157,7 @@ impl Slots {
             Opened::HandedOn => unreachable!("never in a slot"),
         };
         let fail = |e: std::io::Error| Refused::Failed(format!("{path:?}: {e}"));
-        let meta = file.metadata().map_err(fail)?;
+        let meta = fs::opened(&file).map_err(fail)?;
         let noted = match &want.noted {
             None => Noted::None,
             Some(noted) if noted.is(&Identity::of(&meta)) => Noted::Same,
@@ -370,15 +370,13 @@ fn waiting<G>(lock: impl Fn() -> std::sync::TryLockResult<G>) -> Result<G, Refus
 /// File `path`, not there when the check read the torrent, made now for writing: never over what's
 /// there since, nor through a link. Its folders too, from `want.destination` down.
 fn made(path: &Path, want: &Want) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
     super::storage::make_folders(&want.destination, path.parent().unwrap_or(path)).map_err(std::io::Error::other)?;
-    std::fs::OpenOptions::new().read(true).write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path)
+    std::fs::OpenOptions::new().read(true).write(true).create_new(true).open_no_follow(path)
 }
 
 /// Whether `file` is what's at `path` now: the same file, not a link to it.
 fn is_at(file: &std::fs::File, path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (file.metadata(), std::fs::symlink_metadata(path)) {
+    match (fs::opened(file), fs::symlink_metadata(path)) {
         (Ok(open), Ok(there)) => there.is_file() && (open.dev(), open.ino()) == (there.dev(), there.ino()),
         _ => false,
     }
