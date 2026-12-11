@@ -594,7 +594,7 @@ fn copy_noting(
     // A write's time is set before its bytes are all in, and a coarse clock tells no later one from
     // it: wait until no such write can be under way ([`super::files::WRITE_LAG`]).
     let tick = super::files::tick(from).max(super::files::tick(to));
-    let lag = tick + super::files::WRITE_LAG;
+    let lag = 2 * tick + super::files::WRITE_LAG;
     let modified = || src.metadata().and_then(|m| m.modified()).map_err(Copy::Read);
     let young = |at: SystemTime| at.elapsed().map_or(Duration::ZERO, |ago| lag.saturating_sub(ago));
     std::thread::sleep(young(modified()?));
@@ -637,7 +637,8 @@ fn as_copied(original: &Path, copy: &Path) -> bool {
     let (Some(o), Some(c)) = (file(original), file(copy)) else { return false };
     let (Ok(o_at), Ok(c_at)) = (o.modified(), c.modified()) else { return false };
     let apart = o_at.duration_since(c_at).unwrap_or_else(|e| e.duration());
-    o.len() == c.len() && apart <= super::files::tick(original).max(super::files::tick(copy))
+    let tick = super::files::tick(original).max(super::files::tick(copy));
+    o.len() == c.len() && (apart.is_zero() || apart < tick)
 }
 
 /// Whether the file at `part` holds nothing that the one at `whole` doesn't: a copy of it cut short.
@@ -670,13 +671,32 @@ fn erasing(path: &Path, file: Ino) -> PathBuf {
     path.with_file_name(format!(".phantom-erasing-{}", file.ino))
 }
 
+/// Puts `file` back at `path`, should a crash have caught [`erase`] with it aside; the Trash, if
+/// something's there now. By its inode, which its name aside has: a volume's number may be another since.
+fn back_from_aside(path: &Path, file: Ino, trash: &Trash) -> Result<(), String> {
+    let aside = erasing(path, file);
+    if !ino(&aside).is_some_and(|at| at.ino == file.ino) {
+        return Ok(());
+    }
+    let back = match rename_excl(&aside, path) {
+        Err(e) if excl_unsupported(&e) && meta(path).is_none() => std::fs::rename(&aside, path),
+        done => done,
+    };
+    back.or_else(|_| trash_it(&aside, trash))
+}
+
+fn trash_it(path: &Path, trash: &Trash) -> Result<(), String> {
+    let to = trash.take(path).map_err(|why| format!("{why:?}"))?;
+    tracing::info!(path = %path.display(), to = ?to, "a move sent a file written since it was copied to the Trash");
+    Ok(())
+}
+
 /// Removes `file` from `path` if `spare` says, of the path it's at, that all it holds is elsewhere;
 /// else it goes to the Trash, and stays if the Trash refuses it (rule 8). It's renamed aside and looked
 /// at again before it goes, so one written or swapped just after the first look is kept. Anything else at
 /// `path` is left there. Why it couldn't go, if it couldn't.
 fn erase(path: &Path, file: Ino, trash: &Trash, spare: &dyn Fn(&Path) -> bool) -> Result<(), String> {
     let is_at = |p: &Path| ino(p) == Some(file);
-    let take = |p: &Path| trash.take(p).map(drop).map_err(|why| format!("{why:?}"));
     let aside = erasing(path, file);
     if is_at(path) && spare(path) && meta(&aside).is_none() {
         #[cfg(test)]
@@ -685,11 +705,9 @@ fn erase(path: &Path, file: Ino, trash: &Trash, spare: &dyn Fn(&Path) -> bool) -
         if is_at(&aside) && spare(&aside) && std::fs::remove_file(&aside).is_ok() {
             return Ok(());
         }
-        if rename_excl(&aside, path).is_err() {
-            return take(&aside);
-        }
+        back_from_aside(path, ino(&aside).unwrap_or(file), trash)?;
     }
-    if is_at(path) { take(path) } else { Ok(()) }
+    if is_at(path) { trash_it(path, trash) } else { Ok(()) }
 }
 
 /// What [`land`] did that only it can take back, should its landing not be written ahead: the
@@ -823,16 +841,10 @@ pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String
         let old = plan.old(item);
         // One a crash caught as it was erased.
         if let Some((source, _)) = item.source
-            && let aside = erasing(&old, source)
-            && reached(&plan.from, &erasing(&item.path, source)).is_some_and(|m| Ino::of(&m) == source)
+            && reached(&plan.from, &erasing(&item.path, source)).is_some()
+            && let Err(e) = back_from_aside(&old, source, trash)
         {
-            let gone = match as_copied(&aside, &plan.arrival(item)) {
-                true => std::fs::remove_file(&aside).map_err(|e| e.to_string()),
-                false => trash.take(&aside).map(drop).map_err(|why| format!("{why:?}")),
-            };
-            if let Err(e) = gone {
-                warnings.push(format!("{}: {e}", aside.display()));
-            }
+            warnings.push(format!("{}: {e}", erasing(&old, source).display()));
         }
         let Some(m) = reached(&plan.from, &item.path) else { continue };
         let new = plan.arrival(item);
@@ -988,7 +1000,12 @@ fn drop_landing(plan: &Plan, item: &Item, trash: &Trash) {
     let staged = plan.staged(item);
     match text.split_once(':').and_then(|(d, i)| Some(Ino { dev: d.parse().ok()?, ino: i.parse().ok()? })) {
         Some(noted) => {
-            if let Err(why) = erase(&new, noted, trash, &|new| as_copied(&staged, new) || part_of(new, &staged)) {
+            let _ = back_from_aside(&new, noted, trash);
+            // Looked at before it's read through, so one written meanwhile isn't the same.
+            let seen = meta(&new).map(|m| Seen::of(&m));
+            let copy = as_copied(&staged, &new) || part_of(&new, &staged);
+            let spare = |new: &Path| copy && meta(new).is_some_and(|m| seen.is_some_and(|seen| seen.is(&m)));
+            if let Err(why) = erase(&new, noted, trash, &spare) {
                 tracing::warn!(path = %new.display(), why, "a move left its copy of a file in its new destination");
             }
         }
@@ -1108,7 +1125,7 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Restored {
             },
             false => match reached(&plan.from, &item.path).is_some_and(|m| Ino::of(&m) == source && m.len() == len) {
                 // What's staged under its name isn't its copy: the person's, taken back with it.
-                true if item.staged.is_some_and(|copy| copy != Ino::of(&at)) => Err("another file took its place".into()),
+                true if item.staged.is_some_and(|copy| copy.ino != at.ino()) => Err("another file took its place".into()),
                 true => std::fs::remove_file(&staged).map_err(|e| e.to_string()),
                 false => Err("its original is gone".into()),
             },
