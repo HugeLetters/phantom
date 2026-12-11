@@ -73,6 +73,16 @@ thread_local! {
 /// Runs `f`, a question to the drive `destination` is on, on that drive's thread: what it found, or
 /// [`Silent`] if the drive is stuck on an earlier one or doesn't answer this one within [`Patience::wait`].
 pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
+    put(destination, f, false)
+}
+
+/// [`ask`], but run though the drive is stuck, as soon as it isn't: no later question is answered before `f`
+/// returns.
+pub fn ask_in_turn<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Silent> {
+    put(destination, f, true)
+}
+
+fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'static, in_turn: bool) -> Result<T, Silent> {
     if INSIDE.get() {
         return Ok(f());
     }
@@ -84,8 +94,9 @@ pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send +
     let since = Instant::now();
     {
         let mut drives = DRIVES.lock().unwrap();
-        if let Some(stuck) = drives.get(&drive).and_then(|d| d.stuck) {
-            return Err(Silent { since: stuck.since, patience });
+        let silent = drives.get(&drive).and_then(|d| d.stuck).map(|stuck| Silent { since: stuck.since, patience });
+        if let Some(silent) = silent.filter(|_| !in_turn) {
+            return Err(silent);
         }
         let (at, ended) = (drive.clone(), done.clone());
         let job: Job = Box::new(move || {
@@ -108,6 +119,9 @@ pub fn ask<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send +
             let jobs = start(drive.clone());
             jobs.send(job).expect("its thread is waiting");
             drives.insert(drive.clone(), Drive { jobs, stuck: None });
+        }
+        if let Some(silent) = silent {
+            return Err(silent);
         }
     }
     let wait = || answer.recv_timeout(patience.wait);

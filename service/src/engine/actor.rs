@@ -1537,9 +1537,17 @@ impl Actor {
     /// Adds torrent `id` to librqbit from its record, stopped, its files where the record says and
     /// getting those it says; under its own id, so no two of librqbit's torrents share one. `checks`:
     /// with none of the pieces librqbit saved, so it checks them all; else with them, resuming
-    /// ([`lib::Lib::Resuming`]). On failure it's an Error, out of librqbit, until Resume or Check adds
+    /// ([`lib::Lib::Resuming`]). Not while its drive doesn't answer. On failure it's an Error, out of librqbit, until Resume or Check adds
     /// it again.
     async fn add_to_librqbit(&mut self, id: TorrentId, checks: bool) -> Result<(), Failure> {
+        // On a drive that doesn't answer it's added once it does, by a size check: a write into its
+        // files may be under way still (#1116), and what's read of them now would be none of them.
+        if self.silent(id).is_some() {
+            if checks && let Some(torrent) = self.torrents.get(&id) {
+                bitv::forget(&bitv::path(&self.session_folder(), &torrent.record.info_hash));
+            }
+            return Ok(());
+        }
         // One whose .torrent couldn't be read at the start: read again.
         let record = &self.torrents.get(&id).context("not in the list")?.record;
         if record.info.is_none() {

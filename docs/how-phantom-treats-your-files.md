@@ -67,7 +67,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **Destination unavailable:** the drive or folder is gone, or doesn't answer. A drive that stops
      answering without going away (a network volume whose server is paused, say) shows it after about
      10 s, as *Can't open the folder*; a shorter hang changes nothing you see. Nothing is written to it
-     meanwhile, and its torrents come back by themselves once it answers (#835).
+     meanwhile, and its torrents come back by themselves once it answers (#835). Pause waits at most 2 s for
+     a write under way; one that still doesn't end keeps its drive unavailable until it does, and whatever
+     moves, deletes or trashes the torrent's files waits for it first (#1116).
 
    When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
    A file of yours Phantom found in the torrent's place isn't one it had: if it goes, the torrent simply downloads its own.

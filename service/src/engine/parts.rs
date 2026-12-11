@@ -107,39 +107,48 @@ impl Parts {
         Ok(())
     }
 
-    /// What file `index`'s log holds of the bytes from `offset` goes into `buf`, over what's there, the
+    /// What file `index`'s log holds of the `len` bytes from `offset`: each range's start, and its bytes.
+    pub fn kept(&self, index: usize, offset: u64, len: u64) -> std::io::Result<Vec<(u64, Vec<u8>)>> {
+        let logs = self.lock();
+        let Some(log) = logs.by_file.get(&index) else { return Ok(Vec::new()) };
+        let mut kept = Vec::new();
+        for (from, to, at) in log.over(offset, offset + len) {
+            let mut bytes = vec![0; (to - from) as usize];
+            log.file.read_exact_at(&mut bytes, at)?;
+            kept.push((from, bytes));
+        }
+        Ok(kept)
+    }
+
+    /// What was [kept](Parts::kept) of the bytes from `offset` goes into `buf`, over what's there, the
     /// first `read` of them read already from the file. None if `buf` isn't whole; else the ranges
     /// put over it whose kept bytes the file doesn't hold: other bytes there, or none (past its end).
-    pub fn read_over(&self, index: usize, offset: u64, buf: &mut [u8], read: usize) -> std::io::Result<Option<Vec<(u64, u64)>>> {
+    pub fn over(kept: Vec<(u64, Vec<u8>)>, offset: u64, buf: &mut [u8], read: usize) -> Option<Vec<(u64, u64)>> {
         let end = offset + buf.len() as u64;
         let mut covered = vec![(offset, offset + read as u64)];
         let mut differ = Vec::new();
-        let logs = self.lock();
-        if let Some(log) = logs.by_file.get(&index) {
-            let mut kept = Vec::new();
-            for (from, to, at) in log.over(offset, end) {
-                let (a, b) = ((from - offset) as usize, (to - offset) as usize);
-                kept.resize(b - a, 0);
-                log.file.read_exact_at(&mut kept, at)?;
-                if b > read || buf[a..b] != kept[..] {
-                    differ.push((from, to));
-                }
-                buf[a..b].copy_from_slice(&kept);
-                covered.push((from, to));
+        for (from, kept) in kept {
+            let to = from + kept.len() as u64;
+            let (a, b) = ((from - offset) as usize, (to - offset) as usize);
+            if b > read || buf[a..b] != kept[..] {
+                differ.push((from, to));
             }
+            buf[a..b].copy_from_slice(&kept);
+            covered.push((from, to));
         }
         covered.sort();
         let mut at = offset;
         for (from, to) in covered {
             if from > at {
-                return Ok(None);
+                return None;
             }
             at = at.max(to);
         }
-        Ok((at >= end).then_some(differ))
+        (at >= end).then_some(differ)
     }
 
     /// Whether anything of file `index` is kept.
+    #[cfg(test)]
     pub fn has(&self, index: usize) -> bool {
         self.lock().by_file.contains_key(&index)
     }
@@ -319,7 +328,7 @@ mod tests {
 
     fn read(parts: &Parts, offset: u64, len: usize) -> (bool, Vec<u8>) {
         let mut buf = vec![0; len];
-        let whole = parts.read_over(0, offset, &mut buf, 0).unwrap().is_some();
+        let whole = Parts::over(parts.kept(0, offset, len as u64).unwrap(), offset, &mut buf, 0).is_some();
         (whole, buf)
     }
 

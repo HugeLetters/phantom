@@ -423,6 +423,12 @@ impl Guard {
         }
     }
 
+    /// Whether something waits for a change to torrent `info_hash`'s files to end, to act on them.
+    #[cfg(test)]
+    pub fn waits(&self, info_hash: &str) -> bool {
+        self.storage.waiting(info_hash) > 0 || self.untouched_of(info_hash).keeping.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// The torrent's flag, made once: every storage of it shares it.
     fn untouched_of(&self, info_hash: &str) -> Untouched {
         self.untouched.lock().unwrap().entry(info_hash.to_owned()).or_default().clone()

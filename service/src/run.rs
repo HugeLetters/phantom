@@ -263,8 +263,18 @@ impl Service {
 
 // Two workers, not one per core (#937): more cost threads and memory and saved no CPU. Anything that
 // waits on the disk steps off its worker (`block_in_place`, `spawn_blocking`, a drive's own thread).
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-pub async fn main() -> Result<()> {
+pub fn main() -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    let ended = runtime.block_on(serve_until_stopped());
+    // Not for a read or write its drive never answers (#1116).
+    runtime.shutdown_timeout(RUNS_OUT_WITHIN);
+    ended
+}
+
+/// How long what still runs once the service stopped is waited for.
+const RUNS_OUT_WITHIN: Duration = Duration::from_secs(2);
+
+async fn serve_until_stopped() -> Result<()> {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
     tracing_subscriber::fmt()
@@ -285,11 +295,14 @@ pub async fn main() -> Result<()> {
 
     let observed = |what| Event::Observed { what, at: Instant::now() };
     let mut state = State::Starting;
-    // Held for the service's whole life: guarantees a single service per data dir.
-    let Some(_lock) = acquire_lock(proto::files::lock_path()).await? else {
+    // Held until the process is gone, however it ends: guarantees a single service per data dir, and that
+    // none starts while a write of this one's that its drive doesn't answer (#1116) can still land.
+    let Some(lock) = acquire_lock(proto::files::lock_path()).await? else {
         info!("another service is running, exiting: {:?}", lifetime::decide(&state, &observed(Observed::LockHeld)));
         return Ok(());
     };
+
+    std::mem::forget(lock);
 
     // Before the socket is bound, so a client that connects is answered at once: a hash of the whole
     // executable (a build without a build id) behind the bind left its first hello unanswered
@@ -376,8 +389,7 @@ pub async fn main() -> Result<()> {
         }
     }
 
-    // The socket goes last, with the lock: until then a client meets a service that refuses, and
-    // waits for it to go.
+    // The socket goes last: until then a client meets a service that refuses, and waits for it to go.
     let _ = fs::remove_file(&socket);
     info!("stopped");
     Ok(())

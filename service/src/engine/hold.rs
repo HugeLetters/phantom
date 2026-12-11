@@ -21,8 +21,8 @@ impl Storage {
     /// Moves `plan`'s items of torrent `info_hash` to the Trash, its files `files` (by index and
     /// path), telling `went` of each that goes, until `stop`: [`trash::carry_out_until`], each item
     /// moving with librqbit's changes to the torrent's files held still, and closed as it goes, so
-    /// nothing of librqbit's reaches it in the Trash. A read under way is waited for. On the blocking
-    /// task that moves it, never the actor's.
+    /// nothing of librqbit's writes it in the Trash: each waits for the write under way, however long its
+    /// drive takes (#1116); a read under way goes on. On the blocking task that moves it, never the actor's.
     pub(super) fn take(
         &self,
         info_hash: &str,
@@ -35,7 +35,7 @@ impl Storage {
         let torrent = self.torrent(info_hash);
         trash::carry_out_holding(plan, trash, went, stop, |take| {
             // Poisoned only by a panic while a move held it: it guards no data, so that means nothing.
-            let _held = torrent.changes.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _held = torrent.waits(|| torrent.changes.write().unwrap_or_else(std::sync::PoisonError::into_inner));
             let taken = take();
             if let Ok(item) = &taken {
                 let moved: BTreeSet<usize> = files.iter().filter(|(_, path)| *path == item.from).map(|(i, _)| *i).collect();
@@ -47,8 +47,8 @@ impl Storage {
 }
 
 impl Torrent {
-    /// Closes the files `files` (by index), just moved to the Trash: waits for a read under way
-    /// (a change waits for the move), and what was kept aside of them goes.
+    /// Closes the files `files` (by index), just moved to the Trash (a change waits for the
+    /// move, and a read under way keeps the file it has), and what was kept aside of them goes.
     pub(super) fn close(&self, files: &BTreeSet<usize>) {
         self.slots.each(|index, _, file| {
             if files.contains(&index) {
