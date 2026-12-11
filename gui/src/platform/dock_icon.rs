@@ -307,6 +307,23 @@ pub fn offer(light: Shown<'_>, dark: Shown<'_>) {
     DOCK.with_borrow_mut(|dock| dock.as_mut().map(|dock| dock.offer(light, dark)));
 }
 
+/// The Dock follows the App icon `icon` shows: on Linux through the icon files the menu entry
+/// names ([`offer`]); on macOS the icon drawn from the tints kept, where it's drawn
+/// (`appkit::drawn`), the rest of what it shows, the choice, being told as it changes.
+pub fn follow(icon: &crate::model::settings::AppIcon) {
+    #[cfg(target_os = "linux")]
+    if let Some([light, dark]) = icon.shown() {
+        offer(light, dark);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(halves) = icon.shown() {
+        let [light, dark] = halves.map(|half| if let Shown::Drawn(svg) = half { Some(svg) } else { None });
+        super::app_icon::appkit::drawn(light, dark);
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let _ = icon;
+}
+
 /// The Appearance a window draws in: a pair's other half is written when it flips.
 pub fn appearance(dark: bool) {
     DOCK.with_borrow_mut(|dock| dock.as_mut().map(|dock| dock.appearance(dark)));

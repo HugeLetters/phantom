@@ -70,7 +70,6 @@ fn width_of(key: &str) -> f32 {
 /// The window, in the look of the system's Appearance; empty while it's closed.
 pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let appearance = Appearance::of(cx.system_dark());
-    #[cfg(target_os = "linux")]
     crate::platform::dock_icon::appearance(cx.system_dark());
     let look = s.looks().shown(appearance).clone();
     let ui = &look.ui;
@@ -112,14 +111,15 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     super::palette::overlay(s, ui, window, &mut overlays);
     let root = ui.root(page, overlays);
     // Off macOS the size it's left at is kept (`model::settings::size`); AppKit keeps the Mac's.
-    #[cfg(not(target_os = "macos"))]
-    let root = root.on_layout_tx(|s: &mut SettingsWindow, [_, _, width, height], tx| {
+    if crate::platform::KEEPS_SETTINGS_FRAME {
+        return root;
+    }
+    root.on_layout_tx(|s: &mut SettingsWindow, [_, _, width, height], tx| {
         if s.size.resized((width, height), tx.clock()) {
             tx.wake_after(std::time::Duration::from_secs_f64(crate::model::settings::size::SETTLE));
         }
         tx.live_only();
-    });
-    root
+    })
 }
 
 /// How wide the Look Preset's editor is, as laid out last: its halves ([`Ui::halves_row`]) while

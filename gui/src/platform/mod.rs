@@ -11,6 +11,7 @@ pub mod dock_icon;
 #[cfg(target_os = "linux")]
 pub mod file_manager;
 pub mod instance;
+pub mod launch;
 #[cfg(target_os = "linux")]
 pub mod launch_args;
 pub mod looks;
@@ -97,6 +98,16 @@ pub fn remember_frame(window: &rune::WindowHandle, name: &str) {
         }
     });
 }
+
+/// Elsewhere the system keeps no frame: Settings' size is kept in `gui.json` instead ([`KEEPS_SETTINGS_FRAME`]).
+#[cfg(not(target_os = "macos"))]
+pub fn remember_frame(_: &rune::WindowHandle, _: &str) {}
+
+/// Whether the system keeps Settings' frame itself (AppKit does, on the Mac) and so also has its
+/// window made hidden at launch; where it doesn't, the size is kept in `gui.json` and the window
+/// is made the first time it opens (Wayland has no hidden toplevel: Rune's is a toplevel without a
+/// buffer, which GNOME counts as an open window, a second dot under the dock icon).
+pub const KEEPS_SETTINGS_FRAME: bool = cfg!(target_os = "macos");
 
 /// A frame as AppKit has it, in points: x and y of its bottom-left corner, width, height.
 pub type Frame = [f64; 4];

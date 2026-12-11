@@ -66,7 +66,6 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     s.mounted.begin();
     let look = s.looks.borrow().shown(Appearance::of(cx.system_dark())).clone();
     // Linux: the dock's icon is the half of the App icon this Appearance shows.
-    #[cfg(target_os = "linux")]
     crate::platform::dock_icon::appearance(cx.system_dark());
     let ui = &look.ui;
     let sp = ui.spacing();
