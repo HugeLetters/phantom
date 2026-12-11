@@ -246,7 +246,7 @@ enum Step {
     Burst(Vec<Step>),
     /// `step`, with one more of the engine's regular ticks within it (#1097). A change made by hand comes
     /// in the middle of the tick, after `at` more of its looks at the disk (after the tick, if it makes no
-    /// more than that). Anything else: the tick comes once `at` results have landed, none of those left.
+    /// more than that). Anything else: the tick comes once `at` results have landed, if as many do.
     Ticked {
         at: usize,
         step: Box<Step>,
@@ -354,6 +354,11 @@ impl Step {
         )
     }
 
+    /// Whether what its `n`th step leads to is never heard: a Kill is its last, at once after it.
+    fn unheard(&self, n: usize) -> bool {
+        matches!(self, Step::AtOnce(steps) if n + 1 < steps.len() && matches!(steps.last(), Some(Step::Kill)))
+    }
+
     /// Which of a pack's files it changes by hand.
     fn file(&self) -> Option<(usize, usize)> {
         match self {
@@ -375,6 +380,8 @@ impl Step {
             Step::Kill | Step::UndoCutShort | Step::PlaceCrashed { .. } | Step::Refuse(_) => self,
             mut step => {
                 if let Some(at) = tick {
+                    // Few results land in a step.
+                    let at = if step.by_hand() { at } else { at % 3 };
                     step = Step::Ticked { at, step: Box::new(step) };
                 }
                 if last_first { Step::LastFirst(Box::new(step)) } else { step }
@@ -3623,10 +3630,11 @@ impl ReferenceStateMachine for EngineModel {
         }
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut model = model.clone();
-            return steps.iter().all(|step| {
-                let ok = <Self as ReferenceStateMachine>::preconditions(&model, step);
+            return steps.iter().enumerate().all(|(n, next)| {
+                model.unheard = step.unheard(n);
+                let ok = <Self as ReferenceStateMachine>::preconditions(&model, next);
                 if ok {
-                    model = <Self as ReferenceStateMachine>::apply(model.clone(), step);
+                    model = <Self as ReferenceStateMachine>::apply(model.clone(), next);
                 }
                 ok
             });
@@ -3857,7 +3865,7 @@ impl ReferenceStateMachine for EngineModel {
         if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut trail = Vec::new();
             for (n, next) in steps.iter().enumerate() {
-                model.unheard = matches!(step, Step::AtOnce(_)) && matches!(steps.last(), Some(Step::Kill)) && n + 1 < steps.len();
+                model.unheard = step.unheard(n);
                 model = <Self as ReferenceStateMachine>::apply(model, next);
                 trail.push(model.clone());
             }
@@ -4699,6 +4707,15 @@ impl Drop for Sut {
     }
 }
 
+/// A tick's gate, open once dropped: a step that fails with the tick held still ends.
+struct Opens(Arc<super::files::Gate>);
+
+impl Drop for Opens {
+    fn drop(&mut self) {
+        self.0.hold(false);
+    }
+}
+
 /// What torrent `id` needs in `snapshot`: nothing when no disk lists it.
 fn needs_of(snapshot: &super::snapshot::Snapshot, id: TorrentId) -> u64 {
     snapshot.volumes.iter().flat_map(|v| &v.needs).find(|n| n.id == id).map_or(0, |n| n.bytes)
@@ -4932,24 +4949,30 @@ impl Sut {
 
     /// Starts a tick, and waits until it's held after `at` looks at the disk, or over: how it ends, and the
     /// gate it's held at.
-    fn hold_tick(&self, at: usize) -> (tokio::task::JoinHandle<()>, Arc<super::files::Gate>) {
-        let gate = Arc::new(super::files::Gate::default());
-        gate.hold(true);
-        let tick = self.rt.spawn(self.engine().tick(Some((at, gate.clone()))));
+    fn hold_tick(&self, at: usize) -> (tokio::task::JoinHandle<()>, Opens) {
+        let gate = Opens(Arc::default());
+        gate.0.hold(true);
+        let tick = self.rt.spawn(self.engine().tick(Some((at, gate.0.clone()))));
         let deadline = Instant::now() + SETTLE;
-        while !gate.waiting() && !tick.is_finished() {
+        while !gate.0.waiting() && !tick.is_finished() {
             assert!(Instant::now() < deadline, "the tick didn't end in {SETTLE:?}");
             std::thread::sleep(Duration::from_millis(1));
         }
         (tick, gate)
     }
 
-    /// [`Step::Ticked`]'s tick, if it's due before the next result lands.
-    async fn tick_if_due(&self) {
-        match self.tick.take() {
-            Some(0) => self.engine().tick(None).await,
-            later => self.tick.set(later.map(|n| n - 1)),
+    /// Lands what a job came to, after [`Step::Ticked`]'s tick if it's due; with none left, the landing ticks.
+    async fn land(&self) -> Result<Landed, Failure> {
+        let due = self.tick.take();
+        if due == Some(0) {
+            self.engine().tick(None).await;
         }
+        let landed = self.engine().land(self.last_first.get()).await?;
+        if let Landed::One(what) = landed {
+            self.landed.borrow_mut().push(what);
+            self.tick.set(due.and_then(|n| n.checked_sub(1)));
+        }
+        Ok(landed)
     }
 
     /// Runs a client call, which must be answered: what it waits for of the engine's jobs lands, and no more.
@@ -4965,9 +4988,8 @@ impl Sut {
                 if let Poll::Ready(answer) = std::future::poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await {
                     return answer;
                 }
-                self.tick_if_due().await;
-                match self.engine().land(self.last_first.get()).await {
-                    Ok(Landed::One(what)) => self.landed.borrow_mut().push(what),
+                match self.land().await {
+                    Ok(Landed::One(_)) => {}
                     _ => tokio::time::sleep(Duration::from_millis(1)).await,
                 }
             }
@@ -5073,15 +5095,9 @@ impl Sut {
     /// the engine has then looked at librqbit and at the disk as they are.
     fn land_all(&self) {
         let deadline = Instant::now() + SETTLE;
-        let land = || {
-            self.rt.block_on(async {
-                self.tick_if_due().await;
-                self.engine().land(self.last_first.get()).await
-            })
-        };
-        while let Ok(landed) = land() {
+        while let Ok(landed) = self.rt.block_on(self.land()) {
             match landed {
-                Landed::One(what) => self.landed.borrow_mut().push(what),
+                Landed::One(_) => {}
                 Landed::Ticked => std::thread::sleep(Duration::from_millis(1)),
                 Landed::Settled => return,
             }
@@ -5660,7 +5676,7 @@ impl StateMachineTest for EngineModel {
             }
         };
         if let Some((tick, gate)) = ticking {
-            gate.hold(false);
+            drop(gate);
             sut.rt.block_on(tick).expect("the tick");
         }
         // Where each pack's files are now: a Place, its undo, an add afresh or an undo bringing a torrent back

@@ -15,7 +15,7 @@ use librqbit::TorrentStatsState;
 use proto::TorrentId;
 use tokio::sync::mpsc;
 
-use super::{Actor, Message, came_to, inflight};
+use super::{Actor, Message, came_to, files, inflight};
 
 /// How many of the jobs under way and the checks the test holds, or never end: none is waited for.
 pub(in crate::engine) type Held = Arc<dyn Fn(&Actor) -> usize + Send + Sync>;
@@ -89,16 +89,19 @@ impl Actor {
         }
     }
 
-    async fn tick(&mut self) {
+    /// Both ticks, the size checks' held at one of its looks.
+    async fn tick(&mut self, at_look: Option<(usize, Arc<files::Gate>)>) {
         if self.polling() {
             self.poll_tick().await;
         }
+        self.hooks.at_look = at_look;
         self.size_check_tick().await;
+        self.hooks.at_look = None;
     }
 
     /// [`Message::Tick`]: what it starts is over once it's answered, and hasn't landed.
-    pub(super) async fn tick_by_hand(&mut self, inbox: &mut mpsc::Receiver<Message>) {
-        self.tick().await;
+    pub(super) async fn tick_by_hand(&mut self, at_look: Option<(usize, Arc<files::Gate>)>, inbox: &mut mpsc::Receiver<Message>) {
+        self.tick(at_look).await;
         self.jobs_over(inbox).await;
     }
 
@@ -132,7 +135,7 @@ impl Actor {
         if let Some(what) = self.land_parked(last).await {
             return Landed::One(what);
         }
-        self.tick().await;
+        self.tick(None).await;
         self.work.tasks.park();
         match self.under_way() == 0 && self.work.tasks.none_parked() && inbox.is_empty() {
             true => Landed::Settled,

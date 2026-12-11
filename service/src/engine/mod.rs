@@ -658,8 +658,8 @@ impl Engine {
         let actor = self.actor.clone();
         async move {
             let (reply, answer) = oneshot::channel();
-            let _ = actor.send(Message::Tick(at_look, reply)).await;
-            let _ = answer.await;
+            assert!(actor.send(Message::Tick(at_look, reply)).await.is_ok(), "the engine runs");
+            answer.await.expect("the engine ticks");
         }
     }
 

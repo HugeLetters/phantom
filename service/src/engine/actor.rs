@@ -702,9 +702,7 @@ impl Actor {
                     }
                     #[cfg(test)]
                     Some(Message::Tick(at_look, reply)) => {
-                        self.hooks.at_look = at_look;
-                        self.tick_by_hand(&mut inbox).await;
-                        self.hooks.at_look = None;
+                        self.tick_by_hand(at_look, &mut inbox).await;
                         let _ = reply.send(());
                     }
                     Some(message) => {
