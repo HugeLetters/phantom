@@ -2,7 +2,8 @@
 # Usage: scripts/test-heavy-queue.sh
 #
 # Checks heavy.sh's queue for the worker: with its one slot taken, a landing goes first, then runs in
-# the order they came; --if-free doesn't jump the queue; a killed run's place is passed over. No
+# the order they came; --if-free doesn't jump the queue; a killed run's place is passed over; a dropped connection is tried
+# again. No
 # worker needed: a stand-in for ssh holds the slot, and the repo is a throwaway one.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,6 +15,7 @@ mkdir -p "$tmp/bin" "$tmp/queue" "$tmp/repo/scripts"
 cat >"$tmp/bin/ssh" <<'EOF'
 #!/bin/bash
 [[ ${!#} == true ]] && exit 0
+mkdir "$T/dropped" 2>/dev/null && exit 255 # the first connection
 mkdir "$T/slot" 2>/dev/null || exit 75
 echo "$RUN" >>"$T/order"
 while [[ ! -e $T/go ]]; do sleep 0.1; done
