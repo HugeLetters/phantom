@@ -212,6 +212,14 @@ pub struct Moving {
     pub layouts: Option<Layouts>,
 }
 
+impl Moving {
+    /// Whether it can go neither on nor back till a drive of it is plugged in again: the new one alone while
+    /// its files take their places, which needs nothing of the old one.
+    pub fn waits(&self) -> bool {
+        self.plan.away(self.placed && !self.landed)
+    }
+}
+
 /// The maps a Place takes a torrent's files from and to ([`Record::layout`]'s).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Layouts {

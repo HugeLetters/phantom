@@ -219,7 +219,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     compare, so a write that raced a read is seen at the next start (#961).
 
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
-    is in place, and a Delete cut short is finished. Neither leaves anything to undo (rule 9). If it can't finish at start (its drive
+    is in place, and a Delete cut short is finished. A Move that needs a drive that's away waits for it: till
+    then the torrent is used where it was, if that's there (#1157). Neither leaves anything to undo (rule 9). If it can't finish at start (its drive
     is away, or there's no Trash there), it fails like any failed Delete: *Error*, with what's left,
     and Delete again finishes it.
 

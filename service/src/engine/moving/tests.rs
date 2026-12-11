@@ -264,7 +264,7 @@ cases::proptest! {
         let crashed = std::cell::Cell::new(false);
         let back = |plan: &Plan| -> Result<bool, TestCaseError> {
             let restored = restore(plan, &trash, &Progress::default());
-            prop_assert_eq!(restored.warnings, Vec::<String>::new());
+            prop_assert_eq!(restored.unwrap().warnings, Vec::<String>::new());
             Ok(false)
         };
         let moved = match staged {
@@ -430,7 +430,7 @@ fn set_up(dir: &Path, clash: Option<Clash>, theirs: Option<&[u8]>, renames: bool
 /// the old.
 fn finish(plan: &Plan, trash: &Trash, between: &dyn Fn(&Path) -> bool) -> Result<Vec<String>, NotMoved> {
     land(plan, trash, &Progress::default(), between)?;
-    Ok(remove_old(plan, trash, &Progress::default()))
+    Ok(remove_old(plan, trash, &Progress::default()).expect("its drives there"))
 }
 
 fn staged(plan: &mut Plan) {
@@ -457,7 +457,7 @@ fn a_file_of_the_persons_at_a_new_path_sends_the_move_back_even_with_an_original
         std::fs::write(to.join("t/a.bin"), b"mine").unwrap();
         let blocked = finish(&plan, &trash, &|_| true);
         assert!(matches!(blocked, Err(NotMoved::Taken { .. })), "renames {renames}: {blocked:?}");
-        assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default(), "renames {renames}");
+        assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()), "renames {renames}");
 
         assert_eq!(std::fs::read(to.join("t/a.bin")).unwrap(), b"mine", "renames {renames}: the person's file, untouched");
         for (n, path) in files() {
@@ -497,7 +497,7 @@ fn what_cant_go_back_to_its_old_path_goes_to_the_trash() {
     let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
     staged(&mut plan);
     std::fs::remove_file(plan.from.join("t/c.bin")).unwrap();
-    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
+    assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()));
     assert_eq!(all_bytes(&trash_dir), [bytes(2)], "the copy, in the Trash");
     assert!(!plan.from.join("t/c.bin").exists(), "deleted it stays");
 
@@ -505,7 +505,7 @@ fn what_cant_go_back_to_its_old_path_goes_to_the_trash() {
     let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, true);
     staged(&mut plan);
     std::fs::write(plan.from.join("t/a.bin"), b"mine").unwrap();
-    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
+    assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()));
     assert_eq!(std::fs::read(plan.from.join("t/a.bin")).unwrap(), b"mine", "the person's, untouched");
     assert_eq!(all_bytes(&trash_dir), [bytes(0)], "the torrent's, in the Trash");
     assert!(holds(&plan.from.join("t/c.bin"), &bytes(2)), "the rest, back");
@@ -524,11 +524,11 @@ fn once_every_file_has_landed_a_crash_finishes_the_move_whatever_is_at_a_new_pat
         staged(&mut plan);
         land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
         if removed_first {
-            assert_eq!(remove_old(&plan, &trash, &Progress::default()), Vec::<String>::new(), "{at}");
+            assert_eq!(remove_old(&plan, &trash, &Progress::default()), Some(Vec::<String>::new()), "{at}");
         }
         std::fs::remove_file(plan.to.join("t/a.bin")).unwrap();
         std::fs::write(plan.to.join("t/a.bin"), b"mine").unwrap();
-        assert_eq!(remove_old(&plan, &trash, &Progress::default()), Vec::<String>::new(), "{at}");
+        assert_eq!(remove_old(&plan, &trash, &Progress::default()), Some(Vec::<String>::new()), "{at}");
         assert_eq!(std::fs::read(plan.to.join("t/a.bin")).unwrap(), b"mine", "{at}: the person's, untouched");
         for (n, path) in files() {
             assert!(n == 0 || holds(&plan.to.join(&path), &bytes(n)), "{at}: {path:?} moved");
@@ -550,7 +550,7 @@ fn a_landing_taken_back_leaves_every_original_and_what_replace_was_chosen_for() 
         let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
         assert!(holds(&plan.to.join("t/a.bin"), &bytes(0)), "renames {renames}: landed");
         unland(&plan, &trash, &Progress::default(), &landed);
-        assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default(), "renames {renames}");
+        assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()), "renames {renames}");
         for (n, path) in files() {
             assert!(holds(&plan.from.join(&path), &bytes(n)), "renames {renames}: {path:?} back where it was");
         }
@@ -578,7 +578,7 @@ fn a_file_put_in_place_of_an_original_before_its_turn_is_left_where_it_is() {
         // The person's now (rule 7): not carried, and nothing rolls back.
         let staged = staged.unwrap_or_else(|e| panic!("renames {renames}: {e:?}"));
         assert!(staged.iter().all(|(i, ..)| plan.items.iter().find(|it| it.index == *i).is_some_and(|it| plan.from.join(&it.path) != old)));
-        assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default(), "renames {renames}");
+        assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()), "renames {renames}");
         assert_eq!(std::fs::read(&old).unwrap(), mine, "renames {renames}: the person's, where they put it");
         assert!(all_bytes(&trash_dir).is_empty(), "renames {renames}: nothing in the Trash");
     }
@@ -710,7 +710,7 @@ fn a_file_put_at_a_new_path_during_the_copy_blocks_the_end_and_stays() {
     assert_eq!(std::fs::read(to.join("t/sub/b.bin")).unwrap(), b"mine");
     assert!(!to.join("t/a.bin").exists(), "what had taken its place went back");
     plan.staged_as(&[]);
-    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
+    assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()));
     for (n, path) in files() {
         assert_eq!(std::fs::read(from.join(path)).unwrap(), bytes(n));
     }
@@ -774,7 +774,7 @@ fn a_drive_with_no_exclusive_rename_lands_by_copy_and_ends_in_one_destination() 
         assert!(holds(&plan.to.join(&path), &bytes(n)), "{path:?} copied");
         assert!(holds(&plan.staged(plan.items.iter().find(|i| i.index == n).unwrap()), &bytes(n)), "{path:?} still staged");
     }
-    assert_eq!(remove_old(&plan, &trash, &Progress::default()), Vec::<String>::new());
+    assert_eq!(remove_old(&plan, &trash, &Progress::default()), Some(Vec::<String>::new()));
     assert!(!plan.staging.exists(), "nothing staged, no note left");
     assert!(copied_by_landing(&plan).is_empty());
     assert!(!plan.from.join("t").exists(), "nothing left behind");
@@ -1056,7 +1056,7 @@ fn a_move_on_a_drive_renumbered_since_goes_back_or_ends() {
         }
         let at = match placed {
             false => {
-                assert_eq!(restore(&plan, &trash, &Progress::default()).warnings, Vec::<String>::new());
+                assert_eq!(restore(&plan, &trash, &Progress::default()).unwrap().warnings, Vec::<String>::new());
                 &plan.from
             }
             true => {
@@ -1084,6 +1084,36 @@ fn a_move_blocked_on_a_drive_renumbered_since_its_plan_goes_back() {
     restore(&plan, &trash, &Progress::default());
     assert!(files().iter().all(|(n, path)| holds(&plan.from.join(path), &bytes(*n))));
     assert!(all_bytes(&trash_dir).is_empty());
+}
+
+/// #1157: with a destination of it out of reach, a Move goes neither back nor on: nothing goes to the Trash,
+/// and it does once that's there.
+#[test]
+fn a_move_waits_for_its_drives() {
+    for (away, landed) in [("from", false), ("to", false), ("from", true), ("to", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+        written_long_ago(&mut plan);
+        staged(&mut plan);
+        if landed {
+            land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+        }
+        let plan = read_again(&plan);
+        let end = || match landed {
+            false => restore(&plan, &trash, &Progress::default()).map(|r| r.warnings),
+            true => remove_old(&plan, &trash, &Progress::default()),
+        };
+        let (here, unplugged) = (dir.path().join(away), dir.path().join("unplugged"));
+        std::fs::rename(&here, &unplugged).unwrap();
+        let other = all_bytes(&dir.path().join(if away == "to" { "from" } else { "to" }));
+        assert_eq!(end(), None, "{away} away, landed {landed}");
+        assert_eq!(all_bytes(&dir.path().join(if away == "to" { "from" } else { "to" })).len(), other.len(), "{away}, landed {landed}");
+        std::fs::rename(&unplugged, &here).unwrap();
+        assert_eq!(end(), Some(Vec::new()), "{away} back, landed {landed}");
+        let (there, not) = if landed { (&plan.to, &plan.from) } else { (&plan.from, &plan.to) };
+        assert!(files().iter().all(|(n, path)| holds(&there.join(path), &bytes(*n))), "{away}, landed {landed}");
+        assert!(all_bytes(not).is_empty() && all_bytes(&trash_dir).is_empty(), "{away}, landed {landed}");
+    }
 }
 
 /// The names of the files and folders under `dir` that Phantom made to work with.
@@ -1283,7 +1313,7 @@ fn a_staged_copy_written_meanwhile_goes_to_the_trash() {
     written_long_ago(&mut plan);
     staged(&mut plan);
     assert!(edit(&plan.staging.join("t/a.bin"), 0, How::InPlace));
-    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
+    assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default()));
     assert_eq!(all_bytes(&trash_dir), [edited(0, How::InPlace)]);
 }
 

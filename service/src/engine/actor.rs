@@ -494,9 +494,10 @@ impl Actor {
                 phase => phase,
             };
             // A move a crash cut short: finished past the point where the record names the new
-            // destination, else its files go back where they were.
+            // destination, else its files go back where they were. With a drive of it away, it waits
+            // ([`Actor::move_goes_on`]).
             let phase = match (&record.moving, phase) {
-                (Some(m), phase) if phase != Phase::Deleted => match AbsolutePath::new(m.plan.to.clone()) {
+                (Some(m), phase) if phase != Phase::Deleted && !m.waits() => match AbsolutePath::new(m.plan.to.clone()) {
                     Ok(to) => Phase::Moving { to, stage: moving::at_start(m), was: Box::new(phase) },
                     Err(_) => phase,
                 },
@@ -1980,6 +1981,9 @@ impl Actor {
 
     /// Size-checks the torrent, for its machine to decide what that means.
     pub(super) async fn size_check(&mut self, id: TorrentId) {
+        if self.move_goes_on(id).await {
+            return;
+        }
         self.note_made(id);
         let seen = self.size_checked(id);
         #[cfg(test)]
@@ -3019,7 +3023,7 @@ pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailabl
             bitv::forget(&bitv::path(session, &record.info_hash));
         }
         if record.info.is_none()
-            || record.moving.is_some()
+            || record.moving.as_ref().is_some_and(|m| !m.waits())
             || !record.deleting.is_empty()
             || !record.delete_failed.is_empty()
             || record.unchecked

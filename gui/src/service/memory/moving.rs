@@ -132,7 +132,7 @@ impl MemoryService {
         let adopted = self.files.get(&id).into_iter().flatten().filter(|_| adopts).map(|f| f.index).collect();
         self.moving
             .insert(id, Moving { seq, to: to.clone(), name: new_name.map(String::from), adopted, leaves: BTreeSet::new(), since: None });
-        self.event(id, Event::Observed(Observation::MoveStarted { to: to.clone() }));
+        self.event(id, Event::Observed(Observation::MoveStarted { to: to.clone(), stage: Stage::TakingOut }));
         if let Some(m) = self.machines.get_mut(&id) {
             m.librqbit = Pretend::Stopped;
         }

@@ -130,7 +130,7 @@ pub enum Stop {
     Stopped,
 }
 
-/// How [`restore`] went: every file is back where it was, but what the person deleted.
+/// How [`restore`] went, once its drives stayed there: every file is back where it was, but what the person deleted.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Restored {
     /// What can't be done, told.
@@ -148,6 +148,12 @@ impl Plan {
 
     fn staged(&self, item: &Item) -> PathBuf {
         self.staging.join(item.at_new())
+    }
+
+    /// Whether one of its destinations, or only the new one if it's `placed`, is out of reach.
+    pub fn away(&self, placed: bool) -> bool {
+        let roots = if placed { &[&self.to][..] } else { &[&self.from, &self.to] };
+        roots.iter().any(|root| AbsolutePath::new(root).is_ok_and(|root| super::files::unavailable(&root).is_some()))
     }
 
     /// Every path its files are at while it moves: in the old destination, in staging and in the new
@@ -835,15 +841,19 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
 /// files in the old destination goes (a copy's original, and the torrent's own copy of one kept,
 /// Use existing, which goes to the Trash), then the folders that leaves empty there, and the
 /// staging folder. Run again after a crash, it goes on from where it was, whatever is at the new
-/// paths by then: it never goes back. What can't be done is told, as warnings. Use existing whose
+/// paths by then: it never goes back. None: a destination of it went, so it's to run again once both
+/// are there. What can't be done is told, as warnings. Use existing whose
 /// file at the path is gone by then: the torrent's own copy takes the free path.
-pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String> {
+pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Vec<String>> {
     let mut warnings = Vec::new();
     for item in &plan.items {
         finish_landing(plan, item);
     }
     for item in &plan.items {
         progress.made();
+        if plan.away(false) {
+            return None;
+        }
         let old = plan.old(item);
         let Some(m) = reached(&plan.from, &item.path) else { continue };
         let new = plan.arrival(item);
@@ -884,7 +894,7 @@ pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String
         false => tidy_old(plan),
     }
     remove_empty(&plan.staging);
-    warnings
+    Some(warnings)
 }
 
 /// Puts `item`'s staged file (`staged`) at its new path, checked just before: see [`land`].
@@ -1108,11 +1118,15 @@ fn take_place(from: &Path, file: Identity, to: &Path, trash: &Trash) -> Result<(
 /// the plan found it. One whose original is gone (deleted by hand meanwhile) stays gone: its copy
 /// goes to the Trash, the Trash's own way, and so does one renamed whose old path can't be had
 /// (something of the person's there now, or where a folder goes). Then the staging folder goes. A
-/// start after a crash runs it again: what's back already is.
-pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Restored {
+/// start after a crash runs it again: what's back already is. None: a drive of it went (or was away), so
+/// it's to run again once both are there.
+pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Restored> {
     let mut restored = Restored::default();
     for item in plan.items.iter().filter(|i| !i.kept) {
         progress.made();
+        if plan.away(false) {
+            return None;
+        }
         // A landing by copy a crash cut short: the copy at the new path goes, the staged file is whole.
         drop_landing(plan, item, trash, true);
         let (Some((source, len)), Some(at)) = (item.source, meta(&plan.staged(item)).filter(|m| m.file_type().is_file())) else {
@@ -1144,7 +1158,7 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Restored {
         }
     }
     remove_empty(&plan.staging);
-    restored
+    (!plan.away(false)).then_some(restored)
 }
 
 /// The folders of the torrent's own folder in the old destination left with nothing but litter go.

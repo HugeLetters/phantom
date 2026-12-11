@@ -63,6 +63,7 @@ use super::inflight::TaskEnd;
 use super::steps::Over;
 use super::{Actor, Event, Observation, Phase, lib};
 use crate::platform::{self, Same};
+use librqbit::TorrentStatsState;
 
 /// A move under way, the actor's side: the step whose part it is (none for one a restart
 /// finishes), the task running of it, and what stops its copy.
@@ -71,6 +72,8 @@ pub(in super::super) struct Mover {
     step: Option<StepOf>,
     task: Option<Task>,
     stop: Arc<AtomicBool>,
+    /// An earlier move of the torrent, which waited for a drive: what it left goes first.
+    earlier: Option<moving::Plan>,
     /// The files its landing made by copy (#904), by index and inode: their notes follow them.
     copied: BTreeMap<usize, Identity>,
 }
@@ -140,6 +143,8 @@ pub(super) enum Moved {
     /// The old removed, with what couldn't be.
     Finished(Vec<String>, BTreeMap<usize, Identity>),
     Restored(Restored),
+    /// A drive of it went: it goes on once it's there ([`Actor::move_goes_on`]).
+    Waits,
 }
 
 /// The test's hold on moves: the gate each copy waits at after each chunk, the gate the end waits
@@ -756,10 +761,10 @@ impl Actor {
         #[cfg(test)]
         self.hooks.planned_leaves.insert(id, plan.items.iter().filter(|i| i.source.is_none()).map(|i| i.index).collect());
         let torrent = self.torrents.get_mut(&id).expect("just found");
-        torrent.record.moving = Some(Moving { plan, stash: stash.clone(), placed: false, landed: false, names, layouts });
+        let earlier = torrent.record.moving.replace(Moving { plan, stash: stash.clone(), placed: false, landed: false, names, layouts });
         if let Err(e) = self.save_move() {
             let torrent = self.torrents.get_mut(&id).expect("just found");
-            torrent.record.moving = None;
+            torrent.record.moving = earlier;
             let why = NotMoved::Failed { detail: format!("couldn't save where it goes: {e:#}") };
             return Err(refused(not_done(why)));
         }
@@ -771,9 +776,10 @@ impl Actor {
             crashed.store(true, Ordering::SeqCst);
             return Ok(true);
         }
-        self.work.moves.insert(id, Mover::default());
+        // One placed already is in the torrent's place: nothing of it is taken back.
+        self.work.moves.insert(id, Mover { earlier: earlier.filter(|m| !m.placed).map(|m| m.plan), ..Mover::default() });
         // librqbit lets go of it.
-        if let Err(e) = self.event(id, Event::Observed(Observation::MoveStarted { to })).await {
+        if let Err(e) = self.event(id, Event::Observed(Observation::MoveStarted { to, stage: Stage::TakingOut })).await {
             let detail = format!("{e:?}");
             let _ = self.event(id, moved(stages::Event::Failed(NotMoved::Failed { detail }))).await;
         }
@@ -806,12 +812,16 @@ impl Actor {
                     mover.task = Some(Task::Copy { stopping: false });
                     let (stop, copied) = (mover.stop.clone(), self.work.copied_tx.clone());
                     let storage = self.guard.storage().clone();
+                    let (earlier, trash, progress) = (mover.earlier.take(), self.trash.clone(), self.progress.clone());
                     #[cfg(test)]
                     let gate = self.hooks.move_hold.gate.clone();
                     self.work.tasks.spawn_blocking(move || {
                         // A write under way as librqbit let go of it, into the file wherever it goes (#1116).
                         if !storage.writes_end(&hash, &stop) {
                             return TaskEnd::Move(id, Moved::Staged(Err(Stop::Stopped)));
+                        }
+                        if let Some(earlier) = earlier {
+                            moving::restore(&earlier, &trash, &progress);
                         }
                         let between = || {
                             #[cfg(test)]
@@ -836,7 +846,8 @@ impl Actor {
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
                     self.work.tasks.spawn_blocking(move || {
                         let copied = moving::copied_by_landing(&plan);
-                        TaskEnd::Move(id, Moved::Finished(moving::remove_old(&plan, &trash, &progress), copied))
+                        let finished = moving::remove_old(&plan, &trash, &progress);
+                        TaskEnd::Move(id, finished.map_or(Moved::Waits, |warnings| Moved::Finished(warnings, copied)))
                     });
                 }
                 stages::Do::Finish => {
@@ -858,7 +869,9 @@ impl Actor {
                 stages::Do::Restore => {
                     mover.task = Some(Task::Restore);
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
-                    self.work.tasks.spawn_blocking(move || TaskEnd::Move(id, Moved::Restored(moving::restore(&plan, &trash, &progress))));
+                    self.work.tasks.spawn_blocking(move || {
+                        TaskEnd::Move(id, moving::restore(&plan, &trash, &progress).map_or(Moved::Waits, Moved::Restored))
+                    });
                 }
             }
         }
@@ -922,6 +935,9 @@ impl Actor {
                 });
                 return;
             }
+            // The drive it goes to went: it goes on once that's there, as after a crash (rule 10).
+            Moved::Landed(Err(_)) | Moved::Unlanded(_) if self.move_waits(id) => return self.move_ended(id, true).await,
+            Moved::Waits => return self.move_ended(id, true).await,
             Moved::Landed(Err(why)) | Moved::Unlanded(why) => {
                 if let Err(e) = self.placed(id, |_| {}, false) {
                     warn!(id, error = %e, "couldn't save that a move goes back");
@@ -932,7 +948,7 @@ impl Actor {
                 for warning in warnings {
                     warn!(id, warning, "a move going back left something behind");
                 }
-                return self.move_ended(id).await;
+                return self.move_ended(id, false).await;
             }
             Moved::Finished(warnings, copied) => {
                 if let Some(mover) = self.work.moves.get_mut(&id) {
@@ -949,7 +965,7 @@ impl Actor {
                     crashed.store(true, Ordering::SeqCst);
                     return;
                 }
-                return self.move_ended(id).await;
+                return self.move_ended(id, false).await;
             }
         };
         if let Err(e) = self.event(id, moved(event)).await {
@@ -1008,22 +1024,28 @@ impl Actor {
     /// it had. The Move's client hears how it went: moved, or why not. A file of it not at its new path
     /// (taken by hand once the move was past its point of no return) is the size check's: Missing files
     /// (ADR 0014).
-    async fn move_ended(&mut self, id: TorrentId) {
+    ///
+    /// One that `waits` for a drive of it keeps its plan, and the torrent is as its record says till the
+    /// move goes on ([`Actor::move_goes_on`]): where it was, one not placed yet; else Destination unavailable.
+    async fn move_ended(&mut self, id: TorrentId, waits: bool) {
         let mover = self.work.moves.remove(&id).unwrap_or_default();
         let session = self.session_folder();
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Phase::Moving { stage, .. } = &torrent.lifecycle.phase else { return };
         let kind = mover.step.as_ref().map_or(Kind::Move, StepOf::kind);
         let copied = mover.copied;
-        let plan = torrent.record.moving.as_ref().map(|m| m.plan.clone());
+        let moving = torrent.record.moving.take();
+        torrent.record.moving = moving.clone().filter(|_| waits).map(|m| Moving { stash: None, ..m });
+        let (stash, plan) = moving.map(|m| (m.stash, m.plan)).unzip();
         let indices: Vec<usize> = plan.iter().flat_map(|p| p.items.iter().map(|i| i.index)).collect();
         let answer = match stage {
             Stage::Restoring { why } => Err(Failure::torrent(id, not_done(&torrent.record, kind, &indices)(why.clone()))),
             Stage::TakingOut | Stage::Copying { .. } | Stage::RemovingOld { .. } => Ok(()),
         };
+        let plan = plan.filter(|_| !waits);
         let adopted = match stage {
-            Stage::RemovingOld { adopted, .. } => adopted.clone(),
-            Stage::TakingOut | Stage::Copying { .. } | Stage::Restoring { .. } => BTreeSet::new(),
+            Stage::RemovingOld { adopted, .. } if !waits => adopted.clone(),
+            Stage::RemovingOld { .. } | Stage::TakingOut | Stage::Copying { .. } | Stage::Restoring { .. } => BTreeSet::new(),
         };
         // Its notes follow its files to where they are now (#374): a copy is another file, the
         // torrent's as the one it was made from. Not one taken as it was there (Use existing): it's
@@ -1033,15 +1055,13 @@ impl Actor {
         let paths = torrent.record.paths();
         let restoring = matches!(stage, Stage::Restoring { .. });
         // Each file's source, and the file the move put at its path: the source back, or what was staged.
-        let sources: BTreeMap<usize, (Identity, Option<Identity>)> = torrent
-            .record
-            .moving
+        let sources: BTreeMap<usize, (Identity, Option<Identity>)> = plan
             .as_ref()
-            .map(|m| {
+            .map(|plan| {
                 let put = |item: &moving::Item| {
                     if restoring { item.source.map(|(ino, _)| ino) } else { copied.get(&item.index).copied().or(item.staged) }
                 };
-                m.plan.items.iter().filter_map(|item| Some((item.index, (item.source?.0, put(item))))).collect()
+                plan.items.iter().filter_map(|item| Some((item.index, (item.source?.0, put(item))))).collect()
             })
             .unwrap_or_default();
         torrent.record.notes.retain(|i, _| !adopted.contains(i));
@@ -1083,7 +1103,7 @@ impl Actor {
         // said of it was of the torrent's own, or of a file that's gone (replaced by hand before the
         // Move, #857).
         let bitv = bitv::path(&session, &torrent.record.info_hash);
-        if let Some(Moving { stash: Some(stash), .. }) = torrent.record.moving.take()
+        if let Some(stash) = stash.flatten()
             && let Err(e) = stash.restore_pieces(&bitv)
         {
             warn!(id, error = %e, "couldn't put back the pieces of a torrent moved: it's checked in full");
@@ -1124,6 +1144,65 @@ impl Actor {
                 }
             }
         }
+    }
+
+    /// Whether torrent `id`'s move waits for a drive of it.
+    fn move_waits(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).and_then(|t| t.record.moving.as_ref()).is_some_and(Moving::waits)
+    }
+
+    /// Torrent `id`'s move that waited for a drive goes on, or back, as a start would have it, once every
+    /// drive it needs is there and nothing else runs of the torrent. Whether the torrent is the move's: one
+    /// out of reach till then stays so, as its files aren't in its place yet.
+    pub(super) async fn move_goes_on(&mut self, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        let Some(moving) = &torrent.record.moving else { return false };
+        let goes = match torrent.lifecycle.phase {
+            Phase::CheckDue { .. }
+            | Phase::Checking { .. }
+            | Phase::Ready
+            | Phase::Unchecked
+            | Phase::FilesDontMatch { .. }
+            | Phase::Error { .. }
+            | Phase::DestinationUnavailable { .. } => true,
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::DeleteFailed { .. }
+            | Phase::Deleting { .. }
+            | Phase::Deleted
+            | Phase::Moving { .. } => false,
+        };
+        if !goes || moving.waits() {
+            return false;
+        }
+        let busy = match &torrent.lib {
+            lib::Lib::In(handle) => matches!(handle.stats().state, TorrentStatsState::Initializing { .. }),
+            lib::Lib::Adding(_) | lib::Lib::Resuming(_) => true,
+            lib::Lib::Out => false,
+        };
+        if busy || !self.steps.machine().idle(id) || self.ending {
+            return matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. });
+        }
+        let Ok(to) = AbsolutePath::new(moving.plan.to.clone()) else { return false };
+        let stage = at_start(moving);
+        // Its pieces come back with it, as they do once a Move ends.
+        let had = self.pieces(id);
+        let aside = self.torrents.get_mut(&id).and_then(|t| t.aside.take());
+        let stash = aside.or_else(|| self.stash_of(id));
+        if let Some(moving) = self.torrents.get_mut(&id).and_then(|t| t.record.moving.as_mut()) {
+            moving.stash = stash.clone();
+        }
+        if let Err(e) = self.save_move() {
+            warn!(id, error = %e, "couldn't save that a move goes on");
+            return false;
+        }
+        if let Err(e) = self.event(id, Event::Observed(Observation::MoveStarted { to, stage })).await {
+            warn!(id, error = ?e, "failed to go on with a move");
+        }
+        if let Some(stash) = stash {
+            bitv::wait_for(&[(stash.bitv(), had)]).await;
+        }
+        self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, Phase::Moving { .. }))
     }
 
     /// ⌘Z on a running Rename, step `seq` (#331): its rename stops, as any move cancelled, and is put
