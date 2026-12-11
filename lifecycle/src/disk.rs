@@ -89,8 +89,8 @@ pub enum Noted {
 pub struct Disk {
     pub files: BTreeMap<usize, Found>,
     /// Every file of the torrent, noted or got, compared with its note as at a start
-    /// ([`differs_at_start`], rule 10), and none differs: a file found as its note keeps it isn't
-    /// missing at a Move's new place (#517). Only the engine knows the notes; false unless it says so.
+    /// ([`differs_at_start`], rule 10), and none differs: it may resume ([`Disk::resumes`]). Only the engine
+    /// compares them; false unless it says so.
     pub as_kept: bool,
     /// What librqbit saved of its pieces is at hand (saved, or kept aside). Only the engine knows;
     /// false unless it says so.

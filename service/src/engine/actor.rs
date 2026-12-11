@@ -2089,8 +2089,7 @@ impl Actor {
     /// Move's end): whether no file differs from its note but by an edit in place, whose pieces alone are checked again
     /// as it's added ([`notes::edited`], [`Disk::as_kept`](files::Disk::as_kept)), and
     /// whether it has its pieces at hand ([`Disk::pieces`](files::Disk::pieces): kept aside, or saved;
-    /// one away at a start isn't added). Two facts, not one: a file as noted isn't missing at a Move's
-    /// new place whatever the pieces (#906). Reads no bytes.
+    /// one away at a start isn't added). Reads no bytes.
     fn as_kept_and_pieces(&self, torrent: &Torrent) -> (bool, bool) {
         let record = &torrent.record;
         let as_kept = !notes::back_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());

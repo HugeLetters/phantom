@@ -920,10 +920,10 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
 /// already in the new destination (Use existing) is checked there, and so is one whose files didn't
 /// match or that broke: the person's files stayed at the old place, and what's at the new one is a
 /// check's to say. One missing files is added back where it is now, size-checked as `here`
-/// ([`added_back`]): what was missing stays missing there (rule 7), unless its files there are as
-/// their notes keep them (rule 10's compare): then a file found there isn't missing any more (#517: a
-/// folder moved in Finder, then the torrent moved to it, isn't checked), whether or not its pieces are
-/// at hand (#906: those decide only whether it resumes, [`Disk::resumes`]). A file the Move `left` at the
+/// ([`added_back`]): what was missing stays missing there (rule 7), but a file found there that its note
+/// names (#517: a folder moved in Finder, then the torrent moved to it), whatever its other files are
+/// (#1126), and whether or not its pieces are at hand (#906: those and its notes decide only whether it
+/// resumes, [`Disk::resumes`]). A file the Move `left` at the
 /// old place (rule 7) is never had at the new one (#857): not missing there. Out of reach there, it's
 /// as it was: the size check that follows says so. Any check due as it ends waits while a file is gone
 /// where it is now, one a note names (ADR 0014: only the person's Check or Resume gets one from nothing;
@@ -935,7 +935,7 @@ fn moved(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BTreeSe
     match (&back, here) {
         (Phase::CheckDue { .. }, Some(disk)) if disk.files.values().any(Found::noted_gone) => {
             let (files, gone) = if let Phase::FilesDontMatch { files, gone, .. } = was {
-                (files.clone(), not_left(gone, left))
+                (files.clone(), still_gone(gone, left, disk))
             } else {
                 (BTreeSet::new(), BTreeMap::new())
             };
@@ -959,8 +959,7 @@ fn moved_from(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BT
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
         Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && !adopted => match here {
-            Some(disk) if disk.as_kept => added_back(files, &not_there(&not_left(gone, left), disk), disk),
-            Some(disk) => added_back(files, &not_left(gone, left), disk),
+            Some(disk) => added_back(files, &still_gone(gone, left, disk), disk),
             None => was.clone(),
         },
         was if !adopted => was.clone(),
@@ -989,15 +988,11 @@ fn added_back(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk
     if found == Phase::Ready && !disk.resumes() { check_due() } else { found }
 }
 
-/// The files of `gone` but those a Move `left` at the old place: never had at the new one (#857).
-fn not_left(gone: &BTreeMap<usize, Gone>, left: &BTreeSet<usize>) -> BTreeMap<usize, Gone> {
-    gone.iter().filter(|(i, _)| !left.contains(i)).map(|(&i, g)| (i, g.clone())).collect()
-}
-
-/// The files of `gone` that nothing is at the path of.
-fn not_there(gone: &BTreeMap<usize, Gone>, disk: &Disk) -> BTreeMap<usize, Gone> {
-    let there = |i: &usize| disk.files.get(i).is_some_and(|f| f.at.is_some());
-    gone.iter().filter(|(i, _)| !there(i)).map(|(&i, g)| (i, g.clone())).collect()
+/// The files of `gone` still gone once a Move ended where the torrent's are now, `disk`: not one it `left` at
+/// the old place, never had at the new one (#857), nor one found there, the file its note names (#517, #358 Q2).
+fn still_gone(gone: &BTreeMap<usize, Gone>, left: &BTreeSet<usize>, disk: &Disk) -> BTreeMap<usize, Gone> {
+    let found = |i: &usize, g: &Gone| disk.files.get(i).is_some_and(|f| f.noted == disk::Noted::Same && g.fits(f));
+    gone.iter().filter(|(i, g)| !left.contains(i) && !found(i, g)).map(|(&i, g)| (i, g.clone())).collect()
 }
 
 /// Its destination out of reach for `reason`, with the files known not its own, `files`, and those
@@ -1673,8 +1668,8 @@ mod tests {
                 says: "moving, its move's news goes by the move's own stages; once it's over the torrent is as it was, but a check \
                        under way is due again; moved, one that took files already there is checked (but one away, checked once \
                        it's back), and so is one whose files didn't match or that broke (rule 7: the person's stayed behind); \
-                       one missing files is judged by the size check where it is now, missing what it did but those found there, if its files \
-                       are as their notes keep them (#517), and resumes only if none differs (rule 10); a file the Move left at \
+                       one missing files is judged by the size check where it is now, missing what it did but those found there that their \
+                       notes name (#517, #1126), and resumes only if none differs (rule 10); a file the Move left at \
                        the old place isn't missing at the new one, never had there (#857); a check due as it ends waits \
                        while a file is gone where it is now: missing files, or its files don't match (ADR 0014, #358 Q2)",
                 when: |s, e| moving(&s.phase) && matches!(observed(e), Some(Observation::Move(_))),
@@ -1689,19 +1684,18 @@ mod tests {
                                 moving::Stage::RemovingOld { adopted } => (true, adopted.clone()),
                                 _ => (false, BTreeSet::new()),
                             };
+                            let still = |gone: &BTreeMap<usize, Gone>, left: &BTreeSet<usize>, disk: &Disk| {
+                                let found =
+                                    |i: &usize, g: &Gone| disk.files.get(i).is_some_and(|f| f.noted == disk::Noted::Same && g.fits(f));
+                                gone.iter().filter(|(i, g)| !left.contains(i) && !found(i, g)).map(|(&i, g)| (i, g.clone())).collect()
+                            };
                             let back = match &**was {
                                 Phase::Checking { .. } | Phase::CheckDue { .. } => check_due(),
                                 Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
                                 Phase::Error { .. } if finished => check_due(),
                                 Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && adopted.is_empty() => match event {
-                                    moving::Event::Ended { here: Some(disk), left } if disk.as_kept => {
-                                        let there = |i: &usize| disk.files.get(i).is_some_and(|f| f.at.is_some());
-                                        let gone = gone.iter().filter(|(i, _)| !there(i) && !left.contains(i));
-                                        rule_10(judged_now(files, &gone.map(|(&i, g)| (i, g.clone())).collect(), disk), disk)
-                                    }
                                     moving::Event::Ended { here: Some(disk), left } => {
-                                        let gone = gone.iter().filter(|(i, _)| !left.contains(i)).map(|(&i, g)| (i, g.clone())).collect();
-                                        rule_10(judged_now(files, &gone, disk), disk)
+                                        rule_10(judged_now(files, &still(gone, left, disk), disk), disk)
                                     }
                                     _ => (**was).clone(),
                                 },
@@ -1715,10 +1709,7 @@ mod tests {
                                     if back == check_due() && disk.files.values().any(Found::noted_gone) =>
                                 {
                                     let (files, gone) = match &**was {
-                                        Phase::FilesDontMatch { files, gone, .. } => (
-                                            files.clone(),
-                                            gone.iter().filter(|(i, _)| !left.contains(i)).map(|(&i, g)| (i, g.clone())).collect(),
-                                        ),
+                                        Phase::FilesDontMatch { files, gone, .. } => (files.clone(), still(gone, left, disk)),
                                         _ => (BTreeSet::new(), BTreeMap::new()),
                                     };
                                     let mut rest = disk.clone();
@@ -1924,6 +1915,32 @@ mod tests {
         let mut persons = gone.clone();
         persons.files.get_mut(&1).unwrap().noted = crate::disk::Noted::None;
         assert_eq!(moved(&check_due(), &finished, Some(&persons), &none), check_due());
+    }
+
+    /// #1126 (rules 3 and 7; #517, #358 Q2): a file moved by hand to where a Move then put the torrent isn't
+    /// missing there, the one its note names, beside one still gone and one not the torrent's. One with no
+    /// note is still (it waits for a check), and so is one too short to be it: that one doesn't match (#903).
+    #[test]
+    fn a_file_found_where_a_move_ended_isnt_missing_beside_one_gone() {
+        use crate::disk::Noted;
+        let finished = moving::Stage::RemovingOld { adopted: BTreeSet::new() };
+        let gone = BTreeMap::from([(0, gone_as()), (2, gone_as())]);
+        for files in [BTreeSet::from([1]), BTreeSet::new()] {
+            let was = Phase::FilesDontMatch { files: files.clone(), gone: gone.clone(), resume_checks: false };
+            for (at, noted, missing, dont_match) in [
+                (stamp(OTHER, 10), Noted::Same, vec![2], files.clone()),
+                (stamp(OTHER, 10), Noted::None, vec![0, 2], files.clone()),
+                (stamp(OTHER, 2), Noted::Same, vec![2], files.union(&BTreeSet::from([0])).copied().collect()),
+            ] {
+                let mut here = disk([(0, Some(at)), (1, Some(stamp(OTHER, 10))), (2, None)]);
+                here.files.get_mut(&0).unwrap().noted = noted;
+                here.files.get_mut(&2).unwrap().noted = Noted::Differs;
+                let Phase::FilesDontMatch { files, gone, .. } = moved(&was, &finished, Some(&here), &BTreeSet::new()) else {
+                    panic!("stopped, from {was:?}")
+                };
+                assert_eq!((files, gone.into_keys().collect::<Vec<_>>()), (dont_match, missing), "{noted:?}, from {was:?}");
+            }
+        }
     }
 
     // Size checks over generated files: three files, each missing or not, and found as no file, a
