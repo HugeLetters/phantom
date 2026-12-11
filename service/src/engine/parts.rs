@@ -149,7 +149,6 @@ impl Parts {
     }
 
     /// Whether anything of file `index` is kept.
-    #[cfg(test)]
     pub fn has(&self, index: usize) -> bool {
         self.lock().by_file.contains_key(&index)
     }
