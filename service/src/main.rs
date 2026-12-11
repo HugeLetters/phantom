@@ -27,7 +27,11 @@ mod spawn_lock;
 fn main() -> anyhow::Result<()> {
     // Before the data dir, the log or anything else is touched: an argument is never a start.
     match args::instead(std::env::args_os().skip(1)) {
-        None => run::main(),
+        None => {
+            // From Cargo's build folder, only on a data dir it was told (#1088).
+            proto::build_folder::require_data_dir();
+            run::main()
+        }
         Some(args::Instead::Usage(usage)) => {
             print!("{usage}");
             Ok(())

@@ -1,5 +1,6 @@
 //! All of proto's I/O: where the service keeps its files (the data dir and the names in it),
 //! reading a settings file that may be damaged, and the build id of an executable ([`exe_id`]).
+//! (The rule that a build from Cargo's folder needs `PHANTOM_DATA_DIR` is [`crate::build_folder`].)
 //! The rest of proto is pure data.
 
 use std::io;

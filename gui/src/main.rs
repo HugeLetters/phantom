@@ -405,6 +405,11 @@ fn main() {
         eprintln!("unsupported on Windows: the main window's band (docs/platform-parity.md, Windows gaps)");
         std::process::exit(1);
     }
+    // From Cargo's build folder, only on a data dir it was told (#1088): before a window, the service
+    // or a file, the desktop entry below included. A headless run picks temp dirs of its own.
+    if !rune::is_headless() {
+        proto::build_folder::require_data_dir();
+    }
     // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else:
     // as the only argument, so a harness flag after it is refused, not run past a file written.
     #[cfg(target_os = "linux")]

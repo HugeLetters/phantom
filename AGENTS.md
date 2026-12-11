@@ -9,7 +9,9 @@ and in the `GLOSSARY.md` of the domain you touch ([gui](gui/GLOSSARY.md), [servi
   in-memory service. Tests wait on events, never a fixed time, in 20 s at most: step 4's *Keep
   tests fast*.
 - Anything that starts a real service sets `PHANTOM_DATA_DIR` and `PHANTOM_DOWNLOAD_DIR` to a
-  temp dir, so the user's own torrents stay untouched.
+  temp dir, so the user's own torrents stay untouched. A program run from Cargo's build folder
+  (`target/`) refuses to start, exit 2, without `PHANTOM_DATA_DIR` (`proto::build_folder`, #1088);
+  never rely on that, and set `PHANTOM_DOWNLOAD_DIR` too.
 - No migration code: a change to stored data (the record, `undo.json`, `gui.json`, settings)
   may break what an older build wrote. Don't read old formats or take old files over. Repairing a
   damaged file (reset what's invalid, with a notice) is not migration and stays.
