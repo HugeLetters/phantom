@@ -69,14 +69,12 @@ impl WindowSize {
     }
 
     /// The size the window opens at: the one kept, at least `min`, else `default`.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn opening(&self, default: (f32, f32), min: (f32, f32)) -> (f32, f32) {
         self.kept.map_or(default, |size| size.at_least(min))
     }
 
     /// The window was laid out at `size` at `now`: it's kept at `now + SETTLE`, unless it resizes
     /// again before. True when that's a change, so the caller asks to be woken then.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn resized(&mut self, (width, height): (f32, f32), now: f64) -> bool {
         let Ok(size) = Size::try_from([width.round(), height.round()]) else { return false };
         if self.pending.map_or(self.kept, |(pending, _)| Some(pending)) == Some(size) {

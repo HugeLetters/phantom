@@ -11,6 +11,7 @@ pub mod dock_icon;
 #[cfg(target_os = "linux")]
 pub mod file_manager;
 pub mod instance;
+pub mod launch;
 #[cfg(target_os = "linux")]
 pub mod launch_args;
 pub mod looks;
@@ -97,6 +98,34 @@ pub fn remember_frame(window: &rune::WindowHandle, name: &str) {
         }
     });
 }
+
+/// Shows what changed about the App icon where the system does: the Dock and the bundle on macOS
+/// (the tints kept reach the Dock as the icon they draw, `dock_icon::follow`; the bundle shows the
+/// icon's own picture). Nothing shows the App icon elsewhere yet: it's only kept.
+#[cfg(target_os = "macos")]
+pub fn show_app_icon(change: crate::model::settings::IconChange<'_>) {
+    use crate::model::settings::IconChange;
+    match change {
+        IconChange::Chose(choice) => app_icon::appkit::choose(choice),
+        IconChange::Theme(theme) => app_icon::appkit::follow(theme),
+        IconChange::Loaded(icon) => app_icon::appkit::loaded(icon),
+        IconChange::Added(_) | IconChange::Tints(_) => {}
+    }
+}
+
+/// Nothing shows the App icon elsewhere yet: it's only kept.
+#[cfg(not(target_os = "macos"))]
+pub fn show_app_icon(_: crate::model::settings::IconChange<'_>) {}
+
+/// Elsewhere the system keeps no frame: Settings' size is kept in `gui.json` instead ([`KEEPS_SETTINGS_FRAME`]).
+#[cfg(not(target_os = "macos"))]
+pub fn remember_frame(_: &rune::WindowHandle, _: &str) {}
+
+/// Whether the system keeps Settings' frame itself (AppKit does, on the Mac) and so also has its
+/// window made hidden at launch; where it doesn't, the size is kept in `gui.json` and the window
+/// is made the first time it opens (Wayland has no hidden toplevel: Rune's is a toplevel without a
+/// buffer, which GNOME counts as an open window, a second dot under the dock icon).
+pub const KEEPS_SETTINGS_FRAME: bool = cfg!(target_os = "macos");
 
 /// A frame as AppKit has it, in points: x and y of its bottom-left corner, width, height.
 pub type Frame = [f64; 4];

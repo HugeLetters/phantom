@@ -170,8 +170,7 @@ fn settings_poll(s: &mut SettingsWindow, _: f64, tx: &mut Tx) -> bool {
     let loaded = model::settings::poll_icons(s);
     // A tile color rendered: it replaces the one shown.
     let drawn = s.app_icon.poll_drawn();
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    offer_dock(s);
+    platform::dock_icon::follow(&s.app_icon);
     s.size.settle(tx.clock());
     posted || loaded || drawn || screen
 }
@@ -185,25 +184,6 @@ fn settings_placed(s: &mut SettingsWindow, _: rune::WindowPlacement, _: &mut Tx)
 /// Blending stays in encoded sRGB, so every translucent color looks as it did.
 fn wide<S: 'static>(app: App<S>) -> App<S> {
     app.wide_color(true).wide_color_blend(rune::WideColorBlend::Srgb)
-}
-
-/// Linux: the dock's icon follows what the App icon shows with the tints kept (`dock_icon`).
-#[cfg(target_os = "linux")]
-fn offer_dock(s: &SettingsWindow) {
-    if let Some([light, dark]) = s.app_icon.shown() {
-        platform::dock_icon::offer(light, dark);
-    }
-}
-
-/// macOS: the Dock shows the icon drawn from the tints kept, where it's drawn (`appkit::drawn`);
-/// the rest of what it shows, the choice, it's told as it changes.
-#[cfg(target_os = "macos")]
-fn offer_dock(s: &SettingsWindow) {
-    use platform::dock_icon::Shown;
-    if let Some(halves) = s.app_icon.shown() {
-        let [light, dark] = halves.map(|half| if let Shown::Drawn(svg) = half { Some(svg) } else { None });
-        platform::app_icon::appkit::drawn(light, dark);
-    }
 }
 
 /// Settings' keys: ⌘W closes it (a Look Preset's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises
@@ -261,8 +241,7 @@ fn setup(s: &mut SettingsWindow, waker: Waker) {
     s.app_icon.load();
     model::settings::poll_icons(s);
     s.app_icon.redraw(&s.looks.borrow());
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    offer_dock(s);
+    platform::dock_icon::follow(&s.app_icon);
     if headless {
         for image in s.app_icon.images.iter().map(|(_, image)| image).chain(s.app_icon.drawn_images()) {
             let _ = image.wait();
@@ -277,19 +256,7 @@ fn app_icon(theme: Icons) -> AppIcon {
     if rune::tooling::headless_run().is_some() {
         return AppIcon::new(manifest, None, theme, |_| {});
     }
-    #[cfg(target_os = "macos")]
-    let show = |change: IconChange<'_>| match change {
-        IconChange::Chose(choice) => platform::app_icon::appkit::choose(choice),
-        IconChange::Theme(theme) => platform::app_icon::appkit::follow(theme),
-        IconChange::Loaded(icon) => platform::app_icon::appkit::loaded(icon),
-        // The tints kept reach the Dock as the icon they draw (`offer_dock`); the bundle shows the
-        // icon's own picture.
-        IconChange::Added(_) | IconChange::Tints(_) => {}
-    };
-    // Nothing shows the App icon elsewhere yet: it's only kept.
-    #[cfg(not(target_os = "macos"))]
-    let show = |_: IconChange<'_>| {};
-    kept_app_icon(&settings::file::path(), manifest, theme, show)
+    kept_app_icon(&settings::file::path(), manifest, theme, platform::show_app_icon)
 }
 
 /// The App icon as the `gui.json` at `path` keeps it, keeping each change there before `show`
@@ -399,12 +366,7 @@ fn isolate_headless() {
 }
 
 fn main() {
-    // The main window's band has no Windows frame yet (`platform::band::Windows`), and its
-    // stubs are reached on the way to the first frame: refuse before building the app.
-    if cfg!(windows) {
-        eprintln!("unsupported on Windows: the main window's band (docs/platform-parity.md, Windows gaps)");
-        std::process::exit(1);
-    }
+    platform::launch::refuse_unsupported();
     // From Cargo's build folder, only on a data dir it was told (#1088): before a window, the service
     // or a file, the desktop entry below included. A headless run picks temp dirs of its own.
     // (Not asked of Rune first in a build without `headless`: `rune::is_headless` answers `--help` itself.)
@@ -414,12 +376,7 @@ fn main() {
     }
     #[cfg(not(feature = "headless"))]
     proto::build_folder::require_data_dir();
-    // Linux: `scripts/install-linux.sh` has the installed GUI write its menu entry, and nothing else:
-    // as the only argument, so a harness flag after it is refused, not run past a file written.
-    #[cfg(target_os = "linux")]
-    if std::env::args_os().len() == 2 && std::env::args_os().nth(1).is_some_and(|a| a == platform::desktop_entry::WRITE_FLAG) {
-        platform::desktop_entry::write_and_exit();
-    }
+    platform::launch::write_entry_if_asked();
     #[cfg(not(feature = "headless"))]
     refuse_headless();
     // Before `run`, where `headless_run()` is still `None`: only the arguments say whether this
@@ -428,27 +385,8 @@ fn main() {
     if headless {
         isolate_headless();
     }
-    // Linux: a magnet link or a .torrent path in the arguments (`Exec=… %u`, a shell) is written as
-    // Rune delivers it, for this process's own launch and for the running GUI a second one hands it to.
-    #[cfg(target_os = "linux")]
-    if !headless {
-        platform::launch_args::rewrite_and_reexec();
-    }
-    // Linux: a second launch brings back the running GUI's main window and exits here, before it
-    // reads `gui.json` (macOS keeps one process per bundle itself).
-    #[cfg(not(target_os = "macos"))]
-    if !headless && !platform::instance::claim() {
+    if !platform::launch::at_launch(headless) {
         return;
-    }
-    // Linux: the app menu has Phantom from its first launch, pointing at wherever it runs from. Not
-    // for a GUI on another data dir (a test's, an agent's): the entry would start the user's own.
-    // Its icon is the App icon's, written as it changes (#564).
-    #[cfg(target_os = "linux")]
-    if !headless && std::env::var_os("PHANTOM_DATA_DIR").is_none() {
-        platform::desktop_entry::at_launch();
-        if let Some(home) = platform::desktop_entry::data_home() {
-            platform::dock_icon::install(home);
-        }
     }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
@@ -464,17 +402,11 @@ fn main() {
     let handle = app.handle();
     // Each value of `gui.json` read and kept by its own type, repaired above; the tests open it the same way.
     let settings::Stores { looks, saved, recent, prefs, settings_size, zoom } = settings::Stores::open(&settings::file::path(), headless);
-    #[cfg(target_os = "macos")]
-    if !headless {
-        platform::menu_bar::install(handle.clone());
-        platform::app_icon::appkit::install(looks.app_icons());
-    }
+    platform::launch::install_shell(handle.clone(), looks.app_icons(), headless);
     // The two windows, each with its own state, and the ways from one to the other (`windows`).
-    #[cfg_attr(target_os = "macos", allow(unused_mut))]
     let mut spec = settings_spec();
-    // Off macOS Settings opens at the size it was left at (AppKit keeps its frame on the Mac).
-    #[cfg(not(target_os = "macos"))]
-    {
+    // Where the system keeps its frame (macOS) Settings opens as AppKit has it; elsewhere at the size it was left at.
+    if !platform::KEEPS_SETTINGS_FRAME {
         spec.size = settings_size.opening(SETTINGS_SIZE, SETTINGS_MIN);
     }
     // The window itself, once it's made: which screen it's on, for the color picker.
@@ -486,15 +418,11 @@ fn main() {
         .on_focus(settings_on_focus)
         .on_placement(settings_placed)
         .on_window(move |window| {
-            #[cfg(target_os = "macos")]
             platform::remember_frame(window, "Settings");
             *native.borrow_mut() = Some(window.clone());
         });
-    // Linux: Settings' window is made the first time it opens, not hidden at launch. Wayland has
-    // no hidden toplevel: Rune's hidden one is a toplevel without a buffer, which GNOME counts as
-    // an open window (a second dot under the dock icon). Closing it destroys it there (Rune).
-    #[cfg(not(target_os = "macos"))]
-    let settings_app = settings_app.windowless();
+    // Where the system doesn't keep Settings' frame, its window is made the first time it opens, not hidden at launch (`KEEPS_SETTINGS_FRAME`).
+    let settings_app = if platform::KEEPS_SETTINGS_FRAME { settings_app } else { settings_app.windowless() };
     let settings_handle = settings_app.handle();
     let main_wake = handle.clone();
     let (to_main, main_inbox) = windows::link(move || main_wake.wake());
