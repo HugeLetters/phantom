@@ -327,6 +327,7 @@ async fn serve_until_stopped() -> Result<()> {
     // it): a client that started this service is answered at once, and its requests wait for
     // the engine as they do while it restarts (#746).
     let socket = proto::files::socket_path();
+    platform::socket_path_fits(&socket)?;
     let _ = fs::remove_file(&socket);
     let listener = socket::Listener::bind(&socket)?;
     info!(socket = %socket.display(), pid = std::process::id(), "service listening");

@@ -28,6 +28,28 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
     d.sync_all()
 }
 
+/// Whether a socket can be at `path`: a Unix socket's address holds about a hundred bytes (104 on a
+/// Mac, 108 on Linux), `bind` says only "path must be shorter than SUN_LEN" otherwise, which a
+/// person who sees "the service didn't start" can't act on (#1157).
+pub fn socket_path_fits(path: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: an all-zero sockaddr_un is valid.
+    let room = unsafe { std::mem::zeroed::<libc::sockaddr_un>() }.sun_path.len() - 1;
+    let len = path.as_os_str().as_bytes().len();
+    if len <= room {
+        return Ok(());
+    }
+    let folder = path.parent().map_or(0, |p| p.as_os_str().len());
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!(
+            "the data folder's path is too long: the service's socket, {} ({len} bytes), can be at most {room}; use a data folder whose path is at most {} bytes (now {folder})",
+            path.display(),
+            room.saturating_sub(len - folder),
+        ),
+    ))
+}
+
 /// `path` as a system call takes it.
 pub(super) fn c_path(path: &Path) -> io::Result<CString> {
     use std::os::unix::ffi::OsStrExt;
