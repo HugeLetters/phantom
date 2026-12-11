@@ -40,7 +40,9 @@ async fn cut_after<F: Future>(mut add: Pin<&mut F>, polls: usize) -> bool {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_add_cut_short_anywhere_leaves_librqbits_torrent_whole_or_not_there() {
     let dir = temp();
-    let AddSource::TorrentFile(bytes) = torrent_file("a") else { unreachable!() };
+    let AddSource::TorrentFile(small) = torrent_file("a") else { unreachable!() };
+    // A long comment in it, so writing its copy takes longer than looking for it.
+    let bytes = [format!("d7:comment{}:", 8 << 20).into_bytes(), vec![b'x'; 8 << 20], small[1..].to_vec()].concat();
     for polls in 1.. {
         let folder = dir.path().join(format!("session{polls}"));
         let session = Session::new_with_opts(
@@ -62,8 +64,12 @@ async fn an_add_cut_short_anywhere_leaves_librqbits_torrent_whole_or_not_there()
             let add = std::pin::pin!(session.add_torrent(AddTorrent::from_bytes(bytes.clone()), Some(options)));
             cut_after(add, polls).await
         };
-        // Once the stop returns, the copy's write is over: it's there, or never will be (#773).
+        // Cut short, its copy is there or never will be: a Remove drops one that's there, and none lands
+        // after it, under a torrent of its hash added since (#773).
+        let copied = || std::fs::read_dir(&folder).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".torrent"));
+        let copied_then = copied();
         session.stop().await;
+        assert_eq!(copied(), copied_then, "an add cut short at its wait {polls} wrote its copy afterwards");
         let leftovers =
             std::fs::read_dir(&folder).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".torrent.tmp")).count();
         assert_eq!(leftovers, 0, "an add cut short at its wait {polls} left its copy being written after the stop");

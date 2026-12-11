@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus fourteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `stream-gaps` (on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `b469c22afad98ef903eb5a20f5c158d05225a03e`. The root `Cargo.toml`
+librqbit **9.1.0** plus fifteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `torrent-write-in-place` (on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `5ef3970362454c1b9def065aaa780ac7dd0003ff`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and fourteen commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and fifteen commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -35,11 +35,13 @@ place, then writes it, so a stop aborting an add, or a crash, left it empty (see
 persistence* below). Not reported upstream; offering it there needs the user's OK. **Drop it** when
 upstream writes it atomically.
 
-**`Session::stop` waits for the `<hash>.torrent` write** (#773, `5497e49e`): upstream (and #847's version) wrote it on a
-detached `spawn_blocking`, which ends even after its add was aborted, so a copy could land after the stop returned,
-and after the next start read its records. The write is now a task of the session's tracker, which `stop` waits
-for; Phantom's stop awaits the add tasks it aborts first (`Actor::stop`), so once `stop` returns the copy is on disk or
-never will be. Not reported upstream. **Drop it** with #847's, when upstream writes it atomically and tracked.
+**The `<hash>.torrent` write is over once its add is** (#773, `5ef39703`): #847's version wrote it on a detached
+`spawn_blocking`, which ends even after its add was aborted. The copy could land after a Remove had dropped it, or
+after the stop returned, and the next start took a torrent of that hash still fetching its info for one librqbit had.
+`5497e49e` had the session's stop wait for it, which a Remove doesn't; that commit is reverted. The write now runs in
+place (`block_in_place`), with no await in it: once the add is gone, as a Remove and a stop wait for
+(`Actor::take_off_list`, `Actor::stop`), the copy is on disk or never will be. Not offered upstream. **Drop it** with
+#847's, when upstream's write can't outlive its add.
 
 **A torrent's speed sampled only while it can change** (#928, `2806ab2d`): upstream's
 `speed_estimator_updater` snapshots each live torrent's counters every 100 ms for as long as it lives,
@@ -99,7 +101,7 @@ doesn't answer, so that can be any time later. The fork's check looks first whet
 Not offered upstream; that needs the user's OK. **Drop it** when upstream looks too.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/b469c22/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/5ef3970/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -252,7 +254,7 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
 - **Upstream writes `<info hash>.torrent` in place**: it opens it truncating, then writes, unsynced,
   each a wait of its own. An add cut short between them (a stop aborts one under way) or a crash left
   it empty, and the next start listed the torrent as an error, "its .torrent can't be read: eof"
-  (#847). The fork writes it as one blocking task through a synced temp file renamed into place, so
+  (#847). The fork writes it in one go through a synced temp file renamed into place, so
   it's whole or not there (`write_atomically` in `session_persistence/json.rs`). The test:
   `an_add_cut_short_anywhere_leaves_librqbits_torrent_whole_or_not_there` (`engine/tests/cut_add.rs`).
 - **`fastresume: true`** is what makes librqbit save and use the `.bitv` (`session.rs:443`, `:663`).
