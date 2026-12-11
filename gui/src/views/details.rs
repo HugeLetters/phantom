@@ -393,7 +393,7 @@ fn files(s: &Phantom) -> &[File] {
 
 /// `~/Downloads/…` rather than `/Users/name/Downloads/…`.
 fn home_relative(path: &Path) -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = proto::platform::home();
     match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) => Path::new("~").join(rest).display().to_string(),
         None => path.display().to_string(),

@@ -1042,7 +1042,7 @@ pub fn toggle(s: &mut SettingsWindow, switch: Switch) {
 pub fn choose_folder(s: &mut SettingsWindow, tx: &mut Tx) {
     let Some(sheet) = &s.sheet else { return };
     let current = sheet.service.as_ref().and_then(|settings| settings.default_destination.clone());
-    let directory = current.map(|folder| folder.into_path_buf()).or_else(downloads);
+    let directory = current.map(|folder| folder.into_path_buf()).or_else(proto::platform::downloads);
     let options = FileDialogOptions { title: display::settings::default_folder_title().into(), directory, ..Default::default() };
     tx.open_folder(options, |s: &mut SettingsWindow, chosen, _| {
         let folder = match chosen {
@@ -1230,9 +1230,4 @@ fn open_sheet(s: &SettingsWindow) -> Option<u64> {
 /// drops its steps, and lists `into`, the one step a Done that changed something leaves.
 pub(crate) fn sheet_closed(s: &SettingsWindow, into: Option<crate::changes::Was>) {
     s.main.post(move |s, _| crate::changes::sheet_closed(s, into));
-}
-
-/// Where the folder picker starts without a default destination: `~/Downloads`.
-fn downloads() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|home| Path::new(&home).join("Downloads"))
 }

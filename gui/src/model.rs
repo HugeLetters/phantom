@@ -1172,7 +1172,7 @@ fn ask_destination(s: &mut Phantom, tx: &mut Tx) {
     let Some(picker::Do::Ask(ticket)) = picker::next(&s.adds.queue, &s.adds.open) else { return };
     let Some(Waiting { requests, mut batch }) = s.adds.parked.remove(&ticket) else { return };
     s.adds.open = Some(ticket);
-    let options = FileDialogOptions { title: destination_title(&requests), directory: downloads(), ..Default::default() };
+    let options = FileDialogOptions { title: destination_title(&requests), directory: proto::platform::downloads(), ..Default::default() };
     tx.open_folder(options, move |s: &mut Phantom, chosen, tx| {
         s.adds.answered(match &chosen {
             Ok(Some(_)) => picker::Observed::Chosen,
@@ -1213,11 +1213,6 @@ fn destination_title(requests: &[AddRequest]) -> String {
         _ => None,
     };
     display::app::download_folder_title(requests.len(), name.as_deref())
-}
-
-/// Where the folder picker starts: `~/Downloads`.
-fn downloads() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Downloads"))
 }
 
 /// Removes the selected torrents, or deletes them with their files if `delete`: one command, one

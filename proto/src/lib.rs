@@ -10,6 +10,7 @@ pub mod build_folder;
 pub mod files;
 pub mod layout;
 mod magnet;
+pub mod platform;
 pub use magnet::magnet;
 pub mod tolerant;
 

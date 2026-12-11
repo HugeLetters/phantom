@@ -559,9 +559,7 @@ fn started_at() -> u64 {
 /// librqbit's own folder; every add names its destination, so nothing goes here. A fresh data dir
 /// has no default destination, so an isolated service never adds into the user's folders either.
 fn download_dir() -> PathBuf {
-    std::env::var_os("PHANTOM_DOWNLOAD_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").expect("HOME is not set")).join("Downloads"))
+    std::env::var_os("PHANTOM_DOWNLOAD_DIR").map(PathBuf::from).unwrap_or_else(|| proto::platform::downloads().expect("HOME is not set"))
 }
 
 /// Waits briefly for the lock: a previous service lets it go just after removing its socket.
