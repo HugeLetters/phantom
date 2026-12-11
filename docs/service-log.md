@@ -24,11 +24,11 @@ The filter is `RUST_LOG`, default `log::DEFAULT_FILTER`, `info,librqbit=warn,lib
 
 - `RUST_LOG=info,service=debug`: adds one line per request a client sends (its kind, for a torrent command which one and the ids; nothing it carries), per command and Moves batch reaching the engine (`engine: command`), per torrent phase change (`phase changed id=7 from=Checking to=Ready`) and per service state change. Set it on the first client, as above.
 - `RUST_LOG=info,librqbit=info`: librqbit's own lines, per torrent and per peer; noisy. `librqbit_dht` is the noisiest.
-- Our code has no `ERROR` lines: failures are `WARN`.
+- Our code has one `ERROR` line, a stuck stop (`service/src/run.rs`, below); every other failure is a `WARN`.
 
 ## Following one torrent
 
-Lines about a torrent carry `id=<n>`, the torrent's id (`TorrentId`), or `hash=<info hash>` where the record is read (`service/src/engine/store.rs:670`). `grep 'id=7 '` follows torrent 7. Lines without either are about the service or every torrent. A few put the id inside the message instead, as `torrent 7` (`service/src/engine/actor/undoing.rs:607`) or `file 3` (`service/src/engine/trashed.rs:418`).
+Lines about a torrent carry `id=<n>`, the torrent's id (`TorrentId`), or `hash=<info hash>` where the record is read (`service/src/engine/store.rs:670`). `grep 'id=7 '` follows torrent 7. Lines without either are about the service or every torrent. A few put the id inside the message instead, as `torrent 7` (`service/src/engine/actor/undoing.rs:635`) or `file 3` (`service/src/engine/storage.rs:511`).
 
 Info lines are few: **a command received is logged at debug only** (a Shutdown also at info, below). Most of the log is `WARN`s for something that failed or was left behind, so an empty stretch means nothing went wrong, not nothing happened.
 
@@ -45,8 +45,8 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 | UPnP failing, logged as UPnP's lines above. `No route to host (os error 65)` on macOS is Local Network privacy blocking the service (System Settings ▸ Privacy & Security ▸ Local Network, "phantom-service") | `WARN librqbit_upnp: failed to run SSDP/UPNP discovery: …`; `WARN librqbit_upnp: failed to forward port: …`; a router that refuses, `WARN librqbit_upnp: failed port forwarding: 500 …` | `service/src/log.rs` |
 | Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/run.rs:197` |
 | Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/run.rs:256`, `:265` |
-| Stop held: no progress for 10 s (no turn of the engine's stop, no item trashed or put back, no chunk copied) | `WARN … the engine's stop has made no progress for a while secs=10` | `service/src/run.rs:348` |
-| Stop stuck: no progress for 20 s (`proto::STOP_WITHIN`), and the service exits without it (its socket removed, exit code 1), its torrents left as after a crash. A long stop that goes on (a big Delete) never gets here | `ERROR … the engine's stop made no progress: exiting without it, which leaves its torrents as after a crash secs=20` | `service/src/run.rs:351` |
+| Stop held: no progress for 10 s (no turn of the engine's stop, no item trashed or put back, no chunk copied) | `WARN … the engine's stop has made no progress for a while secs=10` | `service/src/run.rs:460` |
+| Stop stuck: no progress for 20 s (`proto::STOP_WITHIN`), and the service exits without it (its socket removed, exit code 1), its torrents left as after a crash. A long stop that goes on (a big Delete) never gets here | `ERROR … the engine's stop made no progress: exiting without it, which leaves its torrents as after a crash secs=20` | `service/src/run.rs:466` |
 | Stop done | `Exiting: EngineStopped`, then `stopped`, the last line of a run | `service/src/run.rs:266`, `:277` |
 | Idle stop (no client for `IDLE_GRACE`, 10 s) | `Stopping: Tick`, the state decided and what was observed | `service/src/run.rs:266` |
 | Engine restart for a new port or UPnP | `restarting the engine with new settings port=… upnp=…` | `service/src/settings/actor.rs:179` |
@@ -58,7 +58,7 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 | `undo.json` unreadable | `can't read undo.json: nothing to undo`; `undo.json doesn't read: nothing to undo, the file kept as undo.invalid.json` | `service/src/engine/undo.rs:357`, `:363` |
 | Records unreadable | `the torrents' records can't be read: kept aside …`; `a torrent's record can't be read: left out of the list …` | `service/src/engine/store.rs:599`, `:670` |
 | A move left files behind | `a move left something behind id=7 warning=…` | `service/src/engine/actor/moving.rs:633` |
-| The gate (files open for writing) refused or deferred | `a write into file 3, which the torrent gets, before it was granted: kept aside`; `its files aren't the ones its check read, or not its own to write id=7 refused=…` | `service/src/engine/trashed.rs:418`, `service/src/engine/actor.rs:1177` |
+| The gate (files open for writing) refused or deferred | `a write into file 3, which the torrent gets, before it was granted: kept aside`; `its files aren't the ones its check read, or not its own to write id=7 refused=…` | `service/src/engine/storage.rs:511`, `service/src/engine/actor.rs:1452` |
 | Lost a torrent | `failed to follow librqbit id=7 error=…`; `failed to add a torrent to librqbit at start id=7 error=…` | `service/src/engine/actor.rs:1571`, `:547` |
 | Client trouble | `accept failed error=…`; `client connection failed error=…` | `service/src/run.rs:441`, `:449` |
 | Mac asleep guard | `keeping the Mac awake: a torrent is downloading`; `letting the Mac sleep` | `service/src/awake.rs:83`, `:96` |

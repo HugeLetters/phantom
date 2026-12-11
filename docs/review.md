@@ -27,9 +27,10 @@ Each pass is a question; the pointer says where to look.
 
 - **Crash points.** Where can the service die in this change, and what does each point leave on
   disk, in the record and in `undo.json`? Tests kill with `Engine::kill`
-  (`service/src/engine/mod.rs`); see `engine/tests/crashed.rs`. After a crash nothing is finished
-  on its own ([ADR 0014](adr/0014-surprises-stop-check-decides.md)): what's left shows as Missing
-  files or Error.
+  (`service/src/engine/mod.rs`); see `engine/tests/crashed.rs`. After a crash only what rule 10 names is
+  finished ([ADR 0014](adr/0014-surprises-stop-check-decides.md), amended by ADR 0015): a Delete cut
+  short, and a Move once every file is in place. Everything else is left as it is and shows as
+  Missing files or Error.
 - **Model and oracle.** Does `engine/model_tests.rs` have a step for the new behavior, and does
   the model say what the engine does after it? Does `engine/tests/oracle.rs` reach every route
   that writes to a torrent's files: *Safe* (a person's bytes never change unless allowed) and
@@ -42,8 +43,9 @@ Each pass is a question; the pointer says where to look.
   the Trash), and the gate denies by default (ADR 0014). Is every new write one of the allowed
   cases, each decided where `Allow` in the oracle says? Is anything allowed because nothing
   forbids it?
-- **Undo ends in a Check.** Does every undo of a Remove, Delete or Move to Trash run a Check of
-  the whole torrent before it seeds? A refusal before anything moves changes nothing; a failure
+- **Undo ends in a Check.** Does every undo that puts files back (a Delete's or Move to Trash's)
+  run a Check of the whole torrent before it seeds? A Remove's doesn't, by choice: it puts nothing
+  back (`actor/undoing.rs`, `put_back_ended`). A refusal before anything moves changes nothing; a failure
   after it began leaves what came back. See `engine/undo.rs`, `undo/src/lib.rs`.
 - **Surprises stop.** Does a surprise stop the torrent in one of the named states (Missing
   files, Files don't match, Destination unavailable, Error) instead of a new recovery path? A

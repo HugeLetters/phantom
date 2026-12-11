@@ -40,6 +40,15 @@ test-group = 'cpu'
 slow-timeout = { period = "20s", terminate-after = 1 }
 retries = 0
 
+# The exceptions to the budget, each with why. CI never runs this profile: the budget is for an
+# idle machine, and CI's and agents' runs are loaded (24 tests at once), so times there are no
+# measure of it. A test is listed only once it's seen over 20 s on an idle machine.
+[[profile.budget.overrides]]
+# Reads and compares every route that writes into a torrent's files, one engine start after another
+# (64 s on CI, 72 s in a loaded full run).
+filter = 'test(=engine::tests::oracle::a_persons_bytes_stay_and_a_torrents_own_files_work)'
+slow-timeout = { period = "120s", terminate-after = 1 }
+
 # The long property runs (`PROPTEST_CASES=256` and up): a test is flagged every 60 s and never
 # killed. A test killed in another profile counts as failed (TIMEOUT), never as passed.
 [profile.long]
