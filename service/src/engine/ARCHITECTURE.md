@@ -13,9 +13,11 @@ flowchart TD
   ops["actor/moving, filetrash, over, letgo"]
   store["store: the record (records.db)"]
   gate["the gate: storage, hold, slots, parts, notes, bitv"]
+  reach["reach: whether peers can connect"]
   watch["probes, files, space, default_folder, drives: off-actor disk probes"]
   trash["trash, undo, places"]
   api --> actor
+  api --> reach
   actor --> machines
   actor --> steps
   actor --> ops
@@ -43,6 +45,10 @@ After every event it publishes a snapshot (the list and the torrents' details) w
 Watches for files deleted outside Phantom (each destination one level deep and each torrent's own folder recursively, nothing else under a destination: `files::to_watch`, #614) and for destinations that can't be reached (never creating a missing one); neither a check, a restart nor an undo makes a file set Off that isn't there (a piece it shares with a file the torrent gets is written into its stub in Phantom's folder, rule 6): every add takes its folder and priorities from the record; has each destination's disk probed off the actor (`probes.rs`: `statfs`, and what's allocated to each file, on a thread per destination, kept between probes, with a timeout, readings back as messages; a stalled disk's free space is unknown) and puts in each snapshot the disks torrents still need space on, with what each needs and what's free (`space.rs`: a warning, never a block; clients show it on every torrent that needs space there, a ⚠ with the disk's picture on hover), and watches the default destination as it does a torrent's, off the actor with the same timeout, so each snapshot says why it can't be reached, if it can't (`default_folder.rs`; the service tells it which folder it is).
 
 A drive that stops answering without going away (#835) holds up nothing for long (`drives.rs`): what the actor asks of a destination's files (whether it can be reached, each file's stat, its notes kept anew, rule 10's compare) runs on that drive's own thread, waited for at most 2 s; past that the drive is silent, and every later question to it is answered so at once until the stuck one returns. A size check then holds what it last found, and finds the destination unavailable (`CantOpen`) once the drive has been silent for 10 s; `files::unavailable` counts a silent drive unavailable, so nothing starts or is granted there, and a step that reads or writes its files (Resume, Check, Cancel check, Move, Rename, Replace, Delete, Move to Trash) is refused as for a destination out of reach (`steps::start_now`). What a step already under way asks of the drive, and librqbit's own reads and writes, aren't bounded.
+
+## Whether peers can connect (`reach.rs`)
+
+Whether peers on the internet can reach the listener (#9): a task of its own beside the actor, `reach/machine.rs` its machine. A connection from a public address proves they can, until the Mac's address changes. That they can't is only likely: an hour (60 minutes online with a torrent that has peers) with a cause known in every minute (Local Network privacy, no router answered, the router refused, the router has no public address, UPnP off) and no connection. No cause is known on a VPN. It asks nobody outside, and keeps nothing: it ends with the engine.
 
 ## The record's database (`store.rs`)
 

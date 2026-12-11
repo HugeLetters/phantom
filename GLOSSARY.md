@@ -32,6 +32,12 @@ Another BitTorrent client sharing the same torrent; Phantom downloads pieces fro
 uploads to them.
 _Avoid_: node, seed (as a noun for any peer)
 
+**Reachable**:
+Whether peers on the internet can connect to Phantom, not only Phantom to them. A connection in from
+one proves it. An hour with peers, a likely cause and none in makes Phantom **hard to reach** (#9). Otherwise
+it isn't known.
+_Avoid_: online, connectable, port open
+
 **Tracker**:
 A server that tells Phantom which peers have a torrent. Optional: without one, peers are found
 through DHT, just more slowly. A magnet link can name trackers (`tr=`).

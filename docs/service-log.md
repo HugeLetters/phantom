@@ -41,6 +41,7 @@ Shapes as the code emits them; `…` stands for the timestamp and level prefix. 
 | Start | `service listening socket=/…/service.sock pid=4242` | `service/src/run.rs:213` |
 | Peer port | `peer listener port=51413 upnp=true` | `service/src/run.rs:75` |
 | UPnP: what it found, each line once, and again only when it says something else (`log::Repeats`). `discovered 0 endpoints` means no router answered the search (UPnP off on the router, or none on the network); `successfully port forwarded` means the router maps the port | `DEBUG librqbit_upnp: discovered N endpoints`; `DEBUG …manage_port{port=…}: librqbit_upnp: successfully port forwarded local_ip=… port=…` | `service/src/log.rs` |
+| Whether peers on the internet can connect, when that changes (#9) | `reachable from the internet reach=Hard { cause: NoRouter }` | `service/src/engine/reach.rs` |
 | UPnP failing, logged as UPnP's lines above. `No route to host (os error 65)` on macOS is Local Network privacy blocking the service (System Settings ▸ Privacy & Security ▸ Local Network, "phantom-service") | `WARN librqbit_upnp: failed to run SSDP/UPNP discovery: …`; `WARN librqbit_upnp: failed to forward port: …` | `service/src/log.rs` |
 | Start, a service already runs | `another service is running, exiting: Exiting` | `service/src/run.rs:197` |
 | Stop asked | `SIGTERM` or `SIGINT`; or `Stopping: Shutdown` (a client's) | `service/src/run.rs:256`, `:265` |
