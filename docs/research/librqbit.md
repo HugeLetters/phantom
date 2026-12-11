@@ -11,7 +11,7 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 librqbit **9.1.0** plus fourteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `torrent-write-in-place` (on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `cd38275f06a374b4422d1a3e469c86a9b140b1fc`. The root `Cargo.toml`
+`session-stop-waits`), rev `be64ec6c4c453d8471e0fd543226c734d51eecee`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
 upstream's `v9.1.0` tag (`4309d387`) and fourteen commits. Cargo takes librqbit's sibling crates (core, dht,
@@ -35,7 +35,7 @@ place, then writes it, so a stop aborting an add, or a crash, left it empty (see
 persistence* below). Not reported upstream; offering it there needs the user's OK. **Drop it** when
 upstream writes it atomically.
 
-**The `<hash>.torrent` write is over once its add is** (#773, `cd38275f`): #847's version wrote it on a detached
+**The `<hash>.torrent` write is over once its add is** (#773, `be64ec6c`): #847's version wrote it on a detached
 `spawn_blocking`, which ends even after its add was aborted. The copy could land after a Remove had dropped it, or
 after the stop returned, and the next start took a torrent of that hash still fetching its info for one librqbit had.
 `5497e49e` had the session's stop wait for it, which a Remove doesn't; that commit is reverted. The write now runs in
@@ -97,7 +97,7 @@ doesn't answer, so that can be any time later. The fork's check looks first whet
 Not offered upstream; that needs the user's OK. **Drop it** when upstream looks too.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/cd38275/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/be64ec6/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking

@@ -46,7 +46,7 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d
 # and reads with the torrent's state unlocked (#126), what waits for a speed limit queues on
 # tokio's timer (#933), and a check that ends after its torrent went leaves the pieces saved alone (#1116).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "cd38275f06a374b4422d1a3e469c86a9b140b1fc" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "be64ec6c4c453d8471e0fd543226c734d51eecee" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,
