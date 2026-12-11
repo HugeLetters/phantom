@@ -33,10 +33,23 @@ pub fn why(e: &io::Error) -> Option<Why> {
     match e.raw_os_error()? {
         libc::EEXIST => Some(Why::Taken),
         libc::ELOOP => Some(Why::Link),
-        libc::ENOSPC => Some(Why::Full),
+        // Over the quota is as full to the person it's for (#1157, item 14).
+        libc::ENOSPC | libc::EDQUOT => Some(Why::Full),
         libc::EACCES | libc::EPERM | libc::EROFS => Some(Why::Denied),
         libc::EXDEV => Some(Why::OtherDrive),
         libc::ENOTSUP => Some(Why::CantDo),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quota_is_a_full_drive() {
+        for code in [libc::ENOSPC, libc::EDQUOT] {
+            assert_eq!(why(&io::Error::from_raw_os_error(code)), Some(Why::Full), "{code}");
+        }
     }
 }

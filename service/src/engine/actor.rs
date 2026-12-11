@@ -3309,11 +3309,11 @@ pub(super) async fn add_from(
 }
 
 /// How librqbit's error for a torrent breaks it. librqbit hands over only the text, so a full disk
-/// (ENOSPC) is told by its message: the OS's "No space left on device", or "(os error 28)" where
-/// the text is wrapped.
+/// (ENOSPC) or a quota (EDQUOT) is told by its message: the OS's "No space left on device" or "Disk
+/// quota exceeded", or "(os error 28)" where the text is wrapped (the quota's code differs by system).
 fn broke(detail: &str) -> Broke {
     let lower = detail.to_lowercase();
-    let enospc = lower.contains("no space left on device") || lower.contains("os error 28)");
+    let enospc = lower.contains("no space left on device") || lower.contains("disk quota exceeded") || lower.contains("os error 28)");
     if enospc { Broke::DiskFull } else { Broke::Librqbit { detail: detail.to_owned() } }
 }
 
@@ -3764,7 +3764,7 @@ mod classify_tests {
         fn enospc_in_any_shape_is_disk_full(
             before in "[a-zA-Z0-9 /._-]{0,30}",
             after in "[a-zA-Z0-9 /._-]{0,30}",
-            shape in prop::sample::select(vec![ENOSPC, "no space left on device", "NO SPACE LEFT ON DEVICE", "(os error 28)"]),
+            shape in prop::sample::select(vec![ENOSPC, "no space left on device", "NO SPACE LEFT ON DEVICE", "(os error 28)", "Disk quota exceeded (os error 122)", "disk quota exceeded"]),
             glue in prop::sample::select(vec![": ", " - ", "\ncaused by: "]),
         ) {
             prop_assert_eq!(broke(&format!("{before}{glue}{shape}{glue}{after}")), Broke::DiskFull);
@@ -3776,7 +3776,7 @@ mod classify_tests {
         fn any_other_error_is_librqbit_s(text in "[a-zA-Z0-9 /._:()-]{0,60}", code in (0u32..400).prop_filter("not ENOSPC", |c| *c != 28)) {
             for detail in [text.clone(), format!("{text}: Permission denied (os error {code})")] {
                 let lower = detail.to_lowercase();
-                prop_assume!(!lower.contains("no space left") && !lower.contains("os error 28)"));
+                prop_assume!(!lower.contains("no space left") && !lower.contains("quota exceeded") && !lower.contains("os error 28)"));
                 prop_assert_eq!(broke(&detail), Broke::Librqbit { detail });
             }
         }
