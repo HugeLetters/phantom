@@ -1169,14 +1169,16 @@ impl World {
         }
         // Held by what it's done through, to be caught under way.
         let held = meanwhile.is_some();
+        // As to another drive, when the person edits a file meanwhile: its original goes at the end
+        // (rule 8). Only with no other file of theirs, whose copy the Move would carry.
+        let copies = matches!(what, Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. })
+            && matches!(meanwhile, Some(By::Put { kind: Kind::Edit, .. }))
+            && self.theirs.is_empty();
         match what {
             Do::Delete | Do::TrashFile { .. } | Do::Undo => super::super::trash::hold(&self.trash, held),
             Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. } => {
                 super::super::trash::hold(&self.trash, held);
                 let gate = held.then(|| self.trash.clone());
-                // As to another drive, when the person edits a file meanwhile: its original goes at the end
-                // (rule 8). Only with no other file of theirs, whose copy the Move would carry.
-                let copies = matches!(meanwhile, Some(By::Put { kind: Kind::Edit, .. })) && self.theirs.is_empty();
                 let hold = super::super::actor::moving::Hold { gate: gate.clone(), finish_gate: gate, copies, ..Default::default() };
                 self.engine().inspect(move |a| a.hooks.move_hold = hold).await;
             }
@@ -1300,7 +1302,8 @@ impl World {
             // A Delete or a TrashFile is caught after its first item, however long that takes on a
             // slow machine: the Put that follows must not meet its folder being taken apart (#736). It
             // either waits at the trash's gate or is answered.
-            let patience = if matches!(what, Do::Delete | Do::TrashFile { .. }) { PATIENCE } else { SIZE_CHECK_EVERY * 5 };
+            // Nor may an edit come before the copy it's made during: that one just goes along (#1155).
+            let patience = if copies || matches!(what, Do::Delete | Do::TrashFile { .. }) { PATIENCE } else { SIZE_CHECK_EVERY * 5 };
             while !gate.waiting() && !super::super::trash::waiting(&trash) && held.elapsed() < patience {
                 if task.is_finished() && !matches!(what, Do::Check | Do::Resume | Do::Add | Do::Normal { .. } | Do::Undo) {
                     break;
@@ -1345,8 +1348,31 @@ impl World {
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
+        if copies {
+            self.follow_copy();
+        }
         if moves && meanwhile.is_some() {
             self.theirs.iter_mut().for_each(|t| t.relocated = true);
+        }
+    }
+
+    /// A file edited before a Move copied it, its original gone since: the person's is the copy at its
+    /// new path, if that's the whole of it, edit and all (#1155).
+    fn follow_copy(&mut self) {
+        let home = self.dir().canonicalize().unwrap();
+        for n in 0..self.theirs.len() {
+            let t = &self.theirs[n];
+            let at = self.at(t.file);
+            let Some(ino) = inode(&at).filter(|_| t.places(&home).is_empty() && t.watched.damage().is_none()) else { continue };
+            if !std::fs::read(&at).is_ok_and(|bytes| bytes == t.watched.bytes) {
+                continue;
+            }
+            let handle = std::fs::File::open(&at).unwrap();
+            let (bytes, range) = (t.watched.bytes.clone(), t.watched.range.clone());
+            let watched = Arc::new(Watched { handle, bytes, range, damage: Mutex::default(), looked: Mutex::default() });
+            self.watched.lock().unwrap().push(Arc::downgrade(&watched));
+            let t = &mut self.theirs[n];
+            (t.ino, t.watched) = (ino, watched);
         }
     }
 
@@ -1873,6 +1899,9 @@ closed! {
         [put(Edit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_while_a_move_copies_it_is_kept: "rule 8: the Move erased the original", Whole, true,
         [Step::During(Do::Move { replace: false }, By::Put { file: 0, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
+    // Edited before its own copy began (a.mkv's is held): the copy has the edit, and its original goes.
+    an_edit_before_a_move_copies_it_goes_with_it: "#1155", Whole, true,
+        [Step::During(Do::Move { replace: false }, By::Put { file: 2, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
     // A Move of a torrent whose files don't match takes only its own: the person's stays where it is (#374, decided).
     a_move_never_relocates_a_file_that_isnt_its_own: "#374: decided", Whole, true,
         [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move { replace: false })];
