@@ -368,7 +368,12 @@ impl Guard {
     /// while it's held.
     #[cfg(test)]
     pub fn holding_reads(self, gate: Arc<Gate>) -> Self {
-        let reads_of: super::storage::ReadsOf = Arc::new(move |_| gate.wait());
+        self.holding_reads_of(Arc::new(move |_| gate.wait()))
+    }
+
+    /// With every read librqbit's storage makes held at `reads_of`, given its torrent's info hash.
+    #[cfg(test)]
+    pub fn holding_reads_of(self, reads_of: super::storage::ReadsOf) -> Self {
         Self { storage: self.storage.clone().with_reads_of(reads_of), ..self }
     }
 

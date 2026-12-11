@@ -1750,6 +1750,7 @@ impl Actor {
             output_folder: Some(folder.to_str().context("the destination isn't valid UTF-8")?.to_owned()),
             preferred_id: Some(record.id.try_into()?),
             storage_factory: Some(storage.boxed()),
+            drive: Some(drives::name(&record.destination)),
             ..Default::default()
         };
         match self.session.add_torrent(AddTorrent::from_bytes(info.bytes.to_vec()), Some(opts)).await? {
@@ -3279,6 +3280,7 @@ pub(super) async fn add_from(
     guard.storage().gets(&listed.info_hash.as_string(), all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
+    let drive = drives::name(&destination);
     let storage = guard.for_add(destination, output_folder.clone(), paths, BTreeSet::new());
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
@@ -3288,6 +3290,7 @@ pub(super) async fn add_from(
         preferred_id: Some(id.try_into()?),
         storage_factory: Some(storage.boxed()),
         output_folder: Some(output_folder),
+        drive: Some(drive),
         ..Default::default()
     };
     let added = session.add_torrent(AddTorrent::from_bytes(listed.torrent_bytes), Some(opts)).await?;

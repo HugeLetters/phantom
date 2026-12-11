@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus sixteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `queue-cursor` (on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `207822eeab04cb4289944a170bdbd3700fd95a7c`. The root `Cargo.toml`
+librqbit **9.1.0** plus seventeen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `drive-limits` (on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `df1d0658c3494e7a6f94454bb7251661b44f6806`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and sixteen commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and seventeen commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -106,8 +106,16 @@ collects every queued piece of every file, testing each piece of each file
 pieces at a time where none is queued. Same pieces, same order: a test compares it with the walk on random
 files, orders, selections and peers. Not offered upstream; that needs the user's OK. **Drop it** when upstream stops walking.
 
+**Limits for each drive** (#1135, `df1d0658`): upstream does 8 reads and writes at once, and 3
+checks, for all torrents together, and one that a drive never answers keeps its place. Eight on one
+drive stopped every torrent's transfers. The fork's `AddTorrentOptions::drive` names a torrent's
+drive, which has 8 and 3 of its own (`Drives` in `spawn_utils.rs`), up to 8 drives, so at most 72
+threads: any more drives share the ones of the torrents that name none. *Phantom:* names
+`drives::name`, the volume under `/Volumes`, else the destination. Not offered upstream; that
+needs the user's OK. **Drop it** when upstream has the like.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/207822e/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/df1d065/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -336,6 +344,7 @@ Each is described above; this is the list to scan, with what removes it.
 | a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock; a piece not read for its hash never completes; a pause can lose a stream's wake | the fork's commits (#126, #1134) | upstream fixes each |
 | choosing a piece walks every piece of every file | the fork skips those not queued | upstream does |
 | a stream's waiting read never ends, and reads files set Off | `actor/streams.rs` ends it; `lifecycle::streaming` | not expected |
+| reads, writes and checks stuck on one drive use up those of every drive | the fork's `AddTorrentOptions::drive` (#1135) | upstream limits each drive |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
 | UPnP warns every minute while it fails | `log::Repeats` | the fork's forwarder logs only changes |
@@ -343,6 +352,6 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933) and the walk for a piece (#935) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935) and the limits for all drives together (#1135) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.
