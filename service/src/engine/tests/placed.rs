@@ -220,6 +220,7 @@ async fn a_drive_that_tells_cases_apart_takes_a_name_in_another_case() {
     let engine = engine(dir).await;
     let (id, b, c) = seeding(&engine, dir).await;
     let pack = dir.join("downloads/pack");
+    settled(&engine).await;
     assert!(engine.details(id).await.unwrap().tells_cases);
     let own = std::fs::read(pack.join("b.bin")).unwrap();
     let free = engine.free_places(id, [(b, FilePath::new("C.bin").unwrap())].into()).await.unwrap();
