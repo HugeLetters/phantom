@@ -604,7 +604,7 @@ async fn a_stub_an_earlier_build_made_is_left_and_got_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     let dir = temp();
-    let (sensitive, insensitive) = (super::SmallDisk::of(dir.path(), "4m", "Case-sensitive HFS+"), super::SmallDisk::new(dir.path()));
+    let (sensitive, insensitive) = (super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS"), super::SmallDisk::new(dir.path()));
     let seeded = sensitive.mount.join("pack");
     std::fs::create_dir_all(&seeded).unwrap();
     // 1 KiB each beside two of 41 KiB: in whatever order the folder lists them, each Off file is
@@ -614,6 +614,7 @@ async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     std::fs::write(seeded.join("notes.txt"), &lower).unwrap();
     std::fs::write(seeded.join("a.txt"), bytes(41 * 1024, 7)).unwrap();
     std::fs::write(seeded.join("z.txt"), bytes(41 * 1024, 9)).unwrap();
+    assert_eq!(std::fs::read_dir(&seeded).unwrap().count(), 4, "the seed's drive tells the two apart");
     let (_seeder, torrent, _, _) = super::seed(dir.path(), &seeded, PIECE as u32).await;
     let downloads = insensitive.mount.join("downloads");
     std::fs::create_dir_all(&downloads).unwrap();
