@@ -23,6 +23,7 @@ use proto::{KeptWhy, Priority, TorrentId, UndoAction};
 use super::super::notes::Note;
 use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, trash};
+use super::inflight::TaskEnd;
 use super::steps::{Fact, Over};
 use super::undoing::name_of;
 use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
@@ -101,14 +102,14 @@ impl Actor {
         // and is closed as it goes (`Storage::take`), so nothing reaches it in the Trash.
         let storage = self.guard.storage().clone();
         let files: Vec<(usize, PathBuf)> = previous.iter().map(|(i, _, path)| (*i, path.clone())).collect();
-        self.work.file_trashing.spawn_blocking(move || {
+        self.work.tasks.spawn_blocking(move || {
             let carried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let plan = trash::plan_files(&location, &chosen, single);
                 storage.take(&hash, &plan, &files, &trash, |_| progress.made(), &stop)
             }));
             let failed = |path: &PathBuf| (path.clone(), KeptWhy::Failed { detail: "trashing stopped".into() });
             let carried = carried.unwrap_or_else(|_| trash::Carried { moved: Vec::new(), kept: chosen.iter().map(failed).collect() });
-            Ended { id, carried }
+            TaskEnd::FilesTrashed(Ended { id, carried })
         });
         Ok(())
     }

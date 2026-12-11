@@ -93,7 +93,7 @@ mod streams;
 pub use steps::Carried;
 mod undoing;
 
-use inflight::InFlight;
+use inflight::{InFlight, TaskEnd};
 
 #[cfg(test)]
 use hooks::Hooks;
@@ -714,32 +714,12 @@ impl Actor {
                     // The engine is gone without stopping: as if the service crashed.
                     None => return,
                 },
-                Some(done) = self.work.trashing.join_next(), if !self.work.trashing.is_empty() => {
-                    let Some((id, carried, planned)) = came_to(done) else { return };
-                    self.trashed(id, carried, planned).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.file_trashing.join_next(), if !self.work.file_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return };
-                    self.files_trashed(ended).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.over_trashing.join_next(), if !self.work.over_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return };
-                    self.over_ended(ended).await;
-                    self.run_steps().await;
+                Some(done) = self.work.tasks.join_next(), if !self.work.tasks.is_empty() => {
+                    if !self.task_ended(done).await {
+                        return;
+                    }
                 }
                 Some((id, moved)) = self.work.went.recv() => self.went(id, moved),
-                Some(done) = self.work.putting_back.join_next(), if !self.work.putting_back.is_empty() => {
-                    let Some((seq, id, put)) = came_to(done) else { return };
-                    self.put_back_ended(seq, id, put).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.move_tasks.join_next(), if !self.work.move_tasks.is_empty() => {
-                    let Some((id, moved)) = came_to(done) else { return };
-                    self.move_task_ended(id, moved).await;
-                    self.run_steps().await;
-                }
                 Some(copied) = self.work.copied.recv() => {
                     self.move_copied(copied).await;
                     self.run_steps().await;
@@ -1053,43 +1033,23 @@ impl Actor {
                     return Default::default();
                 }
                 // The runtime ending cancelled a task: nothing more is saved, as at a crash.
-                Some(done) = self.work.trashing.join_next(), if !self.work.trashing.is_empty() => {
-                    let Some((id, carried, planned)) = came_to(done) else { return Default::default() };
-                    self.trashed(id, carried, planned).await;
-                    self.run_steps().await;
+                Some(done) = self.work.tasks.join_next(), if !self.work.tasks.is_empty() => {
+                    if !self.task_ended(done).await {
+                        return Default::default();
+                    }
                 }
                 // Each item a trashing moves is saved as it goes, as before the stop: a stop cut
                 // short (past its deadline, a power cut) still knows where it went.
-                Some((id, moved)) = self.work.went.recv(), if !self.work.trashing.is_empty() => self.went(id, moved),
-                Some(done) = self.work.file_trashing.join_next(), if !self.work.file_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return Default::default() };
-                    self.files_trashed(ended).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.over_trashing.join_next(), if !self.work.over_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return Default::default() };
-                    self.over_ended(ended).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.putting_back.join_next(), if !self.work.putting_back.is_empty() => {
-                    let Some((seq, id, put)) = came_to(done) else { return Default::default() };
-                    self.put_back_ended(seq, id, put).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.move_tasks.join_next(), if !self.work.move_tasks.is_empty() => {
-                    let Some((id, moved)) = came_to(done) else { return Default::default() };
-                    self.move_task_ended(id, moved).await;
-                    self.run_steps().await;
-                }
+                Some((id, moved)) = self.work.went.recv(), if !self.work.deletes.is_empty() => self.went(id, moved),
                 // A restart waits for a move's copy: what it copied still shows.
-                Some(copied) = self.work.copied.recv(), if !self.work.move_tasks.is_empty() => {
+                Some(copied) = self.work.copied.recv(), if !self.work.tasks.is_empty() => {
                     self.move_copied(copied).await;
                     self.publish();
                 }
                 // Cancel move takes a Move out of the queue meanwhile: the service sends it here
                 // while it restarts. Nothing else is sent, but the actor's own news, which a stop
                 // never needed. Only while a task runs, so the arm below still ends the stop.
-                Some(message) = inbox.recv(), if ending == Ending::Restart && self.tasks_running() => {
+                Some(message) = inbox.recv(), if ending == Ending::Restart && !self.work.tasks.is_empty() => {
                     if let Message::Command { ids, command: TorrentCommand::CancelMove, reply } = message {
                         self.arrive(ids, TorrentCommand::CancelMove, reply).await;
                     }
@@ -1098,13 +1058,7 @@ impl Actor {
                     // A safety net: every arm above runs what its end let start already.
                     self.run_steps().await;
                     self.start_held().await;
-                    if self.work.trashing.is_empty()
-                        && self.work.file_trashing.is_empty()
-                        && self.work.over_trashing.is_empty()
-                        && self.work.putting_back.is_empty()
-                        && self.work.held.is_empty()
-                        && !self.moving()
-                    {
+                    if self.work.tasks.is_empty() && self.work.held.is_empty() && !self.moving() {
                         break;
                     }
                 }
@@ -1164,13 +1118,19 @@ impl Actor {
         (held, carried)
     }
 
-    /// Whether a task of the stop's waits runs: a trashing, a put-back, a move's.
-    fn tasks_running(&self) -> bool {
-        !(self.work.trashing.is_empty()
-            && self.work.file_trashing.is_empty()
-            && self.work.over_trashing.is_empty()
-            && self.work.putting_back.is_empty()
-            && self.work.move_tasks.is_empty())
+    /// Handles the end of a task ([`InFlight::tasks`]), then starts what it lets start: whether it came to
+    /// anything ([`came_to`]).
+    async fn task_ended(&mut self, done: Result<TaskEnd, tokio::task::JoinError>) -> bool {
+        match came_to(done) {
+            Some(TaskEnd::Trashed(id, carried, planned)) => self.trashed(id, carried, planned).await,
+            Some(TaskEnd::FilesTrashed(ended)) => self.files_trashed(ended).await,
+            Some(TaskEnd::Replaced(ended)) => self.over_ended(ended).await,
+            Some(TaskEnd::PutBack(seq, id, put)) => self.put_back_ended(seq, id, put).await,
+            Some(TaskEnd::Move(id, moved)) => self.move_task_ended(id, moved).await,
+            None => return false,
+        }
+        self.run_steps().await;
+        true
     }
 
     /// The pieces librqbit has of each torrent (by info hash), which its save as it stops holds.
@@ -2632,7 +2592,7 @@ impl Actor {
         let stop = Arc::new(AtomicBool::new(false));
         self.work.deletes.insert(id, Deleting { seq, stop: stop.clone() });
         // What goes is decided there too: it reads the folder, which may be slow to.
-        self.work.trashing.spawn_blocking(move || {
+        self.work.tasks.spawn_blocking(move || {
             // First, nothing of librqbit's touches the files: this waits for a write under way,
             // which a stalled drive can make last, so here and not on the actor. Meanwhile the
             // torrent is Deleting, which no new storage of it is made in.
@@ -2655,7 +2615,7 @@ impl Actor {
             let (carried, planned) = carried.unwrap_or_else(|_| {
                 (trash::Carried { moved: Vec::new(), kept: goes.files.iter().map(failed).collect() }, goes.files.len())
             });
-            (id, carried, planned)
+            TaskEnd::Trashed(id, carried, planned)
         });
     }
 
@@ -3826,7 +3786,7 @@ mod runtime_end_tests {
                     break;
                 }
             }
-            actor.work.putting_back.spawn_blocking(|| unreachable!("cancelled before it starts"));
+            actor.work.tasks.spawn_blocking(|| unreachable!("cancelled before it starts"));
         };
         engine.actor.try_send(Message::Inspect(Box::new(put_back_as_it_ends))).unwrap();
         entered.recv().unwrap();
