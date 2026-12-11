@@ -16,7 +16,8 @@
 //!
 //! A database that can't be read (not one, damaged, or of another shape) is kept aside as it was,
 //! `records.invalid.db`, and the service starts with none, which the log says and the app is told ([`Loaded::set_aside`]). A row whose record
-//! can't be read is left out of the list and stays in the database as it is; one whose .torrent
+//! can't be read is left out of the list and stays in the database as it is, and the app is told its name
+//! ([`Loaded::unreadable_records`]); one whose .torrent
 //! can't be read keeps its record, as it was, listed as an error until a check reads it. Nothing
 //! that can't be read is deleted.
 
