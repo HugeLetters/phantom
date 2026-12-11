@@ -137,9 +137,9 @@ impl Actor {
         let mut used = BTreeMap::new();
         for (i, path) in paths.iter().enumerate() {
             let (Some(at), Ok(absolute)) = (Identity::at(path), proto::AbsolutePath::new(path.clone())) else { continue };
-            let other = self.torrents.values().find(|t| t.id != id && t.record.notes.values().any(|n| n.file.is(&at)));
+            let other = self.torrents.values().find(|t| t.record.id != id && t.record.notes.values().any(|n| n.file.is(&at)));
             if let Some(other) = other {
-                used.insert(i, (proto::Named { id: other.id, name: name_of(other) }, absolute));
+                used.insert(i, (proto::Named { id: other.record.id, name: name_of(other) }, absolute));
             }
         }
         used

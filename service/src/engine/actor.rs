@@ -352,15 +352,7 @@ pub(super) struct Unnoted {
     before: notes::Before,
 }
 
-impl Unnoted {
-    /// A torrent new to librqbit: nothing had, nothing saved, and no file known until its add brings them.
-    pub(super) fn new() -> Self {
-        Self { saved: None, asked: false, before: notes::Before::new() }
-    }
-}
-
 pub(super) struct Torrent {
-    pub(super) id: TorrentId,
     /// What Phantom knows of it, kept across restarts: librqbit gets it from here.
     pub(super) record: Record,
     pub(super) lifecycle: State,
@@ -518,35 +510,13 @@ impl Actor {
                 | Phase::Deleted
                 | Phase::Moving { .. } => Polled::kept(&record, had),
             };
-            let aside = matches!(phase, Phase::DestinationUnavailable { .. }).then(|| undo::found(&data_dir, &record.info_hash)).flatten();
-            let mut torrent = Torrent {
-                id,
-                lifecycle: State::new(record.wants, phase),
-                meter: seeding::Meter::new(record.round),
-                polled,
-                lib: lib::Lib::Out,
-                there: BTreeSet::new(),
-                replaced: BTreeSet::new(),
-                unnoted: None,
-                last_read: BTreeMap::new(),
-                asked: false,
-                // Away at a start: the pieces kept while it went outlast the restart, found again by its
-                // hash (rule 10: the drive coming back is judged as a start judges it).
-                aside,
-                before_check: None,
-                off_read: BTreeMap::new(),
-                reading_off: BTreeSet::new(),
-                unstubbed: BTreeSet::new(),
-                record,
-                #[cfg(test)]
-                added: 0,
-                #[cfg(test)]
-                rechecked: 0,
-                #[cfg(test)]
-                started: 0,
-                #[cfg(test)]
-                chosen_running: 0,
-            };
+            let mut torrent = Torrent::new(record, phase);
+            // Away at a start: the pieces kept while it went outlast the restart, found again by its
+            // hash (rule 10: the drive coming back is judged as a start judges it).
+            if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
+                torrent.aside = undo::found(&data_dir, &torrent.record.info_hash);
+            }
+            torrent.polled = polled;
             // Out of librqbit: what its record says it had.
             torrent.keep_had();
             torrents.insert(id, torrent);
@@ -1148,21 +1118,11 @@ impl Actor {
             .collect()
     }
 
-    /// The decision alone: the lifecycle machine says whether `event` may happen to torrent `id`, and
-    /// the torrent's lifecycle becomes what it decided. A refused command fails with the reason. The
-    /// phase it was, and whether what's wanted changed; its side effects (saving the record, the
-    /// size check, `asked`) are [`Actor::event`]'s, or the caller's.
+    /// [`Torrent::decide`] of torrent `id`: its side effects (saving the record, the size check, `asked`) are
+    /// [`Actor::event`]'s, or the caller's.
     fn decide(&mut self, id: TorrentId, event: &Event) -> Result<(Phase, bool), Failure> {
         let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
-        let before = torrent.lifecycle.phase.clone();
-        let next = lifecycle::decide(&torrent.lifecycle, event).map_err(|refusal| Failure::torrent(id, refusal))?;
-        let wants_changed = next.wants != torrent.lifecycle.wants;
-        torrent.meter.wants_changed(torrent.lifecycle.wants, next.wants);
-        torrent.lifecycle = next;
-        if kind(&before) != kind(&torrent.lifecycle.phase) {
-            debug!(id, from = %kind(&before), to = %kind(&torrent.lifecycle.phase), "phase changed");
-        }
-        Ok((before, wants_changed))
+        torrent.decide(event).map_err(|refusal| Failure::torrent(id, refusal))
     }
 
     /// Decides `event` for torrent `id` ([`Actor::decide`]), then makes librqbit match; once its phase changes, its files
@@ -1282,9 +1242,7 @@ impl Actor {
                     if let Some(noted) = self.hooks.on_noted.take() {
                         noted();
                     }
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs.clone() }))
-                            .expect("never refused");
+                    torrent.observed(Observation::DontMatch { files: theirs.clone() });
                 }
             }
             if !theirs.is_empty() {
@@ -1554,8 +1512,7 @@ impl Actor {
                 Ok(info) => torrent.record.info = Some(info),
                 Err(e) => {
                     let detail = format!("{e:#}");
-                    let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                    torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
+                    torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                     return Err(proto::ServiceError::AddAgainFailed { id, detail }.into());
                 }
             }
@@ -1626,9 +1583,7 @@ impl Actor {
                 if resumes {
                     torrent.lib = lib::Lib::Resuming(handle);
                     if !theirs.is_empty() {
-                        torrent.lifecycle =
-                            lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs }))
-                                .expect("never refused");
+                        torrent.observed(Observation::DontMatch { files: theirs });
                         torrent.keep_had();
                         self.save();
                     }
@@ -1641,18 +1596,15 @@ impl Actor {
                 // librqbit check it at the next poll; the files its check reads are noted all the same
                 // ([`check_over`]).
                 if replaced {
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
+                    torrent.observed(Observation::Checking);
                 } else if checks {
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");
+                    torrent.observed(Observation::AddedAgain);
                 }
                 Ok(())
             }
             Err(e) => {
                 let detail = format!("{e:#}");
-                let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
+                torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                 torrent.lib = lib::Lib::Out;
                 Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
             }
@@ -2351,7 +2303,7 @@ impl Actor {
             add::State::Held => self.adds_waiting.push((prepared, paused, reply)),
             add::State::Existing => {
                 let torrent = self.by_hash(&prepared.info_hash).expect("it was listed");
-                let answer = Added { id: torrent.id, name: torrent.name(), already_existed: true };
+                let answer = Added { id: torrent.record.id, name: torrent.name(), already_existed: true };
                 self.answer(reply, Ok(answer));
             }
             add::State::Fetching => {
@@ -2387,33 +2339,10 @@ impl Actor {
                 let _ = inbox.send(Message::AddFinished { id, task: tokio::task::id(), added }).await;
             }
         });
-        let torrent = Torrent {
-            id,
-            lifecycle: State::new(record.wants, Phase::FetchingInfo),
-            lib: lib::Lib::Adding(task),
-            polled: Polled::default(),
-            there: BTreeSet::new(),
-            replaced: BTreeSet::new(),
-            meter: seeding::Meter::new(record.round),
-            // Its first check, librqbit's as it adds it.
-            unnoted: Some(Unnoted::new()),
-            last_read: BTreeMap::new(),
-            asked: false,
-            aside: None,
-            before_check: None,
-            off_read: BTreeMap::new(),
-            reading_off: BTreeSet::new(),
-            unstubbed: BTreeSet::new(),
-            record,
-            #[cfg(test)]
-            added: 0,
-            #[cfg(test)]
-            rechecked: 0,
-            #[cfg(test)]
-            started: 0,
-            #[cfg(test)]
-            chosen_running: 0,
-        };
+        let mut torrent = Torrent::new(record, Phase::FetchingInfo);
+        torrent.lib = lib::Lib::Adding(task);
+        // Its first check, librqbit's as it adds it.
+        torrent.unnoted = Some(Unnoted { saved: None, asked: false, before: notes::Before::new() });
         self.torrents.insert(id, torrent);
     }
 
@@ -2904,6 +2833,53 @@ impl Actor {
 }
 
 impl Torrent {
+    /// The torrent of `record`, in `phase`, out of librqbit, with nothing known yet of its files.
+    pub(super) fn new(record: Record, phase: Phase) -> Self {
+        Self {
+            lifecycle: State::new(record.wants, phase),
+            meter: seeding::Meter::new(record.round),
+            polled: Polled::default(),
+            lib: lib::Lib::Out,
+            there: BTreeSet::new(),
+            replaced: BTreeSet::new(),
+            unnoted: None,
+            last_read: BTreeMap::new(),
+            asked: false,
+            aside: None,
+            before_check: None,
+            off_read: BTreeMap::new(),
+            reading_off: BTreeSet::new(),
+            unstubbed: BTreeSet::new(),
+            record,
+            #[cfg(test)]
+            added: 0,
+            #[cfg(test)]
+            rechecked: 0,
+            #[cfg(test)]
+            started: 0,
+            #[cfg(test)]
+            chosen_running: 0,
+        }
+    }
+
+    /// The decision alone: the lifecycle machine says whether `event` may happen to it, and its lifecycle
+    /// becomes what it decided. A refused command fails with the reason. The phase it was, and whether
+    /// what's wanted changed.
+    pub(super) fn decide(&mut self, event: &Event) -> Result<(Phase, bool), Refusal> {
+        let next = lifecycle::decide(&self.lifecycle, event)?;
+        let before = std::mem::replace(&mut self.lifecycle, next);
+        self.meter.wants_changed(before.wants, self.lifecycle.wants);
+        if kind(&before.phase) != kind(&self.lifecycle.phase) {
+            debug!(id = self.record.id, from = %kind(&before.phase), to = %kind(&self.lifecycle.phase), "phase changed");
+        }
+        Ok((before.phase, before.wants != self.lifecycle.wants))
+    }
+
+    /// [`Torrent::decide`] of what was `seen` of it, which is never refused: the phase it was.
+    pub(super) fn observed(&mut self, seen: Observation) -> Phase {
+        self.decide(&Event::Observed(seen)).expect("never refused").0
+    }
+
     /// Its name as clients see it: the one it has on disk (#331).
     pub(super) fn name(&self) -> Option<String> {
         self.record.shown_name()
