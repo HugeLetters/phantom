@@ -1,5 +1,5 @@
-//! Which of a torrent's files Phantom has open (#374): nothing of a torrent librqbit doesn't have, so
-//! its drive can be ejected; the same ones across a pause; those at their paths once it's added again.
+//! Which of a torrent's files Phantom has open (#374, #1157): those it runs, once each; nothing of one
+//! paused or that librqbit doesn't have, so its drive can be ejected and its folders renamed.
 
 use super::super::storage::open_on;
 use super::*;
@@ -31,7 +31,7 @@ async fn seeding(dir: &Path) -> (Engine, u64) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn each_file_is_open_once_across_pauses_and_checks_and_not_after_a_remove() {
+async fn each_file_is_open_once_while_it_runs_and_not_while_paused_nor_after_a_remove() {
     let dir = temp();
     let (engine, id) = seeding(dir.path()).await;
     let open = opens(&dir.path().join("downloads/pack"));
@@ -39,14 +39,15 @@ async fn each_file_is_open_once_across_pauses_and_checks_and_not_after_a_remove(
     for _ in 0..3 {
         engine.command(id, TorrentCommand::Pause).await.unwrap();
         until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
-        become_open(&open, 1, "paused").await;
+        become_open(&open, 0, "paused").await;
         engine.command(id, TorrentCommand::Resume).await.unwrap();
         wait_for(&engine, id, Status::Seeding).await;
-        become_open(&open, 1, "resumed").await;
+        // Opened again once it's used: no peer asks for a piece here.
+        assert!(open().iter().all(|n| *n <= 1), "resumed: {:?}", open());
     }
     engine.command(id, TorrentCommand::Check).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
-    become_open(&open, 1, "checked").await;
+    assert!(open().iter().all(|n| *n <= 1), "checked: {:?}", open());
     engine.command(id, TorrentCommand::Remove).await.unwrap();
     become_open(&open, 0, "removed").await;
     engine.stop().await;
@@ -106,7 +107,7 @@ async fn no_file_is_open_while_the_destination_is_away() {
         become_open(&open, 0, "away").await;
         std::fs::rename(&away, &here).unwrap();
         until(&engine, id, |s| if paused { matches!(s, Status::Done { .. }) } else { *s == Status::Seeding }).await;
-        become_open(&open, 1, "back").await;
+        become_open(&open, usize::from(!paused), "back").await;
         engine.stop().await;
     }
 }
@@ -129,15 +130,8 @@ async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
     let now = open_on(&file(dir.path(), "b.bin"));
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
-    // The check's storage closed the old file as it opened the new one, but a probe of the open files
-    // under way then (a size check, say) holds it till that probe ends.
-    for _ in 0..1000 {
-        if was() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!((was(), now()), (0, 1), "checked");
+    // Let go of as it was paused (#1157); the check opens the one there for each read, and closes it after.
+    assert_eq!((was(), now()), (0, 0), "checked");
     let had: Vec<Option<u64>> = files_on(&engine, id).await.into_iter().map(|f| f.1).collect();
     assert_eq!(had, [None; 3], "halted, Files don't match: no number");
     assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), theirs, "a check changes none of it");
@@ -170,4 +164,80 @@ async fn no_file_is_open_after_a_stop_and_each_once_after_the_next_start() {
     wait_for(&engine, id, Status::Seeding).await;
     become_open(&open, 1, "started").await;
     engine.stop().await;
+}
+
+/// Runs the test `name` again in a process of its own whose limit on open files is 256, as a Mac app starts
+/// the service, and nothing raises it: whether this is that process. The test passes if it does.
+fn under_256(name: &str) -> bool {
+    const CHILD: &str = "PHANTOM_UNDER_256";
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let _spawning = crate::spawn_lock::spawning();
+    let out = std::process::Command::new("sh")
+        .arg("-c")
+        .arg("ulimit -Sn 256; exec \"$0\" --exact \"$1\" --nocapture")
+        .arg(std::env::current_exe().unwrap())
+        .arg(format!("engine::tests::open_files::{name}"))
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    false
+}
+
+/// A torrent of `files` files of `len` bytes each, made in `folder` of `dir`'s downloads, with nothing else.
+async fn made_of(dir: &Path, folder: &str, files: usize, len: usize) -> AddSource {
+    let pack = dir.join("downloads").join(folder);
+    std::fs::create_dir_all(&pack).unwrap();
+    for n in 0..files {
+        std::fs::write(pack.join(format!("{n:04}.bin")), vec![(n % 251) as u8 + 1; len]).unwrap();
+    }
+    let options = librqbit::CreateTorrentOptions { name: None, trackers: vec![], piece_length: Some(PIECE as u32) };
+    let created = librqbit::create_torrent(&pack, options, &librqbit::spawn_utils::BlockingSpawner::new(1)).await.unwrap();
+    AddSource::TorrentFile(created.as_bytes().unwrap().to_vec())
+}
+
+/// #1157: under a limit of 256, a torrent of 2,000 files is checked, seeds, pauses, resumes and is checked
+/// again: what's open at once is what's in use, capped. It went to Error at file 235.
+#[test]
+fn a_torrent_of_2000_files_runs_under_a_limit_of_256() {
+    if !under_256("a_torrent_of_2000_files_runs_under_a_limit_of_256") {
+        return;
+    }
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(async {
+        let dir = temp();
+        let source = made_of(dir.path(), "many", 2000, 4096).await;
+        let engine = engine(dir.path()).await;
+        let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+        until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+        engine.command(id, TorrentCommand::Resume).await.unwrap();
+        wait_for(&engine, id, Status::Seeding).await;
+        engine.stop().await;
+    });
+}
+
+/// #1157: under a limit of 256, 200 torrents are checked and seed.
+#[test]
+fn two_hundred_torrents_run_under_a_limit_of_256() {
+    if !under_256("two_hundred_torrents_run_under_a_limit_of_256") {
+        return;
+    }
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(async {
+        let dir = temp();
+        let engine = engine(dir.path()).await;
+        let mut ids = Vec::new();
+        for n in 0..200 {
+            let source = made_of(dir.path(), &format!("t{n:03}"), 2, PIECE).await;
+            ids.push(add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id);
+        }
+        for id in ids {
+            wait_for(&engine, id, Status::Seeding).await;
+        }
+        engine.stop().await;
+    });
 }

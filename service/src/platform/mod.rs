@@ -68,7 +68,7 @@ pub use mounts::*;
 pub use names::takes_length;
 pub use names::{Names, Same};
 #[cfg(unix)]
-pub use nofile::raise_open_files;
+pub use nofile::{open_files_limit, raise_open_files};
 #[cfg(unix)]
 pub use unix::*;
 #[cfg(windows)]

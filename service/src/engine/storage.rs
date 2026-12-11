@@ -3,8 +3,8 @@
 //!
 //! The actor writes it, and only through [`Storage`]'s calls: [`grant`](Storage::grant) opens files for
 //! writing as it lets a torrent run, `take_made`, `identities`, `marks` and `lent` read what the storage
-//! saw (a note, a check's judge), [`close_deleted`](Storage::close_deleted) frees the space of a file
-//! deleted by hand (#244) off the actor, `keep_parts_of` forgets what's kept aside of a torrent that's
+//! saw (a note, a check's judge), [`let_go`](Storage::let_go) lets go of every file of a torrent before Phantom
+//! moves them, `keep_parts_of` forgets what's kept aside of a torrent that's
 //! gone. librqbit's threads only read and write through the [`Files`] they were given. A Move to Trash's
 //! hold on it is in `hold.rs` ([`Storage::take`]).
 //!
@@ -17,12 +17,12 @@ use librqbit::storage::TorrentStorage;
 use librqbit::{ManagedTorrentShared, TorrentMetadata};
 use tracing::warn;
 
-use super::in_use::File;
+use super::in_use::{self, InUse};
 use super::notes::Identity;
 use super::parts::Parts;
 use super::slots::{Granting, Handle, Opened, Refused, Slots};
 use super::undo::{Entry, Running};
-use crate::platform::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why};
+use crate::platform::fs::{self, FileExt, OpenOptionsExt, Why};
 
 /// The gate's state: the open files of every torrent, shared by the actor and every storage librqbit gets.
 #[derive(Clone, Default)]
@@ -31,6 +31,8 @@ pub struct Storage {
     /// Where what librqbit writes into a file it may not is kept (`parts::dir`), so it outlasts a
     /// restart: none in a test that doesn't say, which keeps nothing aside.
     parts: Option<PathBuf>,
+    /// Every torrent's files in use, a pool per drive.
+    in_use: Arc<InUse>,
     #[cfg(test)]
     hook: Option<Hook>,
     #[cfg(test)]
@@ -50,8 +52,6 @@ pub enum At {
     Reading,
     /// A write with its file locked, as one a disk doesn't answer holds it.
     Writing,
-    /// A probe closing a file deleted by hand ([`Storage::close_deleted`]), off the actor.
-    Close,
 }
 
 /// A test's hold on librqbit's storage: it returns once what's at `At` may go on.
@@ -323,32 +323,18 @@ impl Storage {
     /// may be ([`Slots::grant`]): as the actor lets the torrent run. Why each that wasn't, by index. On a
     /// blocking task, never the actor's.
     pub(super) fn grant(&self, info_hash: &str, granting: &Granting, files: &BTreeSet<usize>) -> Vec<(usize, Refused)> {
-        granting.grant(&self.torrent(info_hash).slots, files)
+        let torrent = self.torrent(info_hash);
+        // It runs: its files are kept open once they're used.
+        torrent.slots.wake();
+        granting.grant(&torrent.slots, files)
     }
 
-    /// A probe of torrent `info_hash` off the actor: closes the files `closable` (those missing) that are gone for good (deleted by hand while librqbit has them open: no name left
-    /// anywhere), so their space is freed at once; one moved elsewhere has its space still, and stays
-    /// open. Probes each (`fstat`), so never on the actor; waits for nothing: one librqbit is reading or opening now is left for the next probe. Which of them it closed.
-    pub(super) fn close_deleted(&self, info_hash: &str, closable: &BTreeSet<usize>) -> BTreeSet<usize> {
-        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeSet::new() };
-        let mut closed = BTreeSet::new();
-        torrent.slots.each(|index, _, file| {
-            if !closable.contains(&index) {
-                return;
-            }
-            #[cfg(test)]
-            if let Some(hook) = &self.hook {
-                hook(At::Close);
-            }
-            if let Ok(mut opened) = file.try_write()
-                && unlinked(&opened)
-            {
-                *opened = Opened::Closed(None);
-                closed.insert(index);
-            }
-        });
-        closed.iter().for_each(|index| torrent.slots.parts().forget(*index));
-        closed
+    /// Lets go of every file of torrent `info_hash` (`in_use::File::rest`), then waits for the reads and
+    /// writes under way, for at most [`drives::PATIENCE`]: as librqbit let go of it, and before Phantom
+    /// moves its files. On its drive's thread (`drives::ask_in_turn`), never the actor's.
+    pub(super) fn let_go(&self, info_hash: &str) -> bool {
+        let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return true };
+        torrent.slots.let_go(super::drives::PATIENCE.wait)
     }
 
     /// Torrent `info_hash` gets the files `normal` from now on: the rest, set Off, aren't made at their
@@ -444,7 +430,7 @@ impl Storage {
         if let Some(torrent) = torrents.get(info_hash) {
             return torrent.clone();
         }
-        let slots = Arc::new(Slots::new(Parts::new(self.parts_of(info_hash))));
+        let slots = Arc::new(Slots::new(Parts::new(self.parts_of(info_hash)), self.in_use.clone()));
         let torrent = Arc::new(Torrent { slots, ..Torrent::default() });
         torrents.insert(info_hash.to_owned(), torrent.clone());
         torrent
@@ -468,14 +454,6 @@ impl Torrent {
 
     fn shown(&self) -> Arc<Mutex<Shown>> {
         self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
-    }
-}
-
-/// Whether `opened` is a file with no name left anywhere: gone from disk, still open.
-fn unlinked(opened: &Opened) -> bool {
-    match opened {
-        Opened::Open(file) | Opened::Closed(Some(file)) => file.open().and_then(|f| fs::opened(&f)).is_ok_and(|m| m.nlink() == 0),
-        Opened::Closed(None) | Opened::HandedOn => false,
     }
 }
 
@@ -565,11 +543,17 @@ impl Files {
         self.at(At::Change);
         let written = self.files.read(index, |_, opened| {
             match opened {
-                Opened::Open(file) => {
-                    #[cfg(test)]
-                    self.at(At::Writing);
-                    write_at(&*file.open()?, offset, bufs)?
-                }
+                Opened::Open(file) => match file.open() {
+                    Ok(handle) => {
+                        #[cfg(test)]
+                        self.at(At::Writing);
+                        write_at(&handle, offset, bufs)?
+                    }
+                    // Not at its path any more: what's written goes aside, as into a closed file, and a size
+                    // check finds what happened (rule 3).
+                    Err(e) if in_use::not_it(&e) => self.keep(index, offset, bufs)?,
+                    Err(e) => return Err(e.into()),
+                },
                 Opened::Closed(Some(_)) => {
                     if !self.torrent.is_off(index) {
                         warn!("a write into file {index}, which the torrent gets, before it was granted: kept aside");
@@ -674,7 +658,7 @@ impl Files {
             self.torrent.slots.was_made(index, &file, self.lens.get(index).copied().unwrap_or(0));
             // What was kept of it, from before it went: in it before anything else.
             self.torrent.slots.parts().write_into(index, &file)?;
-            *opened = Opened::Open(File::new(path, file)?);
+            *opened = Opened::Open(self.torrent.slots.file(path, file, true)?);
             Ok(true)
         })
     }
@@ -686,7 +670,12 @@ impl Files {
             bail!("{path:?} isn't a file");
         }
         match open(path) {
-            Ok(file) => Ok(Opened::Closed(Some(File::new(path, file)?))),
+            // Let go of until the torrent runs: a check opens it for each read (`in_use::File::rest`).
+            Ok(file) => {
+                let file = self.torrent.slots.file(path, file, false)?;
+                file.rest();
+                Ok(Opened::Closed(Some(file)))
+            }
             // A link there isn't it (#267): as if nothing were.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
             Err(e) => Err(e).with_context(|| format!("opening {path:?}")),
@@ -845,7 +834,16 @@ impl TorrentStorage for Files {
         #[cfg(test)]
         self.at(At::Reading);
         // What's kept of it, over the file: one let go of, or moved by hand, too.
-        let lent = self.read_into(file, open.map(|f| f.open()).transpose()?.as_deref(), kept, offset, buf)?;
+        // Not at its path any more: as one not there, only what's kept of it is read.
+        let handle = match open.map(|f| f.open()).transpose() {
+            Ok(handle) => handle,
+            Err(e) if in_use::not_it(&e) => None,
+            Err(e) => {
+                self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.unreadable(file);
+                return Err(e.into());
+            }
+        };
+        let lent = self.read_into(file, handle.as_deref(), kept, offset, buf)?;
         let mut shown = self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
         Ok(())
@@ -894,7 +892,12 @@ impl TorrentStorage for Files {
             Opened::Open(f) => {
                 #[cfg(test)]
                 self.at(At::Length);
-                Ok(grow(&*f.open()?, len)?)
+                match f.open() {
+                    Ok(handle) => Ok(grow(&handle, len)?),
+                    // Not at its path: nothing of another file is touched.
+                    Err(e) if in_use::not_it(&e) => Ok(()),
+                    Err(e) => Err(e.into()),
+                }
             }
             Opened::HandedOn => bail!("file {file} was handed on"),
             Opened::Closed(_) => Ok(()),
@@ -967,8 +970,8 @@ mod tests {
     use super::*;
 
     /// The file at `path`, opened as `file`, as a storage has it.
-    fn in_use(path: &Path, file: std::io::Result<std::fs::File>) -> Arc<File> {
-        File::new(path, file.unwrap()).unwrap()
+    fn in_use(path: &Path, file: std::io::Result<std::fs::File>) -> Arc<super::super::in_use::File> {
+        InUse::default().file(path, file.unwrap(), true, &Arc::default()).unwrap()
     }
 
     /// Keeping parts in `dir`, as the engine does in its data dir.
@@ -1293,15 +1296,16 @@ mod tests {
     }
 
     /// librqbit's `take` as it sets a file's length (a check's end), or writes: it waits for that one.
-    /// The old storage then changes and makes nothing, a file not there too, and the new one goes on
-    /// with what was open, a file replaced by hand at its path meanwhile left as it is.
+    /// The old storage then changes and makes nothing, a file not there too. The new one has let go of the
+    /// files (#1157): one moved by hand and replaced at its path meanwhile is neither written, nor is the
+    /// one put there; what's written goes aside.
     #[test]
     fn a_storage_taken_ends_its_length_first_and_then_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let (path, absent) = (dir.path().join("a.bin"), dir.path().join("folder/b.bin"));
         std::fs::write(&path, [1; 10]).unwrap();
         let gate = Arc::new(super::super::files::Gate::default());
-        let store = Storage::default().with_hook(Arc::new({
+        let store = kept(dir.path()).with_hook(Arc::new({
             let gate = gate.clone();
             move |at| if at == At::Length { gate.wait() } else { Default::default() }
         }));
@@ -1336,10 +1340,55 @@ mod tests {
         assert!(!dir.path().join("folder").exists(), "nothing made by the old storage");
         taken.pwrite_all(0, 0, &[3; 10]).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), [5; 20], "the one put at its path, as it was");
-        assert_eq!(std::fs::read(dir.path().join("moved.bin")).unwrap()[..10], [3; 10], "the one open");
+        assert_eq!(std::fs::read(dir.path().join("moved.bin")).unwrap()[..10], [1; 10], "nor the one that was opened");
+        assert!(store.torrent("t").slots.parts().has(0), "kept aside");
         taken.pwrite_all(1, 0, &[4; 10]).unwrap();
         drop(files);
         taken.pread_exact(1, 0, &mut [0; 10]).unwrap();
+    }
+
+    /// #1157, rules 1 and 3: a file replaced by hand while it's let go of is never written. One replaced as
+    /// a write holds the file it opened (held at the gate) gets that write in the file it opened, the one
+    /// moved aside, never in the one put at its path; the next write goes aside.
+    #[test]
+    fn a_file_replaced_by_hand_around_a_write_is_never_the_one_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        std::fs::write(&path, [1; 10]).unwrap();
+        let gate = Arc::new(super::super::files::Gate::default());
+        let store = kept(dir.path()).with_hook(Arc::new({
+            let gate = gate.clone();
+            move |at| if at == At::Writing { gate.wait() } else { Default::default() }
+        }));
+        let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(in_use(&path, open_to_write(&path))))]);
+        let replace = |bytes: &[u8]| {
+            std::fs::rename(&path, dir.path().join("moved.bin")).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+        };
+        // Let go of, then replaced: written aside.
+        store.torrent("t").slots.rest(|_| true);
+        replace(&[5; 10]);
+        files.pwrite_all(0, 0, &[2; 4]).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), [5; 10], "the one put at its path, as it was");
+        assert_eq!(std::fs::read(dir.path().join("moved.bin")).unwrap(), [1; 10], "nor the one let go of");
+        assert!(store.torrent("t").slots.parts().has(0), "kept aside");
+        // Opened by a write, replaced before it writes: it writes the file it opened.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::rename(dir.path().join("moved.bin"), &path).unwrap();
+        store.torrent("t").slots.wake();
+        gate.hold(true);
+        std::thread::scope(|s| {
+            let writing = s.spawn(|| files.pwrite_all(0, 0, &[3; 4]));
+            while !gate.waiting() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            replace(&[6; 10]);
+            gate.hold(false);
+            writing.join().unwrap().unwrap();
+        });
+        assert_eq!(std::fs::read(&path).unwrap(), [6; 10], "the one put at its path, as it was");
+        assert_eq!(std::fs::read(dir.path().join("moved.bin")).unwrap()[..4], [3; 4], "the one it opened");
     }
 
     /// A symbolic link at a torrent file's path is never the file (#267): opening it fails, to write

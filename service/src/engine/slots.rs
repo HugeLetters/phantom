@@ -38,7 +38,7 @@ use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, Grant, May, There};
 
 use super::drives;
-use super::in_use::File;
+use super::in_use::{File, Handles, InUse};
 use super::notes::{Identity, Note};
 use super::parts::Parts;
 use super::store::Info;
@@ -53,6 +53,10 @@ pub(super) struct Slots {
     parts: Parts,
     /// The files Phantom made at their paths, by index, until the actor notes them ([`Slots::take_made`]).
     made: Mutex<BTreeMap<usize, Identity>>,
+    /// Every torrent's files in use.
+    in_use: Arc<InUse>,
+    /// The handles of its files given out and still held.
+    handles: Arc<Handles>,
 }
 
 /// What a storage's `init` opened.
@@ -81,8 +85,43 @@ pub(super) enum Opened {
 }
 
 impl Slots {
-    pub fn new(parts: Parts) -> Self {
-        Self { now: Mutex::default(), parts, made: Mutex::default() }
+    pub fn new(parts: Parts, in_use: Arc<InUse>) -> Self {
+        Self { now: Mutex::default(), parts, made: Mutex::default(), in_use, handles: Arc::default() }
+    }
+
+    /// Its file at `path`, open as `handle`, for writing too if `writes`.
+    pub fn file(&self, path: &Path, handle: std::fs::File, writes: bool) -> std::io::Result<Arc<File>> {
+        self.in_use.file(path, handle, writes, &self.handles)
+    }
+
+    /// Lets go of every file it has open ([`File::rest`]), then waits for the reads and writes under way,
+    /// for at most `patience`: whether none is left. On its drive's thread.
+    pub fn let_go(&self, patience: std::time::Duration) -> bool {
+        self.rest(|_| true);
+        self.handles.wait(patience)
+    }
+
+    /// Lets go of the files `which` says, by index ([`File::rest`]).
+    pub fn rest(&self, which: impl Fn(usize) -> bool) {
+        self.each(|index, _, file| {
+            if which(index) {
+                let opened = file.read().unwrap_or_else(PoisonError::into_inner);
+                if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened {
+                    f.rest();
+                }
+            }
+        });
+    }
+
+    /// Keeps its files open again once they're used: it runs.
+    pub fn wake(&self) {
+        self.each(|_, _, file| {
+            if let Ok(opened) = file.try_read()
+                && let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened
+            {
+                f.wake();
+            }
+        });
     }
 
     /// What's kept aside of its files.
@@ -177,12 +216,14 @@ impl Slots {
         };
         let file = match to_write {
             Ok(Some(writes)) => writes,
+            // The file the check read stays as it is; one made now is kept, read only.
+            Ok(None) | Err(_) if !made_now => return to_write.map(|_| ()),
             Ok(None) => {
-                *slot = Opened::Closed(Some(File::new(path, file).map_err(fail)?));
+                *slot = Opened::Closed(Some(self.file(path, unshared(file), true).map_err(fail)?));
                 return Ok(());
             }
             Err(refused) => {
-                *slot = Opened::Closed(File::new(path, file).ok());
+                *slot = Opened::Closed(self.file(path, unshared(file), true).ok());
                 return Err(refused);
             }
         };
@@ -192,7 +233,7 @@ impl Slots {
         }
         let written = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
-        let file = File::new(path, file).map_err(fail)?;
+        let file = self.file(path, unshared(file), true).map_err(fail)?;
         *slot = if written.is_ok() { Opened::Open(file) } else { Opened::Closed(Some(file)) };
         written.map_err(fail)
     }
@@ -219,6 +260,8 @@ impl Slots {
         self.each(|index, path, file| {
             let Ok(opened) = file.try_read() else { return };
             match &*opened {
+                // The file it opened, wherever it is now: another at its path since is the grant's to find
+                // (`Refused::Changed`).
                 Opened::Open(f) | Opened::Closed(Some(f)) => {
                     files.insert(index, Some(f.is()));
                 }
@@ -388,6 +431,11 @@ fn to_write(file: &std::fs::File, path: &Path, whole: bool) -> Result<Option<Arc
     }
 }
 
+/// `file`, held by none else: one just made, or opened for writing, which nothing else has yet.
+fn unshared(file: Arc<std::fs::File>) -> std::fs::File {
+    Arc::try_unwrap(file).unwrap_or_else(|file| file.try_clone().expect("a handle of an open file"))
+}
+
 /// Whether both are the same file.
 fn same(a: &std::fs::File, b: &std::fs::File) -> bool {
     matches!((fs::opened(a), fs::opened(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
@@ -465,10 +513,21 @@ impl Handle {
             return next(Weak::new(), 0);
         }
         let next = next(Arc::downgrade(&opening), number);
-        // Each write that found this handle having the files holds its file's lock; a read holds none.
-        if opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock))) {
-            let ended = move || opening.files.iter().for_each(|file| drop(opening.waits(|| file.write())));
-            let _ = drives::ask_in_turn(destination, ended);
+        // Each write that found this handle having the files holds its file's lock; a read holds none. Once
+        // they end, every file is let go of (`File::rest`), until the torrent runs again.
+        // Only then on the drive's thread, waited for at most `drives::PATIENCE`: with none, nothing waits.
+        let busy = opening.files.iter().any(|file| matches!(file.try_write(), Err(std::sync::TryLockError::WouldBlock)));
+        let rests = move || {
+            for file in &opening.files {
+                let opened = opening.waits(|| file.write().unwrap_or_else(PoisonError::into_inner));
+                if let Opened::Open(f) | Opened::Closed(Some(f)) = &*opened {
+                    f.rest();
+                }
+            }
+        };
+        match busy {
+            true => drop(drives::ask_in_turn(destination, rests)),
+            false => rests(),
         }
         next
     }
@@ -564,7 +623,7 @@ mod tests {
         /// Opened as a storage's `init` does: files 0 and 1.
         fn open(&self, slots: &Arc<Slots>) -> Handle {
             let file = |path: &Path| std::fs::File::options().read(true).write(true).open(path).unwrap();
-            let opened = |path: &Path| Opened::Open(File::new(path, file(path)).unwrap());
+            let opened = |path: &Path| Opened::Open(slots.file(path, file(path), true).unwrap());
             slots.open(["a", "b"].map(|name| (Some(self.path(name)), opened(&self.path(name)))).into())
         }
     }
@@ -716,21 +775,21 @@ mod tests {
         });
     }
 
-    /// The same files stay open across a hand-on, and the handle that has them closes them, however
-    /// long librqbit keeps one handed on: a torrent taken out leaves nothing open on its drive.
+    /// A hand-on lets go of the files (#1157); the handle that has them opens one again for each use, and
+    /// none keeps one open however long librqbit keeps it handed on.
     #[test]
-    fn files_stay_open_across_a_hand_on_and_close_with_the_handle_that_has_them() {
+    fn files_are_let_go_of_at_a_hand_on_and_opened_again_by_the_handle_that_has_them() {
         let (dir, slots) = (Dir::new(), Arc::new(Slots::default()));
         let open = open_on(&dir.path("a"));
         let first = dir.open(&slots);
+        assert_eq!(open(), 1);
         let second = first.hand_on(Path::new("/nowhere"));
-        assert_eq!(open(), 1, "neither closed nor opened again");
+        assert_eq!(open(), 0, "let go of as it's handed on (#1157)");
         let third = second.hand_on(Path::new("/nowhere"));
         drop(second);
-        assert_eq!(open(), 1);
-        assert!(write(&third, 0, 1));
+        assert!(write(&third, 0, 1), "opened again for the write");
+        assert_eq!(open(), 0, "and closed after it");
         drop(third);
-        assert_eq!(open(), 0, "closed, with the first handle still there");
         assert!(!write(&first, 0, 2));
         let mut files = 0;
         slots.each(|_, _, _| files += 1);
@@ -782,12 +841,21 @@ mod tests {
         let was_open = open_on(&dir.path("a"));
         std::fs::write(dir.path("new"), [5; 8]).unwrap();
         std::fs::rename(dir.path("new"), dir.path("a")).unwrap();
-        // Handed on, it's still the file it opened: one put at its path since isn't written.
+        // Handed on, it's let go of, and opened again only if it's the file it opened: one put at its path
+        // since isn't written (#1157).
         let paused = before.hand_on(Path::new("/nowhere"));
-        assert!(write(&paused, 0, 9));
+        assert_eq!(was_open(), 0, "let go of");
+        assert!(
+            paused
+                .read(0, |_, opened| match opened {
+                    Opened::Open(file) => Ok(file.open().is_err_and(|e| super::super::in_use::not_it(&e))),
+                    Opened::Closed(_) | Opened::HandedOn => Ok(false),
+                })
+                .unwrap(),
+            "not the file it opened"
+        );
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [5; 8], "the person's file, as it was");
         let after = dir.open(&slots);
-        assert_eq!(was_open(), 0, "the one before is closed");
         assert!(!write(&paused, 0, 9) && write(&after, 0, 6));
         assert_eq!(std::fs::read(dir.path("a")).unwrap()[0], 6);
     }
@@ -849,7 +917,7 @@ mod tests {
         std::fs::remove_file(dir.path("b")).unwrap();
         let a = std::fs::File::options().read(true).write(true).open(dir.path("a")).unwrap();
         slots.open(vec![
-            (Some(dir.path("a")), Opened::Closed(Some(File::new(&dir.path("a"), a).unwrap()))),
+            (Some(dir.path("a")), Opened::Closed(Some(slots.file(&dir.path("a"), a, true).unwrap()))),
             (Some(dir.path("b")), Opened::Closed(None)),
         ])
     }
@@ -869,7 +937,7 @@ mod tests {
     #[test]
     fn a_grant_opens_the_file_the_check_read_and_makes_one_that_was_not_there() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         assert!(!write(&handle, 0, 1) && !write(&handle, 1, 1), "closed");
         slots.parts().keep(0, 2, &[&[3; 2]], 100).unwrap();
@@ -887,7 +955,7 @@ mod tests {
     #[test]
     fn a_grant_makes_no_file_a_note_names() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         let noted = Want { noted: Identity::at(&dir.path("a")), ..want(&dir, 8, false) };
         assert_eq!(slots.grant(1, &noted), Err(Refused::Gone));
@@ -906,7 +974,7 @@ mod tests {
     #[test]
     fn a_grant_makes_again_a_file_of_the_persons_the_check_read_once_it_went() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         std::fs::remove_file(dir.path("a")).unwrap();
         slots.grant(0, &unnoted(&dir, 8)).unwrap();
@@ -919,7 +987,7 @@ mod tests {
     fn a_grant_of_a_file_that_may_only_be_read_lets_a_whole_one_be() {
         use std::os::unix::fs::PermissionsExt;
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         std::fs::set_permissions(dir.path("a"), std::fs::Permissions::from_mode(0o444)).unwrap();
         slots.grant(0, &want(&dir, 8, true)).unwrap();
@@ -940,7 +1008,7 @@ mod tests {
     fn a_grant_refuses_another_file_a_longer_one_a_hard_link_and_a_link() {
         let refused = |change: &dyn Fn(&Dir), index: usize, complete: bool| {
             let dir = Dir::new();
-            let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+            let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
             let handle = closed(&dir, &slots);
             change(&dir);
             let granted = slots.grant(index, &want(&dir, 8, complete));
@@ -968,7 +1036,7 @@ mod tests {
     #[test]
     fn the_gate_writes_the_file_its_note_names_and_no_other() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         let other = Want { noted: Identity::at(&dir.path("a")).map(|a| Identity { ino: a.ino + 1, ..a }), ..want(&dir, 8, false) };
         assert_eq!(slots.grant(0, &other), Err(Refused::Theirs), "a note naming another file");
@@ -982,7 +1050,7 @@ mod tests {
     #[test]
     fn the_gate_makes_a_file_where_none_is_and_notes_it_made() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         slots.grant(1, &unnoted(&dir, 8)).unwrap();
         assert!(write(&handle, 1, 1));
@@ -995,7 +1063,7 @@ mod tests {
     #[test]
     fn the_gate_writes_an_empty_file_with_no_note_and_nothing_else_unnoted() {
         let dir = Dir::new();
-        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts")))));
+        let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
         assert_eq!(slots.grant(0, &unnoted(&dir, 8)), Err(Refused::Theirs), "8 bytes of the person's");
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [0; 8]);

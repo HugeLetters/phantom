@@ -37,6 +37,16 @@ pub fn raise_open_files() -> io::Result<Raised> {
     Ok(Raised { was, now: want })
 }
 
+/// How many files the service may hold open now: its soft limit, or 256 (a Mac app's) if it won't say.
+pub fn open_files_limit() -> u64 {
+    let mut now = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `now` is a valid out pointer.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut now) } != 0 {
+        return 256;
+    }
+    now.rlim_cur
+}
+
 /// The soft limit to ask for, given the one now, the hard limit and what the system takes at most.
 fn target(soft: u64, hard: u64, system: u64) -> u64 {
     soft.max(hard.min(system).min(CAP))
