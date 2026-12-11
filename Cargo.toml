@@ -35,14 +35,16 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "343b3048
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
-# librqbit 9.1.0 plus six commits (branch `file-order`): `Session::stop` waits for the
+# librqbit 9.1.0 plus eight commits (branch `listener-signals`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
 # through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
 # a torrent's speed isn't sampled while its counters can't move (#928), that write is a task of the
-# session's, which its stop waits for (#773), and the order files download in can be set (#10).
+# session's, which its stop waits for (#773), the order files download in can be set (#10), a
+# router forwards the port to the address the Mac has now, and the service is told what shows whether
+# peers can connect (#9).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "6c24d3d71a19c1207e90ca912e9e0f64e4d0478c" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "701941ebf013cdd5cfd4a4ab6403a27d015f8b57" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,

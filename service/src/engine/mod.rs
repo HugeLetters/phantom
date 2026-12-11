@@ -37,6 +37,7 @@ mod places;
 mod probes;
 #[cfg(test)]
 mod race_tests;
+mod reach;
 mod reuse;
 mod slots;
 mod snapshot;
@@ -229,6 +230,7 @@ impl Engine {
         guard.storage().keep_parts_of(&undo, &records.iter().map(|r| r.info_hash.clone()).collect());
         let unavailable = unavailable_at_start(&records);
         actor::checks_at_start(&mut records, &session_folder, &unavailable);
+        let (signals, told) = mpsc::unbounded_channel();
         let session = Session::new_with_opts(
             download_dir.clone(),
             SessionOptions {
@@ -245,6 +247,7 @@ impl Engine {
                 listen: (!offline).then(|| ListenerOptions {
                     listen_addr: (Ipv6Addr::UNSPECIFIED, listen_port).into(),
                     enable_upnp_port_forwarding: upnp,
+                    signals: Some(signals),
                     ..Default::default()
                 }),
                 disable_local_service_discovery: offline,
@@ -281,6 +284,8 @@ impl Engine {
         )
         .await;
         let snapshot = actor.subscribe();
+        // With no listener nothing sends to it, and it ends at once.
+        reach::start(upnp, told, snapshot.clone());
         #[cfg(test)]
         let (stopping, stop_gate) = (actor.hooks.stopping.clone(), actor.hooks.stop_gate.clone());
         let ran = tokio::spawn(actor.run(inbox));

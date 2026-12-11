@@ -13,6 +13,7 @@
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
 //! | [`full_fsync`]: a folder flushed to the drive itself | `F_FULLFSYNC` | none: `fsync` is |
 //! | [`normalized`]: a name as the drive compares it | Unicode composed (NFC) | as it is |
+//! | [`interfaces`]: the network interfaces' addresses (`engine/reach.rs`) | `getifaddrs` | `getifaddrs` |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` | `_exit` |
 //!
 //! An [`Assertion`] (from `prevent_idle_sleep`) is let go by `release` only, on both: one dropped
@@ -44,6 +45,45 @@ pub fn exit_now(code: i32) -> ! {
 #[cfg(not(unix))]
 pub fn exit_now(code: i32) -> ! {
     std::process::exit(code)
+}
+
+/// An address of one of this machine's network interfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Interface {
+    pub ip: std::net::IpAddr,
+    /// The interface has only another end (`IFF_POINTOPOINT`), as a VPN's has.
+    pub tunnel: bool,
+}
+
+/// Every address of this machine's network interfaces; none if it won't say.
+pub fn interfaces() -> Vec<Interface> {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let mut first = std::ptr::null_mut();
+    // SAFETY: `first` is a place for the list, which `freeifaddrs` frees below.
+    if unsafe { libc::getifaddrs(&mut first) } != 0 {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut at = first;
+    // SAFETY: each item is the list's, not freed yet; the last one's `ifa_next` is null.
+    while let Some(interface) = unsafe { at.as_ref() } {
+        at = interface.ifa_next;
+        // SAFETY: null (an interface with no address) or the list's.
+        let Some(address) = (unsafe { interface.ifa_addr.as_ref() }) else { continue };
+        let ip = match i32::from(address.sa_family) {
+            // SAFETY: the family says which address it is.
+            libc::AF_INET => {
+                Ipv4Addr::from(u32::from_be(unsafe { *interface.ifa_addr.cast::<libc::sockaddr_in>() }.sin_addr.s_addr)).into()
+            }
+            // SAFETY: as above.
+            libc::AF_INET6 => Ipv6Addr::from(unsafe { *interface.ifa_addr.cast::<libc::sockaddr_in6>() }.sin6_addr.s6_addr).into(),
+            _ => continue,
+        };
+        found.push(Interface { ip, tunnel: interface.ifa_flags & libc::IFF_POINTOPOINT as u32 != 0 });
+    }
+    // SAFETY: the list `getifaddrs` made, freed once.
+    unsafe { libc::freeifaddrs(first) };
+    found
 }
 
 /// What `prevent_idle_sleep` holds off. Each OS lists in [`HOLDS`] those it can ask for, the most
