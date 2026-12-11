@@ -1,6 +1,6 @@
 //! Delete moves a torrent's files to the Trash, so they can still be put back, and nothing else
 //! in its destination moves. [`plan`] says what goes: the torrent's own folder whole when it holds
-//! only the torrent's files (and Finder's litter, such as `.DS_Store`), else each of its files
+//! only the torrent's files (and Finder's litter, `.DS_Store`), else each of its files
 //! that's on disk, so a file of the user's beside them stays. Nothing is reached through a
 //! symbolic link: one the user made, inside the torrent's folder or in place of a file, is theirs.
 //! [`carry_out`] trashes the plan, all of it, keeping what couldn't go and telling where each item
@@ -133,10 +133,10 @@ pub fn rename_free(from: &Path, to: &Path) -> Result<(), String> {
     crate::platform::rename_excl(from, to).map_err(|e| e.to_string())
 }
 
-/// Files Finder leaves in folders it shows: a folder of only these counts as empty.
+/// What Finder leaves in folders it shows: a folder of only this counts as empty. A `._*` file doesn't: by
+/// its name alone it may be the person's (#1157).
 pub fn is_litter(name: &std::ffi::OsStr) -> bool {
-    let name = name.to_string_lossy();
-    name == ".DS_Store" || name.starts_with("._")
+    name == ".DS_Store"
 }
 
 /// What Delete trashes of a torrent at `location` (its own folder, or its one file).
@@ -607,7 +607,7 @@ mod tests {
     #[derive(Debug, Clone)]
     struct Tree {
         on_disk: [Option<bool>; 4],
-        mine: Option<usize>,
+        mine: Option<(usize, &'static str)>,
         litter: Vec<usize>,
         empty: Vec<usize>,
         sub_is_link: bool,
@@ -616,13 +616,19 @@ mod tests {
 
     const FILES: [&str; 4] = ["a", "b", "sub/c", "sub/deep/d"];
     const FOLDERS: [&str; 3] = ["", "sub", "sub/deep"];
+    /// The user's own file: one whose name looks like macOS's is theirs too.
+    const MINE: [&str; 2] = ["mine.txt", "._a"];
+
+    fn is_mine(path: &Path) -> bool {
+        MINE.iter().any(|name| path.ends_with(name))
+    }
 
     fn trees() -> impl Strategy<Value = Tree> {
         let on_disk = proptest::array::uniform4(proptest::option::of(any::<bool>()));
         let folder = || 0..FOLDERS.len();
         (
             on_disk,
-            proptest::option::of(folder()),
+            proptest::option::of((folder(), proptest::sample::select(&MINE[..]))),
             proptest::collection::vec(folder(), 0..3),
             proptest::collection::vec(folder(), 0..2),
             any::<bool>(),
@@ -676,8 +682,8 @@ mod tests {
         for &i in t.litter.iter().filter(|&&i| reachable(i)) {
             write(&folder(i).join(".DS_Store"));
         }
-        if let Some(i) = t.mine.filter(|&i| reachable(i)) {
-            write(&folder(i).join("mine.txt"));
+        if let Some((i, name)) = t.mine.filter(|&(i, _)| reachable(i)) {
+            write(&folder(i).join(name));
         }
         (pack, files)
     }
@@ -693,7 +699,7 @@ mod tests {
             let (location, files) = build(root.path(), &t);
             let outside_before = tree(&root.path().join("outside"));
             let mine_before: Vec<PathBuf> =
-                tree(root.path()).into_iter().filter(|p| p.ends_with("mine.txt") || t.sub_is_link && p.ends_with("pack/sub")).collect();
+                tree(root.path()).into_iter().filter(|p| is_mine(p) || t.sub_is_link && p.ends_with("pack/sub")).collect();
             let torrents: Vec<PathBuf> = files
                 .iter()
                 .filter(|f| std::fs::symlink_metadata(f).is_ok_and(|m| m.is_file()))
@@ -720,7 +726,7 @@ mod tests {
             if !t.single {
                 // Left: only folders on the way to something of the user's, and litter in those.
                 let left = tree(&location);
-                let users = |p: &PathBuf| p.ends_with("mine.txt") || p == Path::new("sub") && t.sub_is_link;
+                let users = |p: &PathBuf| is_mine(p) || p == Path::new("sub") && t.sub_is_link;
                 for p in &left {
                     let holds = left.iter().any(|q| users(q) && q.starts_with(p));
                     // Litter stays where its folder stays, for something of the user's in it.
