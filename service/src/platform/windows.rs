@@ -69,6 +69,16 @@ pub fn interfaces() -> Vec<Interface> {
     Vec::new()
 }
 
+/// What the limit was and is, as on Unix (`nofile::Raised`).
+pub struct Raised {
+    pub was: u64,
+    pub now: u64,
+}
+
+pub fn raise_open_files() -> io::Result<Raised> {
+    Err(unsupported("the open files limit"))
+}
+
 pub fn exit_now(code: i32) -> ! {
     std::process::exit(code)
 }
