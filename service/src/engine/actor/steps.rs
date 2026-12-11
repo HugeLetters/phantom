@@ -804,6 +804,12 @@ impl Actor {
             .is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_)) || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. }))
     }
 
+    /// Whether a step is held while librqbit samples its torrent's pieces.
+    #[cfg(test)]
+    pub(in crate::engine) fn behind_sampling(&self) -> bool {
+        self.work.held.iter().any(|(_, id)| self.torrents.get(id).is_some_and(|t| matches!(t.lib, lib::Lib::Resuming(_))))
+    }
+
     /// Starts what [`Actor::start`] held, whatever librqbit is doing: the service stops.
     pub(super) async fn start_held(&mut self) {
         for (seq, id) in std::mem::take(&mut self.work.held) {

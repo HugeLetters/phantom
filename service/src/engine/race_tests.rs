@@ -586,11 +586,11 @@ impl Sut {
         }
     }
 
-    /// Lets go the checks held if librqbit samples a torrent's pieces: it reads them through the checks'
-    /// gate, which only the test opens, and what's asked of the torrent waits behind that (its lane).
+    /// Lets go the checks held if a step waits while librqbit samples its torrent's pieces: it reads them
+    /// through the checks' gate, which only the test opens.
     async fn let_sampling_go(&self) {
         // `Err` of an engine killed as a crash.
-        if self.checks.is_held() && self.engine().try_inspect(resuming).await.unwrap_or(false) {
+        if self.checks.is_held() && self.engine().try_inspect(|a| a.behind_sampling()).await.unwrap_or(false) {
             self.checks.hold(false);
         }
     }
@@ -1565,7 +1565,7 @@ fn under_way(actor: &mut Actor) -> Option<super::undo::Entry> {
     super::undo::undoing(actor.steps.machine()).next().cloned()
 }
 
-/// Whether librqbit samples a torrent's pieces: what's asked of it waits behind that.
+/// Whether librqbit samples a torrent's pieces.
 fn resuming(actor: &mut Actor) -> bool {
     actor.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)))
 }
