@@ -137,9 +137,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    exceptions:
    - Phantom's folder holds only Phantom's own files: a Remove deletes the torrent's stubs, and
      setting a file Normal again or ⌘Z of its Move to Trash deletes its stub.
-   - A torrent's folder (or a folder in it) left with nothing but macOS's own hidden files
-     (`.DS_Store`, `._*`), as a Delete or a Move leaves it, is removed, and those files are erased,
-     not moved to the Trash (`trash::tidy`). A folder with anything else in it stays.
+   - A torrent's folder (or a folder in it) left with nothing but Finder's `.DS_Store`, as a
+     Delete or a Move leaves it, is removed, and that file is erased, not moved to the Trash
+     (`trash::tidy`). A folder with anything else in it stays, a `._*` file too.
 
 9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename, priority change or setting, also after a restart.**
    The stack keeps the last 20. Running an undo is safe to repeat, file by file:
