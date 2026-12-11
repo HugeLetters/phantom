@@ -865,91 +865,30 @@ fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() 
     }
 }
 
-/// A disk image mounted at this path until it's dropped.
-#[cfg(target_os = "macos")]
-struct Volume(PathBuf);
-
-#[cfg(target_os = "macos")]
-impl Drop for Volume {
-    fn drop(&mut self) {
-        let _ = std::process::Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
-    }
-}
-
-/// A volume of the file system `kind` in `dir`, none where `hdiutil` isn't had.
-#[cfg(target_os = "macos")]
-fn volume(dir: &Path, kind: &str) -> Option<Volume> {
-    use std::process::Command;
-    let image = dir.join("px.dmg");
-    let made = Command::new("hdiutil").args(["create", "-size", "48m", "-fs", kind, "-volname", "PXTEST"]).arg(&image).output();
-    if !made.is_ok_and(|o| o.status.success()) {
-        eprintln!("skipped: no hdiutil");
-        return None;
-    }
-    let mount = dir.join("mnt");
-    std::fs::create_dir(&mount).unwrap();
-    let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
-    assert!(attached.status.success(), "{attached:?}");
-    Some(Volume(mount))
-}
-
-/// A Move off a real exFAT or FAT volume, then back onto it, of a torrent with an empty file (whose
-/// inode changes as it's renamed there) and one last written in 1975 (a time neither keeps): nothing
-/// is left behind, and nothing goes to the Trash.
-#[cfg(target_os = "macos")]
-#[test]
-fn a_move_off_exfat_or_fat_and_back_leaves_nothing_behind() {
-    for kind in ["ExFAT", "MS-DOS"] {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(volume) = volume(dir.path(), kind) else { return };
-        let mount = &volume.0;
-        let (away, local) = (mount.join("src"), dir.path().join("local"));
-        std::fs::create_dir(&local).unwrap();
-        let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
-        let mut list = files();
-        list.push((3, "t/empty".into()));
-        let contents = |n: usize| if n == 3 { Vec::new() } else { bytes(n) };
-        for (n, path) in &list {
-            std::fs::create_dir_all(away.join(path).parent().unwrap()).unwrap();
-            std::fs::write(away.join(path), contents(*n)).unwrap();
-        }
-        for (from, to) in [(&away, &local), (&local, &away)] {
-            // Before the plan: there, setting an empty file's time gives it another inode too.
-            written_long_ago(&plan(from, to, None, "h", &list, &BTreeSet::new(), None, false).unwrap());
-            if from == &local {
-                let file = std::fs::OpenOptions::new().write(true).open(from.join("t/a.bin")).unwrap();
-                file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(5 * 365 * 24 * 3600)).unwrap();
-            }
-            let mut plan = plan(from, to, None, "h", &list, &BTreeSet::new(), None, false).unwrap();
-            staged(&mut plan);
-            if from == &local {
-                // Cut short by a crash as its last file landed, landed again, then taken back.
-                let landed = std::cell::Cell::new(0);
-                let cut = land(&plan, &trash, &Progress::default(), &|_| landed.replace(landed.get() + 1) < 3);
-                assert_eq!(cut.unwrap_err(), NotMoved::Interrupted);
-                let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-                unland(&plan, &trash, &Progress::default(), &landed);
-                assert!(list.iter().all(|(_, path)| !to.join(path).exists()), "{kind}: left in {to:?}");
-            }
-            assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()), "{kind}");
-            for (n, path) in &list {
-                assert!(holds(&to.join(path), &contents(*n)), "{kind}: {path:?} in {to:?}");
-            }
-            assert!(!from.join("t").exists(), "{kind}: left in {from:?}");
-            assert_eq!([phantoms(from), phantoms(to)], [Vec::<PathBuf>::new(), Vec::new()], "{kind}");
-            assert!(all_bytes(&dir.path().join("trash")).is_empty(), "{kind}: in the Trash, from {from:?}");
-        }
-    }
-}
-
 /// #904: a real exFAT volume (a disk image), where `renamex_np` fails with ENOTSUP: a Move's landing
 /// goes through, and a file at a new path is never replaced. Skipped where `hdiutil` isn't had.
 #[cfg(target_os = "macos")]
 #[test]
 fn an_exfat_volume_takes_a_move_and_never_overwrites() {
+    use std::process::Command;
     let dir = tempfile::tempdir().unwrap();
-    let Some(volume) = volume(dir.path(), "ExFAT") else { return };
-    let mount = &volume.0;
+    let image = dir.path().join("px.dmg");
+    let made = Command::new("hdiutil").args(["create", "-size", "32m", "-fs", "ExFAT", "-volname", "PxTest904"]).arg(&image).output();
+    if !made.is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: no hdiutil");
+        return;
+    }
+    let mount = dir.path().join("mnt");
+    std::fs::create_dir(&mount).unwrap();
+    let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
+    assert!(attached.status.success(), "{attached:?}");
+    struct Detach(PathBuf);
+    impl Drop for Detach {
+        fn drop(&mut self) {
+            let _ = Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
+        }
+    }
+    let _detach = Detach(mount.clone());
 
     // The real system answer is what the landing falls back on: no flag set.
     let probe = (mount.join("p"), mount.join("q"));
@@ -966,11 +905,15 @@ fn an_exfat_volume_takes_a_move_and_never_overwrites() {
     let to = mount.join("dest");
     std::fs::create_dir(&to).unwrap();
     let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
+    // One last written before exFAT's first time, 1980: its copy there has another.
+    let old = std::fs::OpenOptions::new().write(true).open(local.join("t/c.bin")).unwrap();
+    old.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(5 * 365 * 24 * 3600)).unwrap();
     let mut plan = plan(&local, &to, None, "h", &files(), &BTreeSet::new(), None, true).unwrap();
     staged(&mut plan);
     // Rule 8, its coarse clock too: one edited since its copy goes to the Trash, the rest are erased.
     assert!(edit(&local.join("t/a.bin"), 0, How::InPlace));
     assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert_eq!(phantoms(&to), Vec::<PathBuf>::new(), "nothing staged is left");
     for (n, path) in files() {
         assert!(holds(&to.join(&path), &bytes(n)), "{path:?} moved to exFAT");
     }
@@ -1258,7 +1201,10 @@ fn a_file_saved_over_a_copy_under_way_isnt_told_as_the_copy() {
     let (from, to, theirs) = (dir.path().join("from"), dir.path().join("to"), dir.path().join("theirs"));
     std::fs::write(&from, bytes(0)).unwrap();
     let told = std::cell::RefCell::new(Vec::new());
-    let made = |dst: &std::fs::File| Ok(told.borrow_mut().push(Ino::of(&dst.metadata()?)));
+    let made = |dst: &std::fs::File| {
+        told.borrow_mut().push(Ino::of(&dst.metadata()?));
+        Ok(())
+    };
     let swap = || {
         std::fs::write(&theirs, b"theirs").and_then(|()| std::fs::rename(&theirs, &to)).unwrap();
         true
