@@ -986,6 +986,53 @@ async fn a_stop_lets_an_aborted_move_to_trash_roll_back() {
     engine.stop().await;
 }
 
+/// Rule 9: a Delete ⌘Z took back leaves its torrent listed at the next start, whatever of it is heard
+/// late. The engine restarts for new settings as the aborted Delete's one item goes to the Trash, so its
+/// last reports and its end come at once; another torrent's Delete, behind its Move to Trash, starts only
+/// once the undone one is back. Saved by then, a late report would say all of it had gone. Which comes
+/// first is the select's to pick, so several cases.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn a_delete_undone_as_the_engine_restarts_leaves_its_torrent_listed() {
+    side_by_side(4, 0..8, |_| async {
+        let dir = temp();
+        let (engine, gate, pack) = gated_pack(dir.path()).await;
+        let _opens = OpensTrash(gate.clone());
+        let downloads = dir.path().join("downloads");
+        let id = add_made(&engine, &downloads, torrent_file("other.bin"), true).await.unwrap().id;
+        let engine = Arc::new(engine);
+        super::trash::hold_before(&gate, &downloads);
+        let trashing = tokio::spawn(engine.sent(pack, TorrentCommand::TrashFiles { files: vec![0] }).await);
+        let packs_delete = tokio::spawn(engine.sent(pack, TorrentCommand::Delete).await);
+        let delete = tokio::spawn(engine.sent(id, TorrentCommand::Delete).await);
+        assert!(eventually(20, || super::trash::waiters(&gate) == 2).await, "both wait to go");
+        let undo = tokio::spawn(engine.undo_sent().await);
+        engine.inspect(|_| ()).await;
+        let stop_gate = engine.stop_gate();
+        let _opens_stop = Opens(stop_gate.clone());
+        stop_gate.hold(true);
+        let stopping = tokio::spawn({
+            let engine = engine.clone();
+            async move { engine.stop_to_restart().await }
+        });
+        stop_begun(&engine).await;
+        super::trash::hold_before(&gate, &downloads.join("pack"));
+        assert!(eventually(20, || !downloads.join("other.bin").exists()).await, "it goes");
+        stop_gate.hold(false);
+        undo.await.unwrap().unwrap();
+        super::trash::hold(&gate, false);
+        stopping.await.unwrap();
+        assert!(matches!(delete.await.unwrap(), Err(Failure::Refused(proto::Refusal::Undone))));
+        trashing.await.unwrap().unwrap();
+        packs_delete.await.unwrap().unwrap();
+        drop(engine);
+        assert!(downloads.join("other.bin").exists(), "back");
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+        engine.inspect(|_| ()).await;
+        find(&engine, id).await;
+        engine.stop().await;
+    })
+    .await;
+}
 /// Waits, snapshot by snapshot as the engine publishes them, until `want` holds of its actor: up to
 /// 20 s, else fails saying `what`.
 async fn until_actor(engine: &Engine, what: &str, want: impl Fn(&super::actor::Actor) -> bool + Clone + Send + 'static) {
