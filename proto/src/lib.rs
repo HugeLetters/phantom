@@ -6,6 +6,7 @@
 //! QUIC were considered and rejected: the messages are tiny (a few KB per second) and both sides
 //! are on the same machine, so JSON's simplicity and debuggability win.
 
+pub mod build_folder;
 pub mod files;
 pub mod layout;
 mod magnet;

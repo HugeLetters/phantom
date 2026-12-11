@@ -18,7 +18,11 @@
    `PHANTOM_HEADLESS_SERVICE=1` to show a real service); never open windows, never run
    `scripts/install-mac.sh`. A build without the `headless` feature (what users install) refuses
    every `--` argument, and `phantom-service` every argument, before anything starts (#1085): never
-   rely on that to run a binary without the two variables below. Still set both variables to a temp dir for every render and GIF
+   rely on that to run a binary without the two variables below. A binary run from Cargo's build
+   folder (`target/`, any `CARGO_TARGET_DIR`, a `.app` assembled there) also refuses to start without
+   `PHANTOM_DATA_DIR`, exit 2 with one line (`proto::build_folder`, #1088): a headless GUI, which picks
+   its own temp dirs, and an installed or unpacked Phantom elsewhere don't meet it. It stops the slip; it's
+   no reason to leave either variable out, and `PHANTOM_DATA_DIR=$(mktemp -d)` is the command. Still set both variables to a temp dir for every render and GIF
    run: a headless GUI falls back to a fresh temp dir by itself (`isolate_headless` in
    `gui/src/main.rs`), but the explicit variables are the rule, the fallback a safety net.
    Diagnosing a failure in a real install or a test that spawns a service: [docs/service-log.md](service-log.md) reads `service.log`.

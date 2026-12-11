@@ -14,6 +14,14 @@ domain's glossary, next to its code; read this one and the glossary of the domai
 `client/`, `cli/`, `lifecycle/`, `undo/`, `settings_changes/` and `proto/` have no words of their own: `client/` and `cli/` use the
 words below, and `lifecycle/`, `undo/`, `settings_changes/` and `proto/` carry the service's.
 
+## Running from source
+
+**Build folder**:
+Cargo's target directory (`target/`, a `CARGO_TARGET_DIR`) and everything under it, known by the
+`CACHEDIR.TAG` Cargo writes at its root. A Phantom program run from there refuses to start, exit 2,
+without `PHANTOM_DATA_DIR`: the person's own data is never opened by a build under test.
+_Avoid_: dev build, debug build (a release build in `target/` is one too)
+
 ## Torrents
 
 **Torrent**:
