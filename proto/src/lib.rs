@@ -1252,7 +1252,7 @@ pub struct Snapshot {
     /// after the first (a restart of the engine after a setting).
     pub records_set_aside: Option<PathBuf>,
     /// The name of each torrent whose saved record the service couldn't read at its first start:
-    /// it's left out of the list, its record and files untouched. `None` where the name can't be
+    /// it's left out of the list, its row moved to `records.unreadable.json` and its files untouched. `None` where the name can't be
     /// read either. Empty at every other start.
     pub records_unreadable: Vec<Option<String>>,
     /// Each disk torrents download to that still need space on it: what they need and what's
