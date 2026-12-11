@@ -1818,7 +1818,7 @@ async fn an_edit_made_while_a_move_copies_is_never_erased() {
     }
     let edited = bytes_in(&dir.path().join("downloads/pack"));
     super::super::trash::hold(&gate, false);
-    moving.await.unwrap().unwrap();
+    moving.await.unwrap();
     moved(&engine, id).await;
     let (trashed, carried) = (bytes_in(&dir.path().join("trash")), bytes_in(&elsewhere.join("pack")));
     for (name, bytes) in &edited {
