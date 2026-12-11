@@ -722,6 +722,7 @@ fn every_notice_line_fits_whole(service: MemoryService) {
         }
         s.bar.tell(Notice::warning("Another"));
     });
+    let hard = rt.state.hard_to_reach().is_some();
     // Whatever fits for the widest fits for the rest, so only the widest are drawn.
     let ui = crate::ui::Ui::phantom(true);
     let mut lines = every_notice_line();
@@ -738,6 +739,7 @@ fn every_notice_line_fits_whole(service: MemoryService) {
             [texts_under(&rt, "notice"), texts_under(&rt, "totals"), texts_under(&rt, "connection"), texts_under(&rt, "reach-trigger")]
                 .concat();
         assert!(bar.contains(&line), "{line:?} whole in {bar:?}");
+        assert_eq!(bar.iter().any(|t| t == client::display::reach::hard_to_reach()), hard, "the warning too: {bar:?}");
         assert!(bar.iter().all(|t| !t.contains('…')), "{line:?}: no ellipsis: {bar:?}");
         let (text, totals) = (super::generated::rect_of(&rt, "notice-text").unwrap(), super::generated::rect_of(&rt, "totals").unwrap());
         assert!(text[0] + text[2] <= totals[0], "{line:?}: {text:?} runs into the totals {totals:?}");

@@ -467,14 +467,20 @@ impl Phantom {
                 self.pane.state = pane::machine::decide(&self.pane.state, &seen);
                 self.show_details(snapshot.details);
             }
-            Live::Connection(connection) => self.connection = connection,
+            Live::Connection(connection) => {
+                // The next service's to say.
+                if !matches!(connection, Connection::Connected { .. }) {
+                    self.unreachable = None;
+                }
+                self.connection = connection;
+            }
         }
         self.reach_open &= self.hard_to_reach().is_some();
     }
 
     /// Why it's hard to reach, while it is and the service is there to say so.
     pub fn hard_to_reach(&self) -> Option<proto::HardToReach> {
-        matches!(self.connection, Connection::Connected { .. }).then_some(self.unreachable)?
+        self.unreachable.filter(|_| matches!(self.connection, Connection::Connected { .. }))
     }
 
     /// The pane shows the details of the torrent its machine says, out of `details`, from the

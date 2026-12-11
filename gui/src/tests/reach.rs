@@ -66,9 +66,13 @@ fn the_warning_takes_the_place_of_connected_while_it_is_hard_to_reach() {
     now(&mut rt, Some(HardToReach::NoRouter));
     assert!(warned(&rt) && popover(&rt).is_empty(), "hard to reach again: it doesn't open by itself");
 
+    let connected = rt.state.connection.clone();
     rt.update(|s, _| s.apply(crate::service::Live::Connection(Connection::Connecting)));
     settle(&mut rt);
     assert!(!warned(&rt), "a service that isn't there says nothing of it");
+    rt.update(|s, _| s.apply(crate::service::Live::Connection(connected.clone())));
+    settle(&mut rt);
+    assert!(!warned(&rt), "nor one just reached, before it does");
 }
 
 #[test]
@@ -83,8 +87,8 @@ fn the_popover_says_the_cause_and_what_to_do() {
         let mut expected = vec![WARNING.to_owned(), meaning().into(), why(cause).into(), fix(cause, port)];
         expected.extend(match cause {
             HardToReach::LocalNetwork => Some("Open System Settings".to_owned()),
-            HardToReach::UpnpOff => Some("Open settings".to_owned()),
-            HardToReach::NoRouter | HardToReach::Refused | HardToReach::NoPublicAddress => None,
+            HardToReach::UpnpOff | HardToReach::Refused => Some("Open settings".to_owned()),
+            HardToReach::NoRouter | HardToReach::NoPublicAddress => None,
         });
         assert_eq!(said, expected, "{cause:?}");
     }
@@ -129,7 +133,14 @@ fn the_warning_and_its_popover_fit_whole_at_every_size() {
 /// closes it first (the selection stays) and the focus goes back.
 #[test]
 fn the_keyboard_opens_and_closes_the_popover() {
-    let mut rt = hard(HardToReach::UpnpOff);
+    // One with a button, one with no control at all.
+    for cause in [HardToReach::UpnpOff, HardToReach::NoRouter] {
+        opens_and_closes_from_the_keyboard(cause);
+    }
+}
+
+fn opens_and_closes_from_the_keyboard(cause: HardToReach) {
+    let mut rt = hard(cause);
     tap(&mut rt, "rows/0");
     let mut tabs = 0;
     while !focused(&rt).is_some_and(|f| f.contains("reach-trigger")) {
@@ -161,14 +172,17 @@ fn open_system_settings_opens_it_at_local_network() {
 }
 
 #[test]
-fn open_settings_opens_settings_at_upnp() {
-    let mut d = desk(MemoryService::new().hard_to_reach(HardToReach::UpnpOff));
-    d.settle();
-    tap(&mut d.main, "reach-trigger");
-    tap(&mut d.main, "reach-action");
-    d.settle();
-    let sheet = d.settings.state.sheet.as_ref().expect("Settings opens");
-    assert_eq!(sheet.tab, Tab::Network);
-    assert!(d.shown().settings, "in front");
-    assert!(popover(&d.main).is_empty(), "the popover closes");
+fn open_settings_opens_settings_at_what_to_change() {
+    for (cause, key) in [(HardToReach::UpnpOff, "upnp"), (HardToReach::Refused, "listen_port")] {
+        let mut d = desk(MemoryService::new().hard_to_reach(cause));
+        d.settle();
+        tap(&mut d.main, "reach-trigger");
+        tap(&mut d.main, "reach-action");
+        d.settle();
+        let sheet = d.settings.state.sheet.as_ref().expect("Settings opens");
+        assert_eq!(sheet.tab, Tab::Network);
+        assert!(d.shown().settings, "in front");
+        assert_eq!(sheet.focus, Some(key), "{cause:?}: the focus goes to its control");
+        assert!(popover(&d.main).is_empty(), "the popover closes");
+    }
 }

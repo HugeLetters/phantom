@@ -88,10 +88,11 @@ fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mu
     // What to do names the port, which the app has with the service's settings.
     let fix = s.service_settings.as_ref().map(|settings| vec![Line::Name(display::fix(cause, settings.listening_on))]);
     let listing = Listing { groups: [why].into_iter().chain(fix).collect() };
-    let button = match cause {
-        HardToReach::LocalNetwork => Some((display::open_system_settings(), open_system_settings as fn(&mut Phantom))),
-        HardToReach::UpnpOff => Some((client::display::app::open_settings(), open_upnp as fn(&mut Phantom))),
-        HardToReach::NoRouter | HardToReach::Refused | HardToReach::NoPublicAddress => None,
+    let button: Option<(&str, fn(&mut Phantom))> = match cause {
+        HardToReach::LocalNetwork => Some((display::open_system_settings(), |s| s.finder.show_local_network())),
+        HardToReach::UpnpOff => Some((client::display::app::open_settings(), |s| open_settings(s, "upnp"))),
+        HardToReach::Refused => Some((client::display::app::open_settings(), |s| open_settings(s, "listen_port"))),
+        HardToReach::NoRouter | HardToReach::NoPublicAddress => None,
     };
     let labels: Vec<_> = button.iter().map(|(label, _)| ((*label).to_owned(), None)).collect();
     let width = ui.popover_width([ui.notice_need(display::hard_to_reach(), Some(&listing), &labels)]);
@@ -117,14 +118,9 @@ fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mu
         .ml(-ui.spacing().s3)
 }
 
-/// Opens System Settings where macOS lets Phantom on the local network.
-fn open_system_settings(s: &mut Phantom) {
-    s.finder.show_local_network();
-}
-
-/// Opens Settings at UPnP.
-fn open_upnp(s: &mut Phantom) {
-    s.settings.post(|w, _| crate::model::settings::open_reset(w, &["upnp".to_owned()]));
+/// Opens Settings at `setting` (its key in the settings file).
+fn open_settings(s: &mut Phantom, setting: &'static str) {
+    s.settings.post(move |w, _| crate::model::settings::open_reset(w, &[setting.to_owned()]));
 }
 
 /// What a popover says: its mark, its `title`, and its list under it.
