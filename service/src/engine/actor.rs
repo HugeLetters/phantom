@@ -1136,21 +1136,11 @@ impl Actor {
             .collect()
     }
 
-    /// The decision alone: the lifecycle machine says whether `event` may happen to torrent `id`, and
-    /// the torrent's lifecycle becomes what it decided. A refused command fails with the reason. The
-    /// phase it was, and whether what's wanted changed; its side effects (saving the record, the
-    /// size check, `asked`) are [`Actor::event`]'s, or the caller's.
+    /// [`Torrent::decide`] of torrent `id`: its side effects (saving the record, the size check, `asked`) are
+    /// [`Actor::event`]'s, or the caller's.
     fn decide(&mut self, id: TorrentId, event: &Event) -> Result<(Phase, bool), Failure> {
         let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
-        let before = torrent.lifecycle.phase.clone();
-        let next = lifecycle::decide(&torrent.lifecycle, event).map_err(|refusal| Failure::torrent(id, refusal))?;
-        let wants_changed = next.wants != torrent.lifecycle.wants;
-        torrent.meter.wants_changed(torrent.lifecycle.wants, next.wants);
-        torrent.lifecycle = next;
-        if kind(&before) != kind(&torrent.lifecycle.phase) {
-            debug!(id, from = %kind(&before), to = %kind(&torrent.lifecycle.phase), "phase changed");
-        }
-        Ok((before, wants_changed))
+        torrent.decide(event).map_err(|refusal| Failure::torrent(id, refusal))
     }
 
     /// Decides `event` for torrent `id` ([`Actor::decide`]), then makes librqbit match; once its phase changes, its files
@@ -1270,9 +1260,7 @@ impl Actor {
                     if let Some(noted) = self.hooks.on_noted.take() {
                         noted();
                     }
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs.clone() }))
-                            .expect("never refused");
+                    torrent.observed(Observation::DontMatch { files: theirs.clone() });
                 }
             }
             if !theirs.is_empty() {
@@ -1542,8 +1530,7 @@ impl Actor {
                 Ok(info) => torrent.record.info = Some(info),
                 Err(e) => {
                     let detail = format!("{e:#}");
-                    let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                    torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
+                    torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                     return Err(proto::ServiceError::AddAgainFailed { id, detail }.into());
                 }
             }
@@ -1614,9 +1601,7 @@ impl Actor {
                 if resumes {
                     torrent.lib = lib::Lib::Resuming(handle);
                     if !theirs.is_empty() {
-                        torrent.lifecycle =
-                            lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs }))
-                                .expect("never refused");
+                        torrent.observed(Observation::DontMatch { files: theirs });
                         torrent.keep_had();
                         self.save();
                     }
@@ -1629,18 +1614,15 @@ impl Actor {
                 // librqbit check it at the next poll; the files its check reads are noted all the same
                 // ([`check_over`]).
                 if replaced {
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
+                    torrent.observed(Observation::Checking);
                 } else if checks {
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");
+                    torrent.observed(Observation::AddedAgain);
                 }
                 Ok(())
             }
             Err(e) => {
                 let detail = format!("{e:#}");
-                let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
+                torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                 torrent.lib = lib::Lib::Out;
                 Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
             }
@@ -2892,6 +2874,24 @@ impl Torrent {
             #[cfg(test)]
             chosen_running: 0,
         }
+    }
+
+    /// The decision alone: the lifecycle machine says whether `event` may happen to it, and its lifecycle
+    /// becomes what it decided. A refused command fails with the reason. The phase it was, and whether
+    /// what's wanted changed.
+    pub(super) fn decide(&mut self, event: &Event) -> Result<(Phase, bool), Refusal> {
+        let next = lifecycle::decide(&self.lifecycle, event)?;
+        let before = std::mem::replace(&mut self.lifecycle, next);
+        self.meter.wants_changed(before.wants, self.lifecycle.wants);
+        if kind(&before.phase) != kind(&self.lifecycle.phase) {
+            debug!(id = self.record.id, from = %kind(&before.phase), to = %kind(&self.lifecycle.phase), "phase changed");
+        }
+        Ok((before.phase, before.wants != self.lifecycle.wants))
+    }
+
+    /// [`Torrent::decide`] of what was `seen` of it, which is never refused: the phase it was.
+    pub(super) fn observed(&mut self, seen: Observation) -> Phase {
+        self.decide(&Event::Observed(seen)).expect("never refused").0
     }
 
     /// Its name as clients see it: the one it has on disk (#331).
