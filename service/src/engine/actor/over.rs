@@ -155,8 +155,8 @@ impl Actor {
 /// empty stays), never over anything put there since nor through a link: which file it is, and the
 /// file, open to write.
 fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<(Identity, std::fs::File)> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use crate::platform::fs::OpenOptionsExt;
     super::super::storage::make_folders(destination, path.parent()?).ok()?;
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path).ok()?;
+    let file = std::fs::OpenOptions::new().write(true).create_new(true).open_no_follow(path).ok()?;
     Some((Identity::of_file(&file)?, file))
 }

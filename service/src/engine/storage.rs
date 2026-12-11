@@ -21,6 +21,7 @@ use super::notes::Identity;
 use super::parts::Parts;
 use super::slots::{Granting, Handle, Opened, Refused, Slots};
 use super::undo::{Entry, Running};
+use crate::platform::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why};
 
 /// The gate's state: the open files of every torrent, shared by the actor and every storage librqbit gets.
 #[derive(Clone, Default)]
@@ -471,9 +472,8 @@ impl Torrent {
 
 /// Whether `opened` is a file with no name left anywhere: gone from disk, still open.
 fn unlinked(opened: &Opened) -> bool {
-    use std::os::unix::fs::MetadataExt;
     match opened {
-        Opened::Open(file) | Opened::Closed(Some(file)) => file.metadata().is_ok_and(|m| m.nlink() == 0),
+        Opened::Open(file) | Opened::Closed(Some(file)) => fs::opened(file).is_ok_and(|m| m.nlink() == 0),
         Opened::Closed(None) | Opened::HandedOn => false,
     }
 }
@@ -663,7 +663,7 @@ impl Files {
             }
             let file = match new_file(path) {
                 Ok(file) => file,
-                Err(e) if matches!(e.raw_os_error(), Some(libc::EEXIST | libc::ELOOP)) => return Ok(false),
+                Err(e) if matches!(fs::why(&e), Some(Why::Taken | Why::Link)) => return Ok(false),
                 Err(e) => return Err(e).with_context(|| format!("making {path:?}")),
             };
             // It took so long that the files were handed on (#1116): an empty file no note names.
@@ -701,7 +701,6 @@ pub(super) fn grow(file: &std::fs::File, len: u64) -> std::io::Result<()> {
 }
 
 fn write_at(file: &std::fs::File, mut offset: u64, bufs: &[&[u8]]) -> std::io::Result<()> {
-    use std::os::unix::fs::FileExt;
     for buf in bufs {
         file.write_all_at(buf, offset)?;
         offset += buf.len() as u64;
@@ -711,7 +710,6 @@ fn write_at(file: &std::fs::File, mut offset: u64, bufs: &[&[u8]]) -> std::io::R
 
 /// `buf`'s bytes from `offset` in `file`, up to its end: how many there were.
 fn read_up_to(file: &std::fs::File, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
-    use std::os::unix::fs::FileExt;
     let mut read = 0;
     while read < buf.len() {
         match file.read_at(&mut buf[read..], offset + read as u64) {
@@ -729,20 +727,18 @@ fn read_up_to(file: &std::fs::File, offset: u64, buf: &mut [u8]) -> std::io::Res
 /// not, isn't the torrent's file, and opening it fails ([`is_link`]); a link to a folder on the way
 /// is the person's choice of where the files go, and is followed.
 fn open(path: &Path, create: bool) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().read(true).write(true).create(create).truncate(false).custom_flags(libc::O_NOFOLLOW).open(path)
+    std::fs::OpenOptions::new().read(true).write(true).create(create).truncate(false).open_no_follow(path)
 }
 
 /// The file at `path`, made now for reading and writing: never over anything there, a symbolic link
 /// too.
 fn new_file(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().read(true).write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(path)
+    std::fs::OpenOptions::new().read(true).write(true).create_new(true).open_no_follow(path)
 }
 
 /// Whether [`open`] failed for a symbolic link at the path.
 fn is_link(e: &std::io::Error) -> bool {
-    e.raw_os_error() == Some(libc::ELOOP)
+    fs::why(e) == Some(Why::Link)
 }
 
 /// Whether `name` takes the name of a folder of Phantom's own in a destination: a move's staging

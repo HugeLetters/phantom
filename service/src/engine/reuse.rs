@@ -23,7 +23,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 
 use sha1w::ISha1;
@@ -32,6 +31,7 @@ use lifecycle::gate;
 
 use super::storage::Marks;
 use super::store::Info;
+use crate::platform::fs::FileExt;
 
 /// What a re-check of some of a torrent's files read ([`Layout::recheck`]).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -252,13 +252,8 @@ fn read_up_to(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<usize
 
 /// The file at `path`, opened to read, never through a link.
 pub fn open(path: &std::path::Path) -> Option<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)
-        .ok()
-        .filter(|f| f.metadata().is_ok_and(|m| m.is_file()))
+    use crate::platform::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).open_no_follow(path).ok().filter(|f| f.metadata().is_ok_and(|m| m.is_file()))
 }
 
 #[cfg(test)]
