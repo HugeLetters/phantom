@@ -595,7 +595,7 @@ impl OnTorrents {
                 keys: REMOVE_KEYS,
                 keywords: &["forget", "delete", "untrack", "clear"],
                 scope,
-                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.all(c)),
+                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.any(c)),
                 run: |s, _, _| crate::model::remove_selected(s, false),
             },
             OnTorrents::Delete => Decl {
@@ -606,7 +606,7 @@ impl OnTorrents {
                 keys: DELETE_KEYS,
                 keywords: &["erase", "remove", "trash", "bin"],
                 scope,
-                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.all(c)),
+                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.any(c)),
                 run: |s, _, _| crate::model::remove_selected(s, true),
             },
         }

@@ -1183,8 +1183,10 @@ fn downloads() -> Option<PathBuf> {
 /// the skipped ones aren't selected any more.)
 pub fn remove_selected(s: &mut Phantom, delete: bool) {
     let action = if delete { Action::Delete } else { Action::Remove };
-    let _ = action;
-    let ids = selected_torrents(&s.table);
+    let ids = selected_for(&s.table, &s.torrents, action);
+    if ids.is_empty() {
+        return;
+    }
     remove_ids(s, ids, delete);
     s.table.clear_selection();
 }
