@@ -1340,8 +1340,10 @@ impl Model {
                     p.missing.remove(file);
                     // Not its own, set Off: it doesn't get it, so that file no longer stops it (the
                     // engine's next size check); a Delete still leaves it where it is (`left`). The last
-                    // one, it's Ready in librqbit (#993).
-                    p.dont_match.remove(file);
+                    // one, it's Ready in librqbit (#993). Away, no size check looks till it's back (#773 `9283e7c9`).
+                    if !p.unavailable {
+                        p.dont_match.remove(file);
+                    }
                 } else {
                     // Its stub goes (rule 6): the file at its own path is its file again.
                     let unstubbed = changed && p.unstub(*file);
@@ -1941,10 +1943,11 @@ impl Model {
         // are granted, and one a file replaced by hand isn't the one its check read, so it's checked again.
         // So is one this frees from Files don't match while the Trash is held, if none of the files going
         // had pieces: no let-go to wait for (rule 6, as in `grant_running`), it starts at once, and its
-        // grant refuses the file (#773 `05d99391`).
-        let freed = stopped && p.dont_match.is_empty() && !p.out && !files.iter().any(|&f| p.have[f].any());
+        // grant refuses the file (#773 `05d99391`), making those that aren't there first (#720, `4cf70961`).
+        // Paused, nothing is granted (`1c96e1a9`).
+        let freed = stopped && p.dont_match.is_empty() && p.runs() && !p.out && !files.iter().any(|&f| p.have[f].any());
         if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
-            p.check(&mut self.disk[pack], &mut self.folder[pack], &self.inodes[pack], self.checks_held);
+            p.regrant(&mut self.disk[pack], &mut self.folder[pack], &mut self.inodes[pack], &mut self.made, self.checks_held);
         }
         let mut run =
             TrashRun { asked: asked.clone(), previous, left: files.to_vec(), items: Vec::new(), moved_as: BTreeMap::new(), kept: 0 };
@@ -2609,6 +2612,9 @@ impl Model {
             _ => None,
         }) {
             p.unavailable = false;
+            // Set Off while it was away, one not its own no longer stops it.
+            let off = p.off;
+            p.dont_match.retain(|&f| !off[f]);
             // Those known missing as it went are judged as a size check judges them (#464).
             // So is a file it had or noted that isn't there (#385).
             let pieces_lost = std::mem::take(&mut p.had_unknown);
@@ -3678,6 +3684,8 @@ impl ReferenceStateMachine for EngineModel {
                     && !model.held
                     && !model.checks_held
                     && model.folder[*pack]
+                    // An empty folder at the other place isn't kept track of.
+                    && model.disk[*pack].iter().any(|d| *d != OnDisk::Absent)
                     && model.movable(*pack)
                     && model.away[*pack].iter().all(|d| *d == OnDisk::Absent)
             }
@@ -9439,4 +9447,61 @@ fn a_file_missing_before_a_cancelled_check_is_still_missing_once_moved() {
         steps.extend([DestinationGone { pack: 0 }, Kill, DestinationBack { pack: 0 }, check_then_move.clone()]);
         replay(&steps);
     }
+}
+
+/// #773 (`cc 1c96e1a9…`, `cc f9b0f070…`, `cc 5f98b2d3…`): a paused torrent freed from Files don't match by a
+/// Move to Trash of the file that wasn't its own, beside one written back by hand. Paused, nothing is
+/// granted, so nothing checks it: the file put back is the person's till a Check (rule 1). The model
+/// checked it, as it does one running.
+#[test]
+fn a_move_to_trash_freeing_a_paused_torrent_checks_nothing() {
+    use Step::*;
+    let trash = TrashFiles { id: 0, files: vec![2] };
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Delete(0),
+        Burst(vec![Overwrite { pack: 0, file: 2 }, Undo]),
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+        PutBack { pack: 0, file: 0 },
+        trash.clone(),
+    ]);
+    // Into a held Trash.
+    let put_back = [Overwrite { pack: 0, file: 2 }, Add { pack: Some(0), paused: true }, PutBack { pack: 0, file: 0 }];
+    replay(&[&put_back[..], &[HoldTrash, trash]].concat());
+}
+
+/// #773 (`cc 4cf70961…`): the same, running: it starts, and its grant makes the file that isn't there
+/// before it refuses the one replaced by hand (#720). The model only checked it.
+#[test]
+fn a_move_to_trash_freeing_a_running_torrent_makes_the_file_that_isnt_there() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Delete(0),
+        WriteMine { pack: 0 },
+        Overwrite { pack: 0, file: 2 },
+        Add { pack: None, paused: false },
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Overwrite { pack: 0, file: 0 }, Undo]),
+        TrashFiles { id: 2, files: vec![2] },
+    ]);
+}
+
+/// #773 (`cc 9283e7c9…`): a file a check found the person's, set Off and Normal again while its destination
+/// is away, where another is deleted. Back, one is gone and one doesn't match: Files don't match
+/// wins (rule 3). The model forgot the one set Off at once, though nothing looked at it.
+#[test]
+fn a_file_not_its_own_set_off_and_normal_while_away_still_doesnt_match() {
+    use Step::*;
+    let set = |priority| SetPriority { id: 0, file: 0, priority };
+    let away = [
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Overwrite { pack: 0, file: 0 }, Kill]),
+        DestinationGone { pack: 0 },
+        set(Priority::Off),
+    ];
+    let gone = DeleteFile { pack: 0, file: 1 };
+    replay(&[&away[..], &[set(Priority::Normal), gone.clone(), DestinationBack { pack: 0 }]].concat());
+    // Left Off, it stops nothing.
+    replay(&[&away[..], &[gone, DestinationBack { pack: 0 }]].concat());
 }
