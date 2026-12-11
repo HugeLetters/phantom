@@ -29,6 +29,7 @@
 //! | [`interfaces`]: the network interfaces' addresses (`engine/reach.rs`) | `getifaddrs` |
 //! | [`any_address`]: what the service listens on (`settings.rs`, `engine/mod.rs`) | `[::]`, else `0.0.0.0` where IPv6 is off |
 //! | [`raise_open_files`]: the soft limit on open files, up to the hard one (`run.rs`, at the start) | `setrlimit`, within `kern.maxfilesperproc` |
+//! | [`socket_path_fits`]: whether the socket's path fits a socket's address (`run.rs`, before the bind) | the address's length, 104 or 108 bytes |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
 //!
 //! An [`Assertion`] (from `prevent_idle_sleep`) is let go by `release` only, on both: one dropped

@@ -92,6 +92,10 @@ pub fn raise_open_files() -> io::Result<Raised> {
     Err(unsupported("the open files limit"))
 }
 
+pub fn socket_path_fits(_path: &Path) -> io::Result<()> {
+    Err(unsupported("the service's socket"))
+}
+
 pub fn exit_now(code: i32) -> ! {
     std::process::exit(code)
 }
