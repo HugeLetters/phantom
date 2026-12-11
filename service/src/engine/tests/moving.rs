@@ -552,6 +552,8 @@ async fn a_file_replaced_by_hand_is_left_where_it_is_by_a_move() {
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), many_pieces(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
+    // Paused: running, it's checked at once (rule 3, #1157).
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
     let a = dir.path().join("downloads/pack/a.bin");
     let anew = a.with_extension("new");
     std::fs::write(&anew, vec![1; PER_FILE * PIECE]).unwrap();

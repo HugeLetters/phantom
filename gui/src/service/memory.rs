@@ -312,6 +312,9 @@ struct Torrent {
     /// The files at their paths that are the person's, not the torrent's (#374): a check finds too
     /// little of each, and nothing writes into them, as the engine's gate.
     theirs: BTreeSet<usize>,
+    /// Those of `theirs` replaced by hand since a check last read them: the engine's note still names the
+    /// file that was there (rule 3, #1157). Once a check reads one, no note names it.
+    replaced: BTreeSet<usize>,
     /// What was at each file's path as the last check of it read it, as the engine's `last_read` (rule 2):
     /// empty until one has.
     last_read: BTreeMap<usize, Option<Stamp>>,
@@ -354,7 +357,8 @@ pub enum DiskChange {
     /// These files deleted from the torrent are put back as they were.
     FilesPutBack { id: TorrentId, files: Vec<usize> },
     /// The person puts files of their own at the paths of these files of the torrent (#374): only a
-    /// check tells they aren't its own.
+    /// check tells they aren't its own, which one running gets at once (rule 3). Only tests do so now.
+    #[cfg_attr(not(test), allow(dead_code))]
     FilesReplaced { id: TorrentId, files: Vec<usize> },
     /// The torrent's destination can't be reached, for `reason`.
     DestinationGone { id: TorrentId, reason: Unavailable },
@@ -785,6 +789,7 @@ impl MemoryService {
                     librqbit,
                     on_disk,
                     theirs: BTreeSet::new(),
+                    replaced: BTreeSet::new(),
                     last_read: BTreeMap::new(),
                     unavailable,
                     meter: Meter::default(),
@@ -822,7 +827,8 @@ impl MemoryService {
     /// The person put their own files at the paths of torrent `id`'s files at `indices`, and a check that
     /// just ended found too little of them (#374): its files don't match, as with the real service.
     pub fn with_not_its_own(mut self, id: TorrentId, indices: &[usize]) -> Self {
-        self.change(DiskChange::FilesReplaced { id, files: indices.to_vec() });
+        // Found so by a check, never seen running (where a size check would check it, rule 3).
+        self.replaced(id, indices);
         self.keep_read(id);
         let judged = lifecycle::gate::judged(&self.read(id));
         self.event(id, Event::Observed(Observation::DontMatch { files: judged.dont_match }));
@@ -919,14 +925,9 @@ impl MemoryService {
                 id
             }
             DiskChange::FilesReplaced { id, files } => {
-                let mut made = self.made;
-                self.on_disk(id, &files, |_| {
-                    made += 1;
-                    Some(made)
-                });
-                self.made = made;
+                self.replaced(id, &files);
                 if let Some(m) = self.machines.get_mut(&id) {
-                    m.theirs.extend(&files);
+                    m.replaced.extend(&files);
                 }
                 id
             }
@@ -945,6 +946,19 @@ impl MemoryService {
 
     /// What's at the paths of torrent `id`'s files at `indices`: the file made (by number) that's
     /// there, from what was. A file put back is as it was: librqbit had what it holds.
+    /// The person's files put at torrent `id`'s `files`' paths.
+    fn replaced(&mut self, id: TorrentId, files: &[usize]) {
+        let mut made = self.made;
+        self.on_disk(id, files, |_| {
+            made += 1;
+            Some(made)
+        });
+        self.made = made;
+        if let Some(m) = self.machines.get_mut(&id) {
+            m.theirs.extend(files);
+        }
+    }
+
     fn on_disk(&mut self, id: TorrentId, indices: &[usize], at: impl FnMut(Option<u64>) -> Option<u64>) {
         let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get(&id)) else { return };
         let mut at = at;
@@ -1190,8 +1204,10 @@ impl MemoryService {
             // A file it made or was given at its path is noted, as the engine's (#374): one noted and
             // gone is missing, whatever was had of it (#385).
             let noted = match m.on_disk.get(&f.index) {
-                // The person's, put where the torrent's was.
-                Some(Some(_)) if m.theirs.contains(&f.index) => lifecycle::disk::Noted::Differs,
+                // The person's, put where the torrent's was: its note names the file that was, until a
+                // check reads the one there and no note names it.
+                Some(Some(_)) if m.replaced.contains(&f.index) => lifecycle::disk::Noted::Differs,
+                Some(Some(_)) if m.theirs.contains(&f.index) => lifecycle::disk::Noted::None,
                 None => lifecycle::disk::Noted::None,
                 Some(Some(_)) => lifecycle::disk::Noted::Same,
                 Some(None) => lifecycle::disk::Noted::Differs,
@@ -1323,6 +1339,7 @@ impl MemoryService {
     fn keep_read(&mut self, id: TorrentId) {
         let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get(&id)) else { return };
         m.last_read = files.iter().map(|f| (f.index, m.on_disk.get(&f.index).copied().flatten())).collect();
+        m.replaced.clear();
     }
 
     /// The files of torrent `id` it has found missing, by index.
@@ -1817,6 +1834,7 @@ impl MemoryService {
             librqbit: Pretend::Stopped,
             on_disk: BTreeMap::new(),
             theirs: BTreeSet::new(),
+            replaced: BTreeSet::new(),
             last_read: BTreeMap::new(),
             unavailable: None,
             meter: Meter::default(),
@@ -1865,6 +1883,7 @@ impl MemoryService {
             librqbit: Pretend::Stopped,
             on_disk: BTreeMap::new(),
             theirs: BTreeSet::new(),
+            replaced: BTreeSet::new(),
             last_read: BTreeMap::new(),
             unavailable: None,
             meter: Meter::default(),

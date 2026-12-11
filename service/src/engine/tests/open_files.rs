@@ -144,6 +144,20 @@ async fn a_file_replaced_by_hand_while_paused_is_checked_at_the_resume() {
     engine.stop().await;
 }
 
+/// Rule 3 (#1157): a file replaced by hand while the torrent seeds, by another of its size, is found by the
+/// next size check and checked: its files don't match, and the one put there is as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_replaced_by_hand_while_it_seeds_is_checked() {
+    let dir = temp();
+    let (engine, id) = seeding(dir.path()).await;
+    let theirs = vec![9u8; FULL as usize];
+    std::fs::write(dir.path().join("theirs"), &theirs).unwrap();
+    std::fs::rename(dir.path().join("theirs"), file(dir.path(), "b.bin")).unwrap();
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    assert_eq!(std::fs::read(file(dir.path(), "b.bin")).unwrap(), theirs, "a check changes none of it");
+    engine.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn no_file_is_open_after_a_stop_and_each_once_after_the_next_start() {
     let dir = temp();

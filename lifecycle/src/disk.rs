@@ -135,6 +135,11 @@ impl Found {
         (self.taken || self.at.is_none()) && self.noted != Noted::None
     }
 
+    /// A file is at its path that its note doesn't name: replaced by hand since it was noted (rule 3).
+    pub fn replaced(&self) -> bool {
+        self.at.is_some() && !self.taken && self.noted == Noted::Differs
+    }
+
     pub fn is_missing(&self) -> bool {
         self.taken || (self.at.is_none() && (self.file.progress_bytes > 0 || self.noted != Noted::None))
     }

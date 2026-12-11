@@ -806,7 +806,13 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // librqbit checks again by itself.
         (P::Ready, Observed(O::Checking)) => phase(checking()),
         (P::Ready, Observed(O::Failed(failure))) => phase(P::Error { failure: failure.clone() }),
-        (P::Ready, Observed(O::Files(disk))) => phase(dont_match(&BTreeSet::new(), &BTreeMap::new(), disk)),
+        // Rule 3 (#1157): a file it gets, replaced by hand while it runs, isn't the one librqbit reads and
+        // writes. It's checked, as when its grant finds one, and the gate judges whose the file there is.
+        (P::Ready, Observed(O::Files(disk))) => {
+            let found = dont_match(&BTreeSet::new(), &BTreeMap::new(), disk);
+            let replaced = found == P::Ready && s.wants == Wants::Run && disk.files.values().any(Found::replaced);
+            phase(if replaced { check_due() } else { found })
+        }
         (P::Ready, Observed(O::DestinationGone { reason })) => phase(away(reason, &BTreeSet::new(), &BTreeMap::new())),
         // Seeding, it reached a seeding limit: it stops, saying which. One stopped already stays.
         (P::Ready, Observed(O::LimitReached(reached))) => match s.wants {
@@ -1316,6 +1322,12 @@ mod tests {
     /// has of it or had before it went (#903); of the rest, those missing and still got stay missing,
     /// and others found missing join them, whatever is at the paths of those missing: nothing is
     /// checked while a file doesn't match (with none, the rule for Missing files, [`after_size_check`]).
+    /// Rule 3 (#1157), stated from the rule: Ready and wanted running, a file it gets is at its path that
+    /// its note doesn't name.
+    fn replaced_while_it_runs(s: &State, disk: &Disk) -> bool {
+        s.phase == Phase::Ready && s.wants == Wants::Run && disk.files.values().any(Found::replaced)
+    }
+
     fn judged_now(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk) -> Phase {
         let sized = |i: &usize, f: &Found| {
             let len = f.at.map(|at| at.len);
@@ -1577,7 +1589,8 @@ mod tests {
                 says: "a size check: files gone make it Missing files, set Off or not judged yet are dropped or judged, all back resumes if none differs from its note, else is checked; \
                        a check catches them itself, and Unchecked stays so; the destination back judges the files known missing \
                        as it went as Missing files does (#464), and files known not its own still there outrank one gone (rule 3, #884), else it resumes if none differs from its note and is checked if one does, unless a file it had or noted isn't there, \
-                       Missing files (#385); files that don't match still don't while they're there (#374), and one there of a size it can't have joins them (#903)",
+                       Missing files (#385); files that don't match still don't while they're there (#374), and one there of a size it can't have joins them (#903); \
+                       one Ready and running with a file there its note doesn't name is checked (rule 3, #1157)",
                 when: |s, e| active(&s.phase) && !partly(&s.phase) && matches!(observed(e), Some(Observation::Files(_))),
                 then: |s, e, r| {
                     let Some(Observation::Files(disk)) = observed(e) else { unreachable!() };
@@ -1594,6 +1607,7 @@ mod tests {
                         Phase::FilesDontMatch { files, gone, .. } => becomes(s, r, judged_now(files, gone, disk)),
                         // A file found missing now is what's there now: it isn't back.
                         _ => match judged_now(&BTreeSet::new(), &BTreeMap::new(), disk) {
+                            Phase::Ready if replaced_while_it_runs(s, disk) => becomes(s, r, check_due()),
                             Phase::Ready => stays(s, r),
                             phase => matches!(phase, Phase::FilesDontMatch { .. }) && becomes(s, r, phase),
                         },
