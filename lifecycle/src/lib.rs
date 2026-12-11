@@ -958,7 +958,7 @@ fn moved_from(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BT
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
         Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && !adopted => match here {
-            Some(disk) if disk.as_kept => added_back(files, &not_there(gone, disk), disk),
+            Some(disk) if disk.as_kept => added_back(files, &not_there(&not_left(gone, left), disk), disk),
             Some(disk) => added_back(files, &not_left(gone, left), disk),
             None => was.clone(),
         },
@@ -1693,8 +1693,9 @@ mod tests {
                                 Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
                                 Phase::Error { .. } if finished => check_due(),
                                 Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && adopted.is_empty() => match event {
-                                    moving::Event::Ended { here: Some(disk), .. } if disk.as_kept => {
-                                        let gone = gone.iter().filter(|(i, _)| disk.files.get(i).is_none_or(|f| f.at.is_none()));
+                                    moving::Event::Ended { here: Some(disk), left } if disk.as_kept => {
+                                        let there = |i: &usize| disk.files.get(i).is_some_and(|f| f.at.is_some());
+                                        let gone = gone.iter().filter(|(i, _)| !there(i) && !left.contains(i));
                                         rule_10(judged_now(files, &gone.map(|(&i, g)| (i, g.clone())).collect(), disk), disk)
                                     }
                                     moving::Event::Ended { here: Some(disk), left } => {
