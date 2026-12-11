@@ -725,7 +725,9 @@ fn look_presets_apply_a_saved_one_with_a_preview() {
     assert!(!palette_open(&d));
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("small")), "Night's ☾ half only");
     assert_eq!(look(&d, Appearance::Dark, "corners"), Some(Value::Choice("round")));
-    assert_eq!(notice(&d), Some(("Look Presets: Night ☾".into(), true)));
+    assert_eq!(notice(&d), Some(("Look Preset applied".into(), true)), "fixed words in the line");
+    let told = d.main.state.bar.newest().expect("told").more.as_ref().map(|list| list.plain());
+    assert_eq!(told, Some("Night ☾".to_owned()), "the name the person gave is the list's");
     undo(&mut d);
     assert_eq!(look(&d, Appearance::Dark, "corners"), Some(Value::Choice("small")), "one step");
 }

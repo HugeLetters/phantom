@@ -157,6 +157,24 @@ fn the_edit_menu_by_context() {
     assert_eq!(edit(&rt, MAIN), field, "the link field, with a torrent selected");
 }
 
+/// A file's Rename… field and New Folder…'s are text fields of the main window: Edit is the field's
+/// (Undo and Redo its own, Cut, Copy, Paste), not the list's.
+#[test]
+fn a_file_rename_field_and_new_folder_field_make_edit_the_fields() {
+    use super::placing::{album_and_movie, file_pick};
+    let field = ["Undo  ⌘Z", "Redo  ⇧⌘Z", "—", "Cut  ⌘X", "Copy  ⌘C", "Paste  ⌘V", "Select All  ⌘A"];
+    let mut rt = super::files::selected(album_and_movie(), 2, 1);
+    file_pick(&mut rt, 2, "Rename…");
+    assert!(rt.state.placing.rename.as_ref().is_some_and(|r| r.field.focused));
+    assert_eq!(menu(&rt.state, MAIN, "Edit"), field, "a file's Rename… field");
+    rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
+    settle(&mut rt);
+    file_pick(&mut rt, 2, "Move to Folder…");
+    tap(&mut rt, "folders-new");
+    assert!(rt.state.placing.folders.as_ref().is_some_and(|f| f.naming.as_ref().is_some_and(|(n, _)| n.focused)));
+    assert_eq!(menu(&rt.state, MAIN, "Edit"), field, "New Folder…'s field");
+}
+
 #[test]
 fn undo_names_the_change_and_is_greyed_without_one() {
     let mut rt = three();

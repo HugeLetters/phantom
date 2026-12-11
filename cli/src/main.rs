@@ -394,6 +394,11 @@ fn rename(name: String) -> Result<TorrentCommand> {
     Ok(TorrentCommand::Rename { name, clash: None })
 }
 
+/// What a refused clash tells the person to pass: --clash use-existing or --clash replace.
+fn clash_advice() -> &'static str {
+    "pass --clash use-existing to keep them, or --clash replace to put its own over them"
+}
+
 /// `command` to torrent `id`, a Rename or a Place of files (#358): with `choice`, a clash it's refused
 /// with is answered for what was found then, and only that (#270), and it's sent again; without, the
 /// refusal says how.
@@ -405,9 +410,7 @@ fn answered(client: &mut Client, id: TorrentId, command: TorrentCommand, choice:
     let Failure::Refused(Refusal::Torrent { why: TorrentRefusal::Clash { files }, .. }) = &refused else {
         return Err(refused.into());
     };
-    let Some(choice) = choice else {
-        anyhow::bail!("{refused}: pass --clash use-existing to keep them, or --clash replace to put its own over them")
-    };
+    let Some(choice) = choice else { anyhow::bail!("{refused}: {}", clash_advice()) };
     let clash = Some(proto::Answered { choice, found: files.clone() });
     let again = match command {
         TorrentCommand::Rename { name, .. } => TorrentCommand::Rename { name, clash },
@@ -460,7 +463,7 @@ fn moves(client: &mut Client, ids: &[TorrentId], to: proto::AbsolutePath, choice
     let ids: Vec<TorrentId> = ids.iter().copied().filter(|id| seen.insert(*id)).collect();
     let said = |failure: &Failure| match failure {
         Failure::Refused(Refusal::Torrent { why: TorrentRefusal::Clash { .. }, .. }) => {
-            format!("{failure}: pass --clash use-existing to keep them, or --clash replace to put its own over them")
+            format!("{failure}: {}", clash_advice())
         }
         failure => failure.to_string(),
     };
@@ -599,11 +602,16 @@ fn percent(fraction: Option<f32>) -> String {
     fraction.map_or_else(|| "—".into(), |f| format!("{:.1}%", f * 100.0))
 }
 
+/// The DONE column of a file: its percentage, or why it has none.
+fn file_done(f: &proto::File) -> String {
+    if f.missing { "missing".into() } else { percent(f.progress()) }
+}
+
 fn print_files(details: &Details) {
     println!("{}", details.location.display());
     println!("{:>5}  {:>7}  {:>10}  {:<8}  PATH", "INDEX", "DONE", "SIZE", "PRIORITY");
     for f in &details.files {
-        let done = if f.missing { "missing".into() } else { percent(f.progress()) };
+        let done = file_done(f);
         println!(
             "{:>5}  {:>7}  {:>10}  {:<8}  {}",
             f.index,
@@ -854,5 +862,49 @@ mod place_tests {
         let Command::RenameFile { file, name, .. } = cli.command else { panic!("a rename-file") };
         assert_eq!(renamed_file(&details(), file, name).unwrap(), at(&[(1, "S1/Pilot.mkv")]));
         assert_eq!(renamed_file(&details(), 0, "a/b".into()).unwrap_err().to_string(), "A name can't contain “/”");
+    }
+}
+
+#[cfg(test)]
+mod words_tests {
+    use clap::CommandFactory;
+    use proto::{File, Priority};
+
+    use super::{Cli, clash_advice, file_done};
+
+    /// ADR 0015: a cancelled Check restores the state from before it, so the help doesn't say Unchecked.
+    #[test]
+    fn cancel_check_says_the_state_from_before_comes_back() {
+        let cli = Cli::command();
+        let about = cli.find_subcommand("cancel-check").and_then(|c| c.get_about()).expect("has help").to_string();
+        assert_eq!(about, "Stop a check that's running; the torrent goes back to the state it had before it");
+    }
+
+    /// Replace sends what's there to the Trash (GLOSSARY: Replace), so the advice doesn't read as overwriting.
+    #[test]
+    fn a_clash_says_replace_sends_the_files_there_to_the_trash() {
+        assert_eq!(
+            clash_advice(),
+            "pass --clash use-existing to keep them, or --clash replace to send them to the Trash and put its own in their place"
+        );
+    }
+
+    /// `phantom files` names a file that isn't the torrent's as the app does (GLOSSARY: Files don't match).
+    #[test]
+    fn files_names_a_file_that_doesnt_match_as_the_app_does() {
+        let file = |progress_bytes, missing, mismatched| File {
+            index: 0,
+            path: "a.mkv".into(),
+            original: None,
+            size_bytes: 2,
+            progress_bytes,
+            priority: Priority::Normal,
+            missing,
+            mismatched,
+            on_disk: true,
+        };
+        assert_eq!(file_done(&file(Some(1), false, false)), "50.0%");
+        assert_eq!(file_done(&file(None, true, false)), "missing");
+        assert_eq!(file_done(&file(None, false, true)), "doesn't match");
     }
 }

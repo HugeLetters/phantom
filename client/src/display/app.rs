@@ -254,6 +254,11 @@ pub fn add_what(what: &str) -> Line {
 /// What the status bar says when opening or revealing a file in Finder failed: "Can't open the
 /// file". The path and the reason are the list's ([`show_failed_more`]).
 pub fn cant_show(action: Action) -> &'static str {
+    cant_show_on(action, cfg!(target_os = "macos"))
+}
+
+/// [`cant_show`] on macOS (`mac`) or elsewhere.
+pub(crate) fn cant_show_on(action: Action, _mac: bool) -> &'static str {
     match action {
         Action::Reveal => "Can't reveal the file",
         _ => "Can't open the file",
@@ -279,6 +284,11 @@ pub fn open_many_choices() -> [&'static str; 2] {
 /// What the status bar says when opening or revealing `n` files failed, merged into one notice:
 /// "Can't open 3 files". Each file and its reason are the list's.
 pub fn cant_show_many(action: Action, n: usize) -> String {
+    cant_show_many_on(action, n, cfg!(target_os = "macos"))
+}
+
+/// [`cant_show_many`] on macOS (`mac`) or elsewhere.
+pub(crate) fn cant_show_many_on(action: Action, n: usize, _mac: bool) -> String {
     let verb = if action == Action::Reveal { "reveal" } else { "open" };
     format!("Can't {verb} {n} files")
 }

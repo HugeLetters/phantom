@@ -16,10 +16,11 @@ use super::*;
 
 const RENAME: &str = "Rename…";
 const MOVE_TO_FOLDER: &str = "Move to Folder…";
+const PHANTOMS: &str = "“.phantom” and names starting with “.phantom-” are Phantom's own";
 
 /// The album (torrent 1: `01 Intro.flac`, `02 Song.flac`, `Cover/front.jpg`) and torrent 2, one
 /// file, `Movie.mkv`.
-fn album_and_movie() -> MemoryService {
+pub(super) fn album_and_movie() -> MemoryService {
     let file = |index, path: &str| File {
         original: None,
         index,
@@ -58,7 +59,7 @@ fn right_click_file(rt: &mut Runtime<Phantom>, row: usize) {
 }
 
 /// Picks `label` in the file menu of file row `row`.
-fn file_pick(rt: &mut Runtime<Phantom>, row: usize, label: &str) {
+pub(super) fn file_pick(rt: &mut Runtime<Phantom>, row: usize, label: &str) {
     right_click_file(rt, row);
     pick_choice(rt, "file-menu", label);
     settle(rt);
@@ -162,7 +163,9 @@ fn a_name_another_file_has_or_none_can_have_keeps_the_field_open_saying_why() {
     let probe = service.probe();
     let mut rt = selected(service, 0, 1);
     file_pick(&mut rt, 0, RENAME);
-    for (typed, why) in [("02 Song.flac", "Another of its files is at 02 Song.flac"), ("AC/DC.flac", "A name can't contain “/”")] {
+    for (typed, why) in
+        [("02 Song.flac", "Another of its files is at 02 Song.flac"), ("AC/DC.flac", "A name can't contain “/”"), (".phantom", PHANTOMS)]
+    {
         rt.update(|s, _| s.placing.rename.as_mut().expect("open").field = rune::TextEdit::new(typed));
         key(&mut rt, Key::Enter);
         let r = rt.state.placing.rename.as_ref().expect("still open");
@@ -172,6 +175,23 @@ fn a_name_another_file_has_or_none_can_have_keeps_the_field_open_saying_why() {
     rt.paste("x");
     settle(&mut rt);
     assert!(texts(&rt, "file-rename-note-content").is_empty(), "gone on the next keystroke");
+    assert!(places_sent(&probe).is_empty());
+}
+
+/// Phantom's own folder isn't a name a person gives: New Folder… refuses it in its field too, saying
+/// why, as Rename… does, rather than closing and moving nothing.
+#[test]
+fn new_folder_refuses_phantoms_own_name_saying_why() {
+    let service = album_and_movie();
+    let probe = service.probe();
+    let mut rt = selected(service, 2, 1);
+    file_pick(&mut rt, 2, MOVE_TO_FOLDER);
+    tap(&mut rt, "folders-new");
+    rt.paste(".phantom");
+    key(&mut rt, Key::Enter);
+    let folders = rt.state.placing.folders.as_ref().expect("still open");
+    assert!(folders.naming.is_some(), "the field stays open");
+    assert_eq!(folders.note(), Some(proto::NameProblem::Phantoms));
     assert!(places_sent(&probe).is_empty());
 }
 
@@ -213,6 +233,40 @@ fn move_to_folder_lists_the_torrents_folders_and_moves_the_files_into_one() {
     assert_eq!(places_sent(&probe), [(vec![1], place(&[(0, "Cover/01 Intro.flac"), (1, "Cover/02 Song.flac")]))]);
     assert_eq!(paths(&rt), ["Cover/01 Intro.flac", "Cover/02 Song.flac", "Cover/front.jpg"]);
     assert_eq!(notice(&rt), Some("Moved 2 files"));
+}
+
+/// ↑ and ↓ in Move to Folder… scroll the chosen folder into view, as they do in the palette: a list
+/// that scrolls (a short window, many folders) never leaves the choice out of sight.
+#[test]
+fn the_arrows_scroll_the_chosen_folder_into_view() {
+    let file = |index, path: String| File {
+        original: None,
+        index,
+        path: path.into(),
+        size_bytes: MIB,
+        progress_bytes: Some(0),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+    };
+    let files = (0..12).map(|i| file(i, format!("d{i:02}/song.flac"))).collect();
+    let mut rt = selected(MemoryService::new().with_torrents(vec![torrent(1, "Album")]).with_files(1, files), 0, 1);
+    rt.set_viewport((640.0, 320.0), 2.0);
+    settle(&mut rt);
+    file_pick(&mut rt, 0, MOVE_TO_FOLDER);
+    let rect = |rt: &Runtime<Phantom>, key: &str| super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("no {key}"));
+    let inside = |inner: [f32; 4], outer: [f32; 4]| inner[1] >= outer[1] - 0.5 && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5;
+    assert!(!inside(rect(&rt, "folders-row-12"), rect(&rt, "folders-body")), "the last folder starts out of sight");
+    for _ in 0..12 {
+        key(&mut rt, Key::Down);
+    }
+    assert_eq!(rt.state.placing.folders.as_ref().map(|f| f.chosen), Some(12));
+    assert!(inside(rect(&rt, "folders-row-12"), rect(&rt, "folders-body")), "scrolled to the chosen folder");
+    for _ in 0..12 {
+        key(&mut rt, Key::Up);
+    }
+    assert!(inside(rect(&rt, "folders-row-0"), rect(&rt, "folders-body")), "and back up to the first");
 }
 
 /// New Folder… opens a name field in the list, inside the folder chosen; Return adds it there,
