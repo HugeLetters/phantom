@@ -196,7 +196,12 @@ impl Slots {
             },
             Opened::Open(file) => return if file.is_at_its_path() { Ok(()) } else { Err(there(path)) },
             Opened::Closed(Some(file)) if !file.is_at_its_path() => return Err(there(path)),
-            Opened::Closed(Some(file)) => (file.open().map_err(fail)?, false),
+            // Not the file the check read any more: the check is due again.
+            Opened::Closed(Some(file)) => match file.open() {
+                Ok(handle) => (handle, false),
+                Err(e) if super::in_use::not_it(&e) => return Err(there(path)),
+                Err(e) => return Err(fail(e)),
+            },
             Opened::HandedOn => unreachable!("never in a slot"),
         };
         let meta = fs::opened(&file).map_err(fail)?;
@@ -228,11 +233,11 @@ impl Slots {
             // The file the check read stays as it is; one made now is kept, read only.
             Ok(None) | Err(_) if !made_now => return to_write.map(|_| ()),
             Ok(None) => {
-                *slot = Opened::Closed(Some(self.file(path, unshared(file), true).map_err(fail)?));
+                *slot = Opened::Closed(Some(unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?));
                 return Ok(());
             }
             Err(refused) => {
-                *slot = Opened::Closed(self.file(path, unshared(file), true).ok());
+                *slot = Opened::Closed(unshared(file).and_then(|f| self.file(path, f, true)).ok());
                 return Err(refused);
             }
         };
@@ -242,7 +247,7 @@ impl Slots {
         }
         let written = self.parts.write_into(index, &file).and_then(|_| super::storage::grow(&file, want.size));
         // Looked at once it's written: one that was empty has the inode it keeps (`storage::lasting`).
-        let file = self.file(path, unshared(file), true).map_err(fail)?;
+        let file = unshared(file).and_then(|f| self.file(path, f, true)).map_err(fail)?;
         *slot = if written.is_ok() { Opened::Open(file) } else { Opened::Closed(Some(file)) };
         written.map_err(fail)
     }
@@ -441,8 +446,8 @@ fn to_write(file: &std::fs::File, path: &Path, whole: bool) -> Result<Option<Arc
 }
 
 /// `file`, held by none else: one just made, or opened for writing, which nothing else has yet.
-fn unshared(file: Arc<std::fs::File>) -> std::fs::File {
-    Arc::try_unwrap(file).unwrap_or_else(|file| file.try_clone().expect("a handle of an open file"))
+fn unshared(file: Arc<std::fs::File>) -> std::io::Result<std::fs::File> {
+    Arc::try_unwrap(file).or_else(|file| file.try_clone())
 }
 
 /// Whether both are the same file.

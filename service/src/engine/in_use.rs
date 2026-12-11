@@ -2,48 +2,44 @@
 //! it is, and opens it when it's used. Nothing else holds a torrent's file open.
 //!
 //! - **Opened again only if it's that file.** [`File::open`] hands out the handle it has, or opens the path
-//!   again and asks the opened file who it is (drive, inode, and the time it was made: [`Identity`]) before
+//!   again and asks the opened file for its key (`platform::Keys`: its inode and the time it was made where
+//!   the drive keeps those for good, else its size and modified time, as a restart compares them) before
 //!   anything reads or writes through it. Nothing can swap it between that look and the write, which goes
-//!   through the same handle. Another file there, or none, is [`not_it`]: a write goes aside
-//!   (`parts.rs`), a read finds nothing, and the size checks find what happened (rules 1, 3).
-//! - **A drive that can't tell a file again keeps it open** while it's in use: one whose inodes may go to
-//!   another file once it's closed, or whose files have no time they were made ([`lasting`]). FAT, exFAT,
-//!   network drives and anything unknown. Let go of anyway (a pause, a Move), such a file is opened
-//!   again only if its size and modified time are also what they were as it was let go of: what a
-//!   restart compares (rule 10). Else it's another, and the check is due again.
-//! - **A capped pool per drive** ([`InUse`]): past the cap, the least recently used file of that drive
-//!   that may be let go of is closed. Never another drive's: closing can hang on a drive that doesn't
-//!   answer (#835), and only what's on that drive waits for it.
-//! - **Let go of** ([`File::rest`]) as librqbit lets go of the torrent (a pause, the end of a check,
-//!   taking it out) and before Phantom moves its files (a Move, Rename, Place, Delete, Move to Trash):
-//!   nothing is kept open meanwhile, on any drive, and a read or a write under way keeps its own handle
-//!   until it ends ([`Handles::wait`]). A resting file is opened for each use, and closed after, until
-//!   the torrent runs again ([`File::wake`]).
+//!   through the same handle. Another file there, or none, is [`not_it`]: a write goes aside (`parts.rs`), a
+//!   read finds nothing, and the size checks find what happened (rules 1, 3).
+//! - **A capped pool per drive** ([`InUse`]), the same on every drive: past the cap, the least recently used
+//!   file of that drive that nothing is using is closed, its key taken as it goes. Never another drive's:
+//!   closing can hang on a drive that doesn't answer (#835), and only what's on that drive waits for it.
+//! - **Let go of** ([`File::rest`]) as librqbit lets go of the torrent (a pause, the end of a check, taking it
+//!   out) and before Phantom moves its files (a Move, Rename, Place, Delete, Move to Trash): nothing is kept
+//!   open meanwhile, on any drive, and a read or a write under way keeps its own handle until it ends
+//!   ([`Handles::wait`]). A resting file is opened for each use, and closed after, until the torrent runs
+//!   again ([`File::wake`]).
 
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use super::notes::Identity;
 use crate::platform::fs::{self, MetadataExt};
+use crate::platform::{FileKey, Keys};
 
 /// Every torrent's files in use, a pool per drive.
 pub(super) struct InUse {
-    /// How many of a drive's files that may be let go of stay open at most.
+    /// How many of a drive's files stay open at most, but those in use.
     per_drive: usize,
     drives: Mutex<HashMap<u64, Arc<Drive>>>,
-    /// Whether every drive tells a file again, whatever its kind, for a test.
+    /// How every drive tells its files apart, whatever its kind, for a test.
     #[cfg(test)]
-    lasting: Option<bool>,
+    keys: Option<Keys>,
 }
 
 /// A drive's files in use.
 struct Drive {
-    /// Whether it tells a file again by its identity once it's been closed ([`lasting`]).
-    lasting: bool,
+    keys: Keys,
     open: Mutex<Vec<Weak<File>>>,
 }
 
@@ -62,22 +58,23 @@ impl InUse {
             per_drive,
             drives: Mutex::default(),
             #[cfg(test)]
-            lasting: None,
+            keys: None,
         }
     }
 
-    /// A pool of `per_drive` files a drive, every drive telling a file again by its identity or not as
-    /// `lasting` says (its kind's by default), for a test.
+    /// A pool of `per_drive` files a drive, every drive's file numbers lasting or not as `lasting` says (its
+    /// kind's by default), for a test.
     #[cfg(test)]
     pub fn capped(per_drive: usize, lasting: Option<bool>) -> Self {
-        Self { per_drive, drives: Mutex::default(), lasting }
+        Self { per_drive, drives: Mutex::default(), keys: lasting.map(Keys::lasting) }
     }
 
     /// The torrent's file at `path`, open as `handle` (for writing too if `writes`), its handles counted in
     /// `handles`. One that's to be written has its first byte by now (`storage::lasting`).
     pub fn file(&self, path: &Path, handle: std::fs::File, writes: bool, handles: &Arc<Handles>) -> io::Result<Arc<File>> {
-        let is = Identity::of(&fs::opened(&handle)?);
-        let drive = self.drive(is.dev, path);
+        let meta = fs::opened(&handle)?;
+        let drive = self.drive(meta.dev(), path);
+        let (is, key) = (Identity::of(&meta), drive.keys.key(&meta));
         let handle = Arc::new(handle);
         handles.track(&handle);
         let file = Arc::new_cyclic(|me| File {
@@ -85,11 +82,10 @@ impl InUse {
             path: path.to_owned(),
             is,
             writes,
-            lasting: drive.lasting && is.birth.is_some(),
             drive: drive.clone(),
             per_drive: self.per_drive,
             handles: handles.clone(),
-            state: Mutex::new(State { handle: Some(handle), resting: false, left: Left::Open }),
+            state: Mutex::new(State { handle: Some(handle), resting: false, key: Some(key) }),
             used: AtomicU64::new(tick()),
         });
         file.keep_open();
@@ -101,10 +97,11 @@ impl InUse {
         drives
             .entry(dev)
             .or_insert_with(|| {
-                let lasting = lasting(crate::platform::fs_kind(path).as_deref());
                 #[cfg(test)]
-                let lasting = self.lasting.unwrap_or(lasting);
-                Arc::new(Drive { lasting, open: Mutex::default() })
+                if let Some(keys) = self.keys {
+                    return Arc::new(Drive { keys, open: Mutex::default() });
+                }
+                Arc::new(Drive { keys: Keys::of_drive(path), open: Mutex::default() })
             })
             .clone()
     }
@@ -117,14 +114,6 @@ impl InUse {
             .get(&dev)
             .map_or(0, |d| d.open.lock().unwrap().iter().filter_map(Weak::upgrade).filter(|f| f.state().handle.is_some()).count())
     }
-}
-
-/// Whether a file system of kind `kind` (`platform::fs_kind`) gives a file's inode to no other while
-/// the time it was made tells them apart: so a file closed and opened again is known to be the same by
-/// its identity alone. Not FAT nor exFAT (Linux makes up their inodes as it loads them), nor network or
-/// unknown ones.
-fn lasting(kind: Option<&str>) -> bool {
-    matches!(kind, Some("apfs" | "hfs" | "ext4" | "btrfs" | "xfs" | "tmpfs"))
 }
 
 /// The handles of a torrent's files given out and still held, by the pool or by a read or a write under
@@ -190,8 +179,6 @@ pub(super) struct File {
     is: Identity,
     /// Opened for writing too.
     writes: bool,
-    /// May be let go of while it's in use: its drive tells it again by its identity alone.
-    lasting: bool,
     drive: Arc<Drive>,
     per_drive: usize,
     handles: Arc<Handles>,
@@ -204,18 +191,8 @@ struct State {
     handle: Option<Arc<std::fs::File>>,
     /// Let go of with its torrent: opened for each use, and closed after.
     resting: bool,
-    left: Left,
-}
-
-/// What a file of a drive that can't tell it again was like as it was let go of.
-#[derive(Clone, Copy, PartialEq)]
-enum Left {
-    /// Never let go of.
-    Open,
-    /// Its size and modified time.
-    As(u64, Option<SystemTime>),
-    /// Not known: it's never taken for itself again.
-    Unknown,
+    /// Its key as it was last closed, or opened ([`Keys::key`]); `None`: not known, so nothing is taken for it.
+    key: Option<FileKey>,
 }
 
 /// What [`File::open`] fails with for a file that isn't at its path any more: another there, or none.
@@ -249,15 +226,15 @@ impl File {
     /// That very file: the handle it has, or its path opened again if that's still it.
     pub fn open(&self) -> io::Result<Arc<std::fs::File>> {
         self.used.store(tick(), Ordering::Relaxed);
-        let left = {
+        let key = {
             let state = self.state();
             if let Some(handle) = &state.handle {
                 return Ok(handle.clone());
             }
-            state.left
+            state.key
         };
         // Opened with nothing locked: a drive that doesn't answer holds up this use alone.
-        let handle = Arc::new(self.again(left)?);
+        let handle = Arc::new(self.again(key)?);
         self.handles.track(&handle);
         let mut state = self.state();
         if let Some(handle) = &state.handle {
@@ -271,20 +248,13 @@ impl File {
         Ok(handle)
     }
 
-    /// Its path opened again, if that's this file: [`NotIt`] if another is there (or this one changed
-    /// since it was let go of, on a drive that can't tell it again), not found if none.
-    fn again(&self, left: Left) -> io::Result<std::fs::File> {
+    /// Its path opened again, if that's this file, by its key: [`NotIt`] if another is there, not found if none.
+    fn again(&self, key: Option<FileKey>) -> io::Result<std::fs::File> {
         #[cfg(test)]
         OPENS.fetch_add(1, Ordering::Relaxed);
         let handle = fs::open_again(&self.path, self.writes)?;
         let meta = fs::opened(&handle)?;
-        let it = meta.is_file() && meta.dev() == self.is.dev && Identity::of(&meta).is(&self.is);
-        let as_left = match left {
-            Left::Open => self.lasting,
-            Left::As(len, modified) => self.lasting || (meta.len() == len && meta.modified().ok() == modified),
-            Left::Unknown => self.lasting,
-        };
-        if !it || !as_left {
+        if !meta.is_file() || key != Some(self.drive.keys.key(&meta)) {
             return Err(io::Error::other(NotIt));
         }
         Ok(handle)
@@ -295,22 +265,30 @@ impl File {
         self.is
     }
 
-    /// Whether it's what's at its path now: the same file, not a link to it.
+    /// Whether it's what's at its path now, by its key: the same file, not a link to it.
     pub fn is_at_its_path(&self) -> bool {
-        let there = fs::symlink_metadata(&self.path).ok().filter(|m| m.is_file());
-        there.map(|m| Identity::of(&m)).is_some_and(|at| at.dev == self.is.dev && at.is(&self.is))
+        let Some(there) = fs::symlink_metadata(&self.path).ok().filter(|m| m.is_file()) else { return false };
+        let handle = self.state().handle.clone();
+        let key = match handle {
+            Some(handle) => fs::opened(&handle).ok().map(|m| self.drive.keys.key(&m)),
+            None => self.state().key,
+        };
+        key == Some(self.drive.keys.key(&there))
     }
 
-    /// Closes the handle it has: a use under way keeps its own. A file of a drive that can't tell it again
-    /// keeps what it was like (`fstat`, so on its drive's thread).
+    /// Closes the handle it has, its key taken first: a use under way keeps its own.
     pub fn let_go(&self) {
         let mut state = self.state();
-        let Some(handle) = state.handle.take() else { return };
-        if !self.lasting {
-            state.left = fs::opened(&handle).map_or(Left::Unknown, |m| Left::As(m.len(), m.modified().ok()));
+        if let Some(handle) = state.handle.take() {
+            state.key = self.key_of(&handle);
+            drop(state);
+            drop(handle);
         }
-        drop(state);
-        drop(handle);
+    }
+
+    /// The key of the file open as `handle` (`fstat`), or none.
+    fn key_of(&self, handle: &std::fs::File) -> Option<FileKey> {
+        fs::opened(handle).ok().map(|m| self.drive.keys.key(&m))
     }
 
     /// [Lets go of it](File::let_go) until it's [woken](File::wake): each use opens it, and closes it after.
@@ -324,25 +302,34 @@ impl File {
         self.state().resting = false;
     }
 
-    /// Counted in its drive's pool: past the cap, the least recently used that may be let go of is.
+    /// Counted in its drive's pool: past the cap, the least recently used that nothing is using is let go of.
     fn keep_open(&self) {
-        let mut evicted = Vec::new();
-        {
+        let evicted: Vec<Arc<File>> = {
             let mut open = self.drive.open.lock().unwrap_or_else(PoisonError::into_inner);
             open.retain(|f| f.upgrade().is_some_and(|f| f.has_handle()) && !f.ptr_eq(&self.me));
             open.push(self.me.clone());
-            let mut lasting: Vec<Arc<File>> = open.iter().filter_map(Weak::upgrade).filter(|f| f.lasting).collect();
-            let over = lasting.len().saturating_sub(self.per_drive);
-            lasting.sort_by_key(|f| f.used.load(Ordering::Relaxed));
-            evicted.extend(lasting.into_iter().take(over));
-        }
+            let mut all: Vec<Arc<File>> = open.iter().filter_map(Weak::upgrade).collect();
+            let over = all.len().saturating_sub(self.per_drive);
+            all.sort_by_key(|f| f.used.load(Ordering::Relaxed));
+            all.into_iter().filter(|f| f.idle()).take(over).collect()
+        };
         // Closed with the pool free.
-        for file in evicted {
-            if let Ok(mut state) = file.state.try_lock() {
-                let handle = state.handle.take();
-                drop(state);
-                drop(handle);
-            }
+        evicted.iter().for_each(|f| f.let_go_if_idle());
+    }
+
+    /// Whether nothing but the pool holds its handle now.
+    fn idle(&self) -> bool {
+        self.state.try_lock().is_ok_and(|s| s.handle.as_ref().is_some_and(|h| Arc::strong_count(h) == 1))
+    }
+
+    /// [`File::let_go`], unless something is using it now: a write under way would change its key after it's taken.
+    fn let_go_if_idle(&self) {
+        let Ok(mut state) = self.state.try_lock() else { return };
+        if state.handle.as_ref().is_some_and(|h| Arc::strong_count(h) == 1) {
+            let handle = state.handle.take().expect("just looked");
+            state.key = self.key_of(&handle);
+            drop(state);
+            drop(handle);
         }
     }
 
@@ -421,7 +408,13 @@ mod tests {
         file.let_go();
         assert_eq!(read(&file).unwrap(), [1; 8], "the same file");
         file.let_go();
+        // Another of its size and time: on a drive whose numbers last and that keeps when a file was made,
+        // still not it.
+        let was = std::fs::metadata(dir.path("a")).unwrap();
         replace(&dir.path("a"), &[2; 8]);
+        if was.created().is_ok() {
+            std::fs::File::options().write(true).open(dir.path("a")).unwrap().set_modified(was.modified().unwrap()).unwrap();
+        }
         let e = file.open().unwrap_err();
         assert!(not_it(&e) && e.kind() != io::ErrorKind::NotFound, "another: {e}");
         assert!(!file.is_at_its_path());
@@ -430,16 +423,24 @@ mod tests {
         assert_eq!(std::fs::metadata(dir.path("a")).ok().map(|m| m.len()), None, "nothing made");
     }
 
-    /// A drive that can't tell a file again by its identity keeps those in use open, past the cap; let go
-    /// of, one is opened again only if its size and modified time are also what they were: what a restart
-    /// compares (rule 10).
+    /// A drive whose file numbers don't last (Linux's FAT and exFAT) is capped the same, and a file is
+    /// opened again only if its size and modified time are what they were as it was let go of: what a restart
+    /// compares (rule 10). Its number may change meanwhile.
     #[test]
-    fn a_drive_that_cannot_tell_a_file_again_keeps_it_and_compares_size_and_time() {
+    fn a_drive_whose_numbers_dont_last_tells_a_file_by_its_size_and_time() {
         let (dir, pool, handles) = (Dir::new(), InUse::capped(2, Some(false)), Arc::default());
         let files: Vec<_> = (0..5).map(|n| dir.file(&pool, &handles, &n.to_string(), &[n as u8; 8])).collect();
-        assert_eq!(pool.open_on(dir.dev()), 5, "none closed while it's in use");
+        assert_eq!(pool.open_on(dir.dev()), 2, "the cap");
         files[0].let_go();
         assert_eq!(read(&files[0]).unwrap(), [0; 8], "as it was left");
+        // Copied over by another of its size and time, as a renumbering drive would show it: taken for it.
+        files[2].let_go();
+        let was = std::fs::metadata(dir.path("2")).unwrap().modified().unwrap();
+        let copy = dir.path("copy");
+        std::fs::write(&copy, [2; 8]).unwrap();
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(was).unwrap();
+        std::fs::rename(&copy, dir.path("2")).unwrap();
+        assert_eq!(read(&files[2]).unwrap(), [2; 8], "the same size and time: the same file");
         files[1].let_go();
         // Written in place, its size changed: as after a restart, it isn't taken for itself.
         std::fs::OpenOptions::new().append(true).open(dir.path("1")).unwrap().set_len(9).unwrap();
