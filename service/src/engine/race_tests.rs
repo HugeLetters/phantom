@@ -580,16 +580,35 @@ impl Sut {
     /// hold that, nor what's asked of it behind that sampling (#465).
     fn sampled(&self) {
         let deadline = Instant::now() + SETTLE;
-        let resuming = |a: &mut Actor| a.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)));
         while !self.checks.is_held() && self.rt.block_on(self.engine().inspect(resuming)) {
             assert!(Instant::now() < deadline, "librqbit never sampled a torrent");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
 
-    /// Runs a client call, which must be answered.
+    /// Lets go the checks held if a step waits while librqbit samples its torrent's pieces: it reads them
+    /// through the checks' gate, which only the test opens.
+    async fn let_sampling_go(&self) {
+        // `Err` of an engine killed as a crash.
+        if self.checks.is_held() && self.engine().try_inspect(|a| a.behind_sampling()).await.unwrap_or(false) {
+            self.checks.hold(false);
+        }
+    }
+
+    /// Runs a client call, which must be answered, letting go each sampling it may wait behind.
     fn call<T, E>(&self, call: impl Future<Output = Result<T, E>>) -> Result<T, E> {
-        self.rt.block_on(async { tokio::time::timeout(SETTLE, call).await.expect("every command is answered") })
+        let sampling = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                self.let_sampling_go().await;
+            }
+        };
+        self.rt.block_on(async {
+            tokio::select! {
+                answer = tokio::time::timeout(SETTLE, call) => answer.expect("every command is answered"),
+                never = sampling => never,
+            }
+        })
     }
 
     fn command(&mut self, pack: usize, command: TorrentCommand) {
@@ -876,16 +895,7 @@ impl Sut {
                 drop(disk);
                 self.command(pack, TorrentCommand::Check)
             }
-            Step::CancelCheck { pack } => {
-                self.command(pack, TorrentCommand::CancelCheck);
-                // Back to Ready (rule 5), it's added back with the pieces it had, which librqbit samples
-                // through the gate, and what's asked of it waits behind that (its lane): the checks are
-                // let go, as neither a move nor an undo ends while they're held.
-                let resuming = |a: &mut Actor| a.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)));
-                if self.checks.is_held() && self.rt.block_on(self.engine().inspect(resuming)) {
-                    self.checks.hold(false);
-                }
-            }
+            Step::CancelCheck { pack } => self.command(pack, TorrentCommand::CancelCheck),
             // Not while a move or an undo is under way, as neither starts while checks are held: once
             // it ends, librqbit samples the torrent's pieces through the gate, and what's asked of it
             // waits behind that sampling (its lane), on a gate only the test opens.
@@ -967,6 +977,7 @@ impl Sut {
                         && !(super::trash::waiting(&self.gate) && !listed())
                     {
                         assert!(Instant::now() < deadline, "the other part never ended");
+                        self.rt.block_on(self.let_sampling_go());
                         std::thread::sleep(Duration::from_millis(5));
                     }
                     abandoned = crashed.load(std::sync::atomic::Ordering::SeqCst);
@@ -1552,6 +1563,11 @@ impl Sut {
 /// The entry of the undo under way, if one is: the steps never ask a second while one is.
 fn under_way(actor: &mut Actor) -> Option<super::undo::Entry> {
     super::undo::undoing(actor.steps.machine()).next().cloned()
+}
+
+/// Whether librqbit samples a torrent's pieces.
+fn resuming(actor: &mut Actor) -> bool {
+    actor.torrents.values().any(|t| matches!(t.lib, super::machine::librqbit::Lib::Resuming(_)))
 }
 
 /// The torrents whose librqbit side and phase disagree, and why.
@@ -2171,6 +2187,30 @@ fn a_resume_after_a_remove_crash_with_checks_held_is_answered() {
         CrashAsRemoved { pack: 0, delete: false, both: false, held: false },
         Resume { pack: 0 },
     ]);
+}
+
+/// #1132, from Long runs (cc d092ef8a): the destination back while checks are held, seen by the size check
+/// before the Check comes: the torrent's pieces are sampled, through the gate, and the Check waits behind.
+#[test]
+fn a_check_of_a_torrent_whose_destination_is_back_with_checks_held_is_answered() {
+    let mut sut = Sut::new();
+    let apply = |sut: &mut Sut, steps: &[Step]| steps.iter().for_each(|step| sut.apply(step));
+    let until = |sut: &Sut, what: &str, seen: fn(&mut Actor) -> bool| {
+        let deadline = Instant::now() + SETTLE;
+        while !sut.rt.block_on(sut.engine().inspect(seen)) {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    apply(&mut sut, &[Add { pack: 0, paused: false }, Arrive { pack: 0 }, HoldChecks, DestinationGone { pack: 0 }]);
+    until(&sut, "the destination was never seen gone", |a| {
+        a.torrents.values().all(|t| matches!(t.lifecycle.phase, Phase::DestinationUnavailable { .. }))
+    });
+    apply(&mut sut, &[DestinationBack { pack: 0 }]);
+    until(&sut, "the torrent was never sampled", resuming);
+    apply(&mut sut, &[Check { pack: 0 }, CancelCheck { pack: 0 }]);
+    sut.check();
+    sut.finish();
 }
 
 /// #861, from Long runs (cc 5c7e4438): a second add of a torrent while its Move waits at its gate waits
