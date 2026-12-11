@@ -930,7 +930,7 @@ mod set_tests {
         let dir = tempfile::tempdir().unwrap();
         let first = tempfile::tempdir().unwrap();
         // The port saved, taken meanwhile: a start picks another.
-        let taken = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).unwrap();
+        let taken = std::net::TcpListener::bind((platform::any_address(), 0)).unwrap();
         let port = NonZeroU16::new(taken.local_addr().unwrap().port()).unwrap();
         let saved = Settings { listen_port: settings_changes::port::State::Picked(port), ..Settings::default() };
         settings::save(&saved, dir.path()).unwrap();
