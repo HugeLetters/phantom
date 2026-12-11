@@ -14,6 +14,14 @@ domain's glossary, next to its code; read this one and the glossary of the domai
 `client/`, `cli/`, `lifecycle/`, `undo/`, `settings_changes/` and `proto/` have no words of their own: `client/` and `cli/` use the
 words below, and `lifecycle/`, `undo/`, `settings_changes/` and `proto/` carry the service's.
 
+## Running from source
+
+**Build folder**:
+Cargo's target directory (`target/`, a `CARGO_TARGET_DIR`) and everything under it, known by the
+`CACHEDIR.TAG` Cargo writes at its root. A Phantom program run from there refuses to start, exit 2,
+without `PHANTOM_DATA_DIR`: the person's own data is never opened by a build under test.
+_Avoid_: dev build, debug build (a release build in `target/` is one too)
+
 ## Torrents
 
 **Torrent**:
@@ -331,8 +339,7 @@ from the app or from `phantom settings`. ⌘Z (and Edit ▸ Undo, which names it
 Port Change") takes back the newest, whoever made it, when it's the newest change of all (see
 **Undo**), in Settings or in the main window: its setting goes back to what it was, Settings opens
 (if it was closed) in front, at its tab with its control focused, and the status bar says what it went back to
-("Port is back to 6881"; "Light Tone is back to Dark" for a theme setting split by Appearance;
-"Port is back to automatic (now 51413)" for a port the service picks). `phantom settings undo`
+("Port undone" in the line and "40001 → 40000" in the list; the CLI prints "Port is back to 40000", "Light Tone is back to Dark" for a theme setting split by Appearance, "Port is back to automatic (now 51413)" for a port the service picks). `phantom settings undo`
 takes back the newest of a service setting. While a field is being edited, ⌘Z is the field's
 own. The last 20, in memory only (the app's go when it quits, the service's when it stops), no
 redo; a refused one opens nothing, the status bar says why, and it's gone. The app's 20 are its own and the service's changes together: a
@@ -344,7 +351,7 @@ Change the destination of the selected torrents (the row menu's **Move to ▸**,
 files go into the new folder, renamed on the same drive or copied to another, then the originals
 go; it keeps what it had, without a full check, its id and its row. Refused while it's Unchecked ("Its
 files haven't been checked: Check first", as nothing says which files are its own) or during a check from
-Unchecked ("Its files are being checked: wait for the check to finish"). A file of it that's missing
+Unchecked ("Its files are being checked: Try again once it's done"). A file of it that's missing
 is nothing to carry: it stays missing at the new place, and never refuses the Move. It's **Moving** meanwhile,
 with how much is copied. Where files of the torrent's are already, it asks first: **Use existing**
 (they're kept and checked; the torrent's own copies of them go to the Trash), **Replace** (those go

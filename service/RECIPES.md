@@ -13,14 +13,14 @@ app alone keeps is [gui/RECIPES.md](../gui/RECIPES.md). The matches over `Settin
    `SettingName::ALL` and `SettingName::key`; a variant of `Setting` with its arm in
    `Setting::name`; a field of `Settings` for what clients read. A value with a range is a type
    with a checked `new`, refused with a `Refusal` variant (`SpeedLimit`, `Ratio`).
-2. **The rules**, `lifecycle/src/settings.rs`: a field of `Settings` with its `Default`, of `File`
-   and in both `From` impls; its arm in `set`, in `Command::set` and in `restored`. If the engine
+2. **The rules**, `settings_changes/src/lib.rs`: a field of `Settings` with its `Default`, and
+   `service/src/settings.rs`: the field of `File` and in both `From` impls; its arm in `set`, in `Command::set` and in `restored`. If the engine
    or the OS must be told, a `Do` variant, its place in `next` and its arm in `carried_out`.
 3. **The service**, `service/src/run.rs` `Service::view` (the field of `proto::Settings`) and
    `service/src/settings/actor.rs` `apply` (the arm for a new `Do`; the engine method it calls is
    in `service/src/engine/mod.rs`).
-4. **The words**, `client/src/display.rs`: `setting_label`, `setting_short` (when the label is
-   too long for "… is back to …"), `setting_value`, and `refusal` for a new `Refusal`. Text a
+4. **The words**, `client/src/display/settings.rs`: `setting_label`, `setting_short` (when the label is
+   too long for "… is back to …"), `setting_value`, and `refusal` (`display/torrents.rs`) for a new `Refusal`. Text a
    person types is read in `client/src/setting.rs`.
 5. **The CLI**, `cli/src/main.rs`: a variant of `SettingName` and its `Set` and `Unset` arms; its
    words in the `SettingsChange` help.
@@ -32,14 +32,14 @@ app alone keeps is [gui/RECIPES.md](../gui/RECIPES.md). The matches over `Settin
 
 Tests:
 
-- `lifecycle/src/settings/tests.rs`: its `set(…)` samples and a row in `decide_rows`; a row in
+- `settings_changes/src/tests.rs`: its `set(…)` samples and a row in `decide_rows`; a row in
   `next_follows_the_table` for a new `Do`.
 - `service/src/settings.rs`: its field in `settings()`, and a test that a file without it loads
   its default, as `a_file_without_keep_awake_has_it_off` does.
 - `service/tests/settings.rs` and `service/tests/settings_undo.rs`: through `client` against the
   real service; a step in the generated sequence, and in `service/src/engine/tests.rs` when the
   engine applies it.
-- `client/src/display.rs`: its key in `KEYS` of the notice test; `cli/src/main.rs`: a test of
+- `client/src/display/label_tests.rs`: its key in `KEYS` of the notice test; `cli/src/main.rs`: a test of
   its `Set` and `Unset`.
 - `gui/src/model/settings/tests.rs`: `every_service_setting_is_declared_once` covers the row;
   `gui/src/tests/settings.rs` (a `Step`), `gui/src/service/memory/settings_tests.rs` (`setting()`)

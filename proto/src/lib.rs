@@ -6,6 +6,7 @@
 //! QUIC were considered and rejected: the messages are tiny (a few KB per second) and both sides
 //! are on the same machine, so JSON's simplicity and debuggability win.
 
+pub mod build_folder;
 pub mod files;
 pub mod layout;
 mod magnet;
@@ -15,7 +16,7 @@ pub mod tolerant;
 use std::collections::BTreeMap;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -97,6 +98,14 @@ pub enum Request {
         id: TorrentId,
         to: BTreeMap<usize, FilePath>,
     },
+    /// A URL to stream file `file` (its [`File::index`]) of torrent `id` from while it downloads (#126),
+    /// answered with `Stream`: the same one each time, until the torrent leaves the list, the service
+    /// stops, or nothing has been connected for an hour. Nothing of the torrent is started or changed: one that's paused stays so, and a player gets
+    /// what's there.
+    Stream {
+        id: TorrentId,
+        file: usize,
+    },
     /// The service's settings, answered with `Settings`.
     Settings,
     /// Change one setting, answered with `SettingSet`: all of them, as they are now, once the change
@@ -115,6 +124,8 @@ pub enum Request {
     /// an undo refused, as the value set by hand would be, is dropped. A default folder that
     /// can't be reached now goes back all the same (#221).
     UndoSetting,
+    /// Whether peers on the internet can connect to this machine, answered with `Reach` (#9).
+    Reach,
     /// Undo the last Remove, Delete or Move to Trash on the service's undo stack ([`Snapshot::undo`]),
     /// whether it's done or still running (#190): taken off the stack at once, answered with
     /// `Undone` once it's back, refused with [`Refusal::NothingToUndo`], or with [`Refusal::Undo`]
@@ -435,6 +446,29 @@ impl TorrentCommand {
     }
 }
 
+/// Where a player streams a file from (#126): on this machine, over HTTP. Whoever has it can read the
+/// file, so it's never logged or saved; `Debug` keeps it to itself.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct StreamUrl(String);
+
+impl StreamUrl {
+    pub fn new(url: String) -> Self {
+        Self(url)
+    }
+
+    /// The URL, for the player alone.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for StreamUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StreamUrl(…)")
+    }
+}
+
 /// What an add names, parsed by the client (`client::add_source`), so the service never guesses.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -477,7 +511,13 @@ pub enum Response {
     FreePlaces {
         to: BTreeMap<usize, FilePath>,
     },
+    /// The URL a `Stream` asked for; none: the file isn't one to stream now (it's whole, or of a kind that
+    /// can't be, or set Off, or its torrent isn't Ready), and Open opens it from the disk.
+    Stream {
+        url: Option<StreamUrl>,
+    },
     Settings(Settings),
+    Reach(Reach),
     /// What an `Undo` undid.
     Undone(Undone),
     /// What an `UndoSetting` undid, and the settings now.
@@ -1212,30 +1252,27 @@ pub struct Snapshot {
     /// Where the service kept the torrents' database (`records.db`) aside, when it started because
     /// it couldn't read it, and so with an empty list. `None` at every other start, and in a run
     /// after the first (a restart of the engine after a setting).
-    #[serde(default)]
     pub records_set_aside: Option<PathBuf>,
     /// Each disk torrents download to that still need space on it: what they need and what's
     /// free. Warnings follow from it ([`Volume::short`], [`Volume::too_big`]); none ever blocks
     /// an add.
-    #[serde(default)]
     pub volumes: Vec<Volume>,
     /// The service's undo stack, oldest first: an `Undo` undoes the last.
-    #[serde(default)]
     pub undo: Vec<Undoable>,
     /// Why the entries that left the undo stack last did, oldest first: the last
     /// [`Left::KEPT`], kept across restarts. A client that sees an entry in its notice
     /// gone from `undo` reads here whether it was undone, refused, pushed past the last 20, taken
     /// by a newer Delete or dropped. Repeated in every snapshot until newer ones push them out.
-    #[serde(default)]
     pub left: Vec<Left>,
     /// Why the default destination can't be reached now (the drive isn't connected, the folder is
     /// gone, no permission), if it can't; the service watches it as it does a torrent's
     /// destination. `None` while it can, or there's none.
-    #[serde(default)]
     pub default_destination_unavailable: Option<Unavailable>,
-    /// The settings and their changes, as they are now (#221): a change from any client shows in
-    /// every client at once. `None` from a service that doesn't send them.
+    /// Why peers on the internet likely can't connect, while that's likely ([`Reach::Hard`]).
     #[serde(default)]
+    pub hard_to_reach: Option<HardToReach>,
+    /// The settings and their changes, as they are now (#221): a change from any client shows in
+    /// every client at once.
     pub settings: Option<Configured>,
 }
 
@@ -1250,6 +1287,40 @@ impl Snapshot {
     pub fn details_of(&self, id: TorrentId) -> Result<&Details, TorrentRefusal> {
         self.details.iter().find(|d| d.id == id).ok_or_else(|| TorrentRefusal::without_details(self.torrent(id)))
     }
+}
+
+/// Whether peers on the internet can connect to this machine (#9), from what the service has seen:
+/// it asks nobody. It starts over with the engine and with this machine's address.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    #[default]
+    Unknown,
+    /// They can: one did, the last time at `last`.
+    Reachable { last: SystemTime },
+    /// They likely can't: none did in an hour of running torrents with peers, and `cause` was
+    /// there all along.
+    Hard { cause: HardToReach },
+}
+
+/// Why peers on the internet likely can't connect.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HardToReach {
+    /// macOS's Local Network privacy keeps Phantom from the router.
+    LocalNetwork,
+    /// No router answered.
+    NoRouter,
+    /// The router refused to forward the port.
+    Refused,
+    /// The router forwards the port, and has no public address itself: there's another in front.
+    NoPublicAddress,
+    /// The UPnP setting is off.
+    UpnpOff,
+}
+
+impl HardToReach {
+    pub const ALL: [Self; 5] = [Self::LocalNetwork, Self::NoRouter, Self::Refused, Self::NoPublicAddress, Self::UpnpOff];
 }
 
 /// The service's settings at one moment, and the changes it can undo.
@@ -1403,9 +1474,7 @@ pub struct Volume {
     /// Where it's mounted, as `statfs` says: `/System/Volumes/Data` for the startup disk's data,
     /// `/Volumes/MyDisk` for a drive. It tells which disk a folder is on.
     pub mount: AbsolutePath,
-    /// What Finder calls the disk ("Macintosh HD", "MyDisk"); empty from a service that doesn't
-    /// say, which clients then call by its mount.
-    #[serde(default)]
+    /// What Finder calls the disk ("Macintosh HD", "MyDisk"); empty when the disk has none, which clients then call by its mount.
     pub name: String,
     /// What can still be written there; `None` while the disk doesn't answer (a stalled network
     /// volume, say): then nothing on it is short.
@@ -1457,12 +1526,9 @@ pub struct TorrentInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_name: Option<String>,
     /// The trackers it names (a magnet's `tr=`, a .torrent's announce list), for its magnet link.
-    /// Absent from a service that doesn't send them.
-    #[serde(default)]
     pub trackers: Vec<String>,
     /// Where it is on disk: the file itself for a single-file torrent, the torrent's folder
     /// otherwise. It may not exist yet. `None` until its info arrives.
-    #[serde(default)]
     pub location: Option<AbsolutePath>,
     /// What each action would do to it now, as the service decides: clients offer those that
     /// [`Answer::Does`] something, and say why the others don't.
@@ -1688,7 +1754,6 @@ pub struct Settings {
     pub default_destination: Option<AbsolutePath>,
     /// Why `default_destination` can't be reached now, if it can't: the same as every snapshot
     /// says, as the service watches it. `None` while it can, or there's none.
-    #[serde(default)]
     pub default_destination_unavailable: Option<Unavailable>,
     pub listen_port: ListenPort,
     /// The port peers reach it on now: `listen_port`'s, or a temporary one while a pinned port is
@@ -1705,10 +1770,8 @@ pub struct Settings {
     /// The names, as `settings.json` has them, of the settings the service found invalid when it
     /// read the file and reset to their defaults. Empty when the file was fine. Also in every
     /// [`Snapshot`].
-    #[serde(default)]
     pub reset: Vec<String>,
     /// As in [`Snapshot::records_set_aside`].
-    #[serde(default)]
     pub records_set_aside: Option<PathBuf>,
 }
 
@@ -1877,7 +1940,6 @@ pub enum Status {
     Paused,
     /// Complete and stopped: paused, or `reached` a seeding limit.
     Done {
-        #[serde(default)]
         reached: Option<Reached>,
     },
     /// Files it had downloaded are gone from disk; resuming downloads them again.

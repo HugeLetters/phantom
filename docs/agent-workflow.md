@@ -18,7 +18,11 @@
    `PHANTOM_HEADLESS_SERVICE=1` to show a real service); never open windows, never run
    `scripts/install-mac.sh`. A build without the `headless` feature (what users install) refuses
    every `--` argument, and `phantom-service` every argument, before anything starts (#1085): never
-   rely on that to run a binary without the two variables below. Still set both variables to a temp dir for every render and GIF
+   rely on that to run a binary without the two variables below. A binary run from Cargo's build
+   folder (`target/`, any `CARGO_TARGET_DIR`, a `.app` assembled there) also refuses to start without
+   `PHANTOM_DATA_DIR`, exit 2 with one line (`proto::build_folder`, #1088): a headless GUI, which picks
+   its own temp dirs, and an installed or unpacked Phantom elsewhere don't meet it. It stops the slip; it's
+   no reason to leave either variable out, and `PHANTOM_DATA_DIR=$(mktemp -d)` is the command. Still set both variables to a temp dir for every render and GIF
    run: a headless GUI falls back to a fresh temp dir by itself (`isolate_headless` in
    `gui/src/main.rs`), but the explicit variables are the rule, the fallback a safety net.
    Diagnosing a failure in a real install or a test that spawns a service: [docs/service-log.md](service-log.md) reads `service.log`.
@@ -123,8 +127,7 @@
    Linux can run goes to the Linux laptop first, when it answers and has a free slot; the Mac's two
    slots take macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) or the
    overflow, and a run waits for whichever frees first. The laptop runs the branch's pushed commit,
-   or a throwaway snapshot of an uncommitted or unpushed tree (a temporary `refs/heavy/…` ref on
-   origin, deleted after the run). A worktree's copy of the script hands over to the main
+   or a throwaway snapshot of an uncommitted or unpushed tree (sent over ssh, never to origin). A worktree's copy of the script hands over to the main
    checkout's, so the routing is master's whatever your branch started from. `cargo fmt` and `cargo metadata` need
    neither. **Command shape:** heavy.sh turns `-p X` on `build`, `check`, `clippy` and
    `nextest run` into `--workspace` (nextest keeps `-E 'package(X)'`), because cargo unifies a
@@ -132,9 +135,10 @@
    `--workspace` in one target dir rebuilt tokio, objc2, windows and more each (120–374 s). Write
    `--workspace` yourself; `cargo test -p X` and commands with `--test`/`--bin`/`--features`/`-E` are
    left as written. **Slots on the laptop:** a run takes the free slot that last built its commit,
-   else its branch, else the least recently used; a slot that last built another commit has only the
-   files that differ from it touched (a run on the next commit of a branch is an incremental build).
-   `scripts/test-touch-times.sh` checks that rule (and the slot choice) with a throwaway repo. A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
+   else its branch, else the least recently used. Each slot
+   has one worktree and one target dir for all branches, so a run on another branch is an incremental
+   build of what differs (`scripts/remote.sh`'s header says why; `scripts/test-slot-tree.sh` checks
+   it and the slot choice with a throwaway repo). `~/projects/phantom-ci/runs.log` on the laptop has each run's times. A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
    `brew install coreutils`. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
    `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
    a real bug unless it's a macOS assumption in the test (then gate the test to macOS).
@@ -145,7 +149,9 @@
 
    **Keep tests fast.** A test's budget is 20 s on an idle machine: nextest flags one past it SLOW,
    and `cargo nextest run --workspace --profile budget` fails it there unless that profile lists it,
-   with why (the default profile kills a test only at 300 s: agents' runs share a loaded machine). Most of a test's time is waiting:
+   with why (`.config/nextest.toml`: today the oracle). CI never runs that profile, and its runs and
+   agents' are loaded, so a SLOW line there is not a breach: measure on an idle machine before listing
+   a test (the default profile kills a test only at 300 s). Most of a test's time is waiting:
    - Wait on what happens, with a timeout: a status (`until`, `wait_for`), a gate's `waiting()`,
      a command handled (`engine.sent(..)`, then `engine.inspect(|_| ())`). A `sleep` is only the
      poll interval inside such a wait; a fixed one "long enough for it to happen" is slower than

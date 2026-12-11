@@ -48,3 +48,11 @@ fn help_is_answered_and_starts_nothing() {
         untouched(&dir);
     }
 }
+
+#[test]
+fn service_status_starts_no_service() {
+    let (out, dir) = run(&["service", "status"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "service is not running\n");
+    untouched(&dir);
+}

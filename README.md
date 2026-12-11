@@ -54,17 +54,22 @@ menu; the `README.txt` inside says how to update and remove it.
 
 ## Command line
 
-`cargo build` puts `phantom` in `target/debug/`. It starts the service if needed:
+`cargo build` puts `phantom` in `target/debug/`. A program run from there (Cargo's build folder) refuses to
+start, exit 2, unless `PHANTOM_DATA_DIR` names the folder it may keep its data in, so a build under test never
+opens your own torrents: `export PHANTOM_DATA_DIR=$(mktemp -d)`, or point it at your real data folder on purpose
+(`~/Library/Application Support/Phantom` on macOS, `~/.local/share/phantom` on Linux). The installed app and
+the unpacked tarball never ask. The CLI starts the service if needed:
 
 ```sh
 phantom add 'magnet:?xt=urn:btih:…'   # or a .torrent file or URL
 phantom watch                          # the list, refreshed every second
 phantom pause 0 / resume 0
-phantom remove 0                       # keeps its files; `delete 0` deletes them too
+phantom remove 0                       # keeps its files; `delete 0` sends them to the Trash too
 phantom files 0                        # its files, with their progress and priority
 phantom priority 0 off 2 3             # don't download files 2 and 3; `normal` to again, `high` first, `low` last
 phantom move-files 0 'Season 1' 2 3    # files 2 and 3 into a folder inside the torrent's; `undo` moves them back
 phantom rename-file 0 2 Pilot.mkv      # file 2 under a new name, where it is
+phantom service status                 # whether it runs, and whether peers can connect to it
 phantom keepalive                      # keep the service running with no app open
 phantom stop
 ```
@@ -72,4 +77,5 @@ phantom stop
 ## Developing
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the map of the code and [GLOSSARY.md](GLOSSARY.md)
-(with one per domain, linked from it) for the words it uses. `cargo test` runs the tests.
+(with one per domain, linked from it) for the words it uses. `cargo test` runs the tests. To run the
+app itself from source: `PHANTOM_DATA_DIR=$(mktemp -d) cargo run -p gui` (the same variable for `-p service` and `-p cli`).

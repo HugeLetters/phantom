@@ -20,7 +20,7 @@ impl Published {
     /// What a subscriber watching `watching` gets, with the settings `reset` at start and where
     /// the records were `set_aside`, if they were.
     pub fn for_client(&self, watching: &[TorrentId], reset: &[String], set_aside: Option<&std::path::Path>) -> proto::Snapshot {
-        let Snapshot { torrents, details, volumes, undo, left, default_unavailable } = &self.snapshot;
+        let Snapshot { torrents, details, volumes, undo, left, default_unavailable, hard_to_reach } = &self.snapshot;
         proto::Snapshot {
             epoch: self.epoch,
             version: self.version,
@@ -33,9 +33,15 @@ impl Published {
             undo: undo.clone(),
             left: left.clone(),
             default_destination_unavailable: default_unavailable.clone(),
+            hard_to_reach: *hard_to_reach,
             // The service's own, which it adds.
             settings: None,
         }
+    }
+
+    /// Whether torrent `id` is in the list.
+    pub fn lists(&self, id: TorrentId) -> bool {
+        self.snapshot.torrents.iter().any(|t| t.id == id)
     }
 
     /// Whether some torrent is Downloading, Fetching info or Checking: the work that keeps the
@@ -65,6 +71,8 @@ pub(super) struct Snapshot {
     pub left: Vec<proto::Left>,
     /// Why the default destination can't be reached, if it can't ([`super::default_folder`]).
     pub default_unavailable: Option<proto::Unavailable>,
+    /// Why peers on the internet likely can't connect ([`super::reach`]).
+    pub hard_to_reach: Option<proto::HardToReach>,
 }
 
 impl Snapshot {

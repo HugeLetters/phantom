@@ -22,7 +22,7 @@ The compiler lists what is left: `Service::handle` and the matches over `Action`
    answers, a variant of `Message` (`service/src/engine/actor.rs`), its arm in the actor's loop and
    its method on `Engine` (`service/src/engine/mod.rs`).
 4. **The client**: one method on `Client` (`client/src/lib.rs`) for the request; the words of each
-   new refusal in `refusal` and the answers' words in `client/src/display.rs`. `client::connection`
+   new refusal in `refusal` (`client/src/display/torrents.rs`) and the answers' words in `client/src/display/`. `client::connection`
    routes every request alike: add nothing there.
 5. **The fake and the seam**, `gui/src/service/mod.rs`: a method of the `Service` trait, its
    `SocketService` body in `socket.rs` (a call of the `Client` method) and its `MemoryService`
@@ -39,7 +39,7 @@ Tests:
   for new `every!` samples).
 - `proto/src/lib.rs`: `every_action_is_in_all` covers a new `Action`; a new shape that travels
   oddly gets a round-trip test beside `a_refusal_travels_as_its_facts`.
-- `client/src/display.rs`: a new `TorrentRefusal` in `every_answer_off`; a new `Refusal` in the
+- `client/src/display/label_tests.rs`: a new `TorrentRefusal` in `every_answer_off`; a new `Refusal` in the
   `refusal` tests.
 - The service: the engine against a real session (`service/src/engine/tests/`), the generated
   sequences (`service/src/engine/model_tests.rs`, `service/src/engine/race_tests.rs`), and an

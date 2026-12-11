@@ -1332,7 +1332,7 @@ impl Model {
             Step::SetPriority { file, priority, .. } => {
                 let live = matches!(p.status(), Status::Seeding | Status::Downloading);
                 let changed = p.off[*file] == priority.gets();
-                let stopped = !p.dont_match.is_empty();
+                let stopped = !p.dont_match.is_empty() || missing;
                 p.set_priority(*file, *priority);
                 if !priority.gets() {
                     // Missing, set Off: no longer missing. Its pieces are let go of once the torrent is
@@ -1374,7 +1374,7 @@ impl Model {
                 }
                 // Running, its new choice is handed to librqbit once its files are granted: one a file
                 // replaced by hand isn't the one its check read, so it's checked again (#374, #438).
-                // So is one this frees from Files don't match as it runs: its grant comes before rule 6's read of
+                // So is one this frees from Files don't match or Missing files as it runs: its grant comes before rule 6's read of
                 // the file, whatever was had of it (#1054). Paused, nothing is granted, and the read comes first.
                 // Nor is anything while a file set Off that it had is gone, let go of first (the gate's `Start`).
                 let freed = stopped && p.runs() && !p.out && !p.off_gone(&disk[pack]);
@@ -2004,7 +2004,10 @@ impl Model {
         self.in_trash.push(Trashed { n, pack, item: Item::File(f), files: vec![(f, self.disk[pack][f])], litter: false });
         self.went.insert(n, Went { pack, item: Item::File(f), files: vec![(f, self.inodes[pack][f])], folder: self.folder_ids[pack] });
         if let Some(Torrent::Pack(p)) = self.torrents.get(&id) {
-            self.trashed_notes.insert(n, p.noted[f]);
+            // One a check read earlier in the step (a replaced file's, as this one was set Off) names it.
+            let inode = self.inodes[pack][f];
+            let note = if p.noted[f] == Note::Read { Note::Of(inode, stamp(&self.stamps, inode)) } else { p.noted[f] };
+            self.trashed_notes.insert(n, note);
         }
         self.moved.insert((pack, f));
         self.disk[pack][f] = OnDisk::Absent;
@@ -2570,9 +2573,10 @@ impl Model {
             // Missing files once back, as the engine's record keeps it (#767, `lifecycle::disk`).
             p.had_unknown = p.checking;
             p.checking = false;
-            // Partly deleted, it stays unchecked while away, and once back (#645).
+            // Partly deleted, it stays unchecked while away, and once back (#645). Any other has no pieces saved:
+            // it's checked once back.
             if !p.delete_failed {
-                p.unchecked = false;
+                p.unsaved |= std::mem::take(&mut p.unchecked);
             }
         }
     }
@@ -2613,7 +2617,7 @@ impl Model {
             }
             if p.delete_failed {
             } else if p.missing.is_empty() && !(0..FILES).any(|f| p.gone(disk, f)) {
-                if pieces_lost || p.unchecked || p.differs_back(disk, inodes) {
+                if pieces_lost || p.unsaved || p.unchecked || p.differs_back(disk, inodes) {
                     p.check(disk, folder, inodes, held);
                 } else {
                     p.resumes();
@@ -2652,14 +2656,12 @@ impl Model {
                 p.have = [Held::No; FILES];
                 continue;
             }
-            // Away: none is counted till it's back and checked, but what it had of the files it gets is
-            // kept, so one gone is still Missing files (#767). Those that weren't its own aren't kept
+            // Away: none is counted till it's back, but what it had is kept: one gone is still Missing
+            // files (#767), and it resumes with its pieces once it's back (rule 10), an Off file's too. Those that weren't its own aren't kept
             // either: the next Check finds them again (rule 3, #884).
             if p.unavailable {
                 p.reopens = false;
                 p.dont_match.clear();
-                let off = p.off;
-                p.have = std::array::from_fn(|f| if off[f] { Held::No } else { p.have[f] });
                 p.uncounted = (0..FILES).collect();
                 continue;
             }
@@ -9349,4 +9351,92 @@ fn a_deleted_file_that_didnt_match_is_made_by_the_grant_that_finds_another_repla
     replay(
         &[&steps[..3], &[SetPriority { id: 0, file: 1, priority: Priority::Off }, DeleteFile { pack: 0, file: 1 }], &steps[3..]].concat(),
     );
+}
+
+/// #773 (`cc ba5867a3…`): a Move to Trash of a file Phantom made, beside one the person replaced, which the
+/// torrent's check reads as the file is set Off. ⌘Z puts it back with its note (rule 1), so it's still the
+/// torrent's. The model lost the note of a file read in the same step.
+#[test]
+fn an_undone_move_to_trash_keeps_the_note_of_a_file_read_as_it_went() {
+    use Step::*;
+    replay(&[
+        DeleteFile { pack: 0, file: 2 },
+        Add { pack: Some(0), paused: false },
+        PutBack { pack: 0, file: 0 },
+        HoldTrash,
+        TrashFiles { id: 0, files: vec![2] },
+        Undo,
+        ReleaseTrash,
+    ]);
+}
+
+/// #773 (`cc efb9464e…`, `cc 3acac9ea…`): a running torrent's only missing file set Off frees it from Missing
+/// files. It starts, and its grant finds another file replaced by hand, so it's checked (rules 1, 2). The
+/// model started it with no check, writing into neither.
+#[test]
+fn a_missing_file_set_off_starts_the_torrent_whose_grant_finds_another_replaced() {
+    use Step::*;
+    let off = SetPriority { id: 0, file: 1, priority: Priority::Off };
+    for replaced in [PutBack { pack: 0, file: 2 }, Overwrite { pack: 0, file: 2 }] {
+        // Missing, a file Phantom made, none of it had: nothing to let go of first (rule 6).
+        replay(&[
+            DeleteFile { pack: 0, file: 1 },
+            Add { pack: Some(0), paused: false },
+            DeleteFile { pack: 0, file: 1 },
+            replaced,
+            off.clone(),
+        ]);
+    }
+}
+
+/// #773 (`cc 83d9d155…`): an Off file the torrent has, set Normal while its destination is away after a
+/// restart: back, every file is as noted, so it resumes with all its pieces (rule 10). The model dropped
+/// the Off file's.
+#[test]
+fn an_off_files_pieces_are_kept_across_a_restart_while_the_destination_is_away() {
+    use Step::*;
+    let set = |priority| SetPriority { id: 0, file: 1, priority };
+    for end in [Restart, Kill] {
+        replay(&[
+            Add { pack: Some(0), paused: false },
+            set(Priority::Off),
+            DestinationGone { pack: 0 },
+            end,
+            set(Priority::Normal),
+            DestinationBack { pack: 0 },
+        ]);
+    }
+}
+
+/// #773 (master `5bfbf12f`): an Unchecked torrent has no pieces saved to resume with (the gate's
+/// `ResumeWithoutCheck`), so once its destination is back it's checked, here held. The model started it.
+#[test]
+fn an_unchecked_torrent_is_checked_once_its_destination_is_back() {
+    use Step::*;
+    let delete = |file| DeleteFile { pack: 0, file };
+    replay(&[
+        delete(0),
+        delete(1),
+        delete(2),
+        HoldChecks,
+        Add { pack: Some(0), paused: false },
+        CancelCheck(0),
+        DestinationGone { pack: 0 },
+        DestinationBack { pack: 0 },
+    ]);
+}
+
+/// #773 (`cc f45db74c…`): rules 5 and 7. A torrent missing a file, back from a destination away at a start, whose
+/// Check is cancelled is missing it again, and still is once it's moved. The Check had dropped the file's
+/// note, and its Move's end, finding every other file as noted, forgot it was missing: it was downloaded again.
+#[test]
+fn a_file_missing_before_a_cancelled_check_is_still_missing_once_moved() {
+    use Step::*;
+    let check_then_move = Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]);
+    for edited in [false, true] {
+        let mut steps = vec![Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 1 }];
+        steps.extend(edited.then_some(Edit { pack: 0, file: 0 }));
+        steps.extend([DestinationGone { pack: 0 }, Kill, DestinationBack { pack: 0 }, check_then_move.clone()]);
+        replay(&steps);
+    }
 }

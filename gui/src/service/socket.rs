@@ -198,6 +198,10 @@ impl Service for SocketService {
         self.run(move |c| c.free_places(id, to), done);
     }
 
+    fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>) {
+        self.run(move |c| c.stream(id, file), done);
+    }
+
     fn undo(&mut self, done: Done<Result<proto::Undone, Failure>>) {
         self.run(|c| c.undo(), done);
     }

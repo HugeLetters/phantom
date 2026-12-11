@@ -22,8 +22,9 @@ use super::super::notes::{self, Identity, Note};
 use super::super::store::{Info, Record, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
+use super::inflight::TaskEnd;
 use super::steps::{Ended, Over};
-use super::{Actor, Event, Observation, Phase, Polled, PutBack, State, Torrent, Trashed, lib, seeding, trash};
+use super::{Actor, Event, Observation, Phase, Polled, PutBack, Torrent, Trashed, lib, trash};
 
 impl Actor {
     /// Records where an item of torrent `id`'s Delete went, as it goes (each move is reported twice:
@@ -335,7 +336,7 @@ impl Actor {
             // Its torrent is in the list, the same one (added again since is another), and one trashing
             // files would do something to now.
             Back::Files { previous, .. } => {
-                let there = in_list.filter(|t| t.id == entry.id);
+                let there = in_list.filter(|t| t.record.id == entry.id);
                 ::undo::files_back(there.map(|t| &t.lifecycle))?;
                 // Its chain broken (#1032): a newer undo of it (a Rename's, a Place's) was refused, so
                 // its files' paths aren't the ones they went to the Trash from any more, and those may
@@ -482,14 +483,14 @@ impl Actor {
         };
         let clear = self.clearing(&entry);
         let (items, trash) = (self.items(&entry), self.trash.clone());
-        self.work.putting_back.spawn_blocking(move || {
+        self.work.tasks.spawn_blocking(move || {
             let stays = |detail: &str| {
                 items.iter().map(|t| (t.clone(), ::undo::Item::Stays(proto::Stayed::Failed { detail: detail.into() }))).collect()
             };
             // Checked before it started.
-            let Some(destination) = destination else { return (seq, id, stays("no destination")) };
+            let Some(destination) = destination else { return TaskEnd::PutBack(seq, id, stays("no destination")) };
             let put = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trash::put_back(&items, &destination, &trash, &clear)));
-            (seq, id, put.unwrap_or_else(|_| stays("putting back stopped")))
+            TaskEnd::PutBack(seq, id, put.unwrap_or_else(|_| stays("putting back stopped")))
         });
     }
 
@@ -555,7 +556,7 @@ impl Actor {
     /// (`Storage::take`); then the item goes back. Whether it went. Anything else there, the person's,
     /// stays, and so does the item (rule 1). Any other undo clears nothing.
     fn clearing(&self, entry: &Entry) -> impl Fn(&std::path::Path) -> bool + Send + 'static + use<> {
-        let torrent = self.by_hash(&entry.info_hash).filter(|t| t.id == entry.id && matches!(entry.back, Back::Files { .. }));
+        let torrent = self.by_hash(&entry.info_hash).filter(|t| t.record.id == entry.id && matches!(entry.back, Back::Files { .. }));
         let ours: Vec<(usize, PathBuf, Identity)> = torrent.map_or_else(Vec::new, |t| {
             let paths = t.record.own_paths();
             let noted = |i: usize, path: &PathBuf| t.record.notes.get(&i).and_then(|n| Identity::at(path).filter(|at| n.file.is(at)));
@@ -695,32 +696,8 @@ impl Actor {
         // in the Trash, nothing is known of it.
         let had = std::mem::take(&mut record.had);
         let polled = if matches!(phase, Phase::DeleteFailed { .. }) { Polled::default() } else { Polled::kept(&record, had) };
-        let torrent = Torrent {
-            id,
-            lifecycle: State::new(record.wants, phase),
-            lib: lib::Lib::Out,
-            polled,
-            there: Default::default(),
-            replaced: Default::default(),
-            meter: seeding::Meter::new(record.round),
-            unnoted: None,
-            last_read: Default::default(),
-            asked: false,
-            aside: None,
-            before_check: None,
-            off_read: Default::default(),
-            reading_off: Default::default(),
-            unstubbed: Default::default(),
-            record,
-            #[cfg(test)]
-            added: 0,
-            #[cfg(test)]
-            rechecked: 0,
-            #[cfg(test)]
-            started: 0,
-            #[cfg(test)]
-            chosen_running: 0,
-        };
+        let mut torrent = Torrent::new(record, phase);
+        torrent.polled = polled;
         self.torrents.insert(id, torrent);
         if let Err(e) = self.carry_out(id).await {
             self.torrents.remove(&id);

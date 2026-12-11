@@ -24,6 +24,7 @@ use proto::{Action, KeptWhy, TorrentId};
 
 use super::super::notes::{Identity, Note, Why};
 use super::super::{Failure, reuse, trash};
+use super::inflight::TaskEnd;
 use super::steps::Over;
 use super::undoing::name_of;
 use super::{Actor, Event, Kept, Refusal, ToTrash, to_trash};
@@ -62,7 +63,7 @@ impl Actor {
         let ToTrash { location, files: paths, single, .. } = to_trash(record).context("a torrent with info has its files")?;
         let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
         let (trash, storage) = (self.trash.clone(), self.guard.storage().clone());
-        self.work.over_trashing.spawn_blocking(move || {
+        self.work.tasks.spawn_blocking(move || {
             // The person's copies, open before they go: what still hashes of them is kept (#903).
             let theirs: BTreeMap<usize, std::fs::File> = files.iter().filter_map(|(i, path)| Some((*i, reuse::open(path)?))).collect();
             let matching = layout.as_ref().map(|l| l.matching(&theirs, &paths)).unwrap_or_default();
@@ -89,7 +90,7 @@ impl Actor {
                     (*i, made.map(|(identity, _)| identity))
                 })
                 .collect();
-            Ended { id, kept: carried.kept, made }
+            TaskEnd::Replaced(Ended { id, kept: carried.kept, made })
         });
         Ok(())
     }
@@ -136,9 +137,9 @@ impl Actor {
         let mut used = BTreeMap::new();
         for (i, path) in paths.iter().enumerate() {
             let (Some(at), Ok(absolute)) = (Identity::at(path), proto::AbsolutePath::new(path.clone())) else { continue };
-            let other = self.torrents.values().find(|t| t.id != id && t.record.notes.values().any(|n| n.file.is(&at)));
+            let other = self.torrents.values().find(|t| t.record.id != id && t.record.notes.values().any(|n| n.file.is(&at)));
             if let Some(other) = other {
-                used.insert(i, (proto::Named { id: other.id, name: name_of(other) }, absolute));
+                used.insert(i, (proto::Named { id: other.record.id, name: name_of(other) }, absolute));
             }
         }
         used

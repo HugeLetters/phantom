@@ -25,6 +25,7 @@ mod disk_tests;
 mod label_tests;
 pub mod moving;
 pub mod notice;
+pub mod reach;
 pub mod settings;
 #[cfg(test)]
 mod tests;

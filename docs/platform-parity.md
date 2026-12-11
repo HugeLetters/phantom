@@ -17,7 +17,6 @@ works there.
 | Desktops other than GNOME, from reading Rune and the compositors, not run on one ([research](research/linux-desktops-header.md)). **Wayfire** with `[workarounds] force_preferred_decoration_mode = true` (xdg-decoration answering `client_side`; its default config answers `server_side`, one bar, as seen on 0.10.0: the research's "Seen on Wayfire 0.10") gets winit's grey bar above the band: two bars, the buttons on the grey one: a known limit, not reported to Rune (the draft is in the research's "Seen on Wayfire 0.10"); `RUNE_LINUX_FRAME=1` works around it, and a Rune change would fix it | `gui/src/platform/band.rs`, `Linux`; Rune's `titlebar::linux::choose` | none |
 | The ☰'s side when the window opens in full screen with the buttons at the left: Rune reports no insets there, so the ☰ is at the left (the default layout's buttons are at the right) until the window has been out of full screen | `Linux::buttons` | none |
 | A `button-layout` that splits the window buttons across both sides (`close:minimize,maximize`): Rune draws one side's only, the one with close on it, else the one with more | `Still::gnome` copies Rune's `ButtonLayout::parse`; Rune's `linux.rs` | none; recheck with Rune's update (#599) |
-| A menu entry the app writes itself, and a tarball to share | `scripts/package-linux.sh` (not on master) | #506, PR #546 |
 | Keep-awake on GNOME: the service holds logind `idle` and `sleep` block locks (`systemd-inhibit --list`, checked 2026-11-29 on the laptop), but GNOME's `SessionManager.IsInhibited` (flags 4, 8) stays false and `GetInhibitors` is empty, so whether GNOME skips its idle suspend is unconfirmed. Settling it needs GNOME's own SessionManager (a direct zbus dependency); logind may refuse the `sleep` lock (seen over ssh: `InteractiveAuthorizationRequired`), and the service then holds `idle` alone (`awake::hold_first` tests) | `service/src/platform/linux.rs` `prevent_idle_sleep`, `service/src/awake.rs` `hold_first` | none |
 
 ## Carried over (checked)
@@ -102,6 +101,6 @@ Unix-only engine code behind the seam, so the check then type-checks the service
 | Gap | Where |
 |---|---|
 | The data folder: `data_dir` panics without `HOME` and uses the XDG layout, not `%APPDATA%` | `proto/src/lib.rs` `data_dir` |
-| The default Downloads folder is `HOME/Downloads` | `gui/src/model.rs` (~1096), `gui/src/model/settings.rs` (~2744), `gui/src/views/details.rs` (~347) |
+| The default Downloads folder is `HOME/Downloads` | `service/src/run.rs`, `downloads` in `gui/src/model.rs` and `gui/src/model/settings.rs`; `home_relative` in `gui/src/views/details.rs` shortens paths by it |
 | Opening and revealing run macOS's `open` (`file_manager`, the Linux arm, is `cfg`-gated: its `file://` URIs are built byte-wise through `std::os::unix`) | `gui/src/platform/mod.rs`, `SystemFinder::show`, `open_args` |
-| The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` (~301) |
+| The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` |

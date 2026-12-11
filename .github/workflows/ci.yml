@@ -2,6 +2,8 @@
 # the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
 # The long runs also run on a PR that touches the engine, lifecycle, undo, settings, the GUI model or the generated tests (the "Long runs" job).
 # scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
+# Only master saves a build cache: GitHub keeps 10 GB per repository and drops the oldest, so with every
+# PR saving its own, a PR often found none, not even master's (Lint 6 minutes instead of 1).
 name: CI
 
 on:
@@ -20,6 +22,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
+  # Line numbers in our own crates' backtraces, no more: full debug info is slow to write and link.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   lint:
@@ -33,6 +37,8 @@ jobs:
       - name: System packages
         uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo fmt --check
       - run: scripts/check-crate-map.sh
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -48,6 +54,8 @@ jobs:
       - name: System packages
         uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -67,6 +75,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -96,6 +106,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -113,9 +125,14 @@ jobs:
         continue-on-error: true
         run: cargo nextest run --no-fail-fast -p proto -p machine -p lifecycle -p undo -p settings_changes -p cases
 
-  long:
-    name: Long runs
+  # Two jobs side by side: one after the other they were the slowest check by far.
+  long-part:
+    name: Long runs (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, GUI]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,6 +158,9 @@ jobs:
         uses: ./.github/actions/linux-packages
       - uses: Swatinem/rust-cache@v2
         if: steps.scope.outputs.run == 'true'
+        with:
+          key: ${{ matrix.part }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
         if: steps.scope.outputs.run == 'true'
         with:
@@ -151,14 +171,23 @@ jobs:
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
       - name: Engine model, race, oracle and lifecycle at 256 cases
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && matrix.part == 'engine'
         env:
           PROPTEST_CASES: 256
         run: >
           cargo nextest run --profile long -p service -p lifecycle -p undo -p settings_changes
           -E 'package(lifecycle) or package(undo) or package(settings_changes) or test(/model_tests|race_tests|oracle/)'
       - name: GUI generated tests at 500 cases
-        if: ${{ steps.scope.outputs.run == 'true' && !cancelled() }}
+        if: steps.scope.outputs.run == 'true' && matrix.part == 'GUI'
         env:
           PROPTEST_CASES: 500
         run: cargo nextest run --profile long -p gui -E 'test(/generated/)'
+
+  # The required check: red unless both parts passed (a skipped job would count as green).
+  long:
+    name: Long runs
+    runs-on: ubuntu-latest
+    needs: long-part
+    if: always()
+    steps:
+      - run: test "${{ needs.long-part.result }}" = success

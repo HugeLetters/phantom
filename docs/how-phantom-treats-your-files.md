@@ -131,9 +131,13 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    behind at the old place.
 
 8. **Nothing is erased.** Phantom only moves files to the Trash, and a Delete takes only the
-   torrent's own files, its stubs among them. On a drive without a Trash, it refuses. The one
-   exception is Phantom's folder, which holds only Phantom's own files: a Remove deletes the torrent's
-   stubs, and setting a file Normal again or ⌘Z of its Move to Trash deletes its stub.
+   torrent's own files, its stubs among them. On a drive without a Trash, it refuses. There are two
+   exceptions:
+   - Phantom's folder holds only Phantom's own files: a Remove deletes the torrent's stubs, and
+     setting a file Normal again or ⌘Z of its Move to Trash deletes its stub.
+   - A torrent's folder (or a folder in it) left with nothing but macOS's own hidden files
+     (`.DS_Store`, `._*`), as a Delete or a Move leaves it, is removed, and those files are erased,
+     not moved to the Trash (`trash::tidy`). A folder with anything else in it stays.
 
 9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename, priority change or setting, also after a restart.**
    The stack keeps the last 20. Running an undo is safe to repeat, file by file:
@@ -143,7 +147,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      Move to Trash: a file there that the torrent's note names (its own new download, rule 1) goes to
      the Trash first, and the old copy comes back. Nothing is erased (rule 8).
 
-   The torrent is checked afterwards.
+   The torrent is checked afterwards, except after a Remove's undo: it put nothing back from the
+   Trash, and the torrent comes back as it was, by choice (GLOSSARY *Undo*).
 
    **A priority change** is an undo of its own, one per command. Its undo sets each file it changed
    back to the priority it had, as you would. It never sets a file back from Off over your own file at its

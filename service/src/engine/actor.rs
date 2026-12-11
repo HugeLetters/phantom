@@ -89,10 +89,11 @@ pub(super) mod letgo;
 pub(super) mod moving;
 mod over;
 mod steps;
+mod streams;
 pub use steps::Carried;
 mod undoing;
 
-use inflight::InFlight;
+use inflight::{InFlight, TaskEnd};
 
 #[cfg(test)]
 use hooks::Hooks;
@@ -139,6 +140,12 @@ pub(super) enum Message {
         id: TorrentId,
         to: BTreeMap<usize, proto::FilePath>,
         reply: oneshot::Sender<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
+    },
+    /// File `file` of torrent `id`, to stream (`proto::Request::Stream`): none if it isn't one to stream now.
+    Stream {
+        id: TorrentId,
+        file: usize,
+        reply: oneshot::Sender<Result<Option<super::stream::Source>, Failure>>,
     },
     /// librqbit's add of torrent `id` ended.
     AddFinished {
@@ -188,6 +195,8 @@ pub(super) enum Message {
     Resume(steps::Carried, oneshot::Sender<()>),
     /// New seeding limits, from the settings.
     Seeding(seeding::Limits),
+    /// Why peers on the internet likely can't connect, if they can't (`reach.rs`).
+    HardToReach(Option<proto::HardToReach>),
     /// Undo the top of the undo stack.
     Undo(oneshot::Sender<Result<proto::Undone, Failure>>),
     /// Runs the closure on the actor, for tests to look inside.
@@ -279,6 +288,7 @@ pub(super) struct Actor {
     /// Why it can't be reached, as the last probe found it. Unknown (so none) until the first probe
     /// answers or stalls, a few seconds after start for a folder on a disk that doesn't answer.
     default_unavailable: Option<Unavailable>,
+    hard_to_reach: Option<proto::HardToReach>,
     /// When a finished torrent stops seeding.
     seeding: seeding::Limits,
     /// Undo's machine: the undo stack and each torrent's lane of steps, and the clients waiting on
@@ -293,6 +303,8 @@ pub(super) struct Actor {
     claims: BTreeMap<TorrentId, oneshot::Sender<()>>,
     /// The work under way off the actor's own turn, and what waits on it ([`InFlight`]).
     work: InFlight,
+    /// The files being streamed (`streams.rs`).
+    streams: Vec<streams::Open>,
     /// What tests hold and read in the actor ([`Hooks`]).
     #[cfg(test)]
     pub(super) hooks: Hooks,
@@ -340,15 +352,7 @@ pub(super) struct Unnoted {
     before: notes::Before,
 }
 
-impl Unnoted {
-    /// A torrent new to librqbit: nothing had, nothing saved, and no file known until its add brings them.
-    pub(super) fn new() -> Self {
-        Self { saved: None, asked: false, before: notes::Before::new() }
-    }
-}
-
 pub(super) struct Torrent {
-    pub(super) id: TorrentId,
     /// What Phantom knows of it, kept across restarts: librqbit gets it from here.
     pub(super) record: Record,
     pub(super) lifecycle: State,
@@ -506,35 +510,13 @@ impl Actor {
                 | Phase::Deleted
                 | Phase::Moving { .. } => Polled::kept(&record, had),
             };
-            let aside = matches!(phase, Phase::DestinationUnavailable { .. }).then(|| undo::found(&data_dir, &record.info_hash)).flatten();
-            let mut torrent = Torrent {
-                id,
-                lifecycle: State::new(record.wants, phase),
-                meter: seeding::Meter::new(record.round),
-                polled,
-                lib: lib::Lib::Out,
-                there: BTreeSet::new(),
-                replaced: BTreeSet::new(),
-                unnoted: None,
-                last_read: BTreeMap::new(),
-                asked: false,
-                // Away at a start: the pieces kept while it went outlast the restart, found again by its
-                // hash (rule 10: the drive coming back is judged as a start judges it).
-                aside,
-                before_check: None,
-                off_read: BTreeMap::new(),
-                reading_off: BTreeSet::new(),
-                unstubbed: BTreeSet::new(),
-                record,
-                #[cfg(test)]
-                added: 0,
-                #[cfg(test)]
-                rechecked: 0,
-                #[cfg(test)]
-                started: 0,
-                #[cfg(test)]
-                chosen_running: 0,
-            };
+            let mut torrent = Torrent::new(record, phase);
+            // Away at a start: the pieces kept while it went outlast the restart, found again by its
+            // hash (rule 10: the drive coming back is judged as a start judges it).
+            if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
+                torrent.aside = undo::found(&data_dir, &torrent.record.info_hash);
+            }
+            torrent.polled = polled;
             // Out of librqbit: what its record says it had.
             torrent.keep_had();
             torrents.insert(id, torrent);
@@ -596,12 +578,14 @@ impl Actor {
             default_folder,
             gone_probes,
             default_unavailable: None,
+            hard_to_reach: None,
             seeding,
             steps: steps::Steps::new(undo),
             ending: false,
             places: places::Rules::default(),
             claims: BTreeMap::new(),
             work: InFlight::new(),
+            streams: Vec::new(),
             #[cfg(test)]
             hooks: Hooks::default(),
             adds_waiting: Vec::new(),
@@ -700,32 +684,12 @@ impl Actor {
                     // The engine is gone without stopping: as if the service crashed.
                     None => return,
                 },
-                Some(done) = self.work.trashing.join_next(), if !self.work.trashing.is_empty() => {
-                    let Some((id, carried, planned)) = came_to(done) else { return };
-                    self.trashed(id, carried, planned).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.file_trashing.join_next(), if !self.work.file_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return };
-                    self.files_trashed(ended).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.over_trashing.join_next(), if !self.work.over_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return };
-                    self.over_ended(ended).await;
-                    self.run_steps().await;
+                Some(done) = self.work.tasks.join_next(), if !self.work.tasks.is_empty() => {
+                    if !self.task_ended(done).await {
+                        return;
+                    }
                 }
                 Some((id, moved)) = self.work.went.recv() => self.went(id, moved),
-                Some(done) = self.work.putting_back.join_next(), if !self.work.putting_back.is_empty() => {
-                    let Some((seq, id, put)) = came_to(done) else { return };
-                    self.put_back_ended(seq, id, put).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.move_tasks.join_next(), if !self.work.move_tasks.is_empty() => {
-                    let Some((id, moved)) = came_to(done) else { return };
-                    self.move_task_ended(id, moved).await;
-                    self.run_steps().await;
-                }
                 Some(copied) = self.work.copied.recv() => {
                     self.move_copied(copied).await;
                     self.run_steps().await;
@@ -759,6 +723,7 @@ impl Actor {
                 self.end_started();
                 self.run_steps().await;
             }
+            self.end_streams_over();
             self.publish();
         }
     }
@@ -828,6 +793,7 @@ impl Actor {
             undo: undo::stacked(self.steps.machine()),
             left: self.steps.machine().why_left().cloned().collect(),
             default_unavailable: self.default_unavailable.clone(),
+            hard_to_reach: self.hard_to_reach,
         }
     }
 
@@ -924,6 +890,7 @@ impl Actor {
             | Message::Clashes { .. }
             | Message::FreeName { .. }
             | Message::FreePlaces { .. }
+            | Message::Stream { .. }
             | Message::AddFinished { .. }
             | Message::Claim { .. }
             | Message::Probed { .. }
@@ -936,6 +903,7 @@ impl Actor {
             | Message::Stop(..)
             | Message::Resume(..)
             | Message::Seeding(_)
+            | Message::HardToReach(_)
             | Message::Undo(_) => {}
             #[cfg(test)]
             Message::Inspect(_) | Message::Kill(_) => {}
@@ -947,6 +915,7 @@ impl Actor {
             Message::Clashes { ids, to, names, reply } => drop(reply.send(self.clashes(ids, to, names).await)),
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
             Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
+            Message::Stream { id, file, reply } => drop(reply.send(self.stream(id, file))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
             Message::Claim { id, task, files, reply } => self.claim(id, task, files, reply),
             Message::Probed { probe, taken } => self.probed(&probe, taken),
@@ -975,6 +944,7 @@ impl Actor {
             }
             // Applied at the next poll.
             Message::Seeding(limits) => self.seeding = limits,
+            Message::HardToReach(cause) => self.hard_to_reach = cause,
             Message::Undo(reply) => self.undo(reply).await,
             Message::Stop(..) => unreachable!("handled by run"),
             Message::Resume(carried, reply) => {
@@ -1002,6 +972,8 @@ impl Actor {
         self.hooks.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         #[cfg(test)]
         self.hooks.stop_gate.wait();
+        // They hold librqbit's torrents, which save the pieces they have as they go.
+        self.end_streams(None).await;
         match ending {
             Ending::Shutdown => self.report(steps::Fact::Stopping),
             Ending::Restart => self.report(steps::Fact::Restarting),
@@ -1031,43 +1003,23 @@ impl Actor {
                     return Default::default();
                 }
                 // The runtime ending cancelled a task: nothing more is saved, as at a crash.
-                Some(done) = self.work.trashing.join_next(), if !self.work.trashing.is_empty() => {
-                    let Some((id, carried, planned)) = came_to(done) else { return Default::default() };
-                    self.trashed(id, carried, planned).await;
-                    self.run_steps().await;
+                Some(done) = self.work.tasks.join_next(), if !self.work.tasks.is_empty() => {
+                    if !self.task_ended(done).await {
+                        return Default::default();
+                    }
                 }
                 // Each item a trashing moves is saved as it goes, as before the stop: a stop cut
                 // short (past its deadline, a power cut) still knows where it went.
-                Some((id, moved)) = self.work.went.recv(), if !self.work.trashing.is_empty() => self.went(id, moved),
-                Some(done) = self.work.file_trashing.join_next(), if !self.work.file_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return Default::default() };
-                    self.files_trashed(ended).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.over_trashing.join_next(), if !self.work.over_trashing.is_empty() => {
-                    let Some(ended) = came_to(done) else { return Default::default() };
-                    self.over_ended(ended).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.putting_back.join_next(), if !self.work.putting_back.is_empty() => {
-                    let Some((seq, id, put)) = came_to(done) else { return Default::default() };
-                    self.put_back_ended(seq, id, put).await;
-                    self.run_steps().await;
-                }
-                Some(done) = self.work.move_tasks.join_next(), if !self.work.move_tasks.is_empty() => {
-                    let Some((id, moved)) = came_to(done) else { return Default::default() };
-                    self.move_task_ended(id, moved).await;
-                    self.run_steps().await;
-                }
+                Some((id, moved)) = self.work.went.recv(), if !self.work.deletes.is_empty() => self.went(id, moved),
                 // A restart waits for a move's copy: what it copied still shows.
-                Some(copied) = self.work.copied.recv(), if !self.work.move_tasks.is_empty() => {
+                Some(copied) = self.work.copied.recv(), if !self.work.tasks.is_empty() => {
                     self.move_copied(copied).await;
                     self.publish();
                 }
                 // Cancel move takes a Move out of the queue meanwhile: the service sends it here
                 // while it restarts. Nothing else is sent, but the actor's own news, which a stop
                 // never needed. Only while a task runs, so the arm below still ends the stop.
-                Some(message) = inbox.recv(), if ending == Ending::Restart && self.tasks_running() => {
+                Some(message) = inbox.recv(), if ending == Ending::Restart && !self.work.tasks.is_empty() => {
                     if let Message::Command { ids, command: TorrentCommand::CancelMove, reply } = message {
                         self.arrive(ids, TorrentCommand::CancelMove, reply).await;
                     }
@@ -1076,13 +1028,7 @@ impl Actor {
                     // A safety net: every arm above runs what its end let start already.
                     self.run_steps().await;
                     self.start_held().await;
-                    if self.work.trashing.is_empty()
-                        && self.work.file_trashing.is_empty()
-                        && self.work.over_trashing.is_empty()
-                        && self.work.putting_back.is_empty()
-                        && self.work.held.is_empty()
-                        && !self.moving()
-                    {
+                    if self.work.tasks.is_empty() && self.work.held.is_empty() && !self.moving() {
                         break;
                     }
                 }
@@ -1142,13 +1088,19 @@ impl Actor {
         (held, carried)
     }
 
-    /// Whether a task of the stop's waits runs: a trashing, a put-back, a move's.
-    fn tasks_running(&self) -> bool {
-        !(self.work.trashing.is_empty()
-            && self.work.file_trashing.is_empty()
-            && self.work.over_trashing.is_empty()
-            && self.work.putting_back.is_empty()
-            && self.work.move_tasks.is_empty())
+    /// Handles the end of a task ([`InFlight::tasks`]), then starts what it lets start: whether it came to
+    /// anything ([`came_to`]).
+    async fn task_ended(&mut self, done: Result<TaskEnd, tokio::task::JoinError>) -> bool {
+        match came_to(done) {
+            Some(TaskEnd::Trashed(id, carried, planned)) => self.trashed(id, carried, planned).await,
+            Some(TaskEnd::FilesTrashed(ended)) => self.files_trashed(ended).await,
+            Some(TaskEnd::Replaced(ended)) => self.over_ended(ended).await,
+            Some(TaskEnd::PutBack(seq, id, put)) => self.put_back_ended(seq, id, put).await,
+            Some(TaskEnd::Move(id, moved)) => self.move_task_ended(id, moved).await,
+            None => return false,
+        }
+        self.run_steps().await;
+        true
     }
 
     /// The pieces librqbit has of each torrent (by info hash), which its save as it stops holds.
@@ -1166,21 +1118,11 @@ impl Actor {
             .collect()
     }
 
-    /// The decision alone: the lifecycle machine says whether `event` may happen to torrent `id`, and
-    /// the torrent's lifecycle becomes what it decided. A refused command fails with the reason. The
-    /// phase it was, and whether what's wanted changed; its side effects (saving the record, the
-    /// size check, `asked`) are [`Actor::event`]'s, or the caller's.
+    /// [`Torrent::decide`] of torrent `id`: its side effects (saving the record, the size check, `asked`) are
+    /// [`Actor::event`]'s, or the caller's.
     fn decide(&mut self, id: TorrentId, event: &Event) -> Result<(Phase, bool), Failure> {
         let torrent = self.torrents.get_mut(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
-        let before = torrent.lifecycle.phase.clone();
-        let next = lifecycle::decide(&torrent.lifecycle, event).map_err(|refusal| Failure::torrent(id, refusal))?;
-        let wants_changed = next.wants != torrent.lifecycle.wants;
-        torrent.meter.wants_changed(torrent.lifecycle.wants, next.wants);
-        torrent.lifecycle = next;
-        if kind(&before) != kind(&torrent.lifecycle.phase) {
-            debug!(id, from = %kind(&before), to = %kind(&torrent.lifecycle.phase), "phase changed");
-        }
-        Ok((before, wants_changed))
+        torrent.decide(event).map_err(|refusal| Failure::torrent(id, refusal))
     }
 
     /// Decides `event` for torrent `id` ([`Actor::decide`]), then makes librqbit match; once its phase changes, its files
@@ -1300,9 +1242,7 @@ impl Actor {
                     if let Some(noted) = self.hooks.on_noted.take() {
                         noted();
                     }
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs.clone() }))
-                            .expect("never refused");
+                    torrent.observed(Observation::DontMatch { files: theirs.clone() });
                 }
             }
             if !theirs.is_empty() {
@@ -1572,8 +1512,7 @@ impl Actor {
                 Ok(info) => torrent.record.info = Some(info),
                 Err(e) => {
                     let detail = format!("{e:#}");
-                    let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                    torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
+                    torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                     return Err(proto::ServiceError::AddAgainFailed { id, detail }.into());
                 }
             }
@@ -1644,9 +1583,7 @@ impl Actor {
                 if resumes {
                     torrent.lib = lib::Lib::Resuming(handle);
                     if !theirs.is_empty() {
-                        torrent.lifecycle =
-                            lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::DontMatch { files: theirs }))
-                                .expect("never refused");
+                        torrent.observed(Observation::DontMatch { files: theirs });
                         torrent.keep_had();
                         self.save();
                     }
@@ -1659,18 +1596,15 @@ impl Actor {
                 // librqbit check it at the next poll; the files its check reads are noted all the same
                 // ([`check_over`]).
                 if replaced {
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::Checking)).expect("never refused");
+                    torrent.observed(Observation::Checking);
                 } else if checks {
-                    torrent.lifecycle =
-                        lifecycle::decide(&torrent.lifecycle, &Event::Observed(Observation::AddedAgain)).expect("never refused");
+                    torrent.observed(Observation::AddedAgain);
                 }
                 Ok(())
             }
             Err(e) => {
                 let detail = format!("{e:#}");
-                let failed = Event::Observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
-                torrent.lifecycle = lifecycle::decide(&torrent.lifecycle, &failed).expect("never refused");
+                torrent.observed(Observation::Failed(Broke::AddAgainFailed { detail: detail.clone() }));
                 torrent.lib = lib::Lib::Out;
                 Err(proto::ServiceError::AddAgainFailed { id, detail }.into())
             }
@@ -1785,6 +1719,8 @@ impl Actor {
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
+        // Nothing reads its files through librqbit's torrent once it's out.
+        self.end_streams(Some(id)).await;
         let wrote = self.torrents[&id].written();
         // Out for the person's Check of it Ready: the pieces it has, for a Cancel check to put back.
         let before_check = match &self.torrents[&id].lifecycle.phase {
@@ -2367,7 +2303,7 @@ impl Actor {
             add::State::Held => self.adds_waiting.push((prepared, paused, reply)),
             add::State::Existing => {
                 let torrent = self.by_hash(&prepared.info_hash).expect("it was listed");
-                let answer = Added { id: torrent.id, name: torrent.name(), already_existed: true };
+                let answer = Added { id: torrent.record.id, name: torrent.name(), already_existed: true };
                 self.answer(reply, Ok(answer));
             }
             add::State::Fetching => {
@@ -2403,33 +2339,10 @@ impl Actor {
                 let _ = inbox.send(Message::AddFinished { id, task: tokio::task::id(), added }).await;
             }
         });
-        let torrent = Torrent {
-            id,
-            lifecycle: State::new(record.wants, Phase::FetchingInfo),
-            lib: lib::Lib::Adding(task),
-            polled: Polled::default(),
-            there: BTreeSet::new(),
-            replaced: BTreeSet::new(),
-            meter: seeding::Meter::new(record.round),
-            // Its first check, librqbit's as it adds it.
-            unnoted: Some(Unnoted::new()),
-            last_read: BTreeMap::new(),
-            asked: false,
-            aside: None,
-            before_check: None,
-            off_read: BTreeMap::new(),
-            reading_off: BTreeSet::new(),
-            unstubbed: BTreeSet::new(),
-            record,
-            #[cfg(test)]
-            added: 0,
-            #[cfg(test)]
-            rechecked: 0,
-            #[cfg(test)]
-            started: 0,
-            #[cfg(test)]
-            chosen_running: 0,
-        };
+        let mut torrent = Torrent::new(record, Phase::FetchingInfo);
+        torrent.lib = lib::Lib::Adding(task);
+        // Its first check, librqbit's as it adds it.
+        torrent.unnoted = Some(Unnoted { saved: None, asked: false, before: notes::Before::new() });
         self.torrents.insert(id, torrent);
     }
 
@@ -2608,7 +2521,7 @@ impl Actor {
         let stop = Arc::new(AtomicBool::new(false));
         self.work.deletes.insert(id, Deleting { seq, stop: stop.clone() });
         // What goes is decided there too: it reads the folder, which may be slow to.
-        self.work.trashing.spawn_blocking(move || {
+        self.work.tasks.spawn_blocking(move || {
             // First, nothing of librqbit's touches the files: this waits for a write under way,
             // which a stalled drive can make last, so here and not on the actor. Meanwhile the
             // torrent is Deleting, which no new storage of it is made in.
@@ -2631,7 +2544,7 @@ impl Actor {
             let (carried, planned) = carried.unwrap_or_else(|_| {
                 (trash::Carried { moved: Vec::new(), kept: goes.files.iter().map(failed).collect() }, goes.files.len())
             });
-            (id, carried, planned)
+            TaskEnd::Trashed(id, carried, planned)
         });
     }
 
@@ -2697,6 +2610,8 @@ impl Actor {
             crashed.store(true, std::sync::atomic::Ordering::SeqCst);
             bail!("killed");
         }
+        // Nothing reads its files through librqbit's torrent once it's out.
+        self.end_streams(Some(id)).await;
         let torrent = self.torrents.remove(&id).expect("decided on it");
         // The pieces kept while its destination was away go with it.
         if let Some(aside) = &torrent.aside {
@@ -2918,6 +2833,53 @@ impl Actor {
 }
 
 impl Torrent {
+    /// The torrent of `record`, in `phase`, out of librqbit, with nothing known yet of its files.
+    pub(super) fn new(record: Record, phase: Phase) -> Self {
+        Self {
+            lifecycle: State::new(record.wants, phase),
+            meter: seeding::Meter::new(record.round),
+            polled: Polled::default(),
+            lib: lib::Lib::Out,
+            there: BTreeSet::new(),
+            replaced: BTreeSet::new(),
+            unnoted: None,
+            last_read: BTreeMap::new(),
+            asked: false,
+            aside: None,
+            before_check: None,
+            off_read: BTreeMap::new(),
+            reading_off: BTreeSet::new(),
+            unstubbed: BTreeSet::new(),
+            record,
+            #[cfg(test)]
+            added: 0,
+            #[cfg(test)]
+            rechecked: 0,
+            #[cfg(test)]
+            started: 0,
+            #[cfg(test)]
+            chosen_running: 0,
+        }
+    }
+
+    /// The decision alone: the lifecycle machine says whether `event` may happen to it, and its lifecycle
+    /// becomes what it decided. A refused command fails with the reason. The phase it was, and whether
+    /// what's wanted changed.
+    pub(super) fn decide(&mut self, event: &Event) -> Result<(Phase, bool), Refusal> {
+        let next = lifecycle::decide(&self.lifecycle, event)?;
+        let before = std::mem::replace(&mut self.lifecycle, next);
+        self.meter.wants_changed(before.wants, self.lifecycle.wants);
+        if kind(&before.phase) != kind(&self.lifecycle.phase) {
+            debug!(id = self.record.id, from = %kind(&before.phase), to = %kind(&self.lifecycle.phase), "phase changed");
+        }
+        Ok((before.phase, before.wants != self.lifecycle.wants))
+    }
+
+    /// [`Torrent::decide`] of what was `seen` of it, which is never refused: the phase it was.
+    pub(super) fn observed(&mut self, seen: Observation) -> Phase {
+        self.decide(&Event::Observed(seen)).expect("never refused").0
+    }
+
     /// Its name as clients see it: the one it has on disk (#331).
     pub(super) fn name(&self) -> Option<String> {
         self.record.shown_name()
@@ -3800,7 +3762,7 @@ mod runtime_end_tests {
                     break;
                 }
             }
-            actor.work.putting_back.spawn_blocking(|| unreachable!("cancelled before it starts"));
+            actor.work.tasks.spawn_blocking(|| unreachable!("cancelled before it starts"));
         };
         engine.actor.try_send(Message::Inspect(Box::new(put_back_as_it_ends))).unwrap();
         entered.recv().unwrap();

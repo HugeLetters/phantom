@@ -115,6 +115,11 @@ its torrents' destination is unavailable (*Can't open the folder*). Nothing is w
 started on it while it's silent.
 _Avoid_: hung, stalled (a disk probe's)
 
+**Stream**:
+A player reading a file of a torrent from the service while it downloads (#126), one per range it asks for.
+Its **URL** names the file, and opens a stream at each request.
+_Avoid_: play (the player's), download
+
 **Size check**:
 Phantom's cheap, automatic look at a torrent's files: does each file it's getting still exist,
 with a plausible size? Reads no data; the file watcher and a regular sweep run it, and it's how

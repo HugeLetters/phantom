@@ -59,6 +59,7 @@ use super::super::notes::{self, Identity};
 use super::super::store::{Layouts, Moving, Names};
 use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, bitv};
+use super::inflight::TaskEnd;
 use super::steps::Over;
 use super::{Actor, Event, Observation, Phase, lib};
 
@@ -172,15 +173,8 @@ impl Actor {
                 Err(Failure::torrent(id, TorrentRefusal::NotMoved { name, why: NotMoved::Cancelled })),
             );
         }
-        match self.begin_move(id, to, clash, name).await {
-            Ok(true) => {
-                if let Some(mover) = self.work.moves.get_mut(&id) {
-                    mover.step = Some(StepOf::Move(seq));
-                }
-            }
-            Ok(false) => self.step_ended(seq, id, Over::Finished(None), Ok(())),
-            Err(e) => self.step_ended(seq, id, Over::Finished(None), Err(e)),
-        }
+        let begun = self.begin_move(id, to, clash, name).await;
+        self.begun(StepOf::Move(seq), id, begun);
     }
 
     /// Renames torrent `id` to `name` on disk (#331), as `step`: a Rename's part, or its undo's
@@ -203,14 +197,19 @@ impl Actor {
             renaming.was = was;
             self.report(super::steps::Fact::Moved(*seq, id, running));
         }
-        match self.begin_rename(id, name, clash.as_ref()).await {
+        let begun = self.begin_rename(id, name, clash.as_ref()).await;
+        self.begun(step, id, begun);
+    }
+
+    /// Torrent `id`'s move, the part of `step`, began (`true`: the step ends with it), or it's over at once.
+    fn begun(&mut self, step: StepOf, id: TorrentId, begun: Result<bool, Failure>) {
+        match begun {
             Ok(true) => {
                 if let Some(mover) = self.work.moves.get_mut(&id) {
                     mover.step = Some(step);
                 }
             }
-            Ok(false) => self.move_over(step, id, Ok(false)),
-            Err(e) => self.move_over(step, id, Err(e)),
+            over @ (Ok(false) | Err(_)) => self.move_over(step, id, over),
         }
     }
 
@@ -285,15 +284,8 @@ impl Actor {
         let Some(to) = self.torrents.get(&id).map(|t| t.record.destination.clone()) else {
             return self.move_over(step, id, Err(Failure::torrent(id, TorrentRefusal::NotInList)));
         };
-        match self.begin(id, to, None, Some(decided.layouts), decided.plan).await {
-            Ok(true) => {
-                if let Some(mover) = self.work.moves.get_mut(&id) {
-                    mover.step = Some(step);
-                }
-            }
-            Ok(false) => self.move_over(step, id, Ok(false)),
-            Err(e) => self.move_over(step, id, Err(e)),
-        }
+        let begun = self.begin(id, to, None, Some(decided.layouts), decided.plan).await;
+        self.begun(step, id, begun);
     }
 
     /// Torrent `id`'s Place of its files at `to` (#358), decided on it as it is now: where each goes
@@ -811,7 +803,7 @@ impl Actor {
                     let (stop, copied) = (mover.stop.clone(), self.work.copied_tx.clone());
                     #[cfg(test)]
                     let gate = self.hooks.move_hold.gate.clone();
-                    self.work.move_tasks.spawn_blocking(move || {
+                    self.work.tasks.spawn_blocking(move || {
                         let between = || {
                             #[cfg(test)]
                             if let Some(gate) = &gate {
@@ -822,7 +814,7 @@ impl Actor {
                         let report = |done, total| {
                             let _ = copied.send((id, done, total));
                         };
-                        (id, Moved::Staged(moving::stage(&plan, report, &stop, &between)))
+                        TaskEnd::Move(id, Moved::Staged(moving::stage(&plan, report, &stop, &between)))
                     });
                 }
                 stages::Do::Stop => {
@@ -833,9 +825,9 @@ impl Actor {
                 stages::Do::Finish if landed => {
                     mover.task = Some(Task::Finish);
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
-                    self.work.move_tasks.spawn_blocking(move || {
+                    self.work.tasks.spawn_blocking(move || {
                         let copied = moving::copied_by_landing(&plan);
-                        (id, Moved::Finished(moving::remove_old(&plan, &trash, &progress), copied))
+                        TaskEnd::Move(id, Moved::Finished(moving::remove_old(&plan, &trash, &progress), copied))
                     });
                 }
                 stages::Do::Finish => {
@@ -843,7 +835,7 @@ impl Actor {
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
                     #[cfg(test)]
                     let gate = self.hooks.move_hold.finish_gate.clone();
-                    self.work.move_tasks.spawn_blocking(move || {
+                    self.work.tasks.spawn_blocking(move || {
                         let between = |_placed: &std::path::Path| {
                             #[cfg(test)]
                             if let Some(gate) = &gate {
@@ -851,13 +843,13 @@ impl Actor {
                             }
                             true
                         };
-                        (id, Moved::Landed(moving::land(&plan, &trash, &progress, &between)))
+                        TaskEnd::Move(id, Moved::Landed(moving::land(&plan, &trash, &progress, &between)))
                     });
                 }
                 stages::Do::Restore => {
                     mover.task = Some(Task::Restore);
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
-                    self.work.move_tasks.spawn_blocking(move || (id, Moved::Restored(moving::restore(&plan, &trash, &progress))));
+                    self.work.tasks.spawn_blocking(move || TaskEnd::Move(id, Moved::Restored(moving::restore(&plan, &trash, &progress))));
                 }
             }
         }
@@ -915,9 +907,9 @@ impl Actor {
                 };
                 mover.task = Some(Task::Finish);
                 let (trash, progress) = (self.trash.clone(), self.progress.clone());
-                self.work.move_tasks.spawn_blocking(move || {
+                self.work.tasks.spawn_blocking(move || {
                     moving::unland(&plan, &trash, &progress, &landed);
-                    (id, Moved::Unlanded(why))
+                    TaskEnd::Move(id, Moved::Unlanded(why))
                 });
                 return;
             }
@@ -1002,10 +994,11 @@ impl Actor {
         self.try_save()
     }
 
-    /// Torrent `id`'s move is over: as it was before, where its files are now, size-checked there
-    /// first, then added back to librqbit with the pieces it had. The Move's client hears how it
-    /// went: moved, or why not. A file of it not at its new path (taken by hand once the move was
-    /// past its point of no return) is the size check's: Missing files (ADR 0014).
+    /// Torrent `id`'s move is over: as it was before, where its files are now (its record says so
+    /// already: [`Actor::placed`]), size-checked there first, then added back to librqbit with the pieces
+    /// it had. The Move's client hears how it went: moved, or why not. A file of it not at its new path
+    /// (taken by hand once the move was past its point of no return) is the size check's: Missing files
+    /// (ADR 0014).
     async fn move_ended(&mut self, id: TorrentId) {
         let mover = self.work.moves.remove(&id).unwrap_or_default();
         let session = self.session_folder();
@@ -1014,19 +1007,6 @@ impl Actor {
         let kind = mover.step.as_ref().map_or(Kind::Move, StepOf::kind);
         let copied = mover.copied;
         let plan = torrent.record.moving.as_ref().map(|m| m.plan.clone());
-        // Where its files are: back where they were, or moved.
-        let at = plan.as_ref().map(|p| if matches!(stage, Stage::Restoring { .. }) { &p.from } else { &p.to });
-        if let Some(at) = at.and_then(|at| AbsolutePath::new(at.clone()).ok()) {
-            torrent.record.destination = at;
-        }
-        // And the name it has there: the one it had, or its new one.
-        if let Some(names) = torrent.record.moving.as_ref().and_then(|m| m.names.clone()) {
-            torrent.record.on_disk = if matches!(stage, Stage::Restoring { .. }) { names.was } else { names.now };
-        }
-        // And where its files are placed in its own folder (#358).
-        if let Some(layouts) = torrent.record.moving.as_ref().and_then(|m| m.layouts.clone()) {
-            torrent.record.layout = if matches!(stage, Stage::Restoring { .. }) { layouts.was } else { layouts.now };
-        }
         let indices: Vec<usize> = plan.iter().flat_map(|p| p.items.iter().map(|i| i.index)).collect();
         let answer = match stage {
             Stage::Restoring { why } => Err(Failure::torrent(id, not_done(&torrent.record, kind, &indices)(why.clone()))),
@@ -1116,9 +1096,7 @@ impl Actor {
             Some(_) | None => None,
         };
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        let before = torrent.lifecycle.phase.clone();
-        torrent.lifecycle =
-            lifecycle::decide(&torrent.lifecycle, &moved(stages::Event::Ended { here, left: left.clone() })).expect("never refused");
+        let before = torrent.observed(Observation::Move(stages::Event::Ended { here, left: left.clone() }));
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         torrent.keep_had();
         self.save();
@@ -1200,7 +1178,7 @@ impl Actor {
 
     /// Whether a move is under way: the stop waits for it.
     pub(super) fn moving(&self) -> bool {
-        !self.work.move_tasks.is_empty() || self.torrents.values().any(|t| matches!(t.lifecycle.phase, Phase::Moving { .. }))
+        self.torrents.values().any(|t| matches!(t.lifecycle.phase, Phase::Moving { .. }))
     }
 }
 

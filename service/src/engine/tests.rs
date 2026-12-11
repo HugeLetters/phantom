@@ -5633,19 +5633,15 @@ async fn a_part_that_cannot_be_kept_stops_the_torrent_with_an_error() {
     engine.stop().await;
 }
 
-/// An older build's `undo-parts/` is deleted at the first start, read by nothing; a log of kept parts
-/// that can't be read goes too.
+/// A log of kept parts that can't be read is deleted at a start.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_older_builds_parts_and_a_damaged_log_are_deleted_at_a_start() {
+async fn a_damaged_log_of_kept_parts_is_deleted_at_a_start() {
     let dir = temp();
     let data = dir.path().join("data");
-    std::fs::create_dir_all(data.join("undo-parts/abc/0")).unwrap();
-    std::fs::write(data.join("undo-parts/abc/0/0"), [1; 4]).unwrap();
     let damaged = super::parts::dir(&data).join("abc");
     std::fs::create_dir_all(&damaged).unwrap();
     std::fs::write(damaged.join("0"), b"not a log").unwrap();
     let engine = engine(dir.path()).await;
-    assert!(!data.join("undo-parts").exists());
     assert!(!damaged.join("0").exists());
     engine.stop().await;
 }
@@ -6026,6 +6022,23 @@ fn default_unavailable(engine: &Engine) -> Option<proto::Unavailable> {
     engine.snapshot.borrow().for_client(&[], &[], None).default_destination_unavailable
 }
 
+/// Every snapshot says while it's hard to reach, and why; a connection in doesn't make one (#9).
+#[tokio::test(flavor = "multi_thread")]
+async fn hard_to_reach_shows_in_the_snapshots_while_it_is() {
+    let dir = temp();
+    let trash = super::trash::into(dir.path().join("trash"), Default::default(), Default::default());
+    let engine = engine_with_trash(dir.path(), SIZE_CHECK_EVERY, trash).await;
+    let (reach, told) = tokio::sync::watch::channel(proto::Reach::Unknown);
+    tokio::spawn(super::tell_hard_to_reach(told, engine.actor.downgrade()));
+    let said = || engine.snapshot.borrow().for_client(&[], &[], None).hard_to_reach;
+
+    let cause = proto::HardToReach::NoRouter;
+    reach.send_replace(proto::Reach::Hard { cause });
+    assert!(eventually(10, || said() == Some(cause)).await, "hard to reach");
+    reach.send_replace(proto::Reach::Reachable { last: std::time::SystemTime::now() });
+    assert!(eventually(10, || said().is_none()).await, "reachable");
+}
+
 /// The default destination is watched as a torrent's is (#209): every snapshot says why it can't
 /// be reached, as it changes: gone when its folder is (the stand-in for a drive that's unplugged),
 /// not once it's back, and none for a folder that's never set or no longer the default.
@@ -6281,6 +6294,7 @@ mod renaming;
 mod resume_changed;
 mod start;
 mod stop_adds;
+mod streaming;
 mod stubs;
 mod undo_place;
 mod undo_priority;

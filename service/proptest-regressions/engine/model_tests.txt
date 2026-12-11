@@ -5,5 +5,3 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc b3f1a6c1b9ef764c5ef58532da6263fcf9d3e4e9b64682332bf3da00af63d3d0 # shrinks to (initial_state, transitions, seen_counter) = (Model { disk: [[Valid, Valid, Valid], [Valid, Valid, Valid]], unavailable: [false, false], torrents: {}, next_id: 0, answer: None, in_trash: [], next_item: 0, undo: [], presses: 0, writes: [[0, 0, 0], [0, 0, 0]], refusing: None, checks_held: false, held: false, pending: [], came: [], aborts: [], behind: [], trail: [], moved: {}, taken: {}, folder: [true, true], mine: [false, false], litter: [false, false], elsewhere: [false, false] }, [Add { pack: Some(0), paused: false }, HoldTrash, ReleaseTrash, EmptyTrash, Overwrite { pack: 0, file: 0 }, Move(0)], None)
-cc ff958ac98f33503b55c5f945d350cd22a5d7dd1b92f521fb31f9baf96c6741d6 # #663: Add, DeleteFile, Kill, Overwrite: a file replaced by hand after a crash, its torrent Missing files
-cc 41481aedacdd08b428a55c89d085fae9576afb8d7c3501d56b0d9234c9fe1c0a # shrinks to an Off file open with none had, deleted by hand, set Normal while checks are held (#699)

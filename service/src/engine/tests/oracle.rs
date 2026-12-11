@@ -7,6 +7,8 @@
 //!   and no press. Whatever else happened, once the person took their own files away it's complete
 //!   again with a few presses, never stuck.
 //!
+//! Its files are being streamed all along ([`World::play`]).
+//!
 //! What's known to fail is [`KNOWN_OPEN`], each with a named, ignored case below. A gate PR that closes
 //! one deletes its entry and moves its cases out of `open!`, to pass: those whose failure ends with
 //! `open: [its why]` (run them with `--ignored`). A class holds from what led to it until the torrent
@@ -23,7 +25,8 @@ use proptest::test_runner::TestRunner;
 
 use super::*;
 
-const NAMES: [&str; 3] = ["a.bin", "b.bin", "c.bin"];
+/// Videos: each step, a player streams them (#126).
+const NAMES: [&str; 3] = ["a.mkv", "b.mkv", "c.mkv"];
 /// Pieces 1 and 3 are shared by two files.
 const SIZES: [usize; 3] = [24576, 36864, 28672];
 /// How many sequences run at once.
@@ -54,7 +57,7 @@ enum Kind {
     OnePiece,
     /// The torrent's own, cut off after a piece.
     Cut,
-    /// The same size: the torrent's own up to where `Cut` cuts, the person's after. In `b.bin`, one
+    /// The same size: the torrent's own up to where `Cut` cuts, the person's after. In `b.mkv`, one
     /// shared range is the torrent's and the other the person's (#621).
     Filled,
     /// A copy of the torrent's own.
@@ -382,7 +385,7 @@ enum Step {
     Do(Do),
     /// `1`, while it's under way.
     During(Do, By),
-    /// Another torrent, one file of it at b.bin's path.
+    /// Another torrent, one file of it at b.mkv's path.
     AddOther,
     Restart,
     Crash,
@@ -1370,7 +1373,24 @@ impl World {
         }
     }
 
+    /// Streams each of its files, from now until the engine ends it (#126): reading them changes nothing
+    /// that's judged, whatever is done meanwhile.
+    fn play(&self) {
+        let Some(id) = self.id else { return };
+        for file in 0..NAMES.len() {
+            let source = self.engine().stream_later(id, file);
+            tokio::spawn(async move {
+                if let Ok(Some(source)) = source.await {
+                    let len = source.len;
+                    let mut reading = source.read(0..len);
+                    while std::future::poll_fn(|cx| reading.poll(cx)).await.is_some() {}
+                }
+            });
+        }
+    }
+
     async fn step(&mut self, step: Step) {
+        self.play();
         match step {
             Step::By(by) => self.by(by).await,
             Step::Do(what) => self.did(what, None).await,
@@ -2077,8 +2097,8 @@ async fn a_drive_back_keeps_a_file_put_where_one_was_missing() {
 }
 
 /// Found by this test at 256 cases (#374, gate PR 6): a person's file of one matching piece put at
-/// b.bin's path while the service was down, a crash. The start checks it in full, as it isn't the file
-/// noted; the bar it must clear is what was had of b.bin, read from the saved pieces before they go
+/// b.mkv's path while the service was down, a crash. The start checks it in full, as it isn't the file
+/// noted; the bar it must clear is what was had of b.mkv, read from the saved pieces before they go
 /// (no phase change shows a start's check), so one piece isn't enough, and nothing writes into it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_file_of_one_piece_put_while_stopped_isnt_taken_at_the_start() {
@@ -2132,13 +2152,13 @@ async fn a_persons_one_piece_file_put_after_a_move_onto_a_longer_one_isnt_writte
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, true).await;
 }
 
-/// #723, found by this test: a person's b.bin holding the torrent's own bytes but cut short in the piece
-/// it shares with c.bin, put as c.bin is set Off while the torrent is whole. c.bin then goes and its
+/// #723, found by this test: a person's b.mkv holding the torrent's own bytes but cut short in the piece
+/// it shares with c.mkv, put as c.mkv is set Off while the torrent is whole. c.mkv then goes and its
 /// pieces are let go of, the shared one too, and a longer file is put at its path. The restart's check
-/// of b.bin took it for the torrent's, as it held every piece then had of it, and the shared piece,
-/// downloaded again, was written into it. Now b.bin is the torrent's by what it holds (a half file). Not
-/// with the person's bytes after the cut (`Filled`): a piece with a block of zeros (c.bin's part, gone)
-/// isn't downloaded yet, whatever b.bin holds in it (ADR 0015, Q1's cost), so it's no longer told apart.
+/// of b.mkv took it for the torrent's, as it held every piece then had of it, and the shared piece,
+/// downloaded again, was written into it. Now b.mkv is the torrent's by what it holds (a half file). Not
+/// with the person's bytes after the cut (`Filled`): a piece with a block of zeros (c.mkv's part, gone)
+/// isn't downloaded yet, whatever b.mkv holds in it (ADR 0015, Q1's cost), so it's no longer told apart.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_file_put_as_its_neighbour_is_set_off_isnt_written_once_their_shared_piece_goes() {
     let cases = [Cut].into_iter().flat_map(|kind| {
@@ -2156,7 +2176,7 @@ async fn a_persons_file_put_as_its_neighbour_is_set_off_isnt_written_once_their_
     });
     strictly(cases).await;
 }
-/// #621: `b.bin` a hard link to the torrent's own bytes, read only; the pieces it shares with its
+/// #621: `b.mkv` a hard link to the torrent's own bytes, read only; the pieces it shares with its
 /// neighbours, written as they download, are kept aside. The person's file put at its path, a check
 /// read those kept bytes over it and took it for the torrent's, and they were written into it.
 #[tokio::test(flavor = "multi_thread")]
@@ -2243,13 +2263,13 @@ async fn a_persons_file_a_delete_took_stays_relocated_through_a_move_that_leaves
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
 }
 
-/// #768, found by this test: a person's cut-short c.bin put where the whole torrent's was, a crash
+/// #768, found by this test: a person's cut-short c.mkv put where the whole torrent's was, a crash
 /// (Missing files, never checked); a Delete, which takes the whole folder, undone while the person
-/// puts a longer b.bin. The files changed since they were kept aside, so the undo's add checked them
+/// puts a longer b.mkv. The files changed since they were kept aside, so the undo's add checked them
 /// in full, with no bar: the record, out of librqbit, kept no piece as had (its pieces are kept only as
-/// its phase changes), and the stash's, which had them all, were forgotten unread. One piece of c.bin
+/// its phase changes), and the stash's, which had them all, were forgotten unread. One piece of c.mkv
 /// was enough where none was had: it was noted the torrent's, and grown to its full length once
-/// b.bin was emptied and the service restarted.
+/// b.mkv was emptied and the service restarted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_cut_file_isnt_grown_after_a_delete_undone_and_a_restart() {
     let steps = vec![
@@ -2270,9 +2290,9 @@ async fn a_persons_cut_file_isnt_grown_after_a_delete_undone_and_a_restart() {
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: true, paused: false, before: None, steps }, WIDTH)).await;
 }
 
-/// #813, found by this test: a person's a.bin put over the torrent's while it runs (replaced by hand),
-/// set Off, the rest downloaded; then a person's b.bin put at its path during a Move, which goes
-/// back. b.bin's note had followed it to whatever was at its path once the move was back, the
+/// #813, found by this test: a person's a.mkv put over the torrent's while it runs (replaced by hand),
+/// set Off, the rest downloaded; then a person's b.mkv put at its path during a Move, which goes
+/// back. b.mkv's note had followed it to whatever was at its path once the move was back, the
 /// person's file, which was written as the torrent's; it's Files don't match now.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_file_put_at_a_moving_files_path_is_never_written() {
@@ -2288,7 +2308,7 @@ async fn a_persons_file_put_at_a_moving_files_path_is_never_written() {
     strictly(std::iter::repeat_n(Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, WIDTH)).await;
 }
 
-/// #764, found by this test: a person's cut-short a.bin put while the service was down after a
+/// #764, found by this test: a person's cut-short a.mkv put while the service was down after a
 /// crash, then the drive gone and back, and a Check.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_cut_file_put_before_a_crash_isnt_grown_once_the_drive_is_back() {
@@ -2321,9 +2341,9 @@ async fn a_move_then_the_folder_renamed_back() {
     World::run(&Peers::start().await, &Case { start: Start::Nothing, peer: false, paused: false, before: None, steps }, true).await;
 }
 
-/// #858, found by this test: a person's one-piece a.bin put where the torrent's was missing; the
-/// drive gone and back, and a crash as it comes back; then a Move to Trash of c.bin, undone while the
-/// person puts an equal c.bin at its path.
+/// #858, found by this test: a person's one-piece a.mkv put where the torrent's was missing; the
+/// drive gone and back, and a crash as it comes back; then a Move to Trash of c.mkv, undone while the
+/// person puts an equal c.mkv at its path.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_persons_one_piece_file_put_where_one_was_missing_isnt_written_after_a_drive_back_a_crash_and_an_undo() {
     let steps = vec![
