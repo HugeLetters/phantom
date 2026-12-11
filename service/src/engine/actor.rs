@@ -254,6 +254,9 @@ pub(super) struct Actor {
     pub(super) size_checks: u64,
     /// Polls of librqbit run so far, for tests to wait on one.
     pub(super) polls: u64,
+    /// Size checks made so far, whoever asked ([`Actor::size_checked`]), for tests of what asks.
+    #[cfg(test)]
+    pub(super) looked: std::sync::atomic::AtomicU64,
     /// Reports of the watcher (or of a refused add) handled so far, for tests to wait on one.
     pub(super) changes_seen: u64,
     /// Reports of the probes of disks and of the default folder handled so far, for tests to wait on.
@@ -581,6 +584,8 @@ impl Actor {
             progress,
             size_checks: 0,
             polls: 0,
+            #[cfg(test)]
+            looked: std::sync::atomic::AtomicU64::new(0),
             changes_seen: 0,
             probes_reported: 0,
             add_into,
@@ -1340,10 +1345,15 @@ impl Actor {
             }
             self.carry_out(id).await?;
             let moved = self.torrents.get(&id).is_some_and(|t| t.lifecycle.phase != before);
-            // Ends: a size check decided on the files as they are leaves the phase as it is.
+            // Ends: a size check decided on the files as they are leaves the phase as it is, so one
+            // is made only if the phase moved (at every poll of every torrent, it would cost a
+            // `read_dir` and a stat per file for nothing).
+            if !moved {
+                return Ok(());
+            }
             match self.size_checked(id) {
-                Some(seen) if moved => event = Event::Observed(seen),
-                _ => return Ok(()),
+                Some(seen) => event = Event::Observed(seen),
+                None => return Ok(()),
             }
         }
     }
@@ -2057,6 +2067,8 @@ impl Actor {
     /// getting as they are on disk. Not its files while librqbit checks them, which it's writing
     /// then (restoring a torrent makes its missing files again); nothing without info.
     fn size_checked(&self, id: TorrentId) -> Option<Observation> {
+        #[cfg(test)]
+        self.looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let torrent = self.torrents.get(&id)?;
         let info = torrent.record.info.as_ref()?;
         // Not its files while librqbit checks them, nor while Replace trashes them and makes them
@@ -2262,9 +2274,23 @@ impl Actor {
     }
 
     async fn poll_librqbit(&mut self) {
+        self.feel_drives();
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
             self.poll_torrent(id).await;
+        }
+    }
+
+    /// Asks each destination's drive one question at every poll, `stat` of the folder: a drive that
+    /// stops answering is found silent, and its 10 s begin ([`drives`]), within a poll, as they did
+    /// when each poll size-checked every torrent (#835). The size checks of every 5 s decide what's seen
+    /// of it; only what they hold up is the same.
+    fn feel_drives(&self) {
+        let destinations: BTreeSet<_> =
+            self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| t.record.destination.clone()).collect();
+        for destination in destinations {
+            let at = destination.clone();
+            let _ = drives::ask(&destination, move || files::feel(&at));
         }
     }
 

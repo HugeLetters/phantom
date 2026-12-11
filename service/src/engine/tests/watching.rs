@@ -96,6 +96,43 @@ async fn a_torrents_own_folder_made_again_is_watched_as_it_appears() {
     engine.stop().await;
 }
 
+/// A poll of a torrent that stays as it is looks at no file (#927): the size check it would make
+/// is thrown away unless the phase moved, and costs a `read_dir` and a stat per file, twice a
+/// second per torrent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_that_moves_nothing_size_checks_nothing() {
+    let dir = temp();
+    let (engine, _) = watched_pack(dir.path()).await;
+    let looked = || engine.inspect(|a| a.looked.load(std::sync::atomic::Ordering::SeqCst));
+    polls(&engine, 1).await;
+    let before = looked().await;
+    polls(&engine, 4).await;
+    assert_eq!(looked().await, before, "four polls of a Seeding torrent size-checked it");
+    engine.stop().await;
+}
+
+/// A drive that stops answering is found by the next poll, not the size check after it (#835): the
+/// seconds it's silent before its torrents' destination is unavailable (rule 3) begin there, as they did
+/// when every poll size-checked every torrent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_finds_a_drive_that_stops_answering() {
+    let dir = temp();
+    let (engine, _) = watched_pack(dir.path()).await;
+    let patience = super::super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    // Size checks are an hour apart: only a poll asks the drive.
+    let stall = stalled(&dir.path().join("downloads"), patience).await;
+    for _ in 0..2000 {
+        if stall.waited_out() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(stall.waited_out(), 1, "the poll's question was held up");
+    assert_eq!(stall.outside(), 0, "every stat of the drive on its own thread");
+    drop(stall);
+    engine.stop().await;
+}
+
 /// What the watcher watches follows the torrents: each destination one level deep and each own
 /// folder recursively, a torrent of one file only its destination; a Rename and a Move change
 /// them, a Remove drops them. The regular size check hands the set over, and the folder a Move
