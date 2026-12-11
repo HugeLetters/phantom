@@ -98,6 +98,22 @@ async fn files_that_may_only_be_read_are_checked_and_seeded() {
     engine.stop().await;
 }
 
+/// #1157: a read-only drive's torrent is checked and seeded.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_on_a_read_only_drive_is_checked_and_seeded() {
+    let dir = temp();
+    let disk = super::SmallDisk::new(dir.path());
+    let source = complete_torrent(&disk.mount).await;
+    let disk = disk.read_only(dir.path());
+    assert!(std::fs::write(disk.mount.join("x"), "").is_err(), "read-only");
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &disk.mount.join("downloads"), source, false).await.unwrap().id;
+    until(&engine, id, |s| matches!(s, Status::Seeding | Status::Error { .. })).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding);
+    engine.stop().await;
+}
+
 /// A file longer than the torrent's (#903) and one with another name too (a hard link) that isn't
 /// whole (#374, the hard-link rule) don't match: Files don't match, after Check and Resume too, and
 /// neither is written. One whole with another name seeds.
