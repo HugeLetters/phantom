@@ -1990,7 +1990,7 @@ pub enum TorrentFailure {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Unavailable {
-    /// A drive under `/Volumes` isn't mounted.
+    /// Its drive isn't mounted: one under `/Volumes`, or on Linux at a mount point.
     DriveNotConnected {
         name: String,
     },

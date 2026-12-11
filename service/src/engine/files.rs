@@ -63,6 +63,7 @@ use super::notes::{self, Identity, Note};
 pub use super::storage::At;
 use super::storage::{Layout, Storage};
 use crate::platform::fs::{self, MetadataExt};
+use crate::platform::{self, Drive};
 
 /// Size-checks `files` now: each, and what's at its path, and what its note in `notes` says of it
 /// (#374); `shared`, each one's bytes in pieces it shares with other files, by index.
@@ -174,7 +175,7 @@ pub fn sight(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::d
     reason = "io::ErrorKind is non-exhaustive, with dozens of kinds; every one but those named means the folder can't be opened"
 )]
 pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
-    if let Some(name) = disconnected_drive(destination) {
+    if let Some(Drive { name, .. }) = platform::drive(destination).filter(|drive| !drive.connected) {
         return Some(Unavailable::DriveNotConnected { name });
     }
     let path = destination.to_owned();
@@ -188,33 +189,6 @@ pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
             _ => Unavailable::CantOpen { path },
         }),
     }
-}
-
-/// The drive's name, if `path` is on a drive under `/Volumes` that isn't mounted.
-fn disconnected_drive(path: &Path) -> Option<String> {
-    drive(path).filter(|(_, mounted)| !mounted).map(|(name, _)| name)
-}
-
-/// The drive's name, if `path` is on a drive under `/Volumes`, and whether it's mounted: it isn't
-/// when nothing is at `/Volumes/<name>`, or only a folder of the internal disk (a mounted drive is
-/// another device). `/Volumes/Macintosh HD` is a link to `/`, so it's always there.
-fn drive(path: &Path) -> Option<(String, bool)> {
-    use std::path::Component::{Normal, RootDir};
-    let mut parts = path.components();
-    let (Some(RootDir), Some(Normal(volumes)), Some(Normal(name))) = (parts.next(), parts.next(), parts.next()) else {
-        return None;
-    };
-    if volumes != "Volumes" {
-        return None;
-    }
-    let root = Path::new("/Volumes");
-    let mounted = match (fs::metadata(root), fs::symlink_metadata(root.join(name))) {
-        (_, Ok(m)) if m.file_type().is_symlink() => true,
-        // A plain folder left at /Volumes/<name> would shadow the mount: only another device is it.
-        (Ok(volumes), Ok(drive)) => drive.dev() != volumes.dev(),
-        _ => false,
-    };
-    Some((name.to_string_lossy().into_owned(), mounted))
 }
 
 /// Phantom's storage for librqbit ([`Files`]), each add's ([`Guard::for_add`]), which knows the
@@ -617,7 +591,7 @@ impl TorrentStorage for Guarded {
 pub fn init_in(destination: &Path, init: &mut dyn FnMut() -> Result<()>) -> Result<bool> {
     let Some(before) = folder(destination) else { return Ok(false) };
     let made = init();
-    if made_again(before, folder(destination), || drive(destination).is_some_and(|(_, mounted)| mounted)) {
+    if made_again(before, folder(destination), || platform::drive(destination).is_some_and(|drive| drive.connected)) {
         return Ok(false);
     }
     made.map(|()| true)
@@ -1255,14 +1229,15 @@ mod tests {
         std::fs::write(&file, b"").unwrap();
         assert_eq!(unavailable(&file), Some(Unavailable::NotAFolder { path: file.clone() }));
 
-        let drive = &abs(Path::new("/Volumes/Phantom test drive that isn't there/Torrents"));
+        let drives = if cfg!(target_os = "macos") { "/Volumes" } else { "/run/media/me" };
+        let drive = &abs(&Path::new(drives).join("Phantom test drive that isn't there/Torrents"));
         let name = "Phantom test drive that isn't there".to_owned();
         assert_eq!(unavailable(drive), Some(Unavailable::DriveNotConnected { name }));
         assert!(!drive.parent().unwrap().exists(), "and nothing was made");
         // macOS only: its internal disk is linked at `/Volumes/Macintosh HD`.
         #[cfg(target_os = "macos")]
         assert_eq!(unavailable(&abs(Path::new("/Volumes/Macintosh HD/tmp"))), None, "the internal disk, by its link");
-        assert_eq!(disconnected_drive(Path::new("/Users/x/Volumes/y")), None);
+        assert!(platform::drive(Path::new("/Users/x/Volumes/y")).is_none());
     }
 
     #[test]

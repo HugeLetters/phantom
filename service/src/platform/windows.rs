@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use proto::KeptWhy;
 
-use super::{Fs, Hold, Interface};
+use super::{Drive, Fs, Hold, Interface};
 
 fn unsupported(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, format!("unsupported on Windows: {what}"))
@@ -28,6 +28,15 @@ pub fn release(assertion: Assertion) -> Result<()> {
 }
 
 pub fn disk(_folder: &Path) -> Option<Fs> {
+    None
+}
+
+/// No drive is told from another.
+pub fn drive_at(_path: &Path) -> Option<PathBuf> {
+    None
+}
+
+pub fn drive(_path: &Path) -> Option<Drive> {
     None
 }
 

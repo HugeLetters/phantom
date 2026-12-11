@@ -107,7 +107,7 @@ never blocks it; one that takes too long is stalled, and its answer is unknown.
 _Avoid_: look
 
 **Silent drive**:
-A drive (a destination, or under `/Volumes` the volume it's on) that hasn't answered a stat or read
+A drive (what's mounted where a destination is, or on the system's own disk the destination itself) that hasn't answered a stat or read
 within 2 s (#835). Each drive's stats and reads run on a thread of its own, and the actor waits at
 most that long for one; then it asks the drive nothing more, every question answered "silent" at
 once, until the stuck one returns. A size check holds what it last found meanwhile; silent for 10 s,
