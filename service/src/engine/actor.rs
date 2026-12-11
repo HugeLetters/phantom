@@ -2553,6 +2553,8 @@ impl Actor {
     /// was, or waiting with what's left. Its step is done with what moved, or gone if nothing did.
     /// The client hears which; one an Undo aborted hears it was undone, and what moved is put back.
     async fn trashed(&mut self, id: TorrentId, carried: trash::Carried, planned: usize) {
+        // Its reports come before its end: one handled later, the torrent back by an Undo, would say it's gone.
+        self.went_so_far(());
         let Some(Deleting { seq, .. }) = self.work.deletes.remove(&id) else { return };
         let trash::Carried { moved: went, kept } = carried;
         for item in went {
