@@ -2212,6 +2212,11 @@ async fn index_of(engine: &Engine, id: u64, path: &str) -> usize {
     engine.details(id).await.unwrap().files.iter().find(|f| f.path == Path::new(path)).unwrap().index
 }
 
+/// Where torrent `id`'s stub of its file `index` is (rule 6).
+async fn stub_of(engine: &Engine, id: u64, index: usize) -> PathBuf {
+    engine.inspect(move |a| a.torrents[&id].record.stub_path(index)).await.expect("a file of a torrent with info")
+}
+
 /// How many times `id` was added to librqbit, to tell an add again (a check) from the same torrent.
 async fn librqbit_torrent(engine: &Engine, id: u64) -> u32 {
     engine.inspect(move |actor| actor.torrents[&id].added).await
@@ -3892,8 +3897,7 @@ async fn a_file_set_off_and_deleted_comes_back_only_as_the_stub_of_a_piece_it_sh
 
     assert_eq!(std::fs::read(downloads.join(getting)).unwrap(), std::fs::read(seeded.join(getting)).unwrap(), "downloaded");
     assert!(!downloads.join(off).exists(), "nothing at its path");
-    let hash = find(&engine, id).await.info_hash;
-    let stub = std::fs::read(dir.path().join("downloads/.phantom").join(&hash).join(off)).unwrap();
+    let stub = std::fs::read(stub_of(&engine, id, 0).await).unwrap();
     assert_eq!(stub.len(), LEN, "of its length");
     assert!(stub[..PIECE].iter().all(|&b| b == 0), "nothing of its own piece");
     assert_eq!(stub[PIECE..], off_bytes[PIECE..], "the part of the piece it shares");
@@ -5840,9 +5844,8 @@ async fn the_undo_of_a_move_to_trash_puts_the_old_file_back_and_drops_its_stub()
         }
         engine.command(id, TorrentCommand::Resume).await.unwrap();
         wait_for(&engine, id, Status::Seeding).await;
-        let hash = find(&engine, id).await.info_hash;
         let phantoms = dir.path().join("downloads/.phantom");
-        let stub = phantoms.join(&hash).join(files[0].path.file_name().unwrap());
+        let stub = stub_of(&engine, id, 0).await;
         assert!(!first.exists() && stub.exists(), "restart {restart}: its stub holds the piece it shares");
         assert_eq!(std::fs::read(&second).unwrap().len(), 24576, "the other file is complete");
         let stayed = stayed_of(engine.undo().await);
@@ -5937,11 +5940,7 @@ async fn a_file_back_from_the_trash_is_the_torrents_again() {
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     assert_eq!(std::fs::read(&second).unwrap().len(), 24576);
-    let hash = find(&engine, id).await.info_hash;
-    assert!(
-        dir.path().join("downloads/.phantom").join(hash).join(files[0].path.file_name().unwrap()).exists(),
-        "a stub of the first, for the piece it shares"
-    );
+    assert!(stub_of(&engine, id, 0).await.exists(), "a stub of the first, for the piece it shares");
     assert!(!first.exists(), "nothing at its path");
     engine.stop().await;
 }
@@ -5974,8 +5973,7 @@ async fn a_file_in_the_trash_set_normal_again_is_got_again_at_its_path() {
     );
     // The let-go forgot the piece it shares with the second file, which is got again: its part of
     // it goes into its stub, holding none of the first's own piece, and nothing is at its path.
-    let hash = find(&engine, id).await.info_hash;
-    let stub = dir.path().join("downloads/.phantom").join(hash).join(files[0].path.file_name().unwrap());
+    let stub = stub_of(&engine, id, 0).await;
     let started = std::time::Instant::now();
     while !std::fs::read(&stub).is_ok_and(|b| b.len() == before.len() && b[16384..] == before[16384..]) {
         assert!(started.elapsed() < Duration::from_secs(10), "the shared piece is got again");

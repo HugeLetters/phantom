@@ -43,6 +43,8 @@ const FILE: &str = "records.db";
 /// Phantom's folder in a destination: the stubs, and any other file of Phantom's own beside the
 /// torrent's ([`Record::phantom_folder`]). Never in a torrent's own folder.
 pub const PHANTOM: &str = ".phantom";
+/// The folder of a torrent's stubs in its Phantom's folder ([`Record::stub_path`]).
+pub const STUBS: &str = "stubs";
 /// A database that couldn't be read, kept as it was (with a number when one is there already).
 const INVALID: &str = "records.invalid";
 /// What rows whose record can't be read are kept in, with a number if one was kept before.
@@ -660,11 +662,13 @@ impl Record {
         Some(self.destination.join(PHANTOM).join(&self.info_hash))
     }
 
-    /// File `index`'s stub in Phantom's folder: its info's path inside it ([`Record::info_path`]), wherever
-    /// the file is placed in the torrent's own folder: a stub is Phantom's own and never moves with it.
+    /// File `index`'s stub in Phantom's folder: `stubs/<index>` in it, whatever the file is called and
+    /// wherever it's placed in the torrent's own folder. Digits only, so any drive holds the name as it
+    /// is, and no two of a torrent's stubs clash where a drive treats two names as one. A stub is
+    /// Phantom's own and never moves with the file.
     pub fn stub_path(&self, index: usize) -> Option<PathBuf> {
-        let f = self.info.as_ref()?.files.get(index)?;
-        Some(self.phantom_folder()?.join(self.info_path(f)))
+        self.info.as_ref()?.files.get(index)?;
+        Some(self.phantom_folder()?.join(STUBS).join(index.to_string()))
     }
 
     /// Each stubbed file's stub, by index ([`Record::stub_path`]).
@@ -1286,9 +1290,9 @@ mod tests {
     }
 
     /// A file placed by Move to Folder… or Rename… (#358) is at its place wherever the record names a
-    /// file's path, saved and loaded back with it; its stub, Phantom's own, stays at its info's path.
+    /// file's path, saved and loaded back with it; its stub, Phantom's own, stays under its index.
     #[test]
-    fn a_placed_file_is_at_its_place_and_its_stub_at_its_info_path() {
+    fn a_placed_file_is_at_its_place_and_its_stub_under_its_index() {
         let dir = tempfile::tempdir().unwrap();
         let Loaded { mut store, .. } = load(dir.path());
         let mut record = record(&mut store, &torrent(), Wants::Run);
@@ -1298,7 +1302,7 @@ mod tests {
         let record = load(dir.path()).records.remove(0);
         let pack = Path::new("/tmp/x/pack");
         assert_eq!(record.own_paths(), [pack.join("a.bin"), pack.join("Season 1/b.bin")]);
-        let stub = Path::new("/tmp/x/.phantom").join(&record.info_hash).join("b.bin");
+        let stub = Path::new("/tmp/x/.phantom").join(&record.info_hash).join("stubs/1");
         assert_eq!(record.stub_path(1), Some(stub.clone()));
         assert_eq!(record.paths(), [pack.join("a.bin"), stub]);
     }

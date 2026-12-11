@@ -5,7 +5,7 @@
 //! piece it can't read, so the torrent is taken out of librqbit and added back without the pieces it
 //! can't serve. Its peers drop once, and connect again.
 //!
-//! Such a file's torrent's file becomes a **stub** in Phantom's folder ([`Record::stub_path`]): librqbit
+//! Such a file's torrent's file becomes a **stub** in Phantom's folder, under its index ([`Record::stub_path`]): librqbit
 //! reads and writes the stub, so its part of a piece it shares with a file the torrent gets is
 //! downloaded there, and the person's file is never touched. A file changed since noted is read first,
 //! off the actor ([`OffRead`], memory only): the pieces of it that still hash stay had (copied into its

@@ -158,7 +158,8 @@ _Avoid_: hidden folder, cache, temp folder
 
 **Stub**:
 A file set Off whose own file isn't the torrent's (changed since Phantom noted it, gone, or never
-there) has its torrent's file in Phantom's folder instead, at the same path inside it: the stub. It
+there) has its torrent's file in Phantom's folder instead, named by its number in the torrent
+(`stubs/<index>`), so any drive holds it and no two clash: the stub. It
 holds only what the torrent needs of that file: its part of a piece it shares with a file set Normal
 (downloaded into it), and the pieces of the person's file that still matched as it was made (copied,
 the rest a hole). It's the torrent's own, noted as any: a Move carries it and a Delete takes it. The
@@ -169,7 +170,7 @@ _Avoid_: placeholder, part file, sliver file
 A torrent's file that Move to Folder… or Rename… put somewhere else inside the torrent's own folder
 (#358). Phantom reads, writes, checks and lists it there, and peers still see the torrent's own layout.
 Its place is relative to the torrent's own folder, so a Move or Rename of the torrent carries it along.
-Its stub, if it has one, stays at its info's path in Phantom's folder.
+Its stub, if it has one, stays where it was in Phantom's folder.
 _Avoid_: renamed file, mapped file
 **Move to Trash**:
 Set the chosen files of a torrent that are on disk to Off, then move them to the Trash (⌘⌫ with

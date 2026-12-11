@@ -48,11 +48,6 @@ async fn pack(dir: &Path) -> Pack {
     Pack { _seeder: seeder, engine, id, readme: ir, chapter: ic, bytes: (readme, chapter), hash }
 }
 
-/// README.txt's stub in the pack's Phantom's folder.
-fn stub(dir: &Path, hash: &str) -> PathBuf {
-    dir.join("downloads/.phantom").join(hash).join("README.txt")
-}
-
 /// The torrent's stubbed files, by index.
 async fn stubs(engine: &Engine, id: u64) -> BTreeSet<usize> {
     engine.inspect(move |a| a.torrents[&id].record.stubs.clone()).await
@@ -88,10 +83,10 @@ async fn until_stubbed(engine: &Engine, id: u64, index: usize) {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_off_file_edited_beside_a_wanted_one_gets_a_stub_and_the_torrent_seeds() {
     let dir = temp();
-    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
+    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), .. } = pack(dir.path()).await;
     std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
     until_stubbed(&engine, id, readme).await;
-    until_sliver(&stub(dir.path(), &hash), &torrents[..SLIVER]).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     wait_for(&engine, id, Status::Seeding).await;
     engine.command(id, TorrentCommand::Check).await.unwrap();
     until(&engine, id, |s| !matches!(s, Status::Checking)).await;
@@ -135,10 +130,10 @@ async fn a_shared_piece_counts_against_the_file_that_changed_since_noted() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_off_file_in_the_trash_gets_a_stub_and_its_undo_drops_it() {
     let dir = temp();
-    let Pack { _seeder: _kept, engine, id, readme, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
+    let Pack { _seeder: _kept, engine, id, readme, bytes: (torrents, _), .. } = pack(dir.path()).await;
     engine.command(id, TorrentCommand::TrashFiles { files: vec![readme] }).await.unwrap();
     until_stubbed(&engine, id, readme).await;
-    until_sliver(&stub(dir.path(), &hash), &torrents[..SLIVER]).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     wait_for(&engine, id, Status::Seeding).await;
     assert!(!file(dir.path(), "README.txt").exists(), "nothing made at its path");
     engine.undo().await.unwrap();
@@ -170,8 +165,7 @@ async fn an_off_file_never_on_disk_gets_its_sliver_in_a_stub() {
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     until_stubbed(&engine, id, ir).await;
-    let hash = find(&engine, id).await.info_hash;
-    until_sliver(&stub(dir.path(), &hash), &readme[..SLIVER]).await;
+    until_sliver(&stub_of(&engine, id, ir).await, &readme[..SLIVER]).await;
     assert!(!file(dir.path(), "README.txt").exists(), "an Off file never appears at its path");
     engine.stop().await;
 }
@@ -212,8 +206,7 @@ async fn an_off_file_edited_in_one_piece_keeps_the_others() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(counted[ia], 24 * 1024, "the piece edited gone, the other two kept: {counted:?}");
-    let hash = find(&engine, id).await.info_hash;
-    let stub = std::fs::read(dir.path().join("downloads/.phantom").join(hash).join("a.bin")).unwrap();
+    let stub = std::fs::read(stub_of(&engine, id, ia).await).unwrap();
     let kept = |range: std::ops::Range<usize>| stub.get(range.clone()) == a.get(range);
     assert!(if ia == 0 { kept(PIECE..a.len()) } else { kept(0..a.len() - PIECE) }, "the pieces kept, copied");
     assert!(stub.get(own.clone()).is_none_or(|hole| hole.iter().all(|b| *b == 0)), "the piece edited, a hole");
@@ -232,14 +225,17 @@ async fn a_stub_moves_comes_back_and_goes_with_its_torrent() {
     let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
     std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
     until_stubbed(&engine, id, readme).await;
-    until_sliver(&stub(dir.path(), &hash), &torrents[..SLIVER]).await;
+    let named = stub_of(&engine, id, readme).await;
+    assert_eq!(named, dir.path().join("downloads/.phantom").join(&hash).join("stubs").join(readme.to_string()));
+    until_sliver(&named, &torrents[..SLIVER]).await;
     wait_for(&engine, id, Status::Seeding).await;
     // Move.
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
-    let moved = elsewhere.join(".phantom").join(&hash).join("README.txt");
+    let moved = stub_of(&engine, id, readme).await;
+    assert_eq!(moved, elsewhere.join(".phantom").join(&hash).join("stubs").join(readme.to_string()), "carried");
     assert_eq!(std::fs::read(&moved).unwrap()[..SLIVER], torrents[..SLIVER], "carried");
     assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "the person's stays at the old place");
     assert!(!elsewhere.join("pack/README.txt").exists());
@@ -259,10 +255,16 @@ async fn a_stub_moves_comes_back_and_goes_with_its_torrent() {
     // Off and gone again, then Remove.
     engine.command(id, TorrentCommand::TrashFiles { files: vec![readme] }).await.unwrap();
     until_stubbed(&engine, id, readme).await;
-    until_sliver(&moved, &torrents[..SLIVER]).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     engine.command(id, TorrentCommand::Remove).await.unwrap();
     assert!(!elsewhere.join(".phantom").exists(), "Phantom's folder goes with it");
     assert!(elsewhere.join("pack/chapter1.txt").exists(), "a Remove keeps the torrent's files");
+    // ⌘Z: back stubbed, and what its stub held is got again into it.
+    engine.undo().await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
+    assert_eq!(std::fs::read_dir(elsewhere.join(".phantom").join(&hash)).unwrap().count(), 1, "its stub alone");
+    assert!(!elsewhere.join("pack/README.txt").exists(), "nothing at its path");
     engine.stop().await;
 }
 
@@ -284,14 +286,15 @@ async fn nothing_phantom_makes_is_inside_the_torrents_own_folder() {
     let Pack { _seeder: _kept, engine, id, readme, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
     std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
     until_stubbed(&engine, id, readme).await;
-    until_sliver(&stub(dir.path(), &hash), &torrents[..SLIVER]).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     wait_for(&engine, id, Status::Seeding).await;
     only_the_torrents(&dir.path().join("downloads/pack"), "stubbed");
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
-    let moved = elsewhere.join(".phantom").join(&hash).join("README.txt");
+    let moved = stub_of(&engine, id, readme).await;
+    assert!(moved.starts_with(elsewhere.join(".phantom").join(&hash)), "{moved:?}");
     until_sliver(&moved, &torrents[..SLIVER]).await;
     only_the_torrents(&elsewhere.join("pack"), "moved");
     assert!(!dir.path().join("downloads/.phantom").exists(), "the old destination's Phantom's folder went with the move");
@@ -303,15 +306,16 @@ async fn nothing_phantom_makes_is_inside_the_torrents_own_folder() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edited_off_file_set_normal_again_doesnt_match() {
     let dir = temp();
-    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
+    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), .. } = pack(dir.path()).await;
     std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
     until_stubbed(&engine, id, readme).await;
-    until_sliver(&stub(dir.path(), &hash), &torrents[..SLIVER]).await;
+    let stubbed = stub_of(&engine, id, readme).await;
+    until_sliver(&stubbed, &torrents[..SLIVER]).await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![readme], priority: Priority::Normal }).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
     let files = engine.details(id).await.unwrap().files;
     assert!(files[readme].mismatched && !files[chapter].mismatched, "{files:?}");
-    assert!(!stub(dir.path(), &hash).exists() && stubs(&engine, id).await.is_empty(), "its stub dropped");
+    assert!(!stubbed.exists() && stubs(&engine, id).await.is_empty(), "its stub dropped");
     assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "the person's file stays");
     engine.stop().await;
 }
@@ -443,14 +447,14 @@ async fn a_read_of_an_off_file_that_outlives_a_remove_and_its_undo_is_the_only_o
 #[tokio::test(flavor = "multi_thread")]
 async fn the_persons_file_at_an_off_files_path_is_untouched_whatever_the_order() {
     let dir = temp();
-    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
+    let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), .. } = pack(dir.path()).await;
     let set = |file, priority| TorrentCommand::SetPriority { files: vec![file], priority };
     engine.command(id, set(chapter, Priority::High)).await.unwrap();
     std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
     engine.command(id, set(chapter, Priority::Low)).await.unwrap();
     until_stubbed(&engine, id, readme).await;
     engine.command(id, set(chapter, Priority::High)).await.unwrap();
-    until_sliver(&stub(dir.path(), &hash), &torrents[..SLIVER]).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     wait_for(&engine, id, Status::Seeding).await;
     let added = librqbit_torrent(&engine, id).await;
     for priority in [Priority::Low, Priority::Normal, Priority::High] {
@@ -545,13 +549,94 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     wait_for(&engine, id, Status::Seeding).await;
     settled(&engine).await;
     assert!(!pack.join("README.txt").exists(), "nor later");
-    let hash = find(&engine, id).await.info_hash;
-    let stub = std::fs::read(stub(dir.path(), &hash)).unwrap();
+    let stub = std::fs::read(stub_of(&engine, id, index).await).unwrap();
     assert!(stub[shared.clone()] == readme[shared], "got again, into its stub");
     assert_eq!(trashed(dir.path()), [half]);
     engine.undo().await.unwrap();
     settled(&engine).await;
     wait_for(&engine, id, Status::Seeding).await;
     assert!(std::fs::read(pack.join("README.txt")).unwrap() == readme, "back, and the rest of it got");
+    engine.stop().await;
+}
+
+/// A stub an earlier build made, at its info's path in Phantom's folder, is left as it is (no migration):
+/// README.txt's stub is missing where it's looked for now, so the start checks the torrent in full (rule
+/// 10: a file noted and not there), and README.txt's part of the piece it shares is got again into its
+/// stub where it's looked for. The person's file stays, and the torrent seeds, through a Check too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stub_an_earlier_build_made_is_left_and_got_again() {
+    let dir = temp();
+    let Pack { _seeder: kept, engine, id, readme, chapter, bytes: (torrents, _), hash } = pack(dir.path()).await;
+    std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
+    until_stubbed(&engine, id, readme).await;
+    let named = stub_of(&engine, id, readme).await;
+    until_sliver(&named, &torrents[..SLIVER]).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.stop().await;
+    // Where that build made it.
+    let old = dir.path().join("downloads/.phantom").join(&hash).join("README.txt");
+    std::fs::rename(&named, &old).unwrap();
+    let held = std::fs::read(&old).unwrap();
+
+    let engine = super::engine(dir.path()).await;
+    assert_eq!(stubs(&engine, id).await, BTreeSet::from([readme]), "the record reads as it was");
+    until_sliver(&named, &torrents[..SLIVER]).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    until(&engine, id, |s| !matches!(s, Status::Checking)).await;
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding);
+    let files = engine.details(id).await.unwrap().files;
+    assert!(!files.iter().any(|f| f.mismatched || f.missing), "{files:?}");
+    assert_eq!(files[chapter].progress_bytes, Some(41 * 1024));
+    assert_eq!(std::fs::read(file(dir.path(), "README.txt")).unwrap(), edit(), "the person's file stays");
+    assert_eq!(std::fs::read(&old).unwrap(), held, "the old stub left as it was");
+    assert!(trashed(dir.path()).is_empty());
+    drop(kept);
+    engine.stop().await;
+}
+
+/// Two files set Off whose names a drive treats as one (`Notes.txt` and `notes.txt` on a drive that
+/// ignores case, a real one: a disk image) each get a stub of their own, so each one's part of the
+/// pieces it shares is its own, and the torrent seeds, through a Check too. Nothing is made at their
+/// paths. Seeded from a drive that tells them apart.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
+    let dir = temp();
+    let (sensitive, insensitive) =
+        (super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS"), super::SmallDisk::of(dir.path(), "64m", "APFS"));
+    let seeded = sensitive.mount.join("pack");
+    std::fs::create_dir_all(&seeded).unwrap();
+    // 1 KiB each beside two of 41 KiB: in whatever order the folder lists them, each Off file is
+    // wholly in a piece it shares with one the torrent gets.
+    let (upper, lower) = (bytes(1024, 3), bytes(1024, 5));
+    std::fs::write(seeded.join("Notes.txt"), &upper).unwrap();
+    std::fs::write(seeded.join("notes.txt"), &lower).unwrap();
+    std::fs::write(seeded.join("a.txt"), bytes(41 * 1024, 7)).unwrap();
+    std::fs::write(seeded.join("z.txt"), bytes(41 * 1024, 9)).unwrap();
+    let (_seeder, torrent, _, _) = super::seed(dir.path(), &seeded, PIECE as u32).await;
+    let downloads = insensitive.mount.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, AddSource::TorrentFile(torrent), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    let (iu, il) = (index_of(&engine, id, "Notes.txt").await, index_of(&engine, id, "notes.txt").await);
+    engine.command(id, TorrentCommand::SetPriority { files: vec![iu, il], priority: Priority::Off }).await.unwrap();
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    until_stubbed(&engine, id, iu).await;
+    until_stubbed(&engine, id, il).await;
+    let (su, sl) = (stub_of(&engine, id, iu).await, stub_of(&engine, id, il).await);
+    until_sliver(&su, &upper).await;
+    until_sliver(&sl, &lower).await;
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    until(&engine, id, |s| !matches!(s, Status::Checking)).await;
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding, "every piece it gets hashes");
+    let files = engine.details(id).await.unwrap().files;
+    assert!(!files.iter().any(|f| f.mismatched || f.missing), "{files:?}");
+    assert_eq!((std::fs::read(&su).unwrap(), std::fs::read(&sl).unwrap()), (upper, lower), "each its own");
+    assert!(!downloads.join("pack/notes.txt").exists(), "nothing at their paths");
     engine.stop().await;
 }

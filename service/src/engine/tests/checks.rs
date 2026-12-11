@@ -191,7 +191,8 @@ async fn a_shared_piece_isnt_written_into_a_persons_file_at_an_off_files_path() 
     assert!(std::fs::read(downloads.join("pack/a.bin")).unwrap() == a, "complete");
     assert_eq!(as_it_is(&downloads.join("pack/b.bin")), was, "the person's file as it was");
     let aside = super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string());
-    assert!(aside.is_file() || downloads.join(".phantom").join(&hash).join("b.bin").is_file(), "kept aside, or in its stub");
+    let stub = engine.inspect(move |a| a.torrents[&id].record.stub_path(off)).await;
+    assert!(aside.is_file() || stub.is_some_and(|s| s.is_file()), "kept aside, or in its stub");
     // #621: set Normal, it's checked, and what was kept aside over it isn't counted as its own.
     engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Normal }).await.unwrap();
     wait_for(&engine, id, Status::FilesDontMatch).await;
@@ -233,10 +234,8 @@ async fn a_file_missing_a_piece_that_was_had_isnt_the_torrents_however_much_more
             wait_for(&engine, id, Status::Seeding).await;
             assert!(std::fs::read(downloads.join("pack/a.bin")).unwrap() == a, "linked {linked}: a.bin complete");
             let kept = super::super::parts::dir(&dir.path().join("data")).join(&hash).join(off.to_string());
-            assert!(
-                kept.is_file() || downloads.join(".phantom").join(&hash).join("b.bin").is_file(),
-                "linked {linked}: the shared piece kept aside, or in its stub"
-            );
+            let stub = engine.inspect(move |a| a.torrents[&id].record.stub_path(off)).await;
+            assert!(kept.is_file() || stub.is_some_and(|s| s.is_file()), "linked {linked}: the shared piece kept aside, or in its stub");
 
             // The person's other file, put in its place.
             let own = bytes(8192, 9);
