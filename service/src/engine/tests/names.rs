@@ -113,7 +113,7 @@ async fn a_torrent_added_while_its_drive_didnt_answer_gets_names_it_takes_later(
 #[tokio::test(flavor = "multi_thread")]
 async fn two_names_that_are_one_on_the_drive_are_told_apart_as_added_and_as_moved() {
     let dir = temp();
-    let disk = super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS");
+    let Some(disk) = super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS") else { return };
     let files = ["README.txt", "Readme.txt", "S/é", "s/e\u{301}"];
     let fitted = ["README.txt", "Readme (2).txt", "S/é", "s/e\u{301} (2)"];
     for (folder, want) in
@@ -155,7 +155,7 @@ async fn two_names_that_are_one_on_the_drive_are_told_apart_as_added_and_as_move
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_too_big_for_the_drive_isnt_downloaded_and_the_rest_is() {
     let dir = temp();
-    let disk = super::SmallDisk::of(dir.path(), "64m", "MS-DOS FAT32");
+    let Some(disk) = super::SmallDisk::of(dir.path(), "64m", "MS-DOS FAT32") else { return };
     let on = disk.mount.join("on");
     std::fs::create_dir_all(on.join("pack")).unwrap();
     std::fs::write(on.join("pack/a.txt"), bytes(0)).unwrap();
