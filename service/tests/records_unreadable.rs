@@ -1,7 +1,7 @@
-//! Torrents whose saved record the service couldn't read: each is left out of the list, its row
-//! kept as it was, and every client connected during that run is told each one's name (`None`
-//! when the name can't be read either), through a real service and its socket; the next start
-//! tells the same again, since the rows are still there. Nothing under the download dir changes.
+//! Torrents whose saved record the service couldn't read: each is left out of the list and its row
+//! moved into `records.unreadable.json` (nothing lost), and every client connected during that run is
+//! told each one's name (`None` when the name can't be read either), through a real service and
+//! its socket; the next start finds none and tells nobody. Nothing under the download dir changes.
 #![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
@@ -9,7 +9,7 @@ mod fake;
 use client::Client;
 
 #[test]
-fn torrents_whose_record_cant_be_read_are_reported_by_name_to_every_client_and_their_rows_and_files_stay() {
+fn torrents_whose_record_cant_be_read_are_reported_by_name_once_and_their_rows_kept_aside_with_the_files_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let _log = fake::isolate(dir.path());
     let service = env!("CARGO_BIN_EXE_phantom-service");
@@ -36,7 +36,8 @@ fn torrents_whose_record_cant_be_read_are_reported_by_name_to_every_client_and_t
             let first = Client::open().unwrap().subscribe(Vec::new()).unwrap().receive().unwrap();
             let mut names = first.records_unreadable.clone();
             names.sort();
-            assert_eq!(names, vec![None, None, Some("Album".to_owned())], "told to each client, start {start}");
+            let told = if start == 0 { vec![None, None, Some("Album".to_owned())] } else { Vec::new() };
+            assert_eq!(names, told, "told to each client in the run that found them, and in none after (start {start})");
             assert!(first.torrents.is_empty(), "and out of the list");
         }
         client.shutdown().unwrap();
@@ -44,15 +45,16 @@ fn torrents_whose_record_cant_be_read_are_reported_by_name_to_every_client_and_t
     }
 
     assert_eq!(std::fs::read(files.join("a.flac")).unwrap(), b"the person's bytes");
-    let kept = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    let left = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
         let conn = libsql::Builder::new_local(&database).build().await.unwrap().connect().unwrap();
-        let mut found = conn.query("SELECT info_hash, record FROM torrents ORDER BY info_hash", ()).await.unwrap();
-        let mut kept = Vec::new();
-        while let Some(row) = found.next().await.unwrap() {
-            kept.push((row.get::<String>(0).unwrap(), row.get::<String>(1).unwrap()));
-        }
-        kept
+        let mut found = conn.query("SELECT info_hash FROM torrents", ()).await.unwrap();
+        found.next().await.unwrap().is_some()
     });
-    let rows: Vec<_> = rows.into_iter().map(|(h, r)| (h.to_owned(), r.to_owned())).collect();
-    assert_eq!(kept, rows, "every row as it was");
+    assert!(!left, "no row left in the database");
+    let kept: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("data").join("records.unreadable.json")).unwrap()).unwrap();
+    let mut kept: Vec<_> =
+        kept.as_array().unwrap().iter().map(|r| (r["info_hash"].as_str().unwrap(), r["record"].as_str().unwrap())).collect();
+    kept.sort();
+    assert_eq!(kept, rows, "every row as it was, in a file of its own");
 }

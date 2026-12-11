@@ -4043,6 +4043,53 @@ async fn an_undo_never_brings_a_torrent_back_under_an_id_a_newer_one_has() {
     engine.stop().await;
 }
 
+/// A torrent whose record can't be read is told once and its row kept aside, its files untouched
+/// (a bad row must not change what's done with them). Added again, it's checked against the files
+/// on disk, which it reuses whole (no file written, none made again), and ends up Seeding as a
+/// torrent added for the first time would; a pieces file left behind is gone before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_whose_record_was_set_aside_is_added_again_over_its_files_which_it_reuses_untouched() {
+    let dir = temp();
+    let (data, downloads) = (dir.path().join("data"), dir.path().join("downloads"));
+    let source = complete_torrent(dir.path()).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, source.clone(), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let hash = find(&engine, id).await.info_hash;
+    engine.stop().await;
+    let (before, stamps) = (pack_bytes(dir.path()), modified(&downloads.join("pack")));
+    super::store::break_records_in(&data);
+    let pieces = super::bitv::path(&super::session_folder(&data), &hash);
+    std::fs::write(&pieces, [0xff; 4]).unwrap();
+
+    let engine = self::engine(dir.path()).await;
+    assert_eq!(engine.records_unreadable(), [Some("pack".to_owned())]);
+    assert!(engine.listing().await.is_empty(), "left out of the list");
+    assert!(super::store::saved_in(&data).is_empty(), "and out of the database");
+    assert!(data.join("records.unreadable.json").exists(), "kept aside");
+    assert!(!pieces.exists(), "with no record, what librqbit saved of it isn't trusted");
+    let again = add(&engine, &downloads, source, false).await.unwrap().id;
+    wait_for(&engine, again, Status::Seeding).await;
+    assert_eq!((pack_bytes(dir.path()), modified(&downloads.join("pack"))), (before, stamps), "files as they were");
+    engine.stop().await;
+
+    let engine = self::engine(dir.path()).await;
+    assert!(engine.records_unreadable().is_empty(), "told in one run only");
+    assert_eq!(engine.listing().await.len(), 1);
+    engine.stop().await;
+}
+
+/// Each file in `dir` with its modified time.
+fn modified(dir: &Path) -> Vec<(String, std::time::SystemTime)> {
+    let mut all: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.metadata().unwrap().modified().unwrap()))
+        .collect();
+    all.sort();
+    all
+}
+
 fn saved_ids(data: &Path) -> Vec<(u64, String)> {
     let mut ids: Vec<_> = super::store::saved_in(data).into_iter().map(|(hash, saved)| (saved.id, hash)).collect();
     ids.sort();
