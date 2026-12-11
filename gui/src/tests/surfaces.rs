@@ -12,7 +12,7 @@ use crate::commands::{Command, on_files, on_files_offered, on_torrents, on_torre
 use crate::menu_bar::{Around, Item, Keys, Menu, Own, Pick, build};
 use crate::model::palette::{self, Entry};
 use crate::model::settings::Tab;
-use crate::model::{common_priority, recent, selected_torrents};
+use crate::model::{common_priority, recent};
 use crate::shortcuts::command_of;
 use crate::theme::preset::Appearance;
 use crate::theme::setting::Value;
@@ -113,7 +113,12 @@ fn main_surfaces(d: &Desk, out: &mut Vec<String>) {
         }
     }
     out.push(" row menu:".into());
-    let rows = crate::views::row_menu::entries(&on_torrents_offered(s), selected_torrents(&s.table).len(), &recent::offered(s), false);
+    let rows = crate::views::row_menu::entries(
+        &on_torrents_offered(s),
+        &crate::commands::Selected::of(&s.table, &s.torrents),
+        &recent::offered(s),
+        false,
+    );
     ui_entries(&rows, "    ", out);
     out.push(" file menu:".into());
     let files = crate::views::file_menu::entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), false);

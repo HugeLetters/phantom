@@ -7,10 +7,10 @@
 use proto::{AbsolutePath, TorrentId};
 use rune::{Align, El, PointerPress, Side, Tx, el};
 
-use crate::commands::{Offer, OnTorrents, on_torrents, on_torrents_offered, run_on_torrents};
+use crate::commands::{Offer, OnTorrents, Selected, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
 use crate::model::recent;
-use crate::model::{Phantom, look_at_disk, select_for_menu, selected_torrents};
+use crate::model::{Phantom, look_at_disk, select_for_menu};
 use crate::ui::{Entry, Ui};
 
 /// Opens the menu at `press` for a right-click on torrent `id`'s row.
@@ -80,7 +80,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layout: impl Fn
 /// The entries of the row menu `open`, as it's drawn now.
 pub fn drawn(s: &Phantom, open: Open) -> Vec<Entry> {
     let sub = s.screen.move_sub == Some(open);
-    entries(&on_torrents_offered(s), selected_torrents(&s.table).len(), &recent::offered(s), sub)
+    entries(&on_torrents_offered(s), &Selected::of(&s.table, &s.torrents), &recent::offered(s), sub)
 }
 
 /// What a pick in the menu does: Move to opens or closes its submenu; a folder of it moves the
@@ -136,11 +136,11 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
     entries
 }
 
-/// The menu's entries for `n` torrents selected: the items, a separator between groups, those an
+/// The menu's entries for the `selected` torrents: the items, a separator between groups, those an
 /// undo putting the selection back keeps off greyed, saying so in their tip
 /// (`Offer::comes_back`, #468); Move to with its
 /// submenu of `folders`, open if `sub`.
-pub fn entries(items: &[(OnTorrents, Offer)], n: usize, folders: &[recent::Offered], sub: bool) -> Vec<Entry> {
+pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[recent::Offered], sub: bool) -> Vec<Entry> {
     let can_delete = items.iter().any(|(item, _)| *item == OnTorrents::Delete);
     let mut entries = Vec::new();
     for (i, (item, offer)) in items.iter().enumerate() {
@@ -150,7 +150,7 @@ pub fn entries(items: &[(OnTorrents, Offer)], n: usize, folders: &[recent::Offer
         let spec = item.spec();
         let label = match item {
             OnTorrents::MoveTo => client::display::moving::move_to_submenu().into(),
-            item => item.wording(n, can_delete),
+            item => item.wording(selected.counted(*item), can_delete),
         };
         entries.push(match (item, offer) {
             (_, Offer::Disabled(_) | Offer::Hidden) => {

@@ -463,9 +463,9 @@ const REVEAL_KEYWORDS: &[&str] = &["show", "locate", "find", "folder", "browse"]
 const REVEAL_KEYWORDS: &[&str] = &["reveal", "locate", "find", "folder", "browse"];
 
 impl OnTorrents {
-    /// Pause, Resume, Check, Cancel check, Cancel move and Move to… (#270: those that can't move
-    /// are skipped) are offered for the selected torrents they apply to; Remove and Delete only
-    /// where they apply to every one, as they act on all (and not while a field has ⌫ and ⌘⌫);
+    /// Pause, Resume, Check, Cancel check, Cancel move, Move to… (#270: those that can't move are
+    /// skipped), Remove and Delete are offered for the selected torrents they apply to, and act on
+    /// those (Remove and Delete not while a field has ⌫ and ⌘⌫);
     /// Open and Reveal for the selected torrents whose location is on disk (the others are skipped),
     /// Reveal also where only its destination is (it opens that), Copy magnet link for all selected;
     /// Rename… only for exactly one.
@@ -595,7 +595,7 @@ impl OnTorrents {
                 keys: REMOVE_KEYS,
                 keywords: &["forget", "delete", "untrack", "clear"],
                 scope,
-                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.all(c)),
+                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.any(c)),
                 run: |s, _, _| crate::model::remove_selected(s, false),
             },
             OnTorrents::Delete => Decl {
@@ -606,7 +606,7 @@ impl OnTorrents {
                 keys: DELETE_KEYS,
                 keywords: &["erase", "remove", "trash", "bin"],
                 scope,
-                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.all(c)),
+                when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.any(c)),
                 run: |s, _, _| crate::model::remove_selected(s, true),
             },
         }
@@ -669,6 +669,19 @@ impl<'a> Selected<'a> {
     pub fn of(table: &TableState, torrents: &'a [TorrentInfo]) -> Selected<'a> {
         let ids = selected_torrents(table);
         Selected { torrents: torrents.iter().filter(|t| ids.contains(&t.id)).collect() }
+    }
+
+    /// How many torrents the words of `c` count: for Remove and Delete those that go (the ones the
+    /// service lists the action for), else every selected; with none that go (the menu greys it),
+    /// every selected.
+    pub fn counted(&self, c: OnTorrents) -> usize {
+        let Some(action) = c.action().filter(|_| matches!(c, OnTorrents::Remove | OnTorrents::Delete)) else {
+            return self.torrents.len();
+        };
+        match self.torrents.iter().filter(|t| t.actions.does(action)).count() {
+            0 => self.torrents.len(),
+            going => going,
+        }
     }
 }
 
@@ -1362,7 +1375,6 @@ mod tests {
                         let does = |t: &TorrentInfo| c.action().is_none_or(|a| t.actions.does(a));
                         let (any, all) = (torrents.iter().any(does), n > 0 && torrents.iter().all(does));
                         let want = match c {
-                            OnTorrents::Remove | OnTorrents::Delete => all,
                             OnTorrents::Open => torrents.iter().enumerate().any(|(i, t)| pick(there, i) && does(t)),
                             OnTorrents::Reveal => torrents.iter().enumerate().any(|(i, t)| (pick(there, i) || pick(beside, i)) && does(t)),
                             OnTorrents::Rename => n == 1 && all,
@@ -1398,8 +1410,9 @@ mod tests {
 
         let deleting = with(4, |a| if a == Action::Remove { Answer::Refused { why: R::Deleting } } else { Answer::Does });
         let removes = torrent(5, &[Action::Remove]);
-        let refused = offer(OnTorrents::Remove, &[&removes, &deleting], Focus::List);
-        assert_eq!(refused, Offer::Disabled(Some(Answer::Refused { why: R::Deleting })), "the one that doesn't, of all");
+        assert_eq!(offer(OnTorrents::Remove, &[&removes, &deleting], Focus::List), Offer::Enabled, "it's done to the one that can");
+        let refused = offer(OnTorrents::Remove, &[&deleting], Focus::List);
+        assert_eq!(refused, Offer::Disabled(Some(Answer::Refused { why: R::Deleting })), "the answer of the one that doesn't");
 
         let checking = |id| with(id, |_| Answer::DoesNothing { why: Why::AlreadyChecking });
         let moving = with(6, |_| Answer::Refused { why: R::Moving });
