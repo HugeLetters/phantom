@@ -182,6 +182,11 @@ fn start(drive: PathBuf) -> mpsc::Sender<Job> {
     jobs
 }
 
+/// The name librqbit knows `destination`'s drive by: what hangs on one holds up the torrents on it alone (#1135).
+pub fn name(destination: &Path) -> String {
+    drive_of(destination).to_string_lossy().into_owned()
+}
+
 /// The drive `destination` is on, as far as can be told without asking it: the volume under
 /// `/Volumes`, else the destination itself.
 fn drive_of(destination: &Path) -> PathBuf {
