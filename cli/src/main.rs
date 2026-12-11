@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use client::setting::{self, ValueProblem};
 use client::{Client, Failure, display};
 use proto::{
-    AddSource, Clash, Details, Direction, FileName, FilePath, Priority, Refusal, SeedingLimit, Setting, Settings, TorrentCommand,
+    AddSource, Clash, Details, Direction, FileName, FilePath, Priority, Reach, Refusal, SeedingLimit, Setting, Settings, TorrentCommand,
     TorrentId, TorrentInfo, TorrentRefusal,
 };
 
@@ -157,10 +157,22 @@ enum Command {
         #[command(subcommand)]
         change: Option<SettingsChange>,
     },
+    /// The service Phantom runs in the background
+    Service {
+        #[command(subcommand)]
+        ask: ServiceAsk,
+    },
     /// Keep the service running until Ctrl+C
     Keepalive,
     /// Stop the service, even if other clients are connected
     Stop,
+}
+
+#[derive(Subcommand)]
+enum ServiceAsk {
+    /// Whether it runs, the port it listens on, how many torrents it has, and whether peers on the
+    /// internet can connect to it
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -223,6 +235,20 @@ fn main() -> Result<()> {
         match Client::connect() {
             Ok(mut client) => client.shutdown()?,
             Err(_) => println!("service is not running"),
+        }
+        return Ok(());
+    }
+
+    // Only looks: it starts no service.
+    if let Command::Service { ask: ServiceAsk::Status } = cli.command {
+        if Client::open().is_err() {
+            println!("service is not running");
+            return Ok(());
+        }
+        let mut client = Client::connect()?;
+        let (reach, settings, torrents) = (client.reach()?, client.settings()?, client.list()?.len());
+        for line in status_lines(&client.service_version, &reach, &settings, torrents) {
+            println!("{line}");
         }
         return Ok(());
     }
@@ -354,9 +380,35 @@ fn main() -> Result<()> {
             client.wait_closed()?;
             println!("service stopped");
         }
-        Command::Stop => unreachable!(),
+        Command::Stop | Command::Service { .. } => unreachable!("answered above"),
     }
     Ok(())
+}
+
+/// What `phantom service status` prints.
+fn status_lines(version: &str, reach: &Reach, settings: &Settings, torrents: usize) -> Vec<String> {
+    let port = settings.listening_on;
+    let mut reachable = match reach {
+        Reach::Unknown => vec!["not known yet: no connection from the internet so far".into()],
+        Reach::Reachable { last } => {
+            let ago = display::duration(last.elapsed().unwrap_or_default());
+            vec![format!("yes, last connection from the internet {ago} ago")]
+        }
+        Reach::Hard { cause } => vec![
+            "probably not: no connection from the internet so far".into(),
+            display::reach::cause(*cause).into(),
+            display::reach::fix(*cause, port),
+        ],
+    }
+    .into_iter();
+    let mut lines = vec![
+        format!("service    running, version {version}"),
+        format!("port       {port}"),
+        format!("torrents   {torrents}"),
+        format!("reachable  {}", reachable.next().unwrap_or_default()),
+    ];
+    lines.extend(reachable.map(|line| format!("           {line}")));
+    lines
 }
 
 /// `command` for each of `ids` (each once), in one request (a Remove or a Delete of several is one
@@ -638,6 +690,39 @@ mod settings_tests {
             reset: Vec::new(),
             records_set_aside: None,
         }
+    }
+
+    /// `phantom service status` says whether peers can connect, and why not and what to do.
+    #[test]
+    fn service_status_says_whether_peers_can_connect() {
+        use std::time::{Duration, SystemTime};
+
+        use clap::Parser;
+        use proto::{HardToReach, Reach};
+
+        use super::{Cli, Command, ServiceAsk, status_lines};
+        let cli = Cli::try_parse_from(["phantom", "service", "status"]).unwrap();
+        assert!(matches!(cli.command, Command::Service { ask: ServiceAsk::Status }));
+        let lines = |reach| status_lines("0.1.0", &reach, &settings(None, None), 3);
+        assert_eq!(
+            lines(Reach::Unknown),
+            [
+                "service    running, version 0.1.0",
+                "port       51413",
+                "torrents   3",
+                "reachable  not known yet: no connection from the internet so far"
+            ]
+        );
+        let last = SystemTime::now() - Duration::from_secs(7205);
+        assert_eq!(lines(Reach::Reachable { last })[3..], ["reachable  yes, last connection from the internet 2h00m ago"]);
+        assert_eq!(
+            lines(Reach::Hard { cause: HardToReach::NoRouter })[3..],
+            [
+                "reachable  probably not: no connection from the internet so far",
+                "           No router answered Phantom",
+                "           Turn on UPnP on your router, or forward port 51413 to this computer there",
+            ]
+        );
     }
 
     /// `phantom settings undo` asks for the undo of the newest settings change, and says what it

@@ -65,6 +65,7 @@ phantom files 0                        # its files, with their progress and prio
 phantom priority 0 off 2 3             # don't download files 2 and 3; `normal` to again, `high` first, `low` last
 phantom move-files 0 'Season 1' 2 3    # files 2 and 3 into a folder inside the torrent's; `undo` moves them back
 phantom rename-file 0 2 Pilot.mkv      # file 2 under a new name, where it is
+phantom service status                 # whether it runs, and whether peers can connect to it
 phantom keepalive                      # keep the service running with no app open
 phantom stop
 ```
