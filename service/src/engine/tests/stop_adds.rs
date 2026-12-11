@@ -1,7 +1,6 @@
-//! #773: the stop waits for an add it aborts to be over, before it stops the session. An add's
-//! future, once aborted, may still hold work of librqbit's (its `<hash>.torrent` copy, written on a
-//! blocking task): the session's stop waits for that only if the add is gone first, so a copy never
-//! lands after the stop returned, and the next start reads the records without it.
+//! #773: the stop waits for an add it aborts to be over, before it stops the session. An abort lands
+//! at the add's next wait, and until then it may be writing librqbit's `<hash>.torrent` copy: waited for,
+//! a copy never lands after the stop returned, and the next start reads the records without it.
 
 use super::*;
 
@@ -31,7 +30,7 @@ impl Drop for SlowDrop {
 }
 
 /// A stop of the engine while an add is still under way and its drop is slow: it returns only once
-/// the add is dropped, as the session's stop then waits for what the add left running.
+/// the add is dropped, as nothing of it runs from then on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_waits_for_the_add_it_aborts() {
     let dir = temp();

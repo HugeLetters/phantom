@@ -634,7 +634,9 @@ impl Actor {
         torrent.lifecycle.phase = Phase::Deleting { was: Box::new(torrent.lifecycle.phase.clone()) };
     }
 
-    pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Message>) {
+    /// Runs till a stop, or till every handle to it is dropped. As it returns it's gone, its torrents, its
+    /// session and the records' connection with it: what's still in its inbox is the caller's.
+    pub(super) async fn run(mut self, inbox: &mut mpsc::Receiver<Message>) {
         // What waited for a step is gone with its client. What a crash cut short leaves nothing to
         // undo (rule 9): an undo under way goes, and so do the entries of the torrents it touched; the
         // actions it cut short are ended below, from their log (rule 10), with no entry of their own.
@@ -683,7 +685,7 @@ impl Actor {
                 // What a Delete under way moved is recorded before anything else is handled.
                 message = inbox.recv() => match self.went_so_far(message) {
                     Some(Message::Stop(ending, reply)) => {
-                        let held = self.stop(ending, &mut inbox).await;
+                        let held = self.stop(ending, inbox).await;
                         // Its torrents and session go before the answer: see `Engine::stop`.
                         drop(self);
                         let _ = reply.send(held);
@@ -709,12 +711,12 @@ impl Actor {
                     }
                     #[cfg(test)]
                     Some(Message::Land(last, reply)) => {
-                        let landed = self.land(last, &mut inbox).await;
+                        let landed = self.land(last, inbox).await;
                         let _ = reply.send(landed);
                     }
                     #[cfg(test)]
                     Some(Message::Tick(at_look, reply)) => {
-                        self.tick_by_hand(at_look, &mut inbox).await;
+                        self.tick_by_hand(at_look, inbox).await;
                         let _ = reply.send(());
                     }
                     Some(message) => {
@@ -740,16 +742,14 @@ impl Actor {
                     self.size_check_tick().await;
                     #[cfg(test)]
                     if self.hooks.killed {
-                        drop(self);
                         return;
                     }
                 }
             }
             // Gone before its inbox, whose end answers a kill, as that of one still running does:
-            // the records are closed by then (#1066). Dropped in the other order otherwise.
+            // the records are closed by then (#1066).
             #[cfg(test)]
             if self.hooks.killed {
-                drop(self);
                 return;
             }
             // An undo's part held for its torrent's start is over once it has started.
@@ -1022,7 +1022,7 @@ impl Actor {
         #[cfg(test)]
         self.hooks.stop_gate.wait();
         // They hold librqbit's torrents, which save the pieces they have as they go.
-        self.end_streams(None).await;
+        self.end_streams().await;
         match ending {
             Ending::Shutdown => self.report(steps::Fact::Stopping),
             Ending::Restart => self.report(steps::Fact::Restarting),
@@ -1104,8 +1104,8 @@ impl Actor {
             }
         }
         let held = self.pieces_kept();
-        // An abort lands at the add's next wait: the stop waits for it, so what the add left running
-        // in the session (its `.torrent` copy) is a task the session's stop waits for in turn.
+        // An abort lands at the add's next wait: the stop waits for it, so nothing of the add (its
+        // `.torrent` copy, say) is written after.
         for torrent in self.torrents.values_mut() {
             if let lib::Lib::Adding(task) = &mut torrent.lib {
                 let _ = task.await;
@@ -1777,8 +1777,6 @@ impl Actor {
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
-        // Nothing reads its files through librqbit's torrent once it's out.
-        self.end_streams(Some(id)).await;
         let wrote = self.torrents[&id].written();
         // Out for the person's Check of it Ready: the pieces it has, for a Cancel check to put back.
         let before_check = match &self.torrents[&id].lifecycle.phase {
@@ -2679,8 +2677,6 @@ impl Actor {
             crashed.store(true, std::sync::atomic::Ordering::SeqCst);
             bail!("killed");
         }
-        // Nothing reads its files through librqbit's torrent once it's out.
-        self.end_streams(Some(id)).await;
         let torrent = self.torrents.remove(&id).expect("decided on it");
         // The pieces kept while its destination was away go with it.
         if let Some(aside) = &torrent.aside {

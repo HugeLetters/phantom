@@ -1,0 +1,171 @@
+//! What macOS and Linux do alike.
+
+use std::fs::{self, OpenOptions, Permissions};
+use std::io;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use tokio::signal::unix::{Signal, SignalKind, signal};
+
+use super::Interface;
+
+/// The service's socket, and a client's connection to it.
+pub mod socket {
+    pub use tokio::net::unix::{OwnedReadHalf as ReadHalf, OwnedWriteHalf as WriteHalf};
+    pub use tokio::net::{UnixListener as Listener, UnixStream as Stream};
+}
+
+/// The process asked to quit, as long as this lives: before that, or after, it ends at once.
+pub struct Quit {
+    sigterm: Signal,
+    sigint: Signal,
+}
+
+impl Quit {
+    pub fn watch() -> io::Result<Self> {
+        Ok(Self { sigterm: signal(SignalKind::terminate())?, sigint: signal(SignalKind::interrupt())? })
+    }
+
+    /// Waits until it is, and says how.
+    pub async fn asked(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.sigterm.recv() => "SIGTERM",
+            _ = self.sigint.recv() => "SIGINT",
+        }
+    }
+}
+
+/// Lets no other user into `folder`.
+pub fn make_private(folder: &Path) -> io::Result<()> {
+    fs::set_permissions(folder, Permissions::from_mode(0o700))
+}
+
+/// Ends the process at once with `code`: no destructors, no `atexit` handlers, no flushing, any of
+/// which could wait on what the thread that's stuck holds. What's logged is already out: the log
+/// goes to stderr, which nothing buffers.
+pub fn exit_now(code: i32) -> ! {
+    // SAFETY: `_exit` takes no pointer and never returns.
+    unsafe { libc::_exit(code) }
+}
+
+/// Every address of this machine's network interfaces; none if it won't say.
+pub fn interfaces() -> Vec<Interface> {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let mut first = std::ptr::null_mut();
+    // SAFETY: `first` is a place for the list, which `freeifaddrs` frees below.
+    if unsafe { libc::getifaddrs(&mut first) } != 0 {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut at = first;
+    // SAFETY: each item is the list's, not freed yet; the last one's `ifa_next` is null.
+    while let Some(interface) = unsafe { at.as_ref() } {
+        at = interface.ifa_next;
+        // SAFETY: null (an interface with no address) or the list's.
+        let Some(address) = (unsafe { interface.ifa_addr.as_ref() }) else { continue };
+        let ip = match i32::from(address.sa_family) {
+            // SAFETY: the family says which address it is.
+            libc::AF_INET => {
+                Ipv4Addr::from(u32::from_be(unsafe { *interface.ifa_addr.cast::<libc::sockaddr_in>() }.sin_addr.s_addr)).into()
+            }
+            // SAFETY: as above.
+            libc::AF_INET6 => Ipv6Addr::from(unsafe { *interface.ifa_addr.cast::<libc::sockaddr_in6>() }.sin6_addr.s6_addr).into(),
+            _ => continue,
+        };
+        found.push(Interface { ip, tunnel: interface.ifa_flags & libc::IFF_POINTOPOINT as u32 != 0 });
+    }
+    // SAFETY: the list `getifaddrs` made, freed once.
+    unsafe { libc::freeifaddrs(first) };
+    found
+}
+
+/// Rotates `log`, if it's the file stderr writes to and has reached `cap`: true when it did.
+pub fn rotate_stderr(log: &Path, cap: u64) -> io::Result<bool> {
+    rotate_if_full(log, cap, io::stderr().as_fd())
+}
+
+/// The rotated file's name: `service.log.1`, the one before the current log.
+fn rotated(log: &Path) -> PathBuf {
+    let mut name = log.as_os_str().to_owned();
+    name.push(".1");
+    name.into()
+}
+
+/// Rotates `log` if `fd` is that file and has reached `cap`: true when it did.
+fn rotate_if_full(log: &Path, cap: u64, fd: BorrowedFd<'_>) -> io::Result<bool> {
+    // One fstat, no dup: the common path, a log below the cap, costs this alone.
+    let mut open = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `fd` is open for the call, and fstat fills `open` when it returns 0.
+    if unsafe { libc::fstat(fd.as_raw_fd(), open.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fstat succeeded.
+    let open = unsafe { open.assume_init() };
+    if open.st_mode & libc::S_IFMT != libc::S_IFREG || (open.st_size as u64) < cap {
+        return Ok(false);
+    }
+    // Not the data dir's log (a test's own file), or already moved by another process.
+    let Ok(at_path) = fs::metadata(log) else { return Ok(false) };
+    if (at_path.dev() as _, at_path.ino() as _) != (open.st_dev, open.st_ino) {
+        return Ok(false);
+    }
+    // The new file first: if it can't be made, the log keeps growing as before.
+    let new = OpenOptions::new().create(true).append(true).open(rotated(log).with_extension("new"))?;
+    fs::rename(log, rotated(log))?;
+    fs::rename(rotated(log).with_extension("new"), log)?;
+    // SAFETY: both are open descriptors we own; dup2 replaces `fd`'s target atomically.
+    if unsafe { libc::dup2(new.as_raw_fd(), fd.as_raw_fd()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::io::Write;
+
+    use super::*;
+
+    fn append(log: &Path) -> File {
+        OpenOptions::new().create(true).append(true).open(log).unwrap()
+    }
+
+    #[test]
+    fn a_full_log_becomes_the_rotated_one_and_the_descriptor_follows() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("service.log");
+        let mut out = append(&log);
+        out.write_all(b"0123456789").unwrap();
+
+        // Below the cap: nothing moves.
+        assert!(!rotate_if_full(&log, 11, out.as_fd()).unwrap());
+        assert!(!rotated(&log).exists());
+
+        assert!(rotate_if_full(&log, 10, out.as_fd()).unwrap());
+        assert_eq!(fs::read(rotated(&log)).unwrap(), b"0123456789");
+        assert_eq!(fs::read(&log).unwrap(), b"");
+        out.write_all(b"new").unwrap();
+        assert_eq!(fs::read(&log).unwrap(), b"new");
+
+        // Another rotation replaces the rotated file: only one is kept.
+        out.write_all(b"1234567").unwrap();
+        assert!(rotate_if_full(&log, 10, out.as_fd()).unwrap());
+        assert_eq!(fs::read(rotated(&log)).unwrap(), b"new1234567");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "no stray file");
+    }
+
+    #[test]
+    fn a_file_that_isnt_the_log_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("service.log");
+        let mut own = append(&dir.path().join("own.log"));
+        own.write_all(b"0123456789").unwrap();
+        // No service.log at all, then one that is another file.
+        assert!(!rotate_if_full(&log, 1, own.as_fd()).unwrap());
+        append(&log);
+        assert!(!rotate_if_full(&log, 1, own.as_fd()).unwrap());
+        assert!(!rotated(&log).exists());
+    }
+}

@@ -2163,6 +2163,14 @@ fn an_add_under_way_at_a_restart_is_dropped_and_leaves_no_copy_for_the_next_add_
     ]);
 }
 
+/// #773 (cc 81bb1b44…): a torrent removed as librqbit adds it, its `.torrent` copy being written, then
+/// brought back by an undo and still fetching its info at a restart: dropped, as any is. The copy landed
+/// after the Remove dropped it (one run in five), and the start took the torrent for one librqbit had.
+#[test]
+fn a_torrent_removed_as_librqbit_adds_it_and_brought_back_is_dropped_at_a_restart() {
+    run(&[Add { pack: 1, paused: false }, Open { pack: 1 }, Remove { pack: 1, delete: false }, Undo { held: false }, Restart]);
+}
+
 /// #773 (entry 6): the pack's destination goes as the librqbit put-back of a Move cancelled by a
 /// Remove creates its files: the files are whole where the drive's contents went, not at the path.
 #[test]

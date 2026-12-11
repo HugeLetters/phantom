@@ -6718,3 +6718,19 @@ async fn the_records_are_closed_when_a_stop_or_a_kill_answers() {
         drop(engine);
     }
 }
+
+/// #773: a message whose sender was handing it over as the engine ended is answered: dropped, so its
+/// sender hears the engine is stopping. tokio's receiver misses it as it goes, and it stayed unanswered
+/// for as long as the engine was held (a test's kill hung so once, in hours of runs).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_handed_over_as_the_engine_ends_is_answered() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let handed_over = engine.actor.reserve().await.unwrap();
+    engine.kill().await;
+    engine.actor.closed().await;
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    handed_over.send(super::Message::Kill(reply));
+    let answer = tokio::time::timeout(Duration::from_secs(10), answer).await.expect("answered");
+    assert!(answer.is_err(), "nobody took it");
+}
