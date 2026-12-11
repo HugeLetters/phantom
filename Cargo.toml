@@ -45,7 +45,7 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d
 # peers can connect (#9), and a stream takes no piece that's being hashed, holds no permit as it waits,
 # and reads with the torrent's state unlocked (#126).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "cf12a3dfb530cdc1801feef18551da61fded25e2" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "52d2ed3605ae5921f7cfcd93d062ce3a11f24a4f" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,

@@ -98,8 +98,8 @@ pub enum Request {
         to: BTreeMap<usize, FilePath>,
     },
     /// A URL to stream file `file` (its [`File::index`]) of torrent `id` from while it downloads (#126),
-    /// answered with `Stream`: the same one each time, until the torrent leaves the list or the service
-    /// stops. Nothing of the torrent is started or changed: one that's paused stays so, and a player gets
+    /// answered with `Stream`: the same one each time, until the torrent leaves the list, the service
+    /// stops, or nothing has been connected for an hour. Nothing of the torrent is started or changed: one that's paused stays so, and a player gets
     /// what's there.
     Stream {
         id: TorrentId,

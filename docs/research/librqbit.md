@@ -11,7 +11,7 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 librqbit **9.1.0** plus eleven commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `stream-fixes` (on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `cf12a3dfb530cdc1801feef18551da61fded25e2`. The root `Cargo.toml`
+`session-stop-waits`), rev `52d2ed3605ae5921f7cfcd93d062ce3a11f24a4f`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
 upstream's `v9.1.0` tag (`4309d387`) and eleven commits. Cargo takes librqbit's sibling crates (core, dht,
@@ -71,13 +71,13 @@ search couldn't be sent, with the error's kind. Upstream only logs them. Not off
 **Streams that can be relied on** (#126, three commits). None reported upstream; offering one there needs the
 user's OK. **Drop each** when upstream fixes it.
 
-- **A piece being hashed isn't handed out** (`fd75c5e5`): upstream takes a piece whose last chunk is in out of
+- **A piece being hashed isn't handed out** (`6f6745b0`): upstream takes a piece whose last chunk is in out of
   `inflight` before it's hashed, and a stream's window asks only that a piece be neither had nor in flight. So
   another peer was given it, and what it sent went over the piece, unhashed. Selecting a file again
   while a piece of it was hashed ended the same.
-- **A permit per read** (`7af3e21f`): upstream's open stream keeps one of the session's blocking permits (8), which
+- **A permit per read** (`8bfa3ecf`): upstream's open stream keeps one of the session's blocking permits (8), which
   every chunk written needs. Eight streams stopped every download.
-- **A read with the state unlocked** (`cf12a3df`): upstream reads the disk under the torrent's state lock, so a disk
+- **A read with the state unlocked** (`52d2ed36`): upstream reads the disk under the torrent's state lock, so a disk
   slow to answer held up a pause, and then `stats()`. Found by the oracle.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in

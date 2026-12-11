@@ -458,7 +458,8 @@ async fn a_request_that_isnt_a_players_is_refused() {
         let mut stream = tokio::net::TcpStream::connect(at).await.unwrap();
         stream.write_all(format!("{head}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
         let mut answer = Vec::new();
-        within(stream.read_to_end(&mut answer)).await.unwrap();
+        // A connection closed before all of the request is read may be reset, its answer read.
+        let _ = within(stream.read_to_end(&mut answer)).await;
         let answer = String::from_utf8_lossy(&answer).to_lowercase();
         assert!(!answer.contains("access-control"), "no page may read it: {answer}");
         let status: u16 = answer.split(' ').nth(1).unwrap_or("0").parse().unwrap();
