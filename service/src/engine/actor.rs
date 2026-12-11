@@ -176,6 +176,7 @@ pub(super) enum Message {
     /// meanwhile, or couldn't be read.
     OffRead {
         id: TorrentId,
+        info_hash: String,
         index: usize,
         read: Option<letgo::OffRead>,
     },
@@ -398,8 +399,6 @@ pub(super) struct Torrent {
     /// What reads of its files set Off found, by index (rule 6, `letgo.rs`), until they're let go of.
     /// Memory only.
     pub(super) off_read: BTreeMap<usize, letgo::OffRead>,
-    /// Its files set Off being read now, by index.
-    pub(super) reading_off: BTreeSet<usize>,
     /// Its files set Normal again from their stubs, by index, until a check reads them: each counts as
     /// changed since noted (rule 2, #912), its note gone with its stub, and an add-back before that check
     /// reads its pieces again (`recheck_edited`): what the stub held went with it. Memory only: after a
@@ -955,8 +954,8 @@ impl Actor {
                 self.hooks.changed.extend(paths);
                 self.changes_seen += 1;
             }
-            Message::OffRead { id, index, read } => {
-                self.off_read(id, index, read).await;
+            Message::OffRead { id, info_hash, index, read } => {
+                self.off_read(id, info_hash, index, read).await;
                 self.run_steps().await;
             }
             Message::Initialized(id) => {
@@ -2883,7 +2882,6 @@ impl Torrent {
             aside: None,
             before_check: None,
             off_read: BTreeMap::new(),
-            reading_off: BTreeSet::new(),
             unstubbed: BTreeSet::new(),
             record,
             #[cfg(test)]

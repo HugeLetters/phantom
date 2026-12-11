@@ -108,6 +108,9 @@ pub(super) struct InFlight {
     /// Each torrent whose files are being trashed: its step, the client waiting, the priorities
     /// they had, and what aborts it.
     pub(super) file_trashes: BTreeMap<TorrentId, filetrash::Pending>,
+    /// The files set Off being read now (rule 6, `letgo.rs`), by info hash and index: a read outlives its
+    /// torrent, and makes the stub of whichever comes back (#1121).
+    pub(super) reading_off: BTreeSet<(String, usize)>,
     /// Each torrent whose files a Replace is trashing: its step.
     pub(super) overs: BTreeMap<TorrentId, u64>,
     /// The steps held, by step and torrent, while librqbit reads the pieces it saved of their torrent
@@ -145,6 +148,7 @@ impl InFlight {
             went_tx,
             deletes: BTreeMap::new(),
             file_trashes: BTreeMap::new(),
+            reading_off: BTreeSet::new(),
             overs: BTreeMap::new(),
             held: BTreeSet::new(),
             starting: BTreeMap::new(),

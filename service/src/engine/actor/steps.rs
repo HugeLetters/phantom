@@ -792,8 +792,8 @@ impl Actor {
     }
 
     /// Whether a read of one of torrent `id`'s files set Off is under way.
-    fn reading_off(&self, id: TorrentId) -> bool {
-        self.torrents.get(&id).is_some_and(|t| !t.reading_off.is_empty())
+    pub(in crate::engine) fn reading_off(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| self.work.reading_off.iter().any(|(hash, _)| *hash == t.record.info_hash))
     }
 
     /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or a move a

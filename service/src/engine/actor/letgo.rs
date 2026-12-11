@@ -325,17 +325,19 @@ impl Actor {
             let Some(now) = files::stamp(&path) else { continue };
             let at = Identity::at(&path);
             let note = record.notes.get(&i);
+            let reading = (record.info_hash.clone(), i);
             let noted = notes::noted(note, at.as_ref());
-            if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || torrent.reading_off.contains(&i) {
+            if gate::off(noted, note.and_then(|n| n.kept), Some(&now)) != gate::Off::Read || self.work.reading_off.contains(&reading) {
                 continue;
             }
             if torrent.off_read.get(&i).is_some_and(|r| r.stamp == now && at.is_some_and(|at| r.file.is(&at))) {
                 continue;
             }
             drop_off_read(torrent, i);
-            torrent.reading_off.insert(i);
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
+            self.work.reading_off.insert(reading);
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
+            let info_hash = record.info_hash.clone();
             #[cfg(test)]
             let (gate, job, by_hand) = (self.hooks.off_reads.clone(), self.hooks.jobs.clone(), self.hooks.landing.is_some());
             tokio::task::spawn_blocking(move || {
@@ -345,8 +347,12 @@ impl Actor {
                 // Landing by hand, no clock decides.
                 #[cfg(test)]
                 let racy = if by_hand { std::time::Duration::ZERO } else { racy };
-                let read = read_off(&info, i, &path, now, noted, racy, &paths, &destination, &stub);
-                let _ = inbox.blocking_send(Message::OffRead { id, index: i, read });
+                // A panic still answers: the key outlives the torrent, so nothing else would clear it.
+                let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    read_off(&info, i, &path, now, noted, racy, &paths, &destination, &stub)
+                }))
+                .unwrap_or(None);
+                let _ = inbox.blocking_send(Message::OffRead { id, info_hash, index: i, read });
                 #[cfg(test)]
                 drop(job);
             });
@@ -355,14 +361,14 @@ impl Actor {
 
     /// A read of torrent `id`'s file `index` set Off came back ([`Actor::read_off_files`]): kept, and the
     /// file let go of if the torrent is free.
-    pub(super) async fn off_read(&mut self, id: TorrentId, index: usize, read: Option<OffRead>) {
+    pub(super) async fn off_read(&mut self, id: TorrentId, info_hash: String, index: usize, read: Option<OffRead>) {
+        self.work.reading_off.remove(&(info_hash, index));
         let Some(torrent) = self.torrents.get_mut(&id) else {
             if let Some(read) = &read {
                 drop_stub(read);
             }
             return;
         };
-        torrent.reading_off.remove(&index);
         drop_off_read(torrent, index);
         #[cfg(test)]
         {
