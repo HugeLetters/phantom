@@ -25,20 +25,19 @@
 //! are in exactly one destination once it's done. Nothing is reached through a symbolic link, as in
 //! the Trash's code, and nothing is erased that isn't the torrent's own copy: what Replace and Use
 //! existing get rid of goes to the Trash, and so does an original written since it was copied, or a copy
-//! since it landed ([`as_copied`]).
-
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read, Seek, Write};
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+//! since it landed ([`Copied`]).
 
 use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, May, Status, There};
 use lifecycle::moving::ladder::{File, Kind};
 use proto::{AbsolutePath, Clash, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Seek, Write};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::Progress;
 use super::trash::{self, Trash};
@@ -96,6 +95,28 @@ impl Seen {
     fn is(&self, m: &std::fs::Metadata) -> bool {
         m.file_type().is_file() && Seen::of(m) == *self
     }
+
+    /// Whether `m` is a file of this one's size and modified time, whichever file it is.
+    fn unwritten(&self, m: &std::fs::Metadata) -> bool {
+        self.is(m) || (m.file_type().is_file() && Seen { ino: self.ino, ..Seen::of(m) } == *self)
+    }
+}
+
+/// What [`stage`] copied one file from and to, so a file nobody wrote since is told from an edited one
+/// also where the drive doesn't keep the modified time a copy is given. In memory only: after a crash
+/// [`as_copied`] tells, and what it can't vouch for goes to the Trash.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Copied {
+    /// The original as its copy began. None: it was written as it was copied.
+    original: Option<Seen>,
+    copy: Seen,
+}
+
+/// A file [`stage`] staged: which it is, and what it's a copy of, if it's copied.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Staged {
+    ino: Ino,
+    copied: Option<Copied>,
 }
 
 /// One of the torrent's files.
@@ -125,6 +146,9 @@ pub struct Item {
     /// that is its source was renamed; any other was copied. None: nothing of it moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staged: Option<Ino>,
+    /// What's known of its copy while this process lives: never in the record.
+    #[serde(skip)]
+    pub copied: Option<Copied>,
 }
 
 /// How [`stage`] ended short of having every file staged.
@@ -168,9 +192,27 @@ impl Plan {
     }
 
     /// Records what [`stage`] staged of each file.
-    pub fn staged_as(&mut self, staged: &[(usize, Ino)]) {
+    pub fn staged_as(&mut self, staged: &[(usize, Staged)]) {
         for item in &mut self.items {
-            item.staged = staged.iter().find(|(i, _)| *i == item.index).map(|(_, ino)| *ino);
+            let of = staged.iter().find(|(i, _)| *i == item.index).map(|(_, staged)| *staged);
+            item.staged = of.map(|s| s.ino);
+            item.copied = of.and_then(|s| s.copied);
+        }
+    }
+
+    /// Whether all that `item`'s original, at `at`, holds was copied: it's as its copy found it.
+    fn original_unwritten(&self, item: &Item, at: &Path) -> bool {
+        let new = self.arrival(item);
+        let Some(copied) = item.copied else { return as_copied(at, &new) };
+        let whole = |o: &Seen| meta(&new).is_some_and(|m| m.file_type().is_file() && m.len() == o.len);
+        copied.original.is_some_and(|o| whole(&o) && meta(at).is_some_and(|m| o.unwritten(&m)))
+    }
+
+    /// Whether `item`'s copy, at `at`, is as Phantom made it.
+    fn copy_unwritten(&self, item: &Item, at: &Path) -> bool {
+        match item.copied {
+            Some(copied) => meta(at).is_some_and(|m| copied.copy.unwritten(&m)),
+            None => as_copied(&self.old(item), at),
         }
     }
 }
@@ -335,6 +377,7 @@ pub fn plan(
             source: source(path).filter(|_| carried),
             replaces: at_new,
             staged: None,
+            copied: None,
         }
     });
     let staging = to.join(format!(".phantom-moving-{hash}"));
@@ -476,7 +519,7 @@ pub fn stage(
     mut copied: impl FnMut(u64, u64),
     stop: &AtomicBool,
     between: &dyn Fn() -> bool,
-) -> Result<Vec<(usize, Ino)>, Stop> {
+) -> Result<Vec<(usize, Staged)>, Stop> {
     let fail = |e: &std::io::Error, at: &Path| Stop::Failed(not_moved(e, &plan.to, at));
     match meta(&plan.staging) {
         Some(m) if m.file_type().is_dir() => {}
@@ -488,6 +531,7 @@ pub fn stage(
     let total = if plan.renames { 0 } else { moving.iter().map(|(_, _, len)| len).sum() };
     let mut done = 0;
     let mut staged = Vec::new();
+    let mut copies = BTreeMap::new();
     for &(item, source, _) in &moving {
         if stop.load(Ordering::SeqCst) {
             return Err(Stop::Stopped);
@@ -514,7 +558,9 @@ pub fn stage(
                 copied(done, total);
             };
             match copy(&old, &at, &mut count, stop, between) {
-                Ok(()) => {}
+                Ok(original) => {
+                    copies.extend(meta(&at).map(|m| (item.index, Copied { original, copy: Seen::of(&m) })));
+                }
                 // Deleted by hand as its copy starts: missing at the new place.
                 Err(Copy::Gone) => {
                     gone_away(plan)?;
@@ -534,7 +580,7 @@ pub fn stage(
     for item in staged {
         let len = item.source.map(|(_, len)| len);
         match meta(&plan.staged(item)).filter(|m| m.file_type().is_file() && Some(m.len()) == len) {
-            Some(m) => found.push((item.index, Ino::of(&m))),
+            Some(m) => found.push((item.index, Staged { ino: Ino::of(&m), copied: copies.get(&item.index).copied() })),
             None => return Err(Stop::Failed(at_path(&plan.arrival(item), |path| NotMoved::CopyGone { path }))),
         }
     }
@@ -570,8 +616,9 @@ enum Copy {
 
 /// Copies the file at `from` (never through a link) to a new file at `to`, a chunk at a time, each
 /// told to `copied`, then `between` (false: stop); a chunk of zeros is left a hole, as librqbit
-/// leaves what it hasn't downloaded. Once `stop` is set it stops after the chunk in flight.
-fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, between: &dyn Fn() -> bool) -> Result<(), Copy> {
+/// leaves what it hasn't downloaded. Once `stop` is set it stops after the chunk in flight. The
+/// original as its copy began, none if it was written since.
+fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, between: &dyn Fn() -> bool) -> Result<Option<Seen>, Copy> {
     copy_noting(from, to, copied, stop, between, &|_| Ok(()))
 }
 
@@ -583,7 +630,7 @@ fn copy_noting(
     stop: &AtomicBool,
     between: &dyn Fn() -> bool,
     made: &dyn Fn(&std::fs::File) -> std::io::Result<()>,
-) -> Result<(), Copy> {
+) -> Result<Option<Seen>, Copy> {
     let src = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(from) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Copy::Gone),
@@ -592,13 +639,23 @@ fn copy_noting(
     let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(to).map_err(Copy::Create)?;
     made(&dst).map_err(Copy::Write)?;
     // A write's time is set before its bytes are all in, and a coarse clock tells no later one from
-    // it: wait until no such write can be under way ([`super::files::WRITE_LAG`]).
+    // it: wait until no such write can be under way ([`super::files::WRITE_LAG`]), or the stop.
     let tick = super::files::tick(from).max(super::files::tick(to));
     let lag = 2 * tick + super::files::WRITE_LAG;
-    let modified = || src.metadata().and_then(|m| m.modified()).map_err(Copy::Read);
+    let now = || src.metadata().and_then(|m| Ok((Seen::of(&m), m.modified()?))).map_err(Copy::Read);
     let young = |at: SystemTime| at.elapsed().map_or(Duration::ZERO, |ago| lag.saturating_sub(ago));
-    std::thread::sleep(young(modified()?));
-    let before = modified()?;
+    let until = Instant::now() + lag;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(Copy::Stopped);
+        }
+        let wait = young(now()?.1).min(until.saturating_duration_since(Instant::now()));
+        if wait.is_zero() {
+            break;
+        }
+        std::thread::sleep(wait.min(Duration::from_millis(50)));
+    }
+    let (seen, before) = now()?;
     let quiet = young(before).is_zero();
     let mut buf = vec![0; CHUNK];
     let mut at = 0;
@@ -622,12 +679,20 @@ fn copy_noting(
     // The copy keeps the original's modified time: its note, which follows it, still tells an edit
     // (rule 10's compare, as the torrent is added back), and so does [`as_copied`]. One written as it
     // was copied may be a mix of its bytes before and after: the copy gets a time the original never had.
-    let time = match quiet && modified()? == before {
+    let unwritten = quiet && now()?.0 == seen;
+    let time = match unwritten {
         true => before,
         false => before - 2 * tick - Duration::from_secs(1),
     };
-    dst.set_modified(time).map_err(Copy::Write)?;
-    dst.sync_all().map_err(Copy::Write)
+    #[cfg(test)]
+    let keeps_times = !tests::IGNORES_TIMES.get();
+    #[cfg(not(test))]
+    let keeps_times = true;
+    if keeps_times {
+        dst.set_modified(time).map_err(Copy::Write)?;
+    }
+    dst.sync_all().map_err(Copy::Write)?;
+    Ok(unwritten.then_some(seen))
 }
 
 /// Whether the files at `original` and `copy` are as [`copy`] left them: neither written since. Told by
@@ -671,18 +736,30 @@ fn erasing(path: &Path, file: Ino) -> PathBuf {
     path.with_file_name(format!(".phantom-erasing-{}", file.ino))
 }
 
-/// Puts `file` back at `path`, should a crash have caught [`erase`] with it aside; the Trash, if
-/// something's there now. By its inode, which its name aside has: a volume's number may be another since.
+/// Puts what [`erase`] put aside of `file`, the one at `path`, back there: whatever is under that name
+/// (a person's file swapped in, or an empty file on exFAT, which a rename gives another inode). If
+/// something's at `path` now it goes to the Trash, or if that refuses it, under a free name beside it
+/// that shows, told as why.
 fn back_from_aside(path: &Path, file: Ino, trash: &Trash) -> Result<(), String> {
     let aside = erasing(path, file);
-    if !ino(&aside).is_some_and(|at| at.ino == file.ino) {
+    if meta(&aside).is_none() {
         return Ok(());
     }
-    let back = match rename_excl(&aside, path) {
-        Err(e) if excl_unsupported(&e) && meta(path).is_none() => std::fs::rename(&aside, path),
+    let back = |to: &Path| match rename_excl(&aside, to) {
+        Err(e) if excl_unsupported(&e) && meta(to).is_none() => std::fs::rename(&aside, to),
         done => done,
     };
-    back.or_else(|_| trash_it(&aside, trash))
+    if back(path).is_ok() {
+        return Ok(());
+    }
+    let Err(why) = trash_it(&aside, trash) else { return Ok(()) };
+    let part = |p: Option<&std::ffi::OsStr>| p.map(|p| p.to_string_lossy().into_owned());
+    let (stem, dot) = (part(path.file_stem()).unwrap_or_default(), part(path.extension()).map(|e| format!(".{e}")).unwrap_or_default());
+    let free = (2..100).map(|n| path.with_file_name(format!("{stem} {n}{dot}"))).find(|to| back(to).is_ok());
+    Err(match free {
+        Some(at) => format!("{why}; kept as {}", at.display()),
+        None => format!("{why}; kept as {}", aside.display()),
+    })
 }
 
 fn trash_it(path: &Path, trash: &Trash) -> Result<(), String> {
@@ -702,10 +779,12 @@ fn erase(path: &Path, file: Ino, trash: &Trash, spare: &dyn Fn(&Path) -> bool) -
         #[cfg(test)]
         tests::as_it_erases(path);
         std::fs::rename(path, &aside).map_err(|e| e.to_string())?;
-        if is_at(&aside) && spare(&aside) && std::fs::remove_file(&aside).is_ok() {
+        // exFAT and FAT give an empty file another inode as it's renamed.
+        let empty = || meta(&aside).is_some_and(|m| m.file_type().is_file() && m.len() == 0);
+        if (is_at(&aside) || empty()) && spare(&aside) && std::fs::remove_file(&aside).is_ok() {
             return Ok(());
         }
-        back_from_aside(path, ino(&aside).unwrap_or(file), trash)?;
+        back_from_aside(path, file, trash)?;
     }
     if is_at(path) { trash_it(path, trash) } else { Ok(()) }
 }
@@ -792,7 +871,7 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
         }
         // A copy written at its new path, the person's edit: [`restore`] would erase it.
         let copied = item.staged.is_some() && item.staged != item.source.map(|(source, _)| source);
-        if copied && ino(&new) == item.staged && !as_copied(&plan.old(item), &new) {
+        if copied && ino(&new) == item.staged && !plan.copy_unwritten(item, &new) {
             if let Err(why) = trash.take(&new) {
                 tracing::warn!(path = %new.display(), ?why, "a move that couldn't finish left a file in its new destination");
             }
@@ -874,7 +953,7 @@ pub fn remove_old(plan: &Plan, trash: &Trash, progress: &Progress) -> Vec<String
         // Copied: it goes, unless it or its copy isn't as it was then.
         } else if ours
             && item.staged.is_some()
-            && let Err(e) = erase(&old, Ino::of(&m), trash, &|old| as_copied(old, &new))
+            && let Err(e) = erase(&old, Ino::of(&m), trash, &|old| plan.original_unwritten(item, old))
         {
             warnings.push(format!("{}: {e}", old.display()));
         }
@@ -972,7 +1051,7 @@ fn land_by_copy(plan: &Plan, item: &Item, at: &Path, new: &Path, trash: &Trash) 
         file.sync_all()
     };
     match copy_noting(at, new, &mut |_| {}, &AtomicBool::new(false), &|| true, &made) {
-        Ok(()) => Ok(()),
+        Ok(_) => Ok(()),
         // Nothing made: the path was taken (or couldn't be made); nothing of Phantom's is there.
         Err(Copy::Create(e)) => {
             let _ = std::fs::remove_file(&note);
@@ -1085,7 +1164,10 @@ fn take_place(from: &Path, file: Ino, to: &Path, trash: &Trash) -> Result<(), St
         Ok(())
     };
     match copy_noting(from, to, &mut |_| {}, &AtomicBool::new(false), &|| true, &note) {
-        Ok(()) => erase(from, file, trash, &|from| as_copied(from, to)),
+        Ok(original) => {
+            let unwritten = |from: &Path| meta(from).is_some_and(|m| original.is_some_and(|o| o.unwritten(&m)));
+            erase(from, file, trash, &unwritten)
+        }
         Err(failed) => {
             if let Some(made) = made.get() {
                 erase(to, made, trash, &|to| part_of(to, from))?;
@@ -1126,6 +1208,7 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Restored {
             false => match reached(&plan.from, &item.path).is_some_and(|m| Ino::of(&m) == source && m.len() == len) {
                 // What's staged under its name isn't its copy: the person's, taken back with it.
                 true if item.staged.is_some_and(|copy| copy.ino != at.ino()) => Err("another file took its place".into()),
+                true if item.staged.is_some() && !plan.copy_unwritten(item, &staged) => Err("it was written since it was copied".into()),
                 true => std::fs::remove_file(&staged).map_err(|e| e.to_string()),
                 false => Err("its original is gone".into()),
             },

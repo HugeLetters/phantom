@@ -865,30 +865,81 @@ fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() 
     }
 }
 
+/// A disk image mounted at this path until it's dropped.
+#[cfg(target_os = "macos")]
+struct Volume(PathBuf);
+
+#[cfg(target_os = "macos")]
+impl Drop for Volume {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
+    }
+}
+
+/// A volume of the file system `kind` in `dir`, none where `hdiutil` isn't had.
+#[cfg(target_os = "macos")]
+fn volume(dir: &Path, kind: &str) -> Option<Volume> {
+    use std::process::Command;
+    let image = dir.join("px.dmg");
+    let made = Command::new("hdiutil").args(["create", "-size", "48m", "-fs", kind, "-volname", "PXTEST"]).arg(&image).output();
+    if !made.is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: no hdiutil");
+        return None;
+    }
+    let mount = dir.join("mnt");
+    std::fs::create_dir(&mount).unwrap();
+    let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
+    assert!(attached.status.success(), "{attached:?}");
+    Some(Volume(mount))
+}
+
+/// A Move off a real exFAT or FAT volume, then back onto it, of a torrent with an empty file (whose
+/// inode changes as it's renamed there) and one last written in 1975 (a time neither keeps): nothing
+/// is left behind, and nothing goes to the Trash.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_move_off_exfat_or_fat_and_back_leaves_nothing_behind() {
+    for kind in ["ExFAT", "MS-DOS"] {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(volume) = volume(dir.path(), kind) else { return };
+        let mount = &volume.0;
+        let (away, local) = (mount.join("src"), dir.path().join("local"));
+        std::fs::create_dir(&local).unwrap();
+        let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
+        let mut list = files();
+        list.push((3, "t/empty".into()));
+        let contents = |n: usize| if n == 3 { Vec::new() } else { bytes(n) };
+        for (n, path) in &list {
+            std::fs::create_dir_all(away.join(path).parent().unwrap()).unwrap();
+            std::fs::write(away.join(path), contents(*n)).unwrap();
+        }
+        for (from, to) in [(&away, &local), (&local, &away)] {
+            let mut plan = plan(from, to, None, "h", &list, &BTreeSet::new(), None, false).unwrap();
+            written_long_ago(&plan);
+            if from == &local {
+                let file = std::fs::OpenOptions::new().write(true).open(from.join("t/a.bin")).unwrap();
+                file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(5 * 365 * 24 * 3600)).unwrap();
+            }
+            staged(&mut plan);
+            assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()), "{kind}");
+            for (n, path) in &list {
+                assert!(holds(&to.join(path), &contents(*n)), "{kind}: {path:?} in {to:?}");
+            }
+            assert!(!from.join("t").exists(), "{kind}: left in {from:?}");
+            assert!(phantoms(from).is_empty() && phantoms(to).is_empty(), "{kind}");
+            assert!(all_bytes(&dir.path().join("trash")).is_empty(), "{kind}: in the Trash, from {from:?}");
+        }
+    }
+}
+
 /// #904: a real exFAT volume (a disk image), where `renamex_np` fails with ENOTSUP: a Move's landing
 /// goes through, and a file at a new path is never replaced. Skipped where `hdiutil` isn't had.
 #[cfg(target_os = "macos")]
 #[test]
 fn an_exfat_volume_takes_a_move_and_never_overwrites() {
-    use std::process::Command;
     let dir = tempfile::tempdir().unwrap();
-    let image = dir.path().join("px.dmg");
-    let made = Command::new("hdiutil").args(["create", "-size", "32m", "-fs", "ExFAT", "-volname", "PxTest904"]).arg(&image).output();
-    if !made.is_ok_and(|o| o.status.success()) {
-        eprintln!("skipped: no hdiutil");
-        return;
-    }
-    let mount = dir.path().join("mnt");
-    std::fs::create_dir(&mount).unwrap();
-    let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
-    assert!(attached.status.success(), "{attached:?}");
-    struct Detach(PathBuf);
-    impl Drop for Detach {
-        fn drop(&mut self) {
-            let _ = Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
-        }
-    }
-    let _detach = Detach(mount.clone());
+    let Some(volume) = volume(dir.path(), "ExFAT") else { return };
+    let mount = &volume.0;
 
     // The real system answer is what the landing falls back on: no flag set.
     let probe = (mount.join("p"), mount.join("q"));
@@ -942,6 +993,9 @@ type Hook = Box<dyn Fn(&Path)>;
 thread_local! {
     /// Run on a path as [`erase`] has looked at it, before it goes: the person's, between the two.
     static AS_IT_ERASES: std::cell::RefCell<Option<Hook>> = const { std::cell::RefCell::new(None) };
+
+    /// Whether copies are on a drive that doesn't keep the time they're given.
+    pub(super) static IGNORES_TIMES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub(super) fn as_it_erases(path: &Path) {
@@ -958,6 +1012,25 @@ fn written_long_ago(plan: &Plan) {
         let file = std::fs::OpenOptions::new().write(true).open(plan.old(item)).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
     }
+}
+
+/// What a start finds of `plan` in its record.
+fn read_again(plan: &Plan) -> Plan {
+    serde_json::from_str(&serde_json::to_string(plan).unwrap()).unwrap()
+}
+
+/// The names of the files and folders under `dir` that Phantom made to work with.
+fn phantoms(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(".phantom-") {
+            found.push(e.path());
+        }
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            found.extend(phantoms(&e.path()));
+        }
+    }
+    found
 }
 
 /// When the person writes into a file of a move.
@@ -1014,14 +1087,19 @@ cases::proptest! {
     })]
 
     /// Rule 8: what the person writes into a file as a Move carries it, at its old path or its new one,
-    /// is still somewhere once the Move is over: where they wrote it, where it goes, or in the Trash.
-    /// Whether it ends, is blocked (`blocked`), or crashes as it lands (`crash`), and whether the Trash
-    /// takes files or not.
+    /// is at one of those once the Move is over, or in the Trash, and nothing is hidden in either
+    /// destination. Whether it ends, is blocked (`blocked`), or crashes as it lands (`crash`), and
+    /// whether the Trash takes files or not. With nothing edited, nothing goes to the Trash.
     #[test]
     fn an_edit_made_while_a_move_runs_is_never_erased(
         renames in any::<bool>(),
         n in 0..3usize,
-        when in prop_oneof![(1..7usize).prop_map(When::Chunk), Just(When::Staged), (1..4usize).prop_map(When::Landed), Just(When::Erasing)],
+        when in prop_oneof![
+            1 => (1..7usize).prop_map(When::Chunk),
+            1 => Just(When::Staged),
+            1 => (1..4usize).prop_map(When::Landed),
+            3 => Just(When::Erasing),
+        ],
         how in prop_oneof![2 => Just(How::InPlace), 1 => Just(How::Shorter), 1 => Just(How::Swapped)],
         new in any::<bool>(),
         blocked in any::<bool>(),
@@ -1034,7 +1112,7 @@ cases::proptest! {
         let (old, at_new) = (plan.from.join(&path), plan.to.join(&path));
         let at = if new { at_new.clone() } else { old.clone() };
         let refusing = if refuses { vec![old.clone(), at_new.clone(), plan.staging.join(&path)] } else { Vec::new() };
-        let trash = trash::into(trash_dir, Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
+        let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
         written_long_ago(&plan);
         let did = std::rc::Rc::new(std::cell::Cell::new(false));
         let (now, erased) = ((did.clone(), at.clone()), (did.clone(), at.clone()));
@@ -1050,6 +1128,7 @@ cases::proptest! {
             }
             true
         });
+        let mut over = false;
         match staged {
             Err(_) => drop(restore(&plan, &trash, &Progress::default())),
             Ok(staged) => {
@@ -1071,17 +1150,33 @@ cases::proptest! {
                 };
                 let mut ended = land(&plan, &trash, &Progress::default(), &between);
                 if matches!(ended, Err(NotMoved::Interrupted)) {
+                    plan = read_again(&plan);
                     ended = land(&plan, &trash, &Progress::default(), &|_| true);
                 }
                 match ended {
-                    Ok(_) => drop(remove_old(&plan, &trash, &Progress::default())),
+                    Ok(_) => {
+                        over = true;
+                        drop(remove_old(&plan, &trash, &Progress::default()));
+                    }
                     Err(_) => drop(restore(&plan, &trash, &Progress::default())),
                 }
             }
         }
         AS_IT_ERASES.set(None);
+        let trashed = all_bytes(&trash_dir);
         if did.get() {
-            prop_assert!(all_bytes(dir.path()).contains(&edited(n, how)), "the person's edit of {:?} is erased", at);
+            let edited = edited(n, how);
+            // What a Move going back can't put in the Trash stays staged, told as a warning.
+            let kept = [&old, &at_new].into_iter().any(|p| holds(p, &edited))
+                || trashed.contains(&edited)
+                || (refuses && !over && holds(&plan.staging.join(&path), &edited));
+            prop_assert!(kept, "the person's edit of {:?} is erased or hidden", at);
+        } else {
+            prop_assert!(trashed.is_empty(), "nobody wrote anything, and {} files went to the Trash", trashed.len());
+            prop_assert!(!over || !plan.from.join("t").exists(), "something left behind");
+        }
+        if over {
+            prop_assert_eq!(phantoms(dir.path()), Vec::<PathBuf>::new());
         }
     }
 }
@@ -1106,6 +1201,124 @@ fn an_original_edited_since_its_copy_goes_to_the_trash() {
         assert_eq!(all_bytes(&plan.from).len(), usize::from(refuses), "every other original gone");
         assert!(holds(&plan.to.join("t/a.bin"), &bytes(0)), "its copy, as it was copied");
     }
+}
+
+/// Another file saved over an original just as it's erased is the person's: it stays at its path.
+#[test]
+fn a_file_saved_over_an_original_as_its_erased_stays_at_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+    written_long_ago(&plan);
+    staged(&mut plan);
+    let old = plan.from.join("t/a.bin");
+    let saved = old.clone();
+    AS_IT_ERASES.set(Some(Box::new(move |path| {
+        if path == saved {
+            edit(path, 0, How::Swapped);
+        }
+    })));
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    AS_IT_ERASES.set(None);
+    assert!(holds(&old, &edited(0, How::Swapped)));
+    assert_eq!(phantoms(dir.path()), Vec::<PathBuf>::new());
+    assert!(all_bytes(&trash_dir).is_empty());
+}
+
+/// With something else at its path by then, and the Trash refusing it, it's kept under a name that shows.
+#[test]
+fn a_file_that_can_go_neither_back_nor_to_the_trash_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.bin");
+    std::fs::write(&path, b"mine").unwrap();
+    let file = ino(&path).unwrap();
+    let aside = erasing(&path, file);
+    let trash = trash::into(dir.path().join("trash"), Arc::new(std::sync::Mutex::new(vec![aside.clone()])), Arc::default());
+    let erased = erase(&path, file, &trash, &|at| {
+        if at == aside {
+            std::fs::write(&path, b"newer").unwrap();
+        }
+        at == path
+    });
+    assert!(erased.is_err_and(|why| why.contains("a 2.bin")));
+    assert!(holds(&path, b"newer") && holds(&dir.path().join("a 2.bin"), b"mine"));
+    assert!(!aside.exists());
+}
+
+/// An empty file whose inode changes as it's renamed, as exFAT and FAT do, is erased as any other.
+#[test]
+fn an_empty_original_given_another_inode_as_its_erased_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+    std::fs::create_dir_all(from.join("t")).unwrap();
+    std::fs::create_dir_all(&to).unwrap();
+    std::fs::write(from.join("t/empty"), b"").unwrap();
+    let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
+    let mut plan = plan(&from, &to, None, "h", &[(0, "t/empty".into())], &BTreeSet::new(), None, false).unwrap();
+    written_long_ago(&plan);
+    staged(&mut plan);
+    AS_IT_ERASES.set(Some(Box::new(|path| {
+        let (at, other) = (meta(path).unwrap().modified().unwrap(), path.with_extension("other"));
+        std::fs::File::create(&other).unwrap().set_modified(at).unwrap();
+        std::fs::rename(&other, path).unwrap();
+    })));
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    AS_IT_ERASES.set(None);
+    assert!(!from.join("t").exists(), "{:?}", phantoms(&from));
+    assert!(all_bytes(&dir.path().join("trash")).is_empty());
+    assert!(holds(&to.join("t/empty"), b""));
+}
+
+/// On a drive that doesn't keep the times a copy is given, a Move nobody wrote anything during puts
+/// nothing in the Trash, whether it ends or goes back.
+#[test]
+fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
+    for blocked in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+        written_long_ago(&plan);
+        IGNORES_TIMES.set(true);
+        staged(&mut plan);
+        IGNORES_TIMES.set(false);
+        if blocked {
+            std::fs::create_dir_all(plan.to.join("t")).unwrap();
+            std::fs::write(plan.to.join(&files()[2].1), b"theirs").unwrap();
+        }
+        let ended = finish(&plan, &trash, &|_| true);
+        assert_eq!(ended.is_err(), blocked, "{ended:?}");
+        if blocked {
+            assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
+        }
+        assert!(all_bytes(&trash_dir).is_empty(), "blocked {blocked}");
+        let at = if blocked { &plan.from } else { &plan.to };
+        for (n, path) in files() {
+            assert!(holds(&at.join(path), &bytes(n)), "blocked {blocked}");
+        }
+        assert_eq!(plan.from.join("t").exists(), blocked);
+    }
+}
+
+/// A copy written while it's staged isn't erased as the move goes back.
+#[test]
+fn a_staged_copy_written_meanwhile_goes_to_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+    written_long_ago(&plan);
+    staged(&mut plan);
+    assert!(edit(&plan.staging.join("t/a.bin"), 0, How::InPlace));
+    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
+    assert_eq!(all_bytes(&trash_dir), [edited(0, How::InPlace)]);
+}
+
+/// A copy told to stop doesn't wait for a file written just now first.
+#[test]
+fn a_copy_told_to_stop_waits_for_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+    std::fs::write(&from, b"just written").unwrap();
+    let mut copied = 0;
+    let ended = copy(&from, &to, &mut |n| copied += n, &AtomicBool::new(true), &|| true);
+    assert!(matches!(ended, Err(Copy::Stopped)));
+    assert_eq!(copied, 0);
 }
 
 /// A file written as it's copied may be copied as a mix: its copy doesn't get its time, nor the one it
