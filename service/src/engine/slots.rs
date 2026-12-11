@@ -177,7 +177,7 @@ impl Slots {
         let granted = gate::grant(&facts);
         let to_write = match granted {
             Grant::Write | Grant::Adopt if made_now => Ok(Some(file.clone())),
-            Grant::Write | Grant::Adopt => to_write(&file, path, want.complete),
+            Grant::Write | Grant::Adopt => to_write(&file, path, want.whole && !self.parts.has(index)),
             Grant::Read => Ok(None),
             Grant::Missing => Err(Refused::NotItsOwn),
             Grant::Theirs => Err(Refused::Theirs),
@@ -282,8 +282,10 @@ impl Slots {
 pub(super) struct Want {
     /// Its length in the torrent.
     pub size: u64,
-    /// Whether librqbit has all of it.
+    /// Whether librqbit has all of it, but what its pieces share with other files.
     pub complete: bool,
+    /// Whether librqbit has all of it, those too.
+    pub whole: bool,
     /// The torrent's destination: a file made is made with its folders from there down, never it.
     pub destination: PathBuf,
     /// The file its note names (#374): the only one at its path it may write, but for an empty one
@@ -325,6 +327,7 @@ impl Granting {
         (!padding).then(|| Want {
             size,
             complete: self.progress.get(index).is_some_and(|had| had + self.shared[index] >= size),
+            whole: self.progress.get(index).is_some_and(|had| *had >= size),
             destination: self.destination.clone(),
             noted: self.noted.get(&index).copied(),
             gone,
@@ -386,18 +389,23 @@ fn made(path: &Path, want: &Want) -> std::io::Result<std::fs::File> {
 }
 
 /// `file`, at `path`, opened for writing too. None: it may only be read (a read-only drive or file, #1157),
-/// which is enough to seed one that's `complete`.
-fn to_write(file: &std::fs::File, path: &Path, complete: bool) -> Result<Option<Arc<std::fs::File>>, Refused> {
+/// which is enough to seed one that's `whole`.
+fn to_write(file: &std::fs::File, path: &Path, whole: bool) -> Result<Option<Arc<std::fs::File>>, Refused> {
     let writes = super::storage::open_to_write(path);
     if !is_at(file, path) {
         return Err(there(path));
     }
     match writes {
-        Ok(writes) if is_at(&writes, path) => Ok(Some(Arc::new(writes))),
+        Ok(writes) if same(file, &writes) => Ok(Some(Arc::new(writes))),
         Ok(_) => Err(Refused::Changed),
-        Err(_) if complete => Ok(None),
+        Err(e) if whole && fs::why(&e) == Some(Why::Denied) => Ok(None),
         Err(e) => Err(Refused::Failed(format!("{path:?}: {e}"))),
     }
+}
+
+/// Whether both are the same file.
+fn same(a: &std::fs::File, b: &std::fs::File) -> bool {
+    matches!((fs::opened(a), fs::opened(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
 }
 
 /// Whether `file` is what's at `path` now: the same file, not a link to it.
@@ -859,7 +867,7 @@ mod tests {
 
     /// What file `a` must be to be granted: noted as it is now, as a check that read it notes it.
     fn want(dir: &Dir, size: u64, complete: bool) -> Want {
-        Want { size, complete, destination: dir.0.path().to_owned(), noted: Identity::at(&dir.path("a")), gone: false }
+        Want { size, complete, whole: complete, destination: dir.0.path().to_owned(), noted: Identity::at(&dir.path("a")), gone: false }
     }
 
     /// The same, with no note of the file.
@@ -927,7 +935,12 @@ mod tests {
         std::fs::set_permissions(dir.path("a"), std::fs::Permissions::from_mode(0o444)).unwrap();
         slots.grant(0, &want(&dir, 8, true)).unwrap();
         assert!(!write(&handle, 0, 1), "read only");
-        assert!(matches!(slots.grant(0, &want(&dir, 8, false)), Err(Refused::Failed(_))));
+        let shared_not_had = || Want { whole: false, ..want(&dir, 8, true) };
+        for not_whole in [want(&dir, 8, false), shared_not_had()] {
+            assert!(matches!(slots.grant(0, &not_whole), Err(Refused::Failed(_))));
+        }
+        slots.parts().keep(0, 2, &[&[3; 2]], 100).unwrap();
+        assert!(matches!(slots.grant(0, &want(&dir, 8, true)), Err(Refused::Failed(_))), "not all of it is in the file");
         std::fs::set_permissions(dir.path("a"), std::fs::Permissions::from_mode(0o644)).unwrap();
         slots.grant(0, &want(&dir, 8, true)).unwrap();
         assert!(write(&handle, 0, 1), "once it may be written");

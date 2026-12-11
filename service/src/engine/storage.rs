@@ -680,6 +680,10 @@ impl Files {
 
     /// File `index` at `path` if it's there, closed.
     fn open_closed(&self, path: &Path) -> Result<Opened> {
+        // Opened to read, a folder would pass for a file, and a pipe would wait for someone to write into it.
+        if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file() && !m.is_symlink()) {
+            bail!("{path:?} isn't a file");
+        }
         match open(path) {
             Ok(file) => Ok(Opened::Closed(Some(Arc::new(file)))),
             // A link there isn't it (#267): as if nothing were.
