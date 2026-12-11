@@ -98,6 +98,14 @@ pub enum Request {
         id: TorrentId,
         to: BTreeMap<usize, FilePath>,
     },
+    /// A URL to stream file `file` (its [`File::index`]) of torrent `id` from while it downloads (#126),
+    /// answered with `Stream`: the same one each time, until the torrent leaves the list, the service
+    /// stops, or nothing has been connected for an hour. Nothing of the torrent is started or changed: one that's paused stays so, and a player gets
+    /// what's there.
+    Stream {
+        id: TorrentId,
+        file: usize,
+    },
     /// The service's settings, answered with `Settings`.
     Settings,
     /// Change one setting, answered with `SettingSet`: all of them, as they are now, once the change
@@ -438,6 +446,29 @@ impl TorrentCommand {
     }
 }
 
+/// Where a player streams a file from (#126): on this machine, over HTTP. Whoever has it can read the
+/// file, so it's never logged or saved; `Debug` keeps it to itself.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct StreamUrl(String);
+
+impl StreamUrl {
+    pub fn new(url: String) -> Self {
+        Self(url)
+    }
+
+    /// The URL, for the player alone.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for StreamUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StreamUrl(…)")
+    }
+}
+
 /// What an add names, parsed by the client (`client::add_source`), so the service never guesses.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -479,6 +510,11 @@ pub enum Response {
     /// The paths a `FreePlaces` found: its files, as sent, the clashing ones numbered.
     FreePlaces {
         to: BTreeMap<usize, FilePath>,
+    },
+    /// The URL a `Stream` asked for; none: the file isn't one to stream now (it's whole, or of a kind that
+    /// can't be, or set Off, or its torrent isn't Ready), and Open opens it from the disk.
+    Stream {
+        url: Option<StreamUrl>,
     },
     Settings(Settings),
     Reach(Reach),

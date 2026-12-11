@@ -24,7 +24,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
 
-use crate::{awake, engine, lifetime, settings};
+use crate::{awake, engine, lifetime, settings, streaming};
 use engine::{Destination, Engine, Failure};
 use lifetime::{Admit, Command, Do, Event, Needs, Observed, State};
 use proto::tolerant::Decoded;
@@ -58,6 +58,8 @@ pub(crate) struct Service {
     build_id: String,
     /// Keeps the Mac awake while a torrent downloads.
     awake: awake::KeepAwake,
+    /// The files being streamed to players (#126).
+    streaming: streaming::Streaming,
     /// The progress of a Shutdown's stop of the engine, once it has begun: a hello is answered with
     /// it ([`proto::Response::Stopping`]).
     stop_progress: std::sync::OnceLock<engine::Progress>,
@@ -131,6 +133,13 @@ impl Running {
         engine.resume(carried).await;
         settings.listen_port = setting;
         Ok(Self::new(engine, port, listen_port))
+    }
+}
+
+/// What the stream server asks of the service: the engine that runs now.
+impl streaming::Files for Service {
+    async fn file(&self, id: proto::TorrentId, file: usize) -> Result<Option<engine::Source>, Failure> {
+        self.running().await?.engine.stream(id, file).await
     }
 }
 
@@ -320,13 +329,14 @@ pub async fn main() -> Result<()> {
         lifetime: published,
         build_id,
         awake,
+        streaming: Default::default(),
         stop_progress: std::sync::OnceLock::new(),
     });
 
     tokio::spawn(actor.run(Arc::downgrade(&service)));
     // Accepts on its own, so a client arriving while the engine stops is refused, not left waiting.
     tokio::spawn(accept(listener, service.clone()));
-    tokio::spawn(follow_downloads(service.clone()));
+    tokio::spawn(follow_torrents(service.clone()));
     while state != State::Exiting {
         let event = match lifetime::next(&state) {
             Some(Do::StopEngine) => {
@@ -498,6 +508,7 @@ impl Service {
             exit();
         });
         self.awake.stop().await;
+        self.streaming.close();
         let running = self.running.send_replace(None);
         if let Some(running) = running {
             running.engine.stop().await;
@@ -506,15 +517,19 @@ impl Service {
     }
 }
 
-/// Tells [`awake`] whether some torrent is downloading, from every snapshot the engine publishes,
-/// across its restarts; ends once the service stops.
-async fn follow_downloads(service: Arc<Service>) {
+/// Tells [`awake`] whether some torrent is downloading, and [`streaming`] which are in the list, from
+/// every snapshot the engine publishes, across its restarts; ends once the service stops.
+async fn follow_torrents(service: Arc<Service>) {
     while let Ok(running) = service.running().await {
         // Its snapshots, not the engine: holding that would keep a restart waiting.
         let mut published = running.engine.subscribe();
         drop(running);
         loop {
-            service.awake.downloading(published.borrow_and_update().downloading());
+            {
+                let now = published.borrow_and_update();
+                service.awake.downloading(now.downloading());
+                service.streaming.keep(|id| now.lists(id));
+            }
             // That engine stopped: it's restarting, or the service is stopping.
             if published.changed().await.is_err() {
                 break;
@@ -587,7 +602,7 @@ fn request_name(request: &Request) -> String {
     }
 }
 
-async fn serve_requests(stream: UnixStream, service: &Service) -> Result<()> {
+async fn serve_requests(stream: UnixStream, service: &Arc<Service>) -> Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut lines = BufReader::new(reader).lines();
     while let Some(line) = lines.next_line().await? {
@@ -727,7 +742,7 @@ impl Service {
         }
     }
 
-    async fn handle(&self, request: Request) -> Result<Response, Failure> {
+    async fn handle(self: &Arc<Self>, request: Request) -> Result<Response, Failure> {
         Ok(match request {
             Request::Hello => Response::Hello { build_id: self.build_id.clone(), service_version: env!("CARGO_PKG_VERSION").into() },
             Request::Add { source, paused, destination } => {
@@ -759,6 +774,7 @@ impl Service {
             }
             Request::FreeName { id, to } => Response::FreeName { name: self.running().await?.engine.free_name(id, to).await? },
             Request::FreePlaces { id, to } => Response::FreePlaces { to: self.running().await?.engine.free_places(id, to).await? },
+            Request::Stream { id, file } => Response::Stream { url: self.streaming.url(self, id, file).await? },
             Request::Undo => Response::Undone(self.running().await?.engine.undo().await?),
             Request::Subscribe { .. } => unreachable!("handled by serve_requests"),
             Request::Reach => Response::Reach(self.running().await?.engine.reach()),
@@ -842,6 +858,7 @@ mod set_tests {
             lifetime,
             build_id: String::new(),
             awake: awake::KeepAwake::start(false),
+            streaming: Default::default(),
             stop_progress: std::sync::OnceLock::new(),
         });
         tokio::spawn(actor.run(Arc::downgrade(&service)));
@@ -915,6 +932,7 @@ mod set_tests {
             lifetime: published,
             build_id: String::new(),
             awake: awake::KeepAwake::start(false),
+            streaming: Default::default(),
             stop_progress: std::sync::OnceLock::new(),
         });
         tokio::spawn(actor.run(Arc::downgrade(&service)));
@@ -1432,7 +1450,7 @@ mod reach_tests {
         set_tests::service(dir, State::Idle { since: Instant::now() }, Some(running))
     }
 
-    async fn settings_of(service: &Service) -> proto::Settings {
+    async fn settings_of(service: &Arc<Service>) -> proto::Settings {
         match service.handle(Request::Settings).await.unwrap() {
             Response::Settings(settings) => settings,
             other => panic!("not settings: {other:?}"),

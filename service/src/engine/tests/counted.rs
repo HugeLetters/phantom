@@ -1,6 +1,6 @@
 //! #414: what Phantom says a torrent has of each file is the pieces librqbit has of it, whatever
-//! librqbit's own count per file says. Both tests hold librqbit where that count goes wrong, and
-//! check that it did: once librqbit counts right, they say so.
+//! librqbit's own count per file says. Each test holds librqbit where that count goes wrong, or did: once
+//! librqbit counts right, the first says so.
 
 use super::super::files::Gate;
 use super::*;
@@ -124,10 +124,10 @@ fn a_piece_had_as_the_torrent_is_paused_is_counted() {
     runtime.shutdown_background();
 }
 
-/// A piece being hashed as its file is set Off and Normal again is got from another peer too, and
-/// librqbit counts it twice.
+/// A piece being hashed as its file is set Off and Normal again isn't got from another peer too (the fork's
+/// fix, #126), so librqbit counts it once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-async fn a_piece_got_twice_is_counted_once() {
+async fn a_piece_being_hashed_isnt_got_again() {
     let dir = temp();
     let (seeder, one) = seeded(dir.path()).await;
     let pack = dir.path().join("seed/pack");
@@ -166,22 +166,21 @@ async fn a_piece_got_twice_is_counted_once() {
     first.store(true, std::sync::atomic::Ordering::SeqCst);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     wait_until("a piece is being hashed", async || gate.waiting()).await;
-    // Its seeder's connection waits with the hash: the other sends all of it, that piece too.
+    // Its seeder's connection waits with the hash: the other sends all the rest.
     for files in [vec![0], vec![1]] {
         for priority in [Priority::Off, Priority::Normal] {
             engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority }).await.unwrap();
         }
     }
-    until(&engine, id, |s| *s == Status::Seeding).await;
+    let rest = A + B - u64::from(PIECE_LENGTH);
+    wait_until("the rest is had", async || counted(&engine, id).await.iter().sum::<u64>() == rest).await;
+    settled(&engine).await;
+    assert_eq!(counted(&engine, id).await.iter().sum::<u64>(), rest, "the piece being hashed wasn't got again");
+    assert_eq!(find(&engine, id).await.status, Status::Downloading);
     gate.hold(false);
 
-    wait_until("librqbit's own count has it twice: if not, ours needn't be made", async || {
-        counted(&engine, id).await.iter().sum::<u64>() == A + B + u64::from(PIECE_LENGTH)
-    })
-    .await;
-    // As kept, then as clients see it, at the polls since.
-    let now = had(&engine, id).await;
-    assert!(all_had((now.1.clone(), now.1.clone())), "{now:?}");
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    wait_until("librqbit's own count has it once", async || counted(&engine, id).await.iter().sum::<u64>() == A + B).await;
     wait_until("all of it is had, once", async || all_had(had(&engine, id).await)).await;
     // Nor is a whole file, as of a size it can't have, Missing files at the size checks.
     size_checks(&engine, 3).await;

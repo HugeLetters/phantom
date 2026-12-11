@@ -279,6 +279,14 @@ impl Client {
         }
     }
 
+    /// A URL to stream file `file` of torrent `id` from, if it's one to stream now ([`Request::Stream`]).
+    pub fn stream(&mut self, id: TorrentId, file: usize) -> Result<Option<proto::StreamUrl>, Failure> {
+        match self.call(&Request::Stream { id, file })? {
+            Response::Stream { url } => Ok(url),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// `command` for torrent `id`.
     pub fn command(&mut self, id: TorrentId, command: TorrentCommand) -> Result<(), Failure> {
         match self.commands(&[id], command)?.into_iter().next() {

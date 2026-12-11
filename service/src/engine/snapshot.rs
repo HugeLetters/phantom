@@ -39,6 +39,11 @@ impl Published {
         }
     }
 
+    /// Whether torrent `id` is in the list.
+    pub fn lists(&self, id: TorrentId) -> bool {
+        self.snapshot.torrents.iter().any(|t| t.id == id)
+    }
+
     /// Whether some torrent is Downloading, Fetching info or Checking: the work that keeps the
     /// Mac awake (#122). Seeding, Paused, Done, Deleting and the rest aren't.
     pub fn downloading(&self) -> bool {
