@@ -25,24 +25,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Shows what changed about the App icon where the system does: the Dock and the bundle on macOS
-/// (the tints kept reach the Dock as the icon they draw, `dock_icon::follow`; the bundle shows the
-/// icon's own picture). Nothing shows the App icon elsewhere yet: it's only kept.
-#[cfg(target_os = "macos")]
-pub fn show(change: crate::model::settings::IconChange<'_>) {
-    use crate::model::settings::IconChange;
-    match change {
-        IconChange::Chose(choice) => appkit::choose(choice),
-        IconChange::Theme(theme) => appkit::follow(theme),
-        IconChange::Loaded(icon) => appkit::loaded(icon),
-        IconChange::Added(_) | IconChange::Tints(_) => {}
-    }
-}
-
-/// Nothing shows the App icon elsewhere yet: it's only kept.
-#[cfg(not(target_os = "macos"))]
-pub fn show(_: crate::model::settings::IconChange<'_>) {}
-
 /// The key of the choice in `gui.json`.
 pub const SETTING: &str = "app_icon";
 

@@ -256,7 +256,7 @@ fn app_icon(theme: Icons) -> AppIcon {
     if rune::tooling::headless_run().is_some() {
         return AppIcon::new(manifest, None, theme, |_| {});
     }
-    kept_app_icon(&settings::file::path(), manifest, theme, platform::app_icon::show)
+    kept_app_icon(&settings::file::path(), manifest, theme, platform::show_app_icon)
 }
 
 /// The App icon as the `gui.json` at `path` keeps it, keeping each change there before `show`
