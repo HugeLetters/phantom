@@ -738,6 +738,7 @@ impl MemoryService {
     }
 
     /// The service couldn't read these torrents' records at its start, by name.
+    #[cfg(test)]
     pub fn with_records_unreadable(mut self, names: &[Option<&str>]) -> Self {
         self.records_unreadable = names.iter().map(|n| n.map(str::to_owned)).collect();
         self
