@@ -1010,7 +1010,7 @@ impl Actor {
         #[cfg(test)]
         self.hooks.stop_gate.wait();
         // They hold librqbit's torrents, which save the pieces they have as they go.
-        self.end_streams(None).await;
+        self.end_streams().await;
         match ending {
             Ending::Shutdown => self.report(steps::Fact::Stopping),
             Ending::Restart => self.report(steps::Fact::Restarting),
@@ -1765,8 +1765,6 @@ impl Actor {
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
-        // Nothing reads its files through librqbit's torrent once it's out.
-        self.end_streams(Some(id)).await;
         let wrote = self.torrents[&id].written();
         // Out for the person's Check of it Ready: the pieces it has, for a Cancel check to put back.
         let before_check = match &self.torrents[&id].lifecycle.phase {
@@ -2667,8 +2665,6 @@ impl Actor {
             crashed.store(true, std::sync::atomic::Ordering::SeqCst);
             bail!("killed");
         }
-        // Nothing reads its files through librqbit's torrent once it's out.
-        self.end_streams(Some(id)).await;
         let torrent = self.torrents.remove(&id).expect("decided on it");
         // The pieces kept while its destination was away go with it.
         if let Some(aside) = &torrent.aside {
