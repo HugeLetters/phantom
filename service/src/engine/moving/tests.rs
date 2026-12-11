@@ -937,9 +937,11 @@ fn plan_for(from: &Path, to: &Path) -> Plan {
     plan(from, to, None, "h", &files(), &BTreeSet::new(), None, false).unwrap()
 }
 
+type Hook = Box<dyn Fn(&Path)>;
+
 thread_local! {
     /// Run on a path as [`erase`] has looked at it, before it goes: the person's, between the two.
-    static AS_IT_ERASES: std::cell::RefCell<Option<Box<dyn Fn(&Path)>>> = const { std::cell::RefCell::new(None) };
+    static AS_IT_ERASES: std::cell::RefCell<Option<Hook>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(super) fn as_it_erases(path: &Path) {
@@ -1038,7 +1040,7 @@ cases::proptest! {
         let (now, erased) = ((did.clone(), at.clone()), (did.clone(), at.clone()));
         let write = move || if !now.0.get() { now.0.set(edit(&now.1, n, how)) };
         AS_IT_ERASES.set((when == When::Erasing).then(|| {
-            Box::new(move |erasing: &Path| if erasing == erased.1 && !erased.0.get() { erased.0.set(edit(&erased.1, n, how)) }) as Box<dyn Fn(&Path)>
+            Box::new(move |erasing: &Path| if erasing == erased.1 && !erased.0.get() { erased.0.set(edit(&erased.1, n, how)) }) as Hook
         }));
         let chunks = std::cell::Cell::new(0);
         let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| {
