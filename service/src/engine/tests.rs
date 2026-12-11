@@ -6362,6 +6362,7 @@ mod start;
 mod stop_adds;
 mod streaming;
 mod stubs;
+mod stuck;
 mod undo_place;
 mod undo_priority;
 mod watching;

@@ -121,8 +121,12 @@ impl Actor {
         let taken = self.take_off_for(id, entry.as_ref()).await;
         // A Remove deletes its stubs (rule 6): Phantom's own, they go with it; its undo checks what they held.
         if let Some(record) = record.filter(|_| action == UndoAction::Remove && taken.is_ok()) {
-            record.stubs.iter().for_each(|&i| super::delete_stub(&record, i));
-            super::drop_unrecorded_stubs(&record);
+            // After any write into one that its drive doesn't answer (#1116).
+            let destination = record.destination.clone();
+            let _ = super::drives::ask_in_turn(&destination, move || {
+                record.stubs.iter().for_each(|&i| super::delete_stub(&record, i));
+                super::drop_unrecorded_stubs(&record);
+            });
         }
         (ended, taken)
     }

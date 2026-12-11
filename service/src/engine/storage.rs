@@ -44,8 +44,10 @@ pub enum At {
     Read,
     Change,
     Length,
-    /// A read with its file in hand, as one from a disk that doesn't answer holds it.
+    /// A read with its file in hand, as one from a disk that doesn't answer.
     Reading,
+    /// A write with its file locked, as one a disk doesn't answer holds it.
+    Writing,
     /// A probe closing a file deleted by hand ([`Storage::close_deleted`]), off the actor.
     Close,
 }
@@ -65,13 +67,17 @@ pub(super) struct Torrent {
     /// file moves to the Trash: a move waits for the change under way, and none reaches the file
     /// meanwhile.
     pub(super) changes: RwLock<()>,
+    /// How many wait for the changes under way to end, for tests to wait on.
+    #[cfg(test)]
+    pub(super) waiting: std::sync::atomic::AtomicUsize,
     /// Its open files, which every storage of it has a handle of.
     pub(super) slots: Arc<Slots>,
     /// The files it gets now (every one not Off), as [`Storage::gets`] says; `None`: all of them. Not a
     /// storage's own: one outlives a priority change.
     normal: RwLock<Option<BTreeSet<usize>>>,
-    /// What its storage kept of what it read and wrote since it was last opened.
-    shown: Mutex<Shown>,
+    /// What its storage kept of what it read and wrote since it was last opened: each storage's own, so a
+    /// read that outlives one marks nothing of the next.
+    shown: Mutex<Arc<Mutex<Shown>>>,
 }
 
 impl Torrent {
@@ -364,6 +370,28 @@ impl Storage {
         torrent.slots.identities()
     }
 
+    /// Waits until each write under way into torrent `info_hash`'s files, librqbit having let go of it, ends,
+    /// as one a drive doesn't answer may only much later (#1116): whether they did, or `stop` came first.
+    /// Never on the actor.
+    pub(super) fn writes_end(&self, info_hash: &str, stop: &std::sync::atomic::AtomicBool) -> bool {
+        let torrent = self.torrent(info_hash);
+        torrent.waits(|| {
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                if !matches!(torrent.changes.try_write(), Err(std::sync::TryLockError::WouldBlock)) {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            false
+        })
+    }
+
+    /// How many wait for a change to torrent `info_hash`'s files to end.
+    #[cfg(test)]
+    pub fn waiting(&self, info_hash: &str) -> usize {
+        self.torrent(info_hash).waiting.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Runs `f` while every file of torrent `info_hash` is in use, as by a read or a write of librqbit's.
     #[cfg(test)]
     pub fn in_use(&self, info_hash: &str, f: impl FnOnce()) {
@@ -375,14 +403,14 @@ impl Storage {
     /// check didn't find them in the file (#621).
     pub fn lent(&self, info_hash: &str) -> BTreeMap<usize, Vec<u8>> {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return BTreeMap::new() };
-        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).lent.clone()
+        torrent.shown().lock().unwrap_or_else(std::sync::PoisonError::into_inner).lent.clone()
     }
 
     /// What its storage read of each file of torrent `info_hash`'s own bytes since it was last opened
     /// (ADR 0015); none known: none.
     pub fn marks(&self, info_hash: &str) -> Marks {
         let Some(torrent) = self.torrents.lock().unwrap().get(info_hash).cloned() else { return Marks::default() };
-        torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.clone()
+        torrent.shown().lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.clone()
     }
 
     /// Runs `f` while every file of torrent `info_hash` is being written, as by a write of librqbit's.
@@ -393,12 +421,14 @@ impl Storage {
 
     /// librqbit's storage of torrent `info_hash`'s files, laid out as `layout`, in `destination`.
     pub(super) fn files(&self, info_hash: &str, layout: Layout, destination: PathBuf) -> Files {
+        let torrent = self.torrent(info_hash);
         Files {
             layout,
             destination,
             files: Handle::default(),
             lens: Arc::default(),
-            torrent: self.torrent(info_hash),
+            shown: torrent.shown(),
+            torrent,
             #[cfg(test)]
             hook: self.hook.clone(),
             #[cfg(test)]
@@ -420,6 +450,22 @@ impl Storage {
 
     fn parts_of(&self, info_hash: &str) -> Option<PathBuf> {
         self.parts.as_ref().map(|p| p.join(info_hash))
+    }
+}
+
+impl Torrent {
+    /// `wait()`, for its changes under way to end: counted while it waits, in tests.
+    pub(super) fn waits<T>(&self, wait: impl FnOnce() -> T) -> T {
+        #[cfg(test)]
+        self.waiting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let waited = wait();
+        #[cfg(test)]
+        self.waiting.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        waited
+    }
+
+    fn shown(&self) -> Arc<Mutex<Shown>> {
+        self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 }
 
@@ -487,6 +533,8 @@ pub(super) struct Files {
     files: Handle,
     /// Each file's length, by index.
     lens: Arc<Vec<u64>>,
+    /// What it kept of what it read ([`Torrent::shown`]).
+    shown: Arc<Mutex<Shown>>,
     torrent: Arc<Torrent>,
     #[cfg(test)]
     hook: Option<Hook>,
@@ -516,7 +564,11 @@ impl Files {
         self.at(At::Change);
         let written = self.files.read(index, |_, opened| {
             match opened {
-                Opened::Open(file) => write_at(file, offset, bufs)?,
+                Opened::Open(file) => {
+                    #[cfg(test)]
+                    self.at(At::Writing);
+                    write_at(file, offset, bufs)?
+                }
                 Opened::Closed(Some(_)) => {
                     if !self.torrent.is_off(index) {
                         warn!("a write into file {index}, which the torrent gets, before it was granted: kept aside");
@@ -538,7 +590,11 @@ impl Files {
             });
         }
         self.files.read(index, |_, opened| match opened {
-            Opened::Open(f) => Ok(write_at(f, offset, bufs)?),
+            Opened::Open(f) => {
+                #[cfg(test)]
+                self.at(At::Writing);
+                Ok(write_at(f, offset, bufs)?)
+            }
             Opened::Closed(_) | Opened::HandedOn => bail!("file {index} was handed on"),
         })
     }
@@ -554,12 +610,19 @@ impl Files {
     /// File `index`'s bytes from `offset` into `buf`: what's in `file` (if it's open), with what's kept
     /// of it over them. All of them, or it fails. The ranges of them, in the file, whose kept bytes the
     /// file doesn't hold (#621).
-    fn read_into(&self, index: usize, file: Option<&std::fs::File>, offset: u64, buf: &mut [u8]) -> Result<Vec<(u64, u64)>> {
+    fn read_into(
+        &self,
+        index: usize,
+        file: Option<&std::fs::File>,
+        kept: std::io::Result<Vec<(u64, Vec<u8>)>>,
+        offset: u64,
+        buf: &mut [u8],
+    ) -> Result<Vec<(u64, u64)>> {
         let read = match file {
             Some(file) => match read_up_to(file, offset, buf) {
                 Ok(read) => read,
                 Err(e) => {
-                    self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.unreadable(index);
+                    self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.unreadable(index);
                     return Err(e.into());
                 }
             },
@@ -568,16 +631,12 @@ impl Files {
         // The file's own bytes, before what's kept aside is laid over them (ADR 0015): up to its end, which
         // is where a read that fails for it stops, so the last of them are seen too.
         if read < buf.len() && file.is_some() {
-            self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.cut(index, offset + read as u64);
+            self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.cut(index, offset + read as u64);
         }
         if read > 0 {
-            self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.saw(index, offset, &buf[..read]);
+            self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.saw(index, offset, &buf[..read]);
         }
-        let parts = self.torrent.slots.parts();
-        if read == buf.len() && !parts.has(index) {
-            return Ok(Vec::new());
-        }
-        if let Some(lent) = parts.read_over(index, offset, buf, read)? {
+        if let Some(lent) = Parts::over(kept?, offset, buf, read) {
             return Ok(lent);
         }
         match file {
@@ -607,10 +666,14 @@ impl Files {
                 Err(e) if matches!(e.raw_os_error(), Some(libc::EEXIST | libc::ELOOP)) => return Ok(false),
                 Err(e) => return Err(e).with_context(|| format!("making {path:?}")),
             };
+            // It took so long that the files were handed on (#1116): an empty file no note names.
+            if !self.files.has_them() {
+                bail!("file {index} was handed on");
+            }
             self.torrent.slots.was_made(index, &file);
             // What was kept of it, from before it went: in it before anything else.
             self.torrent.slots.parts().write_into(index, &file)?;
-            *opened = Opened::Open(file);
+            *opened = Opened::Open(Arc::new(file));
             Ok(true)
         })
     }
@@ -618,7 +681,7 @@ impl Files {
     /// File `index` at `path` if it's there, closed.
     fn open_closed(&self, path: &Path) -> Result<Opened> {
         match open(path, false) {
-            Ok(file) => Ok(Opened::Closed(Some(file))),
+            Ok(file) => Ok(Opened::Closed(Some(Arc::new(file)))),
             // A link there isn't it (#267): as if nothing were.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
             Err(e) => Err(e).with_context(|| format!("opening {path:?}")),
@@ -723,13 +786,14 @@ impl TorrentStorage for Files {
         // What it reads from now on: what a check finds.
         let pieces = u64::from(metadata.info.lengths().total_pieces());
         let piece_length = u64::from(metadata.info.lengths().default_piece_length());
-        *self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Shown {
+        self.shown = Arc::new(Mutex::new(Shown {
             piece_length,
             starts: metadata.file_infos.iter().map(|info| info.offset_in_torrent).collect(),
             pieces,
             lent: BTreeMap::new(),
             marks: Marks::new(piece_length, metadata.file_infos.iter().map(|info| (info.offset_in_torrent, info.len))),
-        };
+        }));
+        *self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = self.shown.clone();
         let mut files = Vec::with_capacity(metadata.file_infos.len());
         for (index, info) in metadata.file_infos.iter().enumerate() {
             if info.attrs.padding {
@@ -751,24 +815,28 @@ impl TorrentStorage for Files {
         if let Some((reads_of, hash)) = &self.reads_of {
             reads_of(hash);
         }
-        self.files.read(file, |_, opened| {
-            #[cfg(test)]
-            self.at(At::Reading);
-            // Nothing to read: librqbit asks so of the file a piece starts right after, whether it's
-            // there or not (one let go of, say), and a failed read would drop the peer that asked.
-            if buf.is_empty() {
-                return Ok(());
-            }
-            // What's kept of it, over the file: one let go of, or moved by hand, too.
-            let lent = match opened {
-                Opened::Open(f) | Opened::Closed(Some(f)) => self.read_into(file, Some(f), offset, buf),
-                Opened::Closed(None) => self.read_into(file, None, offset, buf),
+        // Nothing to read: librqbit asks so of the file a piece starts right after, whether it's
+        // there or not (one let go of, say), and a failed read would drop the peer that asked.
+        if buf.is_empty() {
+            return Ok(());
+        }
+        // Read with the file let go of, so nothing waits for a disk that doesn't answer (#1116). What's kept
+        // of it is read first: a grant since puts those bytes into the file.
+        let (open, kept) = self.files.read(file, |_, opened| {
+            let open = match opened {
+                Opened::Open(f) | Opened::Closed(Some(f)) => Some(Arc::clone(f)),
+                Opened::Closed(None) => None,
                 Opened::HandedOn => bail!("file {file} was handed on"),
-            }?;
-            let mut shown = self.torrent.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
-            Ok(())
-        })
+            };
+            Ok((open, self.torrent.slots.parts().kept(file, offset, buf.len() as u64)))
+        })?;
+        #[cfg(test)]
+        self.at(At::Reading);
+        // What's kept of it, over the file: one let go of, or moved by hand, too.
+        let lent = self.read_into(file, open.as_deref(), kept, offset, buf)?;
+        let mut shown = self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
+        Ok(())
     }
 
     fn pwrite_all(&self, file: usize, offset: u64, buf: &[u8]) -> Result<()> {
@@ -825,8 +893,9 @@ impl TorrentStorage for Files {
         Ok(Box::new(Files {
             layout: self.layout.clone(),
             destination: self.destination.clone(),
-            files: self.files.hand_on(),
+            files: self.files.hand_on(&self.destination),
             lens: self.lens.clone(),
+            shown: self.shown.clone(),
             torrent: self.torrent.clone(),
             #[cfg(test)]
             hook: self.hook.clone(),
@@ -898,7 +967,7 @@ mod tests {
     /// Storage of one file at `path`, opened, of torrent "t".
     fn storage(store: &Storage, dir: &Path, path: &Path) -> Files {
         let mut files = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open(path, false).unwrap()))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open(path, false).unwrap().into()))]);
         files
     }
 
@@ -927,7 +996,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap().into())))]);
         files.pwrite_all(0, 0, &[7; 10]).unwrap();
         store.gets("t", BTreeSet::new());
         assert!(store.torrent("t").slots.parts().has(0), "kept aside while it's closed");
@@ -959,7 +1028,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap()))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap().into()))]);
         let late = files.take().unwrap();
         let away = take(&store, &trash, dir.path(), &path).to.unwrap();
         assert_eq!(open_on(&away)(), 0, "closed as it went");
@@ -977,11 +1046,11 @@ mod tests {
         let data = dir.path().join("data");
         std::fs::create_dir(&data).unwrap();
         let store = kept(&data);
+        store.gets("t", BTreeSet::new());
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        store.gets("t", BTreeSet::new());
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap().into())))]);
         let mode = std::fs::metadata(&data).unwrap().permissions();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
         let wrote = files.pwrite_all(0, 4, &[2; 10]);
@@ -1001,8 +1070,8 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
-        *store.torrent("t").shown.lock().unwrap() =
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap().into())))]);
+        *store.torrent("t").shown().lock().unwrap() =
             Shown { piece_length: 16, pieces: 7, starts: vec![0], lent: BTreeMap::new(), marks: Marks::default() };
         files.pwrite_all(0, 16, &[2; 8]).unwrap();
         files.pwrite_all(0, 48, &[1; 8]).unwrap();
@@ -1026,8 +1095,8 @@ mod tests {
         }
         let mut storage = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
         let opened = |path: &Path| match std::fs::File::open(path) {
-            Ok(file) if kept => Opened::Closed(Some(file)),
-            Ok(file) => Opened::Open(file),
+            Ok(file) if kept => Opened::Closed(Some(file.into())),
+            Ok(file) => Opened::Open(file.into()),
             Err(_) => Opened::Closed(None),
         };
         storage.files = store.torrent("t").slots.open(files.iter().map(|(path, _)| (Some(path.to_path_buf()), opened(path))).collect());
@@ -1040,7 +1109,7 @@ mod tests {
             })
             .collect();
         let pieces = start.div_ceil(piece_length);
-        *store.torrent("t").shown.lock().unwrap() = Shown {
+        *store.torrent("t").shown().lock().unwrap() = Shown {
             piece_length,
             starts: starts.iter().map(|(s, _)| *s).collect(),
             pieces,
@@ -1220,10 +1289,10 @@ mod tests {
             move |at| if at == At::Length { gate.wait() } else { Default::default() }
         }));
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store
-            .torrent("t")
-            .slots
-            .open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap())), (Some(absent.clone()), Opened::Closed(None))]);
+        files.files = store.torrent("t").slots.open(vec![
+            (Some(path.clone()), Opened::Open(open(&path, false).unwrap().into())),
+            (Some(absent.clone()), Opened::Closed(None)),
+        ]);
         gate.hold(true);
         let (tx, rx) = std::sync::mpsc::channel();
         let taken = std::thread::scope(|s| {

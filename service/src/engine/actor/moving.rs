@@ -793,6 +793,7 @@ impl Actor {
                 warn!(id, "a torrent moving without a plan in its record");
                 continue;
             };
+            let hash = torrent.record.info_hash.clone();
             let out = matches!(torrent.lib, lib::Lib::Out);
             let landed = torrent.record.moving.as_ref().is_some_and(|m| m.landed);
             let mover = self.work.moves.entry(id).or_default();
@@ -801,9 +802,14 @@ impl Actor {
                 stages::Do::Copy => {
                     mover.task = Some(Task::Copy { stopping: false });
                     let (stop, copied) = (mover.stop.clone(), self.work.copied_tx.clone());
+                    let storage = self.guard.storage().clone();
                     #[cfg(test)]
                     let gate = self.hooks.move_hold.gate.clone();
                     self.work.tasks.spawn_blocking(move || {
+                        // A write under way as librqbit let go of it, into the file wherever it goes (#1116).
+                        if !storage.writes_end(&hash, &stop) {
+                            return TaskEnd::Move(id, Moved::Staged(Err(Stop::Stopped)));
+                        }
                         let between = || {
                             #[cfg(test)]
                             if let Some(gate) = &gate {

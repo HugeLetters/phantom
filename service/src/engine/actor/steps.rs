@@ -862,7 +862,7 @@ impl Actor {
     }
 
     /// Why torrent `id`'s files can't be reached, if its drive doesn't answer now ([`files::sight`]).
-    fn silent(&self, id: TorrentId) -> Option<proto::Unavailable> {
+    pub(super) fn silent(&self, id: TorrentId) -> Option<proto::Unavailable> {
         let destination = &self.torrents.get(&id)?.record.destination;
         super::files::sight(destination).err().map(|_| proto::Unavailable::CantOpen { path: destination.clone() })
     }

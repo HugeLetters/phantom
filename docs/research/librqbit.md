@@ -9,9 +9,9 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus twelve commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `limits-on-tokio` (on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `f5844dd22595ba3cb872240af236ccf52870ed23`. The root `Cargo.toml`
+librqbit **9.1.0** plus thirteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `late-checks` (on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `0314e1eb7e03ece84b5a9a17b417856235a4ec1c`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
 upstream's `v9.1.0` tag (`4309d387`) and twelve commits. Cargo takes librqbit's sibling crates (core, dht,
@@ -88,8 +88,14 @@ bucket each time a limit is set. A changed limit reaches what already waits too,
 second is slow rather than an error. Not offered upstream; that needs the user's OK. **Drop it** when
 upstream waits on tokio.
 
+**A check that ends late saves nothing** (#1116, `0314e1eb`): upstream's check, its last read ending only
+after its torrent was removed, saves what it found at the same info hash, over the pieces of that
+torrent added again since; and a sampling that then fails deletes them. Phantom waits for no read a drive
+doesn't answer, so that can be any time later. The fork's check looks first whether it was asked to stop.
+Not offered upstream; that needs the user's OK. **Drop it** when upstream looks too.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/f5844dd/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/0314e1e/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -314,6 +320,7 @@ Each is described above; this is the list to scan, with what removes it.
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |
 | whether peers can connect isn't told | the fork's `ListenerOptions::signals` | upstream has the like |
+| a check that ends after its torrent went saves over its successor's pieces | the fork looks whether it was asked to stop | upstream looks too |
 | a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock | the fork's three commits (#126) | upstream fixes each |
 | a stream's waiting read never ends, and reads files set Off | `actor/streams.rs` ends it; `lifecycle::streaming` | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |

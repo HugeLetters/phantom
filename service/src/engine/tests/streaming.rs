@@ -369,6 +369,76 @@ async fn a_read_that_hangs_holds_up_nothing() {
     assert!(within(reading.bytes()).await.is_err(), "cut short");
 }
 
+/// #1116: a read of a running torrent that its disk never answers, the file in hand, holds up no Pause.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_under_way_that_hangs_holds_up_no_pause() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let engine = engine_gated_at(dir.path(), super::super::files::At::Reading, &gate).await;
+    let (server, id, _, url, _) = half_added(dir.path(), engine).await;
+    server.engine.command(id, TorrentCommand::Resume).await.unwrap();
+    granted(&server.engine, id).await;
+    gate.hold(true);
+    let _reading = server.get(&url, Some("bytes=0-9")).await;
+    assert!(eventually(20, || gate.waiting()).await);
+    let soon = Duration::from_secs(15);
+    tokio::time::timeout(soon, server.engine.command(id, TorrentCommand::Pause)).await.expect("answered").unwrap();
+    wait_for(&server.engine, id, Status::Paused).await;
+    // Its drive stops answering altogether: shown so (#835), taken out, and back.
+    let patience = super::super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(1) };
+    let downloads = dir.path().join("downloads");
+    server.engine.command(id, TorrentCommand::Resume).await.unwrap();
+    let stall = stalled(&downloads, patience).await;
+    let path = proto::AbsolutePath::new(&downloads).unwrap();
+    wait_for(&server.engine, id, Status::DestinationUnavailable { reason: proto::Unavailable::CantOpen { path } }).await;
+    assert!(gate.waiting(), "still reading");
+    stall.answers(true);
+    gate.hold(false);
+    until(&server.engine, id, |s| !matches!(s, Status::DestinationUnavailable { .. })).await;
+    server.engine.stop().await;
+}
+
+/// #1116: nor does it hold up what moves, deletes or trashes the files, a Check, or a stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_under_way_that_hangs_holds_up_nothing_that_acts_on_the_files() {
+    let name = proto::FileName::new("movie").unwrap();
+    let path = proto::FilePath::new("sub/film.mkv").unwrap();
+    type Of = Box<dyn Fn(usize, &Path) -> TorrentCommand + Send>;
+    let commands: Vec<Option<Of>> = vec![
+        Some(Box::new(|_, to| super::moving::move_to(to))),
+        Some(Box::new(move |_, _| TorrentCommand::Rename { name: name.clone(), clash: None })),
+        Some(Box::new(move |film, _| TorrentCommand::PlaceFiles { to: [(film, path.clone())].into(), clash: None })),
+        Some(Box::new(|film, _| TorrentCommand::TrashFiles { files: vec![film] })),
+        Some(Box::new(|_, _| TorrentCommand::Delete)),
+        Some(Box::new(|_, _| TorrentCommand::Remove)),
+        Some(Box::new(|_, _| TorrentCommand::Check)),
+        None,
+    ];
+    side_by_side(4, commands, |command| async move {
+        let dir = temp();
+        let gate = Arc::new(super::super::files::Gate::default());
+        let _opens = Opens(gate.clone());
+        let engine = engine_gated_at(dir.path(), super::super::files::At::Reading, &gate).await;
+        let (server, id, index, url, _) = half_added(dir.path(), engine).await;
+        let (to, film) = (dir.path().join("to"), dir.path().join("downloads/pack/film.mkv"));
+        std::fs::create_dir_all(&to).unwrap();
+        gate.hold(true);
+        let _reading = server.get(&url, Some("bytes=0-9")).await;
+        assert!(eventually(20, || gate.waiting()).await);
+        let moves = command.as_ref().is_some_and(|c| !matches!(c(index, &to), TorrentCommand::Remove | TorrentCommand::Check));
+        match &command {
+            Some(command) => within(server.engine.command(id, command(index, &to))).await.unwrap(),
+            None => within(server.engine.stop()).await,
+        }
+        assert!(gate.waiting(), "still reading");
+        assert_eq!(film.exists(), !moves, "gone from its path, and nowhere else");
+        gate.hold(false);
+        server.engine.stop().await;
+    })
+    .await;
+}
+
 /// A file set Off isn't streamed (rule 6), and what streams it ends as it's set: librqbit would download it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_set_off_is_not_streamed() {
