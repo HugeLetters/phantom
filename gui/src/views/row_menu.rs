@@ -10,7 +10,7 @@ use rune::{Align, El, PointerPress, Side, Tx, el};
 use crate::commands::{Offer, OnTorrents, Selected, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
 use crate::model::recent;
-use crate::model::{Phantom, look_at_disk, select_for_menu, selected_torrents};
+use crate::model::{Phantom, look_at_disk, select_for_menu};
 use crate::ui::{Entry, Ui};
 
 /// Opens the menu at `press` for a right-click on torrent `id`'s row.

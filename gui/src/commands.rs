@@ -1410,8 +1410,9 @@ mod tests {
 
         let deleting = with(4, |a| if a == Action::Remove { Answer::Refused { why: R::Deleting } } else { Answer::Does });
         let removes = torrent(5, &[Action::Remove]);
-        let refused = offer(OnTorrents::Remove, &[&removes, &deleting], Focus::List);
-        assert_eq!(refused, Offer::Disabled(Some(Answer::Refused { why: R::Deleting })), "the one that doesn't, of all");
+        assert_eq!(offer(OnTorrents::Remove, &[&removes, &deleting], Focus::List), Offer::Enabled, "it's done to the one that can");
+        let refused = offer(OnTorrents::Remove, &[&deleting], Focus::List);
+        assert_eq!(refused, Offer::Disabled(Some(Answer::Refused { why: R::Deleting })), "the answer of the one that doesn't");
 
         let checking = |id| with(id, |_| Answer::DoesNothing { why: Why::AlreadyChecking });
         let moving = with(6, |_| Answer::Refused { why: R::Moving });

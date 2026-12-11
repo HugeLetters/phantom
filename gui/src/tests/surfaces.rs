@@ -12,7 +12,7 @@ use crate::commands::{Command, on_files, on_files_offered, on_torrents, on_torre
 use crate::menu_bar::{Around, Item, Keys, Menu, Own, Pick, build};
 use crate::model::palette::{self, Entry};
 use crate::model::settings::Tab;
-use crate::model::{common_priority, recent, selected_torrents};
+use crate::model::{common_priority, recent};
 use crate::shortcuts::command_of;
 use crate::theme::preset::Appearance;
 use crate::theme::setting::Value;
