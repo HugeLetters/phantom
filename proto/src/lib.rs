@@ -15,7 +15,7 @@ pub mod tolerant;
 use std::collections::BTreeMap;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -115,6 +115,8 @@ pub enum Request {
     /// an undo refused, as the value set by hand would be, is dropped. A default folder that
     /// can't be reached now goes back all the same (#221).
     UndoSetting,
+    /// Whether peers on the internet can connect to this machine, answered with `Reach` (#9).
+    Reach,
     /// Undo the last Remove, Delete or Move to Trash on the service's undo stack ([`Snapshot::undo`]),
     /// whether it's done or still running (#190): taken off the stack at once, answered with
     /// `Undone` once it's back, refused with [`Refusal::NothingToUndo`], or with [`Refusal::Undo`]
@@ -478,6 +480,7 @@ pub enum Response {
         to: BTreeMap<usize, FilePath>,
     },
     Settings(Settings),
+    Reach(Reach),
     /// What an `Undo` undid.
     Undone(Undone),
     /// What an `UndoSetting` undid, and the settings now.
@@ -1233,6 +1236,9 @@ pub struct Snapshot {
     /// destination. `None` while it can, or there's none.
     #[serde(default)]
     pub default_destination_unavailable: Option<Unavailable>,
+    /// Why peers on the internet likely can't connect, while that's likely ([`Reach::Hard`]).
+    #[serde(default)]
+    pub hard_to_reach: Option<HardToReach>,
     /// The settings and their changes, as they are now (#221): a change from any client shows in
     /// every client at once. `None` from a service that doesn't send them.
     #[serde(default)]
@@ -1250,6 +1256,40 @@ impl Snapshot {
     pub fn details_of(&self, id: TorrentId) -> Result<&Details, TorrentRefusal> {
         self.details.iter().find(|d| d.id == id).ok_or_else(|| TorrentRefusal::without_details(self.torrent(id)))
     }
+}
+
+/// Whether peers on the internet can connect to this machine (#9), from what the service has seen:
+/// it asks nobody. It starts over with the engine and with this machine's address.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    #[default]
+    Unknown,
+    /// They can: one did, the last time at `last`.
+    Reachable { last: SystemTime },
+    /// They likely can't: none did in an hour of running torrents with peers, and `cause` was
+    /// there all along.
+    Hard { cause: HardToReach },
+}
+
+/// Why peers on the internet likely can't connect.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HardToReach {
+    /// macOS's Local Network privacy keeps Phantom from the router.
+    LocalNetwork,
+    /// No router answered.
+    NoRouter,
+    /// The router refused to forward the port.
+    Refused,
+    /// The router forwards the port, and has no public address itself: there's another in front.
+    NoPublicAddress,
+    /// The UPnP setting is off.
+    UpnpOff,
+}
+
+impl HardToReach {
+    pub const ALL: [Self; 5] = [Self::LocalNetwork, Self::NoRouter, Self::Refused, Self::NoPublicAddress, Self::UpnpOff];
 }
 
 /// The service's settings at one moment, and the changes it can undo.

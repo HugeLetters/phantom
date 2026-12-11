@@ -25,6 +25,9 @@ fn a_subscriber_gets_a_snapshot_at_once_then_one_per_change_with_what_it_watches
     snapshots.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     assert!(first.torrents.is_empty(), "at once, before any change: {first:?}");
 
+    assert_eq!(client.reach().unwrap(), proto::Reach::Unknown, "nobody connected yet");
+    assert_eq!(first.hard_to_reach, None);
+
     // A torrent of one file made here, stopped, with a tracker nobody runs.
     let folder = dir.path().join("pack");
     std::fs::create_dir_all(&folder).unwrap();

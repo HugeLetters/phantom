@@ -91,9 +91,16 @@ fn likely(upnp: bool, vpn: bool, said: Option<Outcome>) -> Option<Cause> {
 }
 
 /// Watches whether peers can reach the listener that tells `signals`, until its session stops.
-pub fn start(upnp: bool, signals: mpsc::UnboundedReceiver<ListenerSignal>, snapshots: watch::Receiver<Published>) {
+pub fn start(
+    upnp: bool,
+    signals: mpsc::UnboundedReceiver<ListenerSignal>,
+    snapshots: watch::Receiver<Published>,
+) -> watch::Receiver<Reach> {
     let peers = move || snapshots.borrow().snapshot.torrents.iter().any(|t| t.live_peers > 0);
-    tokio::spawn(Watch::new(upnp, peers, Network::now).run(signals));
+    let watch = Watch::new(upnp, peers, Network::now);
+    let published = watch.published.subscribe();
+    tokio::spawn(watch.run(signals));
+    published
 }
 
 struct Watch<P, N> {

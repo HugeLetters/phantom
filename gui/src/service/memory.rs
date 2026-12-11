@@ -1188,6 +1188,7 @@ impl MemoryService {
             undo,
             left,
             default_destination_unavailable: unavailable,
+            hard_to_reach: None,
             settings: Some(proto::Configured {
                 at: self.settings_at,
                 settings: self.current_settings(),

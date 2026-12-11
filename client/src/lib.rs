@@ -17,7 +17,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use connection::{Build, Cant, Do, Lost, Observed, State, World};
 use proto::files::{data_dir, socket_path};
 use proto::{
-    AbsolutePath, AddSource, Added, Details, Refusal, Request, Response, Setting, Settings, Snapshot, TorrentCommand, TorrentId,
+    AbsolutePath, AddSource, Added, Details, Reach, Refusal, Request, Response, Setting, Settings, Snapshot, TorrentCommand, TorrentId,
     TorrentInfo,
 };
 
@@ -305,6 +305,14 @@ impl Client {
     pub fn settings(&mut self) -> Result<Settings, Failure> {
         match self.call(&Request::Settings)? {
             Response::Settings(settings) => Ok(settings),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Whether peers on the internet can connect ([`Request::Reach`]).
+    pub fn reach(&mut self) -> Result<Reach, Failure> {
+        match self.call(&Request::Reach)? {
+            Response::Reach(reach) => Ok(reach),
             other => Err(unexpected(other)),
         }
     }

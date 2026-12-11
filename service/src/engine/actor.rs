@@ -188,6 +188,8 @@ pub(super) enum Message {
     Resume(steps::Carried, oneshot::Sender<()>),
     /// New seeding limits, from the settings.
     Seeding(seeding::Limits),
+    /// Why peers on the internet likely can't connect, if they can't (`reach.rs`).
+    HardToReach(Option<proto::HardToReach>),
     /// Undo the top of the undo stack.
     Undo(oneshot::Sender<Result<proto::Undone, Failure>>),
     /// Runs the closure on the actor, for tests to look inside.
@@ -279,6 +281,7 @@ pub(super) struct Actor {
     /// Why it can't be reached, as the last probe found it. Unknown (so none) until the first probe
     /// answers or stalls, a few seconds after start for a folder on a disk that doesn't answer.
     default_unavailable: Option<Unavailable>,
+    hard_to_reach: Option<proto::HardToReach>,
     /// When a finished torrent stops seeding.
     seeding: seeding::Limits,
     /// Undo's machine: the undo stack and each torrent's lane of steps, and the clients waiting on
@@ -596,6 +599,7 @@ impl Actor {
             default_folder,
             gone_probes,
             default_unavailable: None,
+            hard_to_reach: None,
             seeding,
             steps: steps::Steps::new(undo),
             ending: false,
@@ -828,6 +832,7 @@ impl Actor {
             undo: undo::stacked(self.steps.machine()),
             left: self.steps.machine().why_left().cloned().collect(),
             default_unavailable: self.default_unavailable.clone(),
+            hard_to_reach: self.hard_to_reach,
         }
     }
 
@@ -936,6 +941,7 @@ impl Actor {
             | Message::Stop(..)
             | Message::Resume(..)
             | Message::Seeding(_)
+            | Message::HardToReach(_)
             | Message::Undo(_) => {}
             #[cfg(test)]
             Message::Inspect(_) | Message::Kill(_) => {}
@@ -975,6 +981,7 @@ impl Actor {
             }
             // Applied at the next poll.
             Message::Seeding(limits) => self.seeding = limits,
+            Message::HardToReach(cause) => self.hard_to_reach = cause,
             Message::Undo(reply) => self.undo(reply).await,
             Message::Stop(..) => unreachable!("handled by run"),
             Message::Resume(carried, reply) => {

@@ -126,6 +126,8 @@ pub struct Engine {
     session_folder: PathBuf,
     /// Where the torrents' database was kept aside at this start, if it was ([`store::Loaded::set_aside`]).
     records_set_aside: Option<PathBuf>,
+    /// Whether peers on the internet can connect.
+    reach: watch::Receiver<proto::Reach>,
     /// The actor's task, for a test to see how it ended.
     #[cfg(test)]
     ran: tokio::task::JoinHandle<()>,
@@ -285,7 +287,8 @@ impl Engine {
         .await;
         let snapshot = actor.subscribe();
         // With no listener nothing sends to it, and it ends at once.
-        reach::start(upnp, told, snapshot.clone());
+        let reach = reach::start(upnp, told, snapshot.clone());
+        tokio::spawn(tell_hard_to_reach(reach.clone(), tx.downgrade()));
         #[cfg(test)]
         let (stopping, stop_gate) = (actor.hooks.stopping.clone(), actor.hooks.stop_gate.clone());
         let ran = tokio::spawn(actor.run(inbox));
@@ -297,6 +300,7 @@ impl Engine {
             session: Mutex::new(Some(session)),
             session_folder,
             records_set_aside: set_aside,
+            reach,
             #[cfg(test)]
             ran,
             #[cfg(test)]
@@ -334,6 +338,11 @@ impl Engine {
     /// Where the torrents' database was kept aside when this engine started, if it was.
     pub fn records_set_aside(&self) -> Option<&Path> {
         self.records_set_aside.as_deref()
+    }
+
+    /// What `proto::Request::Reach` answers.
+    pub fn reach(&self) -> proto::Reach {
+        *self.reach.borrow()
     }
 
     /// The snapshots the actor publishes, from the latest: one per change.
@@ -629,6 +638,23 @@ impl Engine {
     #[cfg(test)]
     async fn try_inspect<T: Send + 'static>(&self, f: impl FnOnce(&mut Actor) -> T + Send + 'static) -> Result<T, Failure> {
         self.ask(|reply| Message::Inspect(Box::new(move |actor| drop(reply.send(f(actor)))))).await
+    }
+}
+
+/// Tells the actor each time it gets hard to reach, for another cause, or no longer is: for its
+/// snapshots, which say nothing of each connection in.
+async fn tell_hard_to_reach(mut reach: watch::Receiver<proto::Reach>, actor: mpsc::WeakSender<Message>) {
+    let mut told = None;
+    while reach.changed().await.is_ok() {
+        let now = match *reach.borrow_and_update() {
+            proto::Reach::Hard { cause } => Some(cause),
+            proto::Reach::Unknown | proto::Reach::Reachable { .. } => None,
+        };
+        if now != told {
+            told = now;
+            let Some(actor) = actor.upgrade() else { return };
+            let _ = actor.send(Message::HardToReach(now)).await;
+        }
     }
 }
 

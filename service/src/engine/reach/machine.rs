@@ -14,6 +14,8 @@
 use std::convert::Infallible;
 use std::time::SystemTime;
 
+pub use proto::{HardToReach as Cause, Reach};
+
 /// How many minutes with peers, a cause known in every one and no connection in, before this
 /// machine is called hard to reach.
 pub const HOUR: u8 = 60;
@@ -28,30 +30,8 @@ pub enum State {
     Reached { last: SystemTime },
 }
 
-/// Why this machine can't be reached, likely.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cause {
-    /// macOS's Local Network privacy keeps Phantom from the router.
-    LocalNetwork,
-    /// No router answered.
-    NoRouter,
-    /// The router refused to forward the port.
-    Refused,
-    /// The router forwards the port, and has no public address itself: there's another in front.
-    NoPublicAddress,
-    /// The UPnP setting is off.
-    UpnpOff,
-}
-
-/// What [`State::reach`] makes of a state: what people are told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reach {
-    Unknown,
-    Reachable { last: SystemTime },
-    Hard { cause: Cause },
-}
-
 impl State {
+    /// What people are told.
     pub fn reach(&self) -> Reach {
         match *self {
             State::Reached { last } => Reach::Reachable { last },
@@ -131,7 +111,7 @@ mod tests {
         }
     }
 
-    const CAUSES: [Cause; 5] = [Cause::LocalNetwork, Cause::NoRouter, Cause::Refused, Cause::NoPublicAddress, Cause::UpnpOff];
+    const CAUSES: [Cause; 5] = Cause::ALL;
 
     fn at(secs: u64) -> SystemTime {
         SystemTime::UNIX_EPOCH + Duration::from_secs(secs)

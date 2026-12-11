@@ -761,6 +761,7 @@ impl Service {
             Request::FreePlaces { id, to } => Response::FreePlaces { to: self.running().await?.engine.free_places(id, to).await? },
             Request::Undo => Response::Undone(self.running().await?.engine.undo().await?),
             Request::Subscribe { .. } => unreachable!("handled by serve_requests"),
+            Request::Reach => Response::Reach(self.running().await?.engine.reach()),
             Request::Settings => Response::Settings(self.settings(&*self.running().await?)),
             Request::SetSetting { setting, by } => Response::SettingSet(self.set(setting, by).await?),
             Request::UndoSetting => Response::SettingUndone(self.undo_setting().await?),
