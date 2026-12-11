@@ -132,7 +132,7 @@ Before that, the fork's first version of it (`81f29b06`) was compared with the o
 | 60 s | average against the limit, before / after | CPU per MiB, before / after |
 |---|---|---|
 | 100 KiB/s | 101.6–101.7% / 101.6–101.7% | 6.4–13.6 ms / 7.7–10.0 ms (0.04–0.08 s in all: noise) |
-| 2 MiB/s | 101.8–101.9% / 101.7% | 11.0–13.7 ms / 5.2–7.1 ms (up, 8 tasks: 9.6 / 3.3) |
+| 2 MiB/s | 101.8–101.9% / 101.7% | 9.6–13.7 ms / 3.3–7.1 ms |
 | 20 MiB/s, 12 runs each | 102.8–103.3% / 101.7% | 3.6–5.8 ms / 1.0–1.8 ms |
 
 The old one keeps the 1.5% excess above; the new one is the same in every run. It has a quarter to a third of the CPU per MiB at 20 MiB/s. This is the limiter alone: it doesn't cover the sockets, the disk, or a limit set below what the peers send.
