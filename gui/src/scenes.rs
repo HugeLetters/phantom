@@ -521,6 +521,16 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         }
         model::placing::submit_rename(s);
     }),
+    // `place-phantoms`: a file renamed to Phantom's own folder's name, refused under the field.
+    ("place-phantoms", |s| {
+        bunny(s, demo_service(), 5);
+        model::placing::open_rename(s);
+        if let Some(r) = s.placing.rename.as_mut() {
+            r.field = rune::TextEdit::new(".phantom");
+            r.field.focused = true;
+        }
+        model::placing::submit_rename(s);
+    }),
     ("place-moving", |s| {
         bunny(s, demo_service().moves_take(60.0), 7);
         let to = proto::FilePath::new("Artwork/poster.jpg").expect("a path");
