@@ -61,7 +61,11 @@ impl Actor {
             }
             Next::Probe(probe) => {
                 let (probe, inbox) = (Arc::new(probe), self.inbox.clone());
+                #[cfg(test)]
+                let job = self.hooks.jobs.clone();
                 tokio::spawn(async move {
+                    #[cfg(test)]
+                    let _job = job;
                     let looking = probe.clone();
                     // A probe that failed is no reason to write there.
                     let taken = !matches!(tokio::task::spawn_blocking(move || looking.taken()).await, Ok(false));

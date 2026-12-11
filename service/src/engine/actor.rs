@@ -85,6 +85,8 @@ mod filetrash;
 #[cfg(test)]
 mod hooks;
 mod inflight;
+#[cfg(test)]
+pub(super) mod landing;
 pub(super) mod letgo;
 pub(super) mod moving;
 mod over;
@@ -199,6 +201,9 @@ pub(super) enum Message {
     HardToReach(Option<proto::HardToReach>),
     /// Undo the top of the undo stack.
     Undo(oneshot::Sender<Result<proto::Undone, Failure>>),
+    /// Lands what a background job came to, where a test does it by hand ([`landing`]).
+    #[cfg(test)]
+    Land(oneshot::Sender<landing::Landed>),
     /// Runs the closure on the actor, for tests to look inside.
     #[cfg(test)]
     Inspect(Box<dyn FnOnce(&mut Actor) + Send>),
@@ -547,6 +552,9 @@ impl Actor {
             let _ = inbox.try_send(Message::DefaultFolderProbe(report));
             true
         });
+        let work = InFlight::new();
+        #[cfg(test)]
+        let (landing, work) = (probes.landing.clone(), work.landing_by_hand(probes.landing.is_some()));
         // Each start of the engine is a new epoch: a later one's is larger.
         let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         let published = watch::Sender::new(Published { epoch, ..Published::default() });
@@ -584,10 +592,10 @@ impl Actor {
             ending: false,
             places: places::Rules::default(),
             claims: BTreeMap::new(),
-            work: InFlight::new(),
+            work,
             streams: Vec::new(),
             #[cfg(test)]
-            hooks: Hooks::default(),
+            hooks: Hooks { landing: landing.map(landing::Landing::new), ..Hooks::default() },
             adds_waiting: Vec::new(),
             unasked: false,
             coarse: None,
@@ -651,6 +659,11 @@ impl Actor {
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut size_checks = tokio::time::interval(self.size_check_every);
         size_checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Background jobs' results land as they come, and the ticks, but where a test lands them by hand.
+        #[cfg(not(test))]
+        let lands = true;
+        #[cfg(test)]
+        let lands = self.hooks.landing.is_none();
         loop {
             tokio::select! {
                 // What a Delete under way moved is recorded before anything else is handled.
@@ -680,30 +693,32 @@ impl Actor {
                         f(&mut self);
                         continue;
                     }
-                    Some(message) => self.handle(message).await,
+                    #[cfg(test)]
+                    Some(Message::Land(reply)) => {
+                        let landed = self.land(&mut inbox).await;
+                        let _ = reply.send(landed);
+                    }
+                    Some(message) => {
+                        #[cfg(test)]
+                        let Some(message) = self.parked(message) else { continue };
+                        self.handle(message).await
+                    }
                     // The engine is gone without stopping: as if the service crashed.
                     None => return,
                 },
-                Some(done) = self.work.tasks.join_next(), if !self.work.tasks.is_empty() => {
+                Some(done) = self.work.tasks.next(), if lands && !self.work.tasks.is_empty() => {
                     if !self.task_ended(done).await {
                         return;
                     }
                 }
                 Some((id, moved)) = self.work.went.recv() => self.went(id, moved),
-                Some(copied) = self.work.copied.recv() => {
+                Some(copied) = self.work.copied.recv(), if lands => {
                     self.move_copied(copied).await;
                     self.run_steps().await;
                 }
-                _ = poll.tick(), if self.polling() => {
-                    self.poll_librqbit().await;
-                    // A torrent librqbit is done sampling: what was held for it goes on.
-                    self.run_steps().await;
-                    self.polls += 1;
-                }
-                _ = size_checks.tick() => {
-                    self.watch_folders();
-                    self.size_check_all().await;
-                    self.keep_regularly();
+                _ = poll.tick(), if lands && self.polling() => self.poll_tick().await,
+                _ = size_checks.tick(), if lands => {
+                    self.size_check_tick().await;
                     #[cfg(test)]
                     if self.hooks.killed {
                         drop(self);
@@ -726,6 +741,21 @@ impl Actor {
             self.end_streams_over();
             self.publish();
         }
+    }
+
+    /// The poll's tick.
+    async fn poll_tick(&mut self) {
+        self.poll_librqbit().await;
+        // A torrent librqbit is done sampling: what was held for it goes on.
+        self.run_steps().await;
+        self.polls += 1;
+    }
+
+    /// The size checks' tick.
+    async fn size_check_tick(&mut self) {
+        self.watch_folders();
+        self.size_check_all().await;
+        self.keep_regularly();
     }
 
     /// Whether the poll has anything to follow: with no torrent listed it doesn't tick, and the
@@ -906,7 +936,7 @@ impl Actor {
             | Message::HardToReach(_)
             | Message::Undo(_) => {}
             #[cfg(test)]
-            Message::Inspect(_) | Message::Kill(_) => {}
+            Message::Inspect(_) | Message::Kill(_) | Message::Land(_) => {}
         }
         match message {
             Message::Add { prepared, paused, reply } => self.add(prepared, paused, reply),
@@ -956,7 +986,7 @@ impl Actor {
                 self.run_steps().await;
             }
             #[cfg(test)]
-            Message::Inspect(_) | Message::Kill(_) => unreachable!("handled by run"),
+            Message::Inspect(_) | Message::Kill(_) | Message::Land(_) => unreachable!("handled by run"),
         }
     }
 
@@ -1003,7 +1033,7 @@ impl Actor {
                     return Default::default();
                 }
                 // The runtime ending cancelled a task: nothing more is saved, as at a crash.
-                Some(done) = self.work.tasks.join_next(), if !self.work.tasks.is_empty() => {
+                Some(done) = self.work.tasks.next(), if !self.work.tasks.is_empty() => {
                     if !self.task_ended(done).await {
                         return Default::default();
                     }
@@ -2333,7 +2363,11 @@ impl Actor {
         let guard = self.guard.clone().claiming(places::Claims::new(self.inbox.clone()));
         let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), self.download_dir.clone(), guard);
         let inbox = self.inbox.clone();
+        #[cfg(test)]
+        let job = self.hooks.jobs.clone();
         let task = tokio::spawn(async move {
+            #[cfg(test)]
+            let _job = job;
             let added = adding.await;
             if let Some(inbox) = inbox.upgrade() {
                 let _ = inbox.send(Message::AddFinished { id, task: tokio::task::id(), added }).await;

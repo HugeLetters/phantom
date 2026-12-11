@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proto::TorrentId;
 use tokio::sync::mpsc;
-use tokio::task::JoinSet;
+use tokio::task::{JoinError, JoinSet};
 
 use super::{Deleting, PutBack, filetrash, moving, over};
 use crate::engine::trash::{self, Trashed};
@@ -25,9 +25,81 @@ pub(super) enum TaskEnd {
     Move(TorrentId, moving::Moved),
 }
 
+/// The blocking tasks under way. Each ends as it ends, but where a test lands them by hand
+/// (`landing.rs`): then in a fixed order, once every one is over.
+pub(super) struct Tasks {
+    set: JoinSet<TaskEnd>,
+    /// Those over, where a test lands them.
+    #[cfg(test)]
+    parked: Option<Vec<Result<TaskEnd, JoinError>>>,
+}
+
+impl Tasks {
+    pub(super) fn spawn_blocking(&mut self, task: impl FnOnce() -> TaskEnd + Send + 'static) {
+        self.set.spawn_blocking(task);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        #[cfg(test)]
+        if !self.none_parked() {
+            return false;
+        }
+        self.set.is_empty()
+    }
+
+    /// The next that ends; none with none under way. Dropped before it's ready, it loses none.
+    pub(super) async fn next(&mut self) -> Option<Result<TaskEnd, JoinError>> {
+        #[cfg(test)]
+        if let Some(parked) = &mut self.parked {
+            while let Some(done) = self.set.join_next().await {
+                parked.push(done);
+            }
+            return self.first();
+        }
+        self.set.join_next().await
+    }
+}
+
+#[cfg(test)]
+impl Tasks {
+    pub(super) fn running(&self) -> usize {
+        self.set.len()
+    }
+
+    /// Those over are parked.
+    pub(super) fn park(&mut self) {
+        while let Some(done) = self.set.try_join_next() {
+            self.parked.as_mut().expect("by hand").push(done);
+        }
+    }
+
+    pub(super) fn none_parked(&self) -> bool {
+        self.parked.as_ref().is_none_or(Vec::is_empty)
+    }
+
+    /// The first parked, by what it is, then its torrent.
+    pub(super) fn first(&mut self) -> Option<Result<TaskEnd, JoinError>> {
+        let parked = self.parked.as_mut()?;
+        let first = (0..parked.len()).min_by_key(|&i| order(&parked[i]))?;
+        Some(parked.remove(first))
+    }
+}
+/// What a task was, and its torrent.
+#[cfg(test)]
+pub(super) fn order(done: &Result<TaskEnd, JoinError>) -> (u8, TorrentId, usize) {
+    match done {
+        Ok(TaskEnd::Trashed(id, ..)) => (0, *id, 0),
+        Ok(TaskEnd::FilesTrashed(ended)) => (1, ended.id, 0),
+        Ok(TaskEnd::Replaced(ended)) => (2, ended.id, 0),
+        Ok(TaskEnd::PutBack(_, id, _)) => (3, *id, 0),
+        Ok(TaskEnd::Move(id, _)) => (4, *id, 0),
+        Err(_) => (5, 0, 0),
+    }
+}
+
 pub(super) struct InFlight {
     /// The blocking tasks under way, of every kind.
-    pub(super) tasks: JoinSet<TaskEnd>,
+    pub(super) tasks: Tasks,
     /// Each item a Delete's trashing moves, as it goes, so a crash still knows where it went.
     pub(super) went: mpsc::UnboundedReceiver<(TorrentId, Trashed)>,
     pub(super) went_tx: mpsc::UnboundedSender<(TorrentId, Trashed)>,
@@ -53,11 +125,22 @@ pub(super) struct InFlight {
 }
 
 impl InFlight {
+    /// Its tasks landed by a test's hand, if `by_hand`.
+    #[cfg(test)]
+    pub(super) fn landing_by_hand(mut self, by_hand: bool) -> Self {
+        self.tasks.parked = by_hand.then(Vec::new);
+        self
+    }
+
     pub(super) fn new() -> Self {
         let (went_tx, went) = mpsc::unbounded_channel();
         let (copied_tx, copied) = mpsc::unbounded_channel();
         Self {
-            tasks: JoinSet::new(),
+            tasks: Tasks {
+                set: JoinSet::new(),
+                #[cfg(test)]
+                parked: None,
+            },
             went,
             went_tx,
             deletes: BTreeMap::new(),

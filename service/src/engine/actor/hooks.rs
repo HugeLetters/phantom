@@ -1,7 +1,7 @@
 //! What tests hold and read in the actor, apart from what it works with: every field here is a
 //! test's gate, fault, crash point or counter, and none ships (`Actor::hooks` is `#[cfg(test)]`).
 
-use super::{Hook, files, letgo, moving};
+use super::{Hook, files, landing, letgo, moving};
 use proto::TorrentId;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,6 +12,10 @@ use tokio::sync::oneshot;
 
 #[derive(Default)]
 pub(in crate::engine) struct Hooks {
+    /// Where a test lands what background jobs come to by hand (`landing.rs`).
+    pub(in crate::engine) landing: Option<landing::Landing>,
+    /// The jobs under way that send the actor what they come to, each with a clone, for [`Hooks::landing`].
+    pub(in crate::engine) jobs: Arc<()>,
     /// As if the process died during the stop once this is sent: a test's.
     pub(in crate::engine) dies_while_stopping: Option<oneshot::Receiver<()>>,
     /// Where a test holds the actor itself as its stop begins, in a call that doesn't return, as

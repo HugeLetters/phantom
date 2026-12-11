@@ -179,11 +179,19 @@ struct Probes {
     disks: space::Probe,
     /// The default destination ([`default_folder`]).
     default_folder: default_folder::Probe,
+    /// Where a test lands what background jobs come to by hand ([`actor::landing`]).
+    #[cfg(test)]
+    landing: Option<actor::landing::Held>,
 }
 
 impl Probes {
     fn real() -> Self {
-        Self { disks: space::probe(), default_folder: default_folder::probe() }
+        Self {
+            disks: space::probe(),
+            default_folder: default_folder::probe(),
+            #[cfg(test)]
+            landing: None,
+        }
     }
 }
 
@@ -635,6 +643,12 @@ impl Engine {
         let (reply, answer) = oneshot::channel();
         self.actor.send(message(reply)).await.map_err(|_| stopping())?;
         answer.await.map_err(|_| stopping())
+    }
+
+    /// Lands what a background job came to, where results land by hand ([`actor::landing`]).
+    #[cfg(test)]
+    async fn land(&self) -> Result<actor::landing::Landed, Failure> {
+        self.ask(Message::Land).await
     }
 
     /// Ends the actor as a crash would; the engine is dropped next. Answers once the actor is gone,
