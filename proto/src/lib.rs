@@ -1251,6 +1251,10 @@ pub struct Snapshot {
     /// it couldn't read it, and so with an empty list. `None` at every other start, and in a run
     /// after the first (a restart of the engine after a setting).
     pub records_set_aside: Option<PathBuf>,
+    /// The name of each torrent whose saved record the service couldn't read at its first start:
+    /// it's left out of the list, its record and files untouched. `None` where the name can't be
+    /// read either. Empty at every other start.
+    pub records_unreadable: Vec<Option<String>>,
     /// Each disk torrents download to that still need space on it: what they need and what's
     /// free. Warnings follow from it ([`Volume::short`], [`Volume::too_big`]); none ever blocks
     /// an add.

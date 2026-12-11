@@ -128,6 +128,8 @@ pub struct Engine {
     session_folder: PathBuf,
     /// Where the torrents' database was kept aside at this start, if it was ([`store::Loaded::set_aside`]).
     records_set_aside: Option<PathBuf>,
+    /// The name of each torrent whose record couldn't be read at this start, if its name could.
+    records_unreadable: Vec<Option<String>>,
     /// Whether peers on the internet can connect.
     reach: watch::Receiver<proto::Reach>,
     /// The actor's task, for a test to see how it ended.
@@ -218,7 +220,7 @@ impl Engine {
         let session_folder = session_folder(&data_dir);
         std::fs::create_dir_all(&session_folder).with_context(|| format!("failed to make {}", session_folder.display()))?;
         let undo = undo::load(&data_dir);
-        let store::Loaded { mut store, mut records, unreadable, set_aside } = Store::load(&data_dir, &session_folder)?;
+        let store::Loaded { mut store, mut records, unreadable, set_aside, unreadable_records } = Store::load(&data_dir, &session_folder)?;
         // An Undo brings a torrent back under its id: no new torrent may have it, as when the records
         // were set aside as damaged and start again at 0.
         for id in undo::ids(&undo) {
@@ -308,6 +310,7 @@ impl Engine {
             session: Mutex::new(Some(session)),
             session_folder,
             records_set_aside: set_aside,
+            records_unreadable: unreadable_records,
             reach,
             #[cfg(test)]
             ran,
@@ -346,6 +349,11 @@ impl Engine {
     /// Where the torrents' database was kept aside when this engine started, if it was.
     pub fn records_set_aside(&self) -> Option<&Path> {
         self.records_set_aside.as_deref()
+    }
+
+    /// The torrents whose records couldn't be read when this engine started, by name.
+    pub fn records_unreadable(&self) -> &[Option<String>] {
+        &self.records_unreadable
     }
 
     /// What `proto::Request::Reach` answers.

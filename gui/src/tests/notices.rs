@@ -842,6 +842,34 @@ fn a_torrent_list_set_aside_is_told_in_a_warning_with_its_path_in_the_list() {
     assert!(rt.state.bar.newest().is_none(), "a normal start tells nothing");
 }
 
+/// Torrents whose saved record the service couldn't read: each is told in its own warning that
+/// stays until dismissed, a fixed line in the bar and, in the list, the words with its name, or "a
+/// torrent" when the name can't be read; told once, and nothing when every record read.
+#[test]
+fn each_torrent_whose_record_cant_be_read_is_told_in_a_warning_with_its_name_in_the_list() {
+    let mut rt = app(MemoryService::new().with_records_unreadable(&[Some("Album"), None, Some("Pack")]));
+    settle(&mut rt);
+    settle(&mut rt);
+    assert_eq!(rt.state.bar.entries().len(), 3, "each told, once");
+    let told: Vec<_> = rt.state.bar.entries().iter().map(|e| (e.id, e.notice.clone())).collect();
+    let mut lists = Vec::new();
+    for (id, notice) in told {
+        assert_eq!(notice.short, "Couldn't read a torrent");
+        assert_eq!(notice.severity, crate::notice::Severity::Warning);
+        assert_eq!(notice.lasts, crate::notice::Lasts::UntilDismissed);
+        super::generated::show_notice(&mut rt, id);
+        lists.push(super::generated::texts_under(&rt, &format!("notice/{id}")).join("\n"));
+    }
+    for (list, which) in lists.iter().zip(["\"Album\"", "a torrent", "\"Pack\""]) {
+        let words = format!("Couldn't read {which}, so it's no longer in the list. Its files weren't touched.");
+        assert!(list.contains(&words), "{list}");
+    }
+
+    let mut rt = app(MemoryService::new());
+    settle(&mut rt);
+    assert!(rt.state.bar.newest().is_none(), "a normal start tells nothing");
+}
+
 const PART: &str = "/Users/me/Downloads/Pack/b.bin";
 
 /// A Move of a selection (#270) tells how many moved in its few words and, in its list, each

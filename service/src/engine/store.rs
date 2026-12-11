@@ -689,6 +689,9 @@ pub struct Loaded {
     pub unreadable: BTreeMap<String, String>,
     /// Where the database went, when it couldn't be read and was kept aside.
     pub set_aside: Option<PathBuf>,
+    /// The name of each row whose record can't be read (left out of the list, kept as it is);
+    /// `None` where the name can't be read either.
+    pub unreadable_records: Vec<Option<String>>,
 }
 
 /// Why a database didn't open.
@@ -799,12 +802,14 @@ impl Store {
             }
         }
         let mut written = Written { next_id, rows: BTreeMap::new() };
-        let (mut records, mut unreadable) = (Vec::new(), BTreeMap::new());
+        let (mut records, mut unreadable, mut unreadable_records) = (Vec::new(), BTreeMap::new(), Vec::new());
         for (hash, json, torrent) in rows {
             let saved: Saved = match serde_json::from_str(&json) {
                 Ok(saved) => saved,
                 Err(e) => {
                     warn!(hash, error = %e, "a torrent's record can't be read: left out of the list, and kept as it is");
+                    let name = serde_json::from_str::<serde_json::Value>(&json).ok().and_then(|v| Some(v.get("name")?.as_str()?.to_owned()));
+                    unreadable_records.push(name.filter(|n| !n.is_empty()));
                     continue;
                 }
             };
@@ -834,7 +839,7 @@ impl Store {
             #[cfg(test)]
             fails_after: Mutex::default(),
         };
-        Ok(Loaded { store, records, unreadable, set_aside: None })
+        Ok(Loaded { store, records, unreadable, set_aside: None, unreadable_records })
     }
 
     /// Torrent `record`'s info, read again from where [`Store::load`] looks, for a record whose
@@ -1374,7 +1379,7 @@ mod tests {
     }
 
     /// A row whose record can't be read is left out of the list and stays in the database as it is,
-    /// through every save; the others load.
+    /// through every save; the others load. Each is named for the client, if its name can be read.
     #[test]
     fn a_record_that_cant_be_read_stays_as_it_is() {
         let dir = tempfile::tempdir().unwrap();
@@ -1383,8 +1388,12 @@ mod tests {
         store.save([&good]).unwrap();
         let conn = wait(async { libsql::Builder::new_local(dir.path().join(FILE)).build().await?.connect() }).unwrap();
         wait(conn.execute("INSERT INTO torrents (info_hash, record) VALUES ('bb', '{\"id\": \"one\"}')", ())).unwrap();
-        let Loaded { store, records, .. } = load(dir.path());
+        wait(conn.execute("INSERT INTO torrents (info_hash, record) VALUES ('cc', '{\"id\": \"x\", \"name\": \"Album\"}')", ())).unwrap();
+        wait(conn.execute("INSERT INTO torrents (info_hash, record) VALUES ('dd', 'not json')", ())).unwrap();
+        let Loaded { store, records, mut unreadable_records, .. } = load(dir.path());
         assert_eq!(records, vec![good]);
+        unreadable_records.sort();
+        assert_eq!(unreadable_records, vec![None, None, Some("Album".to_owned())]);
         store.save([]).unwrap();
         let mut rows = wait(conn.query("SELECT record FROM torrents WHERE info_hash = 'bb'", ())).unwrap();
         assert_eq!(wait(rows.next()).unwrap().unwrap().get::<String>(0).unwrap(), "{\"id\": \"one\"}", "as it was");

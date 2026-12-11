@@ -152,6 +152,8 @@ pub struct MemoryService {
     reset: Vec<String>,
     /// Where the service kept the torrents' database aside at its start, in every snapshot.
     records_set_aside: Option<std::path::PathBuf>,
+    /// The names of the torrents whose records the service couldn't read at its start, in every snapshot.
+    records_unreadable: Vec<Option<String>>,
     /// The files whose parts the service couldn't keep, in every snapshot until changed.
     timings: Vec<Timing>,
     info_after: f64,
@@ -535,6 +537,7 @@ impl Default for MemoryService {
             sent: BTreeMap::new(),
             reset: Vec::new(),
             records_set_aside: None,
+            records_unreadable: Vec::new(),
             timings: Vec::new(),
             info_after: 2.0,
             rejecting_links: false,
@@ -731,6 +734,12 @@ impl MemoryService {
     /// The service kept the torrents' database aside at `kept` at its start.
     pub fn with_records_set_aside(mut self, kept: &str) -> Self {
         self.records_set_aside = Some(kept.into());
+        self
+    }
+
+    /// The service couldn't read these torrents' records at its start, by name.
+    pub fn with_records_unreadable(mut self, names: &[Option<&str>]) -> Self {
+        self.records_unreadable = names.iter().map(|n| n.map(str::to_owned)).collect();
         self
     }
 
@@ -1216,6 +1225,7 @@ impl MemoryService {
             details,
             reset: self.reset.clone(),
             records_set_aside: self.records_set_aside.clone(),
+            records_unreadable: self.records_unreadable.clone(),
             volumes: self.volumes(),
             undo,
             left,

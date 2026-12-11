@@ -132,6 +132,19 @@ pub fn records_set_aside_why(kept: &std::path::Path) -> String {
     format!("The torrent list was kept aside as it was, at {}. Phantom started with an empty list.", kept.display())
 }
 
+/// What the bar says when the service couldn't read a torrent's saved record; the list has which
+/// ([`records_unreadable_listing`]).
+pub fn records_unreadable() -> &'static str {
+    "Couldn't read a torrent"
+}
+
+/// What the list behind [`records_unreadable`] says: the torrent by its name, "a torrent" when its
+/// name can't be read either, that it's no longer in the list, and that its files weren't touched.
+pub fn records_unreadable_listing(name: Option<&str>) -> Listing {
+    let which = name.map_or_else(|| "a torrent".to_owned(), |name| format!("\"{name}\""));
+    Listing { groups: vec![vec![Line::Muted(format!("Couldn't read {which}, so it's no longer in the list. Its files weren't touched."))]] }
+}
+
 /// What the list behind [`records_set_aside`] says as data: where the database was kept, on a line
 /// of its own, and that Phantom started with an empty list.
 pub fn records_set_aside_listing(kept: &std::path::Path) -> Listing {
