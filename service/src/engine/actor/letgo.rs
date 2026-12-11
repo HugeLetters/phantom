@@ -337,13 +337,18 @@ impl Actor {
             let (Some(inbox), Some(stub)) = (self.inbox.upgrade(), record.stub_path(i)) else { continue };
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
             #[cfg(test)]
-            let gate = self.hooks.off_reads.clone();
+            let (gate, job, by_hand) = (self.hooks.off_reads.clone(), self.hooks.jobs.clone(), self.hooks.landing.is_some());
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 gate.wait();
                 let racy = coarse.unwrap_or_else(|| files::tick(&path)) + files::WRITE_LAG;
+                // Landing by hand, no clock decides.
+                #[cfg(test)]
+                let racy = if by_hand { std::time::Duration::ZERO } else { racy };
                 let read = read_off(&info, i, &path, now, noted, racy, &paths, &destination, &stub);
                 let _ = inbox.blocking_send(Message::OffRead { id, index: i, read });
+                #[cfg(test)]
+                drop(job);
             });
         }
     }

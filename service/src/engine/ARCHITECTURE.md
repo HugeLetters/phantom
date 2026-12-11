@@ -100,7 +100,8 @@ The oracle (`tests/oracle.rs`) streams every file through all its sequences.
 ## Tests
 
 The engine runs over generated sequences against a reference model (`engine/model_tests.rs`;
-`PROPTEST_CASES` runs more), and its add tasks, held at gates, against generated commands and
+`PROPTEST_CASES` runs more; what background jobs come to lands in a fixed order, so a failing seed
+replays: `actor/landing.rs`, #1097), and its add tasks, held at gates, against generated commands and
 restarts, downloading from a local seeder that has half of each torrent, so progress never goes
 down across a restart (`engine/race_tests.rs`). The rest go through `tests/` against a real
 session in a temp dir.

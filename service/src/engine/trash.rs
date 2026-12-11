@@ -432,6 +432,15 @@ pub fn waiters(gate: &Gate) -> usize {
     gate.2.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// How many wait at `gate` while it's held: none once it's opened, even one not gone yet.
+#[cfg(test)]
+pub fn held_at(gate: &Gate) -> usize {
+    match *gate.0.lock().unwrap() {
+        Hold::Open | Hold::Abandoned => 0,
+        Hold::Held | Hold::HeldUnder(_) | Hold::HeldBefore(_) => waiters(gate),
+    }
+}
+
 /// Holds `gate` shut for the items under `folder` alone.
 #[cfg(test)]
 pub fn hold_under(gate: &Gate, folder: &Path) {

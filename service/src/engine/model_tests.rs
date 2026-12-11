@@ -65,6 +65,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use lifecycle::counting;
@@ -75,6 +76,7 @@ use proptest_state_machine::{ReferenceStateMachine, StateMachineTest};
 use proto::{AbsolutePath, AddSource, Added, Priority, Status, TorrentCommand, TorrentId, TorrentRefusal, Unavailable};
 use tempfile::TempDir;
 
+use super::actor::landing::Landed;
 use super::machine::librqbit::Lib;
 use super::store::Rank;
 use super::{Config as EngineConfig, Destination, Engine, Failure};
@@ -4534,6 +4536,8 @@ struct Sut {
     /// Whether every pieces file is written again in place, with the bits it holds, as librqbit
     /// makes a torrent's storage: as the flusher of a session stopped before does, late (#765).
     late_saves: Arc<std::sync::atomic::AtomicBool>,
+    /// The results landed, in their order.
+    landed: std::cell::RefCell<Vec<(u8, TorrentId, usize)>>,
 }
 
 /// A step that fails with the gate held still ends: the runtime waits for the trash's thread.
@@ -4754,16 +4758,47 @@ impl Sut {
             }
             super::files::init_in(destination, init)
         });
-        let guard = super::files::Guard::new(init_in).holding_full_checks(self.checks.clone(), session);
+        let guard = super::files::Guard::new(init_in).holding_full_checks(self.checks.clone(), session.clone());
+        // Nothing waits for what's held at a gate, nor for the magnet's info, which never comes.
+        let (gate, checks) = (self.gate.clone(), self.checks.clone());
+        let held: super::actor::landing::Held = Arc::new(move |actor| {
+            let held = |t: &super::actor::Torrent| match &t.lib {
+                Lib::Adding(_) => MAGNET.contains(&t.record.info_hash),
+                Lib::In(h) | Lib::Resuming(h) => {
+                    let initializing = matches!(h.stats().state, librqbit::TorrentStatsState::Initializing { .. });
+                    checks.is_held() && initializing && !super::bitv::path(&session, &t.record.info_hash).exists()
+                }
+                Lib::Out => false,
+            };
+            super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
+        });
+        let probes = super::Probes { landing: Some(held), ..super::Probes::real() };
         let add_into: super::actor::AddInto = Arc::new(|session, id, add, destination, download_dir, guard| {
             Box::pin(super::actor::add_into(session, id, add, destination, download_dir, guard))
         });
-        self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, guard, super::Probes::real())).unwrap());
+        self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, guard, probes)).unwrap());
     }
 
-    /// Runs a client call, which must be answered.
+    /// Runs a client call, which must be answered: what it waits for of the engine's jobs lands, and no more.
     fn call<T, E>(&self, call: impl Future<Output = Result<T, E>>) -> Result<T, E> {
-        self.rt.block_on(async { tokio::time::timeout(SETTLE, call).await.expect("every command is answered") })
+        let landing = async {
+            let mut call = std::pin::pin!(call);
+            loop {
+                // Sent as it's polled, then handled: what's answered by then, nothing lands for.
+                if let Poll::Ready(answer) = std::future::poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await {
+                    return answer;
+                }
+                let _ = self.engine().try_inspect(|_| ()).await;
+                if let Poll::Ready(answer) = std::future::poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await {
+                    return answer;
+                }
+                match self.engine().land().await {
+                    Ok(Landed::One(what)) => self.landed.borrow_mut().push(what),
+                    _ => tokio::time::sleep(Duration::from_millis(1)).await,
+                }
+            }
+        };
+        self.rt.block_on(async { tokio::time::timeout(SETTLE, landing).await.expect("every command is answered") })
     }
 
     fn view(&self) -> View {
@@ -4860,37 +4895,17 @@ impl Sut {
         assert_eq!(published, current, "the published snapshot isn't the actor's state");
     }
 
-    /// Waits for a regular size check that starts after now, so the engine has size-checked the
-    /// disk as it is: until then a file written at a missing file's path may seem the same as
-    /// before, and the next step could change the disk under the check it leads to. The actor
-    /// answers between size checks, so the next one after the count is read starts after.
-    ///
-    /// A size check skips a torrent librqbit is checking and forgets which of its files it found
-    /// replaced (`size_check_files`), so one that ran while a check was under way checked nothing: the
-    /// count it's after is one that began while none was, unless `held` keeps checks from ever ending
-    /// (#736).
-    fn size_check_from_now(&self, held: bool) {
-        let state = || {
-            self.rt.block_on(self.engine().inspect(move |actor| {
-                let checking = actor
-                    .torrents
-                    .values()
-                    .any(|t| t.lib.torrent().is_some_and(|h| matches!(h.stats().state, librqbit::TorrentStatsState::Initializing { .. })));
-                (actor.size_checks, checking && !held)
-            }))
-        };
+    /// Lands what every job of the engine comes to, until a tick starts nothing more (`actor/landing.rs`):
+    /// the engine has then looked at librqbit and at the disk as they are.
+    fn land_all(&self) {
         let deadline = Instant::now() + SETTLE;
-        // The count at the last size check at which no check was under way.
-        let mut start = None;
-        loop {
-            let (count, checking) = state();
-            match (start, checking) {
-                (Some(start), false) if count > start => return,
-                (_, false) => start = start.or(Some(count)),
-                (_, true) => start = None,
+        while let Ok(landed) = self.rt.block_on(self.engine().land()) {
+            match landed {
+                Landed::One(what) => self.landed.borrow_mut().push(what),
+                Landed::Ticked => std::thread::sleep(Duration::from_millis(1)),
+                Landed::Settled => return,
             }
-            assert!(Instant::now() < deadline, "no size check in {SETTLE:?}");
-            std::thread::sleep(Duration::from_millis(5));
+            assert!(Instant::now() < deadline, "the engine's jobs didn't settle in {SETTLE:?}");
         }
     }
 
@@ -4922,90 +4937,6 @@ impl Sut {
         }))
     }
 
-    /// Waits, while a file set Off of a torrent the model has is still to be read (rule 6: changed since
-    /// noted, or never noted), until it's read and let go of, or two size checks have passed once a file
-    /// written as the wait began could be read. The model reads such a file as it's set Off, or written
-    /// while Off; the engine doesn't vouch for one written within `files::WRITE_LAG` and reads it at a
-    /// later pass. The next step may end that pass first: set Normal, the person's file is left unnoted
-    /// (#773 `c02e4df0`); moved away by a Relocate, it's never read at its path, and a Move finds it
-    /// at the target unnoted, a clash (#1000).
-    fn off_reads_settled(&self, model: &Model) {
-        for (&id, t) in &model.torrents {
-            if let Torrent::Pack(p) = t {
-                (0..FILES).filter(|&f| p.off[f]).for_each(|f| self.off_read_settled(id, f));
-            }
-        }
-    }
-
-    /// [`Sut::off_reads_settled`] for file `file` of torrent `id`.
-    fn off_read_settled(&self, id: TorrentId, file: usize) {
-        let state = || {
-            self.rt.block_on(self.engine().inspect(move |actor| {
-                let due = actor.torrents.get(&id).is_some_and(|t| super::actor::letgo::off_to_read(&t.record).contains(&file));
-                (due, actor.size_checks)
-            }))
-        };
-        let (lag, deadline) = (Instant::now() + super::files::WRITE_LAG, Instant::now() + SETTLE);
-        let mut start = None;
-        loop {
-            let (due, checks) = state();
-            if !due || (Instant::now() >= lag && checks >= *start.get_or_insert(checks) + 2) {
-                return;
-            }
-            assert!(Instant::now() < deadline, "file {file} of torrent {id}, set Off, wasn't read in {SETTLE:?}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    /// Sets file `file` of torrent `id` Off, with `set`, its read before any let-go. While another file set Off
-    /// is gone, the torrent starts only once that one is let go of, and the engine's read of this one races
-    /// the size check that lets go. Either order follows the rules: the read first, this file is let go of
-    /// with the other; the let-go first, the torrent starts, and a file replaced by hand stops it at Files
-    /// don't match with this one still to be let go of (#1071). The model has the read first.
-    fn off_read_first<T>(&self, id: TorrentId, file: usize, set: impl FnOnce() -> T) -> T {
-        self.rt.block_on(self.engine().inspect(|actor| actor.hooks.letting_go_held = true));
-        let answer = set();
-        // Nothing to wait for: no other file to let go of first, or this one read, as noted or gone.
-        let state = || {
-            self.rt.block_on(self.engine().inspect(move |actor| {
-                let due = actor.torrents.get(&id).is_some_and(|t| {
-                    let there = t.record.own_paths().get(file).is_some_and(|p| super::files::stamp(p).is_some());
-                    there && super::actor::letgo::off_to_read(&t.record).contains(&file) && !t.off_read.contains_key(&file)
-                });
-                (due && !actor.off_gone(id).is_empty(), actor.size_checks)
-            }))
-        };
-        let (lag, deadline) = (Instant::now() + super::files::WRITE_LAG, Instant::now() + SETTLE);
-        let mut start = None;
-        loop {
-            let (due, checks) = state();
-            if !due || (Instant::now() >= lag && checks >= *start.get_or_insert(checks) + 2) {
-                break;
-            }
-            assert!(Instant::now() < deadline, "file {file} of torrent {id}, set Off, wasn't read in {SETTLE:?}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        self.rt.block_on(self.engine().inspect(|actor| actor.hooks.letting_go_held = false));
-        answer
-    }
-
-    /// Waits, while a torrent free to let go has pieces of a file set Off and gone, until it's let go of
-    /// them, or two size checks have passed (a let-go is taken at one): then [`Sut::offered_off_gone`] is
-    /// compared every time, not only when the size check comes before the next step.
-    fn let_go_settled(&self) {
-        let checks = || self.rt.block_on(self.engine().inspect(|actor| actor.size_checks));
-        if self.offered_off_gone().is_empty() {
-            return;
-        }
-        let (start, deadline) = (checks(), Instant::now() + SETTLE);
-        while Instant::now() < deadline {
-            if self.offered_off_gone().is_empty() || checks() >= start + 2 {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
     /// Waits for the Deletes a start finishes (rule 10) to end: no client waits on one, and its
     /// torrent is off the list while it runs, as any Delete's is. The model finishes each at once.
     fn start_deletes_ended(&self) {
@@ -5017,6 +4948,7 @@ impl Sut {
             )
         };
         while deleting() {
+            self.land_all();
             assert!(Instant::now() < deadline, "a Delete the start finishes didn't end in {SETTLE:?}");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -5035,6 +4967,7 @@ impl Sut {
             )
         };
         loop {
+            self.land_all();
             let seen = self.view();
             let want = model.view_beside(&seen);
             if seen == want && !resuming() {
@@ -5152,6 +5085,7 @@ impl StateMachineTest for EngineModel {
             elsewhere: [false; PACKS],
             placed: [[false; FILES]; PACKS],
             late_saves: Arc::default(),
+            landed: Default::default(),
         };
         sut.start();
         sut
@@ -5218,6 +5152,7 @@ impl StateMachineTest for EngineModel {
                 let waiting = super::trash::waiters(&sut.gate);
                 let later = sut.rt.block_on(engine.sent(*id, TorrentCommand::Delete));
                 sut.pending.push(sut.rt.spawn(later));
+                sut.land_all();
                 let deadline = Instant::now() + SETTLE;
                 while super::trash::waiters(&sut.gate) <= waiting {
                     assert!(Instant::now() < deadline, "the Delete of torrent {id} didn't reach the trash's gate in {SETTLE:?}");
@@ -5227,14 +5162,14 @@ impl StateMachineTest for EngineModel {
             }
             Step::Delete(id) => ok(sut.call(engine.command(*id, TorrentCommand::Delete))),
             Step::SetPriority { id, file, priority } => {
-                let set = || ok(sut.call(engine.command(*id, TorrentCommand::SetPriority { files: vec![*file], priority: *priority })));
-                if priority.gets() { set() } else { sut.off_read_first(*id, *file, set) }
+                ok(sut.call(engine.command(*id, TorrentCommand::SetPriority { files: vec![*file], priority: *priority })))
             }
             // Waits at the gate after its first file, as a Delete does.
             Step::TrashFiles { id, files } if model.answer == Answer::Pending => {
                 let waiting = super::trash::waiters(&sut.gate);
                 let later = sut.rt.block_on(engine.sent(*id, TorrentCommand::TrashFiles { files: files.clone() }));
                 sut.pending.push(sut.rt.spawn(later));
+                sut.land_all();
                 let deadline = Instant::now() + SETTLE;
                 while super::trash::waiters(&sut.gate) <= waiting {
                     assert!(Instant::now() < deadline, "the Move to Trash of torrent {id} didn't reach the trash's gate in {SETTLE:?}");
@@ -5327,6 +5262,7 @@ impl StateMachineTest for EngineModel {
                 let later = sut.rt.block_on(engine.sent(*id, command));
                 let answer = sut.rt.spawn(later);
                 let start = Instant::now();
+                sut.land_all();
                 while !crashed.load(std::sync::atomic::Ordering::SeqCst) {
                     assert!(start.elapsed() < 3 * SETTLE, "the Place never got to its crash");
                     std::thread::sleep(Duration::from_millis(5));
@@ -5486,7 +5422,7 @@ impl StateMachineTest for EngineModel {
             // After a regular tick, which keeps the notes of what librqbit may be writing, as the
             // model has them once a step settles: a crash then is as likely after one as before.
             Step::Kill => {
-                sut.size_check_from_now(model.checks_held);
+                sut.land_all();
                 sut.kill();
                 Answer::None
             }
@@ -5494,6 +5430,7 @@ impl StateMachineTest for EngineModel {
                 super::trash::hold(&sut.gate, true);
                 let later = sut.rt.block_on(engine.undo_sent());
                 sut.undos.push(sut.rt.spawn(later));
+                sut.land_all();
                 let start = Instant::now();
                 while !super::trash::waiting(&sut.gate) {
                     assert!(start.elapsed() < SETTLE, "the undo never got to the trash's gate");
@@ -5532,23 +5469,6 @@ impl StateMachineTest for EngineModel {
         let listed: Vec<TorrentId> = sut.rt.block_on(sut.engine().listing()).iter().map(|t| t.id).collect();
         let want: Vec<TorrentId> = model.torrents.keys().copied().filter(|id| model.listed(*id)).collect();
         assert_eq!(listed, want, "the list right after {step:?}");
-        // The model size-checks after every step; the engine on its own time.
-        if matches!(
-            step,
-            Step::DeleteFile { .. }
-                | Step::PutBack { .. }
-                | Step::Overwrite { .. }
-                | Step::Put { .. }
-                | Step::Edit { .. }
-                | Step::DestinationGone { .. }
-                | Step::DestinationBack { .. }
-                | Step::PutBackByHand { .. }
-                | Step::Relocate { .. }
-        ) {
-            sut.size_check_from_now(model.checks_held);
-        }
-        sut.off_reads_settled(model);
-        sut.let_go_settled();
         sut.settle(model);
         assert_eq!(sut.offered_off_gone(), [], "rule 6: librqbit offers no piece of a file set Off and gone, after {step:?}");
         // The record's priorities are the torrent's (#45): librqbit, whenever it has the torrent and
@@ -5693,6 +5613,46 @@ fn replay_with(steps: &[Step], before: impl Fn(usize, &Sut)) {
     <EngineModel as StateMachineTest>::teardown(sut, model);
 }
 
+/// The same steps land what the engine's jobs come to in the same order, every time (#1097): here 20 times
+/// side by side, so each on a loaded machine, with both packs' jobs racing.
+#[test]
+fn the_same_steps_land_their_results_in_the_same_order() {
+    use Step::*;
+    let off = |id| SetPriority { id, file: 0, priority: Priority::Off };
+    let edit = |pack| Edit { pack, file: 0 };
+    let steps = [
+        Burst(vec![Add { pack: Some(0), paused: false }, Add { pack: Some(1), paused: false }]),
+        Burst(vec![edit(0), edit(1), off(0), off(1)]),
+        Selection { delete: true, ids: vec![0, 1] },
+        Undo,
+        Restart,
+        HoldTrash,
+        Delete(0),
+        Delete(1),
+        ReleaseTrash,
+        // Never taken: where the results are looked at.
+        HoldTrash,
+    ];
+    let case = || {
+        let landed = std::cell::RefCell::default();
+        replay_with(&steps, |n, sut| {
+            if n + 1 == steps.len() {
+                landed.replace(sut.landed.take());
+            }
+        });
+        landed.into_inner()
+    };
+    let all: Vec<Vec<_>> = std::thread::scope(|scope| {
+        let cases: Vec<_> = (0..20).map(|_| scope.spawn(case)).collect();
+        cases.into_iter().map(|case| case.join().unwrap()).collect()
+    });
+    let kinds: BTreeSet<u8> = all[0].iter().map(|(kind, ..)| *kind).collect();
+    assert!(kinds.len() > 3, "jobs of several kinds: {:?}", all[0]);
+    for other in &all {
+        assert_eq!(*other, all[0]);
+    }
+}
+
 /// #983 (`cc d9d40c5d…`): a file of the person's taken as it was at a Move's target (Use existing)
 /// doesn't match, and the person deletes it: the torrent is free to download its own (rule 3). Resumed,
 /// it starts and makes the file again. The grant took the file its check had read, now gone, for another
@@ -5772,7 +5732,7 @@ fn an_off_file_edited_in_place_then_a_restart_is_seen_by_rule_6() {
 /// #1054 (`cc 3b1a785a…`): the last file that didn't match is set Off, another since replaced by hand. A
 /// running torrent's grant finds that one first (#993), so its files don't match, and the file set Off
 /// isn't read nor stubbed till it's Ready again (rule 6). A paused torrent's is read and stubbed first, as
-/// is that of one that can't start yet, another file set Off gone (`Sut::off_read_first`, #1071).
+/// is that of one that can't start yet, another file set Off gone (#1071).
 #[test]
 fn a_file_set_off_beside_one_replaced_by_hand_is_read_after_the_grant() {
     use Step::*;
@@ -5812,8 +5772,8 @@ fn the_undo_of_a_priority_change_is_allowed_while_the_destination_is_away() {
 /// #773 (`cc c02e4df0…`): a file put back by hand, set Off, then Normal at once. Rule 6's read doesn't
 /// vouch for a file written within `files::WRITE_LAG` and reads it at a later pass; a Normal before that
 /// pass leaves the person's file unnoted (rule 1), and a Delete leaves it (rule 8). The model reads it as
-/// it's set Off, so the harness lets that pass come first (`Sut::off_read_settled`). Also a file put back
-/// while Off.
+/// it's set Off, and so does the engine here, where no clock decides (`actor/landing.rs`). Also a file put
+/// back while Off.
 #[test]
 fn a_file_put_back_then_set_off_and_normal_at_once_is_read_while_off() {
     use Step::*;
@@ -5828,8 +5788,8 @@ fn a_file_put_back_then_set_off_and_normal_at_once_is_read_while_off() {
 /// #1000 (`cc ecaae06c…`): a file put back by hand, set Off, then its folder moved in Finder and the
 /// torrent moved after it. The model reads the file as it's set Off and finds it the torrent's (rule 6),
 /// so the Move uses it as it is at the target (rule 7). The engine reads it at a later pass, which the
-/// Relocate came before: unread, it was the person's file at the target, a clash. The harness lets that
-/// pass come after every step (`Sut::off_reads_settled`), as for a Normal (#773 `c02e4df0`).
+/// Relocate came before: unread, it was the person's file at the target, a clash. Here every read lands
+/// before the step ends (`Sut::land_all`), as for a Normal (#773 `c02e4df0`).
 #[test]
 fn an_off_file_put_back_is_read_before_its_folder_moves() {
     use Step::*;

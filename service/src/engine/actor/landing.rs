@@ -1,0 +1,127 @@
+//! Where the engine's background jobs land by a test's hand (#1097), so a generated case replays: their
+//! results are parked as they come, not handled as the OS gets to them. [`Message::Land`] waits until
+//! every job started is over or held at the test's gates, then hands the actor the first, in a fixed
+//! order: by the kind of job, then by torrent. With none left it ticks: a poll of librqbit, then a size
+//! check. In a stop, where nobody asks, they're handled in the same order, once every one is over.
+//!
+//! Handled as ever: a client's commands, the tests' own looks, and what the disk probes find. Not covered:
+//! what librqbit does by itself (its saves, its downloads, a torrent going live), a drive that doesn't
+//! answer. A check's end and the watcher's news aren't landed either: the next tick finds what they'd say.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use librqbit::TorrentStatsState;
+use proto::TorrentId;
+use tokio::sync::mpsc;
+
+use super::{Actor, Message, came_to, inflight};
+
+/// How many of the jobs under way and the checks the test holds, or never end: none is waited for.
+pub(in crate::engine) type Held = Arc<dyn Fn(&Actor) -> usize + Send + Sync>;
+
+pub(in crate::engine) struct Landing {
+    pub(super) held: Held,
+    /// In a lock only so the actor stays `Sync`: a test's message isn't.
+    parked: Mutex<Vec<Message>>,
+}
+
+impl Landing {
+    pub(super) fn new(held: Held) -> Self {
+        Self { held, parked: Mutex::default() }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::engine) enum Landed {
+    /// A result landed: what it was, its torrent, and its file if it's one's.
+    One((u8, TorrentId, usize)),
+    /// None was left, and it ticked, which started nothing more.
+    Settled,
+    /// None was left, and it ticked, which started something.
+    Ticked,
+}
+
+impl Actor {
+    /// What the actor is told, if it's not parked. What the watcher sees or librqbit's end of a check
+    /// would say isn't kept: the tick finds it.
+    pub(super) fn parked(&mut self, message: Message) -> Option<Message> {
+        let Some(landing) = &mut self.hooks.landing else { return Some(message) };
+        match message {
+            Message::AddFinished { .. } | Message::Claim { .. } | Message::Probed { .. } | Message::OffRead { .. } => {
+                landing.parked.get_mut().unwrap().push(message);
+                None
+            }
+            Message::FilesChanged(_) | Message::Initialized(_) => None,
+            message => Some(message),
+        }
+    }
+
+    /// What's under way, less what the test holds. An add that waits for the actor to answer its claim isn't.
+    fn under_way(&self) -> usize {
+        let landing = self.hooks.landing.as_ref().expect("by hand");
+        let checking =
+            |t: &&super::Torrent| t.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }));
+        let claimed = |m: &&Message| matches!(m, Message::Claim { reply, .. } if !reply.is_closed());
+        let claims =
+            landing.parked.lock().unwrap().iter().filter(claimed).count() + self.claims.values().filter(|reply| !reply.is_closed()).count();
+        let jobs = Arc::strong_count(&self.hooks.jobs) - 1 + self.work.tasks.running() + self.torrents.values().filter(checking).count();
+        jobs.saturating_sub((landing.held)(self) + claims)
+    }
+
+    /// [`Message::Land`].
+    pub(super) async fn land(&mut self, inbox: &mut mpsc::Receiver<Message>) -> Landed {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            // Counted before the inbox is read: a job over by then has sent what it says.
+            let jobs = Arc::strong_count(&self.hooks.jobs);
+            while let Ok(message) = inbox.try_recv() {
+                if let Some(message) = self.parked(message) {
+                    self.handle(message).await;
+                }
+            }
+            self.work.tasks.park();
+            if jobs == Arc::strong_count(&self.hooks.jobs) && self.under_way() == 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{} of the engine's jobs never ended", self.under_way());
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        if let Some(done) = self.work.tasks.first() {
+            let what = inflight::order(&done);
+            if let Some(end) = came_to(done) {
+                self.task_ended(Ok(end)).await;
+            }
+            return Landed::One(what);
+        }
+        if let Ok(copied) = self.work.copied.try_recv() {
+            self.move_copied(copied).await;
+            self.run_steps().await;
+        }
+        let parked = self.hooks.landing.as_mut().expect("by hand").parked.get_mut().unwrap();
+        if let Some(first) = (0..parked.len()).min_by_key(|&i| order(&parked[i])) {
+            let message = parked.remove(first);
+            let what = order(&message);
+            self.handle(message).await;
+            return Landed::One(what);
+        }
+        if self.polling() {
+            self.poll_tick().await;
+        }
+        self.size_check_tick().await;
+        self.work.tasks.park();
+        match self.under_way() == 0 && self.work.tasks.none_parked() && inbox.is_empty() {
+            true => Landed::Settled,
+            false => Landed::Ticked,
+        }
+    }
+}
+
+fn order(message: &Message) -> (u8, TorrentId, usize) {
+    match message {
+        Message::AddFinished { id, .. } => (6, *id, 0),
+        Message::Claim { id, .. } => (7, *id, 0),
+        Message::OffRead { id, index, .. } => (8, *id, *index),
+        _ => (9, 0, 0),
+    }
+}
