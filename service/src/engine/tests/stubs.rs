@@ -468,7 +468,9 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     let (readme, chapter) = (bytes(PIECE + 9 * 1024, 7), bytes(41 * 1024, 9));
     std::fs::write(seeded.join("README.txt"), &readme).unwrap();
     std::fs::write(seeded.join("chapter1.txt"), &chapter).unwrap();
-    std::fs::write(pack.join("README.txt"), &readme).unwrap();
+    // Half downloaded: its part of that one isn't there yet.
+    let half = [&readme[..PIECE], &[0; 9 * 1024]].concat();
+    std::fs::write(pack.join("README.txt"), &half).unwrap();
     let (_seeder, torrent, _, port) = super::seed(dir.path(), &seeded, PIECE as u32).await;
     let open = Arc::new(tokio::sync::Notify::new());
     let announce = tracker_once(open.clone(), port).await;
@@ -500,11 +502,11 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     settled(&engine).await;
     assert!(!pack.join("README.txt").exists(), "nor later");
     let hash = find(&engine, id).await.info_hash;
-    until_sliver(&stub(dir.path(), &hash), &[]).await;
-    assert_eq!(trashed(dir.path()).as_slice(), std::slice::from_ref(&readme));
+    until_sliver(&stub(dir.path(), &hash), &readme[PIECE..]).await;
+    assert_eq!(trashed(dir.path()), [half]);
     engine.undo().await.unwrap();
     settled(&engine).await;
     wait_for(&engine, id, Status::Seeding).await;
-    assert!(std::fs::read(pack.join("README.txt")).unwrap() == readme, "back, as it went");
+    assert!(std::fs::read(pack.join("README.txt")).unwrap() == readme, "back, and the rest of it got");
     engine.stop().await;
 }
