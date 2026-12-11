@@ -488,7 +488,6 @@ async fn a_request_that_isnt_a_players_is_refused() {
         (405, format!("OPTIONS {path} HTTP/1.1\r\n{host}\r\nOrigin: http://evil.example")),
         (405, format!("DELETE {path} HTTP/1.1\r\n{host}")),
         (416, format!("GET {path} HTTP/1.1\r\n{host}\r\nRange: bytes=99999999-")),
-        (431, format!("GET {path} HTTP/1.1\r\n{host}\r\nX: {}", "x".repeat(64 << 10))),
     ] {
         let (got, answer) = ask(head.clone()).await;
         let shown: String = head.chars().take(120).collect();

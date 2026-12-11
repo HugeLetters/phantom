@@ -131,8 +131,8 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   (`engine/files.rs`, #186).
 - **librqbit counts what a torrent has of each file in `per_file_bytes`, apart from the have bits, and
   can get it wrong.** A pause between a piece's hash passing and its per-file update leaves the piece
-  out for good; a piece got twice (its file deselected and reselected while it's hashed) is added
-  twice, so a file counts more than its size (`chunk_tracker.rs:395-407`,
+  out for good; upstream, a piece got twice (its file deselected and reselected while it's hashed) is added
+  twice, so a file counts more than its size, which the fork prevents (#126) (`chunk_tracker.rs:395-407`,
   `torrent_state/live/mod.rs:~1937-1973`). The queue skips a file whose count equals its length
   (`chunk_tracker.rs:244`), so an overcount could stall a download one piece short (from reading, not
   run). Upstream: [rqbit PR #656](https://github.com/ikatson/rqbit/pull/656) fixes the count (open
