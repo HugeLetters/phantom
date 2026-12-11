@@ -67,8 +67,22 @@ pub(super) struct Torrent {
     pub(super) changes: RwLock<()>,
     /// Its open files, which every storage of it has a handle of.
     pub(super) slots: Arc<Slots>,
+    /// The files it gets now (every one not Off); `None`: all of them. As it was added, then as the actor
+    /// says ([`Storage::gets`]): librqbit's storage outlives a priority change.
+    normal: RwLock<Option<BTreeSet<usize>>>,
     /// What its storage kept of what it read and wrote since it was last opened.
     shown: Mutex<Shown>,
+}
+
+impl Torrent {
+    fn is_off(&self, index: usize) -> bool {
+        let normal = self.normal.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        normal.as_ref().is_some_and(|normal| !normal.contains(&index))
+    }
+
+    fn gets(&self, normal: Option<BTreeSet<usize>>) {
+        *self.normal.write().unwrap_or_else(std::sync::PoisonError::into_inner) = normal;
+    }
 }
 
 /// What a torrent's storage keeps of what it reads and writes (#374, ADR 0015).
@@ -333,6 +347,12 @@ impl Storage {
         closed
     }
 
+    /// Torrent `info_hash` gets the files `normal` from now on: the rest, set Off, aren't made at their
+    /// paths (rule 6), whatever its storage was made with.
+    pub(super) fn gets(&self, info_hash: &str, normal: BTreeSet<usize>) {
+        self.torrent(info_hash).gets(Some(normal));
+    }
+
     /// The files Phantom made of torrent `info_hash` since this was last asked, by index: to be noted
     /// Made ([`super::notes`]).
     pub fn take_made(&self, info_hash: &str) -> BTreeMap<usize, Identity> {
@@ -376,12 +396,14 @@ impl Storage {
 
     /// librqbit's storage of torrent `info_hash`'s files, laid out as `layout`, in `destination`.
     pub(super) fn files(&self, info_hash: &str, layout: Layout, destination: PathBuf) -> Files {
+        let torrent = self.torrent(info_hash);
+        torrent.gets(layout.normal.as_deref().cloned());
         Files {
             layout,
             destination,
             files: Handle::default(),
             lens: Arc::default(),
-            torrent: self.torrent(info_hash),
+            torrent,
             #[cfg(test)]
             hook: self.hook.clone(),
             #[cfg(test)]
@@ -420,7 +442,7 @@ fn unlinked(opened: &Opened) -> bool {
 pub struct Layout {
     /// librqbit's output folder: the destination, or the torrent's own folder in it.
     folder: PathBuf,
-    /// The files it gets (every one not Off); `None`: all of them.
+    /// The files it gets as it's added ([`Torrent::normal`] from then on); `None`: all of them.
     normal: Option<Arc<BTreeSet<usize>>>,
     /// Each file's path, by librqbit's index, whatever librqbit calls it: as the record has it
     /// ([`super::store::Record::paths`]: a torrent of one file renamed (#331), a file placed (#358), a
@@ -450,10 +472,6 @@ impl Layout {
 
     fn is_stubbed(&self, index: usize) -> bool {
         self.stubbed.contains(&index)
-    }
-
-    fn is_off(&self, index: usize) -> bool {
-        self.normal.as_ref().is_some_and(|normal| !normal.contains(&index))
     }
 }
 
@@ -507,7 +525,7 @@ impl Files {
             match opened {
                 Opened::Open(file) => write_at(file, offset, bufs)?,
                 Opened::Closed(Some(_)) => {
-                    if !self.layout.is_off(index) {
+                    if !self.torrent.is_off(index) {
                         warn!("a write into file {index}, which the torrent gets, before it was granted: kept aside");
                     }
                     self.keep(index, offset, bufs)?
@@ -520,7 +538,7 @@ impl Files {
             return Ok(());
         }
         // A file set Off is never made at its own path (rule 6): only at its stub, once it's stubbed.
-        if (self.layout.is_off(index) && !self.layout.is_stubbed(index)) || !self.made(index)? {
+        if (self.torrent.is_off(index) && !self.layout.is_stubbed(index)) || !self.made(index)? {
             return self.files.read(index, |_, _| self.keep(index, offset, bufs));
         }
         self.files.read(index, |_, opened| match opened {
@@ -788,7 +806,7 @@ impl TorrentStorage for Files {
     fn ensure_file_length(&self, file: usize, len: u64) -> Result<()> {
         // librqbit asks for the files it gets only. A file set Off but held, until a check applies it,
         // is one it still gets: neither made nor resized.
-        if self.layout.is_off(file) {
+        if self.torrent.is_off(file) {
             return Ok(());
         }
         let _changing = self.torrent.changes.read().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -904,7 +922,8 @@ mod tests {
 
     /// ADR 0014: a file a Move to Trash takes is closed as it goes, and what was kept aside of it
     /// goes too. Nothing of librqbit's reads it, writes it or sets its length in the Trash: it's one
-    /// that isn't there, so a piece it shares with a file the torrent gets makes it anew at its path.
+    /// that isn't there, and set Off since it was opened, so a piece it shares with a file the torrent
+    /// gets never makes it anew at its path (rule 6): that's kept aside.
     #[test]
     fn a_file_a_move_to_trash_takes_is_closed_as_it_goes() {
         let dir = tempfile::tempdir().unwrap();
@@ -914,6 +933,7 @@ mod tests {
         let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         files.pwrite_all(0, 0, &[7; 10]).unwrap();
+        store.gets("t", BTreeSet::new());
         assert!(store.torrent("t").slots.parts().has(0), "kept aside while it's closed");
         let away = take(&store, &trash, dir.path(), &path).to.unwrap();
         let open = open_on(&away);
@@ -922,11 +942,16 @@ mod tests {
         assert!(files.pread_exact(0, 0, &mut [0; 10]).is_err(), "nothing to read of it");
         files.ensure_file_length(0, 150).unwrap();
         files.pwrite_all(0, 20, &[2; 10]).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), [[0u8; 20].as_slice(), &[2; 10]].concat(), "made anew at its path");
+        assert!(!path.exists(), "not made anew at its path");
+        assert!(store.torrent("t").slots.parts().has(0), "kept aside");
         assert_eq!(std::fs::read(&away).unwrap(), [1; 100], "the one in the Trash as it went");
+        assert!(store.take_made("t").is_empty(), "nothing to be noted Made");
+        // Set Normal again, it's made as it's written.
+        store.gets("t", [0].into());
+        files.pwrite_all(0, 30, &[3; 10]).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), [[0u8; 20].as_slice(), &[2; 10], &[3; 10]].concat());
         let made = store.take_made("t");
-        assert_eq!(made.keys().copied().collect::<Vec<_>>(), [0], "Phantom's own, to be noted Made");
-        assert!(made[&0].is(&Identity::at(&path).unwrap()), "the one at its path");
+        assert!(made[&0].is(&Identity::at(&path).unwrap()), "Phantom's own, to be noted Made");
     }
 
     /// a granted file (open for writing) a Move to Trash takes is closed too: a late
