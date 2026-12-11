@@ -35,7 +35,7 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "343b3048
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
-# librqbit 9.1.0 plus thirteen commits (branch `late-checks`): `Session::stop` waits for the
+# librqbit 9.1.0 plus fourteen commits (branch `stream-gaps`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
 # through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
@@ -44,9 +44,10 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d
 # router forwards the port to the address the Mac has now, and the service is told what shows whether
 # peers can connect (#9), a stream takes no piece that's being hashed, holds no permit as it waits,
 # and reads with the torrent's state unlocked (#126), what waits for a speed limit queues on
-# tokio's timer (#933), and a check that ends after its torrent went leaves the pieces saved alone (#1116).
+# tokio's timer (#933), a check that ends after its torrent went leaves the pieces saved alone (#1116),
+# and a piece that couldn't be read for its hash is got again and a pause loses no stream's wake (#1134).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "0314e1eb7e03ece84b5a9a17b417856235a4ec1c" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "b469c22afad98ef903eb5a20f5c158d05225a03e" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,

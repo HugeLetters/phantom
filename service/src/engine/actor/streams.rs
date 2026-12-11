@@ -3,8 +3,9 @@
 //! event. A check, a Move, a file set Off, an error, the destination going and the torrent leaving the
 //! list all end it so, and the player's next request opens another if it may.
 //!
-//! A stream holds librqbit's torrent and the files it has open. So before the actor takes a torrent out of
-//! librqbit, and before a stop, it ends its streams and waits until they're gone ([`Actor::end_streams`]).
+//! A stream holds librqbit's torrent, which saves the pieces it has as it goes. So before a stop the actor
+//! ends them all and waits until they're gone ([`Actor::end_streams`]). One taken out of librqbit needs no
+//! wait: `Session::delete` empties it first, so only a read under way keeps its files open, till it ends.
 
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -75,14 +76,9 @@ impl Actor {
         self.streams = streams;
     }
 
-    /// Ends torrent `id`'s streams (none given: every one), and waits until they're gone.
-    pub(super) async fn end_streams(&mut self, id: Option<TorrentId>) {
-        let (ending, rest) = std::mem::take(&mut self.streams).into_iter().partition(|open| id.is_none_or(|id| open.id == id));
-        self.streams = rest;
-        let ending: Vec<Open> = ending;
-        if ending.is_empty() {
-            return;
-        }
+    /// Ends every stream, and waits until they're gone.
+    pub(super) async fn end_streams(&mut self) {
+        let ending = std::mem::take(&mut self.streams);
         for open in &ending {
             open.end.send_replace(true);
         }

@@ -86,10 +86,10 @@ A Place (#358, `PlaceFiles`: Move to Folder… and Rename… of files) is a Rena
 
 What the [stream server](../../ARCHITECTURE.md#streaming-streaming) reads (#126). `Message::Stream` hands out a `Source` of a file that may be streamed now (`lifecycle::streaming::serves`): librqbit's `FileStream` of it, read in a task of its own. Files are only read, through librqbit's storage.
 
-A stream holds librqbit's torrent and its open files, and a read that waits for a piece is woken by nothing but that piece. So the actor ends streams, and the player's next request opens another if it may:
+A stream holds librqbit's torrent, and a read that waits for a piece is woken by nothing but that piece. So the actor ends streams, and the player's next request opens another if it may:
 
 - **After every event** (`end_streams_over`): one whose file isn't to be streamed any more (checked, set Off, removed, broke), or whose torrent in librqbit is another now. A pause ends none.
-- **Before a torrent leaves librqbit, and first thing at a stop** (`end_streams`): it also waits until they're gone, at most 2 s, for one in the middle of a read of a disk that doesn't answer.
+- **First thing at a stop** (`end_streams`): every one, and it waits until they're gone, as librqbit saves a torrent's pieces as it goes: at most 2 s, for one in the middle of a read of a disk that doesn't answer.
 
 The oracle (`tests/oracle.rs`) streams every file through all its sequences.
 
