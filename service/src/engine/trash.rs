@@ -130,10 +130,7 @@ impl Bin for Counted {
 /// overlayfs) gets an error: a check and then a rename could replace what came between, so there's
 /// no fallback, and a move copies instead.
 pub fn rename_free(from: &Path, to: &Path) -> Result<(), String> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| e.to_string());
-    let (from, to) = (c(from)?, c(to)?);
-    crate::platform::rename_excl(&from, &to).map_err(|e| e.to_string())
+    crate::platform::rename_excl(from, to).map_err(|e| e.to_string())
 }
 
 /// Files Finder leaves in folders it shows: a folder of only these counts as empty.

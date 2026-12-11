@@ -1,7 +1,7 @@
 //! Linux: an inhibitor for keeping awake, the FreeDesktop trash, and plain POSIX calls. Linux isn't
 //! a platform Phantom ships for: this is what lets the workspace build and its tests run there.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::mem::ManuallyDrop;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -100,7 +100,8 @@ pub fn untrashed(in_trash: &Path) {
 
 /// Renames `from` to `to` only if nothing is at `to` (`renameat2` with `RENAME_NOREPLACE`): the
 /// check and the move are one step.
-pub fn rename_excl(from: &CStr, to: &CStr) -> std::io::Result<()> {
+pub fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (from, to) = (super::unix::c_path(from)?, super::unix::c_path(to)?);
     // SAFETY: two NUL-terminated paths that live through the call, relative to the working folder.
     match unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) } {
         0 => Ok(()),
@@ -109,7 +110,7 @@ pub fn rename_excl(from: &CStr, to: &CStr) -> std::io::Result<()> {
 }
 
 /// No `F_FULLFSYNC` on Linux: its `fsync`, which the caller falls back to, flushes to the drive.
-pub fn full_fsync(_dir: &std::fs::File) -> bool {
+pub(super) fn full_fsync(_dir: &std::fs::File) -> bool {
     false
 }
 

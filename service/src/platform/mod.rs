@@ -11,7 +11,7 @@
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
-//! | [`full_fsync`]: a folder flushed to the drive itself | `F_FULLFSYNC` | none: `fsync` is |
+//! | [`sync_dir`]: a folder's entries flushed to the drive itself (`engine/moving.rs`) | `F_FULLFSYNC`, else `fsync` | `fsync` |
 //! | [`normalized`]: a name as the drive compares it | Unicode composed (NFC) | as it is |
 //!
 //! What's the same on both, as on any Unix, is `unix.rs`:
@@ -77,6 +77,14 @@ pub enum Why {
     Taken,
     /// A symbolic link is at the path.
     Link,
+    /// The drive is full.
+    Full,
+    /// This user may not, or the drive can't be written to.
+    Denied,
+    /// The two paths are on different drives.
+    OtherDrive,
+    /// The drive can't do it.
+    CantDo,
 }
 
 /// What [`disk`] says of the file system a folder is on.
