@@ -25,8 +25,6 @@ pub mod size;
 #[cfg(test)]
 mod tests;
 
-use std::path::{Path, PathBuf};
-
 use client::display;
 use proto::{Direction, SeedingLimit, Setting, SettingName, Settings};
 use rune::{FileDialogOptions, TextEdit, Tx};
