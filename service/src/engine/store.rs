@@ -1494,7 +1494,9 @@ mod tests {
         std::fs::create_dir(dir.path().join("records.unreadable.tmp")).unwrap();
         let Loaded { records, unreadable_records, .. } = load(dir.path());
         assert_eq!((records, unreadable_records.len()), (vec![good.clone()], 3));
-        assert_eq!(rows(&conn), vec![good.info_hash.clone(), "bb".into(), "cc".into(), "dd".into()], "left as they were");
+        let mut all = vec![good.info_hash.clone(), "bb".into(), "cc".into(), "dd".into()];
+        all.sort();
+        assert_eq!(rows(&conn), all, "left as they were");
         std::fs::remove_dir(dir.path().join("records.unreadable.tmp")).unwrap();
 
         let Loaded { store, records, mut unreadable_records, .. } = load(dir.path());
