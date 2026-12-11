@@ -2365,8 +2365,10 @@ impl Model {
                 continue;
             }
             p.set_priority(f, had);
-            if !had.gets() {
-                p.missing.remove(&f);
+            match had.gets() {
+                // Normal again, one that never moved too: its stub goes (rule 6).
+                true => drop(p.unstub(f)),
+                false => drop(p.missing.remove(&f)),
             }
         }
         // It let go of their pieces as they went (ADR 0014): it's checked, which reads them, but one
@@ -9796,4 +9798,25 @@ fn a_missing_file_set_off_during_a_check_isnt_missing_once_its_cancelled() {
     replay(&[&[add.clone(), delete(0), delete(1)], &cancelled[..]].concat());
     // The only one missing: nothing is then.
     replay(&[&[add.clone(), delete(0)], &cancelled[..]].concat());
+}
+
+/// #773 (`cc 7ae365c8…`, `cc f300004a…`): a file the Trash refused, set Off by a Move to Trash and edited
+/// by hand, so it has a stub: the undo sets it Normal again, which drops the stub (rule 6), so what's at
+/// its path is the file listed.
+#[test]
+fn a_move_to_trash_undone_drops_the_stub_of_a_file_the_trash_refused() {
+    replay(&[
+        Step::Add { pack: Some(1), paused: false },
+        Step::Refuse(Some((1, Some(2)))),
+        Step::TrashFiles { id: 0, files: vec![0, 2] },
+        Step::Edit { pack: 1, file: 2 },
+        Step::Undo,
+    ]);
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::Burst(vec![Step::Edit { pack: 0, file: 1 }, Step::Move(0)]),
+        Step::Refuse(Some((0, Some(1)))),
+        Step::TrashFiles { id: 0, files: vec![1, 2] },
+        Step::Undo,
+    ]);
 }
