@@ -138,7 +138,7 @@ impl Slots {
             }
             Opened::Closed(None) => match made(path, want) {
                 Ok(file) => {
-                    self.was_made(index, &file);
+                    self.was_made(index, &file, want.size);
                     (Arc::new(file), true)
                 }
                 Err(e) if matches!(fs::why(&e), Some(Why::Taken | Why::Link)) => return Err(there(path)),
@@ -177,7 +177,7 @@ impl Slots {
             Grant::Write => None,
             // The torrent's once it writes it: noted as made.
             Grant::Adopt => {
-                self.was_made(index, &file);
+                self.was_made(index, &file, want.size);
                 None
             }
             Grant::Read => Some(Ok(())),
@@ -201,8 +201,10 @@ impl Slots {
         }
     }
 
-    /// File `index`, just made at its path by Phantom: to be noted Made.
-    pub fn was_made(&self, index: usize, file: &std::fs::File) {
+    /// File `index`, of `size` bytes in the torrent, just made at its path by Phantom: to be noted Made.
+    pub fn was_made(&self, index: usize, file: &std::fs::File, size: u64) {
+        // One that can't be (a full disk) stays empty, as its note has it.
+        let _ = super::storage::lasting(file, size);
         if let Some(made) = Identity::of_file(file) {
             self.made.lock().unwrap_or_else(PoisonError::into_inner).insert(index, made);
         }

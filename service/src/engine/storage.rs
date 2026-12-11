@@ -670,7 +670,7 @@ impl Files {
             if !self.files.has_them() {
                 bail!("file {index} was handed on");
             }
-            self.torrent.slots.was_made(index, &file);
+            self.torrent.slots.was_made(index, &file, self.lens.get(index).copied().unwrap_or(0));
             // What was kept of it, from before it went: in it before anything else.
             self.torrent.slots.parts().write_into(index, &file)?;
             *opened = Opened::Open(Arc::new(file));
@@ -698,6 +698,12 @@ pub(super) fn grow(file: &std::fs::File, len: u64) -> std::io::Result<()> {
         file.set_len(len)?;
     }
     Ok(())
+}
+
+/// Makes `file`, empty and to hold `len` bytes, one byte long (a zero): exFAT and FAT give a file another
+/// inode at its first byte, so a file is told by its inode only once it has one.
+pub(super) fn lasting(file: &std::fs::File, len: u64) -> std::io::Result<()> {
+    grow(file, len.min(1))
 }
 
 fn write_at(file: &std::fs::File, mut offset: u64, bufs: &[&[u8]]) -> std::io::Result<()> {

@@ -3147,6 +3147,52 @@ async fn a_preallocated_file_is_counted_once_on_hfs_and_exfat() {
     }
 }
 
+/// #1119: on real exFAT and FAT disks, where a file's inode changes at its first byte, the file a download
+/// makes is noted as it is from then on, and so is the one a Replace makes: a Check, before anything is
+/// downloaded, finds it the torrent's.
+// macOS only: the disk is an image `hdiutil` makes.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check() {
+    for fs in ["ExFAT", "MS-DOS FAT32"] {
+        let dir = temp();
+        let disk = SmallDisk::of(dir.path(), "64m", fs);
+        let trash = super::trash::into(disk.mount.join("trash"), Default::default(), Default::default());
+        let engine = engine_with_trash(dir.path(), SIZE_CHECK_EVERY, trash).await;
+        let id = add_to(&engine, torrent_file_of("big.bin", 2 << 20), false, &disk.mount).await.unwrap().id;
+        let file = disk.mount.join("big.bin");
+        let path = file.clone();
+        let own = || {
+            let at = super::notes::Identity::at(&path);
+            let engine = &engine;
+            async move {
+                let noted = engine.inspect(move |a| a.torrents[&id].record.notes.get(&0).map(|n| n.file)).await;
+                noted.zip(at).is_some_and(|(noted, at)| noted.is(&at))
+            }
+        };
+        granted(&engine, id).await;
+        size_checks(&engine, 1).await;
+        assert!(own().await, "{fs}: the file made is noted as it is");
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+        judged(&engine, id).await;
+        assert_eq!(find(&engine, id).await.status, Status::Downloading, "{fs}");
+
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&file, vec![9; 2 << 20]).unwrap();
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+        engine.command(id, TorrentCommand::Replace).await.unwrap();
+        wait_for(&engine, id, Status::Downloading).await;
+        granted(&engine, id).await;
+        size_checks(&engine, 1).await;
+        assert!(own().await, "{fs}: the one a Replace made is noted as it is");
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+        judged(&engine, id).await;
+        assert_eq!(find(&engine, id).await.status, Status::Downloading, "{fs}");
+        engine.stop().await;
+    }
+}
+
 /// A destination its disk's statfs reaches but Phantom can't use (here a folder it may not open;
 /// a folder left at `/Volumes/<name>` of a drive that's gone is the same, but making one needs
 /// root): its torrent is Destination unavailable, so it counts on no disk (#127).
