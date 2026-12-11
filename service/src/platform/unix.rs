@@ -34,7 +34,7 @@ pub(super) fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }
 
-/// The process asked to quit, as long as this lives: before that, or after, it ends at once.
+/// The process asked to quit. Until [`watch`](Quit::watch) it ends at once; from then on it doesn't.
 pub struct Quit {
     sigterm: Signal,
     sigint: Signal,

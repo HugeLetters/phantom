@@ -1,32 +1,27 @@
 //! The service: runs the engine and serves `proto` requests on a Unix socket (see [`run`]).
 //!
-//! It is Unix-only (macOS, Linux). Windows has the stand-in `main` below, so the workspace still
-//! type-checks for Windows (docs/platform-parity.md, "Windows gaps"): the socket, the engine's
-//! file handling (inodes, `O_NOFOLLOW`, positioned reads) and `platform` are all Unix.
+//! It runs on macOS and Linux. On Windows it only type-checks: `platform` there is stand-ins, so
+//! `main` refuses to start (docs/platform-parity.md, "Windows gaps"), and its unit tests, most of
+//! which start an engine, aren't compiled.
 
-#[cfg(unix)]
+#![cfg(not(all(test, windows)))]
+
 mod args;
-#[cfg(unix)]
 mod awake;
-#[cfg(unix)]
 mod engine;
-#[cfg(unix)]
 mod lifetime;
-#[cfg(unix)]
 mod log;
-#[cfg(unix)]
 mod platform;
-#[cfg(unix)]
 mod run;
-#[cfg(unix)]
 mod settings;
-#[cfg(all(unix, test))]
+#[cfg(test)]
 mod spawn_lock;
-#[cfg(unix)]
 mod streaming;
 
-#[cfg(unix)]
 fn main() -> anyhow::Result<()> {
+    if cfg!(windows) {
+        anyhow::bail!("unsupported on Windows: the service (docs/platform-parity.md, Windows gaps)");
+    }
     // Before the data dir, the log or anything else is touched: an argument is never a start.
     match args::instead(std::env::args_os().skip(1)) {
         None => {
@@ -43,9 +38,4 @@ fn main() -> anyhow::Result<()> {
             std::process::exit(2)
         }
     }
-}
-
-#[cfg(not(unix))]
-fn main() -> anyhow::Result<()> {
-    anyhow::bail!("unsupported on Windows: the service (docs/platform-parity.md, Windows gaps)")
 }

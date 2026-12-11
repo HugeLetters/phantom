@@ -1,11 +1,12 @@
 //! The few things the service asks of the OS that differ between macOS, which the app is for, and
 //! Linux, where the workspace builds and its tests run too. Each is a thin function; what's done
-//! with its answer stays in the module that asks.
+//! with its answer stays in the module that asks. Windows only type-checks: `windows.rs` stands in
+//! for each, and fails as unsupported (docs/platform-parity.md, "Windows gaps").
 //!
 //! | What | macOS | Linux |
 //! |---|---|---|
 //! | [`Assertion`]: keeping the machine awake (`awake.rs`), as hard as each of [`HOLDS`] | IOKit's power assertion | `keepawake` (an inhibitor): logind's `idle` and `sleep` locks, else `idle` alone |
-//! | [`disk`]: a folder's file system (`engine/space.rs`) | `statfs` | `statvfs`, the mount found by device |
+//! | [`disk`]: a folder's file system (`engine/space.rs`, `engine/moving.rs`) | `statfs` | `statvfs`, the mount found by device |
 //! | [`fs_kind`]: which kind of file system a path is on (`engine/files.rs`, its clock's tick) | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
 //! | [`volume`]: what a volume says of itself, its name and free space (`engine/space.rs`) | Foundation's, as Finder shows them | none: `statvfs`'s free space, the mount's name |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
@@ -43,6 +44,8 @@ mod macos;
 mod nofile;
 #[cfg(unix)]
 mod unix;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::*;
@@ -52,6 +55,8 @@ pub use macos::*;
 pub use nofile::raise_open_files;
 #[cfg(unix)]
 pub use unix::*;
+#[cfg(windows)]
+pub use windows::*;
 
 /// An address of one of this machine's network interfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

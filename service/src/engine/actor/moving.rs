@@ -412,9 +412,9 @@ impl Actor {
         let location = record.location().context("a torrent with info has a location")?;
         let at = to.join(name);
         let path = || AbsolutePath::new(at.clone()).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()));
-        if let Ok(there) = std::fs::symlink_metadata(&at) {
+        if let Ok(there) = crate::platform::fs::symlink_metadata(&at) {
             // The torrent itself, on a drive that doesn't tell cases apart.
-            let own = std::fs::symlink_metadata(&location).ok().map(|m| moving::Ino::of(&m));
+            let own = crate::platform::fs::symlink_metadata(&location).ok().map(|m| moving::Ino::of(&m));
             let had = record.disk_name().unwrap_or_default();
             return Ok(match own == Some(moving::Ino::of(&there)) {
                 true => AtName::Itself { alike: moving::normalized(&had) == moving::normalized(name) },

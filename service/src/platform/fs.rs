@@ -16,7 +16,8 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
 }
 
 pub trait OpenOptionsExt {
-    /// Opens `path`, never through a symbolic link at it: one there fails it ([`Why::Link`]).
+    /// Opens `path`, never through a symbolic link at it: one there fails it ([`Why::Link`], or
+    /// [`Why::Taken`] where it was to be made).
     fn open_no_follow(&mut self, path: &Path) -> io::Result<File>;
 }
 
