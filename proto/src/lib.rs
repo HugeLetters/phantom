@@ -1,5 +1,5 @@
 //! The contract between the service and its clients: every request a client can make, every
-//! answer, and the data they carry. Pure data, except [`files`], which holds all of proto's I/O; clients reach the service
+//! answer, and the data they carry. Pure data, except [`files`], which holds all of proto's I/O, and [`platform`], where the user's folders are; clients reach the service
 //! through the `client` crate. Data, not sentences: a refusal is a [`Refusal`] with its facts, which `client` words.
 //!
 //! Wire format: one JSON object per line over a Unix socket at [`files::socket_path`]. Cap'n Proto and
@@ -10,6 +10,7 @@ pub mod build_folder;
 pub mod files;
 pub mod layout;
 mod magnet;
+pub mod platform;
 pub use magnet::magnet;
 pub mod tolerant;
 

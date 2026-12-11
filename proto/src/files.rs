@@ -16,11 +16,7 @@ pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("PHANTOM_DATA_DIR") {
         return PathBuf::from(dir);
     }
-    let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is not set"));
-    if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support/Phantom");
-    }
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("phantom")
+    crate::platform::default_data_dir()
 }
 
 /// Where the service listens and clients find it: part of the contract, like the messages.
