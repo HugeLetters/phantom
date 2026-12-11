@@ -145,7 +145,9 @@
 
    **Keep tests fast.** A test's budget is 20 s on an idle machine: nextest flags one past it SLOW,
    and `cargo nextest run --workspace --profile budget` fails it there unless that profile lists it,
-   with why (the default profile kills a test only at 300 s: agents' runs share a loaded machine). Most of a test's time is waiting:
+   with why (`.config/nextest.toml`: today the oracle). CI never runs that profile, and its runs and
+   agents' are loaded, so a SLOW line there is not a breach: measure on an idle machine before listing
+   a test (the default profile kills a test only at 300 s). Most of a test's time is waiting:
    - Wait on what happens, with a timeout: a status (`until`, `wait_for`), a gate's `waiting()`,
      a command handled (`engine.sent(..)`, then `engine.inspect(|_| ())`). A `sleep` is only the
      poll interval inside such a wait; a fixed one "long enough for it to happen" is slower than
