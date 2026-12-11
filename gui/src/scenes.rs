@@ -790,7 +790,10 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service().with_records_set_aside("/Users/me/Library/Application Support/Phantom/records.invalid.db"));
     }),
     ("records-unreadable", |s| {
-        s.service = Box::new(demo_service().with_records_unreadable(&[Some("Album"), None]));
+        s.service = Box::new(demo_service());
+        s.bar.tell(Notice::record_unreadable(None));
+        s.bar.tell(Notice::record_unreadable(Some("Album")));
+        s.bar.press();
     }),
     ("rejecting", |s| s.service = Box::new(MemoryService::new().rejecting_links())),
     // An undo refused: what Delete moved left the Trash.
