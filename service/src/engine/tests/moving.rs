@@ -1230,6 +1230,10 @@ async fn a_move_never_lands_at_the_paths_of_another_torrent_whose_folder_is_gone
 
     let to = AbsolutePath::new(&elsewhere).unwrap();
     let failed = engine.moves(to, vec![proto::MoveOf { id: lower, clash: None, name: None }]).await.unwrap();
+    if tells_cases(dir.path()) {
+        assert!(failed.is_empty() && elsewhere.join("z").exists(), "another folder: {failed:?}");
+        return engine.stop().await;
+    }
     let why = only_failed(&failed, lower);
     assert!(matches!(why, TorrentRefusal::AnothersFiles { .. }), "{why:?}");
     assert!(!elsewhere.join("z").exists(), "nothing was put there");
