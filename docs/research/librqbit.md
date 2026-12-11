@@ -11,7 +11,7 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 librqbit **9.1.0** plus sixteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `queue-cursor` (on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `df6dac239da6422bbc4d17cd5808f2638ea5b690`. The root `Cargo.toml`
+`session-stop-waits`), rev `207822eeab04cb4289944a170bdbd3700fd95a7c`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
 upstream's `v9.1.0` tag (`4309d387`) and sixteen commits. Cargo takes librqbit's sibling crates (core, dht,
@@ -100,14 +100,14 @@ torrent added again since; and a sampling that then fails deletes them. Phantom 
 doesn't answer, so that can be any time later. The fork's check looks first whether it was asked to stop.
 Not offered upstream; that needs the user's OK. **Drop it** when upstream looks too.
 
-**Choosing a piece doesn't walk the file** (#935, `df6dac23`): each time a peer asks for a piece, upstream
+**Choosing a piece doesn't walk the file** (#935, `207822ee`): each time a peer asks for a piece, upstream
 collects every queued piece of every file, testing each piece of each file
 ([footprint](footprint.md), finding 8). The fork stops at the first the peer has, and skips eight
 pieces at a time where none is queued. Same pieces, same order: a test compares it with the walk on random
 files, orders, selections and peers. Not offered upstream; that needs the user's OK. **Drop it** when upstream stops walking.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/df6dac2/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/207822e/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking

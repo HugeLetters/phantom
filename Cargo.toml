@@ -48,7 +48,7 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d
 # a piece that couldn't be read for its hash is got again and a pause loses no stream's wake (#1134),
 # and choosing a piece doesn't walk every piece of the file (#935).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "df6dac239da6422bbc4d17cd5808f2638ea5b690" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "207822eeab04cb4289944a170bdbd3700fd95a7c" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,
