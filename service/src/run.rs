@@ -289,6 +289,12 @@ async fn serve_until_stopped() -> Result<()> {
         .with(crate::log::Repeats::default())
         .init();
 
+    // Every file of every torrent is held open, and a Mac app starts with 256 (#1157).
+    match platform::raise_open_files() {
+        Ok(r) => info!(was = r.was, now = r.now, "open files limit"),
+        Err(e) => warn!("couldn't raise the open files limit: {e}"),
+    }
+
     let dir = proto::files::data_dir();
     fs::create_dir_all(&dir)?;
     // Only our user may reach the socket inside.
