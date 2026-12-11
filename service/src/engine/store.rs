@@ -16,7 +16,9 @@
 //!
 //! A database that can't be read (not one, damaged, or of another shape) is kept aside as it was,
 //! `records.invalid.db`, and the service starts with none, which the log says and the app is told ([`Loaded::set_aside`]). A row whose record
-//! can't be read is left out of the list and stays in the database as it is; one whose .torrent
+//! can't be read is moved out of the database into `records.unreadable.json` (numbered, never over one kept
+//! before, synced before the row goes; if that can't be written the row stays and is told of again next
+//! start), and the app is told its name ([`Loaded::unreadable_records`]); one whose .torrent
 //! can't be read keeps its record, as it was, listed as an error until a check reads it. Nothing
 //! that can't be read is deleted.
 
@@ -43,6 +45,8 @@ const FILE: &str = "records.db";
 pub const PHANTOM: &str = ".phantom";
 /// A database that couldn't be read, kept as it was (with a number when one is there already).
 const INVALID: &str = "records.invalid";
+/// What rows whose record can't be read are kept in, with a number if one was kept before.
+const UNREADABLE: &str = "records.unreadable";
 
 /// How long a statement waits for another connection's lock. Short in tests, which hold one longer.
 const BUSY_TIMEOUT: std::time::Duration =
@@ -689,6 +693,9 @@ pub struct Loaded {
     pub unreadable: BTreeMap<String, String>,
     /// Where the database went, when it couldn't be read and was kept aside.
     pub set_aside: Option<PathBuf>,
+    /// The name of each row whose record can't be read (left out of the list, moved to `records.unreadable.json`);
+    /// `None` where the name can't be read either.
+    pub unreadable_records: Vec<Option<String>>,
 }
 
 /// Why a database didn't open.
@@ -799,12 +806,18 @@ impl Store {
             }
         }
         let mut written = Written { next_id, rows: BTreeMap::new() };
-        let (mut records, mut unreadable) = (Vec::new(), BTreeMap::new());
+        let (mut records, mut unreadable, mut unreadable_records) = (Vec::new(), BTreeMap::new(), Vec::new());
+        let mut set_aside_rows = Vec::new();
         for (hash, json, torrent) in rows {
             let saved: Saved = match serde_json::from_str(&json) {
                 Ok(saved) => saved,
                 Err(e) => {
                     warn!(hash, error = %e, "a torrent's record can't be read: left out of the list, and kept as it is");
+                    let name =
+                        serde_json::from_str::<serde_json::Value>(&json).ok().and_then(|v| Some(v.get("name")?.as_str()?.to_owned()));
+                    unreadable_records.push(name.filter(|n| !n.is_empty()));
+                    let torrent = torrent.map(Ok).or_else(|| librqbits(session, &hash)).and_then(Result::ok);
+                    set_aside_rows.push((hash, json, torrent));
                     continue;
                 }
             };
@@ -825,6 +838,7 @@ impl Store {
             };
             records.push(Record::parse(&hash, saved, info));
         }
+        set_rows_aside(&conn, path, session, &set_aside_rows);
         let store = Self {
             path: path.to_owned(),
             session: session.to_owned(),
@@ -834,7 +848,7 @@ impl Store {
             #[cfg(test)]
             fails_after: Mutex::default(),
         };
-        Ok(Loaded { store, records, unreadable, set_aside: None })
+        Ok(Loaded { store, records, unreadable, set_aside: None, unreadable_records })
     }
 
     /// Torrent `record`'s info, read again from where [`Store::load`] looks, for a record whose
@@ -1021,6 +1035,77 @@ fn text(value: Option<libsql::Value>) -> Option<String> {
     }
 }
 
+/// Moves the rows whose record can't be read out of the database, so the next start finds none and
+/// says nothing again: into a file of their own beside it (`records.unreadable.json`, numbered, never
+/// over one kept before), synced before any row goes. One that can't be kept leaves the rows, and the
+/// next start tells of them again. Each torrent's pieces file (`.bitv`) goes too: with no record,
+/// nothing says what it was checked against, so a torrent added again is checked in full.
+fn set_rows_aside(conn: &libsql::Connection, database: &Path, session: &Path, rows: &[(String, String, Option<Vec<u8>>)]) {
+    if rows.is_empty() {
+        return;
+    }
+    let kept = match keep_rows(database, rows) {
+        Ok(kept) => kept,
+        Err(e) => {
+            warn!(error = %format!("{e:#}"), "couldn't keep the unreadable records aside: they stay in the database");
+            return;
+        }
+    };
+    let deleted = wait(async {
+        begin(conn).await?;
+        for (hash, ..) in rows {
+            if let Err(e) = conn.execute("DELETE FROM torrents WHERE info_hash = ?1", [hash.as_str()]).await {
+                rollback(conn).await;
+                return Err(e);
+            }
+        }
+        commit(conn).await
+    });
+    match deleted {
+        Ok(()) => {
+            for (hash, ..) in rows {
+                super::bitv::forget(&super::bitv::path(session, hash));
+            }
+            warn!(kept = %kept.display(), count = rows.len(), "unreadable records moved out of the database, kept aside as they were");
+        }
+        Err(e) => {
+            warn!(error = %e, kept = %kept.display(), "couldn't take the unreadable records out of the database: kept aside too, they stay")
+        }
+    }
+}
+
+/// Writes `rows` (info hash, record, .torrent) into a new file beside `database`, durably. Where.
+fn keep_rows(database: &Path, rows: &[(String, String, Option<Vec<u8>>)]) -> Result<PathBuf> {
+    use std::io::Write;
+    let dir = database.parent().context("the database is in a folder")?;
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let json = serde_json::to_vec_pretty(
+        &rows
+            .iter()
+            .map(|(hash, record, torrent)| serde_json::json!({ "info_hash": hash, "record": record, "torrent_hex": torrent.as_deref().map(hex) }))
+            .collect::<Vec<_>>(),
+    )?;
+    let temp = dir.join(format!("{UNREADABLE}.tmp"));
+    let mut file = std::fs::File::create(&temp).with_context(|| format!("failed to write {}", temp.display()))?;
+    file.write_all(&json)?;
+    file.sync_all()?;
+    drop(file);
+    // A hard link fails if the name is taken: never over one kept before.
+    for n in 1u32.. {
+        let kept = dir.join(if n == 1 { format!("{UNREADABLE}.json") } else { format!("{UNREADABLE}-{n}.json") });
+        match std::fs::hard_link(&temp, &kept) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&temp);
+                std::fs::File::open(dir).and_then(|d| d.sync_all())?;
+                return Ok(kept);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e).with_context(|| format!("failed to keep {}", kept.display())),
+        }
+    }
+    unreachable!("a number is free")
+}
+
 /// Moves the database at `path` aside, with its write-ahead log: under a name of its own, never
 /// over one kept before. Where it went.
 fn keep_aside(path: &Path) -> Result<PathBuf> {
@@ -1074,6 +1159,13 @@ fn wait<F: Future>(future: F) -> F::Output {
             std::task::Poll::Pending => std::thread::park(),
         }
     }
+}
+
+/// Makes every record in `data_dir`'s database unreadable (its id gone), keeping its name.
+#[cfg(test)]
+pub fn break_records_in(data_dir: &Path) {
+    let conn = wait(async { libsql::Builder::new_local(data_dir.join(FILE)).build().await?.connect() }).unwrap();
+    wait(conn.execute("UPDATE torrents SET record = json_remove(record, '$.id')", ())).unwrap();
 }
 
 /// The records kept in `data_dir`'s database, by info hash, as tests look at them.
@@ -1373,21 +1465,69 @@ mod tests {
         assert_eq!(load(dir.path()).records, vec![record]);
     }
 
-    /// A row whose record can't be read is left out of the list and stays in the database as it is,
-    /// through every save; the others load.
+    /// A row whose record can't be read is left out of the list and moved, with its .torrent, into
+    /// `records.unreadable.json` (never over one kept before) before it leaves the database; the others
+    /// load, each unreadable one is named for the client if its name can be read, and the next start
+    /// finds none. One that can't be kept stays, and is told of again.
     #[test]
-    fn a_record_that_cant_be_read_stays_as_it_is() {
+    fn a_record_that_cant_be_read_is_kept_in_a_file_of_its_own_and_leaves_the_database() {
         let dir = tempfile::tempdir().unwrap();
         let Loaded { mut store, .. } = load(dir.path());
         let good = record(&mut store, &torrent(), Wants::Run);
         store.save([&good]).unwrap();
         let conn = wait(async { libsql::Builder::new_local(dir.path().join(FILE)).build().await?.connect() }).unwrap();
-        wait(conn.execute("INSERT INTO torrents (info_hash, record) VALUES ('bb', '{\"id\": \"one\"}')", ())).unwrap();
-        let Loaded { store, records, .. } = load(dir.path());
-        assert_eq!(records, vec![good]);
-        store.save([]).unwrap();
-        let mut rows = wait(conn.query("SELECT record FROM torrents WHERE info_hash = 'bb'", ())).unwrap();
-        assert_eq!(wait(rows.next()).unwrap().unwrap().get::<String>(0).unwrap(), "{\"id\": \"one\"}", "as it was");
+        let insert = |hash: &str, record: &str| {
+            wait(conn.execute("INSERT INTO torrents (info_hash, record, torrent) VALUES (?1, ?2, X'0a1b')", (hash, record))).unwrap();
+        };
+        let rows = |conn: &libsql::Connection| {
+            let mut found = wait(conn.query("SELECT info_hash FROM torrents ORDER BY info_hash", ())).unwrap();
+            let mut hashes = Vec::new();
+            while let Some(row) = wait(found.next()).unwrap() {
+                hashes.push(row.get::<String>(0).unwrap());
+            }
+            hashes
+        };
+        insert("bb", "{\"id\": \"one\"}");
+        insert("cc", "{\"id\": \"x\", \"name\": \"Album\"}");
+        insert("dd", "not json");
+        // The first can't be kept (its temporary file's name is a folder): the rows stay, told again.
+        std::fs::create_dir(dir.path().join("records.unreadable.tmp")).unwrap();
+        let Loaded { records, unreadable_records, .. } = load(dir.path());
+        assert_eq!((records, unreadable_records.len()), (vec![good.clone()], 3));
+        let mut all = vec![good.info_hash.clone(), "bb".into(), "cc".into(), "dd".into()];
+        all.sort();
+        assert_eq!(rows(&conn), all, "left as they were");
+        std::fs::remove_dir(dir.path().join("records.unreadable.tmp")).unwrap();
+
+        let Loaded { store, records, mut unreadable_records, .. } = load(dir.path());
+        assert_eq!(records, vec![good.clone()]);
+        unreadable_records.sort();
+        assert_eq!(unreadable_records, vec![None, None, Some("Album".to_owned())]);
+        assert_eq!(rows(&conn), vec![good.info_hash.clone()], "out of the database");
+        let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("records.unreadable.json")).unwrap()).unwrap();
+        let mut kept: Vec<_> = kept
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["info_hash"].as_str().unwrap(), r["record"].as_str().unwrap(), r["torrent_hex"].as_str().unwrap()))
+            .collect();
+        kept.sort();
+        assert_eq!(
+            kept,
+            vec![("bb", "{\"id\": \"one\"}", "0a1b"), ("cc", "{\"id\": \"x\", \"name\": \"Album\"}", "0a1b"), ("dd", "not json", "0a1b")]
+        );
+        store.save([&good]).unwrap();
+        drop(store);
+
+        let Loaded { records, unreadable_records, .. } = load(dir.path());
+        assert_eq!((records, unreadable_records), (vec![good], Vec::new()), "nothing to tell at the next start");
+
+        // Another one later is kept in a file of its own, the first untouched.
+        insert("ee", "not json either");
+        let first = std::fs::read(dir.path().join("records.unreadable.json")).unwrap();
+        assert_eq!(load(dir.path()).unreadable_records, vec![None]);
+        assert_eq!(std::fs::read(dir.path().join("records.unreadable.json")).unwrap(), first);
+        assert!(std::fs::read_to_string(dir.path().join("records.unreadable-2.json")).unwrap().contains("not json either"));
     }
 
     /// Another connection holds a write lock from when this returns until `release` is sent (or

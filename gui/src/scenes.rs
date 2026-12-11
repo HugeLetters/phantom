@@ -789,6 +789,12 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("records-set-aside", |s| {
         s.service = Box::new(demo_service().with_records_set_aside("/Users/me/Library/Application Support/Phantom/records.invalid.db"));
     }),
+    ("records-unreadable", |s| {
+        s.service = Box::new(demo_service());
+        s.bar.tell(Notice::record_unreadable(None));
+        s.bar.tell(Notice::record_unreadable(Some("Album")));
+        s.bar.press();
+    }),
     ("rejecting", |s| s.service = Box::new(MemoryService::new().rejecting_links())),
     // An undo refused: what Delete moved left the Trash.
     // Deletes that take 3 s to move their files and undos that take 1.5 s to put them back

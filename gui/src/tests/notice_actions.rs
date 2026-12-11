@@ -677,6 +677,7 @@ fn every_notice_line() -> Vec<String> {
         d::settings::cant_ask_for_file().into(),
         d::settings::cant_read_gui_json().into(),
         d::settings::records_set_aside().into(),
+        d::settings::records_unreadable().into(),
         d::undo::undo_failed().into(),
         d::connection::cant_restart().into(),
     ]);

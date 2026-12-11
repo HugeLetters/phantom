@@ -50,6 +50,8 @@ pub(crate) struct Service {
     /// Where the torrents' database was kept aside at the first start, reported to every client of
     /// this run: set once that start is over.
     records_set_aside: std::sync::OnceLock<Option<PathBuf>>,
+    /// As `records_set_aside`: the names of the torrents whose records couldn't be read, from the first start.
+    records_unreadable: std::sync::OnceLock<Vec<Option<String>>>,
     /// To `main`'s loop, which owns the lifetime.
     events: mpsc::UnboundedSender<Event>,
     /// The lifetime, as `main`'s loop last decided it.
@@ -249,6 +251,7 @@ impl Service {
         match self.settings.start(carried).await {
             Ok(running) => {
                 let _ = self.records_set_aside.set(running.engine.records_set_aside().map(Into::into));
+                let _ = self.records_unreadable.set(running.engine.records_unreadable().to_vec());
                 self.running.send_replace(Some(Arc::new(running)));
                 self.configured.send_modify(|at| *at += 1);
                 true
@@ -338,6 +341,7 @@ async fn serve_until_stopped() -> Result<()> {
         configured: watch::channel(started_at()).0,
         reset,
         records_set_aside: std::sync::OnceLock::new(),
+        records_unreadable: std::sync::OnceLock::new(),
         events,
         lifetime: published,
         build_id,
@@ -687,8 +691,12 @@ async fn stream_snapshots(
     // What it last sent: (epoch, version, watching, settings at). `None`: send whatever is latest.
     let mut sent = None;
     loop {
-        let mut snapshot =
-            published.borrow_and_update().for_client(&watching, &service.reset, service.records_set_aside.get().and_then(Option::as_deref));
+        let mut snapshot = published.borrow_and_update().for_client(
+            &watching,
+            &service.reset,
+            service.records_set_aside.get().and_then(Option::as_deref),
+            service.records_unreadable.get().map_or(&[], Vec::as_slice),
+        );
         configured.mark_unchanged();
         snapshot.settings = service.configured_now();
         // Not one it has: e.g. woken by another client connecting.
@@ -866,6 +874,7 @@ mod set_tests {
             configured: watch::channel(1).0,
             reset: Vec::new(),
             records_set_aside: std::sync::OnceLock::new(),
+            records_unreadable: std::sync::OnceLock::new(),
             events,
             lifetime,
             build_id: String::new(),
@@ -940,6 +949,7 @@ mod set_tests {
             configured: watch::channel(1).0,
             reset: Vec::new(),
             records_set_aside: std::sync::OnceLock::new(),
+            records_unreadable: std::sync::OnceLock::new(),
             events,
             lifetime: published,
             build_id: String::new(),

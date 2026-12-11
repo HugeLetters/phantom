@@ -178,6 +178,14 @@ impl Notice {
     }
 }
 
+impl Notice {
+    /// The service couldn't read a torrent's saved record, by `name` if that can be read: a warning
+    /// that stays until dismissed, as for the database.
+    pub fn record_unreadable(name: Option<&str>) -> Self {
+        Self::warning(display::settings::records_unreadable()).with_listing(display::settings::records_unreadable_listing(name))
+    }
+}
+
 /// What a press on a [`NoticeAction`] does.
 type Run = Rc<dyn Fn(&mut Phantom, &mut Tx, NoticeId)>;
 /// What a [`NoticeAction`] says of itself, as the app is now: its hint, or why it's off; nothing, if there's none.
