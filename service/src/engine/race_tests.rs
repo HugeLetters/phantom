@@ -769,7 +769,15 @@ impl Sut {
                 "not moved ({answer:?}), and something of it went"
             );
         }
-        for root in [&old_root, &new_root] {
+        // Not while a destination of it is away: it waits for that (#1157), and takes it back once it's there.
+        if !unavailable {
+            self.no_staging(pack);
+        }
+    }
+
+    /// Nothing of a move of the pack's is staged in either of its destinations.
+    fn no_staging(&self, pack: usize) {
+        for root in [destination(self.dir.path(), pack), elsewhere(self.dir.path(), pack)] {
             assert!(!root.join(format!(".phantom-moving-{}", self.hashes[pack])).exists(), "a move left its staging in {}", root.display());
         }
     }
@@ -1128,6 +1136,17 @@ impl Sut {
                 let back = disk.gone_from[pack].take().unwrap_or_else(|| destination(self.dir.path(), pack));
                 std::fs::rename(moved_away(self.dir.path(), pack), back).unwrap();
                 disk.unavailable[pack] = false;
+                drop(disk);
+                // A move that waited for it goes back, or on, once a size check sees it (#1157).
+                let deadline = Instant::now() + SETTLE;
+                let waits = |a: &mut Actor| a.torrents.values().any(|t| t.record.moving.as_ref().is_some_and(|m| !m.waits()));
+                while self.moving.is_none() && self.rt.block_on(self.engine().inspect(waits)) {
+                    assert!(Instant::now() < deadline, "a move that waited for its drive never went on");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                if self.moving.is_none() {
+                    self.no_staging(pack);
+                }
             }
             Step::DestinationGone { .. } | Step::DestinationBack { .. } => {}
             Step::GoesWhileCreated { pack, during } => disk.goes[pack] = Some(during),

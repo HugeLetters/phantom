@@ -238,9 +238,11 @@ pub enum Observation {
     },
     /// Seeding, it reached a seeding limit ([`seeding::reached`]).
     LimitReached(Reached),
-    /// The actor started moving its files to `to`, a Move having been decided.
+    /// The actor started moving its files to `to`, a Move having been decided, or goes on with one that
+    /// waited for a drive, at `stage`.
     MoveStarted {
         to: AbsolutePath,
+        stage: moving::Stage,
     },
     /// How its move goes.
     Move(moving::Event),
@@ -564,8 +566,12 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::Deleted, Command(C::Move | C::Rename | C::PlaceFiles)) => Err(Refusal::NotInList),
         (
             P::CheckDue { .. } | P::Checking { .. } | P::Ready | P::Unchecked | P::FilesDontMatch { .. } | P::Error { .. },
-            Observed(O::MoveStarted { to }),
-        ) => phase(P::Moving { to: to.clone(), stage: moving::Stage::TakingOut, was: Box::new(s.phase.clone()) }),
+            Observed(O::MoveStarted { to, stage }),
+        ) => phase(P::Moving { to: to.clone(), stage: stage.clone(), was: Box::new(s.phase.clone()) }),
+        // One that waited for a drive goes on: the size check after it says the destination's there.
+        (P::DestinationUnavailable { .. }, Observed(O::MoveStarted { to, stage })) if *stage != moving::Stage::TakingOut => {
+            phase(P::Moving { to: to.clone(), stage: stage.clone(), was: Box::new(s.phase.clone()) })
+        }
         (
             P::FetchingInfo
             | P::FetchFailed { .. }
@@ -1624,13 +1630,15 @@ mod tests {
                 },
             },
             Row {
-                says: "the actor starting a move takes it moving from where it is, where a Move goes; elsewhere it's stale",
+                says: "the actor starting a move takes it moving from where it is, where a Move goes, and one that waited for a drive from a \
+                       destination out of reach too; elsewhere it's stale",
                 when: |s, e| has_info(&s.phase) && !deleting(&s.phase) && matches!(observed(e), Some(Observation::MoveStarted { .. })),
                 then: |s, e, r| {
-                    let Some(Observation::MoveStarted { to }) = observed(e) else { unreachable!() };
+                    let Some(Observation::MoveStarted { to, stage }) = observed(e) else { unreachable!() };
                     match &s.phase {
-                        Phase::DestinationUnavailable { .. } | Phase::DeleteFailed { .. } | Phase::Moving { .. } => stays(s, r),
-                        was => becomes(s, r, Phase::Moving { to: to.clone(), stage: moving::Stage::TakingOut, was: Box::new(was.clone()) }),
+                        Phase::DestinationUnavailable { .. } if *stage == moving::Stage::TakingOut => stays(s, r),
+                        Phase::DeleteFailed { .. } | Phase::Moving { .. } => stays(s, r),
+                        was => becomes(s, r, Phase::Moving { to: to.clone(), stage: stage.clone(), was: Box::new(was.clone()) }),
                     }
                 },
             },

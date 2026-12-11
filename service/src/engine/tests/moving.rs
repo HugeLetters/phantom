@@ -1832,3 +1832,82 @@ async fn an_edit_made_while_a_move_copies_is_never_erased() {
     assert!(!dir.path().join("downloads/pack").exists(), "nothing left in the old one");
     engine.stop().await;
 }
+
+/// #1157: a Move on one drive cut short by a crash, as its files are staged or as they take their places, waits
+/// for the drive a start doesn't find: then it goes back, or ends, with every file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_cut_short_waits_for_its_drive() {
+    for placing in [false, true] {
+        let dir = temp();
+        let (drive, unplugged) = (dir.path().join("drive"), dir.path().join("unplugged"));
+        let (downloads, elsewhere) = (drive.join("downloads"), drive.join("elsewhere"));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let (id, before) = {
+            let gate = super::super::trash::Gate::default();
+            let engine = engine(dir.path()).await;
+            let id = add_to(&engine, complete_torrent(&drive).await, false, &downloads).await.unwrap().id;
+            wait_for(&engine, id, Status::Seeding).await;
+            let before = bytes_in(&downloads);
+            let held = gate.clone();
+            match placing {
+                false => holding(&engine, false, Some(held)).await,
+                true => engine.inspect(move |a| a.hooks.move_hold.finish_gate = Some(held)).await,
+            }
+            super::super::trash::hold(&gate, true);
+            let moving = tokio::spawn(engine.command_later(id, move_to(&elsewhere)));
+            held_at_the_gate(&gate).await;
+            engine.kill().await;
+            super::super::trash::abandon(&gate);
+            let _ = moving.await;
+            (id, before)
+        };
+        std::fs::rename(&drive, &unplugged).unwrap();
+        let engine = engine(dir.path()).await;
+        size_checks(&engine, 2).await;
+        assert!(matches!(find(&engine, id).await.status, Status::DestinationUnavailable { .. }), "placing {placing}");
+        std::fs::rename(&unplugged, &drive).unwrap();
+        wait_for(&engine, id, Status::Seeding).await;
+        let (there, not) = if placing { (&elsewhere, &downloads) } else { (&downloads, &elsewhere) };
+        assert!(bytes_in(there) == before, "placing {placing}: {:?}", bytes_in(there).keys());
+        assert!(bytes_in(not).is_empty(), "placing {placing}: {:?}", bytes_in(not).keys());
+        assert!(bytes_in(&dir.path().join("trash")).is_empty(), "placing {placing}");
+        engine.stop().await;
+    }
+}
+
+/// #1157: the drive a Move copies to goes meanwhile: the torrent goes on where it was, and what was copied goes
+/// once the drive is back, or as the torrent is moved there again, if that's sooner (no size check yet).
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_move_copied_to_a_drive_that_went_goes_once_its_back() {
+    for at_once in [false, true] {
+        let dir = temp();
+        let (drive, unplugged) = (dir.path().join("drive"), dir.path().join("unplugged"));
+        let (downloads, elsewhere) = (dir.path().join("downloads"), drive.join("elsewhere"));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let engine = engine_size_checking_every(dir.path(), if at_once { Duration::from_secs(3600) } else { SIZE_CHECK_EVERY }).await;
+        let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let before = bytes_in(&downloads);
+        let gate = super::super::trash::Gate::default();
+        holding(&engine, true, Some(gate.clone())).await;
+        super::super::trash::hold(&gate, true);
+        let moving = tokio::spawn(engine.command_later(id, move_to(&elsewhere)));
+        held_at_the_gate(&gate).await;
+        assert!(!bytes_in(&elsewhere).is_empty(), "copying");
+        std::fs::rename(&drive, &unplugged).unwrap();
+        super::super::trash::hold(&gate, false);
+        assert!(moving.await.unwrap().is_err(), "not moved");
+        wait_for(&engine, id, Status::Seeding).await;
+        std::fs::rename(&unplugged, &drive).unwrap();
+        if !at_once {
+            until_actor(&engine, "what was copied goes", move |a| a.torrents[&id].record.moving.is_none()).await;
+            assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+            wait_for(&engine, id, Status::Seeding).await;
+        }
+        engine.command(id, move_to(&elsewhere)).await.unwrap();
+        wait_for(&engine, id, Status::Seeding).await;
+        assert!(bytes_in(&elsewhere) == before, "at once {at_once}: {:?}", bytes_in(&elsewhere).keys());
+        assert!(bytes_in(&dir.path().join("trash")).is_empty(), "at once {at_once}");
+        engine.stop().await;
+    }
+}

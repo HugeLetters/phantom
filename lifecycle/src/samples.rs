@@ -115,6 +115,7 @@ every!(Phase {
     Phase::Deleted => [Phase::Deleted],
     Phase::Moving { .. } => {
         let from = [
+            Phase::DestinationUnavailable { reason: drive(), files: BTreeSet::new(), gone: BTreeMap::new() },
             Phase::Ready,
             Phase::Checking { was: Box::new(Phase::Unchecked) },
             Phase::Checking { was: Box::new(Phase::Ready) },
@@ -253,7 +254,7 @@ every!(Observation {
         Observation::DestinationGone { reason: Unavailable::NoPermission { path: AbsolutePath::new("/x").unwrap() } },
     ],
     Observation::LimitReached(_) => reached().map(Observation::LimitReached),
-    Observation::MoveStarted { .. } => [Observation::MoveStarted { to: elsewhere() }],
+    Observation::MoveStarted { .. } => stages().into_iter().map(|stage| Observation::MoveStarted { to: elsewhere(), stage }),
     Observation::Move(_) => [
         moving::Event::Copied { done: 5, total: 10 },
         moving::Event::Placed { adopted: [].into() },

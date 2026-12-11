@@ -578,7 +578,7 @@ impl MemoryService {
                 let left = Left { placed: Some(was), ..self.keep(id, action) };
                 let destination = self.destinations.get(&id).cloned().unwrap_or_else(super::downloads);
                 let to = proto::AbsolutePath::new(destination).expect("absolute");
-                self.event(id, Event::Observed(lifecycle::Observation::MoveStarted { to }));
+                self.event(id, Event::Observed(lifecycle::Observation::MoveStarted { to, stage: lifecycle::moving::Stage::TakingOut }));
                 if let Some(m) = self.machines.get_mut(&id) {
                     m.librqbit = super::Pretend::Stopped;
                 }
