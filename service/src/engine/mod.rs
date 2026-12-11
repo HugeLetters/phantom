@@ -271,7 +271,7 @@ impl Engine {
         .context("failed to start torrent session")?;
         log_limits(speed_limits);
 
-        let (tx, inbox) = mpsc::channel(64);
+        let (tx, mut inbox) = mpsc::channel(64);
         let progress = Progress::default();
         let actor = Actor::new(
             actor::Setup {
@@ -301,7 +301,13 @@ impl Engine {
         tokio::spawn(tell_hard_to_reach(reach.clone(), tx.downgrade()));
         #[cfg(test)]
         let (stopping, stop_gate) = (actor.hooks.stopping.clone(), actor.hooks.stop_gate.clone());
-        let ran = tokio::spawn(actor.run(inbox));
+        let ran = tokio::spawn(async move {
+            actor.run(&mut inbox).await;
+            // What comes from now on is dropped, which answers it. Read till nothing more can come, as
+            // dropping the inbox misses a message being handed over then, unanswered for good (#773).
+            inbox.close();
+            while inbox.recv().await.is_some() {}
+        });
         #[cfg(not(test))]
         drop(ran);
         Ok(Self {
