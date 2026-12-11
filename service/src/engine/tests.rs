@@ -3017,6 +3017,36 @@ struct SmallDisk {
 /// tried again.
 #[cfg(target_os = "macos")]
 pub(super) fn hdiutil(args: &[&str]) -> String {
+    try_hdiutil(args).unwrap_or_else(|said| panic!("hdiutil {args:?}: {said}"))
+}
+
+/// What `hdiutil attach` says when a runner can't mount an image's file system (#1181): a macOS CI VM does
+/// so for exFAT and FAT, after a minute or more.
+#[cfg(target_os = "macos")]
+const UNMOUNTABLE: &str = "no mountable file systems";
+
+/// Attaches an image through [`hdiutil`]. None, with the reason printed, where the runner can't mount it:
+/// the test skips (only on that answer; any other failure panics).
+#[cfg(target_os = "macos")]
+pub(super) fn attach(args: &[&str]) -> Option<String> {
+    skipped(args, try_hdiutil(args))
+}
+
+#[cfg(target_os = "macos")]
+fn skipped(args: &[&str], tried: Result<String, String>) -> Option<String> {
+    match tried {
+        Ok(out) => Some(out),
+        Err(said) if said.contains(UNMOUNTABLE) => {
+            eprintln!("skipped: this runner can't mount the image: hdiutil {args:?}: {}", said.trim());
+            None
+        }
+        Err(said) => panic!("hdiutil {args:?}: {said}"),
+    }
+}
+
+/// [`hdiutil`], and what it said on stderr if it failed.
+#[cfg(target_os = "macos")]
+fn try_hdiutil(args: &[&str]) -> Result<String, String> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut out = None;
@@ -3031,26 +3061,38 @@ pub(super) fn hdiutil(args: &[&str]) -> String {
         std::thread::sleep(Duration::from_secs(1));
     }
     let out = out.expect("tried");
-    assert!(out.status.success(), "hdiutil {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8(out.stdout).unwrap()
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    Ok(String::from_utf8(out.stdout).unwrap())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_runner_that_cant_mount_an_image_skips_and_any_other_failure_fails() {
+    let said = "hdiutil: attach failed - no mountable file systems\n";
+    assert_eq!(skipped(&["attach"], Err(said.into())), None);
+    assert_eq!(skipped(&["attach"], Ok("/dev/disk9".into())).as_deref(), Some("/dev/disk9"));
+    let other = std::panic::catch_unwind(|| skipped(&["attach"], Err("hdiutil: attach failed - Resource busy\n".into())));
+    assert!(other.is_err());
 }
 
 #[cfg(target_os = "macos")]
 impl SmallDisk {
     /// 4 MB of HFS+.
     fn new(dir: &Path) -> Self {
-        Self::of(dir, "4m", "HFS+")
+        Self::of(dir, "4m", "HFS+").expect("HFS+ mounts")
     }
 
-    /// `size` (as hdiutil takes it) of file system `fs`.
-    fn of(dir: &Path, size: &str, fs: &str) -> Self {
+    /// `size` (as hdiutil takes it) of file system `fs`. None where the runner can't mount it (#1181): the
+    /// test skips.
+    fn of(dir: &Path, size: &str, fs: &str) -> Option<Self> {
         let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
         let image = dir.join(format!("{name}.dmg"));
         let mount = dir.join(&name);
         hdiutil(&["create", "-quiet", "-size", size, "-fs", fs, "-volname", "PhantomTest", image.to_str().unwrap()]);
-        let disk = Self { image, mount, others: Vec::new() };
-        disk.plug();
-        disk
+        attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()])?;
+        Some(Self { image, mount, others: Vec::new() })
     }
 
     /// Unplugs it, other drives taking its number, and plugs it in again under another one.
@@ -3189,7 +3231,7 @@ async fn a_preallocated_file_is_counted_once_on_hfs_and_exfat() {
     const SLACK: u64 = 1 << 20;
     for fs in ["HFS+", "ExFAT"] {
         let dir = temp();
-        let disk = SmallDisk::of(dir.path(), "64m", fs);
+        let Some(disk) = SmallDisk::of(dir.path(), "64m", fs) else { continue };
         let before = disk.free();
         let engine = engine(dir.path()).await;
         let id = add_to(&engine, torrent_file_of("big.bin", SIZE), false, &disk.mount).await.unwrap().id;
@@ -3214,7 +3256,7 @@ async fn a_preallocated_file_is_counted_once_on_hfs_and_exfat() {
 async fn a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check() {
     for fs in ["ExFAT", "MS-DOS FAT32"] {
         let dir = temp();
-        let disk = SmallDisk::of(dir.path(), "64m", fs);
+        let Some(disk) = SmallDisk::of(dir.path(), "64m", fs) else { continue };
         let trash = super::trash::into(disk.mount.join("trash"), Default::default(), Default::default());
         let engine = engine_with_trash(dir.path(), SIZE_CHECK_EVERY, trash).await;
         let id = add_to(&engine, torrent_file_of("big.bin", 2 << 20), false, &disk.mount).await.unwrap().id;
@@ -3502,7 +3544,7 @@ fn the_free_space_shown_follows_writes_and_deletes_on_the_disk() {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
                 let dir = temp();
-                let disk = SmallDisk::of(dir.path(), "40m", "APFS");
+                let disk = SmallDisk::of(dir.path(), "40m", "APFS").expect("APFS mounts");
                 let engine = engine(dir.path()).await;
                 let id = add_to(&engine, torrent_file_of("big.bin", 8 << 20), false, &disk.mount).await.unwrap().id;
                 let mut written = Vec::new();

@@ -209,7 +209,7 @@ async fn a_place_that_would_make_two_files_meet_is_refused_and_nothing_moves() {
 async fn a_drive_that_tells_cases_apart_takes_a_name_in_another_case() {
     let dir = temp();
     #[cfg(target_os = "macos")]
-    let disk = super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS");
+    let Some(disk) = super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS") else { return };
     #[cfg(target_os = "macos")]
     let dir = disk.mount.as_path();
     #[cfg(not(target_os = "macos"))]
