@@ -28,13 +28,18 @@ mod settings {
 #[path = "../src/platform/menu_bar/appkit.rs"]
 mod menu_bar;
 
+#[cfg(target_os = "macos")]
+#[allow(dead_code, unused_imports)]
+#[path = "../src/platform/player.rs"]
+mod player;
+
 #[cfg(not(target_os = "macos"))]
 fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
     assert!(objc2::MainThreadMarker::new().is_some(), "not on the main thread");
-    let tests: [(&str, fn()); 12] = [
+    let tests: [(&str, fn()); 14] = [
         (
             "a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread",
             macos::a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread,
@@ -53,6 +58,8 @@ fn main() {
         ("the_standard_items_are_worded_greyed_and_left_out", macos::the_standard_items_are_worded_greyed_and_left_out),
         ("phantom_writes_the_bundle_icon_once_and_resets_only_its_own", macos::phantom_writes_the_bundle_icon_once_and_resets_only_its_own),
         ("the_users_own_finder_icon_survives_a_reset", macos::the_users_own_finder_icon_survives_a_reset),
+        ("a_folder_has_no_player", macos::a_folder_has_no_player),
+        ("a_player_that_isnt_there_says_so", macos::a_player_that_isnt_there_says_so),
     ];
     for (name, test) in tests {
         test();
@@ -387,6 +394,30 @@ mod macos {
         let chars = NSString::from_str(chars);
         NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
             NSEventType::KeyDown, NSPoint::new(0.0, 0.0), flags, 0.0, 0, None, &chars, &chars, false, code).unwrap()
+    }
+
+    /// A torrent of several files named as a video opens in Finder, and a file that isn't there in nothing.
+    pub fn a_folder_has_no_player() {
+        use crate::player::appkit::default_for;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Season.mkv");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(default_for(&folder), None);
+        assert_eq!(default_for(&dir.path().join("gone.mkv")), None);
+        // A text's default app is no player.
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "x").unwrap();
+        assert_eq!(default_for(&text), None);
+    }
+
+    /// So Open opens the file instead.
+    pub fn a_player_that_isnt_there_says_so() {
+        use crate::player::{Kind, Player, appkit::play};
+        let dir = tempfile::tempdir().unwrap();
+        let url = proto::StreamUrl::new("http://127.0.0.1:9/0/Film.mkv".into());
+        for kind in [Kind::Iina, Kind::Vlc, Kind::Mpv] {
+            assert!(!play(&Player { kind, app: dir.path().join("Gone.app") }, &url), "{kind:?}");
+        }
     }
 
     /// A key the Torrent menu shows is its item's only while the menu is open: closed, a press is

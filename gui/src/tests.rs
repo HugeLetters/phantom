@@ -22,6 +22,7 @@ mod resuming;
 mod reveal_destination;
 mod settings;
 mod space;
+mod streaming;
 mod surfaces;
 mod tooltips;
 mod undo;

@@ -237,6 +237,8 @@ _Avoid_: Open… (for adding)
 Open a torrent's content: its file in its default app, or its folder in Finder for a torrent of
 several files (⌘O, Return, a double-click). Offered while that file or folder is on disk. Open acts on every
 selected torrent, or file in the Files list, that's on disk, one by one; the others are skipped.
+On the Mac, a video the torrent hasn't all of yet plays as it downloads (its default app **streams** it,
+#126), where that app is IINA, VLC or mpv; a paused torrent stays paused, so what it has plays.
 _Avoid_: open (for adding a .torrent file)
 
 **Reveal in Finder**:
