@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use proto::KeptWhy;
 
-use super::{Fs, Hold};
+use super::{Drive, Fs, Hold};
 
 /// A held power assertion: its id. Only [`release`] lets it go: one dropped is held until the
 /// process ends, when macOS releases it.
@@ -105,6 +105,31 @@ pub fn volume(folder: &Path) -> (Option<u64>, Option<String>) {
 /// of its own: it runs on a blocking thread, which has none. Where it went.
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
     objc2::rc::autoreleasepool(|_| to_trash(path))
+}
+
+/// Where the drive `path` is on is mounted, or would be: `/Volumes/<name>`. Asks nothing of the drive.
+pub fn drive_at(path: &Path) -> Option<PathBuf> {
+    use std::path::Component::{Normal, RootDir};
+    let mut parts = path.components();
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(RootDir), Some(Normal(volumes)), Some(Normal(name))) if volumes == "Volumes" => Some(Path::new("/Volumes").join(name)),
+        _ => None,
+    }
+}
+
+/// The drive `path` is on, if it's under `/Volumes`. It isn't connected when nothing is at
+/// `/Volumes/<name>`, or only a folder of the internal disk (a mounted drive is another device).
+/// `/Volumes/Macintosh HD` is a link to `/`, so it's always there.
+pub fn drive(path: &Path) -> Option<Drive> {
+    use std::os::unix::fs::MetadataExt;
+    let at = drive_at(path)?;
+    let connected = match (std::fs::metadata("/Volumes"), std::fs::symlink_metadata(&at)) {
+        (_, Ok(m)) if m.file_type().is_symlink() => true,
+        // A plain folder left at /Volumes/<name> would shadow the mount: only another device is it.
+        (Ok(volumes), Ok(drive)) => drive.dev() != volumes.dev(),
+        _ => false,
+    };
+    Some(Drive { name: at.file_name()?.to_string_lossy().into_owned(), connected })
 }
 
 /// Moves `path` to the Trash in Finder; where it went. A volume with no Trash says so

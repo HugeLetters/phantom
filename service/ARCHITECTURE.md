@@ -46,7 +46,7 @@ A file plays in a video player while it downloads (#126): `Request::Stream` is a
 
 ## Platform (`platform`)
 
-What the service asks of the OS, one thin function each: keeping the machine awake, a folder's disk and its figures, moving to the Trash, which file is at a path, a rename that never replaces, a full flush, a name as the drive compares it, its socket. macOS's (IOKit, Foundation, Darwin) for the app; Linux's (`keepawake`, the FreeDesktop trash, `statvfs`, `renameat2`) so the workspace builds and its tests run there too; Windows' only stand-ins, so it type-checks there (#597). Its doc lists each with both. What Linux still lacks overall: [docs/platform-parity.md](../docs/platform-parity.md).
+What the service asks of the OS, one thin function each: keeping the machine awake, a folder's disk and its figures, which drive a path is on, moving to the Trash, which file is at a path, a rename that never replaces, a full flush, a name as the drive compares it, its socket. macOS's (IOKit, Foundation, Darwin) for the app; Linux's (`keepawake`, the FreeDesktop trash, `statvfs`, `renameat2`) so the workspace builds and its tests run there too; Windows' only stand-ins, so it type-checks there (#597). Its doc lists each with both. What Linux still lacks overall: [docs/platform-parity.md](../docs/platform-parity.md).
 
 ## The log
 

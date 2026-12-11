@@ -111,7 +111,7 @@ checks, for all torrents together, and one that a drive never answers keeps its 
 drive stopped every torrent's transfers. The fork's `AddTorrentOptions::drive` names a torrent's
 drive, which has 8 and 3 of its own (`Drives` in `spawn_utils.rs`), up to 8 drives, so at most 72
 threads: any more drives share the ones of the torrents that name none. *Phantom:* names
-`drives::name`, the volume under `/Volumes`, else the destination. Not offered upstream; that
+`drives::name`, the drive a destination is on (`platform::drive_at`), else the destination. Not offered upstream; that
 needs the user's OK. **Drop it** when upstream has the like.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in

@@ -8,14 +8,15 @@
 //! drive holds up its caller once per stall, for at most that long. A question asked inside one runs
 //! where it is.
 //!
-//! A drive is a destination, or under `/Volumes` the volume it's on. What a silent drive means is the
+//! A drive is what's mounted where a destination is ([`crate::platform::drive_at`]), or on the disk the
+//! system is on the destination itself. What a silent drive means is the
 //! caller's: [`super::files::unavailable`] counts it unavailable, so nothing is written to it or
 //! started on it; a size check holds what it last found until it has been silent for
 //! [`Patience::unavailable_after`], and then finds the destination unavailable (rule 3).
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -187,16 +188,9 @@ pub fn name(destination: &Path) -> String {
     drive_of(destination).to_string_lossy().into_owned()
 }
 
-/// The drive `destination` is on, as far as can be told without asking it: the volume under
-/// `/Volumes`, else the destination itself.
+/// The drive `destination` is on, as far as can be told without asking it, else the destination itself.
 fn drive_of(destination: &Path) -> PathBuf {
-    let mut parts = destination.components();
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(Component::RootDir), Some(Component::Normal(v)), Some(Component::Normal(name))) if v == "Volumes" => {
-            Path::new("/Volumes").join(name)
-        }
-        _ => destination.to_owned(),
-    }
+    crate::platform::drive_at(destination).unwrap_or_else(|| destination.to_owned())
 }
 
 #[cfg(not(test))]
@@ -304,6 +298,7 @@ pub fn stalls(_: &Path) {}
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_drive_is_its_volume_under_volumes_else_the_destination() {
         assert_eq!(drive_of(Path::new("/Volumes/Films/new/a")), Path::new("/Volumes/Films"));

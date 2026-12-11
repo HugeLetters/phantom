@@ -9,6 +9,7 @@
 //! | [`disk`]: a folder's file system (`engine/space.rs`, `engine/moving.rs`) | `statfs` | `statvfs`, the mount found by device |
 //! | [`fs_kind`]: which kind of file system a path is on (`engine/files.rs`, its clock's tick) | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
 //! | [`volume`]: what a volume says of itself, its name and free space (`engine/space.rs`) | Foundation's, as Finder shows them | none: `statvfs`'s free space, the mount's name |
+//! | [`drive_at`], [`drive`]: which drive a path is on, told without asking it, and whether it's connected (`engine/drives.rs`, `engine/files.rs`) | `/Volumes/<name>` | the mount point above it: mounted, or named by `fstab` or systemd, or a desktop's for what's plugged in ([`mounts`]) |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
@@ -40,6 +41,8 @@ pub mod fs;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod mounts;
 #[cfg(unix)]
 mod nofile;
 #[cfg(unix)]
@@ -51,6 +54,8 @@ mod windows;
 pub use linux::*;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+#[cfg(target_os = "linux")]
+pub use mounts::*;
 #[cfg(unix)]
 pub use nofile::raise_open_files;
 #[cfg(unix)]
@@ -95,6 +100,13 @@ pub enum Why {
     OtherDrive,
     /// The drive can't do it.
     CantDo,
+}
+
+/// The drive a path is on ([`drive`]).
+pub struct Drive {
+    /// What it's called: its mount point's name.
+    pub name: String,
+    pub connected: bool,
 }
 
 /// What [`disk`] says of the file system a folder is on.
