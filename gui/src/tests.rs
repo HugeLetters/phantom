@@ -23,6 +23,7 @@ mod reveal_destination;
 mod settings;
 mod skipping;
 mod space;
+mod streaming;
 mod surfaces;
 mod tooltips;
 mod undo;

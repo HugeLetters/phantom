@@ -692,13 +692,16 @@ pub struct FileTarget {
     pub path: PathBuf,
     /// What the service says: it's at its path (#276).
     pub on_disk: bool,
+    /// The torrent has all of it.
+    pub whole: bool,
 }
 
 /// Each selected file of the pane's torrent, in the list's order, with where it is.
 pub fn file_targets(table: &TableState, torrents: &[TorrentInfo], pane: &DetailsPane) -> Vec<FileTarget> {
     let (Some(details), Some((_, files))) = (pane.details.as_ref(), selected_in_pane(table, torrents, pane)) else { return Vec::new() };
     let path = |f: &File| if details.files.len() == 1 { details.location.to_path_buf() } else { details.location.join(&f.path) };
-    files.into_iter().map(|f| FileTarget { index: f.index, path: path(f), on_disk: on_disk(f) }).collect()
+    let whole = |f: &File| f.progress_bytes.is_some_and(|had| had >= f.size_bytes);
+    files.into_iter().map(|f| FileTarget { index: f.index, path: path(f), on_disk: on_disk(f), whole: whole(f) }).collect()
 }
 
 /// A right-click on file `index`'s row selects it alone first if it isn't selected; else the

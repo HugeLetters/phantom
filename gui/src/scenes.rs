@@ -63,6 +63,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
                 .map(|i| platform::Item {
                     path: std::path::PathBuf::from(format!("/Users/me/Downloads/torrent-{i}")),
                     of: Some(i),
+                    unfinished: None,
                     how: platform::Show::Open,
                 })
                 .collect(),
@@ -78,6 +79,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
                 .map(|i| platform::Item {
                     path: std::path::PathBuf::from(format!("/Users/me/Downloads/file-{i}")),
                     of: Some(4),
+                    unfinished: None,
                     how: platform::Show::Open,
                 })
                 .collect(),

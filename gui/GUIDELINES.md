@@ -68,6 +68,11 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `return_in_a_field_does_not_open_the_selected_file` and
   `a_file_not_on_disk_is_not_opened_by_a_double_click_or_return` in `gui/src/tests/files.rs`, and
   the generated test's `FileOpen` step.
+- **Open is the one way to watch a video that isn't whole: there's no Play** (#126). It streams it to
+  the system's default app for the file, with no setting and no picker; where that can't be done (an app
+  that is not IINA and declares no `http` scheme, a file that's Off, a torrent being checked, the service not answering with a
+  URL) Open does what it does for any file, and says nothing of it. It never resumes the torrent.
+  Enforced: `gui/src/tests/streaming.rs`.
 - **An action applies to every selected item.** Open, Reveal, Return, Copy magnet link, Pause,
   Resume, Remove, Delete and the priorities each do their work for the whole selection, skipping
   what it can't be done to (Open and Reveal skip an item that isn't on disk), and are offered when

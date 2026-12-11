@@ -15,19 +15,22 @@ pub mod instance;
 pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "players elsewhere come next (#126)"))]
+pub mod player;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use proto::{Action, AddSource, TorrentId};
+use proto::{Action, AddSource, StreamUrl, TorrentId};
 use rune::Tx;
 
 use client::display;
 
 use crate::model::{AddFailure, Phantom, add, reveal_target};
 use crate::notice::Notice;
-use crate::service::AddRequest;
+use crate::service::{AddRequest, Connection};
+use player::Player;
 
 /// Why something handed to the app from outside (a file opened from Finder, a link clicked in a
 /// browser) isn't added.
@@ -201,6 +204,15 @@ pub trait Finder {
     fn show_many(&mut self, paths: &[PathBuf], how: Show) -> Vec<Result<(), ShowError>> {
         paths.iter().map(|p| self.show(p, how)).collect()
     }
+    /// The system's default app for the file at `path`, if it's a player that can be given a URL to play (IINA, or an app declaring `http`)
+    /// (#126); none for a folder.
+    fn player(&self, _path: &Path) -> Option<Player> {
+        None
+    }
+    /// Has `player` play the file at `path` from `url`; if it can't be handed that, the file's opened.
+    fn play(&mut self, path: &Path, _player: &Player, _url: &StreamUrl) {
+        let _ = self.show(path, Show::Open);
+    }
     /// Whether something is at `path` right now (a link counts, and isn't followed): the one look
     /// at the disk that Open and Reveal's offer rests on, taken when a menu holding them opens or
     /// their shortcut is pressed (#307).
@@ -226,10 +238,10 @@ pub trait Finder {
 pub type Failed = (PathBuf, Show, ShowError);
 
 /// Runs `open` (macOS); on Linux `xdg-open` and the file manager's `ShowItems` ([`file_manager`]),
-/// off the UI thread, a failure told by [`Finder::failed`].
+/// off the UI thread, a failure told by [`Finder::failed`], as a player's is.
 pub struct SystemFinder {
     looks: looks::Looks,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     wake: Arc<dyn Fn() + Send + Sync>,
     failed: Arc<Mutex<Vec<Failed>>>,
 }
@@ -244,7 +256,7 @@ impl SystemFinder {
         });
         Self {
             looks,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             wake,
             failed: Arc::default(),
         }
@@ -327,6 +339,27 @@ impl Finder for SystemFinder {
         self.show_on_linux(path, how)
     }
 
+    #[cfg(target_os = "macos")]
+    fn player(&self, path: &Path) -> Option<Player> {
+        player::appkit::default_for(path)
+    }
+
+    /// On a thread of its own: it takes as long as the player does to start.
+    #[cfg(target_os = "macos")]
+    fn play(&mut self, path: &Path, player: &Player, url: &StreamUrl) {
+        let (path, player, url) = (path.to_owned(), player.clone(), url.clone());
+        let (failed, wake) = (self.failed.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            if player::appkit::play(&player, &url) {
+                return;
+            }
+            if let Err(why) = Command::new("open").args(open_args(&path, Show::Open)).spawn() {
+                failed.lock().unwrap().push((path, Show::Open, ShowError::NoFinder(why.to_string())));
+                wake();
+            }
+        });
+    }
+
     fn failed(&mut self) -> Vec<Failed> {
         std::mem::take(&mut *self.failed.lock().unwrap())
     }
@@ -371,9 +404,48 @@ type Together = (Show, Vec<PathBuf>);
 /// Opens nothing and remembers what it was asked, in order, for tests and headless runs. Clones
 /// share the record.
 #[derive(Clone, Default)]
-pub struct Shown(Arc<Mutex<Vec<(PathBuf, Show)>>>, Arc<Mutex<Vec<PathBuf>>>, Arc<Mutex<Vec<Together>>>);
+pub struct Shown(Arc<Mutex<Vec<(PathBuf, Show)>>>, Arc<Mutex<Vec<PathBuf>>>, Arc<Mutex<Vec<Together>>>, Arc<Mutex<Playing>>);
+
+/// What [`Shown`] knows of players.
+#[derive(Default)]
+struct Playing {
+    /// The bundle id of every file's default app.
+    default_app: String,
+    /// Whether that app declares the `http` scheme.
+    declares_http: bool,
+    /// The names that are folders'.
+    folders: Vec<String>,
+    played: Vec<(Player, StreamUrl)>,
+}
 
 impl Shown {
+    /// Every file's default app is the one whose bundle id this is.
+    #[cfg(test)]
+    pub fn opens_with(&self, bundle_id: &str) {
+        let mut playing = self.3.lock().unwrap();
+        playing.default_app = bundle_id.into();
+        playing.declares_http = false;
+    }
+
+    /// Every file's default app is the one whose bundle id this is, and it declares `http`.
+    #[cfg(test)]
+    pub fn opens_with_http_app(&self, bundle_id: &str) {
+        self.opens_with(bundle_id);
+        self.3.lock().unwrap().declares_http = true;
+    }
+
+    /// What's named so is a folder.
+    #[cfg(test)]
+    pub fn folder(&self, name: &str) {
+        self.3.lock().unwrap().folders.push(name.into());
+    }
+
+    /// The URLs handed to players, in order.
+    #[cfg(test)]
+    pub fn played(&self) -> Vec<(Player, StreamUrl)> {
+        self.3.lock().unwrap().played.clone()
+    }
+
     /// The disk it stands for has nothing at `path` from now on; before, everything is there.
     #[cfg(test)]
     pub fn lose(&self, path: &Path) {
@@ -420,6 +492,19 @@ impl Finder for Shown {
         paths.iter().map(|_| Ok(())).collect()
     }
 
+    fn player(&self, path: &Path) -> Option<Player> {
+        let playing = self.3.lock().unwrap();
+        if playing.folders.iter().any(|f| path.ends_with(f)) {
+            return None;
+        }
+        let kind = player::Kind::of(&playing.default_app, playing.declares_http)?;
+        Some(Player { kind, app: PathBuf::from("/Applications").join(&playing.default_app) })
+    }
+
+    fn play(&mut self, _: &Path, player: &Player, url: &StreamUrl) {
+        self.3.lock().unwrap().played.push((player.clone(), url.clone()));
+    }
+
     fn exists(&self, path: &Path) -> bool {
         !self.1.lock().unwrap().iter().any(|p| p == path)
     }
@@ -448,8 +533,7 @@ pub struct OpenMany {
 pub fn answer_open_many(s: &mut Phantom, open: bool) {
     let Some(OpenMany { items, .. }) = s.open_many.take() else { return };
     if open {
-        let failed = hand_over(s, items, Show::Open);
-        cant_show_all(s, Show::Open, failed);
+        hand_over(s, items, Show::Open, Vec::new());
     }
 }
 
@@ -469,10 +553,15 @@ pub fn show_file(s: &mut Phantom, how: Show) {
     let (of, location) = (details.id, details.location.to_path_buf());
     let targets = crate::model::file_targets(&s.table, &s.torrents, &s.pane);
     let items = targets.into_iter().filter_map(|t| match how {
-        Show::Open => s.looked.opens_file(t.index, t.on_disk).then_some(Item { path: t.path, of: Some(of), how }),
+        Show::Open => s.looked.opens_file(t.index, t.on_disk).then_some(Item {
+            path: t.path,
+            of: Some(of),
+            unfinished: (!t.whole).then_some(t.index),
+            how,
+        }),
         Show::Reveal => {
             let (path, as_) = file_reveal_place(&*s.finder, &t.path, &location);
-            Some(Item { path, of: Some(of), how: as_ })
+            Some(Item { path, of: Some(of), unfinished: None, how: as_ })
         }
     });
     let items: Vec<Item> = items.collect();
@@ -606,7 +695,7 @@ pub fn show(s: &mut Phantom, path: &Path, how: Show) {
 
 /// [`show`] for a file of torrent `of`: a failure for want of the file offers to Check it.
 pub fn show_of(s: &mut Phantom, path: &Path, how: Show, of: Option<TorrentId>) {
-    show_all(s, vec![Item { path: path.to_owned(), of, how }], how, What::Files);
+    show_all(s, vec![Item { path: path.to_owned(), of, unfinished: None, how }], how, What::Files);
 }
 
 /// Something to hand the system: `path`, of torrent `of` if it's one's, shown as `how`: an Open, or
@@ -615,6 +704,9 @@ pub fn show_of(s: &mut Phantom, path: &Path, how: Show, of: Option<TorrentId>) {
 pub struct Item {
     pub path: PathBuf,
     pub of: Option<TorrentId>,
+    /// Which of the torrent's files it is, while the torrent may lack some of it: an Open streams it if
+    /// it can ([`Opening`]).
+    pub unfinished: Option<usize>,
     pub how: Show,
 }
 
@@ -629,16 +721,15 @@ struct Failure {
 /// Hands each item to the system (a Reveal asked for, `asked`), and tells what failed: one notice,
 /// whether one failed or several.
 pub fn show_all(s: &mut Phantom, items: Vec<Item>, asked: Show, what: What) {
-    let failed = show_items(s, items, asked, what);
-    cant_show_all(s, asked, failed);
+    show_items(s, items, asked, what, Vec::new());
 }
 
-/// Hands the system every item, and returns those it refused. This is the one place every Open and
+/// Hands the system every item, and tells of those it refused and those that `failed` before. This is the one place every Open and
 /// Reveal goes through (Return, the keys, the menus and the palette): an Open of more than
 /// [`OPEN_WITHOUT_ASKING`] items asks first, in a dialog ([`answer_open_many`]), and hands over
 /// nothing yet; Reveal never asks. An item twice (two torrents beside the same destination) is
 /// shown once.
-fn show_items(s: &mut Phantom, mut items: Vec<Item>, asked: Show, what: What) -> Vec<Failure> {
+fn show_items(s: &mut Phantom, mut items: Vec<Item>, asked: Show, what: What, failed: Vec<Failure>) {
     let mut seen = Vec::new();
     items.retain(|i| {
         !std::mem::replace(&mut seen.contains(&(i.path.clone(), i.how)), true) && {
@@ -649,14 +740,85 @@ fn show_items(s: &mut Phantom, mut items: Vec<Item>, asked: Show, what: What) ->
     if asked == Show::Open && items.len() > OPEN_WITHOUT_ASKING {
         crate::overlay::opening(s, crate::overlay::Overlay::OpenMany);
         s.open_many = Some(OpenMany { items, what });
-        return Vec::new();
+        return cant_show_all(s, asked, failed);
     }
-    hand_over(s, items, asked)
+    hand_over(s, items, asked, failed);
 }
 
-/// [`show_items`] with the question answered: every item to the system, the Reveals in one call and
-/// the Opens one by one, and those it refused.
-fn hand_over(s: &mut Phantom, items: Vec<Item>, asked: Show) -> Vec<Failure> {
+/// [`show_items`] with the question answered: every item to the system, once the service has said which
+/// of them are streamed.
+fn hand_over(s: &mut Phantom, items: Vec<Item>, asked: Show, failed: Vec<Failure>) {
+    let items = items
+        .into_iter()
+        .map(|item| {
+            let by = by(s, &item);
+            (item, by)
+        })
+        .collect();
+    Opening { items, asked, failed }.go_on(s);
+}
+
+/// How an item is opened.
+enum By {
+    /// From the disk: what's at its path.
+    Disk,
+    /// By this player from a URL, if the service gives one for this file of this torrent (#126).
+    Asking(Player, TorrentId, usize),
+    Playing(Player, StreamUrl),
+}
+
+/// How `item` is opened, as far as the app can say. The service says which files are streamed; it isn't
+/// asked of one that's whole, nor where the file's default app can't play a URL.
+fn by(s: &Phantom, item: &Item) -> By {
+    let (Show::Open, Some(id), Some(file), Connection::Connected { .. }) = (item.how, item.of, item.unfinished, &s.connection) else {
+        return By::Disk;
+    };
+    s.finder.player(&item.path).map_or(By::Disk, |player| By::Asking(player, id, file))
+}
+
+/// Items on their way to the system: all go together, so what fails is one notice.
+struct Opening {
+    items: Vec<(Item, By)>,
+    asked: Show,
+    failed: Vec<Failure>,
+}
+
+impl Opening {
+    /// Asks the service for the next URL, and once there's none to ask for, hands every item over. A URL
+    /// the service doesn't give, or can't, has the file opened from the disk.
+    fn go_on(mut self, s: &mut Phantom) {
+        let next = self.items.iter().enumerate().find_map(|(at, (_, by))| match by {
+            By::Asking(player, id, file) => Some((at, player.clone(), *id, *file)),
+            By::Disk | By::Playing(..) => None,
+        });
+        let Some((at, player, id, file)) = next else { return self.hand_over(s) };
+        let done = move |s: &mut Phantom, url: Result<Option<StreamUrl>, client::Failure>, _: &mut Tx| {
+            self.items[at].1 = match url {
+                Ok(Some(url)) => By::Playing(player, url),
+                Ok(None) | Err(_) => By::Disk,
+            };
+            self.go_on(s);
+        };
+        s.service.stream(id, file, Box::new(done));
+    }
+
+    /// The streamed ones to their players, and the others to the system; tells what failed.
+    fn hand_over(self, s: &mut Phantom) {
+        let mut items = Vec::new();
+        for (item, by) in self.items {
+            match by {
+                By::Playing(player, url) => s.finder.play(&item.path, &player, &url),
+                By::Disk | By::Asking(..) => items.push(item),
+            }
+        }
+        let mut failed = self.failed;
+        failed.extend(hand_to_system(s, items, self.asked));
+        cant_show_all(s, self.asked, failed);
+    }
+}
+
+/// Every item to the system, the Reveals in one call and the Opens one by one; those it refused.
+fn hand_to_system(s: &mut Phantom, items: Vec<Item>, asked: Show) -> Vec<Failure> {
     let mut errors: Vec<Option<ShowError>> = vec![None; items.len()];
     for how in [Show::Reveal, Show::Open] {
         let at: Vec<usize> = (0..items.len()).filter(|i| items[*i].how == how).collect();
@@ -730,11 +892,17 @@ fn cant_show(s: &mut Phantom, path: &Path, how: Show, e: ShowError, of: Option<T
     s.bar.tell(notice.with_actions(folder.map(crate::notice::NoticeAction::folder).into_iter().chain(check).collect()));
 }
 
-/// The selected torrents, in the list's order, the service lists `how` for, with where each is.
-fn locations(s: &Phantom, how: Show) -> Vec<(TorrentId, PathBuf)> {
+/// The selected torrents, in the list's order, the service lists `how` for, each with the item its
+/// location is. One of a single file is that file, number 0; one of several is a folder, which no
+/// player opens.
+fn locations(s: &Phantom, how: Show) -> Vec<(TorrentId, Item)> {
     let selected = crate::model::selected_torrents(&s.table);
     let listed = s.torrents.iter().filter(|t| selected.contains(&t.id) && t.actions.does(how.action()));
-    listed.filter_map(|t| Some((t.id, reveal_target(t)?.to_owned()))).collect()
+    let item = |t: &proto::TorrentInfo| {
+        let whole = t.content.is_some_and(|c| c.progress_bytes.is_some_and(|had| had >= c.full_size_bytes));
+        Some((t.id, Item { path: reveal_target(t)?.to_owned(), of: Some(t.id), unfinished: (!whole).then_some(0), how }))
+    };
+    listed.filter_map(item).collect()
 }
 
 /// Opens or reveals the selected torrents' locations that were on disk at the last look
@@ -747,11 +915,11 @@ pub fn show_torrents(s: &mut Phantom, how: Show) {
         Show::Reveal => s.looked.reveals(*id),
     });
     let items: Vec<Item> = places
-        .map(|(id, path)| match how {
-            Show::Open => Item { path, of: Some(id), how },
+        .map(|(_, item)| match how {
+            Show::Open => item,
             Show::Reveal => {
-                let (path, how) = reveal_place(&*s.finder, &path);
-                Item { path, of: Some(id), how }
+                let (path, how) = reveal_place(&*s.finder, &item.path);
+                Item { path, unfinished: None, how, ..item }
             }
         })
         .collect();
@@ -775,12 +943,10 @@ pub fn press_torrents(s: &mut Phantom, how: Show) {
 /// Return's or a double-click's Open for the selected torrents: a direct request, so each location
 /// that's gone is said so, as a failed Open says it (#312), in one notice with any other failure.
 pub fn open_torrents(s: &mut Phantom) {
-    let (there, gone): (Vec<_>, Vec<_>) = locations(s, Show::Open).into_iter().partition(|(_, p)| s.finder.exists(p));
-    let item = |(id, path): (TorrentId, PathBuf)| Item { path, of: Some(id), how: Show::Open };
-    let mut failed: Vec<Failure> =
-        gone.into_iter().map(|g| Failure { item: item(g), error: ShowError::NotOnDisk, folder: false }).collect();
-    failed.extend(show_items(s, there.into_iter().map(item).collect(), Show::Open, What::Torrents));
-    cant_show_all(s, Show::Open, failed);
+    let items = locations(s, Show::Open).into_iter().map(|(_, item)| item);
+    let (there, gone): (Vec<Item>, Vec<Item>) = items.partition(|item| s.finder.exists(&item.path));
+    let failed = gone.into_iter().map(|item| Failure { item, error: ShowError::NotOnDisk, folder: false }).collect();
+    show_items(s, there, Show::Open, What::Torrents, failed);
 }
 
 #[cfg(test)]

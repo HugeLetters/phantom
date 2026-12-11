@@ -179,6 +179,8 @@ pub struct MemoryService {
     /// When on the app clock the stream last sent a snapshot: the next change waits for
     /// [`proto::SNAPSHOTS_EVERY`] after it, as the real service's stream does.
     streamed_at: Option<f64>,
+    /// [`refusing_streams`](Self::refusing_streams)
+    streams_refused: bool,
     /// The settings and their changes, as the service's machine decides them (#221), and what the
     /// pretend engine was last made to run with.
     settings: rules::State,
@@ -547,6 +549,7 @@ impl Default for MemoryService {
             changed: true,
             at_once: false,
             streamed_at: None,
+            streams_refused: false,
             settings: rules::State::new(initial_settings(), 1),
             running_with: initial_settings(),
             unreachable: BTreeMap::new(),
@@ -1031,6 +1034,13 @@ impl MemoryService {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn port_taken(mut self, port: u16) -> Self {
         self.taken.extend(NonZeroU16::new(port));
+        self
+    }
+
+    /// It refuses every file's URL to stream from.
+    #[cfg(test)]
+    pub fn refusing_streams(mut self) -> Self {
+        self.streams_refused = true;
         self
     }
 
@@ -2246,7 +2256,8 @@ impl Service for MemoryService {
     }
 
     fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>) {
-        let url = self.stream_url(id, file).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
+        let url = if self.streams_refused { Err(TorrentRefusal::NotInList) } else { self.stream_url(id, file) };
+        let url = url.map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
         self.incoming.push(answer(done, url));
     }
 
