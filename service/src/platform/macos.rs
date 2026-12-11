@@ -166,9 +166,20 @@ pub(super) fn full_fsync(dir: &std::fs::File) -> bool {
     unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_FULLFSYNC) == 0 }
 }
 
+/// Whether the drive of `folder` tells cases apart, as it says (`pathconf`).
+pub(super) fn cases(folder: &Path) -> Option<bool> {
+    let path = super::unix::c_path(folder).ok()?;
+    // SAFETY: a C string that lives through the call.
+    match unsafe { libc::pathconf(path.as_ptr(), libc::_PC_CASE_SENSITIVE) } {
+        1 => Some(true),
+        0 => Some(false),
+        _ => super::names::cases_by_looking(folder),
+    }
+}
+
 /// `name` in Unicode's composed form (NFC), as Foundation has it: a drive that doesn't tell the forms
 /// apart (APFS) keeps one name for `é` as one character and as `e` and an accent.
-pub fn normalized(name: &str) -> String {
+pub(super) fn composed(name: &str) -> String {
     use objc2_foundation::NSString;
     NSString::from_str(name).precomposedStringWithCanonicalMapping().to_string()
 }

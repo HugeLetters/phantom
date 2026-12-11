@@ -77,6 +77,7 @@ use super::store::{Gets, Info, Record, Store};
 use super::trash::{self, Trash, Trashed};
 use super::undo::{self, Stash};
 use super::{Failure, Prepared, default_folder};
+use crate::platform::Names;
 use lifecycle::{Broke, Event, Observation, Phase, Refusal, State, Wants, seeding};
 use lifecycle::{counting, gate};
 
@@ -371,9 +372,8 @@ pub(super) struct Torrent {
     polled: Polled,
     /// Its files at their paths (by index), as the last size check found them.
     pub(super) there: BTreeSet<usize>,
-    /// Its drive tells `a.txt` from `A.txt` ([`super::moving::tells_cases`]), as the last size check asked by a
-    /// file of it there; with none there to ask by, not.
-    pub(super) tells_cases: bool,
+    /// How its drive takes names, as the last size check asked it.
+    pub(super) names: Names,
     /// Those it gets at their paths that aren't the file its note names (replaced by hand), as the last
     /// look that reached them found them (a size check, or a stat of each as it's taken out of
     /// librqbit), less those a check noted since; kept while its destination is out of reach. Out of
@@ -2029,21 +2029,20 @@ impl Actor {
                     None => paths.get(*i).is_some_and(|p| files::stamp(p).is_some()),
                 })
                 .collect();
-            let tells_cases = there.iter().find_map(|i| super::moving::tells_cases(paths.get(*i)?));
-            Some((there, tells_cases, restat.then(|| replaced_at(&paths, gets, &notes))))
+            Some((there, drives::names(&at), restat.then(|| replaced_at(&paths, gets, &notes))))
         });
         let gone = matches!(seen, Some(Observation::DestinationGone { .. }));
-        let (there, tells_cases, replaced) = match found {
-            Ok(Some((there, tells_cases, replaced))) => (Some(there), tells_cases, replaced),
-            Ok(None) => (Some(BTreeSet::new()), None, None),
+        let (there, replaced) = match found {
+            Ok(Some((there, names, replaced))) => (Some((there, names)), replaced),
+            Ok(None) => (Some(Default::default()), None),
             // A drive that doesn't answer: as last found, until it's out of reach.
-            Err(_) if gone => (Some(BTreeSet::new()), None, None),
-            Err(_) => (None, None, None),
+            Err(_) if gone => (Some(Default::default()), None),
+            Err(_) => (None, None),
         };
         let torrent = self.torrents.get_mut(&id).expect("just found");
-        if let Some(there) = there {
+        if let Some((there, names)) = there {
             torrent.there = there;
-            torrent.tells_cases = tells_cases.unwrap_or(false);
+            torrent.names = names;
         }
         torrent.replaced = match seen {
             Some(Observation::Files(disk)) => {
@@ -2740,7 +2739,7 @@ impl Actor {
         for (shown, f) in files.iter_mut().enumerate() {
             f.index = shown;
         }
-        Ok(Details { id, files, location, tells_cases: torrent.tells_cases })
+        Ok(Details { id, files, location, tells_cases: torrent.names.tells_cases() })
     }
 
     /// Files set Off aren't downloaded and drop out of the torrent's Size, down to none at all:
@@ -2912,7 +2911,7 @@ impl Torrent {
             polled: Polled::default(),
             lib: lib::Lib::Out,
             there: BTreeSet::new(),
-            tells_cases: false,
+            names: Names::default(),
             replaced: BTreeSet::new(),
             unnoted: None,
             last_read: BTreeMap::new(),

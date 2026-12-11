@@ -14,7 +14,8 @@
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
 //! | [`sync_dir`]: a folder's entries flushed to the drive itself (`engine/moving.rs`) | `F_FULLFSYNC`, else `fsync` | `fsync` |
-//! | [`normalized`]: a name as the drive compares it | Unicode composed (NFC) | as it is |
+//! | `cases`: whether a drive tells cases apart ([`Names::of`]) | `pathconf` | a name that's there, looked up in another case |
+//! | `composed`: Unicode's forms of a name as one ([`Names`]) | Foundation's NFC | as it is |
 //!
 //! What's the same on both, as on any Unix, is `unix.rs`:
 //!
@@ -45,6 +46,7 @@ mod listen;
 mod macos;
 #[cfg(target_os = "linux")]
 mod mounts;
+mod names;
 #[cfg(unix)]
 mod nofile;
 #[cfg(unix)]
@@ -59,6 +61,7 @@ pub use listen::{any_address, ipv4_only};
 pub use macos::*;
 #[cfg(target_os = "linux")]
 pub use mounts::*;
+pub use names::{Names, Same};
 #[cfg(unix)]
 pub use nofile::raise_open_files;
 #[cfg(unix)]

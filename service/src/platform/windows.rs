@@ -62,7 +62,11 @@ pub fn sync_dir(_dir: &Path) -> io::Result<()> {
     Err(unsupported("flushing a folder"))
 }
 
-pub fn normalized(name: &str) -> String {
+pub(super) fn cases(_folder: &Path) -> Option<bool> {
+    None
+}
+
+pub(super) fn composed(name: &str) -> String {
     name.to_owned()
 }
 

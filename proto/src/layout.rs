@@ -6,6 +6,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+/// `name` as a drive compares it: in any case alike, unless it `tells_cases` apart. Letter by letter, through
+/// its capital, so that all a drive takes for one letter are (`σ`, `ς`; `ss`, `ß`, `ẞ`).
+pub fn folded(name: &str, tells_cases: bool) -> String {
+    match tells_cases {
+        true => name.to_owned(),
+        false => name.chars().flat_map(char::to_lowercase).flat_map(char::to_uppercase).flat_map(char::to_lowercase).collect(),
+    }
+}
+
 /// Why files can't be placed so, with the placed file whose new path it's about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
