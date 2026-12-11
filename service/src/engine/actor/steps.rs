@@ -672,13 +672,19 @@ impl Actor {
             (None, Some(l)) => (l.display_name().to_owned(), l.info_hash.clone()),
             (None, None) => (format!("torrent {id}"), String::new()),
         };
-        // One moving (a Remove or a Delete cancels its move first) as it is once it's back where it was.
-        let listed = listed.map(|l| match self.torrents.get(&id).map(|t| &t.lifecycle) {
-            Some(moving @ State { phase: lifecycle::Phase::Moving { .. }, .. }) => view::seen_as(l, Some(&moving.as_it_was())),
-            _ => l,
-        });
-        let listed = listed.map(at_rest);
+        let listed = listed.map(|l| self.at_rest(id, l));
         Running { action, name, info_hash, id, listed, previous: Vec::new(), asked, renaming: None, placing: None, setting: None }
+    }
+
+    /// Torrent `id`'s row `info` as an undo lists it: at rest, as its rates are of a moment that's gone
+    /// once it's back. One moving (a Remove or a Delete cancels its move first) as it is once it's back
+    /// where it was.
+    fn at_rest(&self, id: TorrentId, info: TorrentInfo) -> Seen {
+        let info = match self.torrents.get(&id).map(|t| &t.lifecycle) {
+            Some(moving @ State { phase: lifecycle::Phase::Moving { .. }, .. }) => view::seen_as(info, Some(&moving.as_it_was())),
+            _ => info,
+        };
+        Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info } }
     }
 
     /// Starts each part the machine says to, and stops each step it says to abort: after every message
@@ -881,7 +887,7 @@ impl Actor {
     async fn start_leaving(&mut self, id: TorrentId, seq: u64) {
         self.poll_torrent(id).await;
         self.size_check(id).await;
-        let now = self.listing_of(id, &BTreeMap::new(), None).map(at_rest);
+        let now = self.listing_of(id, &BTreeMap::new(), None).map(|l| self.at_rest(id, l));
         self.log(seq, id, |running| running.listed = now.or(running.listed.take()));
     }
 
@@ -1079,11 +1085,6 @@ impl view::Torrents<Running, undo::Entry> for Actor {
             Back::Priorities { previous } => view::Undoing::Restores { previous: previous.clone() },
         }
     }
-}
-
-/// Row `info` at rest, for an undo to list: its rates are of a moment that's gone once it's back.
-fn at_rest(info: TorrentInfo) -> Seen {
-    Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info } }
 }
 
 /// Whether `what`'s part on torrent `id` reads or writes its files (which action, for a refusal), and
