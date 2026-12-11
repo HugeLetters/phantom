@@ -125,7 +125,8 @@ pub fn untrashed(_in_trash: &Path) {}
 
 /// Renames `from` to `to` only if nothing is at `to` (`renamex_np` with `RENAME_EXCL`): the check
 /// and the move are one step.
-pub fn rename_excl(from: &CStr, to: &CStr) -> std::io::Result<()> {
+pub fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (from, to) = (super::unix::c_path(from)?, super::unix::c_path(to)?);
     // SAFETY: two NUL-terminated paths that live through the call.
     match unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } {
         0 => Ok(()),
@@ -134,7 +135,7 @@ pub fn rename_excl(from: &CStr, to: &CStr) -> std::io::Result<()> {
 }
 
 /// Flushes the open folder `dir` to the drive itself (`F_FULLFSYNC`): whether that worked.
-pub fn full_fsync(dir: &std::fs::File) -> bool {
+pub(super) fn full_fsync(dir: &std::fs::File) -> bool {
     use std::os::fd::AsRawFd;
     // SAFETY: a descriptor open through the call.
     unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_FULLFSYNC) == 0 }

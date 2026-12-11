@@ -27,13 +27,14 @@
 //! Rare (the startup disk's data is one volume), so not added up.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use proto::{AbsolutePath, Needs, TorrentId, Volume};
 use tokio::sync::watch as channel;
+
+use crate::platform::fs::{self, MetadataExt};
 
 /// How long a probe of a destination may take before its disk is taken to be stalled.
 pub const STALLED_AFTER: Duration = Duration::from_secs(2);
@@ -100,7 +101,7 @@ pub fn probe() -> Probe {
 /// The bytes the file takes on disk: 0 when it isn't there, or a sparse file nothing was written
 /// to yet.
 pub fn allocated(file: &Path) -> u64 {
-    std::fs::symlink_metadata(file).map_or(0, |m| m.blocks() * 512)
+    fs::symlink_metadata(file).map_or(0, |m| m.blocks() * 512)
 }
 
 /// What a torrent still needs on its disk: each of its `files` (its length, what's allocated to

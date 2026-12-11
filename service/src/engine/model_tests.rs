@@ -863,7 +863,8 @@ impl Pack {
     fn unstub(&mut self, f: usize) -> bool {
         let was = std::mem::take(&mut self.stubbed[f]);
         if was {
-            self.stub[f] = Held::No;
+            // What was had of it was the stub's.
+            (self.stub[f], self.have[f]) = (Held::No, Held::No);
             self.noted[f] = Note::None;
         }
         was
@@ -5330,9 +5331,17 @@ impl StateMachineTest for EngineModel {
         }
         let engine = sut.engine();
         // A check never raises what a torrent needs (#127): no snapshot from its start until it's
-        // settled has it needing more than before, however far the check has got.
+        // settled has it needing more than before, however far the check has got. A file deleted just
+        // before it (`AtOnce`) isn't in the snapshot yet: what it needs then is the model's.
         let checked = match &step {
-            Step::Check(id) => Some((*id, needs_of(&engine.subscribe().borrow().snapshot, *id), sut.most_needed(*id))),
+            Step::Check(id) => {
+                let shown = needs_of(&engine.subscribe().borrow().snapshot, *id);
+                let needs = match model.torrents.get(id) {
+                    Some(Torrent::Pack(p)) => p.needs(&model.disk[p.pack]).unwrap_or(0),
+                    Some(Torrent::Magnet) | None => 0,
+                };
+                Some((*id, shown.max(needs), sut.most_needed(*id)))
+            }
             _ => None,
         };
         // The oracle: no undo moves a file at a path it didn't take from the Trash (rule 9).
@@ -5980,6 +5989,34 @@ fn a_cancelled_check_of_a_file_set_normal_again_from_its_stub_puts_back_what_it_
         SetPriority { id: 0, file: 1, priority: Priority::Normal },
         CancelCheck(0),
     ]);
+}
+
+/// #773 (`cc 4124ef04…`, before it was shrunk): an Off file's stub holds its first piece, copied from the
+/// person's file. They delete theirs and, during a Check, set it Normal again: the stub goes, and the
+/// piece with it (rule 6). Cancelled, the check leaves a torrent with none of that file had, to be
+/// downloaded; the model still counted the stub's piece, so it had Missing files.
+#[test]
+fn a_cancelled_check_of_a_file_set_normal_again_once_gone_has_none_of_its_stub() {
+    use Step::*;
+    replay(&[
+        Put { pack: 0, file: 1, what: OnDisk::Junk },
+        Add { pack: Some(0), paused: true },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        HoldChecks,
+        DeleteFile { pack: 0, file: 1 },
+        Check(0),
+        SetPriority { id: 0, file: 1, priority: Priority::Normal },
+        CancelCheck(0),
+        ReleaseChecks,
+    ]);
+}
+
+/// #773 (`cc 4124ef04…`): a file deleted by hand just before a Check, the engine not having looked yet:
+/// the torrent needs its space again for that, not for the check (#127).
+#[test]
+fn a_check_just_after_a_file_is_deleted_needs_no_more_than_the_file() {
+    use Step::*;
+    replay(&[Add { pack: Some(0), paused: false }, AtOnce(vec![DeleteFile { pack: 0, file: 1 }, Check(0)])]);
 }
 
 /// #973 (`cc 770a5be3…`): a torrent at Files don't match for file 0, edited in place while its
@@ -9835,5 +9872,26 @@ fn an_undone_delete_pressed_during_a_check_lists_what_the_check_found() {
         LastFirst(Box::new(Ticked { at: 0, step: Box::new(AtOnce(vec![DeleteFile { pack: 1, file: 1 }, Delete(0)])) })),
         Undo,
         ReleaseTrash,
+    ]);
+}
+
+/// #773 (`cc bd816272…`): a torrent missing a file, another edited while the service was off, and a Delete a
+/// crash cut short: finished at the start, the Trash refuses it, so nothing goes and it's as any such torrent
+/// is at a start (rules 3 and 10): Missing files, nothing read.
+#[test]
+fn a_delete_cut_short_that_moves_nothing_leaves_a_torrent_missing_a_file_so() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::DeleteFile { pack: 0, file: 1 },
+        Step::DeleteFile { pack: 0, file: 2 },
+        Step::PutBack { pack: 0, file: 2 },
+        Step::Move(0),
+        Step::WriteMine { pack: 0 },
+        Step::Refuse(Some((0, Some(0)))),
+        Step::Edit { pack: 0, file: 0 },
+        Step::Restart,
+        Step::HoldTrash,
+        Step::Delete(0),
+        Step::Kill,
     ]);
 }

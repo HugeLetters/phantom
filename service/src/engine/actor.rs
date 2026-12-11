@@ -609,6 +609,7 @@ impl Actor {
         // are size-checked as they are, so none missing is made again.
         let ids: Vec<TorrentId> = actor.torrents.keys().copied().collect();
         for &id in &ids {
+            actor.seen_before_its_delete(id);
             actor.size_check(id).await;
             if let Err(e) = actor.carry_out(id).await {
                 warn!(id, error = ?e, "failed to add a torrent to librqbit at start");
@@ -620,6 +621,17 @@ impl Actor {
         }
         actor.publish();
         actor
+    }
+
+    /// Torrent `id`'s Delete, if a crash cut one short: what the torrent was before is what its files say
+    /// now, as any's is at a start: Missing files, say. If nothing of it goes, it's that again.
+    fn seen_before_its_delete(&mut self, id: TorrentId) {
+        let Some(Phase::Deleting { was }) = self.torrents.get(&id).map(|t| t.lifecycle.phase.clone()) else { return };
+        let Some(seen @ Observation::Files(_)) = self.size_checked(id) else { return };
+        let torrent = self.torrents.get_mut(&id).expect("just found");
+        torrent.lifecycle.phase = *was;
+        torrent.observed(seen);
+        torrent.lifecycle.phase = Phase::Deleting { was: Box::new(torrent.lifecycle.phase.clone()) };
     }
 
     /// Runs till a stop, or till every handle to it is dropped. As it returns it's gone, its torrents, its
@@ -1752,6 +1764,7 @@ impl Actor {
             output_folder: Some(folder.to_str().context("the destination isn't valid UTF-8")?.to_owned()),
             preferred_id: Some(record.id.try_into()?),
             storage_factory: Some(storage.boxed()),
+            drive: Some(drives::name(&record.destination)),
             ..Default::default()
         };
         match self.session.add_torrent(AddTorrent::from_bytes(info.bytes.to_vec()), Some(opts)).await? {
@@ -3278,6 +3291,7 @@ pub(super) async fn add_from(
     guard.storage().gets(&listed.info_hash.as_string(), all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
+    let drive = drives::name(&destination);
     let storage = guard.for_add(destination, output_folder.clone(), paths, BTreeSet::new());
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
@@ -3287,6 +3301,7 @@ pub(super) async fn add_from(
         preferred_id: Some(id.try_into()?),
         storage_factory: Some(storage.boxed()),
         output_folder: Some(output_folder),
+        drive: Some(drive),
         ..Default::default()
     };
     let added = session.add_torrent(AddTorrent::from_bytes(listed.torrent_bytes), Some(opts)).await?;

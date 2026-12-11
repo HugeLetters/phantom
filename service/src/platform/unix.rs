@@ -1,5 +1,6 @@
 //! What macOS and Linux do alike.
 
+use std::ffi::CString;
 use std::fs::{self, OpenOptions, Permissions};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
@@ -14,6 +15,23 @@ use super::Interface;
 pub mod socket {
     pub use tokio::net::unix::{OwnedReadHalf as ReadHalf, OwnedWriteHalf as WriteHalf};
     pub use tokio::net::{UnixListener as Listener, UnixStream as Stream};
+}
+
+/// Flushes `dir`'s entries to the drive itself (`F_FULLFSYNC`; `fsync` where that isn't had), so
+/// what was renamed or made in it is there before anything relies on it.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let d = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
+    if super::full_fsync(&d) {
+        return Ok(());
+    }
+    d.sync_all()
+}
+
+/// `path` as a system call takes it.
+pub(super) fn c_path(path: &Path) -> io::Result<CString> {
+    use std::os::unix::ffi::OsStrExt;
+    CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }
 
 /// The process asked to quit, as long as this lives: before that, or after, it ends at once.

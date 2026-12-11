@@ -35,7 +35,7 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "343b3048
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d50e43081a41a9f7d58d410c854c60" }
-# librqbit 9.1.0 plus fifteen commits (branch `torrent-write-in-place`): `Session::stop` waits for the
+# librqbit 9.1.0 plus seventeen commits (branch `drive-limits`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
 # through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
@@ -45,9 +45,11 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d
 # peers can connect (#9), a stream takes no piece that's being hashed, holds no permit as it waits,
 # and reads with the torrent's state unlocked (#126), what waits for a speed limit queues on
 # tokio's timer (#933), a check that ends after its torrent went leaves the pieces saved alone (#1116),
-# and a piece that couldn't be read for its hash is got again and a pause loses no stream's wake (#1134).
+# a piece that couldn't be read for its hash is got again and a pause loses no stream's wake (#1134),
+# choosing a piece doesn't walk every piece of the file (#935), and what's stuck on one drive uses up no
+# other's reads, writes and checks (#1135).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "5ef3970362454c1b9def065aaa780ac7dd0003ff" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "df1d0658c3494e7a6f94454bb7251661b44f6806" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,

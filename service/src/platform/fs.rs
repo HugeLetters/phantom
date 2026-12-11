@@ -1,0 +1,41 @@
+//! What the engine does with files that `std::fs` can't say the same way on every OS: macOS's and
+//! Linux's.
+
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::path::Path;
+
+pub use std::fs::{Metadata, metadata, symlink_metadata};
+pub use std::os::unix::fs::{FileExt, MetadataExt};
+
+pub use super::Why;
+
+/// What's known of the file open as `file`.
+pub fn opened(file: &File) -> io::Result<Metadata> {
+    file.metadata()
+}
+
+pub trait OpenOptionsExt {
+    /// Opens `path`, never through a symbolic link at it: one there fails it ([`Why::Link`]).
+    fn open_no_follow(&mut self, path: &Path) -> io::Result<File>;
+}
+
+impl OpenOptionsExt for OpenOptions {
+    fn open_no_follow(&mut self, path: &Path) -> io::Result<File> {
+        use std::os::unix::fs::OpenOptionsExt;
+        self.custom_flags(libc::O_NOFOLLOW).open(path)
+    }
+}
+
+/// Why `e`, if it's one a caller acts on.
+pub fn why(e: &io::Error) -> Option<Why> {
+    match e.raw_os_error()? {
+        libc::EEXIST => Some(Why::Taken),
+        libc::ELOOP => Some(Why::Link),
+        libc::ENOSPC => Some(Why::Full),
+        libc::EACCES | libc::EPERM | libc::EROFS => Some(Why::Denied),
+        libc::EXDEV => Some(Why::OtherDrive),
+        libc::ENOTSUP => Some(Why::CantDo),
+        _ => None,
+    }
+}

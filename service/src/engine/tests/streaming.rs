@@ -439,6 +439,44 @@ async fn a_read_under_way_that_hangs_holds_up_nothing_that_acts_on_the_files() {
     .await;
 }
 
+/// #1135: as many reads as librqbit makes at once on one drive, which never answers them, hold up nothing on
+/// another: a torrent there is added, checked and seeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_that_hang_on_a_drive_hold_up_no_other_drive() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    // The torrent whose reads hang, and how many do.
+    let (of, stuck) = (Arc::new(Mutex::new(String::new())), Arc::new(AtomicUsize::new(0)));
+    let (at, hash, count) = (gate.clone(), of.clone(), stuck.clone());
+    let reads_of = move |torrent: &str| {
+        if at.is_held() && *hash.lock().unwrap() == torrent {
+            count.fetch_add(1, Ordering::SeqCst);
+            at.wait();
+        }
+    };
+    let guard = super::super::files::Guard::default().holding_reads_of(Arc::new(reads_of));
+    let (server, id, _, url, _) = half_added(dir.path(), engine_guarded(dir.path(), guard).await).await;
+    *of.lock().unwrap() = find(&server.engine, id).await.info_hash;
+    gate.hold(true);
+    let mut reading = Vec::new();
+    for _ in 0..8 {
+        reading.push(server.get(&url, Some("bytes=0-9")).await);
+    }
+    assert!(eventually(20, || stuck.load(Ordering::SeqCst) == 8).await, "{stuck:?} of them");
+
+    let other = complete_torrent_in(dir.path(), "other", 1).await;
+    let other = add_to(&server.engine, other, false, &dir.path().join("other")).await.unwrap().id;
+    wait_for(&server.engine, other, Status::Seeding).await;
+    assert!(gate.waiting(), "still reading");
+    gate.hold(false);
+    for read in reading {
+        within(read.bytes()).await.unwrap();
+    }
+    server.engine.stop().await;
+}
+
 /// A file set Off isn't streamed (rule 6), and what streams it ends as it's set: librqbit would download it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_set_off_is_not_streamed() {

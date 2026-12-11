@@ -27,13 +27,14 @@
 //! [`Saved::notes`]: super::store::Saved::notes
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lifecycle::disk::{Kept, Noted, Stamp};
 use lifecycle::gate::{self, Act, May, There};
 use serde::{Deserialize, Serialize};
+
+use crate::platform::fs::{self, MetadataExt};
 
 /// Which file at a torrent's path is its own, and why.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +67,7 @@ pub enum Why {
 }
 
 impl Identity {
-    pub fn of(meta: &std::fs::Metadata) -> Self {
+    pub fn of(meta: &fs::Metadata) -> Self {
         // A time at or before 1970 isn't a real birth time (file systems without one report zero):
         // the file is then told by its disk and inode alone.
         let birth = meta.created().ok().filter(|b| *b > UNIX_EPOCH);
@@ -75,13 +76,13 @@ impl Identity {
 
     /// The file open as `file`.
     pub fn of_file(file: &std::fs::File) -> Option<Self> {
-        file.metadata().ok().map(|m| Self::of(&m))
+        fs::opened(file).ok().map(|m| Self::of(&m))
     }
 
     /// The file at `path`, never through a link; none if something else is there.
     pub fn at(path: &Path) -> Option<Self> {
         super::drives::stalls(path);
-        std::fs::symlink_metadata(path).ok().filter(std::fs::Metadata::is_file).map(|m| Self::of(&m))
+        fs::symlink_metadata(path).ok().filter(|m| m.is_file()).map(|m| Self::of(&m))
     }
 
     /// Whether `other` is the same file: its inode, and when it was made. Its disk only where that
@@ -138,7 +139,7 @@ pub fn refresh(
         if let Some(p) = paths.get(i) {
             super::drives::stalls(p);
         }
-        let Some(meta) = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file) else {
+        let Some(meta) = paths.get(i).and_then(|p| fs::symlink_metadata(p).ok()).filter(|m| m.is_file()) else {
             continue;
         };
         let file = gate::File { note: noted(Some(note), Some(&Identity::of(&meta))), at: There::FILE, gone: false };
@@ -194,7 +195,7 @@ fn compared(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[Path
             if let Some(p) = paths.get(i) {
                 super::drives::stalls(p);
             }
-            let meta = paths.get(i).and_then(|p| std::fs::symlink_metadata(p).ok()).filter(std::fs::Metadata::is_file);
+            let meta = paths.get(i).and_then(|p| fs::symlink_metadata(p).ok()).filter(|m| m.is_file());
             let at = meta.as_ref().map(Identity::of);
             let now = meta.as_ref().zip(at).map(|(m, at)| Stamp { inode: at.ino, len: m.len(), modified: m.modified().ok() });
             let note = notes.get(&i);

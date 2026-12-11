@@ -495,13 +495,7 @@ fn read_off(
         gate::Off::Kept | gate::Off::Read => None,
         gate::Off::Stub => make_stub(&layout, index, &matching, &file, destination, stub),
     };
-    Some(OffRead {
-        stamp: now,
-        file: Identity::of(&file.metadata().ok()?),
-        matching,
-        off,
-        stub: made.map(|made| (stub.to_path_buf(), made)),
-    })
+    Some(OffRead { stamp: now, file: Identity::of_file(&file)?, matching, off, stub: made.map(|made| (stub.to_path_buf(), made)) })
 }
 
 /// Makes file `index`'s stub at `stub`, with its bytes of `pieces` copied from the person's `file`:
@@ -515,7 +509,7 @@ fn make_stub(
     destination: &Path,
     stub: &Path,
 ) -> Option<Identity> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use crate::platform::fs::OpenOptionsExt;
     // Nothing to copy: it's made as librqbit first writes into it, if ever.
     if pieces.is_empty() {
         return None;
@@ -524,7 +518,7 @@ fn make_stub(
     if std::fs::symlink_metadata(stub).is_ok_and(|m| m.is_file()) {
         std::fs::remove_file(stub).ok()?;
     }
-    let made = std::fs::OpenOptions::new().read(true).write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(stub).ok()?;
+    let made = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open_no_follow(stub).ok()?;
     let pieces = pieces.iter().map(|p| u64::from(*p)).collect();
     if layout.copy(index, &pieces, file, &made).and_then(|_| made.sync_all()).is_err() {
         let _ = std::fs::remove_file(stub);

@@ -41,7 +41,6 @@
 
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -63,6 +62,7 @@ use super::notes::{self, Identity, Note};
 #[cfg(test)]
 pub use super::storage::At;
 use super::storage::{Layout, Storage};
+use crate::platform::fs::{self, MetadataExt};
 
 /// Size-checks `files` now: each, and what's at its path, and what its note in `notes` says of it
 /// (#374); `shared`, each one's bytes in pieces it shares with other files, by index.
@@ -74,7 +74,7 @@ pub fn disk_of(files: &[Expected], notes: &BTreeMap<usize, Note>, shared: &[u64]
 /// What's at `file`'s path: the file there, its names, or something else, and what `note` says of it.
 fn found(file: &Expected, note: Option<&Note>) -> Found {
     super::drives::stalls(&file.path);
-    let meta = std::fs::symlink_metadata(&file.path).ok();
+    let meta = fs::symlink_metadata(&file.path).ok();
     let there = meta.as_ref().filter(|m| m.is_file());
     let at = there.map(|m| Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() });
     let noted = notes::noted(note, there.map(Identity::of).as_ref());
@@ -96,7 +96,7 @@ pub fn seen(destination: &AbsolutePath, check: impl FnOnce() -> Disk) -> Result<
 /// The regular file at `path`, if there is one: a symbolic link there, even to one, isn't (#267).
 pub fn stamp(path: &Path) -> Option<Stamp> {
     super::drives::stalls(path);
-    let m = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
+    let m = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
     Some(Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() })
 }
 
@@ -208,7 +208,7 @@ fn drive(path: &Path) -> Option<(String, bool)> {
         return None;
     }
     let root = Path::new("/Volumes");
-    let mounted = match (std::fs::metadata(root), std::fs::symlink_metadata(root.join(name))) {
+    let mounted = match (fs::metadata(root), fs::symlink_metadata(root.join(name))) {
         (_, Ok(m)) if m.file_type().is_symlink() => true,
         // A plain folder left at /Volumes/<name> would shadow the mount: only another device is it.
         (Ok(volumes), Ok(drive)) => drive.dev() != volumes.dev(),
@@ -368,7 +368,12 @@ impl Guard {
     /// while it's held.
     #[cfg(test)]
     pub fn holding_reads(self, gate: Arc<Gate>) -> Self {
-        let reads_of: super::storage::ReadsOf = Arc::new(move |_| gate.wait());
+        self.holding_reads_of(Arc::new(move |_| gate.wait()))
+    }
+
+    /// With every read librqbit's storage makes held at `reads_of`, given its torrent's info hash.
+    #[cfg(test)]
+    pub fn holding_reads_of(self, reads_of: super::storage::ReadsOf) -> Self {
         Self { storage: self.storage.clone().with_reads_of(reads_of), ..self }
     }
 
@@ -627,7 +632,7 @@ struct Folder {
 
 /// Which folder is at `path`, if one is.
 fn folder(path: &Path) -> Option<Folder> {
-    std::fs::metadata(path).ok().filter(|m| m.is_dir()).map(|m| Folder { dev: m.dev(), ino: m.ino() })
+    fs::metadata(path).ok().filter(|m| m.is_dir()).map(|m| Folder { dev: m.dev(), ino: m.ino() })
 }
 
 /// Whether the folder at a destination's path after librqbit's `init` was made by it, by the one

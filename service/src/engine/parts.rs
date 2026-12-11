@@ -23,9 +23,10 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Write};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+
+use crate::platform::fs::FileExt;
 
 const MAGIC: &[u8; 8] = b"PHPARTS1";
 /// A record's head: its offset and length.

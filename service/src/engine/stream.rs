@@ -2,8 +2,8 @@
 //! player's range from. librqbit's `FileStream` does the work: it has the pieces ahead of where it reads
 //! downloaded first, and waits for each. Files are only read, and only pieces the torrent has.
 //!
-//! The actor hands out each [`Source`] and ends it (`actor/streams.rs`): a stream holds librqbit's torrent
-//! and its open files, so none outlives the torrent's time in librqbit. A read that waits for a piece is
+//! The actor hands out each [`Source`] and ends it (`actor/streams.rs`): a stream holds librqbit's torrent,
+//! so it ends as the torrent's time in librqbit does. A read that waits for a piece is
 //! woken only by that piece, so [`Reading`] runs in a task of its own, which ends, and lets go of the
 //! torrent, the moment the actor says so or the reader goes.
 

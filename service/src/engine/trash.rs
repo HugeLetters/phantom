@@ -73,8 +73,8 @@ pub struct Stamp {
 
 /// What's at `path`, not following a symbolic link there.
 pub fn identity(path: &Path) -> Option<Identity> {
-    use std::os::unix::fs::MetadataExt;
-    let m = std::fs::symlink_metadata(path).ok()?;
+    use crate::platform::fs::{self, MetadataExt};
+    let m = fs::symlink_metadata(path).ok()?;
     let file = m.file_type().is_file().then(|| Stamp { len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() });
     Some(Identity { dev: m.dev(), ino: m.ino(), file, birth: m.created().ok() })
 }
@@ -130,10 +130,7 @@ impl Bin for Counted {
 /// overlayfs) gets an error: a check and then a rename could replace what came between, so there's
 /// no fallback, and a move copies instead.
 pub fn rename_free(from: &Path, to: &Path) -> Result<(), String> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| e.to_string());
-    let (from, to) = (c(from)?, c(to)?);
-    crate::platform::rename_excl(&from, &to).map_err(|e| e.to_string())
+    crate::platform::rename_excl(from, to).map_err(|e| e.to_string())
 }
 
 /// Files Finder leaves in folders it shows: a folder of only these counts as empty.
