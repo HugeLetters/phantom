@@ -2602,6 +2602,15 @@ impl Model {
             }
             // Undone before it moved anything: it's as it was, as when the gate opens (`release`).
             if !pending.moved {
+                // Tried again after a Delete that failed partway, the start puts back what the undo's
+                // rollback was and the first try's files too: the torrent is whole (#773, settled).
+                let Some(Torrent::Pack(p)) = self.torrents.get(&pending.id) else { unreachable!() };
+                if p.delete_failed
+                    && let Some(i) = self.undo.iter().rposition(|u| u.id == pending.id && u.delete && u.in_list && !u.running)
+                {
+                    let first = self.undo.remove(i);
+                    self.undo_entry(first);
+                }
                 let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) else { unreachable!() };
                 p.deleting = false;
                 if !p.delete_failed {
@@ -5919,6 +5928,24 @@ fn a_crash_before_the_engine_heard_what_is_in_an_off_file_leaves_it_to_the_start
         off(0),
         off(2),
         AtOnce(vec![Edit { pack: 0, file: 0 }, Edit { pack: 0, file: 2 }, Kill]),
+    ]);
+}
+
+/// #773 (`cc af755086…`), settled by the user: a Delete that failed partway, tried again, and its undo
+/// cut short by a crash. The start puts everything back, the first try's files too, and the torrent
+/// is whole (rule 9 has an exception for it, in how-phantom-treats-your-files.md).
+#[test]
+fn a_crash_in_the_undo_of_a_delete_tried_again_puts_back_the_first_tries_files_too() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        WriteMine { pack: 1 },
+        Refuse(Some((1, Some(0)))),
+        Delete(0),
+        HoldTrash,
+        Delete(0),
+        Undo,
+        Kill,
     ]);
 }
 

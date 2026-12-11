@@ -173,7 +173,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    **A Delete that fails partway** leaves its torrent listed, in Error (rule 10). Tried again, each
    Delete is undone on its own, newest first (#1032): the first ⌘Z puts back the files the second one
    moved, and the torrent is in Error again; the next puts back the rest, and it's as it was before. A
-   crash while its undo runs leaves it listed, in Error: Phantom never finishes that Delete by itself.
+   crash while its undo runs leaves it listed, in Error: Phantom never finishes that Delete by itself. One exception, kept on purpose (#773): after a Delete tried again, a crash in the middle of the second one's undo has the next start put everything back, the first try's files too, and the torrent is whole.
 
    **⌘Z for single files moved to the Trash:**
    - **you set that file Normal again:** that's a priority change, undone first: the file is Off
