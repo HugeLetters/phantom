@@ -37,7 +37,7 @@ impl File {
 
     /// Whether it's what's at its path now: the same file, not a link to it.
     pub fn is_at_its_path(&self) -> bool {
-        let there = fs::symlink_metadata(&self.path).ok().filter(fs::Metadata::is_file);
+        let there = fs::symlink_metadata(&self.path).ok().filter(|m| m.is_file());
         there.map(|m| Identity::of(&m)).is_some_and(|at| at.dev == self.is.dev && at.is(&self.is))
     }
 }
