@@ -39,7 +39,6 @@ pub mod freedesktop;
 pub mod fs;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(unix)]
 mod listen;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -52,7 +51,6 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::*;
-#[cfg(unix)]
 pub use listen::{any_address, ipv4_only};
 #[cfg(target_os = "macos")]
 pub use macos::*;
