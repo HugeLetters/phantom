@@ -27,6 +27,7 @@ mod drives;
 mod files;
 mod held;
 mod hold;
+mod in_use;
 mod machine;
 #[cfg(test)]
 mod model_tests;
