@@ -45,6 +45,17 @@ impl Drop for ServiceLog {
     }
 }
 
+/// Waits until the service, told to shut down, is gone, its files closed: it holds the data dir's lock
+/// until then. Its connections close sooner, as its stop begins.
+pub fn exited() {
+    let lock = File::open(proto::files::lock_path()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while lock.try_lock().is_err() {
+        assert!(std::time::Instant::now() < deadline, "the service never exited");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// What the fake does with a request.
 pub enum Answer {
     /// Closes the connection unanswered, as a service exiting does, `times` times: then it's gone.
