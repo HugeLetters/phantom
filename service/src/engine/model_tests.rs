@@ -9425,3 +9425,18 @@ fn an_unchecked_torrent_is_checked_once_its_destination_is_back() {
         DestinationBack { pack: 0 },
     ]);
 }
+
+/// #773 (`cc f45db74c…`): rules 5 and 7. A torrent missing a file, back from a destination away at a start, whose
+/// Check is cancelled is missing it again, and still is once it's moved. The Check had dropped the file's
+/// note, and its Move's end, finding every other file as noted, forgot it was missing: it was downloaded again.
+#[test]
+fn a_file_missing_before_a_cancelled_check_is_still_missing_once_moved() {
+    use Step::*;
+    let check_then_move = Burst(vec![HoldChecks, Check(0), CancelCheck(0), ReleaseChecks, Move(0)]);
+    for edited in [false, true] {
+        let mut steps = vec![Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 1 }];
+        steps.extend(edited.then_some(Edit { pack: 0, file: 0 }));
+        steps.extend([DestinationGone { pack: 0 }, Kill, DestinationBack { pack: 0 }, check_then_move.clone()]);
+        replay(&steps);
+    }
+}

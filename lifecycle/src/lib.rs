@@ -958,7 +958,7 @@ fn moved_from(was: &Phase, stage: &moving::Stage, here: Option<&Disk>, left: &BT
         Phase::FilesDontMatch { files, .. } if finished && !files.is_empty() => check_due(),
         Phase::Error { .. } if finished => check_due(),
         Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && !adopted => match here {
-            Some(disk) if disk.as_kept => added_back(files, &BTreeMap::new(), disk),
+            Some(disk) if disk.as_kept => added_back(files, &not_there(gone, disk), disk),
             Some(disk) => added_back(files, &not_left(gone, left), disk),
             None => was.clone(),
         },
@@ -991,6 +991,12 @@ fn added_back(files: &BTreeSet<usize>, gone: &BTreeMap<usize, Gone>, disk: &Disk
 /// The files of `gone` but those a Move `left` at the old place: never had at the new one (#857).
 fn not_left(gone: &BTreeMap<usize, Gone>, left: &BTreeSet<usize>) -> BTreeMap<usize, Gone> {
     gone.iter().filter(|(i, _)| !left.contains(i)).map(|(&i, g)| (i, g.clone())).collect()
+}
+
+/// The files of `gone` that nothing is at the path of.
+fn not_there(gone: &BTreeMap<usize, Gone>, disk: &Disk) -> BTreeMap<usize, Gone> {
+    let there = |i: &usize| disk.files.get(i).is_some_and(|f| f.at.is_some());
+    gone.iter().filter(|(i, _)| !there(i)).map(|(&i, g)| (i, g.clone())).collect()
 }
 
 /// Its destination out of reach for `reason`, with the files known not its own, `files`, and those
@@ -1666,8 +1672,8 @@ mod tests {
                 says: "moving, its move's news goes by the move's own stages; once it's over the torrent is as it was, but a check \
                        under way is due again; moved, one that took files already there is checked (but one away, checked once \
                        it's back), and so is one whose files didn't match or that broke (rule 7: the person's stayed behind); \
-                       one missing files is judged by the size check where it is now, missing what it did unless its files there are \
-                       as their notes keep them (#517), and resumes only if none differs (rule 10); a file the Move left at \
+                       one missing files is judged by the size check where it is now, missing what it did but those found there, if its files \
+                       are as their notes keep them (#517), and resumes only if none differs (rule 10); a file the Move left at \
                        the old place isn't missing at the new one, never had there (#857); a check due as it ends waits \
                        while a file is gone where it is now: missing files, or its files don't match (ADR 0014, #358 Q2)",
                 when: |s, e| moving(&s.phase) && matches!(observed(e), Some(Observation::Move(_))),
@@ -1688,7 +1694,8 @@ mod tests {
                                 Phase::Error { .. } if finished => check_due(),
                                 Phase::FilesDontMatch { files, gone, .. } if files.is_empty() && adopted.is_empty() => match event {
                                     moving::Event::Ended { here: Some(disk), .. } if disk.as_kept => {
-                                        rule_10(judged_now(files, &BTreeMap::new(), disk), disk)
+                                        let gone = gone.iter().filter(|(i, _)| disk.files.get(i).is_none_or(|f| f.at.is_none()));
+                                        rule_10(judged_now(files, &gone.map(|(&i, g)| (i, g.clone())).collect(), disk), disk)
                                     }
                                     moving::Event::Ended { here: Some(disk), left } => {
                                         let gone = gone.iter().filter(|(i, _)| !left.contains(i)).map(|(&i, g)| (i, g.clone())).collect();
@@ -1986,7 +1993,14 @@ mod tests {
             let here = Disk { as_kept: true, pieces, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) };
             let ended = Event::Observed(Observation::Move(moving::Event::Ended { here: Some(here.clone()), left: BTreeSet::new() }));
             let s = decide(&State::new(Wants::Run, moving.clone()), &ended).unwrap();
-            assert_eq!(s.phase, Phase::missing([(0, Gone::found(&here.files[&0]))].into()), "pieces {pieces}");
+            assert_eq!(s.phase, Phase::missing(samples::gone()), "pieces {pieces}");
+            // Still missing with none of it known had, and no note, as a cancelled Check leaves it (rules 5, 7).
+            let mut here = here;
+            here.files.get_mut(&0).unwrap().file.progress_bytes = 0;
+            let ended = Event::Observed(Observation::Move(moving::Event::Ended { here: Some(here), left: BTreeSet::new() }));
+            let s = decide(&State::new(Wants::Run, moving.clone()), &ended).unwrap();
+            let Phase::FilesDontMatch { files, gone, .. } = s.phase else { panic!("missing files, pieces {pieces}") };
+            assert_eq!((files, gone.into_keys().collect::<Vec<_>>()), (BTreeSet::new(), vec![0]), "pieces {pieces}");
         }
     }
 
