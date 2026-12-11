@@ -44,6 +44,8 @@
 # one shape rebuilt them all for the next (120-374 s). Left alone: `cargo test` (it has no filter),
 # commands with target, feature or filter flags (--test, --bin, --features, -E...), and any `--workspace`
 # already there. PHANTOM_HEAVY_DRYRUN=1 prints the command that would run and exits.
+# A landing (scripts/land.sh: run from its worktree, land-<PR>) goes first: while one waits, other runs
+# leave it the worker's next free slot.
 # The Mac's slots are only locks (each worktree has its own target/), so there is no warm slot to prefer
 # here; the worker's slots are chosen by affinity (scripts/remote.sh).
 # PROPTEST_*, NEXTEST_*, RUST_BACKTRACE, RUST_LOG and CARGO_TERM_COLOR go along to the worker.
@@ -354,7 +356,22 @@ fi
 # Linux can't, or everything when the worker doesn't answer. A failed probe is remembered for a minute across runs (down_file), so an
 # offline worker costs one 3 s probe a minute, not one per run.
 waited=0
+# A landing (scripts/land.sh) that finds every slot busy touches this file at each try, and other runs
+# leave a slot that frees to it while the file is fresh: merges don't queue behind test runs.
+land_file=/tmp/phantom-land.waiting
+landing=
+[[ $PWD =~ /land-[0-9]+$ ]] && landing=yes
 while :; do
+    if [[ $use_remote == yes && -z $landing && -n $(find "$land_file" -mtime -20s 2>/dev/null) ]]; then
+        if [[ -n $if_free ]]; then
+            echo "heavy: a landing is waiting for a slot; skipped (--if-free), rely on CI" >&2
+            exit 75
+        fi
+        if ((waited % 60 == 0)); then echo "heavy: a landing goes first (${waited}s)" >&2; fi
+        sleep 5
+        waited=$((waited + 5))
+        continue
+    fi
     busy=
     if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
         if [[ $where != remote && -z $up ]] && ! reachable; then
@@ -387,6 +404,7 @@ while :; do
         echo "heavy: no free slot right now; skipped (--if-free), rely on CI" >&2
         exit 75
     fi
+    [[ -z $landing ]] || touch "$land_file"
     if ((waited % 60 == 0)); then echo "heavy: waiting for a free slot (${waited}s)" >&2; fi
     sleep 5
     waited=$((waited + 5))
