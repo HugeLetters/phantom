@@ -825,20 +825,20 @@ fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not
     land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert!(holds(&new, &bytes(0)), "the partial went, the copy is whole");
-    drop_landing(&plan, item, &trash);
+    drop_landing(&plan, item, &trash, true);
 
     // Noted before the file was made: an empty file there is Phantom's; one with bytes isn't.
     std::fs::write(&note, "").unwrap();
     std::fs::write(&new, b"").unwrap();
-    drop_landing(&plan, item, &trash);
+    drop_landing(&plan, item, &trash, true);
     assert!(!new.exists() && !note.exists());
     std::fs::write(&note, "").unwrap();
     std::fs::write(&new, b"theirs").unwrap();
-    drop_landing(&plan, item, &trash);
+    drop_landing(&plan, item, &trash, true);
     assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
     // A file another put in its place since is not the noted one.
     std::fs::write(&note, "1:2").unwrap();
-    drop_landing(&plan, item, &trash);
+    drop_landing(&plan, item, &trash, true);
     assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
     assert!(!note.exists());
     assert!(holds(&at, &bytes(0)), "the staged file is whole");
@@ -849,6 +849,30 @@ fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not
     restore(&plan, &trash, &Progress::default());
     assert!(!new.exists() && !note.exists());
     assert!(holds(&plan.old(item), &bytes(0)));
+}
+
+/// #1119: a file that isn't the staged one's copy, though the inode noted is its own, may be the person's on
+/// exFAT and FAT, which give a deleted file's inode to another: after a crash it stays.
+#[test]
+fn what_a_crashed_copys_inode_now_names_stays_if_it_isnt_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, trash) = staged_on_exfat(dir.path(), None);
+    let item = plan.items.iter().find(|i| i.index == 0).unwrap();
+    let (at, new) = (plan.staged(item), plan.arrival(item));
+    let cut_short = || {
+        make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
+        assert!(matches!(copy_landing(&plan, item, &at, &new, &|| false).unwrap(), Err(Copy::Stopped)));
+        std::fs::write(&new, b"mine").unwrap();
+        assert!(std::fs::read_to_string(landing_note(&plan, item)).unwrap().ends_with(&format!(":{}", ino(&new).unwrap().ino)));
+    };
+    cut_short();
+    assert!(matches!(land(&plan, &trash, &Progress::default(), &|_| true), Err(NotMoved::Taken { .. })));
+    assert_eq!(std::fs::read(&new).unwrap(), b"mine");
+    std::fs::remove_file(&new).unwrap();
+    cut_short();
+    restore(&plan, &trash, &Progress::default());
+    assert_eq!(std::fs::read(&new).unwrap(), b"mine");
+    assert!(all_bytes(&dir.path().join("trash")).is_empty());
 }
 
 /// #904: a landing taken back (a later file blocked it) removes only the copies, every staged file whole.
@@ -865,30 +889,87 @@ fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() 
     }
 }
 
+/// A disk image of a file system, mounted in `dir` until it drops.
+#[cfg(target_os = "macos")]
+struct Volume(PathBuf);
+
+#[cfg(target_os = "macos")]
+impl Volume {
+    /// None where `hdiutil` isn't had.
+    fn mounted(dir: &Path, fs: &str) -> Option<Self> {
+        use std::process::Command;
+        let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
+        let (image, mount) = (dir.join(format!("{name}.dmg")), dir.join(format!("{name}-mnt")));
+        let made = Command::new("hdiutil").args(["create", "-size", "64m", "-fs", fs, "-volname", "PxTest904"]).arg(&image).output();
+        let Ok(made) = made else {
+            eprintln!("skipped: no hdiutil");
+            return None;
+        };
+        assert!(made.status.success(), "{made:?}");
+        std::fs::create_dir(&mount).unwrap();
+        let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
+        assert!(attached.status.success(), "{attached:?}");
+        Some(Volume(mount))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Volume {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
+    }
+}
+
+/// #1119: real exFAT and FAT volumes, where a file's inode changes at its first byte: a landing's copy a
+/// crash cut short is still known as Phantom's. The run again lands it, a restore removes it, and a
+/// person's file put in its place stays.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try() {
+    for fs in ["ExFAT", "MS-DOS FAT32"] {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(volume) = Volume::mounted(dir.path(), fs) else { return };
+        for then in ["land", "restore", "another's"] {
+            let (mut plan, trash, _) = set_up(&volume.0.join(then), None, None, false);
+            written_long_ago(&plan);
+            staged(&mut plan);
+            let item = plan.items.iter().find(|i| i.index == 0).unwrap();
+            let (at, new) = (plan.staged(item), plan.arrival(item));
+            make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
+            let crashed = copy_landing(&plan, item, &at, &new, &|| false).unwrap();
+            assert!(matches!(crashed, Err(Copy::Stopped)));
+            assert_eq!(meta(&new).unwrap().len(), CHUNK as u64, "{fs}: cut short");
+            match then {
+                "land" => {
+                    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()), "{fs}");
+                    assert!(files().iter().all(|(n, path)| holds(&plan.to.join(path), &bytes(*n))), "{fs}: landed whole");
+                }
+                "restore" => {
+                    restore(&plan, &trash, &Progress::default());
+                    assert!(!new.exists() && !plan.staging.exists(), "{fs}: the partial copy is gone");
+                    assert!(holds(&plan.old(item), &bytes(0)));
+                }
+                _ => {
+                    let aside = plan.to.join("aside");
+                    std::fs::write(&aside, b"mine").unwrap();
+                    std::fs::rename(&aside, &new).unwrap();
+                    assert!(matches!(land(&plan, &trash, &Progress::default(), &|_| true), Err(NotMoved::Taken { .. })));
+                    restore(&plan, &trash, &Progress::default());
+                    assert_eq!(std::fs::read(&new).unwrap(), b"mine", "{fs}");
+                }
+            }
+        }
+    }
+}
+
 /// #904: a real exFAT volume (a disk image), where `renamex_np` fails with ENOTSUP: a Move's landing
 /// goes through, and a file at a new path is never replaced. Skipped where `hdiutil` isn't had.
 #[cfg(target_os = "macos")]
 #[test]
 fn an_exfat_volume_takes_a_move_and_never_overwrites() {
-    use std::process::Command;
     let dir = tempfile::tempdir().unwrap();
-    let image = dir.path().join("px.dmg");
-    let made = Command::new("hdiutil").args(["create", "-size", "32m", "-fs", "ExFAT", "-volname", "PxTest904"]).arg(&image).output();
-    if !made.is_ok_and(|o| o.status.success()) {
-        eprintln!("skipped: no hdiutil");
-        return;
-    }
-    let mount = dir.path().join("mnt");
-    std::fs::create_dir(&mount).unwrap();
-    let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
-    assert!(attached.status.success(), "{attached:?}");
-    struct Detach(PathBuf);
-    impl Drop for Detach {
-        fn drop(&mut self) {
-            let _ = Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
-        }
-    }
-    let _detach = Detach(mount.clone());
+    let Some(volume) = Volume::mounted(dir.path(), "ExFAT") else { return };
+    let mount = volume.0.clone();
 
     // The real system answer is what the landing falls back on: no flag set.
     let probe = (mount.join("p"), mount.join("q"));
@@ -1192,6 +1273,18 @@ fn a_copy_of_a_file_written_meanwhile_has_a_time_of_its_own() {
     let copied = meta(&plan.staged(&plan.items[0])).unwrap().modified().unwrap();
     assert_ne!(copied, before);
     assert_ne!(copied, meta(&old).unwrap().modified().unwrap());
+}
+
+/// A landing's copy that can't be noted (a full disk) leaves an empty file, which is known as Phantom's.
+#[test]
+fn a_copy_that_cant_be_noted_is_left_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+    std::fs::write(&from, bytes(0)).unwrap();
+    let full = |_: &std::fs::File| Err(std::io::ErrorKind::StorageFull.into());
+    let ended = copy_noting(&from, &to, &mut |_| {}, &AtomicBool::new(false), &|| true, &full);
+    assert!(matches!(ended, Err(Copy::Write(_))));
+    assert_eq!(meta(&to).unwrap().len(), 0);
 }
 
 /// What a copy tells of the file it made is that file's, though another is saved over it meanwhile.

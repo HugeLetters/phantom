@@ -60,6 +60,7 @@ impl Actor {
         let hash = record.info_hash.clone();
         let destination = record.destination.to_path_buf();
         let layout = record.info.as_ref().and_then(reuse::Layout::of);
+        let lens: Vec<u64> = record.info.iter().flat_map(|info| info.files.iter().map(|f| f.len)).collect();
         let ToTrash { location, files: paths, single, .. } = to_trash(record).context("a torrent with info has its files")?;
         let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
         let (trash, storage) = (self.trash.clone(), self.guard.storage().clone());
@@ -72,12 +73,12 @@ impl Actor {
             let went: BTreeSet<PathBuf> = carried.moved.iter().map(|t| t.from.clone()).collect();
             // Made again where the person's went, before anything else can be put there, with the
             // pieces of theirs that still hash.
-            let made = files
+            let made: Vec<(usize, Option<std::fs::File>)> = files
                 .iter()
                 .filter(|(_, path)| went.contains(path))
                 .map(|(i, path)| {
                     let made = made_empty(&destination, path);
-                    if let (Some((_, into)), Some(from), Some(layout)) = (&made, theirs.get(i), &layout) {
+                    if let (Some(into), Some(from), Some(layout)) = (&made, theirs.get(i), &layout) {
                         match layout.copy(*i, &matching, from, into) {
                             Ok(kept) => {
                                 tracing::info!(path = %path.display(), kept, "Replace kept the bytes of the person's file that still match")
@@ -87,9 +88,15 @@ impl Actor {
                             }
                         }
                     }
-                    (*i, made.map(|(identity, _)| identity))
+                    (*i, made)
                 })
                 .collect();
+            // Only now: a crash until then leaves one nothing was copied into empty, safe to download into.
+            let identity = |i: usize, file: std::fs::File| {
+                let _ = super::super::storage::lasting(&file, lens.get(i).copied().unwrap_or(0));
+                Identity::of_file(&file)
+            };
+            let made = made.into_iter().map(|(i, file)| (i, file.and_then(|file| identity(i, file)))).collect();
             TaskEnd::Replaced(Ended { id, kept: carried.kept, made })
         });
         Ok(())
@@ -152,11 +159,9 @@ impl Actor {
 }
 
 /// An empty file made at `path`, with its folders from `destination` down (a folder the trashing left
-/// empty stays), never over anything put there since nor through a link: which file it is, and the
-/// file, open to write.
-fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<(Identity, std::fs::File)> {
+/// empty stays), never over anything put there since nor through a link: open to write.
+fn made_empty(destination: &std::path::Path, path: &std::path::Path) -> Option<std::fs::File> {
     use crate::platform::fs::OpenOptionsExt;
     super::super::storage::make_folders(destination, path.parent()?).ok()?;
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open_no_follow(path).ok()?;
-    Some((Identity::of_file(&file)?, file))
+    std::fs::OpenOptions::new().write(true).create_new(true).open_no_follow(path).ok()
 }
