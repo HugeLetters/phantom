@@ -32,6 +32,10 @@ pub fn why(e: &io::Error) -> Option<Why> {
     match e.raw_os_error()? {
         libc::EEXIST => Some(Why::Taken),
         libc::ELOOP => Some(Why::Link),
+        libc::ENOSPC => Some(Why::Full),
+        libc::EACCES | libc::EPERM | libc::EROFS => Some(Why::Denied),
+        libc::EXDEV => Some(Why::OtherDrive),
+        libc::ENOTSUP => Some(Why::CantDo),
         _ => None,
     }
 }

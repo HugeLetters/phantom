@@ -29,7 +29,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, Write};
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -42,6 +41,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Progress;
 use super::trash::{self, Trash};
+use crate::platform::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why};
 
 /// How much a copy reads at a time: what it says it copied, and stops, between.
 const CHUNK: usize = 256 * 1024;
@@ -72,7 +72,7 @@ pub struct Ino {
 }
 
 impl Ino {
-    pub fn of(m: &std::fs::Metadata) -> Self {
+    pub fn of(m: &fs::Metadata) -> Self {
         Ino { dev: m.dev(), ino: m.ino() }
     }
 }
@@ -88,12 +88,12 @@ pub struct Seen {
 }
 
 impl Seen {
-    fn of(m: &std::fs::Metadata) -> Self {
+    fn of(m: &fs::Metadata) -> Self {
         Seen { ino: Ino::of(m), len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() }
     }
 
     /// Whether `m` is a file, this one as it was.
-    fn is(&self, m: &std::fs::Metadata) -> bool {
+    fn is(&self, m: &fs::Metadata) -> bool {
         m.file_type().is_file() && Seen::of(m) == *self
     }
 }
@@ -203,8 +203,8 @@ fn named(path: &Path, name: &str) -> PathBuf {
     std::iter::once(std::ffi::OsStr::new(name)).chain(path.components().skip(1).map(|c| c.as_os_str())).collect()
 }
 
-fn meta(path: &Path) -> Option<std::fs::Metadata> {
-    std::fs::symlink_metadata(path).ok()
+fn meta(path: &Path) -> Option<fs::Metadata> {
+    fs::symlink_metadata(path).ok()
 }
 
 fn ino(path: &Path) -> Option<Ino> {
@@ -213,7 +213,7 @@ fn ino(path: &Path) -> Option<Ino> {
 
 /// The folder at `path` on disk, following links: what tells it from another, however it's spelled.
 fn folder(path: &Path) -> Option<Ino> {
-    std::fs::metadata(path).ok().filter(|m| m.is_dir()).map(|m| Ino::of(&m))
+    fs::metadata(path).ok().filter(|m| m.is_dir()).map(|m| Ino::of(&m))
 }
 
 /// `name` as the drive compares it ([`crate::platform::normalized`]: in Unicode's composed form,
@@ -239,7 +239,7 @@ pub fn inside(to: &Path, location: &Path) -> bool {
 
 /// Whether `a` and `b` are on the same volume, so one can be renamed into the other.
 pub fn same_volume(a: &Path, b: &Path) -> bool {
-    matches!((std::fs::metadata(a), std::fs::metadata(b)), (Ok(a), Ok(b)) if a.dev() == b.dev())
+    matches!((fs::metadata(a), fs::metadata(b)), (Ok(a), Ok(b)) if a.dev() == b.dev())
 }
 
 /// Whether the new destination has room for what `plan` copies (the blocks its files take: a
@@ -249,21 +249,14 @@ pub fn room(plan: &Plan) -> bool {
     if plan.within {
         return true;
     }
-    let Ok(to_dev) = std::fs::metadata(&plan.to).map(|m| m.dev()) else { return true };
-    let copied = |m: &std::fs::Metadata| !plan.renames || m.dev() != to_dev;
+    let Ok(to_dev) = fs::metadata(&plan.to).map(|m| m.dev()) else { return true };
+    let copied = |m: &fs::Metadata| !plan.renames || m.dev() != to_dev;
     let sources = plan.items.iter().filter(|i| !i.kept && i.source.is_some()).filter_map(|i| meta(&plan.old(i)));
     let needed: u64 = sources.filter(copied).map(|m| m.blocks() * 512).sum();
     if needed == 0 {
         return true;
     }
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(to) = std::ffi::CString::new(plan.to.as_os_str().as_bytes()) else { return true };
-    // SAFETY: a NUL-terminated path that lives through the call, and a struct it fills.
-    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(to.as_ptr(), &mut stats) } != 0 {
-        return true;
-    }
-    (stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64) >= needed
+    crate::platform::disk(&plan.to).is_none_or(|disk| disk.free_bytes >= needed)
 }
 
 /// The files at `files`' paths in `to` (each with its path inside the destination), as a clash
@@ -274,7 +267,7 @@ pub fn found_at(to: &Path, files: &[(usize, PathBuf)]) -> Vec<Found> {
 }
 
 /// What's at `path`, a file, as a clash tells it: what tells it from another put there since.
-fn found(path: &Path, m: &std::fs::Metadata) -> Option<Found> {
+fn found(path: &Path, m: &fs::Metadata) -> Option<Found> {
     let path = AbsolutePath::new(path).ok()?;
     Some(Found { path, dev: m.dev(), ino: m.ino(), len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() })
 }
@@ -407,16 +400,16 @@ fn not_moved(e: &std::io::Error, to: &Path, at: &Path) -> NotMoved {
     {
         return NotMoved::Unavailable { reason };
     }
-    match (e.raw_os_error(), e.kind()) {
-        (Some(libc::ENOSPC), _) => {
+    match (fs::why(e), e.kind()) {
+        (Some(Why::Full), _) => {
             super::space::cache().refresh();
             NotMoved::DiskFull
         }
-        (Some(libc::EACCES | libc::EPERM | libc::EROFS), _) => match AbsolutePath::new(to) {
+        (Some(Why::Denied), _) => match AbsolutePath::new(to) {
             Ok(path) => NotMoved::Unavailable { reason: Unavailable::NoPermission { path } },
             Err(_) => NotMoved::Failed { detail: e.to_string() },
         },
-        (Some(libc::EEXIST), _) => at_path(at, |path| NotMoved::Taken { path }),
+        (Some(Why::Taken), _) => at_path(at, |path| NotMoved::Taken { path }),
         (_, std::io::ErrorKind::NotFound) => at_path(at, |path| NotMoved::CopyGone { path }),
         _ => NotMoved::Failed { detail: e.to_string() },
     }
@@ -431,7 +424,7 @@ fn at_path(path: &Path, why: impl FnOnce(AbsolutePath) -> NotMoved) -> NotMoved 
 }
 
 /// Whether `file` is a real file inside `root`, reached through real folders only.
-fn reached(root: &Path, inside: &Path) -> Option<std::fs::Metadata> {
+fn reached(root: &Path, inside: &Path) -> Option<fs::Metadata> {
     let folders = inside.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty());
     for folder in folders {
         if !meta(&root.join(folder)).is_some_and(|m| m.file_type().is_dir()) {
@@ -458,16 +451,6 @@ fn make_folders(root: &Path, inside: &Path, made: &mut Vec<PathBuf>) -> Result<(
         }
     }
     Ok(())
-}
-
-/// Flushes `dir`'s entries to the drive itself (`F_FULLFSYNC`; `fsync` where that isn't had), so
-/// what was renamed or made in it is there before anything relies on it.
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    let d = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
-    if crate::platform::full_fsync(&d) {
-        return Ok(());
-    }
-    d.sync_all()
 }
 
 /// Moves each file of `plan` not kept into its staging folder, telling `copied` how many bytes of
@@ -554,7 +537,7 @@ pub fn stage(
         .collect();
     folders.insert(plan.staging.clone());
     for dir in folders.iter().rev() {
-        sync_dir(dir).map_err(|e| fail(&e, dir))?;
+        crate::platform::sync_dir(dir).map_err(|e| fail(&e, dir))?;
     }
     Ok(found)
 }
@@ -594,18 +577,18 @@ fn copy_noting(
     between: &dyn Fn() -> bool,
     made: &dyn Fn(&std::fs::File) -> std::io::Result<()>,
 ) -> Result<Option<Seen>, Copy> {
-    let src = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(from) {
+    let src = match std::fs::OpenOptions::new().read(true).open_no_follow(from) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Copy::Gone),
         Err(e) => return Err(Copy::Read(e)),
     };
-    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).open(to).map_err(Copy::Create)?;
+    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open_no_follow(to).map_err(Copy::Create)?;
     made(&dst).map_err(Copy::Write)?;
     // A write's time is set before its bytes are all in, and a coarse clock tells no later one from
     // it: wait until no such write can be under way ([`super::files::WRITE_LAG`]), or the stop.
     let tick = super::files::tick(from).max(super::files::tick(to));
     let lag = 2 * tick + super::files::WRITE_LAG;
-    let now = || src.metadata().and_then(|m| Ok((Seen::of(&m), m.modified()?))).map_err(Copy::Read);
+    let now = || fs::opened(&src).and_then(|m| Ok((Seen::of(&m), m.modified()?))).map_err(Copy::Read);
     let young = |at: SystemTime| at.elapsed().map_or(Duration::ZERO, |ago| lag.saturating_sub(ago));
     let until = Instant::now() + lag;
     loop {
@@ -671,7 +654,7 @@ fn as_copied(original: &Path, copy: &Path) -> bool {
 
 /// Whether the file at `part` holds nothing that the one at `whole` doesn't: a copy of it cut short.
 fn part_of(part: &Path, whole: &Path) -> bool {
-    let open = |p: &Path| std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(p);
+    let open = |p: &Path| std::fs::OpenOptions::new().read(true).open_no_follow(p);
     let compared = || -> std::io::Result<bool> {
         let (part, whole) = (open(part)?, open(whole)?);
         let len = part.metadata()?.len();
@@ -768,7 +751,7 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
         let moved = plan.items.iter().filter(|i| !i.kept && i.staged.is_some());
         let mut parents: BTreeSet<PathBuf> = moved.filter_map(|i| plan.arrival(i).parent().map(Path::to_owned)).collect();
         parents.insert(plan.staging.clone());
-        blocked = parents.iter().find_map(|dir| sync_dir(dir).err().map(|e| not_moved(&e, &plan.to, dir)));
+        blocked = parents.iter().find_map(|dir| crate::platform::sync_dir(dir).err().map(|e| not_moved(&e, &plan.to, dir)));
     }
     let Some(why) = blocked else { return Ok(landed) };
     unland(plan, trash, progress, &landed);
@@ -892,7 +875,7 @@ fn place(
     // What's at its new path, as the gate's PlaceOver rows read it: the staged file itself is its own
     // once its staged name is gone (the rename landed); while that name is here, another name of it is
     // the person's (#863). A Move judges no size.
-    let there = |m: Option<&std::fs::Metadata>| {
+    let there = |m: Option<&fs::Metadata>| {
         let staged_here = ino(&at) == Some(staged);
         let note = if m.is_some_and(|m| Ino::of(m) == staged) { Noted::Same } else { Noted::None };
         let at = match m {
@@ -938,7 +921,7 @@ fn place(
 /// Whether a failed exclusive rename says the drive can't do one (exFAT: `renamex_np` fails with
 /// ENOTSUP, #904), rather than that the rename failed.
 fn excl_unsupported(e: &std::io::Error) -> bool {
-    e.raw_os_error() == Some(libc::ENOTSUP)
+    fs::why(e) == Some(Why::CantDo)
 }
 
 /// Where a copy that lands `item` is noted in staging: the new file's volume and inode, written
@@ -958,7 +941,7 @@ fn land_by_copy(plan: &Plan, item: &Item, at: &Path, new: &Path, trash: &Trash) 
     let note = landing_note(plan, item);
     drop(std::fs::OpenOptions::new().write(true).create_new(true).open(&note)?);
     let made = |dst: &std::fs::File| {
-        let m = Ino::of(&dst.metadata()?);
+        let m = Ino::of(&fs::opened(dst)?);
         let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(&note)?;
         file.write_all(format!("{}:{}", m.dev, m.ino).as_bytes())?;
         file.sync_all()
@@ -1053,21 +1036,18 @@ fn clear(plan: &Plan, item: &Item, trash: &Trash, trashed: &mut Vec<(PathBuf, Op
 
 /// Renames `from` to `to` only if nothing is at `to`, as an error the system gives.
 fn rename_excl(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(std::io::Error::other);
-    let (from, to) = (c(from)?, c(to)?);
     #[cfg(test)]
     if tests::NO_EXCLUSIVE_RENAME.load(Ordering::SeqCst) {
         return Err(std::io::Error::from_raw_os_error(libc::ENOTSUP));
     }
-    crate::platform::rename_excl(&from, &to)
+    crate::platform::rename_excl(from, to)
 }
 
 /// Moves the file at `from` to `to` only if nothing is at `to`: renamed, or across drives copied
 /// (holes stay holes) and then `file`, the one at `from`, removed ([`erase`]).
 fn take_place(from: &Path, file: Ino, to: &Path, trash: &Trash) -> Result<(), String> {
     match rename_excl(from, to) {
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {}
+        Err(e) if fs::why(&e) == Some(Why::OtherDrive) => {}
         done => return done.map_err(|e| e.to_string()),
     }
     match copy(from, to, &mut |_| {}, &AtomicBool::new(false), &|| true) {
