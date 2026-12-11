@@ -18,8 +18,7 @@ pub fn ipv4_only() -> bool {
 }
 
 fn pick(ipv6_works: bool) -> IpAddr {
-    let _ = (ipv6_works, Ipv4Addr::UNSPECIFIED);
-    Ipv6Addr::UNSPECIFIED.into()
+    if ipv6_works { Ipv6Addr::UNSPECIFIED.into() } else { Ipv4Addr::UNSPECIFIED.into() }
 }
 
 #[cfg(test)]
