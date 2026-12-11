@@ -143,11 +143,39 @@ librqbit writes each 16 KiB chunk as it arrives (`pwrite64` of 16,384 bytes, 190
 
 **Fix (our fork):** keep a piece's chunks in memory and write the piece once, hashed as it's assembled; no read-back. This moves where a crash loses data from a chunk to a piece, so check it against [ADR 0014](../adr/0014-surprises-stop-check-decides.md) and what the engine assumes librqbit has written first. **Gain:** ≈30% of a slow download's CPU on btrfs; unknown on APFS, so measure on macOS before deciding.
 
+**Measured on the Mac, not built ([#934](https://github.com/HugeLetters/phantom/issues/934)), 2026-12-11:** the gain is small, and pieces of 16 MiB lose as much as they gain. A prototype in the fork, a release build of librqbit alone (not Phantom's service) on the M3, downloaded 1 GiB of random bytes over loopback from 4 local peers; CPU is the downloading process's own, 2 or 3 runs each, with other agents' builds at the same time (load 10–18), so the milliseconds vary by a third between runs and the instructions by a few percent.
+
+| | CPU as now | one write, hashed as it arrives | instructions per MiB |
+|---|---|---|---|
+| 2 MiB/s, 1 MiB pieces | 4.0–5.0% of a core | 3.3–3.5% | 18.9 M → 17.2 M |
+| 43 MiB/s, 1 MiB pieces | 24–31% | 21–26% | 13.8 M → 11.5 M |
+| 43 MiB/s, 16 MiB pieces | 18–28% | 23–31% | 13.9 M → 11.7 M |
+| full speed, 1 MiB pieces | 3.0–3.3 ms per MiB | 2.3–2.7 ms | 10.9 M → 8.7 M |
+| full speed, 16 MiB pieces | 3.2–3.4 ms per MiB | 2.6 ms | 12.2 M → 11.0 M |
+
+- **The ceiling is low.** Writing nothing at all used 2.1–2.3 ms per MiB at full speed, about 1 ms less than now: that's all the disk costs on APFS. One write saves 0.5–0.7 ms of it, 2–3% of a core at 43 MiB/s. Most of the rest is the network.
+- **Hashing as chunks arrive, still written 16 KiB at a time,** needs no memory, and saved nothing measurable: the read-back comes from the page cache.
+- **Memory:** a peer fills a piece of its own, so 4 peers on 16 MiB pieces held 64 MiB, and 100 would hold 1.6 GB. It needs a budget (say 32 MiB for the session), and a piece that doesn't fit is written as now: both ways, and the choice between them, stay in the code.
+- **Slower with 16 MiB pieces:** at full speed it took 3.2–3.6 s, not 2.0–3.2 s. macOS wrote all of it out at once (1,016 MiB counted as written by the time it ended, against 1 MiB as now).
+- **Pause and stuck drives:** a pause waits 2 s for a write under way (#1136). 16 MiB on a drive at 5 MB/s takes 3 s, so a slow drive would count as one that doesn't answer, unless the piece is written in parts.
+- **What a crash loses doesn't change:** a piece not yet hashed isn't counted today either. A start reads which pieces it has from the `.bitv`, and chunks short of a piece are got again; so are a pause's. Streaming reads only pieces it has, and a piece that doesn't hash would reach no file.
+
+What it would take, about 200 lines in the fork by estimate: a buffer per piece being downloaded, within the budget; as the last chunk comes, hash it and write it in 1 MiB parts while it's still marked as hashing, then count it; drop the buffer when its piece goes back to the queue (a peer gone, a pause, a bad hash).
+
 ### 8. Choosing a piece walks every piece of the file
 
 `ChunkTracker::iter_queued_pieces` builds the order (first piece, last piece, the rest) for each file from scratch and filters the whole range each time a peer reserves its next piece, collecting into a `Vec` ([librqbit `chunk_tracker.rs:236-249`](https://github.com/HugeLetters/rqbit/blob/269284803431aada3eb5b49204d1914eddb6d59a/crates/librqbit/src/chunk_tracker.rs#L236-L249), [`file_info.rs:15-26`](https://github.com/HugeLetters/rqbit/blob/269284803431aada3eb5b49204d1914eddb6d59a/crates/librqbit/src/file_info.rs#L15-L26)). On the 5.9 GiB ISO this was the top user-space symbol: 5.6% of all samples, plus 1.5% in the `Vec<ValidPieceIndex>` collect.
 
 **Fix (our fork):** keep a cursor per file past the pieces already had or reserved, or a set of queued pieces, and don't allocate per reservation. **Gain:** ≈7% of a fast download's CPU; next to nothing for a slow one.
+
+**Fixed ([#935](https://github.com/HugeLetters/phantom/issues/935)), 2026-12-11:** the fork stops at the first piece the peer has instead of collecting them all, and skips eight pieces at a time where none is queued. No cursor, so nothing to keep in step with priorities, selection or streams. One choice in a file of 23,600 pieces (the 5.9 GiB ISO at 256 KiB), on the laptop, release build, mean of 1,000 (load 4–10):
+
+| Pieces already had | before | after | a peer that has none of those queued: before | after |
+|---|---|---|---|---|
+| 0 | 150 µs | 0.01 µs | 148 µs | 32 µs |
+| 1,000 | 142 µs | 0.15 µs | 143 µs | 37 µs |
+| 12,000 | 91 µs | 1.5 µs | 93 µs | 17 µs |
+| 23,000 | 46 µs | 2.7 µs | 43 µs | 3.6 µs |
 
 ### 9. No release profile: no LTO, symbols kept
 
