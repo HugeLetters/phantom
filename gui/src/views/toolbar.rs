@@ -13,11 +13,10 @@
 //! the field, Add and Add file… keep their order. The layout reads nothing else of the OS.
 
 use client::display;
-use rune::{El, FileDialogOptions, Tx, row};
+use rune::{El, row};
 
 use crate::commands::InApp;
-use crate::model::{AddNote, Phantom, add_files, link_problem, submit_url};
-use crate::notice::Notice;
+use crate::model::{AddNote, Phantom, add_torrent_file, link_problem, submit_url};
 use crate::platform::band::{Ends, Side};
 use crate::ui::{BandSide, Ui};
 
@@ -160,16 +159,4 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         // The right side takes what rounding leaves, so it ends where the band's end begins.
         .child(free("band-right", BandSide::Right, right).grow(1.0))
         .children(menu_right)
-}
-
-/// Add file…: picks a .torrent file and adds it.
-pub fn add_torrent_file(_: &mut Phantom, tx: &mut Tx) {
-    let options = FileDialogOptions { title: "Add torrent file".into(), ..Default::default() }.filter("Torrent", &["torrent"]);
-    tx.open_file(options, |s: &mut Phantom, result, _| match result {
-        Ok(Some(path)) => add_files(s, &[path]),
-        Ok(None) => {}
-        Err(e) => s
-            .bar
-            .tell(Notice::error(client::display::settings::cant_ask_for_file()).with_text(client::display::sentence(&format!("{e:#}")))),
-    });
 }

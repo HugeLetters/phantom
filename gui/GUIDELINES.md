@@ -13,7 +13,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   acting (Edit…, Save as…, Add…, Move to…), never one that acts at once (Apply, Delete). Enforced:
   `an_ellipsis_ends_only_a_command_that_asks_first` in `gui/src/commands.rs`.
 - **US spelling:** "color", "gray", "behavior".
-- **Case:** menu titles in title case; buttons and the window's own menus in sentence case.
+- **Case:** sentence case in our menus and buttons, except the names the glossary gives a command
+  ("Move to Trash", "Zoom In…", "Copy Magnet Link"); an Undo's title keeps those names too ("Undo
+  Move of Files of Album").
 - **Undo titles keep "Change …":** a setting's is "Undo Port Change" (`display::undo::undo_change`); a
   Look Preset's names the act ("Undo Apply Evening", `display::undo::undo_named`). Titles are built in
   `menu_title` (`gui/src/changes/mod.rs`).
@@ -210,7 +212,6 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 
 - **Every command is declared once**, in `gui/src/commands.rs`; the menu bar, the menus, the palette,
   tooltips and keys read that declaration.
-- **Recent comes first** when nothing is typed (`RECENT` in `model/palette.rs`).
-  *The code differs:* Recent holds 3 entries, not 10.
+- **Recent comes first** when nothing is typed, and holds 3 entries (`RECENT` in `model/palette.rs`).
 - **Ten rows show at a time** (`VISIBLE_ROWS` in `ui/palette.rs`); the rest scroll.
   *The code differs:* ten is the panel's height, not a cap on the entries.

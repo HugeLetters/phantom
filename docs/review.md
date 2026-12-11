@@ -70,7 +70,7 @@ The record (`service/src/engine/store.rs`, [ADR 0012](adr/0012-the-record-in-a-d
   `client` handle it, with a test through `client` (ARCHITECTURE.md, *Rules*)? A message one
   side ignores is a finding.
 - **Typed reasons, wording in `client`.** The service sends a reason as data; the sentence is in
-  `client/src/display.rs`, shared by the CLI and the GUI. A sentence in the service, or in only
+  `client/src/display/`, shared by the CLI and the GUI. A sentence in the service, or in only
   one client, is a finding.
 - **The fake follows shared code.** `gui/src/service/memory.rs` fakes only mechanics (where data
   lives, IO, time). A decision it makes itself (what an action does now, what's refused, what
