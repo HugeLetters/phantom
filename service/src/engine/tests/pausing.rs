@@ -33,7 +33,7 @@ async fn finishes(ends_first: bool) {
         let seen = seen.clone();
         async move {
             while snapshots.changed().await.is_ok() {
-                let row = snapshots.borrow_and_update().for_client(&[], &[], None).torrents.iter().find(|t| t.id == id).cloned();
+                let row = snapshots.borrow_and_update().for_client(&[], &[], None, &[]).torrents.iter().find(|t| t.id == id).cloned();
                 let row = row.expect("it's listed throughout");
                 seen.lock().unwrap().push((row.status, row.content.unwrap().progress_bytes.unwrap_or(0)));
             }

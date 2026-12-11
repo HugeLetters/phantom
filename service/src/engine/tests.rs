@@ -6085,7 +6085,7 @@ async fn engine_probing_the_default_folder(dir: &Path, probe: super::default_fol
 
 fn default_unavailable(engine: &Engine) -> Option<proto::Unavailable> {
     // What a client gets, which is what the protocol carries.
-    engine.snapshot.borrow().for_client(&[], &[], None).default_destination_unavailable
+    engine.snapshot.borrow().for_client(&[], &[], None, &[]).default_destination_unavailable
 }
 
 /// Every snapshot says while it's hard to reach, and why; a connection in doesn't make one (#9).
@@ -6096,7 +6096,7 @@ async fn hard_to_reach_shows_in_the_snapshots_while_it_is() {
     let engine = engine_with_trash(dir.path(), SIZE_CHECK_EVERY, trash).await;
     let (reach, told) = tokio::sync::watch::channel(proto::Reach::Unknown);
     tokio::spawn(super::tell_hard_to_reach(told, engine.actor.downgrade()));
-    let said = || engine.snapshot.borrow().for_client(&[], &[], None).hard_to_reach;
+    let said = || engine.snapshot.borrow().for_client(&[], &[], None, &[]).hard_to_reach;
 
     let cause = proto::HardToReach::NoRouter;
     reach.send_replace(proto::Reach::Hard { cause });

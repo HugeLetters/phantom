@@ -808,7 +808,8 @@ impl Store {
                 Ok(saved) => saved,
                 Err(e) => {
                     warn!(hash, error = %e, "a torrent's record can't be read: left out of the list, and kept as it is");
-                    let name = serde_json::from_str::<serde_json::Value>(&json).ok().and_then(|v| Some(v.get("name")?.as_str()?.to_owned()));
+                    let name =
+                        serde_json::from_str::<serde_json::Value>(&json).ok().and_then(|v| Some(v.get("name")?.as_str()?.to_owned()));
                     unreadable_records.push(name.filter(|n| !n.is_empty()));
                     continue;
                 }

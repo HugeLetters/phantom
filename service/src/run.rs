@@ -691,13 +691,12 @@ async fn stream_snapshots(
     // What it last sent: (epoch, version, watching, settings at). `None`: send whatever is latest.
     let mut sent = None;
     loop {
-        let mut snapshot =
-            published.borrow_and_update().for_client(
-                &watching,
-                &service.reset,
-                service.records_set_aside.get().and_then(Option::as_deref),
-                service.records_unreadable.get().map_or(&[], Vec::as_slice),
-            );
+        let mut snapshot = published.borrow_and_update().for_client(
+            &watching,
+            &service.reset,
+            service.records_set_aside.get().and_then(Option::as_deref),
+            service.records_unreadable.get().map_or(&[], Vec::as_slice),
+        );
         configured.mark_unchanged();
         snapshot.settings = service.configured_now();
         // Not one it has: e.g. woken by another client connecting.
@@ -876,7 +875,6 @@ mod set_tests {
             reset: Vec::new(),
             records_set_aside: std::sync::OnceLock::new(),
             records_unreadable: std::sync::OnceLock::new(),
-        records_unreadable: std::sync::OnceLock::new(),
             events,
             lifetime,
             build_id: String::new(),
@@ -952,7 +950,6 @@ mod set_tests {
             reset: Vec::new(),
             records_set_aside: std::sync::OnceLock::new(),
             records_unreadable: std::sync::OnceLock::new(),
-        records_unreadable: std::sync::OnceLock::new(),
             events,
             lifetime: published,
             build_id: String::new(),
