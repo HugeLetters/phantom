@@ -395,6 +395,47 @@ async fn an_off_file_written_just_before_its_read_started_is_read_again() {
     engine.stop().await;
 }
 
+/// #1121: a read of a file set Off that's still going when its torrent is removed and ⌘Z brings it back is
+/// the only one of the file: a second would make the stub anew under the torrent that uses it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_of_an_off_file_that_outlives_a_remove_and_its_undo_is_the_only_one() {
+    let dir = temp();
+    let seeded = dir.path().join("seed/pack");
+    std::fs::create_dir_all(&seeded).unwrap();
+    let readme = bytes(41 * 1024, 7);
+    std::fs::write(seeded.join("README.txt"), &readme).unwrap();
+    std::fs::write(seeded.join("chapter1.txt"), bytes(41 * 1024, 9)).unwrap();
+    let (_seeder, torrent, _, _) = super::seed(dir.path(), &seeded, PIECE as u32).await;
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let index = index_of(&engine, id, "README.txt").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![index], priority: Priority::Off }).await.unwrap();
+    settled(&engine).await;
+    let first = engine.inspect(|a| a.hooks.off_reads.clone()).await;
+    let _opens = Opens(first.clone());
+    first.hold(true);
+    // Its part of the piece it shares, edited: its first two pieces stay the torrent's.
+    let mut edited = readme.clone();
+    edited[40 * 1024..].fill(b'x');
+    std::fs::write(file(dir.path(), "README.txt"), &edited).unwrap();
+    assert!(eventually(20, || first.waiting()).await, "never read");
+    // A second read of the file would wait here.
+    let second = std::sync::Arc::new(super::super::files::Gate::default());
+    second.hold(true);
+    let _opens_too = Opens(second.clone());
+    let gate = second.clone();
+    engine.inspect(move |a| a.hooks.off_reads = gate).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    engine.undo().await.unwrap();
+    // The size checks that follow the undo are what would start it.
+    size_checks(&engine, 3).await;
+    assert!(!second.waiting(), "a second read of the file began while the first went on");
+    first.hold(false);
+    until_stubbed(&engine, id, index).await;
+    engine.stop().await;
+}
+
 /// #10: High and Low order what's downloaded and nothing else. Whatever the others are set to, through a
 /// Check and a restart, the person's file at an Off file's path isn't written, its part of the piece it
 /// shares goes into its stub, and the files librqbit gets stay the same; only setting that file itself High
