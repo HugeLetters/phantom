@@ -155,7 +155,8 @@ fn resolved(path: &Path, stop: impl Fn(&Path) -> bool, link: impl Fn(&Path) -> O
         }
         let here = at.join(part);
         stopped = stopped || stop(&here);
-        match Some(&here).filter(|_| !stopped && links > 0).and_then(|here| link(here)) {
+        let to = if stopped || links == 0 { None } else { link(&here) };
+        match to {
             Some(to) => {
                 links -= 1;
                 // An absolute link starts from its own `/`, which `join` keeps.
