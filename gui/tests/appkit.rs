@@ -446,7 +446,7 @@ mod macos {
         let dir = tempfile::tempdir().unwrap();
         let url = proto::StreamUrl::new("http://127.0.0.1:9/0/Film.mkv".into());
         for kind in [Kind::Iina, Kind::Http] {
-            assert!(!play(&Player { kind, app: dir.path().join("Gone.app") }, &url), "{kind:?}");
+            assert!(play(&Player { kind, app: dir.path().join("Gone.app"), command: Vec::new() }, &url).is_err(), "{kind:?}");
         }
     }
 
