@@ -464,14 +464,17 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     for d in [&seeded, &pack] {
         std::fs::create_dir_all(d).unwrap();
     }
-    // Its first piece is its own; the rest of it shares one with chapter1.txt.
     let (readme, chapter) = (bytes(PIECE + 9 * 1024, 7), bytes(41 * 1024, 9));
     std::fs::write(seeded.join("README.txt"), &readme).unwrap();
     std::fs::write(seeded.join("chapter1.txt"), &chapter).unwrap();
-    // Half downloaded: its part of that one isn't there yet.
-    let half = [&readme[..PIECE], &[0; 9 * 1024]].concat();
-    std::fs::write(pack.join("README.txt"), &half).unwrap();
     let (_seeder, torrent, _, port) = super::seed(dir.path(), &seeded, PIECE as u32).await;
+    // On disk but for its part of the piece it shares with chapter1.txt, not downloaded yet: a folder's
+    // files get no order of the test's.
+    let at = |name: &[u8]| torrent.windows(name.len()).position(|w| w == name).unwrap();
+    let shared = if at(b"README.txt") < at(b"chapter1.txt") { PIECE..readme.len() } else { 0..SLIVER };
+    let mut half = readme.clone();
+    half[shared.clone()].fill(0);
+    std::fs::write(pack.join("README.txt"), &half).unwrap();
     let open = Arc::new(tokio::sync::Notify::new());
     let announce = tracker_once(open.clone(), port).await;
     let info = torrent.windows(6).position(|w| w == b"4:info").unwrap();
@@ -502,7 +505,8 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     settled(&engine).await;
     assert!(!pack.join("README.txt").exists(), "nor later");
     let hash = find(&engine, id).await.info_hash;
-    until_sliver(&stub(dir.path(), &hash), &readme[PIECE..]).await;
+    let stub = std::fs::read(stub(dir.path(), &hash)).unwrap();
+    assert!(stub[shared.clone()] == readme[shared], "got again, into its stub");
     assert_eq!(trashed(dir.path()), [half]);
     engine.undo().await.unwrap();
     settled(&engine).await;
