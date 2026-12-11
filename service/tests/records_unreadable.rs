@@ -17,6 +17,7 @@ fn torrents_whose_record_cant_be_read_are_reported_by_name_once_and_their_rows_k
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
     client.shutdown().unwrap();
     client.wait_closed().unwrap();
+    fake::exited();
     let files = dir.path().join("downloads").join("Album");
     std::fs::create_dir_all(&files).unwrap();
     std::fs::write(files.join("a.flac"), b"the person's bytes").unwrap();
@@ -42,6 +43,7 @@ fn torrents_whose_record_cant_be_read_are_reported_by_name_once_and_their_rows_k
         }
         client.shutdown().unwrap();
         client.wait_closed().unwrap();
+        fake::exited();
     }
 
     assert_eq!(std::fs::read(files.join("a.flac")).unwrap(), b"the person's bytes");
