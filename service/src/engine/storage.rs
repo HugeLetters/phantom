@@ -67,8 +67,8 @@ pub(super) struct Torrent {
     pub(super) changes: RwLock<()>,
     /// Its open files, which every storage of it has a handle of.
     pub(super) slots: Arc<Slots>,
-    /// The files it gets now (every one not Off); `None`: all of them. As it was added, then as the actor
-    /// says ([`Storage::gets`]): librqbit's storage outlives a priority change.
+    /// The files it gets now (every one not Off), as [`Storage::gets`] says; `None`: all of them. Not a
+    /// storage's own: one outlives a priority change.
     normal: RwLock<Option<BTreeSet<usize>>>,
     /// What its storage kept of what it read and wrote since it was last opened.
     shown: Mutex<Shown>,
@@ -78,10 +78,6 @@ impl Torrent {
     fn is_off(&self, index: usize) -> bool {
         let normal = self.normal.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         normal.as_ref().is_some_and(|normal| !normal.contains(&index))
-    }
-
-    fn gets(&self, normal: Option<BTreeSet<usize>>) {
-        *self.normal.write().unwrap_or_else(std::sync::PoisonError::into_inner) = normal;
     }
 }
 
@@ -348,9 +344,10 @@ impl Storage {
     }
 
     /// Torrent `info_hash` gets the files `normal` from now on: the rest, set Off, aren't made at their
-    /// paths (rule 6), whatever its storage was made with.
+    /// paths (rule 6). Before each add of it, and as its priorities change.
     pub(super) fn gets(&self, info_hash: &str, normal: BTreeSet<usize>) {
-        self.torrent(info_hash).gets(Some(normal));
+        let torrent = self.torrent(info_hash);
+        *torrent.normal.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(normal);
     }
 
     /// The files Phantom made of torrent `info_hash` since this was last asked, by index: to be noted
@@ -396,14 +393,12 @@ impl Storage {
 
     /// librqbit's storage of torrent `info_hash`'s files, laid out as `layout`, in `destination`.
     pub(super) fn files(&self, info_hash: &str, layout: Layout, destination: PathBuf) -> Files {
-        let torrent = self.torrent(info_hash);
-        torrent.gets(layout.normal.as_deref().cloned());
         Files {
             layout,
             destination,
             files: Handle::default(),
             lens: Arc::default(),
-            torrent,
+            torrent: self.torrent(info_hash),
             #[cfg(test)]
             hook: self.hook.clone(),
             #[cfg(test)]
@@ -437,13 +432,11 @@ fn unlinked(opened: &Opened) -> bool {
     }
 }
 
-/// Where a torrent's files go and which it gets.
+/// Where a torrent's files go.
 #[derive(Clone)]
 pub struct Layout {
     /// librqbit's output folder: the destination, or the torrent's own folder in it.
     folder: PathBuf,
-    /// The files it gets as it's added ([`Torrent::normal`] from then on); `None`: all of them.
-    normal: Option<Arc<BTreeSet<usize>>>,
     /// Each file's path, by librqbit's index, whatever librqbit calls it: as the record has it
     /// ([`super::store::Record::paths`]: a torrent of one file renamed (#331), a file placed (#358), a
     /// stub). None given: as the info names it, in `folder`.
@@ -454,8 +447,8 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(folder: PathBuf, normal: Option<&[usize]>) -> Self {
-        Self { folder, normal: normal.map(|n| Arc::new(n.iter().copied().collect())), paths: Arc::default(), stubbed: Arc::default() }
+    pub fn new(folder: PathBuf) -> Self {
+        Self { folder, paths: Arc::default(), stubbed: Arc::default() }
     }
 
     /// Its files at `paths`, by index, those `stubbed` at their stubs.
@@ -539,7 +532,10 @@ impl Files {
         }
         // A file set Off is never made at its own path (rule 6): only at its stub, once it's stubbed.
         if (self.torrent.is_off(index) && !self.layout.is_stubbed(index)) || !self.made(index)? {
-            return self.files.read(index, |_, _| self.keep(index, offset, bufs));
+            return self.files.read(index, |_, opened| match opened {
+                Opened::HandedOn => bail!("file {index} was handed on"),
+                Opened::Open(_) | Opened::Closed(_) => self.keep(index, offset, bufs),
+            });
         }
         self.files.read(index, |_, opened| match opened {
             Opened::Open(f) => Ok(write_at(f, offset, bufs)?),
@@ -901,7 +897,7 @@ mod tests {
 
     /// Storage of one file at `path`, opened, of torrent "t".
     fn storage(store: &Storage, dir: &Path, path: &Path) -> Files {
-        let mut files = store.files("t", Layout::new(dir.to_owned(), None), dir.to_owned());
+        let mut files = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open(path, false).unwrap()))]);
         files
     }
@@ -915,7 +911,7 @@ mod tests {
 
     /// #376: storage of one file at `path`, which isn't there, set Off.
     fn absent(store: &Storage, dir: &Path, path: &Path) -> Files {
-        let mut files = store.files("t", Layout::new(dir.to_owned(), None), dir.to_owned());
+        let mut files = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Closed(None))]);
         files
     }
@@ -930,7 +926,7 @@ mod tests {
         let (store, trash) = (kept(dir.path()), bin(dir.path()));
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         files.pwrite_all(0, 0, &[7; 10]).unwrap();
         store.gets("t", BTreeSet::new());
@@ -962,7 +958,7 @@ mod tests {
         let (store, trash) = (kept(dir.path()), bin(dir.path()));
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap()))]);
         let late = files.take().unwrap();
         let away = take(&store, &trash, dir.path(), &path).to.unwrap();
@@ -983,7 +979,8 @@ mod tests {
         let store = kept(&data);
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = store.files("t", Layout::new(dir.path().to_owned(), Some(&[])), dir.path().to_owned());
+        store.gets("t", BTreeSet::new());
+        let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         let mode = std::fs::metadata(&data).unwrap().permissions();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
@@ -1003,7 +1000,7 @@ mod tests {
         let store = kept(&dir.path().join("data"));
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
-        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap())))]);
         *store.torrent("t").shown.lock().unwrap() =
             Shown { piece_length: 16, pieces: 7, starts: vec![0], lent: BTreeMap::new(), marks: Marks::default() };
@@ -1024,7 +1021,10 @@ mod tests {
     /// Storage of `files` (each opened for reading, closed if `kept`; its path and the length the
     /// torrent says it has), of torrent "t" with pieces of `piece_length`, its marks as `init` makes them.
     fn marked(store: &Storage, dir: &Path, piece_length: u64, files: &[(&Path, u64)], kept: bool) -> Files {
-        let mut storage = store.files("t", Layout::new(dir.to_owned(), if kept { Some(&[]) } else { None }), dir.to_owned());
+        if kept {
+            store.gets("t", BTreeSet::new());
+        }
+        let mut storage = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
         let opened = |path: &Path| match std::fs::File::open(path) {
             Ok(file) if kept => Opened::Closed(Some(file)),
             Ok(file) => Opened::Open(file),
@@ -1219,7 +1219,7 @@ mod tests {
             let gate = gate.clone();
             move |at| if at == At::Length { gate.wait() } else { Default::default() }
         }));
-        let mut files = store.files("t", Layout::new(dir.path().to_owned(), None), dir.path().to_owned());
+        let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store
             .torrent("t")
             .slots

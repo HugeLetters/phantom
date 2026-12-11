@@ -396,19 +396,11 @@ impl Guard {
         &self.storage
     }
 
-    /// For one add of a torrent into `destination`, its files in librqbit's output `folder`, getting
-    /// the `normal` files, as librqbit's `only_files`; each file at its path in `paths`, by index
+    /// For one add of a torrent into `destination`, its files in librqbit's output `folder`; each file at its path in `paths`, by index
     /// ([`Record::paths`](super::store::Record::paths): renamed, placed or stubbed), those `stubbed` at their
     /// stubs (rule 6).
-    pub fn for_add(
-        &self,
-        destination: AbsolutePath,
-        folder: PathBuf,
-        normal: &[usize],
-        paths: Vec<PathBuf>,
-        stubbed: BTreeSet<usize>,
-    ) -> Self {
-        Self { layout: Some((destination, Layout::new(folder, Some(normal)).at_paths(paths, stubbed))), ..self.clone() }
+    pub fn for_add(&self, destination: AbsolutePath, folder: PathBuf, paths: Vec<PathBuf>, stubbed: BTreeSet<usize>) -> Self {
+        Self { layout: Some((destination, Layout::new(folder).at_paths(paths, stubbed))), ..self.clone() }
     }
 
     /// Whether librqbit's storage for the torrent touches nothing (`true`) or its files. The

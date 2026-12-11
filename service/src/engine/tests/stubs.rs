@@ -501,7 +501,10 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     assert!(!pack.join("README.txt").exists(), "nor later");
     let hash = find(&engine, id).await.info_hash;
     until_sliver(&stub(dir.path(), &hash), &[]).await;
-    assert_eq!(trashed(dir.path()), [readme]);
+    assert_eq!(trashed(dir.path()).as_slice(), std::slice::from_ref(&readme));
     engine.undo().await.unwrap();
+    settled(&engine).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(pack.join("README.txt")).unwrap() == readme, "back, as it went");
     engine.stop().await;
 }

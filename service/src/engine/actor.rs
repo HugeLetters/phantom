@@ -1762,7 +1762,8 @@ impl Actor {
         let folder = record.output_folder().context("a torrent with info has its folder")?;
         // Its folder and priorities known, the files set Off aren't made (#67).
         let normal: Vec<usize> = record.normal().into_iter().collect();
-        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), &normal, record.paths(), record.stubs.clone());
+        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), record.paths(), record.stubs.clone());
+        self.guard.storage().gets(&record.info_hash, record.normal());
         let opts = AddTorrentOptions {
             paused: true,
             overwrite: true,
@@ -3261,10 +3262,11 @@ pub(super) async fn add_from(
     // Before librqbit's add, which starts its check: what the notes of the files it ends up noting keep
     // (rule 10).
     let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
-    let all: Vec<usize> = (0..listed.info.iter_file_lengths().count()).collect();
+    let all = (0..listed.info.iter_file_lengths().count()).collect();
+    guard.storage().gets(&listed.info_hash.as_string(), all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
-    let storage = guard.for_add(destination, output_folder.clone(), &all, paths, BTreeSet::new());
+    let storage = guard.for_add(destination, output_folder.clone(), paths, BTreeSet::new());
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
         paused: true,
