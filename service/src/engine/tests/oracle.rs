@@ -1174,7 +1174,10 @@ impl World {
             Do::Move { .. } | Do::Rename | Do::RenameAnswered { .. } => {
                 super::super::trash::hold(&self.trash, held);
                 let gate = held.then(|| self.trash.clone());
-                let hold = super::super::actor::moving::Hold { gate: gate.clone(), finish_gate: gate, ..Default::default() };
+                // As to another drive, when the person edits a file meanwhile: its original goes at the end
+                // (rule 8). Only with no other file of theirs, whose copy the Move would carry.
+                let copies = matches!(meanwhile, Some(By::Put { kind: Kind::Edit, .. })) && self.theirs.is_empty();
+                let hold = super::super::actor::moving::Hold { gate: gate.clone(), finish_gate: gate, copies, ..Default::default() };
                 self.engine().inspect(move |a| a.hooks.move_hold = hold).await;
             }
             _ => self.gate.hold(held),
@@ -1680,6 +1683,8 @@ fn in_the_way() -> impl Strategy<Value = Vec<Step>> {
     prop_oneof![
         (any::<bool>(), file_at(), kind())
             .prop_map(|(replace, file, kind)| vec![Step::During(Do::Move { replace }, By::PutAtTarget { file, kind }), Step::Settle]),
+        // A file edited in place as a Move copies it.
+        file_at().prop_map(|file| vec![Step::During(Do::Move { replace: false }, By::Put { file, kind: Kind::Edit }), Step::Settle]),
         (any::<bool>(), file_at(), kind()).prop_map(|(all, file, kind)| {
             let taken = if all { Do::Delete } else { Do::TrashFile { file } };
             vec![Step::Do(taken), Step::During(Do::Undo, By::Put { file, kind }), Step::Settle]
@@ -1866,6 +1871,8 @@ closed! {
         [put(Edit), Step::Settle, Step::Do(Do::Move { replace: false }), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_then_an_undone_remove_leaves_the_edit: "#910", Whole, true,
         [put(Edit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
+    an_edit_while_a_move_copies_it_is_kept: "rule 8: the Move erased the original", Whole, true,
+        [Step::During(Do::Move { replace: false }, By::Put { file: 0, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
     // A Move of a torrent whose files don't match takes only its own: the person's stays where it is (#374, decided).
     a_move_never_relocates_a_file_that_isnt_its_own: "#374: decided", Whole, true,
         [put(Same), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Move { replace: false })];

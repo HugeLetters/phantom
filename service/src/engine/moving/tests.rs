@@ -252,7 +252,7 @@ cases::proptest! {
             && !stopped
             && c.during.is_none()
         {
-            prop_assert!(matches!(&staged, Ok(found) if found.iter().all(|(i, _)| *i != n)), "a source gone: {staged:?}");
+            prop_assert!(matches!(&staged, Ok(found) if found.iter().all(|(i, ..)| *i != n)), "a source gone: {staged:?}");
         } else if deleted_staged.get() && !stopped && !source_gone.get() {
             prop_assert!(matches!(staged, Err(Stop::Failed(NotMoved::CopyGone { .. }))), "a staged file deleted: {staged:?}");
         }
@@ -577,7 +577,7 @@ fn a_file_put_in_place_of_an_original_before_its_turn_is_left_where_it_is() {
         let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| true);
         // The person's now (rule 7): not carried, and nothing rolls back.
         let staged = staged.unwrap_or_else(|e| panic!("renames {renames}: {e:?}"));
-        assert!(staged.iter().all(|(i, _)| plan.items.iter().find(|it| it.index == *i).is_some_and(|it| plan.from.join(&it.path) != old)));
+        assert!(staged.iter().all(|(i, ..)| plan.items.iter().find(|it| it.index == *i).is_some_and(|it| plan.from.join(&it.path) != old)));
         assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default(), "renames {renames}");
         assert_eq!(std::fs::read(&old).unwrap(), mine, "renames {renames}: the person's, where they put it");
         assert!(all_bytes(&trash_dir).is_empty(), "renames {renames}: nothing in the Trash");
@@ -791,7 +791,7 @@ fn a_landing_by_copy_never_overwrites_what_is_at_the_new_path() {
     std::fs::create_dir_all(plan.to.join("t")).unwrap();
     std::fs::write(plan.to.join("t/a.bin"), b"mine").unwrap();
     let item = plan.items.iter().find(|i| i.index == 0).unwrap();
-    let e = land_by_copy(&plan, item, &plan.staged(item), &plan.arrival(item)).unwrap_err();
+    let e = land_by_copy(&plan, item, &plan.staged(item), &plan.arrival(item), &trash).unwrap_err();
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert_eq!(e.raw_os_error(), Some(libc::EEXIST));
     assert!(matches!(not_moved(&e, &plan.to, &plan.arrival(item)), NotMoved::Taken { .. }));
@@ -819,33 +819,33 @@ fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not
         let m = ino(&new).unwrap();
         std::fs::write(&note, format!("{}:{}", m.dev, m.ino)).unwrap();
     };
-    cut_short(b"part");
+    cut_short(&bytes(0)[..5]);
     // A start lands it again: the partial is gone, the copy whole.
     NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
     land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     assert!(holds(&new, &bytes(0)), "the partial went, the copy is whole");
-    drop_landing(&plan, item);
+    drop_landing(&plan, item, &trash);
 
     // Noted before the file was made: an empty file there is Phantom's; one with bytes isn't.
     std::fs::write(&note, "").unwrap();
     std::fs::write(&new, b"").unwrap();
-    drop_landing(&plan, item);
+    drop_landing(&plan, item, &trash);
     assert!(!new.exists() && !note.exists());
     std::fs::write(&note, "").unwrap();
     std::fs::write(&new, b"theirs").unwrap();
-    drop_landing(&plan, item);
+    drop_landing(&plan, item, &trash);
     assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
     // A file another put in its place since is not the noted one.
     std::fs::write(&note, "1:2").unwrap();
-    drop_landing(&plan, item);
+    drop_landing(&plan, item, &trash);
     assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
     assert!(!note.exists());
     assert!(holds(&at, &bytes(0)), "the staged file is whole");
 
     // Put back by the restore: the copy goes, and the original is where it was.
     std::fs::remove_file(&new).unwrap();
-    cut_short(b"part");
+    cut_short(&bytes(0)[..5]);
     restore(&plan, &trash, &Progress::default());
     assert!(!new.exists() && !note.exists());
     assert!(holds(&plan.old(item), &bytes(0)));
@@ -905,13 +905,20 @@ fn an_exfat_volume_takes_a_move_and_never_overwrites() {
     let to = mount.join("dest");
     std::fs::create_dir(&to).unwrap();
     let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
+    // One last written before exFAT's first time, 1980: its copy there has another.
+    let old = std::fs::OpenOptions::new().write(true).open(local.join("t/c.bin")).unwrap();
+    old.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(5 * 365 * 24 * 3600)).unwrap();
     let mut plan = plan(&local, &to, None, "h", &files(), &BTreeSet::new(), None, true).unwrap();
     staged(&mut plan);
+    // Rule 8, its coarse clock too: one edited since its copy goes to the Trash, the rest are erased.
+    assert!(edit(&local.join("t/a.bin"), 0, How::InPlace));
     assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert_eq!(phantoms(&to), Vec::<PathBuf>::new(), "nothing staged is left");
     for (n, path) in files() {
         assert!(holds(&to.join(&path), &bytes(n)), "{path:?} moved to exFAT");
     }
     assert!(!local.join("t").exists());
+    assert_eq!(all_bytes(&dir.path().join("trash")), [edited(0, How::InPlace)]);
 
     // Something put at a new path before its turn stays, and the move goes back.
     let from = mount.join("src2");
@@ -932,4 +939,296 @@ fn an_exfat_volume_takes_a_move_and_never_overwrites() {
 #[cfg(target_os = "macos")]
 fn plan_for(from: &Path, to: &Path) -> Plan {
     plan(from, to, None, "h", &files(), &BTreeSet::new(), None, false).unwrap()
+}
+
+thread_local! {
+    /// Whether copies are on a drive that doesn't keep the time they're given.
+    pub(super) static IGNORES_TIMES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The files of `plan` at their old paths were last written an hour ago: a copy needn't wait.
+fn written_long_ago(plan: &Plan) {
+    for item in &plan.items {
+        let file = std::fs::OpenOptions::new().write(true).open(plan.old(item)).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
+    }
+}
+
+/// What a start finds of `plan` in its record.
+fn read_again(plan: &Plan) -> Plan {
+    serde_json::from_str(&serde_json::to_string(plan).unwrap()).unwrap()
+}
+
+/// The names of the files and folders under `dir` that Phantom made to work with.
+fn phantoms(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(".phantom-") {
+            found.push(e.path());
+        }
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            found.extend(phantoms(&e.path()));
+        }
+    }
+    found
+}
+
+/// When the person writes into a file of a move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum When {
+    /// After the copies' `n`th chunk.
+    Chunk(usize),
+    Staged,
+    /// After the `n`th file landed.
+    Landed(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum How {
+    InPlace,
+    /// Cut short, its first bytes others.
+    Shorter,
+    /// Another file renamed over it, as an editor saves.
+    Swapped,
+}
+
+/// What [`How`] makes of file `n`.
+fn edited(n: usize, how: How) -> Vec<u8> {
+    let mut b = bytes(n);
+    // None of its own byte there.
+    b[3] = !b[3];
+    if how == How::Shorter {
+        b.truncate(1000);
+    }
+    b
+}
+
+fn edit(path: &Path, n: usize, how: How) -> bool {
+    if !holds(path, &bytes(n)) {
+        return false;
+    }
+    match how {
+        How::InPlace | How::Shorter => std::fs::write(path, edited(n, how)).unwrap(),
+        How::Swapped => {
+            let aside = path.with_extension("saving");
+            std::fs::write(&aside, edited(n, how)).unwrap();
+            std::fs::rename(&aside, path).unwrap();
+        }
+    }
+    true
+}
+
+cases::proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(128),
+        ..ProptestConfig::default()
+    })]
+
+    /// Rule 8: what the person writes into a file as a Move carries it, at its old path or its new one,
+    /// is at one of those once the Move is over, or in the Trash, and nothing is hidden in either
+    /// destination. Whether it ends, is blocked (`blocked`), or crashes as it lands (`crash`), and
+    /// whether the Trash takes files or not. With nothing edited, nothing goes to the Trash.
+    #[test]
+    fn an_edit_made_while_a_move_runs_is_never_erased(
+        renames in any::<bool>(),
+        n in 0..3usize,
+        when in prop_oneof![
+            (1..7usize).prop_map(When::Chunk),
+            Just(When::Staged),
+            (1..4usize).prop_map(When::Landed),
+        ],
+        how in prop_oneof![2 => Just(How::InPlace), 1 => Just(How::Shorter), 1 => Just(How::Swapped)],
+        new in any::<bool>(),
+        blocked in any::<bool>(),
+        crash in proptest::option::weighted(0.3, 1..4usize),
+        refuses in any::<bool>(),
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, _, trash_dir) = set_up(dir.path(), None, None, renames);
+        let path = files()[n].1.clone();
+        let (old, at_new) = (plan.from.join(&path), plan.to.join(&path));
+        let at = if new { at_new.clone() } else { old.clone() };
+        let refusing = if refuses { vec![old.clone(), at_new.clone(), plan.staging.join(&path)] } else { Vec::new() };
+        let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
+        written_long_ago(&plan);
+        let did = std::cell::Cell::new(false);
+        let write = || if !did.get() { did.set(edit(&at, n, how)) };
+        let chunks = std::cell::Cell::new(0);
+        let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| {
+            chunks.set(chunks.get() + 1);
+            if when == When::Chunk(chunks.get()) {
+                write();
+            }
+            true
+        });
+        let mut over = false;
+        match staged {
+            Err(_) => drop(restore(&plan, &trash, &Progress::default())),
+            Ok(staged) => {
+                plan.staged_as(&staged);
+                if when == When::Staged {
+                    write();
+                }
+                if blocked {
+                    std::fs::create_dir_all(plan.to.join("t")).unwrap();
+                    std::fs::write(plan.to.join(&files()[2].1), b"theirs").unwrap();
+                }
+                let landed = std::cell::Cell::new(0);
+                let between = |_: &Path| {
+                    landed.set(landed.get() + 1);
+                    if when == When::Landed(landed.get()) {
+                        write();
+                    }
+                    crash != Some(landed.get())
+                };
+                let mut ended = land(&plan, &trash, &Progress::default(), &between);
+                if matches!(ended, Err(NotMoved::Interrupted)) {
+                    plan = read_again(&plan);
+                    ended = land(&plan, &trash, &Progress::default(), &|_| true);
+                }
+                match ended {
+                    Ok(_) => {
+                        over = true;
+                        drop(remove_old(&plan, &trash, &Progress::default()));
+                    }
+                    Err(_) => drop(restore(&plan, &trash, &Progress::default())),
+                }
+            }
+        }
+        let trashed = all_bytes(&trash_dir);
+        if did.get() {
+            let edited = edited(n, how);
+            // What a Move going back can't put in the Trash stays staged, told as a warning.
+            let kept = [&old, &at_new].into_iter().any(|p| holds(p, &edited))
+                || trashed.contains(&edited)
+                || (refuses && !over && holds(&plan.staging.join(&path), &edited));
+            prop_assert!(kept, "the person's edit of {:?} is erased or hidden", at);
+        } else {
+            prop_assert!(trashed.is_empty(), "nobody wrote anything, and {} files went to the Trash", trashed.len());
+            prop_assert!(!over || !plan.from.join("t").exists(), "something left behind");
+        }
+        if over {
+            prop_assert_eq!(phantoms(dir.path()), Vec::<PathBuf>::new());
+        }
+    }
+}
+
+/// Rule 8: an original edited in place after its copy goes to the Trash as the move ends, and stays
+/// where it is if the Trash refuses it. The rest is erased, as its copy holds it all.
+#[test]
+fn an_original_edited_since_its_copy_goes_to_the_trash() {
+    for refuses in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, _, trash_dir) = set_up(dir.path(), None, None, false);
+        let old = plan.from.join("t/a.bin");
+        let refusing = if refuses { vec![old.clone()] } else { Vec::new() };
+        let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
+        written_long_ago(&plan);
+        staged(&mut plan);
+        assert!(edit(&old, 0, How::InPlace));
+        let warnings = finish(&plan, &trash, &|_| true).unwrap();
+        assert_eq!(warnings.len(), usize::from(refuses), "{warnings:?}");
+        let kept = if refuses { plan.from.clone() } else { trash_dir };
+        assert_eq!(all_bytes(&kept), [edited(0, How::InPlace)], "refuses {refuses}");
+        assert_eq!(all_bytes(&plan.from).len(), usize::from(refuses), "every other original gone");
+        assert!(holds(&plan.to.join("t/a.bin"), &bytes(0)), "its copy, as it was copied");
+    }
+}
+
+/// On a drive that doesn't keep the times a copy is given, originals nobody wrote don't go to the Trash.
+#[test]
+fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+    written_long_ago(&plan);
+    IGNORES_TIMES.set(true);
+    staged(&mut plan);
+    IGNORES_TIMES.set(false);
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert!(all_bytes(&trash_dir).is_empty() && !plan.from.join("t").exists());
+}
+
+/// A copy written while it's staged isn't erased as the move goes back.
+#[test]
+fn a_staged_copy_written_meanwhile_goes_to_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+    written_long_ago(&plan);
+    staged(&mut plan);
+    assert!(edit(&plan.staging.join("t/a.bin"), 0, How::InPlace));
+    assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
+    assert_eq!(all_bytes(&trash_dir), [edited(0, How::InPlace)]);
+}
+
+/// A copy told to stop doesn't wait for a file written just now first.
+#[test]
+fn a_copy_told_to_stop_waits_for_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+    std::fs::write(&from, b"just written").unwrap();
+    let mut copied = 0;
+    let ended = copy(&from, &to, &mut |n| copied += n, &AtomicBool::new(true), &|| true);
+    assert!(matches!(ended, Err(Copy::Stopped)));
+    assert_eq!(copied, 0);
+}
+
+/// A file written as it's copied may be copied as a mix: its copy doesn't get its time, nor the one it
+/// had before, so its note tells the copy for one to check, and its original isn't taken for copied.
+#[test]
+fn a_copy_of_a_file_written_meanwhile_has_a_time_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, _, _) = set_up(dir.path(), None, None, false);
+    written_long_ago(&plan);
+    let old = plan.from.join("t/a.bin");
+    let before = meta(&old).unwrap().modified().unwrap();
+    let first = std::cell::Cell::new(true);
+    let stage = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| {
+        if first.replace(false) {
+            edit(&old, 0, How::InPlace);
+        }
+        true
+    });
+    plan.staged_as(&stage.unwrap());
+    let copied = meta(&plan.staged(&plan.items[0])).unwrap().modified().unwrap();
+    assert_ne!(copied, before);
+    assert_ne!(copied, meta(&old).unwrap().modified().unwrap());
+}
+
+/// What a copy tells of the file it made is that file's, though another is saved over it meanwhile.
+#[test]
+fn a_file_saved_over_a_copy_under_way_isnt_told_as_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to, theirs) = (dir.path().join("from"), dir.path().join("to"), dir.path().join("theirs"));
+    std::fs::write(&from, bytes(0)).unwrap();
+    let told = std::cell::RefCell::new(Vec::new());
+    let made = |dst: &std::fs::File| {
+        told.borrow_mut().push(Ino::of(&dst.metadata()?));
+        Ok(())
+    };
+    let swap = || {
+        std::fs::write(&theirs, b"theirs").and_then(|()| std::fs::rename(&theirs, &to)).unwrap();
+        true
+    };
+    assert!(copy_noting(&from, &to, &mut |_| {}, &AtomicBool::new(false), &swap, &made).is_ok());
+    let told = told.into_inner();
+    assert_eq!(told.len(), 2, "as it's made, and whole");
+    assert!(ino(&to).is_some_and(|theirs| !told.contains(&theirs)));
+}
+
+/// #904's landing by copy, taken back: the person's edit of a copy at its new path isn't erased.
+#[test]
+fn an_edited_copy_of_a_landing_by_copy_isnt_erased_as_its_taken_back() {
+    for how in [How::InPlace, How::Shorter] {
+        let dir = tempfile::tempdir().unwrap();
+        let (plan, trash) = staged_on_exfat(dir.path(), None);
+        let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+        NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
+        assert!(edit(&plan.to.join("t/a.bin"), 0, how));
+        unland(&plan, &trash, &Progress::default(), &landed);
+        restore(&plan, &trash, &Progress::default());
+        assert_eq!(all_bytes(&dir.path().join("trash")), [edited(0, how)]);
+        for (n, path) in files() {
+            assert!(holds(&plan.from.join(path), &bytes(n)));
+        }
+    }
 }

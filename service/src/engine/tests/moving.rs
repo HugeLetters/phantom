@@ -1795,3 +1795,36 @@ async fn a_persons_hard_link_put_at_a_new_path_during_a_move_stays_when_the_move
     assert!(names.iter().all(|n| file(dir.path(), n).exists()), "the torrent's files, back where they were");
     engine.stop().await;
 }
+
+/// Rule 8: the person edits the torrent's files in place as a Move to another drive copies the first of
+/// them. The edits are all kept: the first's original goes to the Trash, the others are copied edited.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_made_while_a_move_copies_is_never_erased() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let gate = super::super::trash::Gate::default();
+    let _opens = OpensTrash(gate.clone());
+    holding(&engine, true, Some(gate.clone())).await;
+    let id = add(&engine, &dir.path().join("downloads"), many_pieces(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    super::super::trash::hold(&gate, true);
+    let moving = engine.sent(id, move_to(&elsewhere)).await;
+    held_at_the_gate(&gate).await;
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        let file = std::fs::File::options().write(true).open(file(dir.path(), name)).unwrap();
+        std::os::unix::fs::FileExt::write_all_at(&file, &[0xee; 100], 50).unwrap();
+    }
+    let edited = bytes_in(&dir.path().join("downloads/pack"));
+    super::super::trash::hold(&gate, false);
+    moving.await.unwrap();
+    moved(&engine, id).await;
+    let (trashed, carried) = (bytes_in(&dir.path().join("trash")), bytes_in(&elsewhere.join("pack")));
+    for (name, bytes) in &edited {
+        assert!(trashed.values().chain(carried.values()).any(|b| b == bytes), "{name:?}: the edit is kept");
+    }
+    assert_eq!(trashed.len(), 1, "the one copied before its edit: {:?}", trashed.keys());
+    assert!(!dir.path().join("downloads/pack").exists(), "nothing left in the old one");
+    engine.stop().await;
+}
