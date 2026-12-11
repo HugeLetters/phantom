@@ -926,7 +926,7 @@ fn a_notice_past_the_last_twenty_stays_with_its_own_words() {
     open_notice(&mut rt, "Removed");
     tap(&mut rt, "notice-action");
     settle(&mut rt);
-    assert_eq!(rt.state.why_off_note.as_deref(), Some("Only the last 20 Removes, Deletes, Moves to Trash and Renames can be undone"));
+    assert_eq!(rt.state.why_off_note.as_deref(), Some("Only the last 20 changes can be undone"));
 }
 
 /// Selects every row, then Removes (or Deletes) them: one notice for all.

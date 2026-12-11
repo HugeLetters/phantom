@@ -247,7 +247,8 @@ pub enum NameProblem {
     TooLong,
     /// A NUL character, which ends a path for the system.
     Nul,
-    /// A name of Phantom's own (`.phantom-…`), which it keeps for its work in a destination.
+    /// A name of Phantom's own: its folder (`.phantom`) or what starts with `.phantom-`, which it
+    /// keeps for its work in a destination.
     Phantoms,
 }
 
@@ -278,7 +279,8 @@ impl FileName {
         if name.len() > Self::MAX_BYTES {
             return Err(NameProblem::TooLong);
         }
-        if name.starts_with(".phantom-") {
+        // Phantom's folder, `.phantom`, in any case (APFS folds it), and what starts with `.phantom-`.
+        if name.to_lowercase() == ".phantom" || name.starts_with(".phantom-") {
             return Err(NameProblem::Phantoms);
         }
         Ok(Self(name))
@@ -343,9 +345,6 @@ impl FilePath {
         let path = path.into();
         for part in path.split('/') {
             FileName::new(part)?;
-            if part.to_lowercase() == ".phantom" {
-                return Err(NameProblem::Phantoms);
-            }
         }
         Ok(Self(path))
     }
@@ -2081,6 +2080,8 @@ mod tests {
             ("a\0b", NameProblem::Nul),
             (long.as_str(), NameProblem::TooLong),
             (".phantom-moving-ab", NameProblem::Phantoms),
+            (".phantom", NameProblem::Phantoms),
+            (".Phantom", NameProblem::Phantoms),
         ] {
             assert_eq!(FileName::new(name), Err(problem), "{name:?}");
             assert!(serde_json::from_value::<FileName>(serde_json::json!(name)).is_err(), "{name:?} doesn't arrive");

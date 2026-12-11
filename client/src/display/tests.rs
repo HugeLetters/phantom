@@ -373,3 +373,49 @@ fn reasons_and_refusals_read_as_sentences() {
     let default = Refusal::DefaultDestination { reason: drive };
     assert_eq!(refusal(&default), "can't use it as the default destination. Drive MyDisk isn't connected");
 }
+
+/// A notice's dead Undo doesn't say what kind of step is in front: any change takes its place on the
+/// stack, a priority change or a file move as a Remove does.
+#[test]
+fn a_dead_undo_says_a_newer_change_comes_first_whatever_it_is() {
+    assert_eq!(undo_off(&UndoOff::Newer, &[]), "A newer change comes first: undo that one before this");
+    assert_eq!(undo_off(&UndoOff::PastLimit, &[]), "Only the last 20 changes can be undone");
+}
+
+/// Edit ▸ Undo is a menu title, so each action's name in it is in title case.
+#[test]
+fn undo_titles_name_each_action_in_title_case() {
+    let named = vec![proto::Named { id: 1, name: "Album".into() }];
+    let title = |action| undo_entry(&proto::Undoable { seq: 1, action, torrents: named.clone() });
+    assert_eq!(title(proto::UndoAction::PlaceFiles { count: 2 }), "Undo Move of Files of Album");
+    assert_eq!(title(proto::UndoAction::SetPriority { count: 2 }), "Undo Priority Change of Album");
+}
+
+/// What failed to be shown names the command the platform has: Reveal in Finder on the Mac, Show in
+/// Files elsewhere (GUIDELINES: Platforms).
+#[test]
+fn a_failed_reveal_names_the_platforms_command() {
+    use proto::Action;
+    assert_eq!((cant_show_on(Action::Reveal, true), cant_show_on(Action::Reveal, false)), ("Can't reveal the file", "Can't show the file"));
+    assert_eq!((cant_show_on(Action::Open, true), cant_show_on(Action::Open, false)), ("Can't open the file", "Can't open the file"));
+    assert_eq!(
+        (cant_show_many_on(Action::Reveal, 3, true), cant_show_many_on(Action::Reveal, 3, false)),
+        ("Can't reveal 3 files".into(), "Can't show 3 files".into())
+    );
+    let mac = cfg!(target_os = "macos");
+    assert_eq!(cant_show(Action::Reveal), cant_show_on(Action::Reveal, mac));
+    assert_eq!(cant_show_many(Action::Reveal, 3), cant_show_many_on(Action::Reveal, 3, mac));
+}
+
+/// Phantom's own folder is refused by name, as well as what starts with `.phantom-`.
+#[test]
+fn the_name_problem_for_phantoms_own_names_says_both() {
+    assert_eq!(name_problem(proto::NameProblem::Phantoms), "“.phantom” and names starting with “.phantom-” are Phantom's own");
+}
+
+/// Replace in a Move's, a Rename's or a file Place's clash dialog: the files there go to the Trash,
+/// whoever's they are, and the torrent's own take their place.
+#[test]
+fn replace_in_a_clash_dialog_says_where_the_files_go() {
+    assert_eq!(clash_choice_help()[1], "The files there go to the Trash, and the torrent's own take their place.");
+}

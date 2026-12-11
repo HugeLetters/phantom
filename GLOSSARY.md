@@ -259,7 +259,7 @@ running downloads whatever is missing; a paused or done one stays so.
 _Avoid_: recheck, verify, force recheck
 
 **Replace**:
-One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip: "Your files go to the Trash, and the torrent's own are downloaded in their place." For a torrent whose **Files don't match**: each
+One word for what a clash asks, and the only one: in a Move's or a Rename's clash dialog, and for a torrent whose **Files don't match** (no menu or palette item: the clash dialog asks it, and so does Resume). Its tooltip in a clash dialog (a Move's, a Rename's, a file's Place): "The files there go to the Trash, and the torrent's own take their place." For a torrent whose **Files don't match** (its question: "Replace your files with the torrent's? Yours go to the Trash."): each
 file at its paths that isn't its own goes to the Trash (nothing is erased; Finder's Put Back brings it
 back), an empty one is made in its place for the torrent, and the torrent is checked: wanted running,
 it downloads them from nothing; paused, it stays paused. Refused, saying its files match, anywhere

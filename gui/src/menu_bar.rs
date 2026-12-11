@@ -218,7 +218,10 @@ fn main_field(s: &Phantom) -> bool {
     let clash = crate::model::moving::shown(s);
     let naming = clash.and_then(|c| c.renaming.as_ref()).is_some_and(|n| n.field.focused);
     let names = clash.and_then(|c| c.names.as_ref()).is_some_and(|n| n.fields.iter().any(|f| f.field.focused));
-    s.palette.is_open() || (s.rename.id.is_some() && s.rename.field.focused) || s.magnet.focused || naming || names
+    // A file's Rename… field, in its row, and New Folder…'s, in Move to Folder…'s list.
+    let file = s.placing.rename.as_ref().is_some_and(|r| r.field.focused);
+    let folder = s.placing.folders.as_ref().and_then(|f| f.naming.as_ref()).is_some_and(|(field, _)| field.focused);
+    s.palette.is_open() || (s.rename.id.is_some() && s.rename.field.focused) || s.magnet.focused || naming || names || file || folder
 }
 
 /// ⌘C and ⌘Z are a field's while one has the focus; else Copy is Copy Magnet Link and Undo the

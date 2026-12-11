@@ -137,7 +137,7 @@ pub fn clash_apply_to_remaining(remaining: usize) -> String {
 pub fn clash_choice_help() -> [&'static str; 3] {
     [
         "Keep the files there; this torrent's go to the Trash",
-        "Your files go to the Trash, and the torrent's own are downloaded in their place.",
+        "The files there go to the Trash, and the torrent's own take their place.",
         "Move it in under another name",
     ]
 }

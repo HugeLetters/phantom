@@ -220,7 +220,7 @@ impl Host for SettingsWindow {
     }
 
     /// Settings has no status bar: the control that changed shows it, and ⌘Z takes it back.
-    fn tell(&mut self, _: String) {}
+    fn tell(&mut self, _: String, _: &str) {}
 
     fn undo(&mut self) {
         self.main.post(|m, _| crate::changes::press(m));

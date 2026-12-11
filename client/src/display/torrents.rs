@@ -55,7 +55,7 @@ pub fn name_problem(problem: proto::NameProblem) -> String {
         P::Dots => "A name can't be “.” or “..”".into(),
         P::TooLong => "This name is too long".into(),
         P::Nul => "A name can't contain a NUL character".into(),
-        P::Phantoms => "Names starting with “.phantom-” are Phantom's own".into(),
+        P::Phantoms => "“.phantom” and names starting with “.phantom-” are Phantom's own".into(),
     }
 }
 
