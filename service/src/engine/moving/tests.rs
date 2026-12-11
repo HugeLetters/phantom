@@ -907,11 +907,14 @@ fn an_exfat_volume_takes_a_move_and_never_overwrites() {
     let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
     let mut plan = plan(&local, &to, None, "h", &files(), &BTreeSet::new(), None, true).unwrap();
     staged(&mut plan);
+    // Rule 8, its coarse clock too: one edited since its copy goes to the Trash, the rest are erased.
+    assert!(edit(&local.join("t/a.bin"), 0, How::InPlace));
     assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
     for (n, path) in files() {
         assert!(holds(&to.join(&path), &bytes(n)), "{path:?} moved to exFAT");
     }
     assert!(!local.join("t").exists());
+    assert_eq!(all_bytes(&dir.path().join("trash")), [edited(0, How::InPlace)]);
 
     // Something put at a new path before its turn stays, and the move goes back.
     let from = mount.join("src2");
