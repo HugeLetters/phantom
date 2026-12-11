@@ -993,10 +993,11 @@ impl Actor {
         self.try_save()
     }
 
-    /// Torrent `id`'s move is over: as it was before, where its files are now (as its record says since
-    /// [`Actor::placed`]), size-checked there first, then added back to librqbit with the pieces it had. The Move's client hears how it
-    /// went: moved, or why not. A file of it not at its new path (taken by hand once the move was
-    /// past its point of no return) is the size check's: Missing files (ADR 0014).
+    /// Torrent `id`'s move is over: as it was before, where its files are now (its record says so
+    /// already: [`Actor::placed`]), size-checked there first, then added back to librqbit with the pieces
+    /// it had. The Move's client hears how it went: moved, or why not. A file of it not at its new path
+    /// (taken by hand once the move was past its point of no return) is the size check's: Missing files
+    /// (ADR 0014).
     async fn move_ended(&mut self, id: TorrentId) {
         let mover = self.work.moves.remove(&id).unwrap_or_default();
         let session = self.session_folder();
