@@ -3032,6 +3032,16 @@ impl SmallDisk {
         Self { mount }
     }
 
+    /// The same disk, attached again so that nothing can be written to it.
+    fn read_only(self, dir: &Path) -> Self {
+        let (mount, image) = (self.mount.clone(), dir.join("HFS.dmg"));
+        drop(self);
+        let _spawning = crate::spawn_lock::spawning();
+        let args = ["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()];
+        assert!(std::process::Command::new("hdiutil").args(args).status().unwrap().success());
+        Self { mount }
+    }
+
     /// What the service reads: Finder's figure (`space::disk`), which for an image volume may be
     /// `statfs`'s own.
     fn free(&self) -> u64 {

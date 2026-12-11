@@ -680,7 +680,11 @@ impl Files {
 
     /// File `index` at `path` if it's there, closed.
     fn open_closed(&self, path: &Path) -> Result<Opened> {
-        match open(path, false) {
+        // Opened to read, a folder would pass for a file, and a pipe would wait for someone to write into it.
+        if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file() && !m.is_symlink()) {
+            bail!("{path:?} isn't a file");
+        }
+        match open(path) {
             Ok(file) => Ok(Opened::Closed(Some(Arc::new(file)))),
             // A link there isn't it (#267): as if nothing were.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound || is_link(&e) => Ok(Opened::Closed(None)),
@@ -728,12 +732,17 @@ fn read_up_to(file: &std::fs::File, offset: u64, buf: &mut [u8]) -> std::io::Res
     Ok(read)
 }
 
-/// The file at `path`, for reading and writing, `create`d if it isn't there (but not the folders
-/// to it), never truncated. Never through a symbolic link at `path` (#267): one there, dangling or
-/// not, isn't the torrent's file, and opening it fails ([`is_link`]); a link to a folder on the way
-/// is the person's choice of where the files go, and is followed.
-fn open(path: &Path, create: bool) -> std::io::Result<std::fs::File> {
-    std::fs::OpenOptions::new().read(true).write(true).create(create).truncate(false).open_no_follow(path)
+/// The file at `path`, for reading only: the person may have one Phantom may not write (#1157). Never
+/// through a symbolic link at `path` (#267): one there, dangling or not, isn't the torrent's file, and
+/// opening it fails ([`is_link`]); a link to a folder on the way is the person's choice of where the files
+/// go, and is followed.
+fn open(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().read(true).open_no_follow(path)
+}
+
+/// The file at `path`, as [`open`], for writing too.
+pub(super) fn open_to_write(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().read(true).write(true).open_no_follow(path)
 }
 
 /// The file at `path`, made now for reading and writing: never over anything there, a symbolic link
@@ -969,7 +978,7 @@ mod tests {
     /// Storage of one file at `path`, opened, of torrent "t".
     fn storage(store: &Storage, dir: &Path, path: &Path) -> Files {
         let mut files = store.files("t", Layout::new(dir.to_owned()), dir.to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open(path, false).unwrap().into()))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.to_owned()), Opened::Open(open_to_write(path).unwrap().into()))]);
         files
     }
 
@@ -998,7 +1007,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap().into())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path).unwrap().into())))]);
         files.pwrite_all(0, 0, &[7; 10]).unwrap();
         store.gets("t", BTreeSet::new());
         assert!(store.torrent("t").slots.parts().has(0), "kept aside while it's closed");
@@ -1030,7 +1039,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open(&path, false).unwrap().into()))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Open(open_to_write(&path).unwrap().into()))]);
         let late = files.take().unwrap();
         let away = take(&store, &trash, dir.path(), &path).to.unwrap();
         assert_eq!(open_on(&away)(), 0, "closed as it went");
@@ -1052,7 +1061,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap().into())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path).unwrap().into())))]);
         let mode = std::fs::metadata(&data).unwrap().permissions();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
         let wrote = files.pwrite_all(0, 4, &[2; 10]);
@@ -1072,7 +1081,7 @@ mod tests {
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
-        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path, false).unwrap().into())))]);
+        files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(open(&path).unwrap().into())))]);
         *store.torrent("t").shown().lock().unwrap() =
             Shown { piece_length: 16, pieces: 7, starts: vec![0], lent: BTreeMap::new(), marks: Marks::default() };
         files.pwrite_all(0, 16, &[2; 8]).unwrap();
@@ -1292,7 +1301,7 @@ mod tests {
         }));
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![
-            (Some(path.clone()), Opened::Open(open(&path, false).unwrap().into())),
+            (Some(path.clone()), Opened::Open(open_to_write(&path).unwrap().into())),
             (Some(absent.clone()), Opened::Closed(None)),
         ]);
         gate.hold(true);
@@ -1327,7 +1336,7 @@ mod tests {
         taken.pread_exact(1, 0, &mut [0; 10]).unwrap();
     }
 
-    /// A symbolic link at a torrent file's path is never the file (#267): opening it fails, to make
+    /// A symbolic link at a torrent file's path is never the file (#267): opening it fails, to write
     /// it as well, so nothing is made where a dangling one points; and it isn't where the file was
     /// opened.
     #[test]
@@ -1338,9 +1347,9 @@ mod tests {
         std::os::unix::fs::symlink(&real, &path).unwrap();
         let dangling = dir.path().join("b.bin");
         std::os::unix::fs::symlink(&nowhere, &dangling).unwrap();
-        for create in [false, true] {
-            assert!(open(&path, create).is_err_and(|e| is_link(&e)), "create {create}: a link to a file");
-            assert!(open(&dangling, create).is_err_and(|e| is_link(&e)), "create {create}: a dangling link");
+        for open in [open, open_to_write] {
+            assert!(open(&path).is_err_and(|e| is_link(&e)), "a link to a file");
+            assert!(open(&dangling).is_err_and(|e| is_link(&e)), "a dangling link");
         }
         assert!(std::fs::symlink_metadata(&nowhere).is_err(), "nothing made where the dangling one points");
     }

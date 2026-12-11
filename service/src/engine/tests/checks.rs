@@ -55,6 +55,65 @@ async fn a_check_of_a_stopped_torrent_changes_nothing_on_disk() {
     engine.stop().await;
 }
 
+/// #1157: files Phantom may read but not write are checked and seeded, after a restart too, and
+/// nothing on disk changes; with one not whole, it's an Error that says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_may_only_be_read_are_checked_and_seeded() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let pack = dir.path().join("downloads/pack");
+    std::fs::create_dir_all(&pack).unwrap();
+    let mode = |mode: u32| {
+        for path in [file(dir.path(), "a.bin"), file(dir.path(), "b.bin"), pack.clone()] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    std::fs::write(pack.join("a.bin"), &a).unwrap();
+    std::fs::write(pack.join("b.bin"), &b).unwrap();
+    mode(0o555);
+    let was = || ["a.bin", "b.bin"].map(|name| as_it_is(&file(dir.path(), name)));
+    let before = was();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    until(&engine, id, |s| matches!(s, Status::Seeding | Status::Error { .. })).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding);
+    engine.stop().await;
+    let engine = self::engine(dir.path()).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(was(), before, "as they were");
+
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    mode(0o755);
+    std::fs::write(pack.join("b.bin"), &b[..PIECE]).unwrap();
+    mode(0o555);
+    let before = was();
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    until(&engine, id, |s| *s == Status::Paused).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    until(&engine, id, |s| matches!(s, Status::Error { .. })).await;
+    assert!(format!("{:?}", find(&engine, id).await.status).contains("ermission denied"));
+    assert_eq!(was(), before, "as they were");
+    mode(0o755);
+    engine.stop().await;
+}
+
+/// #1157: a read-only drive's torrent is checked and seeded.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_on_a_read_only_drive_is_checked_and_seeded() {
+    let dir = temp();
+    let disk = super::SmallDisk::new(dir.path());
+    let source = complete_torrent(&disk.mount).await;
+    let disk = disk.read_only(dir.path());
+    assert!(std::fs::write(disk.mount.join("x"), "").is_err(), "read-only");
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &disk.mount.join("downloads"), source, false).await.unwrap().id;
+    until(&engine, id, |s| matches!(s, Status::Seeding | Status::Error { .. })).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding);
+    engine.stop().await;
+}
+
 /// A file longer than the torrent's (#903) and one with another name too (a hard link) that isn't
 /// whole (#374, the hard-link rule) don't match: Files don't match, after Check and Resume too, and
 /// neither is written. One whole with another name seeds.
