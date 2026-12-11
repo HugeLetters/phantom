@@ -340,15 +340,7 @@ pub(super) struct Unnoted {
     before: notes::Before,
 }
 
-impl Unnoted {
-    /// A torrent new to librqbit: nothing had, nothing saved, and no file known until its add brings them.
-    pub(super) fn new() -> Self {
-        Self { saved: None, asked: false, before: notes::Before::new() }
-    }
-}
-
 pub(super) struct Torrent {
-    pub(super) id: TorrentId,
     /// What Phantom knows of it, kept across restarts: librqbit gets it from here.
     pub(super) record: Record,
     pub(super) lifecycle: State,
@@ -506,35 +498,13 @@ impl Actor {
                 | Phase::Deleted
                 | Phase::Moving { .. } => Polled::kept(&record, had),
             };
-            let aside = matches!(phase, Phase::DestinationUnavailable { .. }).then(|| undo::found(&data_dir, &record.info_hash)).flatten();
-            let mut torrent = Torrent {
-                id,
-                lifecycle: State::new(record.wants, phase),
-                meter: seeding::Meter::new(record.round),
-                polled,
-                lib: lib::Lib::Out,
-                there: BTreeSet::new(),
-                replaced: BTreeSet::new(),
-                unnoted: None,
-                last_read: BTreeMap::new(),
-                asked: false,
-                // Away at a start: the pieces kept while it went outlast the restart, found again by its
-                // hash (rule 10: the drive coming back is judged as a start judges it).
-                aside,
-                before_check: None,
-                off_read: BTreeMap::new(),
-                reading_off: BTreeSet::new(),
-                unstubbed: BTreeSet::new(),
-                record,
-                #[cfg(test)]
-                added: 0,
-                #[cfg(test)]
-                rechecked: 0,
-                #[cfg(test)]
-                started: 0,
-                #[cfg(test)]
-                chosen_running: 0,
-            };
+            let mut torrent = Torrent::new(record, phase);
+            // Away at a start: the pieces kept while it went outlast the restart, found again by its
+            // hash (rule 10: the drive coming back is judged as a start judges it).
+            if matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
+                torrent.aside = undo::found(&data_dir, &torrent.record.info_hash);
+            }
+            torrent.polled = polled;
             // Out of librqbit: what its record says it had.
             torrent.keep_had();
             torrents.insert(id, torrent);
@@ -2367,7 +2337,7 @@ impl Actor {
             add::State::Held => self.adds_waiting.push((prepared, paused, reply)),
             add::State::Existing => {
                 let torrent = self.by_hash(&prepared.info_hash).expect("it was listed");
-                let answer = Added { id: torrent.id, name: torrent.name(), already_existed: true };
+                let answer = Added { id: torrent.record.id, name: torrent.name(), already_existed: true };
                 self.answer(reply, Ok(answer));
             }
             add::State::Fetching => {
@@ -2403,33 +2373,10 @@ impl Actor {
                 let _ = inbox.send(Message::AddFinished { id, task: tokio::task::id(), added }).await;
             }
         });
-        let torrent = Torrent {
-            id,
-            lifecycle: State::new(record.wants, Phase::FetchingInfo),
-            lib: lib::Lib::Adding(task),
-            polled: Polled::default(),
-            there: BTreeSet::new(),
-            replaced: BTreeSet::new(),
-            meter: seeding::Meter::new(record.round),
-            // Its first check, librqbit's as it adds it.
-            unnoted: Some(Unnoted::new()),
-            last_read: BTreeMap::new(),
-            asked: false,
-            aside: None,
-            before_check: None,
-            off_read: BTreeMap::new(),
-            reading_off: BTreeSet::new(),
-            unstubbed: BTreeSet::new(),
-            record,
-            #[cfg(test)]
-            added: 0,
-            #[cfg(test)]
-            rechecked: 0,
-            #[cfg(test)]
-            started: 0,
-            #[cfg(test)]
-            chosen_running: 0,
-        };
+        let mut torrent = Torrent::new(record, Phase::FetchingInfo);
+        torrent.lib = lib::Lib::Adding(task);
+        // Its first check, librqbit's as it adds it.
+        torrent.unnoted = Some(Unnoted { saved: None, asked: false, before: notes::Before::new() });
         self.torrents.insert(id, torrent);
     }
 
@@ -2918,6 +2865,35 @@ impl Actor {
 }
 
 impl Torrent {
+    /// The torrent of `record`, in `phase`, out of librqbit, with nothing known yet of its files.
+    pub(super) fn new(record: Record, phase: Phase) -> Self {
+        Self {
+            lifecycle: State::new(record.wants, phase),
+            meter: seeding::Meter::new(record.round),
+            polled: Polled::default(),
+            lib: lib::Lib::Out,
+            there: BTreeSet::new(),
+            replaced: BTreeSet::new(),
+            unnoted: None,
+            last_read: BTreeMap::new(),
+            asked: false,
+            aside: None,
+            before_check: None,
+            off_read: BTreeMap::new(),
+            reading_off: BTreeSet::new(),
+            unstubbed: BTreeSet::new(),
+            record,
+            #[cfg(test)]
+            added: 0,
+            #[cfg(test)]
+            rechecked: 0,
+            #[cfg(test)]
+            started: 0,
+            #[cfg(test)]
+            chosen_running: 0,
+        }
+    }
+
     /// Its name as clients see it: the one it has on disk (#331).
     pub(super) fn name(&self) -> Option<String> {
         self.record.shown_name()
