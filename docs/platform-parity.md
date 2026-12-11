@@ -81,15 +81,15 @@ Fix the first (put it behind `platform` or add the `cfg`); list the second in th
 **The check catches only what fails to compile.** Code that compiles but is wrong on Windows (a
 path, an environment variable, a shell) is listed by hand, in the second table.
 
-**This is step 1.** The service is gated off whole, as the first table says. The follow-up
-ungates it: librqbit declared for Windows, a `service/src/platform/windows.rs` arm, and the
-Unix-only engine code behind the seam, so the check then type-checks the service too.
+The service type-checks whole (#597): what differs on Windows is stand-ins in
+`service/src/platform/windows.rs`, which fail as unsupported, and `main` refuses before any of them
+is reached. Its unit tests aren't compiled there: most start an engine.
 
 ### Fails to compile (found by the check)
 
 | Gap | Where | Stand-in on Windows |
 |---|---|---|
-| **The whole service**: its socket is a Unix socket (`tokio::net::UnixListener`, `tokio::signal::unix`); the engine's file handling uses inodes (`MetadataExt`), `O_NOFOLLOW`/`O_DIRECTORY`, positioned reads and writes (`FileExt`), `statvfs`; and `platform` has no Windows arm (keep-awake, the Recycle Bin, a rename that never replaces, flushing a folder, free space). The first run counted 63 errors here, in `engine`, `main` and `awake`; **19 of them come from librqbit, which `service/Cargo.toml` declares only for macOS and Linux** (the rest: 23 `std::os::unix`/tokio unix, 9 `libc`, 12 missing `platform` functions) | `service/src/main.rs` (`#[cfg(unix)]` on every module), `service/src/run.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) | `main` fails with "unsupported on Windows"; no module is type-checked, so **the engine's Windows gaps beyond these are not listed yet** |
+| The service: every function of its `platform` is a stand-in (its socket, being asked to quit, which file is at a path, reading and writing at an offset, opening never through a link, a rename that never replaces, flushing a folder, the Recycle Bin, free space, keeping awake, the log's cap). What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) and the unit tests (`main.rs`) aren't compiled | `main` fails with "unsupported on Windows" |
 | The client's connection: a Unix socket to the service, and starting the service in its own process group | `client/src/platform` (`Stream`, `service`) | `Stream::connect` fails with `Unsupported`, as its reads and writes would; the process isn't detached |
 | Telling a service of another build that won't go to quit: the socket's peer (`SO_PEERCRED`, `LOCAL_PEERPID`), its executable, and a SIGTERM | `client/src/platform` (`Target`) | a Terminate fails with "unsupported on Windows: telling the service to quit", so the connection is Stuck, saying so |
 | The main window's band: Rune's `App::titlebar` draws Windows' caption buttons at the right and keeps Aero Snap, so the adapter will be `Linux`'s with the buttons always at the right. `Windows` in the band seam has `unimplemented!` for `install` and `buttons` (its `menu` says yes: no menu bar there either) | `gui/src/platform/band.rs`, `Windows` (`WINDOWS GAP`, `grep -rn "WINDOWS GAP" gui/src`) | it type-checks, but `main` refuses ("unsupported on Windows: the main window's band"), before the app is built, so the stubs are never reached |

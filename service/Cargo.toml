@@ -51,12 +51,14 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["pwr_mgt"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 # TLS is rustls either way. What `rust-tls` changes is the SHA-1 the pieces are checked with:
 # `default-tls` takes it from `crypto-hash`, which is CommonCrypto on macOS but OpenSSL on Linux, whose
 # headers are a system package; `rust-tls` takes aws-lc-rs's (`sha1-ring`), which rustls builds already.
 librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
 sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLetters/rqbit", rev = "df1d0658c3494e7a6f94454bb7251661b44f6806", default-features = false, features = ["sha1-ring"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 # Keeping the machine awake (`awake.rs`): an idle-sleep inhibitor.
 keepawake = "0.6"
 # Delete's FreeDesktop trash, and the items in it, for where one went.
