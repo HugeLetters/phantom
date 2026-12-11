@@ -136,6 +136,15 @@ impl Drawn {
 /// The Dock and the bundle don't show it (they take the SVG, `AppIcon::shown`).
 const DRAWN_PT: f32 = 128.0;
 
+/// An icon's picture for the tiles, decoded at the size the biggest one is ever drawn at, not the
+/// file's 1024 px: [`DRAWN_PT`] at 2x, 256 px, which is 64 pt at the largest zoom (200%) on a
+/// 2x display, macOS's largest scale. A 1024 px picture with its mips held 5.6 MB each, 14 of
+/// them 75 MB (#478). The downscale is Rune's linear-light area average, as its mips are, and a
+/// P3 picture stays P3.
+fn shown(cache: &rune::ImageCache, bytes: &[u8]) -> rune::Image {
+    cache.load_scaled(bytes, DRAWN_PT, 2.0)
+}
+
 /// What reading an image file came to ([`AppIcon::poll`]).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Arrival {
@@ -416,7 +425,7 @@ impl AppIcon {
                     if let Some(cache) = &self.cache
                         && !self.images.iter().any(|(i, _)| *i == id)
                     {
-                        self.images.push((id.clone(), cache.load(icon.bytes.clone())));
+                        self.images.push((id.clone(), shown(cache, &icon.bytes)));
                     }
                     #[cfg(any(target_os = "macos", test))]
                     (self.show)(IconChange::Loaded(&icon));
@@ -485,7 +494,7 @@ impl AppIcon {
     /// cache stays, for the images a well takes later.
     pub fn load_images(&mut self, cache: Rc<rune::ImageCache>) {
         if let Some(manifest) = &self.manifest {
-            self.images = manifest.everyone().map(|icon| (icon.id.clone(), cache.load(icon.bytes.clone()))).collect();
+            self.images = manifest.everyone().map(|icon| (icon.id.clone(), shown(&cache, &icon.bytes))).collect();
         }
         self.cache = Some(cache);
         for d in &mut self.drawn {

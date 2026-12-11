@@ -341,7 +341,7 @@ impl State {
             self.dock = id;
             match &drawn {
                 Some(svg) => match self.rendered.iter().find(|(s, _)| s == svg) {
-                    Some((_, png)) => set_dock_icon(self::image(png).as_deref()),
+                    Some((_, png)) => set_dock_icon(dock_picture(png).as_deref()),
                     None => draw_for_dock(svg.clone()),
                 },
                 None => set_dock_icon(image.as_deref()),
@@ -396,7 +396,7 @@ fn drawn_arrived(svg: String, png: Vec<u8>) {
         STATE.with_borrow_mut(|state| {
             let Some(state) = state else { return };
             if state.dock.as_deref() == Some(drawn_id(&svg).as_str()) {
-                set_dock_icon(image(&png).as_deref());
+                set_dock_icon(dock_picture(&png).as_deref());
             }
             // The two last, a pair's halves.
             state.rendered.retain(|(s, _)| *s != svg);
@@ -629,6 +629,19 @@ fn is_dark() -> bool {
 /// An `NSImage` of an icon's bytes; `None` if AppKit can't read them.
 pub(crate) fn image(bytes: &[u8]) -> Option<Retained<NSImage>> {
     NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(bytes))
+}
+
+/// How big a drawing is for the Dock, in points: its [`DRAWN_PX`] pixels at 2x. The PNG has no
+/// resolution, so AppKit would take it as 1024 pt and draw it at 2048 px, 32 MB at 8 bytes a pixel
+/// (#478); the Dock's largest tile (128 pt magnified, 256 px on a Retina display) needs a quarter
+/// of that, so the Dock and the app switcher show it as they did.
+const DOCK_PT: f64 = (DRAWN_PX / 2) as f64;
+
+/// A drawing's PNG as the Dock shows it: [`DOCK_PT`] points square, its pixels untouched (P3 stays P3).
+pub(crate) fn dock_picture(png: &[u8]) -> Option<Retained<NSImage>> {
+    let picture = image(png)?;
+    picture.setSize(NSSize::new(DOCK_PT, DOCK_PT));
+    Some(picture)
 }
 
 /// `None` gives the Dock back the bundle's icon.

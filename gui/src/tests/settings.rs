@@ -4415,6 +4415,31 @@ fn a_small_image_is_not_scaled_up() {
     assert_eq!(u32::from_be_bytes(icon.bytes[16..20].try_into().unwrap()), 100);
 }
 
+/// An added image in Display P3 is decoded at tile size and is still Display P3, not clipped to
+/// sRGB: the tile shows its colors as they are (#478).
+#[cfg(target_os = "macos")]
+#[test]
+fn an_added_p3_image_stays_p3_at_tile_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("p3.png");
+    let side = 1100u32;
+    let green: Vec<u8> = (0..side * side).flat_map(|_| [0u8, 255, 0, 255]).collect();
+    std::fs::write(&file, crate::platform::app_icon::appkit::png_of_rgba(side, side, &green, true).expect("a P3 PNG")).unwrap();
+    let id = format!("{}{}", crate::platform::app_icon::FILE, file.display());
+    let cache = Rc::new(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+    let mut icon = AppIcon::new(Some(manifest()), None, Icons::One { icon: "phantom".into() }, |_| {}).with_added(vec![id.clone()]);
+    icon.load_images(cache.clone());
+    icon.load();
+    assert_eq!(icon.poll(), [crate::model::settings::Arrival::Loaded]);
+    let kept = icon.manifest.as_ref().unwrap().icon(&id).expect("read");
+    let full = cache.load(kept.bytes.clone());
+    full.wait().expect("the kept picture decodes");
+    assert_eq!(full.pixels().gamut(), rune::ColorGamut::DisplayP3, "kept as P3, or this checks nothing");
+    let tile = icon.image(&id).expect("a tile");
+    assert_eq!(tile.wait().ok(), Some([256, 256]));
+    assert_eq!(tile.pixels().gamut(), rune::ColorGamut::DisplayP3, "the tile is P3");
+}
+
 /// A square 1-bit PNG, `side` px a side, all black (stored, not compressed).
 #[cfg(target_os = "macos")]
 fn blank_png(side: u32) -> Vec<u8> {
