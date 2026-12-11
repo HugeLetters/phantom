@@ -41,6 +41,7 @@ pub(super) fn album_of(priorities: [Priority; 3], progress: [bool; 3], missing: 
         missing: false,
         mismatched: false,
         on_disk: false,
+        too_big: None,
     };
     let service = MemoryService::new().with_torrents(vec![torrent(1, "Album")]).with_files(1, (0..3).map(file).collect());
     match missing {
@@ -787,4 +788,27 @@ fn a_file_not_on_disk_is_not_opened_by_a_double_click_or_return() {
     double_click_file(&mut rt, 1);
     assert_eq!(shown.all(), [], "nothing opened");
     assert_eq!(super::notice(&rt), None, "and nothing said");
+}
+
+/// A file too big for its drive says just "Too big" in the Progress column, which would cut the whole
+/// sentence, and the whole reason (the drive's limit too) on hover (#1157).
+#[test]
+fn a_file_too_big_for_its_drive_says_too_big_and_its_reason_on_hover() {
+    let big = File {
+        original: None,
+        index: 0,
+        path: NAMES[0].into(),
+        size_bytes: 5 * 1024 * MIB,
+        progress_bytes: Some(0),
+        priority: Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: false,
+        too_big: Some(u64::from(u32::MAX)),
+    };
+    let service = MemoryService::new().with_torrents(vec![torrent(1, "Album")]).with_files(1, vec![big]);
+    let mut rt = selected(service, 0, 1);
+    settle(&mut rt);
+    let cell = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Too big")).expect("a Too big cell");
+    assert_eq!(cell.help.as_deref(), Some("Too big for this drive (over 4 GiB)"));
 }

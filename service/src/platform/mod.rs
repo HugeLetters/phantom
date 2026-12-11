@@ -15,6 +15,8 @@
 //! | [`rename_excl`]: a rename that never replaces | `renamex_np(RENAME_EXCL)` | `renameat2(RENAME_NOREPLACE)` |
 //! | [`sync_dir`]: a folder's entries flushed to the drive itself (`engine/moving.rs`) | `F_FULLFSYNC`, else `fsync` | `fsync` |
 //! | `cases`: whether a drive tells cases apart ([`Names::of`]) | `pathconf` | a name that's there, looked up in another case |
+//! | `largest_file`: the largest file a drive holds ([`Names::largest_file`]) | `pathconf` | FAT, by [`fs_kind`] |
+//! | `windows_names`: whether a drive takes only names Windows does ([`Names::has_characters_for`]) | no | FAT and exFAT, by [`fs_kind`] |
 //! | `composed`: Unicode's forms of a name as one ([`Names`]) | Foundation's NFC | as it is |
 //!
 //! What's the same on both, as on any Unix, is `unix.rs`:
@@ -62,6 +64,8 @@ pub use listen::{any_address, ipv4_only};
 pub use macos::*;
 #[cfg(target_os = "linux")]
 pub use mounts::*;
+#[cfg(unix)]
+pub use names::takes_length;
 pub use names::{Names, Same};
 #[cfg(unix)]
 pub use nofile::raise_open_files;

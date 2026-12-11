@@ -31,6 +31,7 @@ pub(super) fn album_and_movie() -> MemoryService {
         missing: false,
         mismatched: false,
         on_disk: true,
+        too_big: None,
     };
     MemoryService::new()
         .with_torrents(vec![torrent(1, "Album"), torrent(2, "Movie.mkv")])
@@ -249,6 +250,7 @@ fn the_arrows_scroll_the_chosen_folder_into_view() {
         missing: false,
         mismatched: false,
         on_disk: true,
+        too_big: None,
     };
     let files = (0..12).map(|i| file(i, format!("d{i:02}/song.flac"))).collect();
     let mut rt = selected(MemoryService::new().with_torrents(vec![torrent(1, "Album")]).with_files(1, files), 0, 1);

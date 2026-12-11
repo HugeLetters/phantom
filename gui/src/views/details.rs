@@ -313,6 +313,11 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 };
                 cui.cell(text, Align::Start)
             }
+            // Just "Too big", which the column holds; the whole reason on hover.
+            "progress" if f.too_big.is_some() => {
+                let why = display::app::too_big(f.too_big.unwrap_or_default());
+                cui.cell(cui.cell_text("Too big", Tone::Error, false).help(why), Align::Start)
+            }
             "progress" if f.missing => cui.cell(cui.cell_text("Missing", Tone::Error, false), Align::Start),
             "progress" if f.mismatched => cui.cell(cui.cell_text(display::app::doesnt_match(), Tone::Error, false), Align::Start),
             // A halted torrent's files show no number, as it does (ADR 0015, rule 3).

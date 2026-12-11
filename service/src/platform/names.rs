@@ -7,6 +7,10 @@ use std::path::Path;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Names {
     tells_cases: bool,
+    /// Windows' names only, as FAT and exFAT are held to on Linux.
+    windows: bool,
+    /// The largest file it holds, if it has a limit short of any file's (FAT32's 4 GiB).
+    largest_file: Option<u64>,
 }
 
 /// How two spellings of one name differ.
@@ -22,7 +26,23 @@ impl Names {
     /// How the drive of `folder` takes them. Asks it, so it may hang as the drive does: the engine asks
     /// through [`crate::engine`]'s `drives::names`.
     pub fn of(folder: &Path) -> Self {
-        Self { tells_cases: super::cases(folder).unwrap_or(false) }
+        Self {
+            tells_cases: super::cases(folder).unwrap_or(false),
+            windows: super::windows_names(folder),
+            largest_file: super::largest_file(folder),
+        }
+    }
+
+    /// Whether the drive has a place for each character of `name`, where that's known without asking it: some
+    /// say so only as a file is made.
+    pub fn has_characters_for(&self, name: &str) -> bool {
+        let refused = |c: char| c.is_control() || "\"*:<>?\\|".contains(c);
+        !self.windows || !(name.contains(refused) || name.ends_with('.') || name.encode_utf16().count() > 255)
+    }
+
+    /// The largest file it holds, if it has a limit short of any file's.
+    pub fn largest_file(&self) -> Option<u64> {
+        self.largest_file
     }
 
     /// Whether `a.txt` and `A.txt` are two names.
@@ -37,9 +57,16 @@ impl Names {
 
     /// Whether `a` and `b` are one path there, and how they differ.
     pub fn same(&self, a: &Path, b: &Path) -> Option<Same> {
-        let exact = Names { tells_cases: true };
+        let exact = Names { tells_cases: true, ..*self };
         (self.key(a) == self.key(b)).then(|| if exact.key(a) == exact.key(b) { Same::ButForForm } else { Same::ButForCase })
     }
+}
+
+/// Whether the drive has a place for a name as long as each part of `path`, asked of it: it's looked up, so nothing
+/// is made.
+#[cfg(unix)]
+pub fn takes_length(path: &Path) -> bool {
+    !std::fs::symlink_metadata(path).is_err_and(|e| e.raw_os_error() == Some(libc::ENAMETOOLONG))
 }
 
 /// Whether the drive of `folder` tells cases apart, asked by a name that's there: something in it, else it or a
@@ -90,7 +117,7 @@ mod tests {
     #[test]
     fn two_spellings_of_one_name_are_told_by_how_they_differ() {
         let same = |names: Names, a: &str, b: &str| names.same(a.as_ref(), b.as_ref());
-        let (alike, apart) = (Names::default(), Names { tells_cases: true });
+        let (alike, apart) = (Names::default(), Names { tells_cases: true, ..Names::default() });
         for (a, b) in [("a.txt", "A.txt"), ("ς", "Σ"), ("ß", "ẞ"), ("Я/й", "я/Й")] {
             assert_eq!(same(alike, a, b), Some(Same::ButForCase), "{a} {b}");
             assert_eq!(same(apart, a, b), None, "{a} {b}");

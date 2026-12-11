@@ -66,6 +66,18 @@ pub(super) fn cases(_folder: &Path) -> Option<bool> {
     None
 }
 
+pub(super) fn largest_file(_folder: &Path) -> Option<u64> {
+    None
+}
+
+pub(super) fn windows_names(_folder: &Path) -> bool {
+    true
+}
+
+pub fn takes_length(_path: &Path) -> bool {
+    true
+}
+
 pub(super) fn composed(name: &str) -> String {
     name.to_owned()
 }

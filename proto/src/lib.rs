@@ -1196,6 +1196,9 @@ pub enum NotMoved {
     Cancelled,
     /// Phantom stopped (or crashed) while it moved.
     Interrupted,
+    /// The new destination's drive holds no file as large as `path`, only up to `largest` bytes: refused before
+    /// anything is copied.
+    TooBig { path: AbsolutePath, largest: u64 },
     /// Copying failed otherwise; `detail` is the system's text.
     Failed { detail: String },
 }
@@ -1275,9 +1278,25 @@ pub struct Snapshot {
     /// Why peers on the internet likely can't connect, while that's likely ([`Reach::Hard`]).
     #[serde(default)]
     pub hard_to_reach: Option<HardToReach>,
+    /// The files saved under other names since the service's engine started, their drive having no room for
+    /// those they have, oldest first.
+    #[serde(default)]
+    pub saved_as: Vec<SavedAs>,
     /// The settings and their changes, as they are now (#221): a change from any client shows in
     /// every client at once.
     pub settings: Option<Configured>,
+}
+
+/// Files of a torrent saved under other names, as its drive can't hold those they have (#1157): too long, with a
+/// character it doesn't take, or the same as another's there.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SavedAs {
+    pub torrent: String,
+    /// Each one's path in the torrent, as it was and as it's saved; or the torrent's own name.
+    pub files: Vec<(PathBuf, PathBuf)>,
+    /// Those too big for the drive, which aren't downloaded there ([`File::too_big`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub too_big: Vec<PathBuf>,
 }
 
 impl Snapshot {
@@ -1858,6 +1877,10 @@ pub struct File {
     /// in the Trash, nor one set Off that was never made, nor one set Off whose torrent's file is a
     /// stub in Phantom's folder (rule 6): what's at its path, if anything, is the person's.
     pub on_disk: bool,
+    /// Its drive holds no file as large, only up to this many bytes (FAT32's 4 GiB, #1157): it isn't downloaded
+    /// there, and the rest of the torrent is. Only while it's set to be downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub too_big: Option<u64>,
 }
 
 impl File {

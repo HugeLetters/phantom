@@ -81,8 +81,12 @@ async fn two_files_taking_one_name_get_two_names() {
     let (first, second) = (b.min(c), b.max(c));
     let free = engine.free_places(id, paths(&[(b, "S1/n.bin"), (c, "S1/n.bin")])).await.unwrap();
     assert_eq!((free[&first].as_str(), free[&second].as_str()), ("S1/n.bin", "S1/n (3).bin"), "{free:?}");
-    // Only the case differs: the same name.
+    // Only the case differs: the same name, where the drive takes them for one.
     let free = engine.free_places(id, paths(&[(b, "S1/m.bin"), (c, "S1/M.bin")])).await.unwrap();
+    if super::tells_cases(dir.path()) {
+        assert_eq!(free, paths(&[(b, "S1/m.bin"), (c, "S1/M.bin")]));
+        return engine.stop().await;
+    }
     assert_eq!(
         (free[&first].as_str(), free[&second].as_str()),
         (if first == b { "S1/m.bin" } else { "S1/M.bin" }, if second == b { "S1/m (2).bin" } else { "S1/M (2).bin" }),

@@ -186,6 +186,13 @@ impl Notice {
     }
 }
 
+impl Notice {
+    /// Files of a torrent were saved under other names (#1157): a warning that stays until dismissed.
+    pub fn saved_as(saved: &proto::SavedAs) -> Self {
+        Self::warning(display::torrents::saved_as(saved)).with_listing(display::torrents::saved_as_listing(saved))
+    }
+}
+
 /// What a press on a [`NoticeAction`] does.
 type Run = Rc<dyn Fn(&mut Phantom, &mut Tx, NoticeId)>;
 /// What a [`NoticeAction`] says of itself, as the app is now: its hint, or why it's off; nothing, if there's none.

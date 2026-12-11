@@ -116,6 +116,15 @@ pub(super) fn full_fsync(_dir: &std::fs::File) -> bool {
 
 pub(super) use super::names::cases_by_looking as cases;
 
+/// The largest file the drive of `folder` holds: Linux doesn't say reliably, so by its kind, FAT's 4 GiB less a byte.
+pub(super) fn largest_file(folder: &Path) -> Option<u64> {
+    (fs_kind(folder).as_deref() == Some("msdos")).then_some(u64::from(u32::MAX))
+}
+
+pub(super) fn windows_names(folder: &Path) -> bool {
+    fs_kind(folder).is_some_and(|kind| ["msdos", "exfat"].contains(&kind.as_str()))
+}
+
 /// `name` as it is: Linux's drives tell Unicode's forms apart, and the service has no table of them
 /// without Foundation.
 pub(super) fn composed(name: &str) -> String {

@@ -55,6 +55,7 @@ use tracing::warn;
 
 use super::super::files;
 use super::super::moving::{self, Restored, Stop};
+use super::super::names;
 use super::super::notes::{self, Identity};
 use super::super::store::{Layouts, Moving, Names};
 use super::super::undo::{self, Back, Entry};
@@ -76,6 +77,8 @@ pub(in super::super) struct Mover {
     earlier: Option<moving::Plan>,
     /// The files its landing made by copy (#904), by index and inode: their notes follow them.
     copied: BTreeMap<usize, Identity>,
+    /// The files it gives a name their new drive has room for, told once it's over.
+    renamed: Vec<names::Renamed>,
 }
 
 /// The step a move is the part of, which ends with it: a Move's (#24), a Rename's (#331: an action
@@ -98,8 +101,15 @@ pub(super) enum StepOf {
 struct Decided {
     now: undo::Places,
     was: undo::Places,
-    layouts: Layouts,
+    planned: Planned,
+}
+
+/// A move as it's decided: what moves, the record as it leaves it, and the files it gives a name the drive has
+/// room for.
+struct Planned {
     plan: moving::Plan,
+    moved: super::Record,
+    renamed: Vec<names::Renamed>,
 }
 
 impl StepOf {
@@ -287,10 +297,7 @@ impl Actor {
             placing.was = Some(decided.was.clone());
             self.report(super::steps::Fact::Moved(*seq, id, running));
         }
-        let Some(to) = self.torrents.get(&id).map(|t| t.record.destination.clone()) else {
-            return self.move_over(step, id, Err(Failure::torrent(id, TorrentRefusal::NotInList)));
-        };
-        let begun = self.begin(id, to, None, Some(decided.layouts), decided.plan).await;
+        let begun = self.begin(id, decided.planned).await;
         self.begun(step, id, begun);
     }
 
@@ -337,7 +344,7 @@ impl Actor {
         if now.is_empty() {
             return Ok(None);
         }
-        // Every file's path in its own folder, padding too, as the drive compares names.
+        // Every file's path in its own folder, padding too, as the drive compares them.
         let parts = |layout: &std::collections::BTreeMap<usize, FilePath>| -> std::collections::BTreeMap<usize, Vec<String>> {
             let at = |i: usize, f: &super::super::store::FileOf| layout.get(&i).map_or_else(|| f.path.clone(), FilePath::to_path_buf);
             let folded = |p: PathBuf| p.components().map(|c| names.key(std::path::Path::new(c.as_os_str()))).collect();
@@ -354,6 +361,14 @@ impl Actor {
                 proto::layout::Problem::SamePath(_) => NotPlaced::SamePath { path },
                 proto::layout::Problem::OnTheWay(_) => NotPlaced::OnTheWay { path },
             }));
+        }
+        let mut moved = record.clone();
+        moved.layout = after;
+        let stay = (0..info.files.len()).filter(|i| !placed.contains(i)).collect();
+        let renamed = names::fit_to_its_drive(&mut moved, stay);
+        let after = &moved.layout;
+        for (i, new) in now.iter_mut() {
+            *new = after.get(i).cloned();
         }
         // Each placed file from its own path (not a stub's) to its new one, inside its destination.
         let destination = record.destination.clone();
@@ -386,8 +401,7 @@ impl Actor {
             Err(ladder::Refused::Torrent(why)) => return Err(refused(why)),
         };
         let plan = moving::plan(&destination, &destination, &record.info_hash, &files, &found, clash.map(|a| a.choice), true, true);
-        let layouts = Layouts { was: record.layout.clone(), now: after };
-        Ok(Some(Decided { now, was, layouts, plan }))
+        Ok(Some(Decided { now, was, planned: Planned { plan, moved, renamed } }))
     }
     /// Starts renaming torrent `id` to `name` (#331), decided on it as it is now: whether it
     /// moves. What's at the new name is decided file by file, as for a Move, `clash` answering it.
@@ -406,7 +420,7 @@ impl Actor {
             false => self.at_name(id, &to, &name)?,
         };
         match self.plan_in(id, &to, ladder::To::Own, Some(&name), Some(at_name), clash)? {
-            Some(plan) => self.begin(id, to, Some(name), None, plan).await,
+            Some(planned) => self.begin(id, planned).await,
             None => Ok(false),
         }
     }
@@ -428,10 +442,10 @@ impl Actor {
                 false => AtName::Taken(path()?),
             });
         }
-        let names = super::super::drives::names(to);
+        let on_drive = super::super::drives::names(to);
         let other = self.torrents.values().filter(|t| t.record.id != id).find(|t| {
             t.record.location().is_some_and(|theirs| {
-                let names = if theirs.starts_with(to) { names } else { platform::Names::default() };
+                let names = if theirs.starts_with(to) { on_drive } else { platform::Names::default() };
                 std::path::Path::new(&names.key(&theirs)).starts_with(names.key(&at))
             })
         });
@@ -495,7 +509,7 @@ impl Actor {
         to: AbsolutePath,
         name: Option<&str>,
         clash: Option<&Answered>,
-    ) -> Result<(AbsolutePath, moving::Plan), Failure> {
+    ) -> Result<Planned, Failure> {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::Move)).await?;
@@ -508,8 +522,18 @@ impl Actor {
             None => ladder::Folder::Elsewhere,
         });
         let at_name = name.map(|name| self.at_name(id, &to, name)).transpose()?;
+        // A file it gets that's too big for the new drive: refused before anything is copied (#1157).
+        let largest = super::super::drives::names(&to).largest_file();
+        let too_big = record.info.as_ref().zip(largest).and_then(|(info, largest)| {
+            let big = record.normal().into_iter().find(|&i| info.files.get(i).is_some_and(|f| !f.padding && f.len > largest))?;
+            let inside = record.own_paths().get(big)?.strip_prefix(&record.destination).ok()?.to_owned();
+            Some((AbsolutePath::new(to.join(inside)).ok()?, largest))
+        });
+        if let Some((path, largest)) = too_big {
+            return Err(Failure::torrent(id, TorrentRefusal::NotMoved { name: name_of(record), why: NotMoved::TooBig { path, largest } }));
+        }
         match self.plan_in(id, &to, into, name, at_name, clash)? {
-            Some(plan) => Ok((to, plan)),
+            Some(planned) => Ok(planned),
             None => Err(anyhow::anyhow!("a Move with nothing to do").into()),
         }
     }
@@ -527,12 +551,13 @@ impl Actor {
         name: Option<&str>,
         at_name: Option<AtName>,
         clash: Option<&Answered>,
-    ) -> Result<Option<moving::Plan>, Failure> {
+    ) -> Result<Option<Planned>, Failure> {
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?;
         let record = &torrent.record;
         let absolute = |path: PathBuf| AbsolutePath::new(path).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()));
         let files = inside(record);
-        let news: Vec<(usize, PathBuf)> = files.iter().map(|(i, path)| (*i, moving::new_path(path, name))).collect();
+        let (moved, renamed) = moved_to(record, to, name);
+        let news = inside(&moved);
         let anothers = moving::anothers(to, &news, self.others_files(id)).map(|(path, _)| absolute(path)).transpose()?;
         let new_paths: Vec<PathBuf> = news.iter().map(|(_, new)| new.clone()).collect();
         let found = match moving::found_at_paths(to, &new_paths) {
@@ -555,7 +580,8 @@ impl Actor {
         let renames = renames && !self.hooks.move_hold.copies;
         let choice = clash.map(|answer| answer.choice);
         let files: Vec<(usize, PathBuf, PathBuf)> = files.into_iter().zip(new_paths).map(|((i, old), new)| (i, old, new)).collect();
-        Ok(Some(moving::plan(&record.destination, to, &record.info_hash, &files, &found, choice, renames, false)))
+        let plan = moving::plan(&record.destination, to, &record.info_hash, &files, &found, choice, renames, false);
+        Ok(Some(Planned { plan, moved, renamed }))
     }
     /// Where every torrent in the list but `id` has its files: at their paths, and for one moving,
     /// in its old destination, its staging folder and its new one too; and those being added, or
@@ -594,9 +620,7 @@ impl Actor {
         for id in ids {
             let name = names.get(&id).map(FileName::as_str);
             // Its files' paths in `to`, under its name there.
-            let paths = |record: &super::Record| -> Vec<(usize, PathBuf)> {
-                inside(record).into_iter().map(|(i, path)| (i, moving::new_path(&path, name))).collect()
-            };
+            let paths = |record: &super::Record| -> Vec<(usize, PathBuf)> { inside(&moved_to(record, &to, name).0) };
             let own = match self.plan_move(id, to.clone(), name, None).await {
                 Ok(_) => None,
                 Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::Clash { files }, .. })) => Some(files),
@@ -637,7 +661,6 @@ impl Actor {
             Some(dot) if one_file && dot > 0 && dot + 1 < name.len() => name.split_at(dot),
             _ => (name.as_str(), ""),
         };
-        let files = inside(record);
         for n in 2..=proto::FileName::MAX_NUMBER {
             let free = proto::FileName::numbered(stem, n, extension).context("no name fits")?;
             match self.at_name(id, to, free.as_str())? {
@@ -645,7 +668,7 @@ impl Actor {
                 // Taken, or the torrent's own place spelled so: the next number.
                 AtName::Own | AtName::Itself { .. } | AtName::Taken(_) | AtName::Anothers { .. } => continue,
             }
-            let news: Vec<(usize, PathBuf)> = files.iter().map(|(i, path)| (*i, moving::new_path(path, Some(free.as_str())))).collect();
+            let news = inside(&moved_to(record, to, Some(free.as_str())).0);
             if moving::anothers(to, &news, self.others_files(id)).is_none() {
                 return Ok(free);
             }
@@ -723,28 +746,23 @@ impl Actor {
         name: Option<FileName>,
     ) -> Result<bool, Failure> {
         let name = name.map(String::from);
-        let (to, plan) = self.plan_move(id, to, name.as_deref(), clash.as_ref()).await?;
-        self.begin(id, to, name, None, plan).await
+        let planned = self.plan_move(id, to, name.as_deref(), clash.as_ref()).await?;
+        self.begin(id, planned).await
     }
 
     /// Starts moving torrent `id`'s files into the folder `to` as `plan` says, under `name` there if
     /// it's given one (its own folder's, or its one file's: a Rename is `to` its own destination), or
-    /// its files placed in its own folder as `layouts` says (a Place, #358); decided and checked by the
+    /// its files placed in its own folder (a Place, #358); decided and checked by the
     /// caller (`begin_move`, `begin_rename`, `start_place`). Whether it moves.
-    async fn begin(
-        &mut self,
-        id: TorrentId,
-        to: AbsolutePath,
-        name: Option<String>,
-        layouts: Option<Layouts>,
-        plan: moving::Plan,
-    ) -> Result<bool, Failure> {
+    async fn begin(&mut self, id: TorrentId, planned: Planned) -> Result<bool, Failure> {
+        let Planned { plan, moved: after, renamed } = planned;
         let refused = |why| Failure::torrent(id, why);
         let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
-        let kind = match (&layouts, moving::same_folder(&record.destination, &to)) {
-            (Some(_), _) => Kind::Place,
-            (None, true) => Kind::Rename,
-            (None, false) => Kind::Move,
+        let to = after.destination;
+        let kind = match (plan.within, moving::same_folder(&record.destination, &to)) {
+            (true, _) => Kind::Place,
+            (false, true) => Kind::Rename,
+            (false, false) => Kind::Move,
         };
         let indices: Vec<usize> = plan.items.iter().map(|i| i.index).collect();
         let not_done = not_done(record, kind, &indices);
@@ -752,8 +770,8 @@ impl Actor {
         if !moving::room(&plan) {
             return Err(refused(not_done(NotMoved::DiskFull)));
         }
-        let names =
-            name.map(|name| Names { was: record.on_disk.clone(), now: Some(name).filter(|n| Some(n) != record.info_name().as_ref()) });
+        let names = (after.on_disk != record.on_disk).then(|| Names { was: record.on_disk.clone(), now: after.on_disk });
+        let layouts = (after.layout != record.layout).then(|| Layouts { was: record.layout.clone(), now: after.layout });
         // Kept aside as it is, with the pieces librqbit has: they come back with it. Written ahead:
         // one that can't be written doesn't move.
         let had = self.pieces(id);
@@ -777,7 +795,7 @@ impl Actor {
             return Ok(true);
         }
         // One placed already is in the torrent's place: nothing of it is taken back.
-        self.work.moves.insert(id, Mover { earlier: earlier.filter(|m| !m.placed).map(|m| m.plan), ..Mover::default() });
+        self.work.moves.insert(id, Mover { earlier: earlier.filter(|m| !m.placed).map(|m| m.plan), renamed, ..Mover::default() });
         // librqbit lets go of it.
         if let Err(e) = self.event(id, Event::Observed(Observation::MoveStarted { to, stage: Stage::TakingOut })).await {
             let detail = format!("{e:?}");
@@ -1034,6 +1052,7 @@ impl Actor {
         let Phase::Moving { stage, .. } = &torrent.lifecycle.phase else { return };
         let kind = mover.step.as_ref().map_or(Kind::Move, StepOf::kind);
         let copied = mover.copied;
+        let renamed = if matches!(stage, Stage::RemovingOld { .. }) { mover.renamed } else { Vec::new() };
         let moving = torrent.record.moving.take();
         torrent.record.moving = moving.clone().filter(|_| waits).map(|m| Moving { stash: None, ..m });
         let (stash, plan) = moving.map(|m| (m.stash, m.plan)).unzip();
@@ -1128,6 +1147,7 @@ impl Actor {
         let before = torrent.observed(Observation::Move(stages::Event::Ended { here, left: left.clone() }));
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
         torrent.keep_had();
+        self.tell_renamed(id, renamed, Vec::new());
         self.save();
         // The stash isn't named any more.
         self.save_undo();
@@ -1336,6 +1356,17 @@ fn renamed(t: &super::Torrent, was: String) -> Entry {
         put_back: Vec::new(),
         listed: None,
     }
+}
+
+/// `record` as a move into `to` leaves it, under `name` if it's given one: its files where the drive there has room
+/// for their names, and those that go elsewhere for it.
+fn moved_to(record: &super::Record, to: &AbsolutePath, name: Option<&str>) -> (super::Record, Vec<names::Renamed>) {
+    let mut moved = super::Record { destination: to.clone(), ..record.clone() };
+    if let Some(name) = name {
+        moved.on_disk = Some(name.to_owned()).filter(|n| Some(n) != record.info_name().as_ref());
+    }
+    let renamed = names::fit_to_its_drive(&mut moved, BTreeSet::new());
+    (moved, renamed)
 }
 
 /// Each of its files (not BEP 47's padding, never written) by index, with its path inside its

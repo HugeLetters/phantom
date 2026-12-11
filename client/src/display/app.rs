@@ -192,6 +192,20 @@ pub fn doesnt_match() -> &'static str {
     "Doesn't match"
 }
 
+/// A file's error in the Files list when its drive holds no file as large (#1157): "Too big for this drive (over
+/// 4 GiB)".
+pub fn too_big(largest: u64) -> String {
+    format!("Too big for this drive (over {})", size_limit(largest))
+}
+
+/// A drive's largest file, as its limit is said: "4 GiB" for FAT32's 4 GiB less a byte.
+pub fn size_limit(largest: u64) -> String {
+    match largest.checked_add(1) {
+        Some(limit) if limit % (1 << 30) == 0 => format!("{} GiB", limit >> 30),
+        _ => super::bytes(largest),
+    }
+}
+
 /// The row menu's item that stops a check under way: "Cancel check".
 pub fn cancel_check() -> &'static str {
     "Cancel check"

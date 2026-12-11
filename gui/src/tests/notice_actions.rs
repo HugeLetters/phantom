@@ -285,6 +285,7 @@ fn a_rename_that_found_something_there_offers_rename_and_reveal() {
         missing: false,
         mismatched: false,
         on_disk: false,
+        too_big: None,
     };
     let service = MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "Album")]).with_files(1, vec![album]);
     let mut rt = app(service);
@@ -646,6 +647,11 @@ fn every_notice_line() -> Vec<String> {
         d::app::copied_magnets(1),
         d::app::copied_magnets(999),
     ]);
+    let paths = |n: usize| (0..n).map(|i| (std::path::PathBuf::from(i.to_string()), std::path::PathBuf::new())).collect::<Vec<_>>();
+    for (named, big) in [(1, 0), (999, 0), (0, 1), (0, 999)] {
+        let saved = proto::SavedAs { torrent: String::new(), files: paths(named), too_big: paths(big).into_iter().map(|p| p.0).collect() };
+        lines.push(d::torrents::saved_as(&saved));
+    }
     lines.extend([d::undo::several_undone(999), d::partly_undone(999, 999), d::undo::already_in_list().into()]);
     for added in [false, true] {
         let added = proto::Added { id: 0, name: None, already_existed: added };

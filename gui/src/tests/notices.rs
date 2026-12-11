@@ -870,6 +870,39 @@ fn each_torrent_whose_record_cant_be_read_is_told_in_a_warning_with_its_name_in_
     assert!(rt.state.bar.newest().is_none(), "a normal start tells nothing");
 }
 
+/// Files saved under names their drive has room for (#1157): told in a warning that stays until dismissed, once,
+/// with whose they are and each one's path before and after in the list.
+#[test]
+fn files_saved_under_other_names_are_told_once_with_both_names() {
+    let pair = |a: &str, b: &str| (std::path::PathBuf::from(a), std::path::PathBuf::from(b));
+    let one = proto::SavedAs { torrent: "Song".into(), files: vec![pair("Songs?.mp3", "Songs_.mp3")], too_big: Vec::new() };
+    let two = proto::SavedAs {
+        torrent: "Album".into(),
+        files: vec![pair("README", "README (2)"), pair("s/A", "s/A (2)")],
+        too_big: vec!["Film.mkv".into()],
+    };
+    let mut rt = app(MemoryService::new().with_saved_as(one).with_saved_as(two));
+    settle(&mut rt);
+    settle(&mut rt);
+    let told: Vec<_> = rt.state.bar.entries().iter().map(|e| (e.id, e.notice.clone())).collect();
+    let mut seen = Vec::new();
+    for (id, notice) in told {
+        assert_eq!(notice.severity, crate::notice::Severity::Warning);
+        assert_eq!(notice.lasts, crate::notice::Lasts::UntilDismissed);
+        super::generated::show_notice(&mut rt, id);
+        let list = super::generated::texts_under(&rt, &format!("notice/{id}")).join("\n");
+        let has = |words: &[&str]| words.iter().all(|w| list.contains(w));
+        seen.push((
+            notice.short.clone(),
+            has(&["Song", "the name it has", "Songs?.mp3 → Songs_.mp3"]),
+            has(&["Album", "README → README (2)", "s/A → s/A (2)", "Too big for this drive", "Film.mkv"]),
+        ));
+    }
+    seen.sort();
+    let want = [("1 file saved under another name".into(), true, false), ("2 files saved under other names".into(), false, true)];
+    assert_eq!(seen, want, "each told, once");
+}
+
 const PART: &str = "/Users/me/Downloads/Pack/b.bin";
 
 /// A Move of a selection (#270) tells how many moved in its few words and, in its list, each

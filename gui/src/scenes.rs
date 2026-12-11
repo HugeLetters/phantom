@@ -266,6 +266,13 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("3");
     }),
+    // A file too big for its drive (FAT32's 4 GiB, #1157): it says so in the Files list, and the rest downloads.
+    ("too-big", |s| {
+        let mut files = bunny_files();
+        files[1] = File { priority: Priority::Normal, too_big: Some(u64::from(u32::MAX)), ..files[1].clone() };
+        s.service = Box::new(demo_service().with_files(4, files));
+        s.table.select("4");
+    }),
     ("missing", |s| {
         s.service = Box::new(demo_service().with_missing(4, &[0]));
         s.table.select("4");
@@ -310,6 +317,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
+            too_big: None,
         };
         let more = |id, name: &str| t(id, name, Status::Seeding, 0, 0, 0, 0, 0);
         let service = demo_service().with_torrents(vec![more(5, "Lecture 5"), more(6, "Lecture 6")]).with_not_its_own(4, &[2]);
@@ -439,6 +447,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
+            too_big: None,
         };
         listed(s, demo_service().with_files(0, vec![iso]));
         s.table.select("0");
@@ -664,6 +673,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
             missing: false,
             mismatched: false,
             on_disk: false,
+            too_big: None,
         };
         let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);
         listed(s, demo_service().with_torrents(vec![long]).with_files(5, vec![iso]));
@@ -793,6 +803,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.bar.tell(Notice::record_unreadable(None));
         s.bar.tell(Notice::record_unreadable(Some("Album")));
+        s.bar.press();
+    }),
+    ("saved-as", |s| {
+        s.service = Box::new(demo_service());
+        let path = |p: &str| std::path::PathBuf::from(p);
+        s.bar.tell(Notice::saved_as(&proto::SavedAs {
+            torrent: "Album".into(),
+            files: vec![
+                (path("Docs/Readme.txt"), path("Docs/Readme (2).txt")),
+                (path("Docs/Очень длинное название книги, целиком.pdf"), path("Docs/Очень длинное название кни.pdf")),
+            ],
+            too_big: vec![path("Video/Concert.mkv")],
+        }));
         s.bar.press();
     }),
     ("rejecting", |s| s.service = Box::new(MemoryService::new().rejecting_links())),
@@ -1505,6 +1528,7 @@ fn bunny_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        too_big: None,
     };
     vec![
         f(0, "Big Buck Bunny (2008) 1080p.mkv", 1430 * mib, 862 * mib, Priority::Normal),
@@ -1577,6 +1601,7 @@ fn few_rows_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        too_big: None,
     };
     (0..24).map(file).collect()
 }
@@ -1661,6 +1686,7 @@ fn field_notes_files() -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: true,
+        too_big: None,
     };
     vec![
         f(0, "README.txt", 9 * kib, Priority::Off),

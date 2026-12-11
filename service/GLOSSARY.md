@@ -115,6 +115,11 @@ its torrents' destination is unavailable (*Can't open the folder*). Nothing is w
 started on it while it's silent.
 _Avoid_: hung, stalled (a disk probe's)
 
+**Saved as**: a file of a torrent at a path other than its info's because its drive can't hold the name
+(`names::fit`, #1157): two names the drive takes for one, or one too long or with a character it has no place
+for. Its place is the record's `layout` (or `on_disk` for the torrent's own name), as a placed file's; clients
+are told once. _Avoid_: renamed (the person's Rename).
+
 **Stream**:
 A player reading a file of a torrent from the service while it downloads (#126), one per range it asks for.
 Its **URL** names the file, and opens a stream at each request.

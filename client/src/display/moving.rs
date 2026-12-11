@@ -158,6 +158,9 @@ pub fn not_moved(why: &NotMoved) -> String {
         NotMoved::Taken { path } => format!("Something was put at {} while it moved", path.display()),
         NotMoved::Cancelled => "Cancelled".into(),
         NotMoved::Interrupted => "Phantom stopped while it moved".into(),
+        NotMoved::TooBig { path, largest } => {
+            format!("{}: the new destination's drive can't hold files over {}", path.display(), super::app::size_limit(*largest))
+        }
         NotMoved::Failed { detail } => detail.clone(),
     }
 }
@@ -168,6 +171,9 @@ pub(crate) fn not_moved_reason(why: &NotMoved) -> Reason {
         NotMoved::Unavailable { reason } => unavailable_reason(reason),
         NotMoved::CopyGone { path } => Reason::at("Gone from the new destination while it was copied", path),
         NotMoved::NotAFolder { path } => Reason::at("Something is in the way at", path),
+        NotMoved::TooBig { path, largest } => {
+            Reason::at(format!("This drive can't hold files over {}", super::app::size_limit(*largest)), path)
+        }
         NotMoved::Taken { path } => Reason::at("Something was put there while it moved", path),
         other => Reason::new(not_moved(other)),
     }

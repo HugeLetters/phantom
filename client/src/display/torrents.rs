@@ -516,3 +516,33 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> String {
         }
     }
 }
+
+/// What the bar says when a torrent's files were saved under names their drive has room for (#1157); the list
+/// has which ([`saved_as_listing`]).
+pub fn saved_as(saved: &proto::SavedAs) -> String {
+    match (saved.files.len(), saved.too_big.len()) {
+        (0, 1) => "1 file is too big for this drive".into(),
+        (0, n) => format!("{n} files are too big for this drive"),
+        (1, _) => "1 file saved under another name".into(),
+        (n, _) => format!("{n} files saved under other names"),
+    }
+}
+
+/// What the list behind [`saved_as`] says: whose files, why, and each one's path before and after.
+pub fn saved_as_listing(saved: &proto::SavedAs) -> Listing {
+    let why = match saved.files.len() {
+        1 => "This drive can't hold the name it has.",
+        _ => "This drive can't hold the names they have.",
+    };
+    let each = saved.files.iter().map(|(was, now)| Line::Name(changed(&was.display().to_string(), &now.display().to_string())));
+    let mut groups = vec![vec![Line::Name(saved.torrent.clone())]];
+    if !saved.files.is_empty() {
+        groups[0].push(Line::Muted(why.into()));
+        groups.push(each.collect());
+    }
+    if !saved.too_big.is_empty() {
+        let big = std::iter::once(Line::Muted("Too big for this drive, so not downloaded there:".into()));
+        groups.push(big.chain(saved.too_big.iter().map(|path| Line::Name(path.display().to_string()))).collect());
+    }
+    Listing { groups }
+}

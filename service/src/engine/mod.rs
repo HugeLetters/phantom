@@ -31,6 +31,7 @@ mod machine;
 #[cfg(test)]
 mod model_tests;
 mod moving;
+mod names;
 mod notes;
 mod parts;
 mod places;

@@ -186,12 +186,14 @@ impl Item {
 }
 
 /// Where a file at `path` inside its destination goes under `name` (none: where it is).
+#[cfg(test)]
 pub fn new_path(path: &Path, name: Option<&str>) -> PathBuf {
     name.map_or_else(|| path.to_owned(), |name| named(path, name))
 }
 
 /// `path` inside a destination with its first part, the torrent's own folder or its one file,
 /// named `name` instead.
+#[cfg(test)]
 fn named(path: &Path, name: &str) -> PathBuf {
     // A stub's, in Phantom's folder, is the torrent's whatever its folder is called.
     if path.starts_with(super::store::PHANTOM) {
