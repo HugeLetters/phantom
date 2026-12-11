@@ -70,7 +70,7 @@ The two windows (#257), the main one and Settings, each with its own state, as R
 
 ## Overlays (`overlay.rs`)
 
-One overlay at a time: the notices popover, the menus, the clash dialog of a Move, the dialog of an Open of many, Move to Folder…'s list of folders and the command palette. Opening one closes the others, but the clash dialog, which it only hides till the others close; a clash dialog that comes closes the popover, a menu or the palette, and waits behind the open dialog.
+One overlay at a time: the status bar's popovers (its notices', and why it's hard to reach), the menus, the clash dialog of a Move, the dialog of an Open of many, Move to Folder…'s list of folders and the command palette. Opening one closes the others, but the clash dialog, which it only hides till the others close; a clash dialog that comes closes the popover, a menu or the palette, and waits behind the open dialog.
 
 ## Notices (`notice.rs`, `bar/`)
 

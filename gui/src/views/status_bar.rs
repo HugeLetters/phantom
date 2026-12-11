@@ -4,34 +4,46 @@
 //! showing one notice at a time, newest first: its mark, its line and ×, the names, why, and its
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
 //!
-//! While the connection is wrong, its few words get a button: Show log, Try again, Restart.
+//! While the connection is wrong, its few words get a button: Show log, Try again, Restart. While it's
+//! fine but peers on the internet likely can't connect, "Hard to reach" takes their place (#9), a button
+//! that opens why above it, as the notices open.
 
+use client::display::reach as display;
+use proto::HardToReach;
 use rune::{El, Tx, col, el, row};
 
 use super::speed;
 use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
-use crate::notice::{NoticeAction, Severity};
+use crate::notice::{Line, Listing, NoticeAction, Severity};
 use crate::service::Connection;
 use crate::ui::{Icon, Tone, Ui};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
     let tone = match &s.connection {
+        Connection::Connected { .. } if s.hard_to_reach().is_some() => Tone::Warning,
         Connection::Connected { .. } => Tone::Good,
         Connection::Lost { .. } | Connection::Stuck { .. } | Connection::Outdated => Tone::Error,
         Connection::Connecting | Connection::Replacing { .. } | Connection::Terminating { .. } | Connection::Spawning { .. } => Tone::Muted,
     };
     // The words are red while the dot is, as an error notice's line is.
-    let words = ui.caption(client::display::connection::connection(&s.connection));
-    let mut words = match tone {
-        Tone::Error => ui.error_caption(client::display::connection::connection(&s.connection)),
-        _ => words,
-    }
-    .key("connection");
-    if let Some(why) = client::display::connection::connection_why(&s.connection) {
-        words = words.help(why);
-    }
+    let said = client::display::connection::connection(&s.connection);
+    let (words, words_room) = match s.hard_to_reach() {
+        Some(cause) => {
+            let line = display::hard_to_reach();
+            (hard_to_reach(s, ui, cause, room, layer), ui.caption_width(line) + REACH_ROOM)
+        }
+        None => {
+            let words = match tone {
+                Tone::Error => ui.error_caption(said),
+                _ => ui.caption(said),
+            }
+            .key("connection");
+            let why = client::display::connection::connection_why(&s.connection);
+            (why.into_iter().fold(words, El::help), ui.caption_width(said))
+        }
+    };
     let down: u64 = s.torrents.iter().map(|t| t.download_bytes_per_sec).sum();
     let up: u64 = s.torrents.iter().map(|t| t.upload_bytes_per_sec).sum();
     let count = match s.torrents.len() {
@@ -41,9 +53,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     };
     let speeds = format!("{count} · ↓ {} · ↑ {}", speed(down), speed(up));
     // A notice's line is never cut: the totals give way, first their speeds, then the count.
-    let left = ui.caption_width(client::display::connection::connection(&s.connection))
-        + CONNECTION_ROOM
-        + s.bar.newest().map_or(0.0, |n| notice_need(s, ui, n));
+    let left = words_room + CONNECTION_ROOM + s.bar.newest().map_or(0.0, |n| notice_need(s, ui, n));
     let totals = [speeds, count].into_iter().find(|t| t.is_empty() || left + ui.caption_width(t) <= width).unwrap_or_default();
 
     let mut bar = row()
@@ -63,6 +73,65 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
 /// What the bar keeps for the dot, the gaps and a connection's button, and the notice's padding, its
 /// pill and ›, besides the words themselves; a little more than they take.
 const CONNECTION_ROOM: f32 = 150.0;
+
+/// What "Hard to reach" takes besides its words: its padding and ›.
+const REACH_ROOM: f32 = 24.0;
+
+/// "Hard to reach", a button as the bar's notice is, its cause on the hover; and the popover with the
+/// cause and what to do, while open.
+fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mut Vec<El>) -> El {
+    let line = ui
+        .notice_button("reach", display::hard_to_reach(), Tone::Warning, None, None, client::display::app::notices_open_glyph())
+        .help(display::cause(cause))
+        .on_press(crate::overlay::press_reach);
+    let why = vec![Line::Name(display::meaning().into()), Line::Muted(display::cause(cause).into())];
+    // What to do names the port, which the app has with the service's settings.
+    let fix = s.service_settings.as_ref().map(|settings| vec![Line::Name(display::fix(cause, settings.listening_on))]);
+    let listing = Listing { groups: [why].into_iter().chain(fix).collect() };
+    let button = match cause {
+        HardToReach::LocalNetwork => Some((display::open_system_settings(), open_system_settings as fn(&mut Phantom))),
+        HardToReach::UpnpOff => Some((client::display::app::open_settings(), open_upnp as fn(&mut Phantom))),
+        HardToReach::NoRouter | HardToReach::Refused | HardToReach::NoPublicAddress => None,
+    };
+    let labels: Vec<_> = button.iter().map(|(label, _)| ((*label).to_owned(), None)).collect();
+    let width = ui.popover_width([ui.notice_need(display::hard_to_reach(), Some(&listing), &labels)]);
+    let buttons = button.map(|(label, run)| {
+        let button = ui.button("reach-action", label).small().primary().on_press(move |s: &mut Phantom| {
+            s.reach_open = false;
+            run(s);
+        });
+        row().key("reach-actions").w_full().justify_end().child(button.build())
+    });
+    let title = ui.notice_title(display::hard_to_reach(), Tone::Warning).key("reach-line");
+    let body = col()
+        .key("reach-shown")
+        .w_full()
+        .gap(ui.spacing().s5)
+        .child(card(ui, Icon::Warning, Tone::Warning, title, Some(&listing)))
+        .children(buttons);
+    let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Reach);
+    let close = |s: &mut Phantom| s.reach_open = false;
+    // The notice gives way, never this; its words start where the connection's do.
+    ui.notice_panel("reach", line, width, None, body, room, open, close, |_: &mut Phantom, _, _| false, layer)
+        .shrink_by(0.0)
+        .ml(-ui.spacing().s3)
+}
+
+/// Opens System Settings where macOS lets Phantom on the local network.
+fn open_system_settings(s: &mut Phantom) {
+    s.finder.show_local_network();
+}
+
+/// Opens Settings at UPnP.
+fn open_upnp(s: &mut Phantom) {
+    s.settings.post(|w, _| crate::model::settings::open_reset(w, &["upnp".to_owned()]));
+}
+
+/// What a popover says: its mark, its `title`, and its list under it.
+fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>) -> El {
+    let text = col().gap(ui.spacing().s2).grow(1.0).min_w(0.0).child(title).children(listing.map(|listing| ui.notice_listing(listing)));
+    row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, tone).mt(2.0)).child(text)
+}
 
 /// How wide the bar's notice is: its line, and its Undo.
 fn notice_need(s: &Phantom, ui: &Ui, newest: &crate::notice::Notice) -> f32 {
@@ -109,7 +178,7 @@ fn bar_undo(s: &Phantom, ui: &Ui) -> Option<El> {
 fn notices(s: &Phantom, newest: String, tone: Tone, ui: &Ui, room: f32, layer: &mut Vec<El>) -> El {
     let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     let line = ui
-        .notice_button(newest, tone, bar_undo(s, ui), pill, client::display::app::notices_open_glyph())
+        .notice_button("notice", newest, tone, bar_undo(s, ui), pill, client::display::app::notices_open_glyph())
         .on_press(crate::overlay::press_notices);
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
@@ -188,14 +257,8 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize) -> (
     // × beside the notice's line, pinned outside the notice's own subtree: the focus on it stays
     // as the next notice shows.
     let title = ui.notice_title(notice.short.clone(), tone).key("notice-line").pr(CROSS_ROOM);
-    let text = col()
-        .gap(ui.spacing().s2)
-        .grow(1.0)
-        .min_w(0.0)
-        .child(title)
-        .children(notice.more.as_ref().map(|listing| ui.notice_listing(listing)));
     let (mark, mark_tone) = mark_of(notice);
-    let card = row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, mark_tone).mt(2.0)).child(text);
+    let card = card(ui, mark, mark_tone, title, notice.more.as_ref());
     let actions: Vec<NoticeAction> = notice.actions.iter().filter(|a| offered(s, a)).cloned().collect();
     let (buttons, why_off) = buttons(s, ui, &actions, id);
     let shown = col().key(format!("notice/{id}")).w_full().gap(ui.spacing().s5).child(card).children(buttons).children(why_off);

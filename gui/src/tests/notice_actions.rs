@@ -700,7 +700,13 @@ fn every_notice_line() -> Vec<String> {
 /// case of them), and no text in the bar is cut.
 #[test]
 fn every_notice_line_fits_whole_in_the_status_bar_at_the_minimum_width() {
-    let mut rt = app(MemoryService::new().with_torrents((0..99).map(|i| torrent(i, "a")).collect()));
+    for service in [MemoryService::new(), MemoryService::new().hard_to_reach(proto::HardToReach::NoRouter)] {
+        every_notice_line_fits_whole(service);
+    }
+}
+
+fn every_notice_line_fits_whole(service: MemoryService) {
+    let mut rt = app(service.with_torrents((0..99).map(|i| torrent(i, "a")).collect()));
     rt.set_viewport((640.0, 320.0), 2.0);
     rt.update(|s, _| {
         for t in &mut s.torrents {
@@ -728,7 +734,9 @@ fn every_notice_line_fits_whole_in_the_status_bar_at_the_minimum_width() {
         for _ in 0..3 {
             settle(&mut rt);
         }
-        let bar = [texts_under(&rt, "notice"), texts_under(&rt, "totals"), texts_under(&rt, "connection")].concat();
+        let bar =
+            [texts_under(&rt, "notice"), texts_under(&rt, "totals"), texts_under(&rt, "connection"), texts_under(&rt, "reach-trigger")]
+                .concat();
         assert!(bar.contains(&line), "{line:?} whole in {bar:?}");
         assert!(bar.iter().all(|t| !t.contains('…')), "{line:?}: no ellipsis: {bar:?}");
         let (text, totals) = (super::generated::rect_of(&rt, "notice-text").unwrap(), super::generated::rect_of(&rt, "totals").unwrap());

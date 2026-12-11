@@ -74,8 +74,18 @@ const SEED_SPEED: u64 = MIB;
 const CHECK_SECS: f64 = 1.0;
 
 /// What the fake last published: the torrents, the watched ones' details, the ones still waiting for
-/// details, what Undo would undo, what was left, the default folder's trouble, and the version.
-type Published = (Vec<TorrentInfo>, Vec<Details>, BTreeSet<TorrentId>, Vec<Undoable>, Vec<proto::Left>, Option<Unavailable>, u64);
+/// details, what Undo would undo, what was left, the default folder's trouble, the disk's room, and why
+/// it's hard to reach.
+type Published = (
+    Vec<TorrentInfo>,
+    Vec<Details>,
+    BTreeSet<TorrentId>,
+    Vec<Undoable>,
+    Vec<proto::Left>,
+    Option<Unavailable>,
+    u64,
+    Option<proto::HardToReach>,
+);
 
 /// A client waiting for an Undo, and what the action was when the Undo came.
 type UndoReply = (Done<Result<proto::Undone, Failure>>, Option<Undoable>);
@@ -186,6 +196,8 @@ pub struct MemoryService {
     disk: Disk,
     /// What's free on the one disk every torrent downloads to.
     free_bytes: u64,
+    /// Why peers on the internet likely can't connect ([`MemoryService::hard_to_reach`]).
+    hard_to_reach: Option<proto::HardToReach>,
     /// The app clock's 0, as an instant, for the seeding meters.
     epoch_instant: std::time::Instant,
     /// Undo's machine, the engine's own: the undo stack and each torrent's lane (`steps.rs`); the
@@ -544,6 +556,7 @@ impl Default for MemoryService {
             destinations: BTreeMap::new(),
             disk: Disk::default(),
             free_bytes: 500 << 30,
+            hard_to_reach: None,
             epoch_instant: std::time::Instant::now(),
             undo: Default::default(),
             world: Default::default(),
@@ -973,6 +986,12 @@ impl MemoryService {
         self
     }
 
+    /// Peers on the internet likely can't connect, for `cause`.
+    pub fn hard_to_reach(mut self, cause: proto::HardToReach) -> Self {
+        self.hard_to_reach = Some(cause);
+        self
+    }
+
     /// The one disk, as the service sends it: each torrent that counts there
     /// ([`lifecycle::counts`]: wanted running, its destination not unavailable), with info,
     /// needing what's left of the files it gets. Its files are taken to be sparse, as on APFS:
@@ -1171,6 +1190,7 @@ impl MemoryService {
             left.clone(),
             unavailable.clone(),
             self.free_bytes,
+            self.hard_to_reach,
         ));
         if self.published != now {
             self.version += 1;
@@ -1190,7 +1210,7 @@ impl MemoryService {
             undo,
             left,
             default_destination_unavailable: unavailable,
-            hard_to_reach: None,
+            hard_to_reach: self.hard_to_reach,
             settings: Some(proto::Configured {
                 at: self.settings_at,
                 settings: self.current_settings(),

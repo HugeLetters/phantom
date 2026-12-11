@@ -5,7 +5,7 @@ use std::num::NonZeroU16;
 use std::time::Instant;
 
 use client::connection::{Lost, Step};
-use proto::{AbsolutePath, Content, File, ListenPort, Priority, Settings, Status, TorrentInfo, Unavailable};
+use proto::{AbsolutePath, Content, File, HardToReach, ListenPort, Priority, Settings, Status, TorrentInfo, Unavailable};
 
 use crate::model::add;
 use crate::model::settings::{SettingsSheet, Tab};
@@ -872,6 +872,41 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(short_of_space());
         s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
         s.bar.tell(Notice::new("Added the torrent").with_text("Big Buck Bunny (2008)"));
+    }),
+    // Peers on the internet likely can't connect (#9): the warning in the bar, and what it opens for
+    // each cause.
+    ("reach", |s| s.service = Box::new(demo_service().hard_to_reach(HardToReach::NoRouter))),
+    ("reach-notice", |s| {
+        s.service = Box::new(demo_service().hard_to_reach(HardToReach::NoRouter));
+        s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));
+    }),
+    // At 150%, in a window with room for it.
+    ("reach-zoomed", |s| {
+        listed(s, demo_service().hard_to_reach(HardToReach::LocalNetwork));
+        for _ in 0..3 {
+            s.zoom.borrow_mut().step(model::zoom::Step::In);
+        }
+        overlay::press_reach(s);
+    }),
+    ("reach-local-network", |s| {
+        listed(s, demo_service().hard_to_reach(HardToReach::LocalNetwork));
+        overlay::press_reach(s);
+    }),
+    ("reach-no-router", |s| {
+        listed(s, demo_service().hard_to_reach(HardToReach::NoRouter));
+        overlay::press_reach(s);
+    }),
+    ("reach-refused", |s| {
+        listed(s, demo_service().hard_to_reach(HardToReach::Refused));
+        overlay::press_reach(s);
+    }),
+    ("reach-no-public-address", |s| {
+        listed(s, demo_service().hard_to_reach(HardToReach::NoPublicAddress));
+        overlay::press_reach(s);
+    }),
+    ("reach-upnp-off", |s| {
+        listed(s, demo_service().hard_to_reach(HardToReach::UpnpOff));
+        overlay::press_reach(s);
     }),
     ("many-errors", |s| {
         s.service = Box::new(failing_adds());

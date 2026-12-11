@@ -142,7 +142,7 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   the menu (the row, file and main menus; the main menu's submenus too, as the menu bar's keys work
   while one of its menus is open). Other shortcuts wait until the menu is closed; the palette and
   the clash dialog take none (`shortcuts::in_menu`, `gui/src/tests/menu_keys.rs`, #612).
-- **The notices popover is modal for the list's keys**: while it's open a torrent's or a file's
+- **The status bar's popovers (the notices', and "Hard to reach"'s) are modal for the list's keys**: while one's open a torrent's or a file's
   shortcut and Space do nothing, and Escape closes it first; the app's keys (⌘Z, ⌘P) still run.
   One rule decides which overlay holds which keys (`overlay::blocks_keys`,
   `gui/src/tests/notices.rs`, #789).

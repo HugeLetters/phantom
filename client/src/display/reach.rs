@@ -9,6 +9,11 @@ pub fn hard_to_reach() -> &'static str {
     "Hard to reach"
 }
 
+/// What that means.
+pub fn meaning() -> &'static str {
+    "Peers on the internet likely can't connect to Phantom"
+}
+
 /// Why peers on the internet likely can't connect.
 pub fn cause(cause: HardToReach) -> &'static str {
     match cause {
@@ -18,6 +23,11 @@ pub fn cause(cause: HardToReach) -> &'static str {
         HardToReach::NoPublicAddress => "Your router is behind another one, or your provider's",
         HardToReach::UpnpOff => "UPnP is off, so your router isn't asked to let peers in",
     }
+}
+
+/// The button that opens System Settings at Local Network.
+pub fn open_system_settings() -> &'static str {
+    "Open System Settings"
 }
 
 /// What to do about it; `port` is the one Phantom listens on.

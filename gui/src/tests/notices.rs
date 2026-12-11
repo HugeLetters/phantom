@@ -302,7 +302,7 @@ fn in_popover(rt: &Runtime<Phantom>, path: &str) -> bool {
     path == panel.path || path.starts_with(&format!("{}/", panel.path))
 }
 
-fn drawn_text(rt: &Runtime<Phantom>, key: &str) -> Option<String> {
+pub(super) fn drawn_text(rt: &Runtime<Phantom>, key: &str) -> Option<String> {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).and_then(|e| e.text)
 }
 
