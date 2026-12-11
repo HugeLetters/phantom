@@ -10,7 +10,7 @@
 //!
 //! What clients see is what the steps make of the torrents ([`view`]): from the moment a Remove or
 //! a Delete comes its torrent isn't listed; once ⌘Z takes it back it's listed again as it was when
-//! the step came, until it's back for real; the files of a Move to Trash, or of its undo, have their
+//! the step started, until it's back for real; the files of a Move to Trash, or of its undo, have their
 //! new priorities at once. A command for a torrent clients don't see is refused as not in the list.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -672,14 +672,19 @@ impl Actor {
             (None, Some(l)) => (l.display_name().to_owned(), l.info_hash.clone()),
             (None, None) => (format!("torrent {id}"), String::new()),
         };
-        // As it was, at rest: its rates are of a moment that's gone once it's back. One moving (a
-        // Remove or a Delete cancels its move first) as it is once it's back where it was.
-        let listed = listed.map(|l| match self.torrents.get(&id).map(|t| &t.lifecycle) {
-            Some(moving @ State { phase: lifecycle::Phase::Moving { .. }, .. }) => view::seen_as(l, Some(&moving.as_it_was())),
-            _ => l,
-        });
-        let listed = listed.map(|l| Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..l } });
+        let listed = listed.map(|l| self.at_rest(id, l));
         Running { action, name, info_hash, id, listed, previous: Vec::new(), asked, renaming: None, placing: None, setting: None }
+    }
+
+    /// Torrent `id`'s row `info` as an undo lists it: at rest, as its rates are of a moment that's gone
+    /// once it's back. One moving (a Remove or a Delete cancels its move first) as it is once it's back
+    /// where it was.
+    fn at_rest(&self, id: TorrentId, info: TorrentInfo) -> Seen {
+        let info = match self.torrents.get(&id).map(|t| &t.lifecycle) {
+            Some(moving @ State { phase: lifecycle::Phase::Moving { .. }, .. }) => view::seen_as(info, Some(&moving.as_it_was())),
+            _ => info,
+        };
+        Seen { info: TorrentInfo { download_bytes_per_sec: 0, upload_bytes_per_sec: 0, live_peers: 0, ..info } }
     }
 
     /// Starts each part the machine says to, and stops each step it says to abort: after every message
@@ -833,7 +838,10 @@ impl Actor {
             What::Action(parts) => match parts.get(&id) {
                 Some(Part::Doing(running)) => match running.action {
                     UndoAction::Remove => self.start_remove(id, seq).await,
-                    UndoAction::Delete => self.delete(id, Some(seq)).await,
+                    UndoAction::Delete => {
+                        self.start_leaving(id, seq).await;
+                        self.delete(id, Some(seq)).await
+                    }
                     UndoAction::TrashFiles { .. } => self.trash_files(id, seq, running.asked.clone()).await,
                     UndoAction::Rename => match running.renaming.as_ref().map(|r| (r.to.clone(), r.clash.clone())) {
                         Some((name, clash)) => self.start_rename(id, name, clash, super::moving::StepOf::Rename(seq)).await,
@@ -873,10 +881,19 @@ impl Actor {
         super::files::sight(destination).err().map(|_| proto::Unavailable::CantOpen { path: destination.clone() })
     }
 
-    /// Remove, step `seq`, decided on librqbit and the disk as they are now.
-    async fn start_remove(&mut self, id: TorrentId, seq: u64) {
+    /// A Remove or a Delete, step `seq`, starts: decided on librqbit and the disk as they are now, as any
+    /// command, and what its undo lists torrent `id` as is its row now (#773 `80ce9ce4`). The one kept as
+    /// the command came can be of a check that's over, with none of what it found.
+    async fn start_leaving(&mut self, id: TorrentId, seq: u64) {
         self.poll_torrent(id).await;
         self.size_check(id).await;
+        let now = self.listing_of(id, &BTreeMap::new(), None).map(|l| self.at_rest(id, l));
+        self.log(seq, id, |running| running.listed = now.or(running.listed.take()));
+    }
+
+    /// Remove, step `seq`.
+    async fn start_remove(&mut self, id: TorrentId, seq: u64) {
+        self.start_leaving(id, seq).await;
         let (ended, removed) = match self.event(id, Event::Command(proto::Action::Remove)).await {
             Ok(()) => {
                 let (ended, removed) = self.remove(id, UndoAction::Remove, seq).await;

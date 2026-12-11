@@ -49,13 +49,13 @@ pub struct Entry {
     /// What Delete moved to the Trash, which goes back first: none for a Remove.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub put_back: Vec<Trashed>,
-    /// How its torrent was listed when the command came: what clients see of it while it's undone,
+    /// How its torrent was listed when its step started: what clients see of it while it's undone,
     /// until it's back (#190).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<Seen>,
 }
 
-/// A torrent as clients saw it listed when a step's command came. Its lifecycle meanwhile isn't
+/// A torrent as clients saw it listed when a step came, or a Remove or a Delete started. Its lifecycle meanwhile isn't
 /// kept: it's what the step's undo brings back, rebuilt from the undo's own record
 /// (`Actor::coming_back`), so it's the same after a restart.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -71,7 +71,8 @@ pub struct Running {
     pub name: String,
     pub info_hash: String,
     pub id: TorrentId,
-    /// How its torrent was listed when the command came, as [`Entry::listed`].
+    /// How its torrent was listed when the command came, then, of a Remove or a Delete, when it started:
+    /// [`Entry::listed`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<Seen>,
     /// A Move to Trash's, once it starts: each file asked about with the priority it had. What it
