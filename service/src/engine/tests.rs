@@ -4111,6 +4111,25 @@ async fn an_entry_pushed_past_twenty_is_aged_even_when_an_undo_follows_at_once()
     engine.stop().await;
 }
 
+/// An undo whose torrent can't be added again (its file can't be opened) says what went wrong, never
+/// the failure as Rust prints it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_that_cant_add_its_torrent_again_says_what_went_wrong() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    let pack = dir.path().join("downloads/pack");
+    std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let (_, why) = cant_undo(engine.undo().await);
+    std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let proto::CantUndo::AddFailed { detail } = why else { panic!("{why:?}") };
+    assert!(!detail.contains('{') && detail.contains("ermission denied"), "{detail}");
+    engine.stop().await;
+}
+
 /// An undo that was refused, whoever asked, says why in the snapshot, and it outlasts a restart.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_undo_says_why_to_every_client_and_after_a_restart() {

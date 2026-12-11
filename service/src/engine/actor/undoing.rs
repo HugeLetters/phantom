@@ -534,15 +534,10 @@ impl Actor {
             self.files_back(entry.id).await;
         }
         let answer = added.map(|()| (entry.undoable(of), stayed)).map_err(|failure| {
-            let detail = match &failure {
-                Failure::Refused(r) => format!("{r:?}"),
-                Failure::Error(proto::ServiceError::Internal { detail }) => detail.clone(),
-                Failure::Error(e) => format!("{e:?}"),
-            };
             let why = match &entry.back {
-                Back::Files { .. } => CantUndo::PriorityFailed { detail },
-                Back::Gone { .. } | Back::InList { .. } => CantUndo::AddFailed { detail },
-                Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => CantUndo::Failed { detail },
+                Back::Files { .. } => failed(&failure, |detail| CantUndo::PriorityFailed { detail }),
+                Back::Gone { .. } | Back::InList { .. } => failed(&failure, |detail| CantUndo::AddFailed { detail }),
+                Back::Renamed { .. } | Back::Placed { .. } | Back::Priorities { .. } => failure.cant_undo(),
             };
             refused(entry.undoable(of), why)
         });
@@ -594,14 +589,9 @@ impl Actor {
             if files.is_empty() {
                 continue;
             }
-            self.command(id, proto::TorrentCommand::SetPriority { files, priority }).await.map_err(|failure| {
-                let detail = match &failure {
-                    Failure::Refused(r) => format!("{r:?}"),
-                    Failure::Error(proto::ServiceError::Internal { detail }) => detail.clone(),
-                    Failure::Error(e) => format!("{e:?}"),
-                };
-                CantUndo::PriorityFailed { detail }
-            })?;
+            self.command(id, proto::TorrentCommand::SetPriority { files, priority })
+                .await
+                .map_err(|failure| failed(&failure, |detail| CantUndo::PriorityFailed { detail }))?;
         }
         Ok(())
     }
@@ -812,6 +802,16 @@ fn restore_order(previous: &[(usize, Priority, PathBuf)], came_back: impl Fn(&Pa
         })
         .filter(|(_, files): &(Priority, Vec<usize>)| !files.is_empty())
         .collect()
+}
+
+/// Why an undo whose files are back failed as `failure`: `half_done`, with what librqbit or the system
+/// says of it, or a reason of the service's own, which clients word.
+fn failed(failure: &Failure, half_done: fn(String) -> CantUndo) -> CantUndo {
+    use proto::ServiceError::{AddAgainFailed, Internal};
+    match failure {
+        Failure::Error(Internal { detail } | AddAgainFailed { detail, .. }) => half_done(detail.clone()),
+        Failure::Refused(_) | Failure::Error(_) => failure.cant_undo(),
+    }
 }
 
 fn refused(undo: Undoable, why: CantUndo) -> Failure {
