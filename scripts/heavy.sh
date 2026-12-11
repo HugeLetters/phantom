@@ -373,6 +373,7 @@ ahead() { # how many wait ahead of this run
 }
 mkdir -p "$queue"
 said=-60
+drops=0
 while :; do
     busy=
     if [[ $use_remote == yes ]] && ((SECONDS >= next_probe)); then
@@ -398,8 +399,17 @@ while :; do
                 (sleep 4 && rm -f "$ticket") >/dev/null 2>&1 &
                 leave=$!
                 disown
+                tried=$SECONDS
                 on_remote "$@"
                 rc=$?
+                # ssh's own failure (a connection reset under load), before the run could start.
+                if ((rc == 255 && SECONDS - tried < 10 && ++drops <= 5)); then
+                    echo "heavy: the connection to $remote failed; trying again" >&2
+                    rc=75
+                    up=
+                elif ((rc == 75)); then
+                    drops=0
+                fi
                 if [[ $rc == 75 ]]; then
                     kill "$leave" 2>/dev/null
                     touch "$ticket"
