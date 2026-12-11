@@ -46,17 +46,21 @@ fn local_address() -> std::io::Result<IpAddr> {
     Ok(socket.local_addr()?.ip())
 }
 
-/// Whether a connection from `from` came over the internet, given this machine's `interfaces`.
-fn from_internet(from: SocketAddr, interfaces: impl FnOnce() -> Vec<Interface>) -> bool {
-    match from.ip().to_canonical() {
+/// Whether a connection from `from` came over the internet, given this machine's `interfaces` and
+/// its router's address there, if it said: from neither, as Phantom connects to itself when a tracker
+/// names it.
+fn from_internet(from: SocketAddr, router: Option<IpAddr>, interfaces: impl FnOnce() -> Vec<Interface>) -> bool {
+    let from = from.ip().to_canonical();
+    let local = |own: IpAddr| match (own, from) {
+        (IpAddr::V6(own), IpAddr::V6(from)) => own.to_bits() >> 64 == from.to_bits() >> 64,
+        (IpAddr::V4(_) | IpAddr::V6(_), IpAddr::V4(_) | IpAddr::V6(_)) => own == from,
+    };
+    let public = match from {
         IpAddr::V4(ip) => public(ip),
-        // Global unicast, of another network than this machine's own.
-        IpAddr::V6(ip) => {
-            let network = |ip: std::net::Ipv6Addr| ip.to_bits() >> 64;
-            let ours = |i: &Interface| matches!(i.ip, IpAddr::V6(own) if network(own) == network(ip));
-            ip.segments()[0] & 0xe000 == 0x2000 && !interfaces().iter().any(ours)
-        }
-    }
+        // Global unicast.
+        IpAddr::V6(ip) => ip.segments()[0] & 0xe000 == 0x2000,
+    };
+    public && router != Some(from) && !interfaces().iter().any(|i| local(i.ip))
 }
 
 /// Whether `ip` is an address on the internet, not one of a private network (a provider's, NAT64's
@@ -128,23 +132,41 @@ impl<P: Fn() -> bool, N: Fn() -> Option<Network>> Watch<P, N> {
 
     fn told(&mut self, signal: ListenerSignal) {
         match signal {
-            ListenerSignal::Accepted(from) if from_internet(from, platform::interfaces) => {
-                self.observe(Observed::Incoming(SystemTime::now()));
+            ListenerSignal::Accepted(from) => {
+                let router = match self.said {
+                    Some(Outcome::Forwarded { external_ip }) => external_ip,
+                    Some(Outcome::NotSent(_) | Outcome::NoAnswer | Outcome::Refused) | None => None,
+                };
+                if from_internet(from, router, platform::interfaces) {
+                    // On the network it came in on.
+                    self.online();
+                    self.observe(Observed::Incoming(SystemTime::now()));
+                }
             }
-            ListenerSignal::Accepted(_) => {}
-            ListenerSignal::PortForwarding(outcome) => self.said = Some(outcome),
+            // Offline, no router could be asked.
+            ListenerSignal::PortForwarding(outcome) => {
+                if self.online().is_some() {
+                    self.said = Some(outcome);
+                }
+            }
         }
     }
 
     fn minute(&mut self) {
         // Offline, nothing can be told.
-        let Some(Network { address, vpn }) = (self.network)() else { return };
-        if self.address.replace(address).is_some_and(|before| before != address) {
+        let Some(Network { vpn, .. }) = self.online() else { return };
+        let cause = likely(self.upnp, vpn, self.said);
+        self.observe(Observed::Minute { peers: (self.peers)(), cause });
+    }
+
+    /// How this machine is connected now, starting over if its address changed.
+    fn online(&mut self) -> Option<Network> {
+        let network = (self.network)()?;
+        if self.address.replace(network.address).is_some_and(|before| before != network.address) {
             self.said = None;
             self.observe(Observed::Moved);
         }
-        let cause = likely(self.upnp, vpn, self.said);
-        self.observe(Observed::Minute { peers: (self.peers)(), cause });
+        Some(network)
     }
 
     fn observe(&mut self, observed: Observed) {
@@ -153,7 +175,7 @@ impl<P: Fn() -> bool, N: Fn() -> Option<Network>> Watch<P, N> {
         let published = *self.published.borrow();
         if let Some(Do::Publish(reach)) = machine::next(&self.state, &published) {
             // Not at each connection.
-            if std::mem::discriminant(&reach) != std::mem::discriminant(&published) {
+            if !matches!((reach, published), (Reach::Reachable { .. }, Reach::Reachable { .. })) {
                 info!(?reach, "reachable from the internet");
             }
             self.published.send_replace(reach);
@@ -247,17 +269,19 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn only_minutes_with_peers_and_online_count() {
-        let rig = Rig::start(false).await;
+        let rig = Rig::start(true).await;
+        rig.router(Outcome::NoAnswer);
         *rig.peers.lock().unwrap() = false;
         assert_eq!(rig.after(120).await, Reach::Unknown);
         *rig.peers.lock().unwrap() = true;
         assert_eq!(rig.after(30).await, Reach::Unknown);
         rig.connected(None);
+        rig.router(Outcome::NotSent(ErrorKind::HostUnreachable));
         assert_eq!(rig.after(120).await, Reach::Unknown);
         // Back on the same network, as after a sleep: the minutes before still count.
         rig.connected(Some(HOME));
         assert_eq!(rig.after(29).await, Reach::Unknown);
-        assert_eq!(rig.after(1).await, Reach::Hard { cause: Cause::UpnpOff });
+        assert_eq!(rig.after(1).await, HARD);
     }
 
     #[tokio::test(start_paused = true)]
@@ -289,6 +313,10 @@ mod tests {
         assert_eq!(rig.after(120).await, Reach::Unknown);
         rig.connection(PEER);
         assert!(matches!(rig.after(0).await, Reach::Reachable { .. }));
+        // Back home, where a peer connects at once.
+        rig.connected(Some(HOME));
+        rig.connection(PEER);
+        assert!(matches!(rig.after(120).await, Reach::Reachable { .. }));
     }
 
     #[tokio::test(start_paused = true)]
@@ -315,9 +343,14 @@ mod tests {
     }
 
     #[test]
-    fn an_ipv6_peer_on_this_machines_own_network_is_local() {
-        let own = || vec![Interface { ip: "2a02:1:2:3::5".parse().unwrap(), tunnel: false }];
-        let from = |ip: &str| from_internet(SocketAddr::new(ip.parse().unwrap(), 5000), own);
+    fn a_connection_from_this_machine_or_its_own_network_is_not_from_the_internet() {
+        let own = || ["2a02:1:2:3::5", "203.1.2.4"].map(|ip| Interface { ip: ip.parse().unwrap(), tunnel: false }).into();
+        let router = Some("203.1.2.3".parse().unwrap());
+        let from = |ip: &str| from_internet(SocketAddr::new(ip.parse().unwrap(), 5000), router, own);
+        assert!(!from("203.1.2.3"));
+        assert!(!from("203.1.2.4"));
+        assert!(!from("::ffff:203.1.2.4"));
+        assert!(from("203.1.2.5"));
         assert!(!from("2a02:1:2:3::9"));
         assert!(from("2a02:1:2:4::9"));
         assert!(!from("fd00::1"));
