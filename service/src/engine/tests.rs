@@ -5633,19 +5633,15 @@ async fn a_part_that_cannot_be_kept_stops_the_torrent_with_an_error() {
     engine.stop().await;
 }
 
-/// An older build's `undo-parts/` is deleted at the first start, read by nothing; a log of kept parts
-/// that can't be read goes too.
+/// A log of kept parts that can't be read is deleted at a start.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_older_builds_parts_and_a_damaged_log_are_deleted_at_a_start() {
+async fn a_damaged_log_of_kept_parts_is_deleted_at_a_start() {
     let dir = temp();
     let data = dir.path().join("data");
-    std::fs::create_dir_all(data.join("undo-parts/abc/0")).unwrap();
-    std::fs::write(data.join("undo-parts/abc/0/0"), [1; 4]).unwrap();
     let damaged = super::parts::dir(&data).join("abc");
     std::fs::create_dir_all(&damaged).unwrap();
     std::fs::write(damaged.join("0"), b"not a log").unwrap();
     let engine = engine(dir.path()).await;
-    assert!(!data.join("undo-parts").exists());
     assert!(!damaged.join("0").exists());
     engine.stop().await;
 }

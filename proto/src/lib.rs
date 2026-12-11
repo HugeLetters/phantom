@@ -1212,30 +1212,24 @@ pub struct Snapshot {
     /// Where the service kept the torrents' database (`records.db`) aside, when it started because
     /// it couldn't read it, and so with an empty list. `None` at every other start, and in a run
     /// after the first (a restart of the engine after a setting).
-    #[serde(default)]
     pub records_set_aside: Option<PathBuf>,
     /// Each disk torrents download to that still need space on it: what they need and what's
     /// free. Warnings follow from it ([`Volume::short`], [`Volume::too_big`]); none ever blocks
     /// an add.
-    #[serde(default)]
     pub volumes: Vec<Volume>,
     /// The service's undo stack, oldest first: an `Undo` undoes the last.
-    #[serde(default)]
     pub undo: Vec<Undoable>,
     /// Why the entries that left the undo stack last did, oldest first: the last
     /// [`Left::KEPT`], kept across restarts. A client that sees an entry in its notice
     /// gone from `undo` reads here whether it was undone, refused, pushed past the last 20, taken
     /// by a newer Delete or dropped. Repeated in every snapshot until newer ones push them out.
-    #[serde(default)]
     pub left: Vec<Left>,
     /// Why the default destination can't be reached now (the drive isn't connected, the folder is
     /// gone, no permission), if it can't; the service watches it as it does a torrent's
     /// destination. `None` while it can, or there's none.
-    #[serde(default)]
     pub default_destination_unavailable: Option<Unavailable>,
     /// The settings and their changes, as they are now (#221): a change from any client shows in
-    /// every client at once. `None` from a service that doesn't send them.
-    #[serde(default)]
+    /// every client at once.
     pub settings: Option<Configured>,
 }
 
@@ -1403,9 +1397,7 @@ pub struct Volume {
     /// Where it's mounted, as `statfs` says: `/System/Volumes/Data` for the startup disk's data,
     /// `/Volumes/MyDisk` for a drive. It tells which disk a folder is on.
     pub mount: AbsolutePath,
-    /// What Finder calls the disk ("Macintosh HD", "MyDisk"); empty from a service that doesn't
-    /// say, which clients then call by its mount.
-    #[serde(default)]
+    /// What Finder calls the disk ("Macintosh HD", "MyDisk"); empty when the disk has none, which clients then call by its mount.
     pub name: String,
     /// What can still be written there; `None` while the disk doesn't answer (a stalled network
     /// volume, say): then nothing on it is short.
@@ -1457,12 +1449,9 @@ pub struct TorrentInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_name: Option<String>,
     /// The trackers it names (a magnet's `tr=`, a .torrent's announce list), for its magnet link.
-    /// Absent from a service that doesn't send them.
-    #[serde(default)]
     pub trackers: Vec<String>,
     /// Where it is on disk: the file itself for a single-file torrent, the torrent's folder
     /// otherwise. It may not exist yet. `None` until its info arrives.
-    #[serde(default)]
     pub location: Option<AbsolutePath>,
     /// What each action would do to it now, as the service decides: clients offer those that
     /// [`Answer::Does`] something, and say why the others don't.
@@ -1688,7 +1677,6 @@ pub struct Settings {
     pub default_destination: Option<AbsolutePath>,
     /// Why `default_destination` can't be reached now, if it can't: the same as every snapshot
     /// says, as the service watches it. `None` while it can, or there's none.
-    #[serde(default)]
     pub default_destination_unavailable: Option<Unavailable>,
     pub listen_port: ListenPort,
     /// The port peers reach it on now: `listen_port`'s, or a temporary one while a pinned port is
@@ -1705,10 +1693,8 @@ pub struct Settings {
     /// The names, as `settings.json` has them, of the settings the service found invalid when it
     /// read the file and reset to their defaults. Empty when the file was fine. Also in every
     /// [`Snapshot`].
-    #[serde(default)]
     pub reset: Vec<String>,
     /// As in [`Snapshot::records_set_aside`].
-    #[serde(default)]
     pub records_set_aside: Option<PathBuf>,
 }
 
@@ -1877,7 +1863,6 @@ pub enum Status {
     Paused,
     /// Complete and stopped: paused, or `reached` a seeding limit.
     Done {
-        #[serde(default)]
         reached: Option<Reached>,
     },
     /// Files it had downloaded are gone from disk; resuming downloads them again.

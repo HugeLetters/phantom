@@ -35,9 +35,6 @@ use super::trash::{Identity, Trashed, identity};
 
 const FILE: &str = "undo.json";
 const STASHES: &str = "undo";
-/// Where an older build kept what librqbit wrote into the files Moves to Trash took: deleted at a
-/// start (`parts.rs` keeps it now).
-pub const OLD_PARTS: &str = "undo-parts";
 
 /// What it takes to reverse one Remove, Delete, Move to Trash, Rename, Place or priority change.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

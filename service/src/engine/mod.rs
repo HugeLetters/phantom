@@ -212,8 +212,6 @@ impl Engine {
             store.ids_above(id);
         }
         forget_librqbits_list(&session_folder);
-        // An older build's, which nothing reads: an undo that needed it checks its torrent.
-        let _ = std::fs::remove_dir_all(data_dir.join(undo::OLD_PARTS));
         // A log of kept parts that can't be read: its pieces have nothing behind them.
         for (hash, index) in parts::damaged(&parts::dir(&data_dir)) {
             let range =
