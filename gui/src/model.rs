@@ -93,6 +93,11 @@ pub struct Phantom {
     /// Why the default destination can't be reached, as the latest snapshot says (#209): Settings'
     /// row shows it as it changes, told each time it does.
     pub default_unavailable: Option<proto::Unavailable>,
+    /// Why peers on the internet likely can't connect, as the latest snapshot says (#9):
+    /// [`Phantom::hard_to_reach`] while that's to be shown.
+    pub unreachable: Option<proto::HardToReach>,
+    /// Whether the popover that says why it's hard to reach is open.
+    pub reach_open: bool,
     /// The service's undo stack, as the latest snapshot has it: whether a notice's Undo is on.
     pub undo: Vec<proto::Undoable>,
     /// What became of the entries that left it (#200).
@@ -365,6 +370,8 @@ impl Phantom {
             service_records_set_aside: None,
             volumes: Vec::new(),
             default_unavailable: None,
+            unreachable: None,
+            reach_open: false,
             undo: Vec::new(),
             undos: undone::Undos::default(),
             why_off_note: None,
@@ -428,6 +435,7 @@ impl Phantom {
                     self.settings.post(move |w, _| w.default_unavailable = unavailable);
                 }
                 self.default_unavailable = snapshot.default_destination_unavailable;
+                self.unreachable = snapshot.hard_to_reach;
                 // Off the stack with no word yet why: an undo under way, whoever asked (#200, #235).
                 // Its notices leave now, as for one pressed here, and come back if it's refused.
                 let undoing: Vec<u64> = self
@@ -459,8 +467,20 @@ impl Phantom {
                 self.pane.state = pane::machine::decide(&self.pane.state, &seen);
                 self.show_details(snapshot.details);
             }
-            Live::Connection(connection) => self.connection = connection,
+            Live::Connection(connection) => {
+                // The next service's to say.
+                if !matches!(connection, Connection::Connected { .. }) {
+                    self.unreachable = None;
+                }
+                self.connection = connection;
+            }
         }
+        self.reach_open &= self.hard_to_reach().is_some();
+    }
+
+    /// Why it's hard to reach, while it is and the service is there to say so.
+    pub fn hard_to_reach(&self) -> Option<proto::HardToReach> {
+        self.unreachable.filter(|_| matches!(self.connection, Connection::Connected { .. }))
     }
 
     /// The pane shows the details of the torrent its machine says, out of `details`, from the

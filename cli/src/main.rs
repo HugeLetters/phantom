@@ -723,7 +723,7 @@ mod settings_tests {
             [
                 "reachable  probably not: no connection from the internet so far",
                 "           No router answered Phantom",
-                "           Turn on UPnP on your router, or forward port 51413 to this computer there",
+                "           Turn on UPnP on your router, or forward port 51413 there",
             ]
         );
     }

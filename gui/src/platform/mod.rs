@@ -213,6 +213,8 @@ pub trait Finder {
     fn news(&self) -> bool {
         false
     }
+    /// Opens System Settings at Local Network: only macOS has it.
+    fn show_local_network(&mut self) {}
     /// The Shows that failed after `show` returned `Ok` (Linux runs its commands on a thread),
     /// each once; the app tells them as `show` does its own failures ([`tell_failed`]).
     fn failed(&mut self) -> Vec<Failed> {
@@ -302,7 +304,16 @@ fn the_mac_still_runs_open_and_open_dash_r() {
     assert_eq!(open_args(path, Show::Reveal), ["-R", "/Users/me/Downloads/a b.mkv"]);
 }
 
+/// System Settings' Privacy & Security, at Local Network where it knows the anchor.
+const LOCAL_NETWORK: &str = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork";
+
 impl Finder for SystemFinder {
+    #[cfg(target_os = "macos")]
+    fn show_local_network(&mut self) {
+        // `open` is always there; where it opens nothing, the popup says in words where to go.
+        let _ = Command::new("open").arg(LOCAL_NETWORK).spawn();
+    }
+
     fn show(&mut self, path: &Path, how: Show) -> Result<(), ShowError> {
         if !path.exists() {
             return Err(ShowError::NotOnDisk);
@@ -389,6 +400,10 @@ impl Shown {
 }
 
 impl Finder for Shown {
+    fn show_local_network(&mut self) {
+        self.0.lock().unwrap().push((LOCAL_NETWORK.into(), Show::Open));
+    }
+
     fn show(&mut self, path: &Path, how: Show) -> Result<(), ShowError> {
         self.0.lock().unwrap().push((path.to_owned(), how));
         self.2.lock().unwrap().push((how, vec![path.to_owned()]));

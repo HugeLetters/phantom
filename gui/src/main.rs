@@ -122,7 +122,7 @@ fn scripted_drag(now: f64, tx: &mut Tx) {
 /// staying as it is, and keeps downloading; ⌘Q quits (the service follows once no client is left);
 /// ⌘, opens Settings, as the menu item does; ⌘Z undoes the newest change, a torrent action or a
 /// setting's (through the shortcut table); a key an open menu shows runs its item
-/// (`shortcuts::in_menu`); Escape closes the status bar's popover, or else clears
+/// (`shortcuts::in_menu`); Escape closes the status bar's popovers, or else clears
 /// the selection, which closes the details pane.
 fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if views::main_menu::on_key(s, ev, tx) || shortcuts::in_menu(s, ev, tx) {
@@ -131,7 +131,7 @@ fn on_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match ev.key {
         Key::Command(',') => s.settings.post(|w, _| model::settings::open(w)),
         // The popover first, as the bar's machine says: Escape closes it and nothing else.
-        Key::Escape if s.bar.close() => {}
+        Key::Escape if s.bar.close() || std::mem::take(&mut s.reach_open) => {}
         // (← and → step the popover's notices while the focus is inside it: its own handler.)
         Key::Escape => {
             s.table.clear_selection();

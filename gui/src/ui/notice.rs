@@ -28,15 +28,23 @@ const TAIL_IN: f32 = 18.0;
 const TAIL_DEPTH: f32 = 6.0;
 
 impl Ui {
-    /// The status bar's notice, keyed `notice`, one button: the newest's `line` (`notice-text`) in
+    /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the newest's `line` (`notice-text`) in
     /// its color, which truncates; the `undo` after it, a small button of its own; the `pill` (`notice-count`), a count tinted by the worst
     /// severity; and › (`notice-open`). It fills on hover. A control: Tab reaches it, with the
     /// look's focus ring, and the popover gives focus back to it. The line is a polite live
     /// region: VoiceOver reads a new one out once it's done speaking, and the focus stays put.
-    pub fn notice_button(&self, line: impl Into<String>, tone: Tone, undo: Option<El>, pill: Option<(String, Tone)>, open: &str) -> El {
+    pub fn notice_button(
+        &self,
+        key: &str,
+        line: impl Into<String>,
+        tone: Tone,
+        undo: Option<El>,
+        pill: Option<(String, Tone)>,
+        open: &str,
+    ) -> El {
         let k = &self.k;
         let button = row()
-            .key("notice")
+            .key(key.to_owned())
             .gap(self.spacing.s3)
             .center_y()
             .h(self.spacing.status_line)
@@ -49,7 +57,7 @@ impl Ui {
             .shrink()
             .child(
                 text(line.into())
-                    .key("notice-text")
+                    .key(format!("{key}-text"))
                     .font(k.ty.text_small)
                     .color(self.tone_color(tone))
                     .truncate()
@@ -59,7 +67,7 @@ impl Ui {
             )
             .children(undo.map(|undo| row().child(undo).child(self.focus_goes_nowhere())))
             .children(pill.map(|(count, tone)| self.notice_pill(count, tone)))
-            .child(text(open.to_owned()).key("notice-open").font(k.ty.text_small).color(k.c.text_muted));
+            .child(text(open.to_owned()).key(format!("{key}-open")).font(k.ty.text_small).color(k.c.text_muted));
         k.interactive(button)
     }
 

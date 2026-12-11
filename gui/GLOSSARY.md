@@ -191,6 +191,14 @@ which connects anew once the service of another build that wouldn't go is ended;
 starts the app again once this one has quit).
 _Avoid_: alert, message (the thing is a notice; its button says Dismiss all), live notice
 
+**Hard to reach**:
+The status bar's warning, in "Connected"'s place, amber, while peers on the internet likely can't connect
+(**Reachable** in the [root glossary](../GLOSSARY.md)). A condition, not a notice: nothing dismisses it, and it's
+gone once it no longer holds. A click opens a popover as the notices' with the likely cause and what to
+do, and a button where Phantom can open where it's done (System Settings, Settings). Reachable, or not
+known yet, the window says nothing.
+_Avoid_: offline, unreachable, firewalled
+
 **Timed notice**:
 A notice that leaves by itself once the notice list (the bar's popover) has been closed long enough:
 a **receipt** (Added the torrent, Already in the list, an undo's "Back in the list" or "Renamed back", a setting undone, "Copied the

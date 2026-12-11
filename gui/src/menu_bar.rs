@@ -197,7 +197,9 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
         Focus::Panel
     } else if around.front != Some(Which::Main) {
         Focus::Away
-    } else if !matches!(overlay::up(s), None | Some(Overlay::Notices)) && s.menu != crate::menu::Menu::Open(crate::menu::Open::Main) {
+    } else if !matches!(overlay::up(s), None | Some(Overlay::Notices | Overlay::Reach))
+        && s.menu != crate::menu::Menu::Open(crate::menu::Open::Main)
+    {
         // The main menu is the menu bar's stand-in: what it greys is what's behind it.
         Focus::Modal
     } else if main_field(s) {
