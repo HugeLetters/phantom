@@ -20,6 +20,7 @@ ALLOWED = {
     "client/src/display/app.rs": "the words for Reveal and Finder or Files, by cfg!(target_os = \"macos\"): wording",
     "client/src/display/torrents.rs": "the words for what Reveal does (Finder): wording",
     "gui/src/commands.rs": "REVEAL_KEYWORDS: the other word the palette finds Reveal by, wording",
+    "gui/src/main.rs": "the match arm for IconChange::Theme and ::Loaded, which exist on macOS and in the tests only",
     "gui/src/model/settings/app_icon.rs": "IconChange::Theme and ::Loaded, and AppIcon::shown, are the Dock's (macOS, Linux); the tests watch them",
     "gui/src/shortcuts.rs": "a dead_code allow: accelerator is the macOS menu bar's",
     # The service is being moved behind platform by #597 (#1153): each entry goes as that lands.
