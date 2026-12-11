@@ -15,7 +15,6 @@ pub mod instance;
 pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "players elsewhere come next (#126)"))]
 pub mod player;
 
 use std::path::{Path, PathBuf};
@@ -30,7 +29,7 @@ use client::display;
 use crate::model::{AddFailure, Phantom, add, reveal_target};
 use crate::notice::Notice;
 use crate::service::{AddRequest, Connection};
-use player::Player;
+use player::{Native, Player};
 
 /// Why something handed to the app from outside (a file opened from Finder, a link clicked in a
 /// browser) isn't added.
@@ -241,7 +240,6 @@ pub type Failed = (PathBuf, Show, ShowError);
 /// off the UI thread, a failure told by [`Finder::failed`], as a player's is.
 pub struct SystemFinder {
     looks: looks::Looks,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     wake: Arc<dyn Fn() + Send + Sync>,
     failed: Arc<Mutex<Vec<Failed>>>,
 }
@@ -254,12 +252,7 @@ impl SystemFinder {
             let wake = wake.clone();
             move || wake()
         });
-        Self {
-            looks,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            wake,
-            failed: Arc::default(),
-        }
+        Self { looks, wake, failed: Arc::default() }
     }
 
     /// [`Self::show_on_linux`] for several paths revealed in one `ShowItems` call: a failure comes
@@ -297,6 +290,18 @@ impl SystemFinder {
             }
         });
         Ok(())
+    }
+}
+
+/// Opens the file at `path` as the system does any file, to the end of the command: where a player couldn't be started.
+fn open_plainly(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        file_manager::run(&file_manager::commands(path, Show::Open, path.is_dir()), &mut file_manager::Processes)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Command::new("open").args(open_args(path, Show::Open)).spawn().map(drop).map_err(|e| e.to_string())
     }
 }
 
@@ -339,22 +344,25 @@ impl Finder for SystemFinder {
         self.show_on_linux(path, how)
     }
 
-    #[cfg(target_os = "macos")]
+    /// The system's default app, if it can be given a URL ([`player::Native`]); none for a folder.
     fn player(&self, path: &Path) -> Option<Player> {
-        player::appkit::default_for(path)
+        if !path.is_file() {
+            return None;
+        }
+        player::System::default_for(path)
     }
 
-    /// On a thread of its own: it takes as long as the player does to start.
-    #[cfg(target_os = "macos")]
+    /// On a thread of its own: it takes as long as the player does to start. One that can't be started has
+    /// the file opened as any file is.
     fn play(&mut self, path: &Path, player: &Player, url: &StreamUrl) {
         let (path, player, url) = (path.to_owned(), player.clone(), url.clone());
         let (failed, wake) = (self.failed.clone(), self.wake.clone());
         std::thread::spawn(move || {
-            if player::appkit::play(&player, &url) {
+            if player::System::start(&player, &url).is_ok() {
                 return;
             }
-            if let Err(why) = Command::new("open").args(open_args(&path, Show::Open)).spawn() {
-                failed.lock().unwrap().push((path, Show::Open, ShowError::NoFinder(why.to_string())));
+            if let Err(why) = open_plainly(&path) {
+                failed.lock().unwrap().push((path, Show::Open, ShowError::NoFinder(why)));
                 wake();
             }
         });
@@ -498,7 +506,7 @@ impl Finder for Shown {
             return None;
         }
         let kind = player::Kind::of(&playing.default_app, playing.declares_http)?;
-        Some(Player { kind, app: PathBuf::from("/Applications").join(&playing.default_app) })
+        Some(Player { kind, app: PathBuf::from("/Applications").join(&playing.default_app), command: Vec::new() })
     }
 
     fn play(&mut self, _: &Path, player: &Player, url: &StreamUrl) {

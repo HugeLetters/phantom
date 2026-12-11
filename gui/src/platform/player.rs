@@ -1,23 +1,75 @@
-//! The players Open can hand a URL, so a file plays while it downloads (#126): an app that declares the
-//! `http` scheme, or IINA, and the URL each takes. The URL reaches one through AppKit, never on a command line, where `ps` would
-//! show it to every user of the Mac.
+//! The players Open can hand a URL, so a file plays while it downloads (#126). The seam is [`Native`], the two
+//! things only the system knows, with one implementation per system; which files stream, the URL and the fall back
+//! to a plain Open are shared, above it (`platform/mod.rs`, `Opening`).
+//!
+//! | | finds the default app | what makes it a player | hands it the URL |
+//! |---|---|---|---|
+//! | macOS ([`appkit`]) | NSWorkspace | IINA, or its Info.plist declares `http` | AppKit, never on a command line |
+//! | Linux ([`freedesktop`]) | `mimeapps.list` and the `.desktop` files | a URL in its `Exec`, and `http` declared | its `Exec` run by argv |
+//! | Windows | none | none | none: Open is a plain Open |
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use proto::StreamUrl;
+
+#[cfg(target_os = "macos")]
+#[path = "player/appkit.rs"]
+pub mod appkit;
+#[cfg(target_os = "linux")]
+#[path = "player/freedesktop.rs"]
+pub mod freedesktop;
+
+/// What the system alone does for Open of an unfinished file. Everything else is the same everywhere.
+pub trait Native {
+    /// The system's default app for the file at `path`, if it can be given a URL to play; none if it can't, or
+    /// there's no default. Read when Open is pressed, on the UI thread: it reads files and starts nothing, and asks
+    /// no service that might not answer.
+    fn default_for(path: &Path) -> Option<Player>;
+
+    /// Has `player` play `url`, leaving it running; `Err` says why it wasn't started. May wait for the app to
+    /// start, so never on the UI thread; a failure has the file opened as any file is.
+    fn start(player: &Player, url: &StreamUrl) -> Result<(), String>;
+}
+
+/// This system's [`Native`].
+#[cfg(target_os = "macos")]
+pub type System = appkit::AppKit;
+/// This system's [`Native`].
+#[cfg(target_os = "linux")]
+pub type System = freedesktop::FreeDesktop;
+/// This system's [`Native`].
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub type System = Windows;
+
+/// Windows has no player yet (a gap in docs/platform-parity.md): no file has one, so Open is a plain Open.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub struct Windows;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+impl Native for Windows {
+    fn default_for(_: &Path) -> Option<Player> {
+        None
+    }
+
+    fn start(_: &Player, _: &StreamUrl) -> Result<(), String> {
+        Err("no player on this system".to_owned())
+    }
+}
 
 /// How an app is given a URL to play.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// IINA, which declares no `http`: it's given its own scheme.
+    /// IINA, which declares no `http`: it's given its own scheme (the Mac's).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "IINA is the Mac's"))]
     Iina,
-    /// An app that declares `http` among its URL schemes (VLC and mpv do): it's given the URL as it is.
+    /// An app that declares `http` (VLC and mpv do): it's given the URL as it is.
     Http,
 }
 
 impl Kind {
     /// What an app of bundle id `bundle_id`, which does or doesn't declare the `http` scheme, is given;
     /// none if it's no player to give a URL (QuickTime Player declares none).
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code, reason = "the Mac's, and the fake's"))]
     pub fn of(bundle_id: &str, declares_http: bool) -> Option<Kind> {
         match bundle_id {
             "com.colliderli.iina" => Some(Self::Iina),
@@ -26,6 +78,7 @@ impl Kind {
     }
 
     /// What it's given to play `url`.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code, reason = "the Mac's"))]
     pub fn takes(self, url: &StreamUrl) -> StreamUrl {
         match self {
             Self::Iina => StreamUrl::new(format!("iina://weblink?url={}", encoded(url.as_str()))),
@@ -38,72 +91,17 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Player {
     pub kind: Kind,
+    /// The app: its bundle on the Mac, its `.desktop` file on Linux.
     pub app: PathBuf,
+    /// Linux: what to run, as an argv with `%u` where the URL goes (`%%` is a percent sign); empty on the Mac.
+    pub command: Vec<String>,
 }
 
 /// `text` as a query's value.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code, reason = "the Mac's"))]
 fn encoded(text: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~".contains(&b);
     text.bytes().map(|b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
-#[cfg(target_os = "macos")]
-pub mod appkit {
-    use std::path::Path;
-
-    use objc2::runtime::AnyObject;
-    use objc2_app_kit::{NSWorkspace, NSWorkspaceLaunchOptions};
-    use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSString, NSURL, ns_string};
-    use proto::StreamUrl;
-
-    use super::{Kind, Player};
-
-    /// Whether the app's Info.plist lists `http` under `CFBundleURLTypes` → `CFBundleURLSchemes`.
-    pub fn declares_http(app: &NSBundle) -> bool {
-        let Some(types) = app.objectForInfoDictionaryKey(ns_string!("CFBundleURLTypes")) else { return false };
-        let Some(types) = types.downcast_ref::<NSArray>() else { return false };
-        let schemes = ns_string!("CFBundleURLSchemes");
-        let key: &AnyObject = schemes;
-        types.iter().any(|kind| {
-            let list = kind.downcast_ref::<NSDictionary>().and_then(|d| d.objectForKey(key));
-            let Some(list) = list else { return false };
-            list.downcast_ref::<NSArray>().is_some_and(|list| {
-                list.iter().any(|s| s.downcast_ref::<NSString>().is_some_and(|s| s.to_string().eq_ignore_ascii_case("http")))
-            })
-        })
-    }
-
-    /// The system's default app for the file at `path`, if it's a player (it declares `http`, or is IINA);
-    /// none for a folder. Read when Open is pressed, not on every render: one Info.plist of the app the
-    /// file is about to be opened by anyway.
-    pub fn default_for(path: &Path) -> Option<Player> {
-        if !path.is_file() {
-            return None;
-        }
-        let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&*NSURL::from_file_path(path)?)?;
-        let bundle = NSBundle::bundleWithURL(&app)?;
-        let kind = Kind::of(&bundle.bundleIdentifier()?.to_string(), declares_http(&bundle))?;
-        Some(Player { kind, app: app.to_file_path()? })
-    }
-
-    /// Has `player` play `url`; whether it was handed it. Waits for the app to start, so never on the
-    /// main thread.
-    pub fn play(player: &Player, url: &StreamUrl) -> bool {
-        let url = NSURL::URLWithString(&NSString::from_str(player.kind.takes(url).as_str()));
-        let (Some(url), Some(app)) = (url, NSURL::from_file_path(&player.app)) else { return false };
-        // The one that isn't deprecated says it failed to a block, which takes the crate `block2`.
-        #[expect(deprecated)]
-        // SAFETY: the configuration is empty.
-        let started = unsafe {
-            NSWorkspace::sharedWorkspace().openURLs_withApplicationAtURL_options_configuration_error(
-                &NSArray::from_slice(&[&*url]),
-                &app,
-                NSWorkspaceLaunchOptions::Default,
-                &NSDictionary::new(),
-            )
-        };
-        started.is_ok()
-    }
 }
 
 #[cfg(test)]
