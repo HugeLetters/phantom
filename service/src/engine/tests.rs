@@ -3007,7 +3007,32 @@ mod add_source_is_accepted {
 /// `hdiutil` makes it.
 #[cfg(target_os = "macos")]
 struct SmallDisk {
+    image: PathBuf,
     mount: PathBuf,
+    /// The RAM disks [`SmallDisk::renumber`] plugged in.
+    others: Vec<String>,
+}
+
+/// Runs `hdiutil`, one at a time across the tests: two at once can fail with "Resource busy", and then it's
+/// tried again.
+#[cfg(target_os = "macos")]
+pub(super) fn hdiutil(args: &[&str]) -> String {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut out = None;
+    for _ in 0..5 {
+        let _spawning = crate::spawn_lock::spawning();
+        let tried = std::process::Command::new("hdiutil").args(args).output().unwrap();
+        let busy = String::from_utf8_lossy(&tried.stderr).contains("busy");
+        out = Some(tried);
+        if !busy {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let out = out.expect("tried");
+    assert!(out.status.success(), "hdiutil {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
 }
 
 #[cfg(target_os = "macos")]
@@ -3022,24 +3047,38 @@ impl SmallDisk {
         let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
         let image = dir.join(format!("{name}.dmg"));
         let mount = dir.join(&name);
-        let run = |args: &[&str]| {
-            let _spawning = crate::spawn_lock::spawning();
-            let out = std::process::Command::new("hdiutil").args(args).output().unwrap();
-            assert!(out.status.success(), "hdiutil {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        };
-        run(&["create", "-quiet", "-size", size, "-fs", fs, "-volname", "PhantomTest", image.to_str().unwrap()]);
-        run(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()]);
-        Self { mount }
+        hdiutil(&["create", "-quiet", "-size", size, "-fs", fs, "-volname", "PhantomTest", image.to_str().unwrap()]);
+        let disk = Self { image, mount, others: Vec::new() };
+        disk.plug();
+        disk
+    }
+
+    /// Unplugs it, other drives taking its number, and plugs it in again under another one.
+    fn renumber(&mut self) {
+        use std::os::unix::fs::MetadataExt;
+        let mount = self.mount.clone();
+        let number = || std::fs::metadata(&mount).unwrap().dev();
+        let was = number();
+        for _ in 0..10 {
+            hdiutil(&["detach", "-quiet", "-force", mount.to_str().unwrap()]);
+            self.others.push(hdiutil(&["attach", "-nomount", "ram://2048"]).trim().to_owned());
+            self.plug();
+            if number() != was {
+                return;
+            }
+        }
+        panic!("the drive kept its number");
+    }
+
+    fn plug(&self) {
+        hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()]);
     }
 
     /// The same disk, attached again so that nothing can be written to it.
-    fn read_only(self, dir: &Path) -> Self {
-        let (mount, image) = (self.mount.clone(), dir.join("HFS.dmg"));
-        drop(self);
-        let _spawning = crate::spawn_lock::spawning();
-        let args = ["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()];
-        assert!(std::process::Command::new("hdiutil").args(args).status().unwrap().success());
-        Self { mount }
+    fn read_only(self) -> Self {
+        hdiutil(&["detach", "-quiet", "-force", self.mount.to_str().unwrap()]);
+        hdiutil(&["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", self.mount.to_str().unwrap(), self.image.to_str().unwrap()]);
+        self
     }
 
     /// What the service reads: Finder's figure (`space::disk`), which for an image volume may be
@@ -3052,8 +3091,9 @@ impl SmallDisk {
 #[cfg(target_os = "macos")]
 impl Drop for SmallDisk {
     fn drop(&mut self) {
-        let _spawning = crate::spawn_lock::spawning();
-        let _ = std::process::Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(&self.mount).status();
+        for disk in std::iter::once(self.mount.to_str().unwrap()).chain(self.others.iter().map(String::as_str)) {
+            let _ = std::panic::catch_unwind(|| hdiutil(&["detach", "-quiet", "-force", disk]));
+        }
     }
 }
 
@@ -6468,6 +6508,8 @@ mod padded;
 mod pausing;
 mod placed;
 mod renaming;
+#[cfg(target_os = "macos")]
+mod replugged;
 mod resume_changed;
 mod start;
 mod stop_adds;

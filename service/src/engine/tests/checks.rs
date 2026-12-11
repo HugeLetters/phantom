@@ -105,7 +105,7 @@ async fn a_torrent_on_a_read_only_drive_is_checked_and_seeded() {
     let dir = temp();
     let disk = super::SmallDisk::new(dir.path());
     let source = complete_torrent(&disk.mount).await;
-    let disk = disk.read_only(dir.path());
+    let disk = disk.read_only();
     assert!(std::fs::write(disk.mount.join("x"), "").is_err(), "read-only");
     let engine = engine(dir.path()).await;
     let id = add(&engine, &disk.mount.join("downloads"), source, false).await.unwrap().id;

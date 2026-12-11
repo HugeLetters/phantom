@@ -31,7 +31,7 @@ use tracing::warn;
 
 use super::notes::Note;
 use super::store::{Record, Saved};
-use super::trash::{Identity, Trashed, identity};
+use super::trash::{self, Trashed, identity};
 
 const FILE: &str = "undo.json";
 const STASHES: &str = "undo";
@@ -232,7 +232,7 @@ pub struct Stash {
     /// Each of its files as it was when kept ([`super::trash::identity`]; `None`: not there). The
     /// pieces it had hold only while every one is still so.
     #[serde(default)]
-    pub files: Vec<(PathBuf, Option<Identity>)>,
+    pub files: Vec<(PathBuf, Option<trash::Seen>)>,
 }
 
 impl Entry {
@@ -267,7 +267,7 @@ impl Stash {
     /// `notes::edited`); another put there instead doesn't.
     pub fn same_files(&self) -> bool {
         self.files.iter().all(|(path, seen)| match (identity(path), seen) {
-            (Some(now), Some(seen)) => now.is(seen) && now.file.is_some() == seen.file.is_some(),
+            (Some(now), Some(seen)) => now.is.is(&seen.is) && now.file.is_some() == seen.file.is_some(),
             (now, seen) => now.is_none() && seen.is_none(),
         })
     }
