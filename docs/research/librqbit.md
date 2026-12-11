@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus fifteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `torrent-write-in-place` (on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `5ef3970362454c1b9def065aaa780ac7dd0003ff`. The root `Cargo.toml`
+librqbit **9.1.0** plus sixteen commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `queue-cursor` (on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `df6dac239da6422bbc4d17cd5808f2638ea5b690`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and fifteen commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and sixteen commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -100,8 +100,14 @@ torrent added again since; and a sampling that then fails deletes them. Phantom 
 doesn't answer, so that can be any time later. The fork's check looks first whether it was asked to stop.
 Not offered upstream; that needs the user's OK. **Drop it** when upstream looks too.
 
+**Choosing a piece doesn't walk the file** (#935, `df6dac23`): each time a peer asks for a piece, upstream
+collects every queued piece of every file, testing each piece of each file
+([footprint](footprint.md), finding 8). The fork stops at the first the peer has, and skips eight
+pieces at a time where none is queued. Same pieces, same order: a test compares it with the walk on random
+files, orders, selections and peers. Not offered upstream; that needs the user's OK. **Drop it** when upstream stops walking.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/5ef3970/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/df6dac2/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -328,6 +334,7 @@ Each is described above; this is the list to scan, with what removes it.
 | whether peers can connect isn't told | the fork's `ListenerOptions::signals` | upstream has the like |
 | a check that ends after its torrent went saves over its successor's pieces | the fork looks whether it was asked to stop | upstream looks too |
 | a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock; a piece not read for its hash never completes; a pause can lose a stream's wake | the fork's commits (#126, #1134) | upstream fixes each |
+| choosing a piece walks every piece of every file | the fork skips those not queued | upstream does |
 | a stream's waiting read never ends, and reads files set Off | `actor/streams.rs` ends it; `lifecycle::streaming` | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
@@ -336,6 +343,6 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134) and the speed limit's timer (#933) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933) and the walk for a piece (#935) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.

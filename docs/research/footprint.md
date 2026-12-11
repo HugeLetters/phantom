@@ -149,6 +149,15 @@ librqbit writes each 16 KiB chunk as it arrives (`pwrite64` of 16,384 bytes, 190
 
 **Fix (our fork):** keep a cursor per file past the pieces already had or reserved, or a set of queued pieces, and don't allocate per reservation. **Gain:** ≈7% of a fast download's CPU; next to nothing for a slow one.
 
+**Fixed ([#935](https://github.com/HugeLetters/phantom/issues/935)), 2026-12-11:** the fork stops at the first piece the peer has instead of collecting them all, and skips eight pieces at a time where none is queued. No cursor, so nothing to keep in step with priorities, selection or streams. One choice in a file of 23,600 pieces (the 5.9 GiB ISO at 256 KiB), on the laptop, release build, mean of 1,000 (load 4–10):
+
+| Pieces already had | before | after | a peer that has none of those queued: before | after |
+|---|---|---|---|---|
+| 0 | 150 µs | 0.01 µs | 148 µs | 32 µs |
+| 1,000 | 142 µs | 0.15 µs | 143 µs | 37 µs |
+| 12,000 | 91 µs | 1.5 µs | 93 µs | 17 µs |
+| 23,000 | 46 µs | 2.7 µs | 43 µs | 3.6 µs |
+
 ### 9. No release profile: no LTO, symbols kept
 
 The workspace has no `[profile.release]`, and `scripts/package-mac.sh` builds with `cargo build --release --no-default-features`. That means 16 codegen units, no LTO, and symbols not stripped. The GUI binary is 61 MB, and 31 MB of its code was resident in the idle GUI. The service binary is 32 MB, with 14.7 MB resident.
