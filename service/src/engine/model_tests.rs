@@ -9820,3 +9820,24 @@ fn a_move_to_trash_undone_drops_the_stub_of_a_file_the_trash_refused() {
         Step::Undo,
     ]);
 }
+
+/// #773 (`cc bd816272…`): a torrent missing a file, another edited while the service was off, and a Delete a
+/// crash cut short: finished at the start, the Trash refuses it, so nothing goes and it's as any such torrent
+/// is at a start (rules 3 and 10): Missing files, nothing read.
+#[test]
+fn a_delete_cut_short_that_moves_nothing_leaves_a_torrent_missing_a_file_so() {
+    replay(&[
+        Step::Add { pack: Some(0), paused: false },
+        Step::DeleteFile { pack: 0, file: 1 },
+        Step::DeleteFile { pack: 0, file: 2 },
+        Step::PutBack { pack: 0, file: 2 },
+        Step::Move(0),
+        Step::WriteMine { pack: 0 },
+        Step::Refuse(Some((0, Some(0)))),
+        Step::Edit { pack: 0, file: 0 },
+        Step::Restart,
+        Step::HoldTrash,
+        Step::Delete(0),
+        Step::Kill,
+    ]);
+}
