@@ -23,7 +23,7 @@ pub fn cause(cause: HardToReach) -> &'static str {
 /// What to do about it; `port` is the one Phantom listens on.
 pub fn fix(cause: HardToReach, port: NonZeroU16) -> String {
     match cause {
-        HardToReach::LocalNetwork => "Allow phantom-service in System Settings, under Privacy & Security ▸ Local Network".into(),
+        HardToReach::LocalNetwork => "In System Settings, turn on phantom-service under Local Network".into(),
         HardToReach::NoRouter => {
             format!("Turn on UPnP on your router, or forward port {port} to this computer there")
         }
