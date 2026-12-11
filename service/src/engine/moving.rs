@@ -354,7 +354,8 @@ pub fn tells_cases(path: &Path) -> Option<bool> {
     let there = ino(path)?;
     match fs::symlink_metadata(path.with_file_name(swapped)) {
         Ok(other) => Some(Ino::of(&other) != there),
-        Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then_some(true),
+        // Not for the file itself gone meanwhile.
+        Err(e) => (e.kind() == std::io::ErrorKind::NotFound && ino(path) == Some(there)).then_some(true),
     }
 }
 

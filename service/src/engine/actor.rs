@@ -371,8 +371,8 @@ pub(super) struct Torrent {
     polled: Polled,
     /// Its files at their paths (by index), as the last size check found them.
     pub(super) there: BTreeSet<usize>,
-    /// Its drive tells `a.txt` from `A.txt` ([`super::moving::tells_cases`]), as the last size check that found
-    /// a file of it there asked; till one did, not.
+    /// Its drive tells `a.txt` from `A.txt` ([`super::moving::tells_cases`]), as the last size check asked by a
+    /// file of it there; with none there to ask by, not.
     pub(super) tells_cases: bool,
     /// Those it gets at their paths that aren't the file its note names (replaced by hand), as the last
     /// look that reached them found them (a size check, or a stat of each as it's taken out of
@@ -2043,9 +2043,7 @@ impl Actor {
         let torrent = self.torrents.get_mut(&id).expect("just found");
         if let Some(there) = there {
             torrent.there = there;
-        }
-        if let Some(tells_cases) = tells_cases {
-            torrent.tells_cases = tells_cases;
+            torrent.tells_cases = tells_cases.unwrap_or(false);
         }
         torrent.replaced = match seen {
             Some(Observation::Files(disk)) => {

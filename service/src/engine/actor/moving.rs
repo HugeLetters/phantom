@@ -426,10 +426,11 @@ impl Actor {
             let (theirs, ours) = (moving::folded(theirs, tells_cases), moving::folded(&at, tells_cases));
             theirs == ours || theirs.starts_with(&format!("{ours}/"))
         };
-        let other =
-            self.torrents.values().filter(|t| t.record.id != id).find(|t| {
-                t.record.location().is_some_and(|theirs| meet(&theirs, true) || meet(&theirs, false) && !moving::tells_cases_in(to))
-            });
+        let other = self.torrents.values().filter(|t| t.record.id != id).find(|t| {
+            t.record.location().is_some_and(|theirs| {
+                meet(&theirs, false) && (meet(&theirs, true) || !theirs.starts_with(to) || !moving::tells_cases_in(to))
+            })
+        });
         match other {
             Some(other) => Ok(AtName::Anothers { path: path()?, other: name_of(&other.record) }),
             None => Ok(AtName::Free),
