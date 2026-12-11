@@ -817,7 +817,7 @@ fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not
     let cut_short = |part: &[u8]| {
         std::fs::write(&new, part).unwrap();
         let m = ino(&new).unwrap();
-        std::fs::write(&note, format!("{}:{}", m.dev, m.ino)).unwrap();
+        std::fs::write(&note, serde_json::to_vec(&m).unwrap()).unwrap();
     };
     cut_short(&bytes(0)[..5]);
     // A start lands it again: the partial is gone, the copy whole.
@@ -863,7 +863,7 @@ fn what_a_crashed_copys_inode_now_names_stays_if_it_isnt_the_copy() {
         make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
         assert!(matches!(copy_landing(&plan, item, &at, &new, &|| false).unwrap(), Err(Copy::Stopped)));
         std::fs::write(&new, b"mine").unwrap();
-        assert!(std::fs::read_to_string(landing_note(&plan, item)).unwrap().ends_with(&format!(":{}", ino(&new).unwrap().ino)));
+        assert!(is_at(&new, serde_json::from_slice(&std::fs::read(landing_note(&plan, item)).unwrap()).ok()));
     };
     cut_short();
     assert!(matches!(land(&plan, &trash, &Progress::default(), &|_| true), Err(NotMoved::Taken { .. })));
@@ -897,18 +897,12 @@ struct Volume(PathBuf);
 impl Volume {
     /// None where `hdiutil` isn't had.
     fn mounted(dir: &Path, fs: &str) -> Option<Self> {
-        use std::process::Command;
+        use crate::engine::tests::hdiutil;
         let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
         let (image, mount) = (dir.join(format!("{name}.dmg")), dir.join(format!("{name}-mnt")));
-        let made = Command::new("hdiutil").args(["create", "-size", "64m", "-fs", fs, "-volname", "PxTest904"]).arg(&image).output();
-        let Ok(made) = made else {
-            eprintln!("skipped: no hdiutil");
-            return None;
-        };
-        assert!(made.status.success(), "{made:?}");
+        hdiutil(&["create", "-quiet", "-size", "64m", "-fs", fs, "-volname", "PxTest904", image.to_str().unwrap()]);
         std::fs::create_dir(&mount).unwrap();
-        let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&image).output().unwrap();
-        assert!(attached.status.success(), "{attached:?}");
+        hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()]);
         Some(Volume(mount))
     }
 }
@@ -916,7 +910,7 @@ impl Volume {
 #[cfg(target_os = "macos")]
 impl Drop for Volume {
     fn drop(&mut self) {
-        let _ = std::process::Command::new("hdiutil").args(["detach", "-force"]).arg(&self.0).output();
+        let _ = std::panic::catch_unwind(|| crate::engine::tests::hdiutil(&["detach", "-quiet", "-force", self.0.to_str().unwrap()]));
     }
 }
 
@@ -931,7 +925,7 @@ fn a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try() {
         let Some(volume) = Volume::mounted(dir.path(), fs) else { return };
         for then in ["land", "restore", "another's"] {
             let (mut plan, trash, _) = set_up(&volume.0.join(then), None, None, false);
-            written_long_ago(&plan);
+            written_long_ago(&mut plan);
             staged(&mut plan);
             let item = plan.items.iter().find(|i| i.index == 0).unwrap();
             let (at, new) = (plan.staged(item), plan.arrival(item));
@@ -1028,16 +1022,68 @@ thread_local! {
 }
 
 /// The files of `plan` at their old paths were last written an hour ago: a copy needn't wait.
-fn written_long_ago(plan: &Plan) {
-    for item in &plan.items {
-        let file = std::fs::OpenOptions::new().write(true).open(plan.old(item)).unwrap();
+fn written_long_ago(plan: &mut Plan) {
+    for item in &mut plan.items {
+        let old = plan.from.join(&item.path);
+        let file = std::fs::OpenOptions::new().write(true).open(&old).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        // APFS and HFS+ date its making back with it.
+        item.source.as_mut().unwrap().0 = ino(&old).unwrap();
     }
 }
 
 /// What a start finds of `plan` in its record.
 fn read_again(plan: &Plan) -> Plan {
     serde_json::from_str(&serde_json::to_string(plan).unwrap()).unwrap()
+}
+
+/// #1157: a crash cut short a Move on one drive, which has another number once it's plugged in again (as
+/// the plan has it here): its files go back, or take their places.
+#[test]
+fn a_move_on_a_drive_renumbered_since_goes_back_or_ends() {
+    for placed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, true);
+        staged(&mut plan);
+        if placed {
+            // The first is in its place.
+            let cut = land(&plan, &trash, &Progress::default(), &|_| false);
+            assert_eq!(cut.unwrap_err(), NotMoved::Interrupted);
+        }
+        for item in &mut plan.items {
+            let renumbered = [&mut item.source.as_mut().unwrap().0, item.staged.as_mut().unwrap()];
+            renumbered.into_iter().for_each(|file| file.dev += 1);
+        }
+        let at = match placed {
+            false => {
+                assert_eq!(restore(&plan, &trash, &Progress::default()).warnings, Vec::<String>::new());
+                &plan.from
+            }
+            true => {
+                assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+                &plan.to
+            }
+        };
+        assert!(files().iter().all(|(n, path)| holds(&at.join(path), &bytes(*n))), "placed {placed}");
+        assert!(all_bytes(&trash_dir).is_empty(), "placed {placed}");
+        assert!(!plan.staging.exists(), "placed {placed}");
+    }
+}
+
+/// #1157: the drive renumbered before a Move's files are staged: one blocked from its place sends back those
+/// that had theirs, and none to the Trash.
+#[test]
+fn a_move_blocked_on_a_drive_renumbered_since_its_plan_goes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, true);
+    plan.items.iter_mut().for_each(|item| item.source.as_mut().unwrap().0.dev += 1);
+    staged(&mut plan);
+    std::fs::create_dir_all(plan.to.join("t")).unwrap();
+    std::fs::write(plan.to.join(&files()[2].1), b"theirs").unwrap();
+    assert!(matches!(land(&plan, &trash, &Progress::default(), &|_| true), Err(NotMoved::Taken { .. })));
+    restore(&plan, &trash, &Progress::default());
+    assert!(files().iter().all(|(n, path)| holds(&plan.from.join(path), &bytes(*n))));
+    assert!(all_bytes(&trash_dir).is_empty());
 }
 
 /// The names of the files and folders under `dir` that Phantom made to work with.
@@ -1131,7 +1177,7 @@ cases::proptest! {
         let at = if new { at_new.clone() } else { old.clone() };
         let refusing = if refuses { vec![old.clone(), at_new.clone(), plan.staging.join(&path)] } else { Vec::new() };
         let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
-        written_long_ago(&plan);
+        written_long_ago(&mut plan);
         let did = std::cell::Cell::new(false);
         let write = || if !did.get() { did.set(edit(&at, n, how)) };
         let chunks = std::cell::Cell::new(0);
@@ -1204,7 +1250,7 @@ fn an_original_edited_since_its_copy_goes_to_the_trash() {
         let old = plan.from.join("t/a.bin");
         let refusing = if refuses { vec![old.clone()] } else { Vec::new() };
         let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
-        written_long_ago(&plan);
+        written_long_ago(&mut plan);
         staged(&mut plan);
         assert!(edit(&old, 0, How::InPlace));
         let warnings = finish(&plan, &trash, &|_| true).unwrap();
@@ -1221,7 +1267,7 @@ fn an_original_edited_since_its_copy_goes_to_the_trash() {
 fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
     let dir = tempfile::tempdir().unwrap();
     let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
-    written_long_ago(&plan);
+    written_long_ago(&mut plan);
     IGNORES_TIMES.set(true);
     staged(&mut plan);
     IGNORES_TIMES.set(false);
@@ -1234,7 +1280,7 @@ fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
 fn a_staged_copy_written_meanwhile_goes_to_the_trash() {
     let dir = tempfile::tempdir().unwrap();
     let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
-    written_long_ago(&plan);
+    written_long_ago(&mut plan);
     staged(&mut plan);
     assert!(edit(&plan.staging.join("t/a.bin"), 0, How::InPlace));
     assert_eq!(restore(&plan, &trash, &Progress::default()), Restored::default());
@@ -1259,7 +1305,7 @@ fn a_copy_told_to_stop_waits_for_nothing() {
 fn a_copy_of_a_file_written_meanwhile_has_a_time_of_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let (mut plan, _, _) = set_up(dir.path(), None, None, false);
-    written_long_ago(&plan);
+    written_long_ago(&mut plan);
     let old = plan.from.join("t/a.bin");
     let before = meta(&old).unwrap().modified().unwrap();
     let first = std::cell::Cell::new(true);
@@ -1295,7 +1341,7 @@ fn a_file_saved_over_a_copy_under_way_isnt_told_as_the_copy() {
     std::fs::write(&from, bytes(0)).unwrap();
     let told = std::cell::RefCell::new(Vec::new());
     let made = |dst: &std::fs::File| {
-        told.borrow_mut().push(Ino::of(&dst.metadata()?));
+        told.borrow_mut().push(Identity::of(&dst.metadata()?));
         Ok(())
     };
     let swap = || {

@@ -72,7 +72,7 @@ pub(in super::super) struct Mover {
     task: Option<Task>,
     stop: Arc<AtomicBool>,
     /// The files its landing made by copy (#904), by index and inode: their notes follow them.
-    copied: BTreeMap<usize, moving::Ino>,
+    copied: BTreeMap<usize, Identity>,
 }
 
 /// The step a move is the part of, which ends with it: a Move's (#24), a Rename's (#331: an action
@@ -132,13 +132,13 @@ enum Kind {
 
 /// How a move's task ended.
 pub(super) enum Moved {
-    Staged(Result<Vec<(usize, moving::Ino, Option<moving::Seen>)>, Stop>),
+    Staged(Result<Vec<(usize, Identity, Option<moving::Seen>)>, Stop>),
     /// Every staged file took its place, or why not (those that had are staged again).
     Landed(Result<moving::Landed, NotMoved>),
     /// A landing that couldn't be written ahead is taken back, for this reason.
     Unlanded(NotMoved),
     /// The old removed, with what couldn't be.
-    Finished(Vec<String>, BTreeMap<usize, moving::Ino>),
+    Finished(Vec<String>, BTreeMap<usize, Identity>),
     Restored(Restored),
 }
 
@@ -416,9 +416,9 @@ impl Actor {
         let path = || AbsolutePath::new(at.clone()).map_err(|p| anyhow::anyhow!("not an absolute path: {}", p.display()));
         if let Ok(there) = crate::platform::fs::symlink_metadata(&at) {
             // The torrent itself, on a drive that doesn't tell cases apart.
-            let own = crate::platform::fs::symlink_metadata(&location).ok().map(|m| moving::Ino::of(&m));
+            let own = crate::platform::fs::symlink_metadata(&location).ok().map(|m| Identity::of(&m));
             let had = record.disk_name().unwrap_or_default();
-            return Ok(match own == Some(moving::Ino::of(&there)) {
+            return Ok(match own == Some(Identity::of(&there)) {
                 true => AtName::Itself { alike: platform::Names::default().same(had.as_ref(), name.as_ref()) == Some(Same::ButForForm) },
                 false => AtName::Taken(path()?),
             });
@@ -1033,7 +1033,7 @@ impl Actor {
         let paths = torrent.record.paths();
         let restoring = matches!(stage, Stage::Restoring { .. });
         // Each file's source, and the file the move put at its path: the source back, or what was staged.
-        let sources: BTreeMap<usize, (moving::Ino, Option<moving::Ino>)> = torrent
+        let sources: BTreeMap<usize, (Identity, Option<Identity>)> = torrent
             .record
             .moving
             .as_ref()
@@ -1048,8 +1048,8 @@ impl Actor {
         for (i, note) in torrent.record.notes.iter_mut() {
             let Some((source, put)) = sources.get(i) else { continue };
             let at = paths.get(*i).and_then(|p| Identity::at(p));
-            let its_own = at.is_some_and(|at| Some(moving::Ino { dev: at.dev, ino: at.ino }) == *put);
-            if let Some(at) = at.filter(|_| source.ino == note.file.ino && its_own) {
+            let its_own = at.zip(*put).is_some_and(|(at, put)| put.is(&at));
+            if let Some(at) = at.filter(|_| source.is(&note.file) && its_own) {
                 note.file = at;
             }
         }

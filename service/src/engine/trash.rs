@@ -19,6 +19,8 @@ use ::undo::{AtPath, InTrash, Item};
 use proto::{KeptWhy, Stayed};
 use serde::{Deserialize, Serialize};
 
+use super::notes::Identity;
+
 /// Where Delete moves files, and Undo takes them back from.
 pub trait Bin: Send + Sync {
     /// Moves one file or folder to the Trash: where it went there, if the system says.
@@ -39,29 +41,17 @@ pub struct Trashed {
     pub from: PathBuf,
     pub to: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seen: Option<Identity>,
+    pub seen: Option<Seen>,
 }
 
-/// What tells one file or folder from another at the same path: its volume and inode, which a
-/// rename keeps, its birth time, which tells a new file from an old one whose inode it took, and a
-/// file's length and modification time. A folder's own are left out: Finder writes into folders it
-/// shows, the Trash's too.
+/// Which file or folder it is, which a rename keeps, and a file's length and modification time. A
+/// folder's own are left out: Finder writes into folders it shows, the Trash's too.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Identity {
-    pub dev: u64,
-    pub ino: u64,
+pub struct Seen {
+    #[serde(flatten)]
+    pub is: Identity,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<Stamp>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub birth: Option<std::time::SystemTime>,
-}
-
-impl Identity {
-    /// Whether this is the file or folder that was `seen`, whatever was written into it since: the
-    /// same volume and inode, born at the same time (one seen without a birth time, by the inode).
-    pub fn is(&self, seen: &Identity) -> bool {
-        (self.dev, self.ino) == (seen.dev, seen.ino) && (self.birth.is_none() || seen.birth.is_none() || self.birth == seen.birth)
-    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -72,11 +62,11 @@ pub struct Stamp {
 }
 
 /// What's at `path`, not following a symbolic link there.
-pub fn identity(path: &Path) -> Option<Identity> {
+pub fn identity(path: &Path) -> Option<Seen> {
     use crate::platform::fs::{self, MetadataExt};
     let m = fs::symlink_metadata(path).ok()?;
     let file = m.file_type().is_file().then(|| Stamp { len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() });
-    Some(Identity { dev: m.dev(), ino: m.ino(), file, birth: m.created().ok() })
+    Some(Seen { is: Identity::of(&m), file })
 }
 
 /// The system's Trash ([`crate::platform::trash`]: Finder's on macOS, through `NSFileManager
@@ -306,7 +296,7 @@ pub fn tidy(dir: &Path) {
 /// [`::undo::item`] decides from. Nothing is reached through a symbolic link.
 pub fn judge(item: &Trashed, destination: &Path) -> (InTrash, AtPath) {
     let in_trash = match (&item.to, &item.seen) {
-        (Some(to), Some(seen)) if identity(to).is_some_and(|now| now.is(seen)) => InTrash::AsItWent,
+        (Some(to), Some(seen)) if identity(to).is_some_and(|now| now.is.is(&seen.is)) => InTrash::AsItWent,
         _ => InTrash::Gone,
     };
     (in_trash, at_path(item, destination))
@@ -319,7 +309,7 @@ fn at_path(item: &Trashed, destination: &Path) -> AtPath {
     let Ok(m) = std::fs::symlink_metadata(&item.from) else { return AtPath::Free };
     let folder = item.seen.is_some_and(|s| s.file.is_none());
     match (identity(&item.from), &item.seen) {
-        (Some(now), Some(seen)) if now.is(seen) => AtPath::Same,
+        (Some(now), Some(seen)) if now.is.is(&seen.is) => AtPath::Same,
         _ if folder && real_dir(&m) => AtPath::Folder,
         _ => AtPath::Other,
     }

@@ -46,8 +46,10 @@ pub struct Note {
     pub kept: Option<Kept>,
 }
 
-/// Which file it is: its disk and inode, and when it was made where the file system says.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+/// Which file it is, wherever it's kept (a note, an undo, a Move's plan): its disk and inode, and when it
+/// was made where the file system says. Two seen at the same time are the same file if equal; one seen
+/// before, by [`is`](Identity::is).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Identity {
     pub dev: u64,
     pub ino: u64,
