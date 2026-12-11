@@ -301,11 +301,12 @@ impl Actor {
         self.poll_torrent(id).await;
         self.size_check(id).await;
         self.event(id, Event::Command(Action::PlaceFiles)).await?;
-        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
+        let torrent = self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?;
+        let (record, tells_cases) = (&torrent.record, torrent.tells_cases);
         let info = record.info.as_ref().context("a torrent with info")?;
         let not_placed = |why| refused(TorrentRefusal::NotPlaced { files: listed(record, to.keys()), why });
         let (Some(own), false) = (record.own_folder(), info.single()) else { return Err(not_placed(NotPlaced::OneFile)) };
-        let fold = |p: &std::path::Path| moving::normalized(&p.to_string_lossy().to_lowercase());
+        let fold = |p: &std::path::Path| moving::folded(p, tells_cases);
         let (mut now, mut was, mut after) = (undo::Places::new(), undo::Places::new(), record.layout.clone());
         for (&i, path) in to {
             let f = info.files.get(i).ok_or(refused(TorrentRefusal::NoFile { index: i }))?;
@@ -421,11 +422,13 @@ impl Actor {
                 false => AtName::Taken(path()?),
             });
         }
-        let folded = |p: &std::path::Path| moving::normalized(&p.to_string_lossy().to_lowercase());
+        let meet = |theirs: &std::path::Path, tells_cases| {
+            let (theirs, ours) = (moving::folded(theirs, tells_cases), moving::folded(&at, tells_cases));
+            theirs == ours || theirs.starts_with(&format!("{ours}/"))
+        };
         let other = self.torrents.values().filter(|t| t.record.id != id).find(|t| {
             t.record.location().is_some_and(|theirs| {
-                let (theirs, ours) = (folded(&theirs), folded(&at));
-                theirs == ours || theirs.starts_with(&format!("{ours}/"))
+                meet(&theirs, false) && (meet(&theirs, true) || !theirs.starts_with(to) || !moving::tells_cases_in(to))
             })
         });
         match other {
@@ -655,7 +658,8 @@ impl Actor {
     /// where it is stays as sent. Nothing is started or changed.
     pub(super) fn free_places(&self, id: TorrentId, to: &BTreeMap<usize, FilePath>) -> Result<BTreeMap<usize, FilePath>, Failure> {
         let refused = |why| Failure::torrent(id, why);
-        let record = &self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?.record;
+        let torrent = self.torrents.get(&id).ok_or(refused(TorrentRefusal::NotInList))?;
+        let (record, tells_cases) = (&torrent.record, torrent.tells_cases);
         let info = record.info.as_ref().ok_or(refused(TorrentRefusal::NoInfoYet))?;
         let not_placed = |why| refused(TorrentRefusal::NotPlaced { files: listed(record, to.keys()), why });
         let (Some(own), false) = (record.own_folder(), info.single()) else { return Err(not_placed(NotPlaced::OneFile)) };
@@ -664,7 +668,7 @@ impl Actor {
         }
         let destination = record.destination.clone();
         let inside = own.strip_prefix(&destination).context("its own folder is in its destination")?.to_owned();
-        let fold = |p: &std::path::Path| moving::normalized(&p.to_string_lossy().to_lowercase());
+        let fold = |p: &std::path::Path| moving::folded(p, tells_cases);
         let current: Vec<PathBuf> = info.files.iter().enumerate().map(|(i, f)| record.file_path(i, f)).collect();
         let others: Vec<(TorrentId, PathBuf)> = self.others_files(id).collect();
         let mut reserved: BTreeSet<String> = BTreeSet::new();

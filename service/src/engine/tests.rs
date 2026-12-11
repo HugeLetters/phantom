@@ -3118,6 +3118,14 @@ fn free_for(engine: &Engine, id: u64) -> Option<Option<u64>> {
     engine.snapshot.borrow().snapshot.volumes.iter().find(|v| v.needs.iter().any(|n| n.id == id)).map(|v| v.free_bytes)
 }
 
+/// Whether the drive `dir` is on tells cases apart, as a test finds out: by writing a file there.
+fn tells_cases(dir: &Path) -> bool {
+    std::fs::write(dir.join("case probe"), "").unwrap();
+    let tells = !dir.join("CASE PROBE").exists();
+    std::fs::remove_file(dir.join("case probe")).unwrap();
+    tells
+}
+
 /// Waits up to `secs` for `done`, polling.
 async fn eventually(secs: u64, mut done: impl FnMut() -> bool) -> bool {
     for _ in 0..secs * 50 {

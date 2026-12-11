@@ -10,7 +10,7 @@
 //! Files can't leave the torrent's folder this way.
 //!
 //! What the app knows can't be done before anything is sent stays where it was asked: a name a
-//! file can't have, a file's own path in another case, or a path another of its files has or is
+//! file can't have, a file's own path in another case (unless the drive tells cases apart), or a path another of its files has or is
 //! on the way to (a swap or a chain, Q8), by `proto::layout`'s rule, keeps the field or the
 //! list open, and a tooltip says why until the next keystroke. Something of the person's at a new
 //! path asks in Move's clash dialog, whose Rename… names each clashing file anew (Q2, #1019: `moving`); what the service refuses
@@ -130,16 +130,17 @@ fn pane_files(s: &Phantom) -> Option<(TorrentId, &[File], Vec<usize>)> {
 }
 
 /// Whether `files` may go to `to`, as the service would judge it before anything moves: a file's
-/// own path in another case (the drive may not tell them apart), or two files at one path, or one
-/// on another's way, now or once placed (`proto::layout`). Names are compared as a drive that
-/// tells no case apart does.
-pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>) -> Result<(), Refused> {
-    check_at(files, to).map_err(|(_, why)| why)
+/// own path in another case (where the drive doesn't tell them apart), or two files at one path, or one
+/// on another's way, now or once placed (`proto::layout`). `tells_cases`: the drive does
+/// (`Details::tells_cases`).
+pub fn check(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) -> Result<(), Refused> {
+    check_at(files, to, tells_cases).map_err(|(_, why)| why)
 }
 
 /// [`check`], with the index of the file the problem is found for: the first, in index order.
-pub fn check_at(files: &[File], to: &BTreeMap<usize, FilePath>) -> Result<(), (usize, Refused)> {
-    let folded = |p: &Path| -> Vec<String> { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
+pub fn check_at(files: &[File], to: &BTreeMap<usize, FilePath>, tells_cases: bool) -> Result<(), (usize, Refused)> {
+    let part = |p: &str| if tells_cases { p.to_owned() } else { p.to_lowercase() };
+    let folded = |p: &Path| -> Vec<String> { p.components().map(|c| part(&c.as_os_str().to_string_lossy())).collect() };
     let now: BTreeMap<usize, Vec<String>> = files.iter().map(|f| (f.index, folded(&f.path))).collect();
     let mut after = now.clone();
     let mut placed = BTreeSet::new();
@@ -205,12 +206,14 @@ pub fn submit_rename(s: &mut Phantom) {
         return;
     }
     let Ok(path) = FilePath::new(format!("{}{name}", r.folder)) else { return close_rename(s) };
-    let Some(files) = s.pane.details.as_ref().filter(|d| d.id == id).map(|d| d.files.clone()) else { return close_rename(s) };
+    let Some((files, tells_cases)) = s.pane.details.as_ref().filter(|d| d.id == id).map(|d| (d.files.clone(), d.tells_cases)) else {
+        return close_rename(s);
+    };
     if files.iter().any(|f| f.index == index && f.path == path.to_path_buf()) {
         return close_rename(s);
     }
     let to = BTreeMap::from([(index, path)]);
-    match check(&files, &to) {
+    match check(&files, &to, tells_cases) {
         Ok(()) => {
             close_rename(s);
             super::moving::place_files(s, id, to);
@@ -345,7 +348,9 @@ pub fn move_files(s: &mut Phantom) {
     }
     let Some(f) = s.placing.folders.as_ref() else { return };
     let (id, folder) = (f.id, f.folders[f.chosen].path.clone());
-    let Some(files) = s.pane.details.as_ref().filter(|d| d.id == id).map(|d| d.files.clone()) else { return close_folders(s) };
+    let Some((files, tells_cases)) = s.pane.details.as_ref().filter(|d| d.id == id).map(|d| (d.files.clone(), d.tells_cases)) else {
+        return close_folders(s);
+    };
     let to: BTreeMap<usize, FilePath> = files
         .iter()
         .filter(|file| f.files.contains(&file.index))
@@ -355,7 +360,7 @@ pub fn move_files(s: &mut Phantom) {
             Some((file.index, FilePath::new(path).ok()?))
         })
         .collect();
-    if let Err(why) = check(&files, &to) {
+    if let Err(why) = check(&files, &to, tells_cases) {
         if let Some(f) = s.placing.folders.as_mut() {
             f.refused = Some(why);
         }
@@ -404,10 +409,11 @@ mod tests {
     }
 
     /// As the service would refuse it: another file's path (a swap too), under a file, its own path
-    /// in another case. Elsewhere, and its own path, it goes.
+    /// in another case where the drive doesn't tell cases apart (#1157). Elsewhere, and its own path, it goes.
     #[test]
     fn check_refuses_what_the_service_would() {
         let fs = files(&["a.mkv", "b.mkv"]);
+        let check = |fs: &[File], to: &BTreeMap<usize, FilePath>| super::check(fs, to, false);
         let to = |of: &[(usize, &str)]| of.iter().map(|(i, p)| (*i, FilePath::new(*p).unwrap())).collect::<BTreeMap<_, _>>();
         let same = |p: &str| {
             Err(Refused::Placed(TorrentRefusal::NotPlaced {
@@ -423,5 +429,9 @@ mod tests {
         ));
         assert_eq!(check(&fs, &to(&[(0, "A.mkv")])), Err(Refused::Placed(TorrentRefusal::OnlyCase)));
         assert_eq!(check(&fs, &to(&[(0, "S/a.mkv"), (1, "b.mkv")])), Ok(()));
+        for other_case in ["A.mkv", "B.mkv"] {
+            assert_eq!(super::check(&fs, &to(&[(0, other_case)]), true), Ok(()));
+        }
+        assert_eq!(super::check(&fs, &to(&[(0, "b.mkv")]), true), same("b.mkv"));
     }
 }

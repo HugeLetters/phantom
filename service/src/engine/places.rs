@@ -12,7 +12,7 @@
 //! blocking) and parks the add's reply while an undo has the place; the end of an undo
 //! ([`Rules::release`]) asks again for each add parked.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -230,8 +230,11 @@ fn overlap(files: &[PathBuf], kept: &Kept) -> bool {
 /// Whether any of `paths` is one of `others`, or inside one.
 fn inside(paths: &[&PathBuf], others: &[&PathBuf], seen: &mut BTreeMap<PathBuf, Place>) -> bool {
     let mut place = |path: &Path| seen.entry(path.to_owned()).or_insert_with(|| moving::folder_place(path)).clone();
-    let others: BTreeSet<Place> = others.iter().map(|p| place(p)).collect();
-    paths.iter().any(|path| path.ancestors().any(|a| others.contains(&place(a))))
+    let mut by_key: BTreeMap<_, Vec<Place>> = BTreeMap::new();
+    for other in others.iter().map(|p| place(p)) {
+        by_key.entry(other.key.clone()).or_default().push(other);
+    }
+    paths.iter().any(|path| path.ancestors().map(&mut place).any(|a| by_key.get(&a.key).is_some_and(|o| o.iter().any(|o| o.is(&a)))))
 }
 #[cfg(test)]
 mod tests {
