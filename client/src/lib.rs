@@ -24,17 +24,14 @@ use proto::{
 pub mod connection;
 pub mod display;
 mod link;
-#[cfg(unix)]
-mod peer;
+mod platform;
 pub mod setting;
-mod spawn;
 #[cfg(all(test, unix))]
 mod terminate_tests;
-mod transport;
 #[cfg(all(test, unix))]
 mod words_tests;
 
-use transport::Stream;
+use platform::{Error as PeerError, Stream, Target};
 
 pub use link::{Link, add_source, magnet_link, parse_link};
 
@@ -444,7 +441,7 @@ fn spawn_service(service_exe: &Path) -> Result<(), Cant> {
     let data_dir_error = |e: std::io::Error| Cant::DataDir(e.into());
     std::fs::create_dir_all(data_dir()).map_err(data_dir_error)?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log")).map_err(data_dir_error)?;
-    spawn::service(service_exe, log).map_err(|e| Cant::Spawn { exe: service_exe.to_owned(), error: e.into() })
+    platform::service(service_exe, log).map_err(|e| Cant::Spawn { exe: service_exe.to_owned(), error: e.into() })
 }
 
 /// The socket and the real clock, which a connection reaches the service through.
@@ -495,11 +492,11 @@ impl Socket {
     /// build installed since: one of ours may have started since the last look. Told when it
     /// answers as another build, refuses (stopping) or doesn't answer in time.
     fn terminate(&mut self) -> Observed {
-        self.terminate_target(peer::Target::of)
+        self.terminate_target(Target::of)
     }
 
     /// [`terminate`](Self::terminate), whom to tell found by `target_of`.
-    fn terminate_target(&mut self, target_of: impl FnOnce(&Stream) -> Result<peer::Target, peer::Error>) -> Observed {
+    fn terminate_target(&mut self, target_of: impl FnOnce(&Stream) -> Result<Target, PeerError>) -> Observed {
         self.client = None;
         let ours = match our_build_id(&self.service_exe) {
             Ok(ours) => ours,
@@ -531,11 +528,11 @@ impl Socket {
             }
         }
         drop(client);
-        match target.and_then(peer::Target::terminate) {
+        match target.and_then(Target::terminate) {
             Ok(()) => Observed::Signalled,
             // Gone since: as a hello finds it.
-            Err(peer::Error::Gone) => held(),
-            Err(peer::Error::Refused(refusal)) => Observed::Failed(Cant::Tell(refusal)),
+            Err(PeerError::Gone) => held(),
+            Err(PeerError::Refused(refusal)) => Observed::Failed(Cant::Tell(refusal)),
         }
     }
 
@@ -586,31 +583,6 @@ impl World for Socket {
     fn observed(&mut self, state: &State) {
         if !matches!(state, State::Connected { .. }) && connection::next(state, Instant::now()) != Some(Do::Shutdown) {
             self.client = None;
-        }
-    }
-}
-
-/// Off Unix there's no process on a socket to tell: a Terminate fails, saying so.
-#[cfg(not(unix))]
-mod peer {
-    use crate::connection::TellRefusal;
-
-    pub struct Target;
-
-    #[derive(Debug)]
-    pub enum Error {
-        #[allow(dead_code, reason = "the Unix peer's arm, matched alike; nothing here to be gone")]
-        Gone,
-        Refused(TellRefusal),
-    }
-
-    impl Target {
-        pub fn of<S>(_: &S) -> Result<Self, Error> {
-            Err(Error::Refused(TellRefusal::Unsupported))
-        }
-
-        pub fn terminate(self) -> Result<(), Error> {
-            Err(Error::Refused(TellRefusal::Unsupported))
         }
     }
 }

@@ -1,34 +1,81 @@
-//! Starts the service in its own process group, so Ctrl+C in the client's terminal doesn't reach it.
+//! macOS: the socket's peer by `LOCAL_PEERPID`, its executable by `proc_pidpath`, a process told to
+//! quit by `kill(pid)` once its executable is checked, and an installed app's service started as
+//! its own *responsible process*.
 //!
-//! On macOS, an installed app's service also starts as its own *responsible process*. Local Network
-//! privacy then judges it by its own signing identifier, which `scripts/package-mac.sh` fixes, not
-//! by the GUI that started it, so it keeps its access once that GUI quits (#818;
-//! docs/research/launch-agent.md, "Disclaimed spawn").
+//! Local Network privacy then judges the service by its own signing identifier, which
+//! `scripts/package-mac.sh` fixes, not by the GUI that started it, so it keeps its access once that
+//! GUI quits (#818; docs/research/launch-agent.md, "Disclaimed spawn").
 
 use std::fs::File;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+
+use super::Stream;
+use super::unix::{Result, kill};
+use crate::connection::TellRefusal;
 
 /// Starts `exe` with no input and `log` as its output.
 pub fn service(exe: &Path, log: File) -> std::io::Result<()> {
-    #[cfg(target_os = "macos")]
     if in_app_bundle(exe) {
-        return macos::spawn(exe, &[], &log, true).map(drop);
+        return disclaimed::spawn(exe, &[], &log, true).map(drop);
     }
-    let mut command = Command::new(exe);
-    command.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    crate::transport::detached(&mut command).spawn().map(drop)
+    super::unix::spawn(exe, log)
 }
 
 /// A service run from `target/` (tests, `cargo run`) stays attributed to whoever started it:
 /// disclaimed, each build would be a new Local Network identity, and a new prompt.
-#[cfg(target_os = "macos")]
 fn in_app_bundle(exe: &Path) -> bool {
     exe.parent().is_some_and(|dir| dir.ends_with("Contents/MacOS"))
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) mod macos {
+/// What holds the process to tell, apart from its pid: nothing here.
+pub struct Held;
+
+impl Held {
+    pub fn open(_: libc::pid_t) -> Result<Self> {
+        Ok(Self)
+    }
+
+    /// SIGTERM to `pid`.
+    pub fn signal(&self, pid: libc::pid_t) -> std::io::Result<()> {
+        kill(pid)
+    }
+
+    #[cfg(test)]
+    pub fn none() -> Self {
+        Self
+    }
+}
+
+/// The peer's pid and user.
+pub fn of(stream: &Stream) -> Result<(libc::pid_t, libc::uid_t)> {
+    let fd = stream.as_raw_fd();
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `pid` and `len` are valid for writing, and `len` is `pid`'s size.
+    let got = unsafe { libc::getsockopt(fd, libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &mut len) };
+    let (mut uid, mut gid) = (0, 0);
+    // SAFETY: `uid` and `gid` are valid for writing.
+    if got != 0 || unsafe { libc::getpeereid(fd, &mut uid, &mut gid) } != 0 {
+        return Err(TellRefusal::CantName(std::io::Error::last_os_error().into()).into());
+    }
+    Ok((pid, uid))
+}
+
+/// The executable `pid` runs.
+pub fn exe(pid: libc::pid_t) -> std::io::Result<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `buf` is valid for writing its whole length.
+    let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    if len <= 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    buf.truncate(len as usize);
+    Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&buf)))
+}
+
+mod disclaimed {
     use std::ffi::{CString, c_char, c_int};
     use std::fs::File;
     use std::io::{Error, Result};
@@ -114,7 +161,7 @@ mod tests {
 
     fn responsible_for_child(disclaim: bool) -> (libc::pid_t, libc::pid_t) {
         let out = std::fs::OpenOptions::new().write(true).open("/dev/null").unwrap();
-        let pid = macos::spawn(Path::new("/bin/sleep"), &["30"], &out, disclaim).unwrap();
+        let pid = disclaimed::spawn(Path::new("/bin/sleep"), &["30"], &out, disclaim).unwrap();
         let responsible = responsible_for(pid);
         // SAFETY: plain syscalls on the child just spawned.
         unsafe {
