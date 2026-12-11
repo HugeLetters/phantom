@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use proto::{AbsolutePath, Action, Kept, KeptWhy, NotMoved, Ratio, Reached, SeedTime, Unavailable};
 
-use crate::disk::{Disk, Expected, Found, Gone, Stamp};
+use crate::disk::{Disk, Expected, Found, Gone, Noted, Stamp};
 use crate::moving::{self, Stage};
 use crate::{Broke, Do, Event, Librqbit, Observation, Phase, State, Wants};
 use machine::Every;
@@ -264,6 +264,7 @@ every!(Observation {
         moving::Event::Ended { here: Some(disk([(0, Some(stamp(OTHER, 10))), (1, None)])), left: [].into() },
         moving::Event::Ended { here: Some(disk([(0, None), (1, None)])), left: [0].into() },
         moving::Event::Ended { here: Some(Disk { as_kept: true, pieces: true, ..disk([(0, Some(stamp(OTHER, 10))), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
+        moving::Event::Ended { here: Some(Disk { files: [(0, Found { noted: Noted::Same, ..found(0, Some(stamp(OTHER, 10))).1 }), found(1, Some(stamp(OTHER, 10)))].into(), ..Disk::default() }), left: [].into() },
         moving::Event::Ended { here: Some(Disk { as_kept: true, pieces: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
         moving::Event::Ended { here: Some(Disk { as_kept: true, ..disk([(0, None), (1, Some(stamp(OTHER, 10)))]) }), left: [].into() },
     ]

@@ -1090,7 +1090,7 @@ impl Actor {
             bitv::forget(&bitv);
         }
         // What's where it is now, for the machine to judge as it does a destination back (#517: a
-        // missing file found there as noted isn't missing). Out of reach, the size check below says so.
+        // missing file found there, the one its note names, isn't missing). Out of reach, the size check below says so.
         let here = match self.size_checked(id) {
             Some(Observation::Files(disk)) => Some(files::Disk { as_kept, pieces, ..disk }),
             Some(_) | None => None,

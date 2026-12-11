@@ -1556,13 +1556,11 @@ impl Model {
         p.dont_match.retain(|&f| !all[f]);
         p.open = [None; FILES];
         p.out = true;
-        // Where it is now as its notes keep it (rule 10's compare, as at a start): a missing file found
-        // there as noted isn't missing (#517); one not there still is.
-        // A Place (#358) at Files don't match stays so for its other files: what's missing is judged by
-        // what's there, as a size check does.
-        if (placing && !p.dont_match.is_empty()) || (!due && left.is_empty() && !p.differs_back(&disk, &inodes)) {
-            p.missing = p.missing.iter().copied().filter(|&f| p.gone(&disk, f)).collect();
-        }
+        // A missing file found where it is now, the one its note names, isn't missing (rule 3; #517, #358 Q2,
+        // #1126); one not there still is, and so is another file there, which waits for a check (`size_check`).
+        let noted = p.noted;
+        let own_there = |f: usize| disk[f] != OnDisk::Absent && (matches!(noted[f], Note::Read) || noted[f].names(inodes[f]));
+        p.missing.retain(|&f| !own_there(f));
         // Missing a file, it isn't added back: the size check that follows says where it is.
         let missing = !p.missing.is_empty() || (0..FILES).any(|f| p.gone(&disk, f));
         p.reopens = !missing;
@@ -9298,6 +9296,25 @@ fn a_file_moved_in_finder_and_placed_there_isnt_missing_beside_one_that_doesnt_m
         Add { pack: Some(0), paused: false },
         Burst(vec![Edit { pack: 0, file: 2 }, Move(0)]),
         Burst(vec![MoveAside { pack: 0, file: 1 }, Place { id: 0, files: vec![1], choice: None }]),
+    ]);
+}
+
+/// #1126 (`cc 5d0a08cb…`): as above, with a third file gone: only that one is missing (rule 3).
+#[test]
+fn a_file_moved_in_finder_and_placed_there_isnt_missing_beside_one_gone_and_one_that_doesnt_match() {
+    use Step::*;
+    replay(&[
+        Put { pack: 1, file: 1, what: OnDisk::Junk },
+        Add { pack: Some(1), paused: false },
+        DeleteFile { pack: 1, file: 2 },
+        Burst(vec![MoveAside { pack: 1, file: 0 }, Place { id: 0, files: vec![0], choice: None }]),
+    ]);
+    // At Missing files, the third replaced by hand: only the second is missing.
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        DeleteFile { pack: 0, file: 2 },
+        Overwrite { pack: 0, file: 1 },
+        Burst(vec![MoveAside { pack: 0, file: 0 }, Place { id: 0, files: vec![0], choice: None }]),
     ]);
 }
 
