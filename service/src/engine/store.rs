@@ -324,8 +324,9 @@ impl Info {
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let torrent = librqbit::torrent_from_bytes(bytes)?;
-        let name = torrent.info.data.name.as_ref().map(|n| String::from_utf8_lossy(n.as_ref()).into_owned()).filter(|n| !n.is_empty());
         let info = torrent.info.data.validate()?;
+        // As librqbit decodes it (it guesses the encoding), for it names the folder it adds the files to (#1157).
+        let name = info.name().map(|n| n.into_owned());
         let files = info
             .iter_file_details_ext()
             .map(|f| FileOf {
@@ -1222,6 +1223,37 @@ mod tests {
 
     fn torrent() -> Vec<u8> {
         torrent_of(&["a.bin", "b.bin"])
+    }
+
+    /// A .torrent of two files in a folder, all named in windows-1251, which UTF-8 doesn't read.
+    fn cp1251_torrent() -> Vec<u8> {
+        let folder: &[u8] =
+            &[208, 243, 241, 241, 234, 224, 255, 32, 239, 224, 239, 234, 224, 32, 241, 32, 236, 243, 231, 251, 234, 238, 233];
+        let song: &[u8] = &[207, 229, 241, 237, 255, 32, 237, 238, 236, 229, 240, 32, 238, 228, 232, 237, 46, 109, 112, 51];
+        let mut file = b"d4:infod5:filesl".to_vec();
+        for name in [song, b"b.mp3"] {
+            file.extend(format!("d6:lengthi16384e4:pathl{}:", name.len()).bytes());
+            file.extend(name);
+            file.extend(b"ee");
+        }
+        file.extend(format!("e4:name{}:", folder.len()).bytes());
+        file.extend(folder);
+        file.extend(b"12:piece lengthi16384e6:pieces40:");
+        file.extend([7; 40]);
+        file.extend(b"ee");
+        file
+    }
+
+    /// The torrent's own folder is the name librqbit decodes, which it guesses the encoding of (#1157, item 6):
+    /// it adds the torrent's files there, and the record looks for them there.
+    #[test]
+    fn the_own_folder_is_named_as_librqbit_decodes_it() {
+        let bytes = cp1251_torrent();
+        let torrent = librqbit::torrent_from_bytes(&bytes[..]).unwrap();
+        let theirs = torrent.info.data.validate().unwrap().name().unwrap().into_owned();
+        assert_eq!(theirs, "Русская папка с музыкой");
+        let info = Info::parse(&bytes).unwrap();
+        assert_eq!(info.own_folder(None), Some(PathBuf::from(theirs)));
     }
 
     fn hash_of(bytes: &[u8]) -> String {
