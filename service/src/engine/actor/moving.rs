@@ -62,7 +62,7 @@ use super::super::{Failure, bitv};
 use super::inflight::TaskEnd;
 use super::steps::Over;
 use super::{Actor, Event, Observation, Phase, lib};
-use crate::platform::{Names, Same};
+use crate::platform::{self, Same};
 
 /// A move under way, the actor's side: the step whose part it is (none for one a restart
 /// finishes), the task running of it, and what stops its copy.
@@ -419,14 +419,14 @@ impl Actor {
             let own = crate::platform::fs::symlink_metadata(&location).ok().map(|m| moving::Ino::of(&m));
             let had = record.disk_name().unwrap_or_default();
             return Ok(match own == Some(moving::Ino::of(&there)) {
-                true => AtName::Itself { alike: Names::default().same(had.as_ref(), name.as_ref()) == Some(Same::ButForForm) },
+                true => AtName::Itself { alike: platform::Names::default().same(had.as_ref(), name.as_ref()) == Some(Same::ButForForm) },
                 false => AtName::Taken(path()?),
             });
         }
         let names = super::super::drives::names(to);
         let other = self.torrents.values().filter(|t| t.record.id != id).find(|t| {
             t.record.location().is_some_and(|theirs| {
-                let names = if theirs.starts_with(to) { names } else { Names::default() };
+                let names = if theirs.starts_with(to) { names } else { platform::Names::default() };
                 std::path::Path::new(&names.key(&theirs)).starts_with(names.key(&at))
             })
         });
