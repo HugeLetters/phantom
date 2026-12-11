@@ -22,6 +22,7 @@ use super::super::notes::{self, Identity, Note};
 use super::super::store::{Info, Record, Saved};
 use super::super::undo::{self, Back, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
+use super::inflight::TaskEnd;
 use super::steps::{Ended, Over};
 use super::{Actor, Event, Observation, Phase, Polled, PutBack, State, Torrent, Trashed, lib, seeding, trash};
 
@@ -482,14 +483,14 @@ impl Actor {
         };
         let clear = self.clearing(&entry);
         let (items, trash) = (self.items(&entry), self.trash.clone());
-        self.work.putting_back.spawn_blocking(move || {
+        self.work.tasks.spawn_blocking(move || {
             let stays = |detail: &str| {
                 items.iter().map(|t| (t.clone(), ::undo::Item::Stays(proto::Stayed::Failed { detail: detail.into() }))).collect()
             };
             // Checked before it started.
-            let Some(destination) = destination else { return (seq, id, stays("no destination")) };
+            let Some(destination) = destination else { return TaskEnd::PutBack(seq, id, stays("no destination")) };
             let put = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| trash::put_back(&items, &destination, &trash, &clear)));
-            (seq, id, put.unwrap_or_else(|_| stays("putting back stopped")))
+            TaskEnd::PutBack(seq, id, put.unwrap_or_else(|_| stays("putting back stopped")))
         });
     }
 

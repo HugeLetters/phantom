@@ -59,6 +59,7 @@ use super::super::notes::{self, Identity};
 use super::super::store::{Layouts, Moving, Names};
 use super::super::undo::{self, Back, Entry};
 use super::super::{Failure, bitv};
+use super::inflight::TaskEnd;
 use super::steps::Over;
 use super::{Actor, Event, Observation, Phase, lib};
 
@@ -811,7 +812,7 @@ impl Actor {
                     let (stop, copied) = (mover.stop.clone(), self.work.copied_tx.clone());
                     #[cfg(test)]
                     let gate = self.hooks.move_hold.gate.clone();
-                    self.work.move_tasks.spawn_blocking(move || {
+                    self.work.tasks.spawn_blocking(move || {
                         let between = || {
                             #[cfg(test)]
                             if let Some(gate) = &gate {
@@ -822,7 +823,7 @@ impl Actor {
                         let report = |done, total| {
                             let _ = copied.send((id, done, total));
                         };
-                        (id, Moved::Staged(moving::stage(&plan, report, &stop, &between)))
+                        TaskEnd::Move(id, Moved::Staged(moving::stage(&plan, report, &stop, &between)))
                     });
                 }
                 stages::Do::Stop => {
@@ -833,9 +834,9 @@ impl Actor {
                 stages::Do::Finish if landed => {
                     mover.task = Some(Task::Finish);
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
-                    self.work.move_tasks.spawn_blocking(move || {
+                    self.work.tasks.spawn_blocking(move || {
                         let copied = moving::copied_by_landing(&plan);
-                        (id, Moved::Finished(moving::remove_old(&plan, &trash, &progress), copied))
+                        TaskEnd::Move(id, Moved::Finished(moving::remove_old(&plan, &trash, &progress), copied))
                     });
                 }
                 stages::Do::Finish => {
@@ -843,7 +844,7 @@ impl Actor {
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
                     #[cfg(test)]
                     let gate = self.hooks.move_hold.finish_gate.clone();
-                    self.work.move_tasks.spawn_blocking(move || {
+                    self.work.tasks.spawn_blocking(move || {
                         let between = |_placed: &std::path::Path| {
                             #[cfg(test)]
                             if let Some(gate) = &gate {
@@ -851,13 +852,13 @@ impl Actor {
                             }
                             true
                         };
-                        (id, Moved::Landed(moving::land(&plan, &trash, &progress, &between)))
+                        TaskEnd::Move(id, Moved::Landed(moving::land(&plan, &trash, &progress, &between)))
                     });
                 }
                 stages::Do::Restore => {
                     mover.task = Some(Task::Restore);
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
-                    self.work.move_tasks.spawn_blocking(move || (id, Moved::Restored(moving::restore(&plan, &trash, &progress))));
+                    self.work.tasks.spawn_blocking(move || TaskEnd::Move(id, Moved::Restored(moving::restore(&plan, &trash, &progress))));
                 }
             }
         }
@@ -915,9 +916,9 @@ impl Actor {
                 };
                 mover.task = Some(Task::Finish);
                 let (trash, progress) = (self.trash.clone(), self.progress.clone());
-                self.work.move_tasks.spawn_blocking(move || {
+                self.work.tasks.spawn_blocking(move || {
                     moving::unland(&plan, &trash, &progress, &landed);
-                    (id, Moved::Unlanded(why))
+                    TaskEnd::Move(id, Moved::Unlanded(why))
                 });
                 return;
             }
@@ -1200,7 +1201,7 @@ impl Actor {
 
     /// Whether a move is under way: the stop waits for it.
     pub(super) fn moving(&self) -> bool {
-        !self.work.move_tasks.is_empty() || self.torrents.values().any(|t| matches!(t.lifecycle.phase, Phase::Moving { .. }))
+        self.torrents.values().any(|t| matches!(t.lifecycle.phase, Phase::Moving { .. }))
     }
 }
 
