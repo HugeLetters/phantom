@@ -39,7 +39,7 @@ fn main() {}
 #[cfg(target_os = "macos")]
 fn main() {
     assert!(objc2::MainThreadMarker::new().is_some(), "not on the main thread");
-    let tests: [(&str, fn()); 14] = [
+    let tests: [(&str, fn()); 15] = [
         (
             "a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread",
             macos::a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread,
@@ -60,6 +60,7 @@ fn main() {
         ("the_users_own_finder_icon_survives_a_reset", macos::the_users_own_finder_icon_survives_a_reset),
         ("a_folder_has_no_player", macos::a_folder_has_no_player),
         ("a_player_that_isnt_there_says_so", macos::a_player_that_isnt_there_says_so),
+        ("an_app_declares_http_in_its_info_plist", macos::an_app_declares_http_in_its_info_plist),
     ];
     for (name, test) in tests {
         test();
@@ -410,12 +411,41 @@ mod macos {
         assert_eq!(default_for(&text), None);
     }
 
+    /// An app is a player to hand an http URL if its Info.plist lists `http` among its URL schemes.
+    pub fn an_app_declares_http_in_its_info_plist() {
+        use objc2_foundation::{NSBundle, NSURL};
+        let dir = tempfile::tempdir().unwrap();
+        let declares = |name: &str, plist: &str| {
+            let contents = dir.path().join(name).join("Contents");
+            std::fs::create_dir_all(&contents).unwrap();
+            std::fs::write(
+                contents.join("Info.plist"),
+                format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>CFBundleIdentifier</key><string>x.{name}</string>{plist}</dict></plist>"
+                ),
+            )
+            .unwrap();
+            let url = NSURL::from_directory_path(dir.path().join(name)).unwrap();
+            crate::player::appkit::declares_http(&NSBundle::bundleWithURL(&url).unwrap())
+        };
+        let types = |schemes: &str| {
+            format!("<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array>{schemes}</array></dict></array>")
+        };
+        assert!(declares("Vlc.app", &types("<string>smb</string><string>http</string>")));
+        assert!(declares("Upper.app", &types("<string>HTTP</string>")));
+        assert!(!declares("Iina.app", &types("<string>iina</string>")));
+        assert!(!declares("Quick.app", ""));
+        assert!(!declares("Odd.app", "<key>CFBundleURLTypes</key><string>http</string>"));
+        assert!(!declares("Odder.app", "<key>CFBundleURLTypes</key><array><string>http</string></array>"));
+    }
+
     /// So Open opens the file instead.
     pub fn a_player_that_isnt_there_says_so() {
         use crate::player::{Kind, Player, appkit::play};
         let dir = tempfile::tempdir().unwrap();
         let url = proto::StreamUrl::new("http://127.0.0.1:9/0/Film.mkv".into());
-        for kind in [Kind::Iina, Kind::Vlc, Kind::Mpv] {
+        for kind in [Kind::Iina, Kind::Http] {
             assert!(!play(&Player { kind, app: dir.path().join("Gone.app") }, &url), "{kind:?}");
         }
     }

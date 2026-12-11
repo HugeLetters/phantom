@@ -70,7 +70,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   the generated test's `FileOpen` step.
 - **Open is the one way to watch a video that isn't whole: there's no Play** (#126). It streams it to
   the system's default app for the file, with no setting and no picker; where that can't be done (an app
-  not known to play a URL, a file that's Off, a torrent being checked, the service not answering with a
+  that is not IINA and declares no `http` scheme, a file that's Off, a torrent being checked, the service not answering with a
   URL) Open does what it does for any file, and says nothing of it. It never resumes the torrent.
   Enforced: `gui/src/tests/streaming.rs`.
 - **An action applies to every selected item.** Open, Reveal, Return, Copy magnet link, Pause,

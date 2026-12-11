@@ -1,5 +1,5 @@
 //! Open of a video that isn't whole streams it to the system's default app for it, if that's a player
-//! known to play a URL (#126); every other Open is of the file on disk, as ever.
+//! that's IINA or declares `http` (#126); every other Open is of the file on disk, as ever.
 
 use proto::{File, Priority, TorrentCommand};
 use rune::{Key, KeyEvent, Mods, Runtime};
@@ -89,16 +89,23 @@ fn a_file_thats_off_opens_as_ever() {
 }
 
 #[test]
-fn only_a_player_known_to_play_a_url_is_given_one() {
-    for (default, kind) in [
-        (IINA, Some(Kind::Iina)),
-        ("org.videolan.vlc", Some(Kind::Vlc)),
-        ("io.mpv", Some(Kind::Mpv)),
-        ("com.apple.QuickTimePlayerX", None),
-        ("com.firecore.infuse", None),
-        ("", None),
+fn only_iina_and_an_app_that_declares_http_is_given_a_url() {
+    for (default, http, kind) in [
+        (IINA, false, Some(Kind::Iina)),
+        ("org.videolan.vlc", true, Some(Kind::Http)),
+        ("io.mpv", true, Some(Kind::Http)),
+        ("some.new.player", true, Some(Kind::Http)),
+        ("com.apple.QuickTimePlayerX", false, None),
+        ("com.firecore.infuse", false, None),
+        ("", false, None),
     ] {
-        let (mut rt, shown) = with_files(season(), default, 1);
+        let mut rt = super::files::selected(season(), 0, 1);
+        let shown = finder(&mut rt);
+        if http {
+            shown.opens_with_http_app(default);
+        } else {
+            shown.opens_with(default);
+        }
         shortcut(&mut rt, OnTorrents::Open);
         let expected: Vec<_> = kind.map(|kind| (kind, the_url(1, 0))).into_iter().collect();
         assert_eq!(played(&shown), expected, "{default}");

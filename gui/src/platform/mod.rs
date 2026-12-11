@@ -204,7 +204,7 @@ pub trait Finder {
     fn show_many(&mut self, paths: &[PathBuf], how: Show) -> Vec<Result<(), ShowError>> {
         paths.iter().map(|p| self.show(p, how)).collect()
     }
-    /// The system's default app for the file at `path`, if it's a player that can be given a URL to play
+    /// The system's default app for the file at `path`, if it's a player that can be given a URL to play (IINA, or an app declaring `http`)
     /// (#126); none for a folder.
     fn player(&self, _path: &Path) -> Option<Player> {
         None
@@ -411,6 +411,8 @@ pub struct Shown(Arc<Mutex<Vec<(PathBuf, Show)>>>, Arc<Mutex<Vec<PathBuf>>>, Arc
 struct Playing {
     /// The bundle id of every file's default app.
     default_app: String,
+    /// Whether that app declares the `http` scheme.
+    declares_http: bool,
     /// The names that are folders'.
     folders: Vec<String>,
     played: Vec<(Player, StreamUrl)>,
@@ -420,7 +422,16 @@ impl Shown {
     /// Every file's default app is the one whose bundle id this is.
     #[cfg(test)]
     pub fn opens_with(&self, bundle_id: &str) {
-        self.3.lock().unwrap().default_app = bundle_id.into();
+        let mut playing = self.3.lock().unwrap();
+        playing.default_app = bundle_id.into();
+        playing.declares_http = false;
+    }
+
+    /// Every file's default app is the one whose bundle id this is, and it declares `http`.
+    #[cfg(test)]
+    pub fn opens_with_http_app(&self, bundle_id: &str) {
+        self.opens_with(bundle_id);
+        self.3.lock().unwrap().declares_http = true;
     }
 
     /// What's named so is a folder.
@@ -486,7 +497,7 @@ impl Finder for Shown {
         if playing.folders.iter().any(|f| path.ends_with(f)) {
             return None;
         }
-        let kind = player::Kind::of(&playing.default_app)?;
+        let kind = player::Kind::of(&playing.default_app, playing.declares_http)?;
         Some(Player { kind, app: PathBuf::from("/Applications").join(&playing.default_app) })
     }
 
