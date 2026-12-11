@@ -103,6 +103,7 @@ rules, so the GUI's tests prove the engine's rules.
 
 ## Rules
 
+- What depends on the system (a `cfg` on `target_os`/`unix`/`windows`, `std::os::`, `libc::`) lives in a `platform` module (`client`, `gui`, `service`, `proto`), one per system behind a small interface; `scripts/check-platform-seam.sh` (CI's Lint job) fails on any outside one that isn't in its allowlist, each entry with its reason.
 - Each module gets the narrowest input it needs: a helper takes the table state, not the app.
 - Tests go through interfaces: GUI behaviour through `model` and the views against the fake
   service, the engine against a real session in a temp dir, the protocol end to end through
