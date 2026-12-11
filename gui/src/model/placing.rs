@@ -396,6 +396,7 @@ mod tests {
             missing: false,
             mismatched: false,
             on_disk: true,
+            too_big: None,
         };
         paths.iter().enumerate().map(file).collect()
     }

@@ -90,6 +90,8 @@ pub struct Phantom {
     pub service_records_set_aside: Option<std::path::PathBuf>,
     /// The names of the torrents whose records the service couldn't read, as the last snapshot said.
     pub service_records_unreadable: Vec<Option<String>>,
+    /// The files saved under other names that the last snapshot told of.
+    pub service_saved_as: Vec<proto::SavedAs>,
     /// The disks torrents still need space on, as the latest snapshot has them.
     pub volumes: Vec<proto::Volume>,
     /// Why the default destination can't be reached, as the latest snapshot says (#209): Settings'
@@ -371,6 +373,7 @@ impl Phantom {
             service_reset: Vec::new(),
             service_records_set_aside: None,
             service_records_unreadable: Vec::new(),
+            service_saved_as: Vec::new(),
             volumes: Vec::new(),
             default_unavailable: None,
             unreachable: None,
@@ -436,6 +439,11 @@ impl Phantom {
                         self.bar.tell(crate::notice::Notice::record_unreadable(name.as_deref()));
                     }
                 }
+                // Each is told of once; a run of the engine starts with none.
+                for saved in snapshot.saved_as.iter().filter(|saved| !self.service_saved_as.contains(saved)) {
+                    self.bar.tell(crate::notice::Notice::saved_as(saved));
+                }
+                self.service_saved_as = snapshot.saved_as;
                 self.torrents = snapshot.torrents;
                 self.volumes = snapshot.volumes;
                 let left = self.undos.observe(&snapshot.left);

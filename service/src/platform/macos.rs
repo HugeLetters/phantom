@@ -177,6 +177,19 @@ pub(super) fn cases(folder: &Path) -> Option<bool> {
     }
 }
 
+/// The largest file the drive of `folder` holds, as it says (`pathconf`, in bits of a signed size): FAT32's
+/// 33 are 4 GiB less a byte.
+pub(super) fn largest_file(folder: &Path) -> Option<u64> {
+    let path = super::unix::c_path(folder).ok()?;
+    // SAFETY: a C string that lives through the call.
+    let bits = unsafe { libc::pathconf(path.as_ptr(), libc::_PC_FILESIZEBITS) };
+    (2..64).contains(&bits).then(|| (1u64 << (bits - 1)) - 1)
+}
+
+pub(super) fn windows_names(_folder: &Path) -> bool {
+    false
+}
+
 /// `name` in Unicode's composed form (NFC), as Foundation has it: a drive that doesn't tell the forms
 /// apart (APFS) keeps one name for `é` as one character and as `e` and an accent.
 pub(super) fn composed(name: &str) -> String {

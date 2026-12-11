@@ -202,6 +202,7 @@ pub struct MemoryService {
     free_bytes: u64,
     /// Why peers on the internet likely can't connect ([`MemoryService::hard_to_reach`]).
     hard_to_reach: Option<proto::HardToReach>,
+    saved_as: Vec<proto::SavedAs>,
     /// The app clock's 0, as an instant, for the seeding meters.
     epoch_instant: std::time::Instant,
     /// Undo's machine, the engine's own: the undo stack and each torrent's lane (`steps.rs`); the
@@ -563,6 +564,7 @@ impl Default for MemoryService {
             disk: Disk::default(),
             free_bytes: 500 << 30,
             hard_to_reach: None,
+            saved_as: Vec::new(),
             epoch_instant: std::time::Instant::now(),
             undo: Default::default(),
             world: Default::default(),
@@ -744,6 +746,13 @@ impl MemoryService {
         self
     }
 
+    /// The service saved files of torrents under other names.
+    #[cfg(test)]
+    pub fn with_saved_as(mut self, saved: proto::SavedAs) -> Self {
+        self.saved_as.push(saved);
+        self
+    }
+
     /// Seeded torrents fetching info keep fetching, as in a screenshot of a slow magnet. The
     /// others are one file, named after the torrent, until [`with_files`](Self::with_files), and
     /// are in the phase their status says: Downloading, Seeding, Paused, Done, Checking,
@@ -764,6 +773,7 @@ impl MemoryService {
                     missing: false,
                     mismatched: false,
                     on_disk: false,
+                    too_big: None,
                 };
                 self.files.insert(t.id, vec![file]);
             }
@@ -1232,6 +1242,7 @@ impl MemoryService {
             left,
             default_destination_unavailable: unavailable,
             hard_to_reach: self.hard_to_reach,
+            saved_as: self.saved_as.clone(),
             settings: Some(proto::Configured {
                 at: self.settings_at,
                 settings: self.current_settings(),
@@ -2109,6 +2120,7 @@ fn start_downloading(t: &mut TorrentInfo) -> Vec<File> {
         missing: false,
         mismatched: false,
         on_disk: false,
+        too_big: None,
     }];
     sync(t, &files, Some(0));
     files

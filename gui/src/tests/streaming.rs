@@ -27,6 +27,7 @@ fn season() -> MemoryService {
         missing: false,
         mismatched: false,
         on_disk: false,
+        too_big: None,
     };
     MemoryService::new().with_torrents(vec![torrent(1, "Season.mkv")]).with_files(1, (0..ALL.len()).map(file).collect()).stalled()
 }

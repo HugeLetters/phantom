@@ -931,6 +931,7 @@ mod place_tests {
             missing: false,
             mismatched: false,
             on_disk: true,
+            too_big: None,
         };
         Details {
             id: 3,
@@ -1001,6 +1002,7 @@ mod words_tests {
             missing,
             mismatched,
             on_disk: true,
+            too_big: None,
         };
         assert_eq!(file_done(&file(Some(1), false, false)), "50.0%");
         assert_eq!(file_done(&file(None, true, false)), "missing");

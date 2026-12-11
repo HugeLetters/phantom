@@ -68,6 +68,7 @@ use super::files::{self, Expected, Guard, Watcher};
 use super::held::Held;
 use super::machine::add;
 use super::machine::librqbit::{self as lib, Librqbit};
+use super::names;
 use super::notes;
 use super::places;
 use super::slots::{Granting, Refused};
@@ -105,7 +106,12 @@ use hooks::Hooks;
 pub(super) type AddInto = Arc<dyn Fn(Arc<Session>, TorrentId, AddTorrent<'static>, AbsolutePath, PathBuf, Guard) -> Adding + Send + Sync>;
 pub(super) type Adding = Pin<Box<dyn Future<Output = Result<Fetched>> + Send>>;
 /// What an add came to: librqbit's answer, and the torrent's files as they were before librqbit read any.
-pub(super) type Fetched = (AddTorrentResponse, notes::Before);
+/// And where its files went, if not at the paths its info has.
+pub(super) type Fetched = (AddTorrentResponse, notes::Before, Option<Placed>);
+
+/// Where an add put its torrent's files, its drive having no room for the names they have: the record's
+/// `on_disk` and `layout`, and which they are.
+pub(super) type Placed = (Option<String>, BTreeMap<usize, proto::FilePath>, Vec<names::Renamed>);
 
 pub(super) enum Message {
     Add {
@@ -299,6 +305,8 @@ pub(super) struct Actor {
     /// answers or stalls, a few seconds after start for a folder on a disk that doesn't answer.
     default_unavailable: Option<Unavailable>,
     hard_to_reach: Option<proto::HardToReach>,
+    /// The files saved under other names in this run, torrent by torrent.
+    saved_as: Vec<proto::SavedAs>,
     /// When a finished torrent stops seeding.
     seeding: seeding::Limits,
     /// Undo's machine: the undo stack and each torrent's lane of steps, and the clients waiting on
@@ -593,6 +601,7 @@ impl Actor {
             gone_probes,
             default_unavailable: None,
             hard_to_reach: None,
+            saved_as: Vec::new(),
             seeding,
             steps: steps::Steps::new(undo),
             ending: false,
@@ -849,6 +858,7 @@ impl Actor {
             left: self.steps.machine().why_left().cloned().collect(),
             default_unavailable: self.default_unavailable.clone(),
             hard_to_reach: self.hard_to_reach,
+            saved_as: self.saved_as.clone(),
         }
     }
 
@@ -1367,7 +1377,7 @@ impl Actor {
                 (lib::Do::TakeOut, _) => self.take_out(id).await?,
                 (lib::Do::Hold(_), _) => return Ok(()),
                 (lib::Do::Start, Some(handle)) => {
-                    let normal = self.torrents[&id].record.normal();
+                    let normal = self.torrents[&id].gets_here();
                     if !self.grant(id, &handle, &normal).await? {
                         return Ok(());
                     }
@@ -1392,10 +1402,10 @@ impl Actor {
                 }
                 (lib::Do::Priorities, Some(handle)) => {
                     // A file it's to get as it runs is let write first.
-                    if handle.live().is_some() && !self.grant(id, &handle, &self.torrents[&id].record.normal()).await? {
+                    if handle.live().is_some() && !self.grant(id, &handle, &self.torrents[&id].gets_here()).await? {
                         return Ok(());
                     }
-                    let normal = self.torrents[&id].record.normal().into_iter().collect();
+                    let normal = self.torrents[&id].gets_here().into_iter().collect();
                     #[cfg(test)]
                     if handle.live().is_some() {
                         self.torrents.get_mut(&id).expect("just found").chosen_running += 1;
@@ -1581,6 +1591,7 @@ impl Actor {
             }
             self.save();
         }
+        self.fit_names(id);
         let record = &self.torrents[&id].record;
         let saved = bitv::path(&self.session_folder(), &record.info_hash);
         // Added back with its saved pieces, but a file it gets at its path isn't the one noted
@@ -1674,6 +1685,43 @@ impl Actor {
         }
     }
 
+    /// Gives each file of torrent `id` its drive has no room for a path it has (#1157): one that wasn't there to
+    /// ask as it was added, say. A file noted at its path is there, so it stays.
+    fn fit_names(&mut self, id: TorrentId) {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        let noted = torrent.record.notes.keys().copied().collect();
+        let renamed = names::fit_to_its_drive(&mut torrent.record, noted);
+        let told = !renamed.is_empty();
+        let too_big = self.drive_asked(id);
+        self.tell_renamed(id, renamed, too_big);
+        if told {
+            self.save();
+        }
+    }
+
+    /// Files of torrent `id` were saved under names its drive has room for: every client hears.
+    /// Those too big for it, newly so, beside them.
+    pub(super) fn tell_renamed(&mut self, id: TorrentId, renamed: Vec<names::Renamed>, too_big: Vec<PathBuf>) {
+        if renamed.is_empty() && too_big.is_empty() {
+            return;
+        }
+        let torrent = self.torrents.get(&id).and_then(Torrent::name).unwrap_or_default();
+        self.saved_as.push(proto::SavedAs { torrent, files: renamed, too_big });
+    }
+
+    /// Asks torrent `id`'s drive how it takes names and files, on its thread, before librqbit is given the torrent:
+    /// the paths of the files it gets that are too big for it now and weren't before.
+    fn drive_asked(&mut self, id: TorrentId) -> Vec<PathBuf> {
+        let Some(torrent) = self.torrents.get(&id) else { return Vec::new() };
+        let before = torrent.too_big();
+        let names = drives::names(&torrent.record.destination);
+        let torrent = self.torrents.get_mut(&id).expect("just found");
+        torrent.names = names;
+        let (record, now) = (&torrent.record, torrent.too_big());
+        let Some(info) = &record.info else { return Vec::new() };
+        now.difference(&before).map(|&i| record.file_path(i, &info.files[i])).collect()
+    }
+
     /// Rules 5 and 10: torrent `id` is added back with the pieces librqbit saved (`saved`), and each file
     /// edited in place since it was noted ([`notes::edited`]) has its pieces checked again, off the actor
     /// ([`reuse::Layout::recheck`](super::reuse::Layout::recheck)): `saved` has those that hash now and
@@ -1758,7 +1806,8 @@ impl Actor {
         let info = record.info.as_ref().context("a torrent without info isn't added")?;
         let folder = record.output_folder().context("a torrent with info has its folder")?;
         // Its folder and priorities known, the files set Off aren't made (#67).
-        let normal: Vec<usize> = record.normal().into_iter().collect();
+        let normal: Vec<usize> =
+            self.torrents.get(&record.id).map(Torrent::gets_here).unwrap_or_else(|| record.normal()).into_iter().collect();
         let storage = self.guard.for_add(record.destination.clone(), folder.clone(), record.paths(), record.stubs.clone());
         self.guard.storage().gets(&record.info_hash, record.normal());
         let opts = AddTorrentOptions {
@@ -2169,7 +2218,7 @@ impl Actor {
         lib::reconcile(&lib::Facts {
             state: &t.lifecycle,
             lib: &t.lib,
-            normal: &t.record.normal(),
+            normal: &t.gets_here(),
             in_order: t.lib.torrent().is_none_or(|h| t.record.is_file_order(&h.file_order().unwrap_or_default())),
             live: t.lib.torrent().is_some_and(|h| h.live().is_some()),
             may_start: &|| self.may_start(id, t),
@@ -2435,8 +2484,8 @@ impl Actor {
     /// ended, says what it came to.
     async fn add_finished(&mut self, id: TorrentId, task: tokio::task::Id, added: Result<Fetched>) {
         let added = match added {
-            Ok((AddTorrentResponse::Added(_, t) | AddTorrentResponse::AlreadyManaged(_, t), before)) => Ok((t, before)),
-            Ok((AddTorrentResponse::ListOnly(_), _)) => Err(anyhow!("unexpected list-only response")),
+            Ok((AddTorrentResponse::Added(_, t) | AddTorrentResponse::AlreadyManaged(_, t), before, placed)) => Ok((t, before, placed)),
+            Ok((AddTorrentResponse::ListOnly(_), ..)) => Err(anyhow!("unexpected list-only response")),
             Err(e) => Err(e),
         };
         // Fetching while its torrent is in the list with this task's add under way; else it was
@@ -2451,7 +2500,7 @@ impl Actor {
         }
         let ended = if added.is_ok() { add::Ended::Added } else { add::Ended::Failed };
         let Ok(stage) = add::decide(&stage, &add::Event::Observed(add::Observed::Ended(ended)));
-        let (handle, before) = match (stage, added) {
+        let (handle, before, placed) = match (stage, added) {
             (add::State::Done, Ok(added)) => added,
             (add::State::Failed, Err(e)) => {
                 let torrent = self.torrents.get_mut(&id).expect("it was fetching");
@@ -2461,7 +2510,7 @@ impl Actor {
             }
             // Removed while the add finished: take it back out, if librqbit still has this very torrent
             // and none is listed under its id (a Remove's own delete is usually there first).
-            (add::State::Orphan, Ok((handle, _))) => {
+            (add::State::Orphan, Ok((handle, ..))) => {
                 let held = self.session.get(TorrentIdOrHash::Id(handle.id())).is_some_and(|t| Arc::ptr_eq(&t, &handle));
                 let world = add::World { running: false, listed: self.torrents.contains_key(&id), held };
                 if add::next(&stage, &world) == Some(add::Do::TakeBackOut)
@@ -2499,6 +2548,15 @@ impl Actor {
         let checking = matches!(handle.stats().state, TorrentStatsState::Initializing { .. });
         let reading = checking.then(|| Arc::clone(&handle));
         torrent.lib = lib::Lib::In(Held::new(handle, &self.session));
+        let renamed = match placed {
+            Some((on_disk, layout, renamed)) => {
+                (torrent.record.on_disk, torrent.record.layout) = (on_disk, layout);
+                renamed
+            }
+            None => Vec::new(),
+        };
+        let too_big = self.drive_asked(id);
+        self.tell_renamed(id, renamed, too_big);
         self.save();
         if let Some(reading) = reading {
             self.tell_once_read(id, reading);
@@ -2729,10 +2787,12 @@ impl Actor {
         let torrent = &self.torrents[&id];
         let mut files = files(record, &torrent.polled.file_progress, &missing(&torrent.lifecycle.phase));
         let mismatched = gate::mismatched(&torrent.lifecycle.phase);
+        let too_big = torrent.too_big();
         for f in &mut files {
             // A stubbed file's stub is Phantom's: the file isn't at its path.
             f.on_disk = torrent.there.contains(&f.index) && !record.stubs.contains(&f.index);
             f.mismatched = mismatched.contains(&f.index);
+            f.too_big = too_big.contains(&f.index).then(|| torrent.names.largest_file()).flatten();
         }
         let priorities = self.shown(id).map(|s| s.priorities).unwrap_or_default();
         shown_as(&mut files, &priorities);
@@ -2961,6 +3021,20 @@ impl Torrent {
 
     /// Its record as it's kept, with what librqbit has of each file now: what brings it back
     /// shows that until librqbit has it again.
+    /// The files it gets that its drive holds none as large as, as the drive last said (#1157): none is downloaded
+    /// there, the rest of the torrent is. In memory only, from the drive.
+    pub(super) fn too_big(&self) -> BTreeSet<usize> {
+        let (Some(largest), Some(info)) = (self.names.largest_file(), &self.record.info) else { return BTreeSet::new() };
+        let big = |i: &usize| info.files.get(*i).is_some_and(|f| !f.padding && f.len > largest);
+        self.record.normal().into_iter().filter(big).collect()
+    }
+
+    /// The files librqbit is to get: those it gets but [`Torrent::too_big`].
+    pub(super) fn gets_here(&self) -> BTreeSet<usize> {
+        let too_big = self.too_big();
+        self.record.normal().into_iter().filter(|i| !too_big.contains(i)).collect()
+    }
+
     pub(super) fn kept(&self) -> super::store::Saved {
         let mut saved = self.record.saved();
         saved.had = if self.lifecycle.phase.unchecked() { Vec::new() } else { progress(self) };
@@ -3289,9 +3363,18 @@ pub(super) async fn add_from(
             bail!("{} takes the name of a folder of Phantom's own", path.display());
         }
     }
-    let output_folder = destination.join(own_folder);
+    let mut output_folder = destination.join(own_folder);
     // Never into a place an undo is putting files back to (#371): it waits till that's over.
-    let paths: Vec<PathBuf> = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
+    let mut paths: Vec<PathBuf> = listed.info.iter_file_details().map(|f| output_folder.join(f.filename.to_pathbuf())).collect();
+    let name = own_folder.to_str().map(str::to_owned);
+    let mut record = Record::new(listed.info_hash.as_string(), id, name, destination.clone(), Vec::new(), Wants::Stop);
+    record.info = Some(Info::parse(&listed.torrent_bytes)?);
+    let renamed = names::fit_to_its_drive(&mut record, BTreeSet::new());
+    let placed = (!renamed.is_empty()).then(|| (record.on_disk.clone(), record.layout.clone(), renamed));
+    if placed.is_some() {
+        output_folder = record.output_folder().context("it has its info")?;
+        paths = record.paths();
+    }
     guard.claim(id, paths.clone()).await?;
     // Before librqbit's add, which starts its check: what the notes of the files it ends up noting keep
     // (rule 10).
@@ -3314,7 +3397,7 @@ pub(super) async fn add_from(
         ..Default::default()
     };
     let added = session.add_torrent(AddTorrent::from_bytes(listed.torrent_bytes), Some(opts)).await?;
-    Ok((added, before))
+    Ok((added, before, placed))
 }
 
 /// How librqbit's error for a torrent breaks it. librqbit hands over only the text, so a full disk
@@ -3633,6 +3716,7 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
             missing: missing.contains(&index),
             mismatched: false,
             on_disk: false,
+            too_big: None,
         })
         .collect()
 }

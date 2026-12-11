@@ -26,7 +26,7 @@ impl Published {
         set_aside: Option<&std::path::Path>,
         unreadable: &[Option<String>],
     ) -> proto::Snapshot {
-        let Snapshot { torrents, details, volumes, undo, left, default_unavailable, hard_to_reach } = &self.snapshot;
+        let Snapshot { torrents, details, volumes, undo, left, default_unavailable, hard_to_reach, saved_as } = &self.snapshot;
         proto::Snapshot {
             epoch: self.epoch,
             version: self.version,
@@ -41,6 +41,7 @@ impl Published {
             left: left.clone(),
             default_destination_unavailable: default_unavailable.clone(),
             hard_to_reach: *hard_to_reach,
+            saved_as: saved_as.clone(),
             // The service's own, which it adds.
             settings: None,
         }
@@ -76,6 +77,8 @@ pub(super) struct Snapshot {
     pub undo: Vec<proto::Undoable>,
     /// Why the entries that left it did (#200).
     pub left: Vec<proto::Left>,
+    /// The files saved under other names in this run.
+    pub saved_as: Vec<proto::SavedAs>,
     /// Why the default destination can't be reached, if it can't ([`super::default_folder`]).
     pub default_unavailable: Option<proto::Unavailable>,
     /// Why peers on the internet likely can't connect ([`super::reach`]).

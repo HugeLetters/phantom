@@ -216,6 +216,7 @@ mod tests {
             missing: false,
             mismatched: false,
             on_disk: true,
+            too_big: None,
         };
         MemoryService::new().with_torrents(vec![info]).with_files(0, vec![file(0, "e01.mkv"), file(1, "e02.mkv"), file(2, "S1/e03.mkv")])
     }
