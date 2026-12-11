@@ -44,7 +44,7 @@ accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "343b304872d
 # router forwards the port to the address the Mac has now, and the service is told what shows whether
 # peers can connect (#9).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "40b9b1b541c8950348b500c7a6f1038c6a5e69a4" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "701941ebf013cdd5cfd4a4ab6403a27d015f8b57" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,

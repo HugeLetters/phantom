@@ -11,7 +11,7 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 librqbit **9.1.0** plus eight commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
 branch `listener-signals` (on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `40b9b1b541c8950348b500c7a6f1038c6a5e69a4`. The root `Cargo.toml`
+`session-stop-waits`), rev `701941ebf013cdd5cfd4a4ab6403a27d015f8b57`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
 upstream's `v9.1.0` tag (`4309d387`) and eight commits. Cargo takes librqbit's sibling crates (core, dht,
@@ -63,7 +63,7 @@ address once for each router, so once DHCP gives it another, the router forwards
 The fork asks for it again at each renewal (30 s), and times a request to the router out after 10 s, so one
 cut off by a change of network can't hold up the renewals. Not reported upstream. **Drop it** when upstream does it.
 
-**Signals that tell whether peers can connect** (#9, `40b9b1b5`): `ListenerOptions::signals` is told each
+**Signals that tell whether peers can connect** (#9, `701941eb`): `ListenerOptions::signals` is told each
 connection accepted, with its address, and once per search (60 s) what came of it: a router forwards the port (and
 the address it says it has on the internet, `GetExternalIPAddress`), refused, no router answered, or the
 search couldn't be sent, with the error's kind. Upstream only logs them. Not offered upstream.
