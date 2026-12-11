@@ -77,6 +77,9 @@ const CONNECTION_ROOM: f32 = 150.0;
 /// What "Hard to reach" takes besides its words: its padding and ›.
 const REACH_ROOM: f32 = 24.0;
 
+/// What a button of the popover's does.
+type Run = fn(&mut Phantom);
+
 /// "Hard to reach", a button as the bar's notice is, its cause on the hover; and the popover with the
 /// cause and what to do, while open.
 fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mut Vec<El>) -> El {
@@ -88,7 +91,7 @@ fn hard_to_reach(s: &Phantom, ui: &Ui, cause: HardToReach, room: f32, layer: &mu
     // What to do names the port, which the app has with the service's settings.
     let fix = s.service_settings.as_ref().map(|settings| vec![Line::Name(display::fix(cause, settings.listening_on))]);
     let listing = Listing { groups: [why].into_iter().chain(fix).collect() };
-    let button: Option<(&str, fn(&mut Phantom))> = match cause {
+    let button: Option<(&str, Run)> = match cause {
         HardToReach::LocalNetwork => Some((display::open_system_settings(), |s| s.finder.show_local_network())),
         HardToReach::UpnpOff => Some((client::display::app::open_settings(), |s| open_settings(s, "upnp"))),
         HardToReach::Refused => Some((client::display::app::open_settings(), |s| open_settings(s, "listen_port"))),
