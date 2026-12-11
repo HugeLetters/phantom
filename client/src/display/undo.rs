@@ -54,9 +54,9 @@ pub enum UndoOff {
 /// `torrents` are the ones the app knows by name, for a refusal about one.
 pub fn undo_off(why: &UndoOff, torrents: &[proto::Named]) -> String {
     match why {
-        UndoOff::Newer => "A newer Remove, Delete, Move to Trash or Rename comes first: undo that one before this".into(),
+        UndoOff::Newer => "A newer change comes first: undo that one before this".into(),
         UndoOff::PastLimit => {
-            format!("Only the last {} Removes, Deletes, Moves to Trash and Renames can be undone", proto::UNDO_DEPTH)
+            format!("Only the last {} changes can be undone", proto::UNDO_DEPTH)
         }
         UndoOff::Refused(why) => couldnt_undo(&cant_undo_why(why, torrents)),
         UndoOff::Changed => "Changed since".into(),
@@ -84,7 +84,7 @@ pub(super) fn undo_action(action: UndoAction) -> &'static str {
         UndoAction::Delete => "Delete",
         UndoAction::TrashFiles { .. } => "Move to Trash",
         UndoAction::Rename => "Rename",
-        UndoAction::PlaceFiles { .. } => "Move of files",
+        UndoAction::PlaceFiles { .. } => "Move of Files",
         UndoAction::SetPriority { .. } => "Priority Change",
     }
 }

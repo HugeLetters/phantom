@@ -21,7 +21,7 @@ use std::path::Path;
 
 use client::display;
 use proto::{File, FileName, FilePath, NameProblem, NotPlaced, TorrentId, TorrentRefusal};
-use rune::TextEdit;
+use rune::{TextEdit, Tx};
 
 use super::Phantom;
 use crate::overlay::Overlay;
@@ -280,11 +280,12 @@ pub fn choose(s: &mut Phantom, i: usize) {
     }
 }
 
-/// The arrows move the choice up or down the list.
-pub fn step(s: &mut Phantom, by: isize) {
+/// The arrows move the choice up or down the list, scrolled to stay in sight.
+pub fn step(s: &mut Phantom, by: isize, tx: &mut Tx) {
     if let Some(f) = s.placing.folders.as_mut() {
         f.chosen = f.chosen.saturating_add_signed(by).min(f.folders.len().saturating_sub(1));
         f.refused = None;
+        tx.scroll_into_view(format!("folders-row-{}", f.chosen));
     }
 }
 

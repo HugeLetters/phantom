@@ -52,7 +52,7 @@ enum Command {
     Check {
         id: TorrentId,
     },
-    /// Stop a check that's running; the torrent is Unchecked until it's checked again
+    /// Stop a check that's running; the torrent goes back to the state it had before it
     CancelCheck {
         id: TorrentId,
     },
@@ -396,7 +396,7 @@ fn rename(name: String) -> Result<TorrentCommand> {
 
 /// What a refused clash tells the person to pass: --clash use-existing or --clash replace.
 fn clash_advice() -> &'static str {
-    "pass --clash use-existing to keep them, or --clash replace to put its own over them"
+    "pass --clash use-existing to keep them, or --clash replace to send them to the Trash and put its own in their place"
 }
 
 /// `command` to torrent `id`, a Rename or a Place of files (#358): with `choice`, a clash it's refused
@@ -604,16 +604,22 @@ fn percent(fraction: Option<f32>) -> String {
 
 /// The DONE column of a file: its percentage, or why it has none.
 fn file_done(f: &proto::File) -> String {
-    if f.missing { "missing".into() } else { percent(f.progress()) }
+    if f.missing {
+        "missing".into()
+    } else if f.mismatched {
+        display::app::doesnt_match().to_lowercase()
+    } else {
+        percent(f.progress())
+    }
 }
 
 fn print_files(details: &Details) {
     println!("{}", details.location.display());
-    println!("{:>5}  {:>7}  {:>10}  {:<8}  PATH", "INDEX", "DONE", "SIZE", "PRIORITY");
+    println!("{:>5}  {:>13}  {:>10}  {:<8}  PATH", "INDEX", "DONE", "SIZE", "PRIORITY");
     for f in &details.files {
         let done = file_done(f);
         println!(
-            "{:>5}  {:>7}  {:>10}  {:<8}  {}",
+            "{:>5}  {:>13}  {:>10}  {:<8}  {}",
             f.index,
             done,
             display::bytes(f.size_bytes),

@@ -258,9 +258,10 @@ pub fn cant_show(action: Action) -> &'static str {
 }
 
 /// [`cant_show`] on macOS (`mac`) or elsewhere.
-pub(crate) fn cant_show_on(action: Action, _mac: bool) -> &'static str {
-    match action {
-        Action::Reveal => "Can't reveal the file",
+pub(crate) fn cant_show_on(action: Action, mac: bool) -> &'static str {
+    match (action, mac) {
+        (Action::Reveal, true) => "Can't reveal the file",
+        (Action::Reveal, false) => "Can't show the file",
         _ => "Can't open the file",
     }
 }
@@ -288,8 +289,12 @@ pub fn cant_show_many(action: Action, n: usize) -> String {
 }
 
 /// [`cant_show_many`] on macOS (`mac`) or elsewhere.
-pub(crate) fn cant_show_many_on(action: Action, n: usize, _mac: bool) -> String {
-    let verb = if action == Action::Reveal { "reveal" } else { "open" };
+pub(crate) fn cant_show_many_on(action: Action, n: usize, mac: bool) -> String {
+    let verb = match (action, mac) {
+        (Action::Reveal, true) => "reveal",
+        (Action::Reveal, false) => "show",
+        _ => "open",
+    };
     format!("Can't {verb} {n} files")
 }
 

@@ -42,9 +42,9 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         .max_h(window.map_or(LIST_MAX, |(_, h)| (h - AROUND).clamp(LIST_MIN, LIST_MAX)))
         .scroll(ScrollSpec { stick_bottom: false })
         .children(rows(f, ui, folder_name));
-    let on_key = |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| match ev.key {
+    let on_key = |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| match ev.key {
         Key::Up | Key::Down if ev.mods == rune::Mods::default() => {
-            placing::step(s, if ev.key == Key::Up { -1 } else { 1 });
+            placing::step(s, if ev.key == Key::Up { -1 } else { 1 }, tx);
             true
         }
         _ => return_does(ev, || placing::move_files(s)),

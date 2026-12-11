@@ -370,8 +370,9 @@ pub trait Host: Sized + 'static {
     /// Chooses the theme `id` for `side` of [`Host::editing`]'s Look.
     fn choose_theme(&mut self, side: Side, id: &'static str);
     fn apply_preset(&mut self, name: Name, half: Option<Appearance>);
-    /// Says what was changed, with Undo where the window has a status bar.
-    fn tell(&mut self, words: String);
+    /// Says what was changed, with Undo where the window has a status bar. `names` are the names a
+    /// person gave, which the line leaves out: the notice's list has them ("" for none).
+    fn tell(&mut self, words: String, names: &str);
     /// ⌘Z: the app's undo.
     fn undo(&mut self);
 }
@@ -1262,7 +1263,7 @@ fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
         Kind::Apply(name, half) if !show => {
             done(s, pick, tx);
             s.apply_preset(name, half);
-            s.tell(format!("Look Presets: {}", entry.label));
+            s.tell(client::display::settings::preset_applied().to_owned(), &entry.label);
         }
         Kind::Choice(of, _) | Kind::Show(of) => show_in_settings(s, of, tx),
         Kind::Apply(..) => show_in_settings(s, SettingRef::Presets, tx),
@@ -1311,7 +1312,7 @@ fn flip<H: Host>(s: &mut H, of: SettingRef, name: &str) {
         SettingRef::Theme { key, side } => {
             let Some((_, Value::Toggle(on))) = theme_setting(s, key, side) else { return };
             s.set_theme(side, key, Value::Toggle(!on));
-            s.tell(format!("{name}: {}", on_off(!on)));
+            s.tell(format!("{name}: {}", on_off(!on)), "");
         }
     }
 }
@@ -1324,7 +1325,7 @@ fn choose<H: Host>(s: &mut H, of: SettingRef, id: &'static str, name: &str, labe
     } else {
         s.set_theme(side, key, Value::Choice(id));
     }
-    s.tell(format!("{name}: {label}"));
+    s.tell(format!("{name}: {label}"), "");
 }
 
 /// Show in Settings: the palette closes, the setting's control is focused in Settings (opened at its
@@ -1446,7 +1447,7 @@ impl Host for Phantom {
     fn flip_switch(&mut self, switch: Switch, name: &str) {
         let Some(on) = self.service_settings.as_ref().map(|settings| switch.stored(settings)) else { return };
         let words = format!("{name}: {}", on_off(!on));
-        super::send_setting(self, switch.set(!on), move |s| s.tell(words));
+        super::send_setting(self, switch.set(!on), move |s| s.tell(words, ""));
     }
 
     fn set_theme(&mut self, side: Side, key: &'static str, value: Value) {
@@ -1462,14 +1463,15 @@ impl Host for Phantom {
     }
 
     /// The status bar tells what was changed, with Undo, which is ⌘Z's too.
-    fn tell(&mut self, words: String) {
+    fn tell(&mut self, words: String, names: &str) {
         use std::rc::Rc;
 
         use crate::notice::{Notice, NoticeAction};
         let mut undo = NoticeAction::new(client::display::app::undo(), crate::changes::press);
         undo.hint = Some(Rc::new(|_: &Phantom| Some(crate::shortcuts::hint(InApp::Undo))));
         undo.undo = true;
-        self.bar.tell(Notice::new(words).long().with_actions(vec![undo]));
+        let notice = Notice::new(words).long().with_actions(vec![undo]);
+        self.bar.tell(if names.is_empty() { notice } else { notice.with_names(names) });
     }
 
     fn undo(&mut self) {

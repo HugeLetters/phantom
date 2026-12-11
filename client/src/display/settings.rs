@@ -183,6 +183,12 @@ pub fn preset_change(verb: &str, preset: &str, half: Option<&str>) -> String {
     }
 }
 
+/// What the bar says when the palette applied a saved Look Preset (or a half of one): its name is
+/// the person's, so it's the list's.
+pub fn preset_applied() -> &'static str {
+    "Look Preset applied"
+}
+
 /// A setting `short` of the saved Look Preset `preset`, as an undo of it names it: "Accent color
 /// (Dark) of Evening".
 pub fn of_preset(short: &str, preset: &str) -> String {
