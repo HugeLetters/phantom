@@ -119,6 +119,16 @@ With a speed limit set, librqbit asks `governor` for tokens on each 16 KiB chunk
 
 **Fix (our fork):** acquire tokens per read rather than per chunk, and wait on tokio's timer, not `futures-timer`'s thread: a small token bucket on `tokio::time` in place of governor. **Gain:** ≈7% of a limited download's CPU directly, plus an unmeasured share of the futex traffic. Measure it again after the fix.
 
+**Fixed ([#933](https://github.com/HugeLetters/phantom/issues/933)):** the fork's `limits.rs` is now a token bucket on `tokio::time`. Tokens are still taken per chunk; what changed is the wait. governor had every waiter sleep until the same moment and race, so all but one slept again. Now they queue, and only the one whose turn it is runs a timer. Measured 2026-12-11 as above, the Debian netinst at 2 MiB/s, without the GUI, three runs of master `7192c252` alternating with three of the fix (release builds; the laptop was busy, load 25–33):
+
+| At 2 MiB/s | before | after |
+|---|---|---|
+| service CPU | 16–20% | 8.7–9.5% |
+| `futures-timer` thread's share of samples | 12–13% | gone |
+| `futex` calls in 15 s of `strace` | 19,300–20,300 | 7,500–8,800 |
+
+Before that, the fork's first version of it (`81f29b06`) was compared with the old over local peers, a minute each: 100 KiB/s, 2 MiB/s and 20 MiB/s, one and several torrents, down and up. The average was within 0.2% of the limit, where governor let through 0.2% too much at 2 MiB/s and 1.5% at 20 MiB/s (it rounds a byte's share of a second to whole nanoseconds). Torrents and peers got more even shares, and a changed or removed limit took effect as soon. Two 20 MiB/s uploads paused for over a second on the busy laptop, as one of the old did; 52 more runs, old beside new under load, had no pause in either. That version slowed a download whose limit it never reached (about 600 MiB/s, not 800), so in the final one nobody queues while the bucket has room: the two are level there, as far as a busy machine shows. **Not measured:** the minute-long comparison on the final version.
+
 ### 7. 16 KiB writes into sparse files (worst on btrfs)
 
 librqbit writes each 16 KiB chunk as it arrives (`pwrite64` of 16,384 bytes, 190/s at 2 MiB/s) into a sparse file, and reads the whole piece back to hash it (`pread64`). On this laptop's btrfs, at 2 MiB/s, 36% of the service's samples were in the btrfs module, the top symbol being `steal_from_bitmap` (free-space allocation for each new extent). At 43 MiB/s that share drops to a few percent; there, `rep_movs` copying and SHA-1 lead.
