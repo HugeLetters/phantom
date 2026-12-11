@@ -6298,6 +6298,7 @@ mod renaming;
 mod resume_changed;
 mod start;
 mod stop_adds;
+mod streaming;
 mod stubs;
 mod undo_place;
 mod undo_priority;

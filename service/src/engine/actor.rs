@@ -89,6 +89,7 @@ pub(super) mod letgo;
 pub(super) mod moving;
 mod over;
 mod steps;
+mod streams;
 pub use steps::Carried;
 mod undoing;
 
@@ -139,6 +140,12 @@ pub(super) enum Message {
         id: TorrentId,
         to: BTreeMap<usize, proto::FilePath>,
         reply: oneshot::Sender<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
+    },
+    /// File `file` of torrent `id`, to stream (`proto::Request::Stream`): none if it isn't one to stream now.
+    Stream {
+        id: TorrentId,
+        file: usize,
+        reply: oneshot::Sender<Result<Option<super::stream::Source>, Failure>>,
     },
     /// librqbit's add of torrent `id` ended.
     AddFinished {
@@ -296,6 +303,8 @@ pub(super) struct Actor {
     claims: BTreeMap<TorrentId, oneshot::Sender<()>>,
     /// The work under way off the actor's own turn, and what waits on it ([`InFlight`]).
     work: InFlight,
+    /// The files being streamed (`streams.rs`).
+    streams: Vec<streams::Open>,
     /// What tests hold and read in the actor ([`Hooks`]).
     #[cfg(test)]
     pub(super) hooks: Hooks,
@@ -606,6 +615,7 @@ impl Actor {
             places: places::Rules::default(),
             claims: BTreeMap::new(),
             work: InFlight::new(),
+            streams: Vec::new(),
             #[cfg(test)]
             hooks: Hooks::default(),
             adds_waiting: Vec::new(),
@@ -763,6 +773,7 @@ impl Actor {
                 self.end_started();
                 self.run_steps().await;
             }
+            self.end_streams_over();
             self.publish();
         }
     }
@@ -929,6 +940,7 @@ impl Actor {
             | Message::Clashes { .. }
             | Message::FreeName { .. }
             | Message::FreePlaces { .. }
+            | Message::Stream { .. }
             | Message::AddFinished { .. }
             | Message::Claim { .. }
             | Message::Probed { .. }
@@ -953,6 +965,7 @@ impl Actor {
             Message::Clashes { ids, to, names, reply } => drop(reply.send(self.clashes(ids, to, names).await)),
             Message::FreeName { id, to, reply } => drop(reply.send(self.free_name(id, &to))),
             Message::FreePlaces { id, to, reply } => drop(reply.send(self.free_places(id, &to))),
+            Message::Stream { id, file, reply } => drop(reply.send(self.stream(id, file))),
             Message::AddFinished { id, task, added } => self.add_finished(id, task, added).await,
             Message::Claim { id, task, files, reply } => self.claim(id, task, files, reply),
             Message::Probed { probe, taken } => self.probed(&probe, taken),
@@ -1009,6 +1022,8 @@ impl Actor {
         self.hooks.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         #[cfg(test)]
         self.hooks.stop_gate.wait();
+        // They hold librqbit's torrents, which save the pieces they have as they go.
+        self.end_streams(None).await;
         match ending {
             Ending::Shutdown => self.report(steps::Fact::Stopping),
             Ending::Restart => self.report(steps::Fact::Restarting),
@@ -1792,6 +1807,8 @@ impl Actor {
     /// with it.
     pub(super) async fn take_out(&mut self, id: TorrentId) -> Result<()> {
         let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
+        // Nothing reads its files through librqbit's torrent once it's out.
+        self.end_streams(Some(id)).await;
         let wrote = self.torrents[&id].written();
         // Out for the person's Check of it Ready: the pieces it has, for a Cancel check to put back.
         let before_check = match &self.torrents[&id].lifecycle.phase {
@@ -2704,6 +2721,8 @@ impl Actor {
             crashed.store(true, std::sync::atomic::Ordering::SeqCst);
             bail!("killed");
         }
+        // Nothing reads its files through librqbit's torrent once it's out.
+        self.end_streams(Some(id)).await;
         let torrent = self.torrents.remove(&id).expect("decided on it");
         // The pieces kept while its destination was away go with it.
         if let Some(aside) = &torrent.aside {

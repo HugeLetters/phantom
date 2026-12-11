@@ -27,6 +27,7 @@ pub mod moving;
 #[cfg(any(test, feature = "harness"))]
 pub mod samples;
 pub mod seeding;
+pub mod streaming;
 
 use std::collections::{BTreeMap, BTreeSet};
 

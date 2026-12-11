@@ -64,6 +64,9 @@ pub trait Service {
         to: BTreeMap<usize, proto::FilePath>,
         done: Done<Result<BTreeMap<usize, proto::FilePath>, Failure>>,
     );
+    /// `proto::Request::Stream`: a URL to stream file `file` of torrent `id` from, if it's one to stream now.
+    #[cfg_attr(not(test), expect(dead_code, reason = "Open asks it next (#126)"))]
+    fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>);
     /// `proto::Request::Undo`: what was undone, or why it couldn't be.
     fn undo(&mut self, done: Done<Result<Undone, Failure>>);
     /// `proto::Request::Settings`: the service's settings.

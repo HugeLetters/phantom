@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus eight commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `listener-signals` (on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `701941ebf013cdd5cfd4a4ab6403a27d015f8b57`. The root `Cargo.toml`
+librqbit **9.1.0** plus eleven commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `stream-fixes` (on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `cf12a3dfb530cdc1801feef18551da61fded25e2`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and eight commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and eleven commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -67,6 +67,18 @@ cut off by a change of network can't hold up the renewals. Not reported upstream
 connection accepted, with its address, and once per search (60 s) what came of it: a router forwards the port (and
 the address it says it has on the internet, `GetExternalIPAddress`), refused, no router answered, or the
 search couldn't be sent, with the error's kind. Upstream only logs them. Not offered upstream.
+
+**Streams that can be relied on** (#126, three commits). None reported upstream; offering one there needs the
+user's OK. **Drop each** when upstream fixes it.
+
+- **A piece being hashed isn't handed out** (`fd75c5e5`): upstream takes a piece whose last chunk is in out of
+  `inflight` before it's hashed, and a stream's window asks only that a piece be neither had nor in flight. So
+  another peer was given it, and what it sent went over the piece, unhashed. Selecting a file again
+  while a piece of it was hashed ended the same.
+- **A permit per read** (`7af3e21f`): upstream's open stream keeps one of the session's blocking permits (8), which
+  every chunk written needs. Eight streams stopped every download.
+- **A read with the state unlocked** (`cf12a3df`): upstream reads the disk under the torrent's state lock, so a disk
+  slow to answer held up a pause, and then `stats()`. Found by the oracle.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in
 `~/.cargo/git/checkouts/rqbit-*/2806ab2/` after a build). **Unverified** marks what we couldn't check
@@ -162,6 +174,15 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   pieces they share with a selected one: the storage decides where their part goes, never the order.
   *Phantom:* Off is not selected; High, Normal and Low make the order (`Record::file_order`,
   `Do::Order`, #10).
+
+## Streaming
+
+- **A `FileStream` has the next 32 MiB from where it reads downloaded first**, before every file whatever its
+  priority, and several streams' pieces in turn (`torrent_state/streaming.rs`). It ignores what's selected: a
+  file set Off would be downloaded. *Phantom:* never streams one (`lifecycle::streaming`).
+- **A read that waits is woken only by its piece**: not by a check, an error, or the torrent being deleted from
+  the session. It also keeps the `ManagedTorrent`, with its open files. *Phantom:* ends its streams itself
+  (`engine/actor/streams.rs`). A pause and a resume are fine: the stream goes on.
 
 ## Pausing
 
@@ -283,6 +304,8 @@ Each is described above; this is the list to scan, with what removes it.
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |
 | whether peers can connect isn't told | the fork's `ListenerOptions::signals` | upstream has the like |
+| a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock | the fork's three commits (#126) | upstream fixes each |
+| a stream's waiting read never ends, and reads files set Off | `actor/streams.rs` ends it; `lifecycle::streaming` | not expected |
 | errors arrive as text | `broke` matches the message | typed errors upstream |
 | `session.json` restores torrents on its own | delete it at each start | not expected |
 | UPnP warns every minute while it fails | `log::Repeats` | the fork's forwarder logs only changes |
@@ -290,6 +313,6 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928) and the forwarder's old address (#9) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9) and the streaming faults (#126) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.

@@ -22,6 +22,8 @@ mod run;
 mod settings;
 #[cfg(all(unix, test))]
 mod spawn_lock;
+#[cfg(unix)]
+mod streaming;
 
 #[cfg(unix)]
 fn main() -> anyhow::Result<()> {

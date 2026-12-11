@@ -11,12 +11,15 @@ flowchart TD
   lifetime["lifetime: the process's lifetime"]
   settings["settings::actor: settings.json, one change at a time"]
   awake["awake: keeping the Mac awake"]
+  streaming["streaming: files to players, over HTTP"]
   engine["engine: the torrents, on librqbit"]
   platform["platform: what the OS is asked"]
   run --> lifetime
   run --> settings
   run --> engine
   run --> awake
+  run --> streaming
+  streaming --> engine
   engine --> platform
   awake --> platform
 ```
@@ -32,6 +35,14 @@ The settings (`settings.json`, its format `service::settings`'s alone: the defau
 ## Keeping awake (`awake`)
 
 An actor that holds macOS's power assertion exactly while the setting is on and the engine's latest snapshot has a torrent Downloading, Fetching info or Checking, released when the service stops (`awake::machine`).
+
+## Streaming (`streaming`)
+
+A file plays in a video player while it downloads (#126): `Request::Stream` is answered with a URL, and a small HTTP server on `hyper` serves its byte ranges. The player gets bytes as the torrent does; one it has yet to get waits, and is downloaded next ([the engine's streams](src/engine/ARCHITECTURE.md#streams-streamrs-actorstreamsrs)).
+
+- **What's streamed:** `lifecycle::streaming` says, by the file's kind (one list), priority and torrent. The engine is asked at every request, so a URL outlives a check, a Move, a pause and a restart for new settings.
+- **URL:** `http://127.0.0.1:<port>/<128 random bits>/<name>`, one per file. It ends with its torrent's removal and with the service. All of them end, and the socket closes, once nothing has been connected for an hour.
+- **Who gets in:** it listens on 127.0.0.1 alone. Other users of the Mac reach that too, so the random part is the lock: a URL is never logged or saved, and `StreamUrl`'s `Debug` hides it. A web page is kept out by the `Host` check (DNS rebinding) and by there being no CORS header.
 
 ## Platform (`platform`)
 

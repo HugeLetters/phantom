@@ -14,10 +14,12 @@ flowchart TD
   seeding["seeding: limits and rounds"]
   disk["disk: what a size check found (data)"]
   counting["counting: what progress counts"]
+  streaming["streaming: which files stream"]
   lib --> disk
   lib --> moving
   lib --> seeding
   gate --> disk
+  streaming --> lib
 ```
 
 ## The torrent's lifecycle (`lib`)
@@ -36,6 +38,10 @@ A torrent's lifecycle, the engine's and the GUI's fake's: what's wanted, its pha
 ## Seeding (`seeding`)
 
 `seeding`: seeding limits, a round's count of what it uploaded and how long it seeded, and when it reached a limit.
+
+## Streaming (`streaming`)
+
+`streaming` (#126): which files Open streams to a player and which go on being streamed, and the one list of the kinds that can be (video only, for now).
 
 ## What a size check finds (`disk`)
 

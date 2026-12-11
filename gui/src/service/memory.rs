@@ -63,6 +63,8 @@ mod renaming;
 #[cfg(test)]
 mod settings_tests;
 mod steps;
+#[cfg(test)]
+mod streaming_tests;
 
 const MIB: u64 = 1024 * 1024;
 const NEW_TORRENT_SIZE: u64 = 700 * MIB;
@@ -1401,6 +1403,16 @@ impl MemoryService {
         Some(Details { id, files, location: self.location(t)? })
     }
 
+    /// A pretend URL to stream file `file` of torrent `id` from, where the service gives one.
+    fn stream_url(&self, id: TorrentId, file: usize) -> Result<Option<proto::StreamUrl>, TorrentRefusal> {
+        let (Some(shown), Some(machine)) = (self.shown(id), self.machines.get(&id)) else { return Err(TorrentRefusal::NotInList) };
+        let files = self.files.get(&id).ok_or(TorrentRefusal::NoInfoYet)?;
+        let f = files.iter().find(|f| f.index == file).ok_or(TorrentRefusal::NoFile { index: file })?;
+        let whole = f.progress_bytes.is_some_and(|had| had >= f.size_bytes);
+        let opens = lifecycle::streaming::opens(&machine.state, &lifecycle::streaming::File { path: &f.path, priority: f.priority, whole });
+        Ok((opens && shown.was.is_none()).then(|| proto::StreamUrl::new(format!("http://127.0.0.1:51414/{id}/{file}"))))
+    }
+
     /// Whether file `index` of torrent `id` is on the pretend disk.
     fn there(&self, id: TorrentId, index: usize) -> bool {
         self.machines.get(&id).is_some_and(|m| m.on_disk.get(&index).is_some_and(Option::is_some))
@@ -2211,6 +2223,11 @@ impl Service for MemoryService {
     ) {
         let free = self.free_places_for(id, &to).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
         self.incoming.push(answer(done, free));
+    }
+
+    fn stream(&mut self, id: TorrentId, file: usize, done: Done<Result<Option<proto::StreamUrl>, Failure>>) {
+        let url = self.stream_url(id, file).map_err(|why| Failure::Refused(Refusal::Torrent { id, why }));
+        self.incoming.push(answer(done, url));
     }
 
     /// Sent to the mailbox, handled at the next poll.

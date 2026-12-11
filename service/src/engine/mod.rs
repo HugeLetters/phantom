@@ -44,12 +44,14 @@ mod snapshot;
 mod space;
 mod storage;
 mod store;
+mod stream;
 mod trash;
 mod undo;
 
 pub use trash::{Trash, system as system_trash};
 
 pub use files::Destination;
+pub use stream::{Reading, Source};
 #[cfg(test)]
 mod tests;
 
@@ -421,6 +423,23 @@ impl Engine {
         to: std::collections::BTreeMap<usize, proto::FilePath>,
     ) -> Result<std::collections::BTreeMap<usize, proto::FilePath>, Failure> {
         self.ask(|reply| Message::FreePlaces { id, to, reply }).await?
+    }
+
+    /// File `file` of torrent `id` (as clients number them), to stream (#126); none if it isn't one to
+    /// stream now.
+    pub async fn stream(&self, id: TorrentId, file: usize) -> Result<Option<Source>, Failure> {
+        self.ask(|reply| Message::Stream { id, file, reply }).await?
+    }
+
+    /// [`Engine::stream`], as a future of its own, for a test to wait on later.
+    #[cfg(test)]
+    pub fn stream_later(&self, id: TorrentId, file: usize) -> impl Future<Output = Result<Option<Source>, Failure>> + Send + 'static {
+        let actor = self.actor.clone();
+        async move {
+            let (reply, answer) = oneshot::channel();
+            actor.send(Message::Stream { id, file, reply }).await.map_err(|_| stopping())?;
+            answer.await.map_err(|_| stopping())?
+        }
     }
 
     /// What `proto::Request::FreeName` says it does.
