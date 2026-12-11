@@ -34,7 +34,7 @@ fn main() {}
 #[cfg(target_os = "macos")]
 fn main() {
     assert!(objc2::MainThreadMarker::new().is_some(), "not on the main thread");
-    let tests: [(&str, fn()); 11] = [
+    let tests: [(&str, fn()); 12] = [
         (
             "a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread",
             macos::a_drawing_written_off_the_main_thread_is_saved_by_the_main_thread,
@@ -47,6 +47,7 @@ fn main() {
         ("only_the_newest_write_goes_ahead", macos::only_the_newest_write_goes_ahead),
         ("the_dock_shows_a_drawing_where_the_tints_draw_one", macos::the_dock_shows_a_drawing_where_the_tints_draw_one),
         ("a_drawing_becomes_a_1024_px_png", macos::a_drawing_becomes_a_1024_px_png),
+        ("the_dock_takes_a_drawing_at_512_pt", macos::the_dock_takes_a_drawing_at_512_pt),
         ("a_p3_drawing_becomes_a_display_p3_png", macos::a_p3_drawing_becomes_a_display_p3_png),
         ("a_shown_key_is_no_key_of_the_menu", macos::a_shown_key_is_no_key_of_the_menu),
         ("the_standard_items_are_worded_greyed_and_left_out", macos::the_standard_items_are_worded_greyed_and_left_out),
@@ -126,6 +127,26 @@ mod macos {
         // A PNG without a resolution is read at 72 dpi: a point per pixel.
         let size = image.size();
         assert_eq!((size.width, size.height), (1024.0, 1024.0));
+    }
+
+    /// The Dock gets a drawing at 512 pt, not the 1024 pt a PNG without a resolution is read at,
+    /// which AppKit draws at 2048 px (32 MB, #478): 1024 px at 2x, as sharp as the Dock ever
+    /// shows it (a magnified tile is 128 pt, 256 px). Its pixels, and so its gamut, are untouched.
+    pub fn the_dock_takes_a_drawing_at_512_pt() {
+        use crate::app_icon::appkit::{dock_picture, drawn_png};
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" fill="color(display-p3 0 1 0)"/></svg>"##;
+        let png =
+            std::thread::spawn(move || drawn_png(svg, &rune::ImageCache::new(std::sync::Arc::new(|| {})))).join().unwrap().expect("drawn");
+        let (plain, dock) = (image(&png).expect("AppKit reads it"), dock_picture(&png).expect("a picture for the Dock"));
+        let size = dock.size();
+        assert_eq!((size.width, size.height), (512.0, 512.0));
+        let rep = |image: &objc2_app_kit::NSImage| {
+            let reps = image.representations();
+            let rep = reps.firstObject().expect("a representation");
+            (rep.pixelsWide(), rep.pixelsHigh(), rep.colorSpaceName().to_string())
+        };
+        assert_eq!(rep(&dock), rep(&plain), "the same pixels and color space");
+        assert_eq!((rep(&dock).0, rep(&dock).1), (1024, 1024));
     }
 
     /// A drawing that keeps Display P3 (`color(display-p3 …)`) is drawn as P3's bytes into a PNG
