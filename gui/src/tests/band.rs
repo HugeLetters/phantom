@@ -283,7 +283,7 @@ fn the_main_menus_torrent_menu_shows_the_row_menus_icons() {
             .collect()
     };
     let every: Vec<(OnTorrents, Offer)> = OnTorrents::ALL.into_iter().map(|c| (c, Offer::Enabled)).collect();
-    let row = icons(&crate::views::row_menu::entries(&every, 1, &[], false));
+    let row = icons(&crate::views::row_menu::entries(&every, &crate::commands::Selected { torrents: Vec::new() }, &[], false));
     let main = crate::views::main_menu::drawn(&rt.state);
     let Some(Entry::Sub { entries, .. }) = main.iter().find(|e| matches!(e, Entry::Sub { label, .. } if label == "Torrent")) else {
         panic!("no Torrent ▸")

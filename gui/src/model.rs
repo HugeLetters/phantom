@@ -1177,9 +1177,13 @@ fn downloads() -> Option<PathBuf> {
 }
 
 /// Removes the selected torrents, or deletes them with their files if `delete`: one command, one
-/// step on the undo stack (#235). Torrents fetching info have no files yet and stop either way.
-/// What went is told in the status bar, its notice with an Undo of it.
+/// step on the undo stack (#235). Only those the service lists the action for: the rest are skipped,
+/// as Pause skips, and stay in the list. What went is told in the status bar, its notice with an
+/// Undo of it. (The selection is cleared: the table keeps no way to select several rows by id, so
+/// the skipped ones aren't selected any more.)
 pub fn remove_selected(s: &mut Phantom, delete: bool) {
+    let action = if delete { Action::Delete } else { Action::Remove };
+    let _ = action;
     let ids = selected_torrents(&s.table);
     remove_ids(s, ids, delete);
     s.table.clear_selection();

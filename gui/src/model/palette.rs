@@ -383,7 +383,6 @@ pub fn offered(s: &Phantom) -> Vec<Entry> {
     let selected = Selected::of(&s.table, &s.torrents);
     let offered = on_torrents(s);
     let can_delete = offered.contains(&OnTorrents::Delete);
-    let n = selected.torrents.len();
     let entry = |command: Command, group: Group, label: String| Entry {
         kind: Kind::Action(command),
         group,
@@ -401,7 +400,7 @@ pub fn offered(s: &Phantom) -> Vec<Entry> {
     };
     let mut entries = Vec::new();
     for c in offered {
-        entries.push(entry(Command::Torrents(c), Group::Torrents, c.wording(n, can_delete)));
+        entries.push(entry(Command::Torrents(c), Group::Torrents, c.wording(selected.counted(c), can_delete)));
         if c == OnTorrents::MoveTo {
             let folders = super::recent::offered(s);
             let names = super::recent::names(&folders);

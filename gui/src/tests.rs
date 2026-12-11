@@ -20,6 +20,7 @@ mod renaming;
 mod resuming;
 mod reveal_destination;
 mod settings;
+mod skipping;
 mod space;
 mod surfaces;
 mod tooltips;
