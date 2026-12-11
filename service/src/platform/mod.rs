@@ -25,6 +25,7 @@
 //! | [`rotate_stderr`]: `service.log`'s cap (`log.rs`) | the file renamed, a new one `dup2`ed over stderr |
 //! | [`fs`]: which file is at a path or open, reading and writing one at an offset, opening one never through a link, and why one of these failed (`engine`) | `std::os::unix`, `O_NOFOLLOW`, `errno` (`fs.rs`) |
 //! | [`interfaces`]: the network interfaces' addresses (`engine/reach.rs`) | `getifaddrs` |
+//! | [`any_address`]: what the service listens on (`settings.rs`, `engine/mod.rs`) | `[::]`, else `0.0.0.0` where IPv6 is off |
 //! | [`raise_open_files`]: the soft limit on open files, up to the hard one (`run.rs`, at the start) | `setrlimit`, within `kern.maxfilesperproc` |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
 //!
@@ -38,6 +39,8 @@ pub mod freedesktop;
 pub mod fs;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(unix)]
+mod listen;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(unix)]
@@ -49,6 +52,8 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::*;
+#[cfg(unix)]
+pub use listen::{any_address, ipv4_only};
 #[cfg(target_os = "macos")]
 pub use macos::*;
 #[cfg(unix)]

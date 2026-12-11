@@ -56,7 +56,6 @@ pub use stream::{Reading, Source};
 mod tests;
 
 use std::collections::BTreeMap;
-use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -257,11 +256,13 @@ impl Engine {
                     ..Default::default()
                 }),
                 listen: (!offline).then(|| ListenerOptions {
-                    listen_addr: (Ipv6Addr::UNSPECIFIED, listen_port).into(),
+                    listen_addr: (crate::platform::any_address(), listen_port).into(),
+                    ipv4_only: crate::platform::ipv4_only(),
                     enable_upnp_port_forwarding: upnp,
                     signals: Some(signals),
                     ..Default::default()
                 }),
+                ipv4_only: crate::platform::ipv4_only(),
                 disable_local_service_discovery: offline,
                 ratelimits: limits_config(speed_limits),
                 ..Default::default()

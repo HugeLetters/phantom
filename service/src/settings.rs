@@ -7,7 +7,7 @@
 
 pub mod actor;
 
-use std::net::{Ipv6Addr, TcpListener};
+use std::net::TcpListener;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 
@@ -145,14 +145,14 @@ fn path(dir: &Path) -> PathBuf {
     dir.join("settings.json")
 }
 
-// librqbit listens on [::] (IPv4 and IPv6), so check the same address.
+// librqbit listens on [::] (IPv4 and IPv6; 0.0.0.0 where IPv6 is off), so check the same address.
 fn port_is_free(port: NonZeroU16) -> bool {
-    TcpListener::bind((Ipv6Addr::UNSPECIFIED, port.get())).is_ok()
+    TcpListener::bind((crate::platform::any_address(), port.get())).is_ok()
 }
 
 /// Lets the OS pick a free port from its ephemeral range (49152-65535 on macOS).
 fn random_free_port() -> Result<NonZeroU16> {
-    let port = TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0))?.local_addr()?.port();
+    let port = TcpListener::bind((crate::platform::any_address(), 0))?.local_addr()?.port();
     NonZeroU16::new(port).context("the OS gave port 0")
 }
 
@@ -199,7 +199,7 @@ mod tests {
     fn outside_ephemeral() -> (TcpListener, NonZeroU16) {
         loop {
             let port = 30_000 + rand_port_offset();
-            if let Ok(holder) = TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)) {
+            if let Ok(holder) = TcpListener::bind((crate::platform::any_address(), port)) {
                 return (holder, NonZeroU16::new(port).unwrap());
             }
         }
