@@ -1733,7 +1733,8 @@ impl Actor {
         let folder = record.output_folder().context("a torrent with info has its folder")?;
         // Its folder and priorities known, the files set Off aren't made (#67).
         let normal: Vec<usize> = record.normal().into_iter().collect();
-        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), &normal, record.paths(), record.stubs.clone());
+        let storage = self.guard.for_add(record.destination.clone(), folder.clone(), record.paths(), record.stubs.clone());
+        self.guard.storage().gets(&record.info_hash, record.normal());
         let opts = AddTorrentOptions {
             paused: true,
             overwrite: true,
@@ -2751,6 +2752,7 @@ impl Actor {
         let torrent = self.torrents.get_mut(&id).expect("just found");
         let was_off: BTreeSet<usize> = indices.iter().copied().filter(|i| !torrent.record.gets(*i)).collect();
         torrent.record.set_priority(indices, priority);
+        self.guard.storage().gets(&torrent.record.info_hash, torrent.record.normal());
         // A stubbed one's stub goes (rule 6): it's its file at its own path again, whatever's there, and
         // librqbit's storage reads it there once it's added again, checked: one of the person's there
         // is a changed file, Files don't match. One just put back by an undo is checked by the undo.
@@ -3269,10 +3271,11 @@ pub(super) async fn add_from(
     // Before librqbit's add, which starts its check: what the notes of the files it ends up noting keep
     // (rule 10).
     let before: notes::Before = paths.iter().enumerate().filter_map(|(i, p)| Some((i, files::stamp(p)?))).collect();
-    let all: Vec<usize> = (0..listed.info.iter_file_lengths().count()).collect();
+    let all = (0..listed.info.iter_file_lengths().count()).collect();
+    guard.storage().gets(&listed.info_hash.as_string(), all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
-    let storage = guard.for_add(destination, output_folder.clone(), &all, paths, BTreeSet::new());
+    let storage = guard.for_add(destination, output_folder.clone(), paths, BTreeSet::new());
     let output_folder = output_folder.to_str().context("the destination isn't valid UTF-8")?.to_owned();
     let opts = AddTorrentOptions {
         paused: true,

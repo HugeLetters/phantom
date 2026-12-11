@@ -475,3 +475,83 @@ async fn the_persons_file_at_an_off_files_path_is_untouched_whatever_the_order()
     assert!(trashed(dir.path()).is_empty());
     engine.stop().await;
 }
+
+/// A tracker that answers nobody till `open`, then names the peer on local `port`: its announce URL.
+async fn tracker_once(open: Arc<tokio::sync::Notify>, port: u16) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let tracker = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let announce = format!("http://{}/announce", tracker.local_addr().unwrap());
+    tokio::spawn(async move {
+        let peers = [[127, 0, 0, 1].as_slice(), &port.to_be_bytes()].concat();
+        let body = [b"d8:intervali60e5:peers6:".as_slice(), &peers, b"e"].concat();
+        open.notified().await;
+        while let Ok((mut stream, _)) = tracker.accept().await {
+            let _ = stream.read(&mut [0; 2048]).await;
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(&[head.as_bytes(), &body].concat()).await;
+        }
+    });
+    announce
+}
+
+/// Rule 6: a piece README.txt shares with chapter1.txt that comes once a Move to Trash took README.txt,
+/// before its pieces are let go of, makes nothing at its path: its part goes aside, then is got again
+/// into its stub.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_path() {
+    let dir = temp();
+    let seeded = dir.path().join("seed/pack");
+    let pack = dir.path().join("downloads/pack");
+    for d in [&seeded, &pack] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let (readme, chapter) = (bytes(PIECE + 9 * 1024, 7), bytes(41 * 1024, 9));
+    std::fs::write(seeded.join("README.txt"), &readme).unwrap();
+    std::fs::write(seeded.join("chapter1.txt"), &chapter).unwrap();
+    let (_seeder, torrent, _, port) = super::seed(dir.path(), &seeded, PIECE as u32).await;
+    // On disk but for its part of the piece it shares with chapter1.txt, not downloaded yet: a folder's
+    // files get no order of the test's.
+    let at = |name: &[u8]| torrent.windows(name.len()).position(|w| w == name).unwrap();
+    let shared = if at(b"README.txt") < at(b"chapter1.txt") { PIECE..readme.len() } else { 0..SLIVER };
+    let mut half = readme.clone();
+    half[shared.clone()].fill(0);
+    std::fs::write(pack.join("README.txt"), &half).unwrap();
+    let open = Arc::new(tokio::sync::Notify::new());
+    let announce = tracker_once(open.clone(), port).await;
+    let info = torrent.windows(6).position(|w| w == b"4:info").unwrap();
+    let torrent = [format!("d8:announce{}:{announce}", announce.len()).as_bytes(), &torrent[info..]].concat();
+
+    let trash = super::super::trash::Gate::default();
+    let _opens = OpensTrash(trash.clone());
+    let engine = super::letgo::engine_guarded(dir.path(), super::super::files::Guard::default(), trash.clone()).await;
+    let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
+    until(&engine, id, |s| matches!(s, Status::Downloading)).await;
+    let index = index_of(&engine, id, "README.txt").await;
+    super::super::trash::hold(&trash, true);
+    let trashing = engine.sent(id, TorrentCommand::TrashFiles { files: vec![index] }).await;
+    held_at_the_gate(&trash).await;
+    assert!(!pack.join("README.txt").exists(), "in the Trash");
+    open.notify_one();
+    for _ in 0..1000 {
+        if std::fs::read(pack.join("chapter1.txt")).is_ok_and(|b| b == chapter) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(std::fs::read(pack.join("chapter1.txt")).unwrap() == chapter, "got, README.txt's part of the shared piece too");
+    assert!(!pack.join("README.txt").exists(), "nothing made at its path");
+    super::super::trash::hold(&trash, false);
+    trashing.await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    assert!(!pack.join("README.txt").exists(), "nor later");
+    let hash = find(&engine, id).await.info_hash;
+    let stub = std::fs::read(stub(dir.path(), &hash)).unwrap();
+    assert!(stub[shared.clone()] == readme[shared], "got again, into its stub");
+    assert_eq!(trashed(dir.path()), [half]);
+    engine.undo().await.unwrap();
+    settled(&engine).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(pack.join("README.txt")).unwrap() == readme, "back, and the rest of it got");
+    engine.stop().await;
+}
