@@ -790,8 +790,8 @@ async fn a_move_to_trash_closes_the_handle_to_a_file_replaced_by_hand_before_the
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     let path = dir.path().join("downloads/pack").join(name(&engine, id, 0).await);
     let open = open_on(&path);
-    assert!(open() > 0, "librqbit has the file open");
-    // The file librqbit has open keeps another name (moved aside by hand), so it isn't one gone for
+    assert_eq!(open(), 0, "let go of as it was paused (#1157)");
+    // The file librqbit had open keeps another name (moved aside by hand), so it isn't one gone for
     // good, which the watch closes on its own.
     std::fs::hard_link(&path, dir.path().join("kept.bin")).unwrap();
     replace_by_hand(&path);

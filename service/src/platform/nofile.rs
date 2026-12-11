@@ -1,6 +1,6 @@
-//! How many files the service may hold open (#1157, item 3a). Every file of every torrent is held
-//! open (`engine/storage.rs`), and a Mac app starts with a soft limit of 256: a torrent of a few
-//! hundred files went to Error with "Too many open files".
+//! How many files the service may hold open (#1157, item 3a). A Mac app starts with a soft limit of 256:
+//! a torrent of a few hundred files went to Error with "Too many open files" while every file was held
+//! open. Now only those in use are (`engine/in_use.rs`, 3b), capped from this limit.
 
 use std::io;
 

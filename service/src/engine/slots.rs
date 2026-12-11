@@ -13,14 +13,18 @@
 //!   else is the person's, and refused ([`Refused::Theirs`]). Which is the gate's to say, over the
 //!   facts read off the file (`lifecycle::gate::grant`); this opens it, or makes it. What was kept
 //!   aside of it goes into it first.
-//! - [`Handle::hand_on`] is librqbit's `take` (as a check ends, at a pause): the files stay open, as
-//!   they are, for the new handle. None begins after it through the old handle, which finds every file
+//! - [`Handle::hand_on`] is librqbit's `take` (as a check ends, at a pause): the new handle has the
+//!   files, and every one is let go of (`in_use::File::rest`) until the torrent runs again
+//!   ([`Slots::grant`] wakes them): opened for each use, if it's still that file, and closed after
+//!   (#1157). None begins after it through the old handle, which finds every file
 //!   [`HandedOn`](Opened::HandedOn). It waits for each write under way, but no longer than
 //!   [`drives::PATIENCE`] (#1116): its drive is silent from then on, until the write ends, so nothing
 //!   starts or is granted there. It never waits for a read, which changes nothing.
-//! - The handle that has the files closes them as it drops: librqbit let the torrent go (a Remove, a
+//! - The handle that has the files drops them as it drops: librqbit let the torrent go (a Remove, a
 //!   Move, a drive that went, an Error), and nothing of Phantom's holds a drive that's ejected. A
-//!   handle that was handed on closes nothing, and keeps nothing open however long librqbit keeps it.
+//!   handle that was handed on keeps nothing open however long librqbit keeps it.
+//! - [`Slots::let_go`]: before Phantom moves a torrent's files (a Move, Rename, Place or Delete), every
+//!   one is let go of and the reads and writes under way waited for, on any drive (#1157, W1).
 //!
 //! Locks: a file's own is held by each write of it, one a disk doesn't answer too, and so is waited for
 //! without end only off the actor. A read holds it only to find the file, which stays open until the
@@ -92,6 +96,11 @@ impl Slots {
     /// Its file at `path`, open as `handle`, for writing too if `writes`.
     pub fn file(&self, path: &Path, handle: std::fs::File, writes: bool) -> std::io::Result<Arc<File>> {
         self.in_use.file(path, handle, writes, &self.handles)
+    }
+
+    /// A use of one of its files, begun now: [`Slots::let_go`] waits for it to end.
+    pub fn using(&self) -> super::in_use::Use {
+        self.handles.using()
     }
 
     /// Lets go of every file it has open ([`File::rest`]), then waits for the reads and writes under way,

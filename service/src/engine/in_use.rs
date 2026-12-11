@@ -130,7 +130,17 @@ fn lasting(kind: Option<&str>) -> bool {
 /// The handles of a torrent's files given out and still held, by the pool or by a read or a write under
 /// way: [`Handles::wait`] waits for them to go.
 #[derive(Default)]
-pub(super) struct Handles(Mutex<Vec<Weak<std::fs::File>>>);
+pub(super) struct Handles(Mutex<Vec<Weak<std::fs::File>>>, AtomicU64);
+
+/// A use under way of a torrent's file, from before it's opened until it ends: [`Handles::wait`] waits for
+/// it too.
+pub(super) struct Use(Arc<Handles>);
+
+impl Drop for Use {
+    fn drop(&mut self) {
+        self.0.1.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 impl Handles {
     fn track(&self, handle: &Arc<std::fs::File>) {
@@ -141,7 +151,13 @@ impl Handles {
         held.push(Arc::downgrade(handle));
     }
 
-    /// Waits until none is held, for at most `patience`: whether none is. On a drive's thread, never the
+    /// A use of a file, begun now: counted until it's dropped.
+    pub fn using(self: &Arc<Self>) -> Use {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Use(self.clone())
+    }
+
+    /// Waits until no handle is held and no use is under way, for at most `patience`: whether none is. On a drive's thread, never the
     /// actor's.
     pub fn wait(&self, patience: Duration) -> bool {
         let until = Instant::now() + patience;
@@ -149,7 +165,7 @@ impl Handles {
             {
                 let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
                 held.retain(|h| h.strong_count() > 0);
-                if held.is_empty() {
+                if held.is_empty() && self.1.load(Ordering::SeqCst) == 0 {
                     return true;
                 }
             }
@@ -219,6 +235,10 @@ pub(super) fn not_it(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::NotFound || e.get_ref().is_some_and(|e| e.is::<NotIt>())
 }
 
+/// How many times a file was opened again, for measurements.
+#[cfg(test)]
+pub static OPENS: AtomicU64 = AtomicU64::new(0);
+
 /// A clock for which file was used last.
 fn tick() -> u64 {
     static TICKS: AtomicU64 = AtomicU64::new(0);
@@ -254,6 +274,8 @@ impl File {
     /// Its path opened again, if that's this file: [`NotIt`] if another is there (or this one changed
     /// since it was let go of, on a drive that can't tell it again), not found if none.
     fn again(&self, left: Left) -> io::Result<std::fs::File> {
+        #[cfg(test)]
+        OPENS.fetch_add(1, Ordering::Relaxed);
         let handle = fs::open_again(&self.path, self.writes)?;
         let meta = fs::opened(&handle)?;
         let it = meta.is_file() && meta.dev() == self.is.dev && Identity::of(&meta).is(&self.is);

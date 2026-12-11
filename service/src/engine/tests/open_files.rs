@@ -241,3 +241,80 @@ fn two_hundred_torrents_run_under_a_limit_of_256() {
         engine.stop().await;
     });
 }
+
+/// #1157's figures: opens a second and speed for a full-speed download, a check and seeding, of a torrent
+/// of `PHANTOM_MEASURE_FILES` files (1000 by default) of 256 KiB, from and to a local librqbit. Prints one
+/// line per stage. `cargo test -p service --bin phantom-service -- --ignored --nocapture measure_files_in_use`.
+#[test]
+#[ignore = "a measurement"]
+fn measure_files_in_use() {
+    use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, CreateTorrentOptions, ListenerOptions, SessionOptions};
+    let count: usize = std::env::var("PHANTOM_MEASURE_FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(1000);
+    let quiet = |dir: PathBuf| async move {
+        let options = SessionOptions {
+            dht: None,
+            disable_trackers: true,
+            disable_local_service_discovery: true,
+            listen: Some(ListenerOptions { listen_addr: ([127, 0, 0, 1], 0).into(), ..Default::default() }),
+            ..Default::default()
+        };
+        librqbit::Session::new_with_opts(dir, options).await.unwrap()
+    };
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(async {
+        let dir = temp();
+        let seed = dir.path().join("seed/pack");
+        std::fs::create_dir_all(&seed).unwrap();
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        for n in 0..count {
+            let bytes: Vec<u8> = (0..256 * 1024)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    x as u8
+                })
+                .collect();
+            std::fs::write(seed.join(format!("{n:04}.bin")), bytes).unwrap();
+        }
+        let total = (count * 256 * 1024) as f64 / (1 << 20) as f64;
+        let (seeder, leecher) = (quiet(dir.path().join("seeder")).await, quiet(dir.path().join("leecher")).await);
+        let trackers = vec![tracker(seeder.listen_addr().unwrap().port()), tracker(leecher.listen_addr().unwrap().port())];
+        let options = CreateTorrentOptions { name: None, trackers, piece_length: Some(256 * 1024) };
+        let created = librqbit::create_torrent(&seed, options, &librqbit::spawn_utils::BlockingSpawner::new(2)).await.unwrap();
+        let bytes = created.as_bytes().unwrap().to_vec();
+        let opts = AddTorrentOptions { overwrite: true, output_folder: Some(seed.to_str().unwrap().into()), ..Default::default() };
+        seeder.add_torrent(AddTorrent::from_bytes(bytes.clone()), Some(opts)).await.unwrap();
+        let engine = engine(dir.path()).await;
+        let stage = |what: &str, began: std::time::Instant, opens: u64| {
+            let secs = began.elapsed().as_secs_f64();
+            let opened = super::super::in_use::OPENS.load(std::sync::atomic::Ordering::Relaxed) - opens;
+            eprintln!("MEASURE {what}: {:.1} s, {:.0} MB/s, {opened} opens, {:.0} opens/s", secs, total / secs, opened as f64 / secs);
+        };
+        let opens = || super::super::in_use::OPENS.load(std::sync::atomic::Ordering::Relaxed);
+        let (began, was) = (std::time::Instant::now(), opens());
+        let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(bytes.clone()), false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        stage("download", began, was);
+        seeder.stop().await;
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+        let (began, was) = (std::time::Instant::now(), opens());
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+        until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+        stage("check", began, was);
+        let leech = dir.path().join("leech");
+        std::fs::create_dir_all(&leech).unwrap();
+        let opts = AddTorrentOptions { output_folder: Some(leech.to_str().unwrap().into()), ..Default::default() };
+        let Ok(AddTorrentResponse::Added(_, leeching)) = leecher.add_torrent(AddTorrent::from_bytes(bytes), Some(opts)).await else {
+            panic!("added")
+        };
+        let (began, was) = (std::time::Instant::now(), opens());
+        engine.command(id, TorrentCommand::Resume).await.unwrap();
+        while !leeching.stats().finished {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        stage("seeding", began, was);
+        engine.stop().await;
+        leecher.stop().await;
+    });
+}

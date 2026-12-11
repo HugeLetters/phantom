@@ -284,6 +284,12 @@ impl Storage {
         Self { parts: Some(dir), ..self }
     }
 
+    /// With every torrent's files in use in `pool`.
+    #[cfg(test)]
+    pub fn with_files_in_use(self, pool: InUse) -> Self {
+        Self { in_use: Arc::new(pool), ..self }
+    }
+
     /// With librqbit's storage holding at `hook`.
     #[cfg(test)]
     pub fn with_hook(self, hook: Hook) -> Self {
@@ -493,9 +499,10 @@ impl Layout {
     }
 }
 
-/// librqbit's file storage (`FilesystemStorage`), but that `init` makes nothing and opens every
+/// librqbit's file storage (`FilesystemStorage`), but that `init` makes nothing and finds every
 /// file there [closed](Opened::Closed) (#374): a check reads them and changes nothing, no file or
-/// folder made, no length set. The actor [grants](Slots::grant) the files a torrent gets as it lets it
+/// folder made, no length set. None is held open: each is opened as it's used, and only if it's still
+/// the file found (`in_use.rs`, #1157); one that isn't is read as one not there, and written aside. The actor [grants](Slots::grant) the files a torrent gets as it lets it
 /// run. What's written into a closed file goes aside (`parts.rs`), read over it, and into it at its
 /// grant. One that isn't there is made when librqbit writes into it (`O_EXCL`, so never over a file
 /// put there since: that write goes aside too), with the folders to it, but never the destination (#67);
@@ -823,13 +830,15 @@ impl TorrentStorage for Files {
         }
         // Read with the file let go of, so nothing waits for a disk that doesn't answer (#1116). What's kept
         // of it is read first: a grant since puts those bytes into the file.
-        let (open, kept) = self.files.read(file, |_, opened| {
+        // A use under way from here, found under the file's lock: a let-go waits for it (`Slots::let_go`).
+        let (open, kept, _using) = self.files.read(file, |_, opened| {
             let open = match opened {
-                Opened::Open(f) | Opened::Closed(Some(f)) => Some(Arc::clone(f)),
+                Opened::Open(f) | Opened::Closed(Some(f)) => Some((Arc::clone(f), self.torrent.slots.using())),
                 Opened::Closed(None) => None,
                 Opened::HandedOn => bail!("file {file} was handed on"),
             };
-            Ok((open, self.torrent.slots.parts().kept(file, offset, buf.len() as u64)))
+            let (open, using) = open.unzip();
+            Ok((open, self.torrent.slots.parts().kept(file, offset, buf.len() as u64), using))
         })?;
         #[cfg(test)]
         self.at(At::Reading);
@@ -1345,6 +1354,52 @@ mod tests {
         taken.pwrite_all(1, 0, &[4; 10]).unwrap();
         drop(files);
         taken.pread_exact(1, 0, &mut [0; 10]).unwrap();
+    }
+
+    /// #1157, W1: before Phantom moves a torrent's files, every one is let go of, on a drive that can't tell a
+    /// file again too (FAT, exFAT, network), and a read under way is waited for: then nothing of Phantom's
+    /// holds a file under the folder.
+    #[test]
+    fn letting_go_holds_nothing_on_any_drive_once_the_reads_under_way_end() {
+        for lasting in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let gate = Arc::new(super::super::files::Gate::default());
+            let store = kept(dir.path()).with_files_in_use(InUse::capped(16, Some(lasting))).with_hook(Arc::new({
+                let gate = gate.clone();
+                move |at| if at == At::Reading { gate.wait() } else { Default::default() }
+            }));
+            let paths: Vec<PathBuf> = ["a.bin", "b.bin"].iter().map(|n| dir.path().join(n)).collect();
+            let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
+            let slots = store.torrent("t").slots.clone();
+            files.files = slots.open(
+                paths
+                    .iter()
+                    .map(|p| {
+                        std::fs::write(p, [1; 10]).unwrap();
+                        (Some(p.clone()), Opened::Open(slots.file(p, open_to_write(p).unwrap(), true).unwrap()))
+                    })
+                    .collect(),
+            );
+            let open: Vec<_> = paths.iter().map(|p| open_on(p)).collect();
+            files.pwrite_all(1, 0, &[2; 4]).unwrap();
+            assert_eq!(open.iter().map(|o| o()).collect::<Vec<_>>(), [1, 1], "in use, lasting {lasting}");
+            gate.hold(true);
+            std::thread::scope(|s| {
+                let reading = s.spawn(|| files.pread_exact(0, 0, &mut [0; 4]));
+                while !gate.waiting() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                let (tx, rx) = std::sync::mpsc::channel();
+                let store = &store;
+                s.spawn(move || tx.send(store.let_go("t")).unwrap());
+                assert!(rx.recv_timeout(std::time::Duration::from_millis(100)).is_err(), "waits for the read under way");
+                assert_eq!(open[1](), 0, "the other let go of at once");
+                gate.hold(false);
+                reading.join().unwrap().unwrap();
+                assert!(rx.recv().unwrap(), "every one let go of");
+            });
+            assert_eq!(open.iter().map(|o| o()).collect::<Vec<_>>(), [0, 0], "nothing held, lasting {lasting}");
+        }
     }
 
     /// #1157, rules 1 and 3: a file replaced by hand while it's let go of is never written. One replaced as
