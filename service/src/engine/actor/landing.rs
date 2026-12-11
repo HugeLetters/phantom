@@ -1,8 +1,8 @@
 //! Where the engine's background jobs land by a test's hand (#1097), so a generated case replays: their
 //! results are parked as they come, not handled as the OS gets to them. [`Message::Land`] waits until
 //! every job started is over or held at the test's gates, then hands the actor the first, in a fixed
-//! order: by the kind of job, then by torrent. With none left it ticks: a poll of librqbit, then a size
-//! check. In a stop, where nobody asks, they're handled in the same order, once every one is over.
+//! order: by the kind of job, then by torrent; or the last, as the case says. With none left it ticks: a
+//! poll of librqbit, then a size check. [`Message::Tick`] ticks before that. In a stop, where nobody asks, they're handled in the same order, once every one is over.
 //!
 //! Handled as ever: a client's commands, the tests' own looks, and what the disk probes find. Not covered:
 //! what librqbit does by itself (its saves, its downloads, a torrent going live), a drive that doesn't
@@ -15,7 +15,7 @@ use librqbit::TorrentStatsState;
 use proto::TorrentId;
 use tokio::sync::mpsc;
 
-use super::{Actor, Message, came_to, inflight};
+use super::{Actor, Message, came_to, files, inflight};
 
 /// How many of the jobs under way and the checks the test holds, or never end: none is waited for.
 pub(in crate::engine) type Held = Arc<dyn Fn(&Actor) -> usize + Send + Sync>;
@@ -69,8 +69,8 @@ impl Actor {
         jobs.saturating_sub((landing.held)(self) + claims)
     }
 
-    /// [`Message::Land`].
-    pub(super) async fn land(&mut self, inbox: &mut mpsc::Receiver<Message>) -> Landed {
+    /// Waits until every job started is over or held, and parks what they came to.
+    async fn jobs_over(&mut self, inbox: &mut mpsc::Receiver<Message>) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             // Counted before the inbox is read: a job over by then has sent what it says.
@@ -87,7 +87,41 @@ impl Actor {
             assert!(Instant::now() < deadline, "{} of the engine's jobs never ended", self.under_way());
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        if let Some(done) = self.work.tasks.first() {
+    }
+
+    /// Both ticks, the size checks' held at one of its looks.
+    async fn tick(&mut self, at_look: Option<(usize, Arc<files::Gate>)>) {
+        if self.polling() {
+            self.poll_tick().await;
+        }
+        self.hooks.at_look = at_look;
+        self.size_check_tick().await;
+        self.hooks.at_look = None;
+    }
+
+    /// [`Message::Tick`]: what it starts is over once it's answered, and hasn't landed.
+    pub(super) async fn tick_by_hand(&mut self, at_look: Option<(usize, Arc<files::Gate>)>, inbox: &mut mpsc::Receiver<Message>) {
+        self.tick(at_look).await;
+        self.jobs_over(inbox).await;
+    }
+
+    /// Lands the first parked message, or (`last`) the last.
+    async fn land_parked(&mut self, last: bool) -> Option<(u8, TorrentId, usize)> {
+        let parked = self.hooks.landing.as_mut().expect("by hand").parked.get_mut().unwrap();
+        let message = parked.remove(inflight::first(parked, last, order)?);
+        let what = order(&message);
+        self.handle(message).await;
+        Some(what)
+    }
+
+    /// [`Message::Land`].
+    pub(super) async fn land(&mut self, last: bool, inbox: &mut mpsc::Receiver<Message>) -> Landed {
+        self.jobs_over(inbox).await;
+        // The last first: what parked before what ran, each the last of its own.
+        if last && let Some(what) = self.land_parked(last).await {
+            return Landed::One(what);
+        }
+        if let Some(done) = self.work.tasks.first(last) {
             let what = inflight::order(&done);
             if let Some(end) = came_to(done) {
                 self.task_ended(Ok(end)).await;
@@ -98,17 +132,10 @@ impl Actor {
             self.move_copied(copied).await;
             self.run_steps().await;
         }
-        let parked = self.hooks.landing.as_mut().expect("by hand").parked.get_mut().unwrap();
-        if let Some(first) = (0..parked.len()).min_by_key(|&i| order(&parked[i])) {
-            let message = parked.remove(first);
-            let what = order(&message);
-            self.handle(message).await;
+        if let Some(what) = self.land_parked(last).await {
             return Landed::One(what);
         }
-        if self.polling() {
-            self.poll_tick().await;
-        }
-        self.size_check_tick().await;
+        self.tick(None).await;
         self.work.tasks.park();
         match self.under_way() == 0 && self.work.tasks.none_parked() && inbox.is_empty() {
             true => Landed::Settled,

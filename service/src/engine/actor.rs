@@ -204,7 +204,10 @@ pub(super) enum Message {
     Undo(oneshot::Sender<Result<proto::Undone, Failure>>),
     /// Lands what a background job came to, where a test does it by hand ([`landing`]).
     #[cfg(test)]
-    Land(oneshot::Sender<landing::Landed>),
+    Land(bool, oneshot::Sender<landing::Landed>),
+    /// Ticks, where a test does it by hand, held at a look of its own: [`Hooks::at_look`].
+    #[cfg(test)]
+    Tick(Option<(usize, Arc<files::Gate>)>, oneshot::Sender<()>),
     /// Runs the closure on the actor, for tests to look inside.
     #[cfg(test)]
     Inspect(Box<dyn FnOnce(&mut Actor) + Send>),
@@ -693,9 +696,14 @@ impl Actor {
                         continue;
                     }
                     #[cfg(test)]
-                    Some(Message::Land(reply)) => {
-                        let landed = self.land(&mut inbox).await;
+                    Some(Message::Land(last, reply)) => {
+                        let landed = self.land(last, &mut inbox).await;
                         let _ = reply.send(landed);
+                    }
+                    #[cfg(test)]
+                    Some(Message::Tick(at_look, reply)) => {
+                        self.tick_by_hand(at_look, &mut inbox).await;
+                        let _ = reply.send(());
                     }
                     Some(message) => {
                         #[cfg(test)]
@@ -935,7 +943,7 @@ impl Actor {
             | Message::HardToReach(_)
             | Message::Undo(_) => {}
             #[cfg(test)]
-            Message::Inspect(_) | Message::Kill(_) | Message::Land(_) => {}
+            Message::Inspect(_) | Message::Kill(_) | Message::Land(..) | Message::Tick(..) => {}
         }
         match message {
             Message::Add { prepared, paused, reply } => self.add(prepared, paused, reply),
@@ -985,7 +993,7 @@ impl Actor {
                 self.run_steps().await;
             }
             #[cfg(test)]
-            Message::Inspect(_) | Message::Kill(_) | Message::Land(_) => unreachable!("handled by run"),
+            Message::Inspect(_) | Message::Kill(_) | Message::Land(..) | Message::Tick(..) => unreachable!("handled by run"),
         }
     }
 
@@ -1949,13 +1957,19 @@ impl Actor {
     pub(super) async fn size_check(&mut self, id: TorrentId) {
         self.note_made(id);
         let seen = self.size_checked(id);
+        #[cfg(test)]
+        self.hooks.look();
         self.size_check_files(id, seen.as_ref());
+        #[cfg(test)]
+        self.hooks.look();
         let Some(seen) = seen else { return };
         if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow the torrent's files");
         }
         // A file set Off found gone, or not the torrent's, is let go of now, if the torrent is free (rule 6);
         // one changed since noted is read first.
+        #[cfg(test)]
+        self.hooks.look();
         self.read_off_files(id);
         self.let_go_of(id, None).await;
     }

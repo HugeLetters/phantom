@@ -54,7 +54,7 @@ impl Tasks {
             while let Some(done) = self.set.join_next().await {
                 parked.push(done);
             }
-            return self.first();
+            return self.first(false);
         }
         self.set.join_next().await
     }
@@ -77,13 +77,20 @@ impl Tasks {
         self.parked.as_ref().is_none_or(Vec::is_empty)
     }
 
-    /// The first parked, by what it is, then its torrent.
-    pub(super) fn first(&mut self) -> Option<Result<TaskEnd, JoinError>> {
+    /// The first parked, by what it is, then its torrent, or (`last`) the last.
+    pub(super) fn first(&mut self, last: bool) -> Option<Result<TaskEnd, JoinError>> {
         let parked = self.parked.as_mut()?;
-        let first = (0..parked.len()).min_by_key(|&i| order(&parked[i]))?;
-        Some(parked.remove(first))
+        Some(parked.remove(first(parked, last, order)?))
     }
 }
+
+/// Which of `parked` is first in their `order`, or (`last`) last.
+#[cfg(test)]
+pub(super) fn first<T>(parked: &[T], last: bool, order: impl Fn(&T) -> (u8, TorrentId, usize)) -> Option<usize> {
+    let of = |&i: &usize| order(&parked[i]);
+    if last { (0..parked.len()).max_by_key(of) } else { (0..parked.len()).min_by_key(of) }
+}
+
 /// What a task was, and its torrent.
 #[cfg(test)]
 pub(super) fn order(done: &Result<TaskEnd, JoinError>) -> (u8, TorrentId, usize) {

@@ -647,8 +647,20 @@ impl Engine {
 
     /// Lands what a background job came to, where results land by hand ([`actor::landing`]).
     #[cfg(test)]
-    async fn land(&self) -> Result<actor::landing::Landed, Failure> {
-        self.ask(Message::Land).await
+    async fn land(&self, last: bool) -> Result<actor::landing::Landed, Failure> {
+        self.ask(|reply| Message::Land(last, reply)).await
+    }
+
+    /// Ticks, where results land by hand, held once at a look of its size checks at the disk
+    /// (`actor::hooks::Hooks::at_look`): what it starts doesn't land.
+    #[cfg(test)]
+    fn tick(&self, at_look: Option<(usize, Arc<files::Gate>)>) -> impl Future<Output = ()> + Send + 'static {
+        let actor = self.actor.clone();
+        async move {
+            let (reply, answer) = oneshot::channel();
+            assert!(actor.send(Message::Tick(at_look, reply)).await.is_ok(), "the engine runs");
+            answer.await.expect("the engine ticks");
+        }
     }
 
     /// Ends the actor as a crash would; the engine is dropped next. Answers once the actor is gone,

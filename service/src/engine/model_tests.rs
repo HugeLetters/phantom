@@ -59,6 +59,11 @@
 //! back has the places it had (`orient`). A pack is placed otherwise only where the model can follow it:
 //! nothing at its paths at the other place, nothing of it in the trash but an undo's own (`reorientable`).
 //!
+//! When the engine looks, and hears what its jobs came to, is a case's too (#1097): a tick may come within
+//! any step (`Step::Ticked`), the last result may land first (`Step::LastFirst`), and steps may come before
+//! what they lead to lands, a crash among them (`Step::AtOnce`). Each must leave the engine where the model
+//! says, as if it came at the step's end.
+//!
 //! 16 cases per `cargo test`; `PROPTEST_CASES=256 cargo test -p service model` runs more.
 //! Failing sequences, shrunk, are saved to `service/proptest-regressions/` and run first after.
 
@@ -239,6 +244,18 @@ enum Step {
     /// These, one after another, each as on its own: ⌘Z on a Delete waiting at the gate and what's
     /// asked of its torrent next (#217's third review), a path too rare one step at a time.
     Burst(Vec<Step>),
+    /// `step`, with one more of the engine's regular ticks within it (#1097). A change made by hand comes
+    /// in the middle of the tick, after `at` more of its looks at the disk (after the tick, if it makes no
+    /// more than that). Anything else: the tick comes once `at` results have landed, if as many do.
+    Ticked {
+        at: usize,
+        step: Box<Step>,
+    },
+    /// `step`, what the engine's jobs come to in it landing the last first (#1097).
+    LastFirst(Box<Step>),
+    /// A burst whose steps come at once: what each leads to lands only with the last (#1097). Before a Kill
+    /// as the last, one regular tick: what that starts is over, and the engine never heard.
+    AtOnce(Vec<Step>),
     /// Set the files Off, then move those on disk to the Trash (#151).
     TrashFiles {
         id: TorrentId,
@@ -310,6 +327,69 @@ enum Step {
     },
 }
 
+/// How many looks at the disk a tick makes of both torrents, at least.
+const LOOKS: usize = 6;
+
+impl Step {
+    /// Changes files outside Phantom, and no more.
+    fn by_hand(&self) -> bool {
+        matches!(
+            self,
+            Step::DeleteFile { .. }
+                | Step::PutBack { .. }
+                | Step::Overwrite { .. }
+                | Step::Put { .. }
+                | Step::PutAway { .. }
+                | Step::Relocate { .. }
+                | Step::Edit { .. }
+                | Step::DestinationGone { .. }
+                | Step::DestinationBack { .. }
+                | Step::EmptyTrash
+                | Step::EmptyOne { .. }
+                | Step::WriteMine { .. }
+                | Step::WriteLitter { .. }
+                | Step::PutBackByHand { .. }
+                | Step::PutAside { .. }
+                | Step::MoveAside { .. }
+        )
+    }
+
+    /// Whether what its `n`th step leads to is never heard: a Kill is its last, at once after it.
+    fn unheard(&self, n: usize) -> bool {
+        matches!(self, Step::AtOnce(steps) if n + 1 < steps.len() && matches!(steps.last(), Some(Step::Kill)))
+    }
+
+    /// Which of a pack's files it changes by hand.
+    fn file(&self) -> Option<(usize, usize)> {
+        match self {
+            Step::Edit { pack, file } | Step::PutBack { pack, file } | Step::DeleteFile { pack, file } => Some((*pack, *file)),
+            _ => None,
+        }
+    }
+
+    /// This step, as the first of `hows` says: ticked within it, the last result landing first, or both. A
+    /// burst's, each as its own says.
+    fn timed(self, hows: &[(Option<usize>, bool)]) -> Step {
+        let (tick, last_first) = hows.first().copied().unwrap_or_default();
+        match self {
+            Step::Burst(steps) => {
+                let hows = hows.iter().copied().chain(std::iter::repeat((None, false)));
+                Step::Burst(steps.into_iter().zip(hows).map(|(step, how)| step.timed(&[how])).collect())
+            }
+            // The service ends in it, or nothing is asked of the engine nor lands.
+            Step::Kill | Step::UndoCutShort | Step::PlaceCrashed { .. } | Step::Refuse(_) => self,
+            mut step => {
+                if let Some(at) = tick {
+                    // Few results land in a step.
+                    let at = if step.by_hand() { at } else { at % 3 };
+                    step = Step::Ticked { at, step: Box::new(step) };
+                }
+                if last_first { Step::LastFirst(Box::new(step)) } else { step }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Model {
     disk: [[OnDisk; FILES]; PACKS],
@@ -340,6 +420,8 @@ struct Model {
     /// aborted, in the order the Undos came: their answers come so.
     came: Vec<TorrentId>,
     aborts: Vec<TorrentId>,
+    /// What the engine reads of files set Off it won't hear: it's killed next (`Step::AtOnce`).
+    unheard: bool,
     /// After a `Step::Burst`, the model after each of its steps, which the engine is held to.
     trail: Vec<Model>,
     /// The files Delete moved to the Trash, by pack: none may come back at its path until it's
@@ -2965,6 +3047,7 @@ impl ReferenceStateMachine for EngineModel {
             came: Vec::new(),
             aborts: Vec::new(),
             trail: Vec::new(),
+            unheard: false,
             moved: BTreeSet::new(),
             folder: [true; PACKS],
             mine: [false; PACKS],
@@ -3470,7 +3553,65 @@ impl ReferenceStateMachine for EngineModel {
             steps.push((2, one.prop_map(|(id, _)| Step::Delete(id)).boxed()));
             steps.push((3, Just(Step::Restart).boxed()));
         }
-        proptest::strategy::Union::new_weighted(steps).boxed()
+        // A file set Off changed by hand, and at once a crash, before the engine heard what's in it; another such
+        // file changed; or a command that waits for its read (rule 6).
+        let off: Vec<(TorrentId, usize, usize)> = packs
+            .iter()
+            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable)
+            .flat_map(|(id, p)| (0..FILES).filter(|&f| p.off[f]).map(move |f| (*id, p.pack, f)))
+            .collect();
+        if !off.is_empty() {
+            let change = || {
+                (proptest::sample::select(off.clone()), 0..4usize).prop_map(|((id, pack, file), what)| {
+                    let change = match what {
+                        0 | 1 => Step::Edit { pack, file },
+                        2 => Step::PutBack { pack, file },
+                        _ => Step::DeleteFile { pack, file },
+                    };
+                    (id, change)
+                })
+            };
+            let crash = change().prop_map(|(_, change)| Step::AtOnce(vec![change, Step::Kill]));
+            // Two other files: of one changed twice at once, the engine sees only the last.
+            let both = (change(), change()).prop_map(|((_, one), (_, two))| match one.file() == two.file() {
+                true => Step::AtOnce(vec![one]),
+                false => Step::AtOnce(vec![one, two]),
+            });
+            let asked = (change(), 0..6usize).prop_map(|((id, change), what)| {
+                let command = match what {
+                    0 => Step::Delete(id),
+                    1 => Step::Move(id),
+                    2 => Step::TrashFiles { id, files: vec![0] },
+                    3 => Step::Check(id),
+                    4 => Step::Resume(id),
+                    _ => Step::Remove(id),
+                };
+                Step::AtOnce(vec![change, command])
+            });
+            steps.push((6, crash.boxed()));
+            steps.push((4, both.boxed()));
+            steps.push((4, asked.boxed()));
+        }
+        // The way there.
+        let idle: Vec<(TorrentId, usize)> = packs
+            .iter()
+            .filter(|(_, p)| !p.deleting && !p.delete_failed && !p.unavailable && !p.checking && !p.unchecked)
+            .map(|(id, p)| (*id, p.pack))
+            .collect();
+        if !idle.is_empty() {
+            let edits =
+                (proptest::sample::select(idle), proptest::sample::subsequence((0..FILES).collect::<Vec<_>>(), 1..=2), any::<bool>());
+            let edited_off = edits.prop_map(|((id, pack), files, crash)| {
+                let edits = files.iter().map(|&file| Step::Edit { pack, file });
+                let at_once = Step::AtOnce(edits.chain(crash.then_some(Step::Kill)).collect());
+                let off = files.iter().map(|&file| Step::SetPriority { id, file, priority: Priority::Off });
+                Step::Burst(off.chain([at_once]).collect())
+            });
+            steps.push((6, edited_off.boxed()));
+        }
+        // The engine's tick within a step, at any point of it (#1097).
+        let hows = proptest::collection::vec((proptest::option::weighted(0.3, 0..LOOKS), proptest::bool::weighted(0.3)), 5);
+        (proptest::strategy::Union::new_weighted(steps), hows).prop_map(|(step, hows)| step.timed(&hows)).boxed()
     }
 
     /// A restart only when what librqbit has is what's on disk (but for missing files, which
@@ -3484,12 +3625,16 @@ impl ReferenceStateMachine for EngineModel {
         // are meanwhile (but for what a Delete takes, which halts the check), and the service isn't
         // stopped.
         let checking = model.torrents.values().any(|t| matches!(t, Torrent::Pack(p) if p.checking));
-        if let Step::Burst(steps) = step {
+        if let Step::Ticked { step, .. } | Step::LastFirst(step) = step {
+            return <Self as ReferenceStateMachine>::preconditions(model, step);
+        }
+        if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut model = model.clone();
-            return steps.iter().all(|step| {
-                let ok = <Self as ReferenceStateMachine>::preconditions(&model, step);
+            return steps.iter().enumerate().all(|(n, next)| {
+                model.unheard = step.unheard(n);
+                let ok = <Self as ReferenceStateMachine>::preconditions(&model, next);
                 if ok {
-                    model = <Self as ReferenceStateMachine>::apply(model.clone(), step);
+                    model = <Self as ReferenceStateMachine>::apply(model.clone(), next);
                 }
                 ok
             });
@@ -3704,19 +3849,25 @@ impl ReferenceStateMachine for EngineModel {
 
     fn apply(mut model: Model, step: &Step) -> Model {
         model.trail.clear();
+        // A tick finds what the one at a step's end would, whenever it comes.
+        if let Step::Ticked { step, .. } | Step::LastFirst(step) = step {
+            return <Self as ReferenceStateMachine>::apply(model, step);
+        }
         let disk_before = model.disk;
         let (placed_before, undoes_a_place) = (model.placed, model.undo.last().is_some_and(|u| u.place.is_some()));
         let (folders_before, inodes_before) = (model.folder, model.inodes);
         // The files at a pack's paths its torrent's notes name: its own (rule 1).
         let own_before: BTreeSet<(usize, usize)> = (0..PACKS)
             .flat_map(|k| (0..FILES).map(move |f| (k, f)))
+            .filter(|&(k, f)| model.disk[k][f] != OnDisk::Absent)
             .filter(|&(k, f)| model.pack_torrent_ref(k).is_some_and(|p| p.noted[f].names(model.inodes[k][f])))
             .collect();
-        if let Step::Burst(steps) = step {
+        if let Step::Burst(steps) | Step::AtOnce(steps) = step {
             let mut trail = Vec::new();
-            for step in steps {
-                model = <Self as ReferenceStateMachine>::apply(model, step);
-                trail.push(Model { trail: Vec::new(), ..model.clone() });
+            for (n, next) in steps.iter().enumerate() {
+                model.unheard = step.unheard(n);
+                model = <Self as ReferenceStateMachine>::apply(model, next);
+                trail.push(model.clone());
             }
             model.trail = trail;
             return model;
@@ -3962,7 +4113,9 @@ impl ReferenceStateMachine for EngineModel {
                     Answer::None
                 }
                 Step::ReleaseTrash => model.release(),
-                Step::Burst(_) => unreachable!("applied step by step above"),
+                Step::Burst(_) | Step::Ticked { .. } | Step::LastFirst(_) | Step::AtOnce(_) => {
+                    unreachable!("applied step by step above")
+                }
                 Step::Kill => {
                     let aborted = model.kill();
                     model.restart();
@@ -4362,6 +4515,7 @@ impl Model {
     /// gets isn't the one noted: checked in full instead (#393). Not while files don't match: it's
     /// out of librqbit until a check (#646).
     fn let_go_off_and_gone(&mut self, only: Option<TorrentId>) {
+        let unheard = self.unheard;
         let busy: BTreeSet<TorrentId> = self.pending.iter().map(|w| w.id).collect();
         for (id, t) in &mut self.torrents {
             if let Torrent::Pack(p) = t
@@ -4382,6 +4536,7 @@ impl Model {
                 for f in offs {
                     match off_file(p.noted[f], disk[f], inodes[f], &self.stamps) {
                         OffFile::Kept => {}
+                        OffFile::Read { .. } if unheard => {}
                         // Gone, or never there: its torrent's file is a stub from now on.
                         OffFile::Gone => {
                             out |= p.have[f].any();
@@ -4536,6 +4691,12 @@ struct Sut {
     late_saves: Arc<std::sync::atomic::AtomicBool>,
     /// The results landed, in their order.
     landed: std::cell::RefCell<Vec<(u8, TorrentId, usize)>>,
+    /// A tick to come in this step, and how long till then ([`Step::Ticked`]).
+    tick: std::cell::Cell<Option<usize>>,
+    /// Within [`Step::LastFirst`].
+    last_first: std::cell::Cell<bool>,
+    /// Within [`Step::AtOnce`], before its last step, or at its Kill.
+    unheard: bool,
 }
 
 /// A step that fails with the gate held still ends: the runtime waits for the trash's thread.
@@ -4543,6 +4704,15 @@ impl Drop for Sut {
     fn drop(&mut self) {
         super::trash::hold(&self.gate, false);
         self.checks.hold(false);
+    }
+}
+
+/// A tick's gate, open once dropped: a step that fails with the tick held still ends.
+struct Opens(Arc<super::files::Gate>);
+
+impl Drop for Opens {
+    fn drop(&mut self) {
+        self.0.hold(false);
     }
 }
 
@@ -4777,6 +4947,34 @@ impl Sut {
         self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, guard, probes)).unwrap());
     }
 
+    /// Starts a tick, and waits until it's held after `at` looks at the disk, or over: how it ends, and the
+    /// gate it's held at.
+    fn hold_tick(&self, at: usize) -> (tokio::task::JoinHandle<()>, Opens) {
+        let gate = Opens(Arc::default());
+        gate.0.hold(true);
+        let tick = self.rt.spawn(self.engine().tick(Some((at, gate.0.clone()))));
+        let deadline = Instant::now() + SETTLE;
+        while !gate.0.waiting() && !tick.is_finished() {
+            assert!(Instant::now() < deadline, "the tick didn't end in {SETTLE:?}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        (tick, gate)
+    }
+
+    /// Lands what a job came to, after [`Step::Ticked`]'s tick if it's due; with none left, the landing ticks.
+    async fn land(&self) -> Result<Landed, Failure> {
+        let due = self.tick.take();
+        if due == Some(0) {
+            self.engine().tick(None).await;
+        }
+        let landed = self.engine().land(self.last_first.get()).await?;
+        if let Landed::One(what) = landed {
+            self.landed.borrow_mut().push(what);
+            self.tick.set(due.and_then(|n| n.checked_sub(1)));
+        }
+        Ok(landed)
+    }
+
     /// Runs a client call, which must be answered: what it waits for of the engine's jobs lands, and no more.
     fn call<T, E>(&self, call: impl Future<Output = Result<T, E>>) -> Result<T, E> {
         let landing = async {
@@ -4790,8 +4988,8 @@ impl Sut {
                 if let Poll::Ready(answer) = std::future::poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await {
                     return answer;
                 }
-                match self.engine().land().await {
-                    Ok(Landed::One(what)) => self.landed.borrow_mut().push(what),
+                match self.land().await {
+                    Ok(Landed::One(_)) => {}
                     _ => tokio::time::sleep(Duration::from_millis(1)).await,
                 }
             }
@@ -4897,9 +5095,9 @@ impl Sut {
     /// the engine has then looked at librqbit and at the disk as they are.
     fn land_all(&self) {
         let deadline = Instant::now() + SETTLE;
-        while let Ok(landed) = self.rt.block_on(self.engine().land()) {
+        while let Ok(landed) = self.rt.block_on(self.land()) {
             match landed {
-                Landed::One(what) => self.landed.borrow_mut().push(what),
+                Landed::One(_) => {}
                 Landed::Ticked => std::thread::sleep(Duration::from_millis(1)),
                 Landed::Settled => return,
             }
@@ -5084,12 +5282,35 @@ impl StateMachineTest for EngineModel {
             placed: [[false; FILES]; PACKS],
             late_saves: Arc::default(),
             landed: Default::default(),
+            tick: Default::default(),
+            last_first: Default::default(),
+            unheard: false,
         };
         sut.start();
         sut
     }
 
     fn apply(mut sut: Sut, model: &Model, step: Step) -> Sut {
+        if let Step::LastFirst(step) = step {
+            sut.last_first.set(true);
+            sut = <Self as StateMachineTest>::apply(sut, model, *step);
+            sut.last_first.set(false);
+            return sut;
+        }
+        if let Step::Ticked { at, step } = step {
+            sut.tick.set(Some(at));
+            sut = <Self as StateMachineTest>::apply(sut, model, *step);
+            sut.tick.set(None);
+            return sut;
+        }
+        if let Step::AtOnce(steps) = step {
+            let last = steps.len() - 1;
+            for (n, (step, model)) in steps.into_iter().zip(&model.trail).enumerate() {
+                sut.unheard = n < last || matches!(step, Step::Kill);
+                sut = <Self as StateMachineTest>::apply(sut, model, step);
+            }
+            return sut;
+        }
         if let Step::Burst(steps) = step {
             for (step, model) in steps.into_iter().zip(&model.trail) {
                 sut = <Self as StateMachineTest>::apply(sut, model, step);
@@ -5111,6 +5332,13 @@ impl StateMachineTest for EngineModel {
             Step::Undo | Step::UndoCutShort if model.answer != Answer::Pending && !placing => Some(sut.files_at_paths()),
             _ => None,
         };
+        // Held at a look of its tick while the files change.
+        let ticking = sut.tick.take().filter(|&at| {
+            let by_hand = step.by_hand();
+            sut.tick.set((!by_hand).then_some(at));
+            by_hand
+        });
+        let ticking = ticking.map(|at| sut.hold_tick(at));
         let answer = match &step {
             Step::Add { pack, paused } => {
                 let (source, destination) = match pack {
@@ -5327,7 +5555,9 @@ impl StateMachineTest for EngineModel {
                 super::trash::hold(&sut.gate, true);
                 Answer::None
             }
-            Step::Burst(_) => unreachable!("carried out step by step above"),
+            Step::Burst(_) | Step::Ticked { .. } | Step::LastFirst(_) | Step::AtOnce(_) => {
+                unreachable!("carried out step by step above")
+            }
             Step::ReleaseTrash => {
                 super::trash::hold(&sut.gate, false);
                 if sut.pending.is_empty() {
@@ -5420,7 +5650,10 @@ impl StateMachineTest for EngineModel {
             // After a regular tick, which keeps the notes of what librqbit may be writing, as the
             // model has them once a step settles: a crash then is as likely after one as before.
             Step::Kill => {
-                sut.land_all();
+                match std::mem::take(&mut sut.unheard) {
+                    true => sut.rt.block_on(sut.engine().tick(None)),
+                    false => sut.land_all(),
+                }
                 sut.kill();
                 Answer::None
             }
@@ -5442,6 +5675,10 @@ impl StateMachineTest for EngineModel {
                 Answer::None
             }
         };
+        if let Some((tick, gate)) = ticking {
+            drop(gate);
+            sut.rt.block_on(tick).expect("the tick");
+        }
         // Where each pack's files are now: a Place, its undo, an add afresh or an undo bringing a torrent back
         // changes it (#358).
         sut.placed = model.placed;
@@ -5462,6 +5699,9 @@ impl StateMachineTest for EngineModel {
             }
         }
         assert_eq!(answer, model.answer, "the answer to {step:?}");
+        if sut.unheard {
+            return sut;
+        }
         sut.published_is_current();
         // An answer's effect is in what clients read next: which torrents there are, at once.
         let listed: Vec<TorrentId> = sut.rt.block_on(sut.engine().listing()).iter().map(|t| t.id).collect();
@@ -5623,6 +5863,11 @@ fn the_same_steps_land_their_results_in_the_same_order() {
         Burst(vec![edit(0), edit(1), off(0), off(1)]),
         Selection { delete: true, ids: vec![0, 1] },
         Undo,
+        SetPriority { id: 0, file: 2, priority: Priority::Off },
+        SetPriority { id: 1, file: 2, priority: Priority::Off },
+        LastFirst(Box::new(AtOnce(vec![Edit { pack: 0, file: 2 }, Edit { pack: 1, file: 2 }]))),
+        Ticked { at: 1, step: Box::new(DeleteFile { pack: 0, file: 1 }) },
+        AtOnce(vec![Edit { pack: 1, file: 1 }, Kill]),
         Restart,
         HoldTrash,
         Delete(0),
@@ -5646,9 +5891,35 @@ fn the_same_steps_land_their_results_in_the_same_order() {
     });
     let kinds: BTreeSet<u8> = all[0].iter().map(|(kind, ..)| *kind).collect();
     assert!(kinds.len() > 3, "jobs of several kinds: {:?}", all[0]);
+    // `LastFirst`: the second torrent's read before the first's.
+    assert!(all[0].windows(2).any(|two| two == [(8, 1, 2), (8, 0, 2)]), "{:?}", all[0]);
     for other in &all {
         assert_eq!(*other, all[0]);
     }
+}
+
+/// A crash once a file set Off that changed is read, but before the engine heard (#1097). The start's Check
+/// decides (rule 10): it counts a file put back since as the torrent's, and while another file doesn't match,
+/// the one set Off isn't read again (rule 6). Heard, the one put back had nothing the torrent had, and the
+/// one edited was stubbed.
+#[test]
+fn a_crash_before_the_engine_heard_what_is_in_an_off_file_leaves_it_to_the_start() {
+    use Step::*;
+    let off = |file| SetPriority { id: 0, file, priority: Priority::Off };
+    replay(&[
+        Put { pack: 0, file: 2, what: OnDisk::Empty },
+        Add { pack: Some(0), paused: false },
+        off(2),
+        AtOnce(vec![PutBack { pack: 0, file: 2 }, Kill]),
+        Undo,
+    ]);
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Overwrite { pack: 0, file: 1 },
+        off(0),
+        off(2),
+        AtOnce(vec![Edit { pack: 0, file: 0 }, Edit { pack: 0, file: 2 }, Kill]),
+    ]);
 }
 
 /// #983 (`cc d9d40c5d…`): a file of the person's taken as it was at a Move's target (Use existing)
@@ -8968,19 +9239,20 @@ fn a_remove_deletes_a_stub_and_its_undo_checks_what_it_held() {
 /// then a file of the person's put at the Off file's path. The torrent is Missing files, so nothing is let
 /// go of: the Off file isn't stubbed, and the person's file shows on disk at its path. The engine let go of
 /// it when a size check saw its other files still there and the let-go's own look, just after, found the
-/// Off file gone; it looks at them again now. Failed on CI's runners only, under load (#969's probe:
-/// 2 of 4 loops of 150 replays, none with the fix).
+/// Off file gone; it looks at them again now. Here the folder moves at each look of a tick (#1097).
 #[test]
 fn an_off_file_gone_with_its_folder_is_missing_files_not_let_go() {
     use Step::*;
-    replay(&[
-        Add { pack: Some(1), paused: true },
-        Add { pack: Some(0), paused: false },
-        PutBack { pack: 1, file: 2 },
-        Check(1),
-        SetPriority { id: 0, file: 1, priority: Priority::Off },
-        Burst(vec![Relocate { pack: 1 }, Put { pack: 1, file: 1, what: OnDisk::Junk }, Move(0)]),
-    ]);
+    for at in 0..LOOKS {
+        replay(&[
+            Add { pack: Some(1), paused: true },
+            Add { pack: Some(0), paused: false },
+            PutBack { pack: 1, file: 2 },
+            Check(1),
+            SetPriority { id: 0, file: 1, priority: Priority::Off },
+            Burst(vec![Ticked { at, step: Box::new(Relocate { pack: 1 }) }, Put { pack: 1, file: 1, what: OnDisk::Junk }, Move(0)]),
+        ]);
+    }
 }
 
 /// Rule 6: a file set Off, edited and found not the torrent's, is stubbed with the piece of it that still
