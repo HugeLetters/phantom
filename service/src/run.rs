@@ -7,10 +7,9 @@
 //! requests that need the engine wait and the others are answered. While a torrent downloads it
 //! keeps the Mac awake, when the setting is on ([`awake`]).
 
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::IsTerminal;
 use std::num::NonZeroU16;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,11 +18,10 @@ use anyhow::{Result, bail};
 use proto::{Refusal, Request, Response, ServiceError, Setting};
 use settings_changes as rules;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
-use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
 
+use crate::platform::{self, socket};
 use crate::{awake, engine, lifetime, settings, streaming};
 use engine::{Destination, Engine, Failure};
 use lifetime::{Admit, Command, Do, Event, Needs, Observed, State};
@@ -294,7 +292,7 @@ async fn serve_until_stopped() -> Result<()> {
     let dir = proto::files::data_dir();
     fs::create_dir_all(&dir)?;
     // Only our user may reach the socket inside.
-    fs::set_permissions(&dir, Permissions::from_mode(0o700))?;
+    platform::make_private(&dir)?;
 
     let observed = |what| Event::Observed { what, at: Instant::now() };
     let mut state = State::Starting;
@@ -317,15 +315,14 @@ async fn serve_until_stopped() -> Result<()> {
     let awake = awake::KeepAwake::start(settings.keep_awake);
 
     // Before the socket is bound: a client may tell the service to quit (SIGTERM) as soon as it's
-    // on the socket, and a signal before these would end it unhandled, without its stop.
-    let mut sigterm = signal(SignalKind::terminate())?;
-    let mut sigint = signal(SignalKind::interrupt())?;
+    // on the socket, and a signal before this would end it unhandled, without its stop.
+    let mut quit = platform::Quit::watch()?;
     // Before the engine starts, which waits on the disk (the records' commits, each flushed to
     // it): a client that started this service is answered at once, and its requests wait for
     // the engine as they do while it restarts (#746).
     let socket = proto::files::socket_path();
     let _ = fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket)?;
+    let listener = socket::Listener::bind(&socket)?;
     info!(socket = %socket.display(), pid = std::process::id(), "service listening");
 
     let (events, mut inbox) = mpsc::unbounded_channel();
@@ -357,7 +354,7 @@ async fn serve_until_stopped() -> Result<()> {
     while state != State::Exiting {
         let event = match lifetime::next(&state) {
             Some(Do::StopEngine) => {
-                service.stop_engine(&socket, Patience::SHUTDOWN, every(LOOK_EVERY), || crate::platform::exit_now(1)).await;
+                service.stop_engine(&socket, Patience::SHUTDOWN, every(LOOK_EVERY), || platform::exit_now(1)).await;
                 observed(Observed::EngineStopped)
             }
             // Meanwhile `serve` tasks read the published state: they answer what needs no engine,
@@ -373,8 +370,7 @@ async fn serve_until_stopped() -> Result<()> {
                 tokio::select! {
                     Some(event) = inbox.recv() => event,
                     _ = due => observed(Observed::Tick),
-                    _ = sigterm.recv() => { info!("SIGTERM"); Event::Command(Command::Shutdown) }
-                    _ = sigint.recv() => { info!("SIGINT"); Event::Command(Command::Shutdown) }
+                    how = quit.asked() => { info!("{how}"); Event::Command(Command::Shutdown) }
                 }
             }
         };
@@ -583,7 +579,7 @@ async fn acquire_lock(path: PathBuf) -> Result<Option<File>> {
     }
 }
 
-async fn accept(listener: UnixListener, service: Arc<Service>) {
+async fn accept(listener: socket::Listener, service: Arc<Service>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
@@ -594,7 +590,7 @@ async fn accept(listener: UnixListener, service: Arc<Service>) {
     }
 }
 
-async fn serve(stream: UnixStream, service: Arc<Service>) {
+async fn serve(stream: socket::Stream, service: Arc<Service>) {
     service.observe(Observed::Opened);
     if let Err(e) = serve_requests(stream, &service).await {
         warn!(error = %e, "client connection failed");
@@ -618,7 +614,7 @@ fn request_name(request: &Request) -> String {
     }
 }
 
-async fn serve_requests(stream: UnixStream, service: &Arc<Service>) -> Result<()> {
+async fn serve_requests(stream: socket::Stream, service: &Arc<Service>) -> Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut lines = BufReader::new(reader).lines();
     while let Some(line) = lines.next_line().await? {
@@ -663,7 +659,7 @@ async fn serve_requests(stream: UnixStream, service: &Arc<Service>) -> Result<()
 }
 
 /// Sends `out` as one line.
-async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, out: &Response) -> Result<()> {
+async fn send(writer: &mut socket::WriteHalf, out: &Response) -> Result<()> {
     let mut line = serde_json::to_vec(out)?;
     line.push(b'\n');
     Ok(writer.write_all(&line).await?)
@@ -676,8 +672,8 @@ async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, out: &Response) -> 
 /// stops: there's no room left on its socket to tell it. Across a restart of the engine it waits
 /// for the new one, then sends its first snapshot at once: a new epoch.
 async fn stream_snapshots(
-    mut lines: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
-    mut writer: tokio::net::unix::OwnedWriteHalf,
+    mut lines: tokio::io::Lines<BufReader<socket::ReadHalf>>,
+    mut writer: socket::WriteHalf,
     service: &Service,
     mut watching: Vec<proto::TorrentId>,
 ) -> Result<()> {
@@ -1405,7 +1401,7 @@ mod stop_tests {
     async fn a_hello_while_stopping_is_answered_with_how_far_the_stop_has_got() {
         let dir = tempfile::tempdir().unwrap();
         let service = set_tests::service(dir.path(), State::Stopping, None);
-        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (ours, theirs) = socket::Stream::pair().unwrap();
         let serving = tokio::spawn({
             let service = service.clone();
             async move { serve_requests(theirs, &service).await }
@@ -1430,7 +1426,7 @@ mod stop_tests {
         serving.await.unwrap().unwrap();
     }
 
-    async fn send_request(writer: &mut tokio::net::unix::OwnedWriteHalf, request: &Request) {
+    async fn send_request(writer: &mut socket::WriteHalf, request: &Request) {
         let mut line = serde_json::to_vec(request).unwrap();
         line.push(b'\n');
         writer.write_all(&line).await.unwrap();
