@@ -9,12 +9,12 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus eleven commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `stream-fixes` (on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `52d2ed3605ae5921f7cfcd93d062ce3a11f24a4f`. The root `Cargo.toml`
+librqbit **9.1.0** plus twelve commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `limits-on-tokio` (on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
+`session-stop-waits`), rev `f5844dd22595ba3cb872240af236ccf52870ed23`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`; `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and eleven commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and twelve commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 **Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `4111daa1`): upstream's
@@ -80,8 +80,16 @@ user's OK. **Drop each** when upstream fixes it.
 - **A read with the state unlocked** (`52d2ed36`): upstream reads the disk under the torrent's state lock, so a disk
   slow to answer held up a pause, and then `stats()`. Found by the oracle.
 
+**A speed limit waits on tokio's timer** (#933, `f5844dd2`): upstream asks `governor` for every 16 KiB
+chunk's bytes. It sleeps on `futures-timer`'s own thread, and wakes all that wait at once for one to go
+([footprint](footprint.md), finding 6). In the fork's token bucket (`limits.rs`), once it runs out, they
+queue behind one tokio timer, so peers take turns. The same as before: a burst of one second, and a full
+bucket each time a limit is set. A changed limit reaches what already waits too, and one below a chunk a
+second is slow rather than an error. Not offered upstream; that needs the user's OK. **Drop it** when
+upstream waits on tokio.
+
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/2806ab2/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/f5844dd/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -258,8 +266,9 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   a fixed identifier, so its Allow is its own, listed as "phantom-service"
   ([launch-agent.md](launch-agent.md#disclaimed-spawn), #818).
 - **Speed limits swap at once through the session's limiter**, no restart (`Engine::set_limits`,
-  `engine/mod.rs`, #124). The options exist (`session.rs:145`, `:291`); that a swap is immediate is
-  **unverified**.
+  `engine/mod.rs`, #124), for what already waits too (the fork, `limits.rs`). Downloading, the limit
+  holds back the *requests* for chunks, so what was asked for before still arrives; uploading, the chunks
+  themselves, one queue per torrent.
 
 ## Shutdown
 
@@ -299,6 +308,7 @@ Each is described above; this is the list to scan, with what removes it.
 | ids come from saved torrents | `preferred_id` from Phantom's ids | not expected |
 | a sampled piece that doesn't match is kept | the fork checks in full; a resume notes nothing | upstream treats a mismatch as broken |
 | `<info hash>.torrent` written in place, an add cut short leaves it empty | the fork writes it atomically | upstream does |
+| a speed limit waits on a thread of its own, all waiters racing | the fork queues them on tokio's timer | upstream waits on tokio |
 | each torrent's speed sampled every 100 ms, idle or not | the fork waits while the counters can't move | upstream stops sampling idle torrents |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
@@ -313,6 +323,6 @@ Each is described above; this is the list to scan, with what removes it.
 ## Upstream reports
 
 Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9) and the streaming faults (#126) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
+sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126) and the speed limit's timer (#933) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
 for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
 user's approval.
