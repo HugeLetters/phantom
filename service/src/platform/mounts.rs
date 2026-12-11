@@ -5,7 +5,7 @@
 //! folder may stay, an empty one of the disk above it, and looks like any other: Phantom would take it for
 //! the drive with everything gone, and download into it. So a mount point is told by name too:
 //!
-//! - one `/etc/fstab` or a systemd unit names
+//! - one `/etc/fstab` or an enabled systemd unit names
 //! - `/run/media/<user>/<name>` and `/media/<user>/<name>`, where desktops mount what's plugged in
 //!
 //! One mounted by hand and named nowhere is known only while it's mounted. The disk with the home folder
@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{Read, Seek};
+use std::io::{self, Read, Seek};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
@@ -24,15 +24,15 @@ use super::Drive;
 
 /// Where the drive `path` is on is mounted, or would be; `None` if it's on none. Asks nothing of the drive.
 pub fn drive_at(path: &Path) -> Option<PathBuf> {
-    let table = table(path);
-    table.drive(&resolved(path, |at| table.mounted.contains(at))).map(|(at, _)| at.to_owned())
+    let table = table(path)?;
+    table.drive(&table.untouched(path, read_link)).map(|(at, _)| at.to_owned())
 }
 
 /// The drive `path` is on. Follows the path's links, so it may ask the drive.
 pub fn drive(path: &Path) -> Option<Drive> {
-    let path_there = resolved(path, |_| false);
-    let table = table(path);
-    let (at, connected) = table.drive(&path_there)?;
+    let real = resolved(path, |_| false, read_link);
+    let table = table(path)?;
+    let (at, connected) = table.drive(&real)?;
     Some(Drive { name: at.file_name()?.to_string_lossy().into_owned(), connected })
 }
 
@@ -55,24 +55,36 @@ impl Table {
         (!system).then(|| (at, self.mounted.contains(at)))
     }
 
-    /// Whether `at` is where a desktop mounts what's plugged in. `/media/<name>` isn't one: it may be a
-    /// plain folder of the user's.
+    /// Whether `at` is where a desktop mounts what's plugged in, not a folder of a drive mounted further up.
+    /// `/media/<name>` isn't one: it may be a plain folder of the user's.
     fn plugged(&self, at: &Path) -> bool {
         let Some(users) = at.parent() else { return false };
-        users.parent() == Some(Path::new("/run/media")) || self.user.as_ref().is_some_and(|user| users == Path::new("/media").join(user))
+        let mut above = users.ancestors().take_while(|a| *a != Path::new("/") && *a != Path::new("/run"));
+        (users.parent() == Some(Path::new("/run/media")) || self.user.as_ref().is_some_and(|user| users == Path::new("/media").join(user)))
+            && above.all(|a| !self.mounted.contains(a) && !self.named.contains(a))
+    }
+
+    /// `path` with its links followed as far as the disk `/` is on has them: nothing mounted on it is asked.
+    fn untouched(&self, path: &Path, link: impl Fn(&Path) -> Option<PathBuf>) -> PathBuf {
+        resolved(path, |at| at.parent().is_some() && self.mounted.contains(at), link)
     }
 
     /// As `mountinfo` has it now, with the rest read again.
-    fn read(mountinfo: &[u8]) -> Self {
-        let mounted: BTreeSet<PathBuf> = mount_points(mountinfo).collect();
-        let on_root = |path: PathBuf| resolved(&path, |at| mounted.contains(at));
-        let fstab = std::fs::read("/etc/fstab").unwrap_or_default();
-        let units =
-            std::fs::read_dir("/etc/systemd/system").into_iter().flatten().flatten().filter_map(|unit| mounted_by(&unit.file_name()));
-        let named = named_in(&fstab).chain(units).map(on_root).collect();
-        let user = ["USER", "LOGNAME"].into_iter().find_map(std::env::var_os).filter(|user| !user.is_empty());
-        let home = std::env::var_os("HOME").map(|home| on_root(home.into()));
-        Self { mounted, named, user, home }
+    fn read(mountinfo: &[u8]) -> io::Result<Self> {
+        let mut table = Self { mounted: mount_points(mountinfo).collect(), ..Self::default() };
+        let fstab = none_if_gone(std::fs::read("/etc/fstab"))?.unwrap_or_default();
+        let units = enabled(Path::new("/etc/systemd/system"))?;
+        table.named = named_in(&fstab).chain(units).map(|at| table.untouched(&at, read_link)).collect();
+        table.user = ["USER", "LOGNAME"].into_iter().find_map(std::env::var_os).filter(|user| !user.is_empty());
+        table.home = std::env::var_os("HOME").map(|home| table.untouched(Path::new(&home), read_link));
+        Ok(table)
+    }
+}
+
+fn none_if_gone<T>(read: io::Result<T>) -> io::Result<Option<T>> {
+    match read {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        read => read.map(Some),
     }
 }
 
@@ -100,6 +112,21 @@ fn unescaped(field: &[u8]) -> PathBuf {
     OsString::from_vec(bytes).into()
 }
 
+/// Where the systemd units in `units` mount that are enabled: those a `.wants` or `.requires` folder there
+/// links. One only lying there may be masked, or never used.
+fn enabled(units: &Path) -> io::Result<Vec<PathBuf>> {
+    let names = |folder: &Path| -> io::Result<Vec<OsString>> {
+        none_if_gone(std::fs::read_dir(folder))?.into_iter().flatten().map(|entry| Ok(entry?.file_name())).collect()
+    };
+    let mut mounts = Vec::new();
+    for folder in names(units)?.into_iter().map(|name| units.join(name)) {
+        if folder.extension().is_some_and(|e| e == "wants" || e == "requires") {
+            mounts.extend(names(&folder)?.iter().filter_map(|unit| mounted_by(unit)));
+        }
+    }
+    Ok(mounts)
+}
+
 /// Where the systemd unit `name` mounts, which its name says: `mnt-my\x2dnas.mount` is `/mnt/my-nas`.
 fn mounted_by(name: &OsStr) -> Option<PathBuf> {
     let name = name.as_bytes();
@@ -113,8 +140,8 @@ fn mounted_by(name: &OsStr) -> Option<PathBuf> {
     Some(OsString::from_vec(bytes).into())
 }
 
-/// `path` with the links on it followed, but none from `stop` on, which isn't looked at.
-fn resolved(path: &Path, stop: impl Fn(&Path) -> bool) -> PathBuf {
+/// `path` with the links on it followed, as `link` reads one, but none from `stop` on, which isn't looked at.
+fn resolved(path: &Path, stop: impl Fn(&Path) -> bool, link: impl Fn(&Path) -> Option<PathBuf>) -> PathBuf {
     let parts = |path: &Path| path.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
     let mut left = parts(path);
     let mut at = PathBuf::new();
@@ -127,8 +154,8 @@ fn resolved(path: &Path, stop: impl Fn(&Path) -> bool) -> PathBuf {
             continue;
         }
         let here = at.join(part);
-        stopped |= stop(&here);
-        match std::fs::read_link(&here).ok().filter(|_| !stopped && links > 0) {
+        stopped = stopped || stop(&here);
+        match Some(&here).filter(|_| !stopped && links > 0).and_then(|here| link(here)) {
             Some(to) => {
                 links -= 1;
                 // An absolute link starts from its own `/`, which `join` keeps.
@@ -140,32 +167,36 @@ fn resolved(path: &Path, stop: impl Fn(&Path) -> bool) -> PathBuf {
     at
 }
 
-/// The table now. The kernel says when its list changed (a poll of it), so it's read again only then.
-fn look() -> Arc<Table> {
-    static LAST: Mutex<Option<(File, Arc<Table>)>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
-    if let Some((list, table)) = &*last
-        && !changed(list)
-    {
-        return table.clone();
-    }
-    let mut read = || {
-        // Opened, or asked whether it changed, before it's read: a change meanwhile is the next one.
-        let mut list = match last.take() {
-            Some((list, _)) => list,
-            None => File::open("/proc/self/mountinfo")?,
-        };
-        let mut lines = Vec::new();
-        list.rewind()?;
-        list.read_to_end(&mut lines)?;
-        std::io::Result::Ok((list, Arc::new(Table::read(&lines))))
-    };
-    // With no list, no drive is known rather than every named one taken for unplugged.
-    let Ok((list, table)) = read() else { return Arc::default() };
-    *last = Some((list, table.clone()));
-    table
+fn read_link(at: &Path) -> Option<PathBuf> {
+    std::fs::read_link(at).ok()
 }
 
+/// The table now, `None` if it can't be read. The kernel says when its list changed (a poll of it), so it's read
+/// again only then.
+fn look() -> Option<Arc<Table>> {
+    static LAST: Mutex<Last> = Mutex::new(Last { list: None, table: None });
+    struct Last {
+        list: Option<File>,
+        table: Option<Arc<Table>>,
+    }
+    let mut last = LAST.lock().unwrap();
+    if last.list.as_ref().is_none_or(changed) {
+        // Opened, or asked whether it changed, before it's read: a change meanwhile is the next one.
+        let list = last.list.take();
+        let read = || {
+            let mut list = list.map_or_else(|| File::open("/proc/self/mountinfo"), Ok)?;
+            let mut lines = Vec::new();
+            list.rewind()?;
+            list.read_to_end(&mut lines)?;
+            io::Result::Ok((list, Table::read(&lines)?))
+        };
+        // One that fails (no file can be opened just now) leaves the last table, and is tried again next time.
+        if let Ok((list, table)) = read() {
+            *last = Last { list: Some(list), table: Some(Arc::new(table)) };
+        }
+    }
+    last.table.clone()
+}
 /// Whether what's mounted changed since `mountinfo` was opened or last asked.
 fn changed(mountinfo: &File) -> bool {
     let mut poll = libc::pollfd { fd: mountinfo.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
@@ -174,15 +205,15 @@ fn changed(mountinfo: &File) -> bool {
 }
 
 #[cfg(not(test))]
-fn table(_path: &Path) -> Arc<Table> {
+fn table(_path: &Path) -> Option<Arc<Table>> {
     look()
 }
 
 /// What's [`pretend`]ed under, never this machine's own: `/tmp` is a mount on some.
 #[cfg(test)]
-fn table(path: &Path) -> Arc<Table> {
+fn table(path: &Path) -> Option<Arc<Table>> {
     let pretended = PRETENDED.lock().unwrap();
-    pretended.iter().find(|(under, _)| path.starts_with(under)).map(|(_, table)| table.clone()).unwrap_or_default()
+    Some(pretended.iter().find(|(under, _)| path.starts_with(under)).map(|(_, table)| table.clone()).unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -203,7 +234,8 @@ impl Pretend {
     /// What's mounted under it, and what's named to be.
     pub fn set(&self, mounted: &[&Path], named: &[&Path]) {
         let set = |paths: &[&Path]| paths.iter().map(|p| p.to_path_buf()).collect();
-        let table = Table { mounted: set(mounted), named: set(named), user: Some("me".into()), home: None };
+        let mounted = [&[Path::new("/")], mounted].concat();
+        let table = Table { mounted: set(&mounted), named: set(named), user: Some("me".into()), home: None };
         let mut pretended = PRETENDED.lock().unwrap();
         pretended.retain(|(under, _)| *under != self.0);
         pretended.push((self.0.clone(), Arc::new(table)));
@@ -228,7 +260,7 @@ mod tests {
     #[test]
     fn a_path_is_on_the_drive_at_the_mount_point_nearest_above_it_connected_while_mounted() {
         let table = Table {
-            mounted: paths(&["/", "/home", "/run", "/mnt/nas", "/mnt/nas/inner", "/run/media/me/Films", "/media/stick"])
+            mounted: paths(&["/", "/home", "/run", "/mnt/nas", "/mnt/nas/inner", "/run/media/me/Films", "/run/media/you", "/media/stick"])
                 .into_iter()
                 .collect(),
             named: paths(&["/", "/home", "/mnt/nas", "/mnt/backup", "/mnt/nas/off"]).into_iter().collect(),
@@ -252,10 +284,24 @@ mod tests {
             ("/media/stick/a", Some(("/media/stick", true))),
             // May be plain folders.
             ("/media/plain/a", None),
+            // A folder on a drive mounted at what's else a folder of drives.
+            ("/run/media/you/Music/a", Some(("/run/media/you", true))),
             ("/media/me", None),
         ] {
             assert_eq!(table.drive(Path::new(path)), drive.map(|(at, connected)| (Path::new(at), connected)), "{path}");
         }
+    }
+
+    /// The unit's link in `local-fs.target.wants` enables it. `tmp.mount` is often masked: there's never a drive there.
+    #[test]
+    fn a_systemd_unit_names_its_mount_point_once_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let wants = dir.path().join("local-fs.target.wants");
+        std::fs::create_dir(&wants).unwrap();
+        for at in [dir.path().join("tmp.mount"), dir.path().join("mnt-off.mount"), wants.join("mnt-nas.mount"), wants.join("a.service")] {
+            std::os::unix::fs::symlink("/dev/null", at).unwrap();
+        }
+        assert_eq!(enabled(dir.path()).unwrap(), paths(&["/mnt/nas"]));
     }
 
     #[test]
@@ -275,10 +321,22 @@ mod tests {
         }
     }
 
-    /// `/mnt` is a link on some systems, and the kernel lists a mount where the links lead. A link past a mount
-    /// point isn't read: that would ask the drive.
+    /// A drive that doesn't answer would hold up whoever so much as reads a link on it, at its mount point too.
     #[test]
-    fn links_lead_to_the_drive_and_none_on_it_is_looked_at_to_tell_it() {
+    fn nothing_on_a_drive_is_looked_at_to_tell_which_it_is() {
+        let table = Table { mounted: paths(&["/", "/mnt/nas"]).into_iter().collect(), ..Table::default() };
+        let looked = std::cell::RefCell::new(Vec::new());
+        let link = |at: &Path| {
+            looked.borrow_mut().push(at.to_owned());
+            (at == Path::new("/films")).then(|| "/mnt/nas/films".into())
+        };
+        assert_eq!(table.untouched(Path::new("/films/a"), link), Path::new("/mnt/nas/films/a"));
+        assert_eq!(looked.into_inner(), paths(&["/", "/films", "/", "/mnt"]));
+    }
+
+    /// `/mnt` is a link on some systems, and the kernel lists a mount where the links lead.
+    #[test]
+    fn links_lead_to_the_drive() {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path().canonicalize().unwrap();
         let (mnt, real) = (dir.join("mnt"), dir.join("real"));
@@ -305,7 +363,8 @@ mod tests {
     #[test]
     fn this_machines_mounts_are_read() {
         for _ in 0..2 {
-            assert!(look().mounted.contains(Path::new("/proc")), "{:?}", look());
+            let table = look().expect("read");
+            assert!(table.mounted.contains(Path::new("/proc")), "{table:?}");
         }
     }
 }
