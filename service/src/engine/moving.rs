@@ -341,25 +341,76 @@ pub fn plan(
     Plan { from: from.to_owned(), to: to.to_owned(), staging, renames, within, items: items.collect() }
 }
 
-/// Where a folder is ([`folder_place`]).
-pub type Place = (Option<Ino>, String);
-
-/// Where the folder `path` is: its inode if it's on disk, else its nearest ancestor on disk's and the
-/// rest folded as `at_name` folds a name (Unicode composed, lower case), so the same place in
-/// another spelling is the same.
-pub fn folder_place(path: &Path) -> Place {
-    let folded = |p: &Path| normalized(&p.to_string_lossy().to_lowercase());
-    match path.ancestors().find_map(|a| folder(a).map(|i| (a, i))) {
-        Some((near, ino)) => (Some(ino), folded(path.strip_prefix(near).unwrap_or(path))),
-        None => (None, folded(path)),
+/// Whether the drive tells `a.txt` from `A.txt`, asked of it: whether `path`, which is there, isn't found
+/// by its name with each letter's case swapped. `None`: not there, or a name with no letter to swap.
+pub fn tells_cases(path: &Path) -> Option<bool> {
+    super::drives::stalls(path);
+    let name = path.file_name()?.to_str()?;
+    let swap = |c: char| if c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() };
+    let swapped: String = name.chars().map(swap).collect();
+    if swapped == name {
+        return None;
     }
+    let there = ino(path)?;
+    match fs::symlink_metadata(path.with_file_name(swapped)) {
+        Ok(other) => Some(Ino::of(&other) != there),
+        Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then_some(true),
+    }
+}
+
+/// [`tells_cases`], asked of what's in `folder`; not, with nothing in it to ask about.
+pub fn tells_cases_in(folder: &Path) -> bool {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.into_iter().find_map(|e| tells_cases(&e.path())).unwrap_or(false)
+}
+
+/// `path` as a drive that does, or doesn't, tell cases apart compares it.
+pub fn folded(path: &Path, tells_cases: bool) -> String {
+    let path = path.to_string_lossy();
+    normalized(&if tells_cases { path.into_owned() } else { path.to_lowercase() })
+}
+
+/// Where a folder is ([`folder_place`]): its nearest folder on disk, and the path from there, as a drive
+/// that tells cases apart compares it and as one that doesn't. The same place in another spelling
+/// [is](Place::is) the same.
+#[derive(Debug, Clone)]
+pub struct Place {
+    near: PathBuf,
+    /// Which folder `near` is, and the rest as a drive that tells no case apart compares it: the same for two
+    /// places that may be one.
+    pub key: (Option<Ino>, String),
+    rest: String,
+}
+
+impl Place {
+    /// Whether `other` is the same place: the drive is asked only where they differ by case.
+    pub fn is(&self, other: &Place) -> bool {
+        self.key == other.key && (self.rest == other.rest || !tells_cases_in(&self.near))
+    }
+
+    /// The file `name` in this folder.
+    fn file(&self, name: &std::ffi::OsStr) -> Place {
+        let joined = |rest: &str, tells_cases| format!("{rest}/{}", folded(Path::new(name), tells_cases));
+        Place { near: self.near.clone(), key: (self.key.0, joined(&self.key.1, false)), rest: joined(&self.rest, true) }
+    }
+}
+
+/// Where the folder `path` is: told by its inode if it's on disk, else by its nearest ancestor on disk's
+/// and the rest.
+pub fn folder_place(path: &Path) -> Place {
+    let (near, ino) = match path.ancestors().find_map(|a| folder(a).map(|i| (a, i))) {
+        Some((near, ino)) => (near, Some(ino)),
+        None => (Path::new(""), None),
+    };
+    let rest = path.strip_prefix(near).unwrap_or(path);
+    Place { near: near.to_owned(), key: (ino, folded(rest, false)), rest: folded(rest, true) }
 }
 
 /// The first of `files`' paths in `to` (each with its path inside the destination) that is one of
 /// `others`' (other torrents' files, wherever they are, each with whose it is, which it's returned
 /// with), or whose file is one of theirs: the same
 /// file on disk however it's reached (a hard link of it, another case), and the same path however
-/// its folders are reached (a link, another case), though nothing is at it now (its files deleted
+/// its folders are reached (a link, another case the drive doesn't tell apart), though nothing is at it now (its files deleted
 /// by hand, turned back on they'd be made there). A link at their path isn't followed (#306). A
 /// torrent's Move never replaces, nor takes as its own, a file another torrent has (#270): the
 /// clash's answer can't tell, as one taken over with Use existing stays as it was.
@@ -373,14 +424,13 @@ pub fn anothers<T: std::marker::Copy>(
     let mut parents: BTreeMap<PathBuf, Place> = BTreeMap::new();
     let mut spelled = |path: &Path| {
         let parent = path.parent().unwrap_or(path).to_owned();
-        let folder = parents.entry(parent.clone()).or_insert_with(|| folder_place(&parent)).clone();
-        (folder, path.file_name().map(|n| normalized(&n.to_string_lossy().to_lowercase())))
+        parents.entry(parent.clone()).or_insert_with(|| folder_place(&parent)).file(path.file_name().unwrap_or_default())
     };
     let theirs: Vec<_> = others.iter().map(|p| spelled(p)).collect();
     let news: Vec<PathBuf> = files.iter().map(|(_, path)| to.join(path)).collect();
     if let Some((new, at)) = news.iter().find_map(|new| {
         let new_spelled = spelled(new);
-        theirs.iter().position(|t| *t == new_spelled).map(|at| (new, at))
+        theirs.iter().position(|t| t.is(&new_spelled)).map(|at| (new, at))
     }) {
         return Some((new.clone(), tagged[at].0));
     }

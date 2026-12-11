@@ -12,7 +12,7 @@ use super::letgo::{engine_counting, saved_pieces};
 use super::moving::{PER_FILE, bytes_in, many_pieces, moved};
 use super::*;
 
-fn rename(name: &str) -> TorrentCommand {
+pub(super) fn rename(name: &str) -> TorrentCommand {
     TorrentCommand::Rename { name: FileName::new(name).unwrap(), clash: None }
 }
 
@@ -199,9 +199,11 @@ async fn a_name_taken_on_disk_or_by_another_torrent_is_refused_and_nothing_moves
             "{name}: {why:?}"
         );
     }
-    let why = refusal(engine.command(id, rename("theirs")).await);
-    let path = AbsolutePath::new(downloads.join("theirs")).unwrap();
-    assert_eq!(why, (id, TorrentRefusal::NameOfAnother { path, other: "Theirs".into() }), "another torrent's, in any case");
+    if !tells_cases(dir.path()) {
+        let why = refusal(engine.command(id, rename("theirs")).await);
+        let path = AbsolutePath::new(downloads.join("theirs")).unwrap();
+        assert_eq!(why, (id, TorrentRefusal::NameOfAnother { path, other: "Theirs".into() }), "another torrent's, in any case");
+    }
     assert_eq!(bytes_in(&downloads.join("pack")), before, "nothing moved");
     assert_eq!(std::fs::read(downloads.join("A file")).unwrap(), b"mine", "nothing written over");
     assert!(bytes_in(&elsewhere).is_empty() && !dir.path().join("nowhere").exists(), "no link followed");

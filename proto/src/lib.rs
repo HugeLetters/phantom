@@ -207,7 +207,8 @@ pub enum TorrentCommand {
     /// [`TorrentRefusal::Clash`] unless `clash` answers it. Refused with [`TorrentRefusal::NotPlaced`]
     /// for a torrent of one file, or when two of its files would share a path or one would be on
     /// another's way, now or after; with [`TorrentRefusal::OnlyCase`] or
-    /// [`TorrentRefusal::OnlyNormalization`] for a file's own path in another spelling. A file sent to
+    /// [`TorrentRefusal::OnlyNormalization`] for a file's own path in another spelling, on a drive that
+    /// takes both for the same name. A file sent to
     /// the path it has does nothing. On the undo stack: an `Undo` places them back, asking no clash.
     PlaceFiles {
         to: BTreeMap<usize, FilePath>,
@@ -1826,6 +1827,10 @@ pub struct Details {
     /// Where the torrent is on disk: the file itself for a single-file torrent, the torrent's
     /// folder otherwise. It may not exist yet.
     pub location: AbsolutePath,
+    /// The drive it's on tells `a.txt` from `A.txt`, so they're two names (#1157): not while the
+    /// service knows of none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tells_cases: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -2047,7 +2052,7 @@ mod tests {
             actions: Actions::default(),
         };
         let failed = Status::Error { failure: TorrentFailure::FetchFailed { detail: "no peers".into() } };
-        let details = Details { id: 1, files: Vec::new(), location: AbsolutePath::new("/d/a").unwrap() };
+        let details = Details { id: 1, files: Vec::new(), location: AbsolutePath::new("/d/a").unwrap(), tells_cases: false };
         let snapshot = Snapshot {
             torrents: vec![torrent(1, Status::Paused), torrent(2, Status::FetchingInfo), torrent(3, failed), torrent(4, Status::Paused)],
             details: vec![details.clone()],

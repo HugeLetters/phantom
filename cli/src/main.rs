@@ -932,7 +932,12 @@ mod place_tests {
             mismatched: false,
             on_disk: true,
         };
-        Details { id: 3, files: vec![file(0, "e01.mkv"), file(1, "S1/e02.mkv")], location: proto::AbsolutePath::new("/d/Show").unwrap() }
+        Details {
+            id: 3,
+            files: vec![file(0, "e01.mkv"), file(1, "S1/e02.mkv")],
+            location: proto::AbsolutePath::new("/d/Show").unwrap(),
+            tells_cases: false,
+        }
     }
 
     fn at(places: &[(usize, &str)]) -> std::collections::BTreeMap<usize, FilePath> {

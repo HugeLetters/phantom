@@ -766,8 +766,10 @@ fn names_open(s: &mut Phantom, id: TorrentId, place: &Place, clashing: &[Absolut
     };
     let mut indices = BTreeSet::new();
     for found in clashing {
-        // The longest path it ends with: `S1/b.bin` over `b.bin`.
-        let own = place.to.iter().filter(|(_, path)| ends(found, &path.to_path_buf())).max_by_key(|(_, path)| path.parts().count());
+        // The longest path it ends with: `S1/b.bin` over `b.bin`; of two in another case, the one spelled so.
+        let spelled = |path: &FilePath| found.ends_with(path.to_path_buf());
+        let own = place.to.iter().filter(|(_, path)| ends(found, &path.to_path_buf()));
+        let own = own.max_by_key(|(_, path)| (path.parts().count(), spelled(path)));
         indices.extend(own.map(|(i, _)| *i));
     }
     let mut fields = Vec::new();
@@ -816,9 +818,10 @@ pub fn submit_names(s: &mut Phantom) {
         }
     }
     if refuse.is_none() {
-        let files = s.pane.details.as_ref().filter(|d| d.id == id).map(|d| d.files.as_slice()).unwrap_or_default();
-        if let Err((index, why)) = placing::check_at(files, &to) {
-            let folded = |p: &FilePath| p.as_str().to_lowercase();
+        let details = s.pane.details.as_ref().filter(|d| d.id == id);
+        let (files, tells_cases) = details.map(|d| (d.files.as_slice(), d.tells_cases)).unwrap_or_default();
+        if let Err((index, why)) = placing::check_at(files, &to, tells_cases) {
+            let folded = |p: &FilePath| if tells_cases { p.to_string() } else { p.as_str().to_lowercase() };
             let at = names
                 .fields
                 .iter()

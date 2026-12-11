@@ -1441,7 +1441,8 @@ impl MemoryService {
                 File { missing: gone, mismatched, progress_bytes, on_disk: self.there(id, f.index), ..f.clone() }
             })
             .collect();
-        Some(Details { id, files, location: self.location(t)? })
+        // Its drive tells no case apart.
+        Some(Details { id, files, location: self.location(t)?, tells_cases: false })
     }
 
     /// A pretend URL to stream file `file` of torrent `id` from, where the service gives one.

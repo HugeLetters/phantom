@@ -168,8 +168,8 @@ async fn a_place_moves_files_in_their_folder_keeps_what_they_had_and_undoes_back
 }
 
 /// Each refusal before anything moves: a torrent of one file; onto another file's path, in a swap, or
-/// where a folder on another's way is; its own path in another case (on every drive). Nothing moves, nothing is on the
-/// stack. A file sent where it is does nothing.
+/// where a folder on another's way is; its own path in another case, where the drive doesn't tell them
+/// apart. Nothing moves, nothing is on the stack. A file sent where it is does nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_place_that_would_make_two_files_meet_is_refused_and_nothing_moves() {
     let dir = temp();
@@ -187,9 +187,10 @@ async fn a_place_that_would_make_two_files_meet_is_refused_and_nothing_moves() {
         let (who, why) = refusal(engine.command(id, to.clone()).await);
         assert!(who == id && matches!(&why, TorrentRefusal::NotPlaced { why, .. } if *why == want), "{to:?}: {why:?}");
     }
-    // On every drive: a case-only rename of a file is refused, as Finder's drives ignore case.
-    let (_, why) = refusal(engine.command(id, place(&[(b, "B.bin")])).await);
-    assert_eq!(why, TorrentRefusal::OnlyCase);
+    if !tells_cases(dir.path()) {
+        let (_, why) = refusal(engine.command(id, place(&[(b, "B.bin")])).await);
+        assert_eq!(why, TorrentRefusal::OnlyCase);
+    }
     engine.command(id, place(&[(b, "b.bin")])).await.unwrap();
     assert_eq!(super::moving::bytes_in(&pack), before, "nothing moved");
     assert!(super::stack(&engine).await.is_empty(), "nothing to undo");
@@ -198,6 +199,59 @@ async fn a_place_that_would_make_two_files_meet_is_refused_and_nothing_moves() {
     wait_for(&engine, one, Status::Seeding).await;
     let (_, why) = refusal(engine.command(one, place(&[(0, "x/one.bin")])).await);
     assert!(matches!(why, TorrentRefusal::NotPlaced { why: proto::NotPlaced::OneFile, .. }), "{why:?}");
+    engine.stop().await;
+}
+
+/// #1157: on a drive that tells cases apart (Linux's, or a Mac's made so), a file takes its own name in another
+/// case, and back; the client knows it may. A torrent whose folder differs from another's only by case isn't in
+/// its way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_that_tells_cases_apart_takes_a_name_in_another_case() {
+    let dir = temp();
+    #[cfg(target_os = "macos")]
+    let disk = super::SmallDisk::of(dir.path(), "64m", "Case-sensitive APFS");
+    #[cfg(target_os = "macos")]
+    let dir = disk.mount.as_path();
+    #[cfg(not(target_os = "macos"))]
+    let dir = dir.path();
+    if !tells_cases(dir) {
+        return;
+    }
+    let engine = engine(dir).await;
+    let (id, b, c) = seeding(&engine, dir).await;
+    let pack = dir.join("downloads/pack");
+    assert!(engine.details(id).await.unwrap().tells_cases);
+    let own = std::fs::read(pack.join("b.bin")).unwrap();
+    let free = engine.free_places(id, [(b, FilePath::new("C.bin").unwrap())].into()).await.unwrap();
+    assert_eq!(free[&b].as_str(), "C.bin", "not c.bin's");
+    engine.command(id, place(&[(b, "B.bin")])).await.unwrap();
+    moved(&engine, id).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(std::fs::read(pack.join("B.bin")).unwrap() == own && !pack.join("b.bin").exists());
+    engine.command(id, place(&[(c, "b.bin")])).await.unwrap();
+    moved(&engine, id).await;
+    assert_eq!(listed(&engine, id).await, ["B.bin", "a.bin", "b.bin"]);
+    for _ in 0..2 {
+        engine.undo().await.unwrap();
+        moved(&engine, id).await;
+    }
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(listed(&engine, id).await, ["a.bin", "b.bin", "c.bin"]);
+
+    // Nothing of the other's is on disk, so its folder is told by its name alone.
+    let other = add(&engine, &dir.join("downloads"), torrent_file("Theirs"), true).await.unwrap().id;
+    until(&engine, other, |s| *s == Status::Paused).await;
+    engine.command(id, super::renaming::rename("theirs")).await.unwrap();
+    moved(&engine, id).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("mine.txt"), "mine").unwrap();
+    for torrent in [other, id] {
+        engine.command(torrent, move_to(&elsewhere)).await.unwrap();
+        moved(&engine, torrent).await;
+    }
+    wait_for(&engine, id, Status::Seeding).await;
     engine.stop().await;
 }
 
