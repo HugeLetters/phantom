@@ -649,6 +649,8 @@ impl Actor {
             self.torrents.iter().filter(|(_, t)| matches!(t.lifecycle.phase, Phase::Deleting { .. })).map(|(id, _)| *id).collect();
         for id in deleting {
             if self.delete_cut_short(id).is_none() {
+                self.poll_torrent(id).await;
+                self.size_check(id).await;
                 self.delete(id, None).await;
             }
         }
@@ -2492,9 +2494,6 @@ impl Actor {
     /// One a crash cut short (it's already Deleting) is run again at start, on what's still at its
     /// paths; with no `seq` its step already ended.
     pub(super) async fn delete(&mut self, id: TorrentId, seq: Option<u64>) {
-        // As any command: decided on librqbit and the disk as they are now.
-        self.poll_torrent(id).await;
-        self.size_check(id).await;
         self.drop_unrecorded_stubs(id);
         // Where its files are, from its record, librqbit having it or not.
         let goes = self.torrents.get(&id).and_then(|t| to_trash(&t.record));

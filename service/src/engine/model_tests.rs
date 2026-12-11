@@ -9820,3 +9820,20 @@ fn a_move_to_trash_undone_drops_the_stub_of_a_file_the_trash_refused() {
         Step::Undo,
     ]);
 }
+
+/// #773 (`cc 80ce9ce4…`): a Delete pressed while a check runs, which is over as the Delete starts. ⌘Z
+/// lists the torrent as it was then, seeding, with what the check found; not as it was as the Delete was
+/// pressed, with nothing checked yet, which showed Downloading, 0 B till it was back.
+#[test]
+fn an_undone_delete_pressed_during_a_check_lists_what_the_check_found() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(1), paused: false },
+        SetPriority { id: 0, file: 1, priority: Priority::Off },
+        PutBack { pack: 1, file: 2 },
+        HoldTrash,
+        LastFirst(Box::new(Ticked { at: 0, step: Box::new(AtOnce(vec![DeleteFile { pack: 1, file: 1 }, Delete(0)])) })),
+        Undo,
+        ReleaseTrash,
+    ]);
+}
