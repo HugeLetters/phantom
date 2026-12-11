@@ -190,18 +190,23 @@ The service has nothing worth trimming in memory. Its CPU is findings 1 to 8.
 
 ### What to do, ranked
 
-Gains are estimates from the sizes above; none has been built.
+Gains are estimates from the sizes above, except 1 and 2, which are built (below).
 
 | | Change | Saves | Where | Would the user see it? | Sure? |
 |---|---|---|---|---|---|
-| 1 | Decode the App icons at 256 px (`load_scaled`), or when Settings opens | ≈70 MB | Phantom, a few lines | No | High |
-| 2 | Give the Dock icon a size in points before setting it | 24 MB at 512 pt, 31 at 128 | Phantom, one line | No at 512 pt | High |
+| 1 | **Built.** Decode the App icons at 256 px (`load_scaled`) | 77 MB measured | Phantom | No | High |
+| 2 | **Built.** Give the Dock icon a size in points before setting it: 512 pt | 24 MB estimated | Phantom | No | High on size; the Dock itself not measured |
 | 3 | `frame_latency(1)`: 2 drawables, not 3 | ≈32 MB | Phantom, one line | Maybe: a dropped frame in fast animation | High on size, untested on smoothness |
 | 4 | 4-byte pixels: 10-bit P3, or wide color only while a P3 color is in use | ≈61 MB, ≈48 after 3 | Rune; the second may need a window remade | 10-bit: maybe, in translucency and gradients | Medium |
 | 5 | Free drawables when the window is covered, not only hidden | 91 MB, while covered | Rune | Maybe: a late first frame | Medium |
 | 6 | Read the icons' bytes when needed | ≈6 MB | Phantom | No | Medium |
 
-1 and 2 take a visible GUI from 281 to about 180 MB; with 3, about 150; with 4, about 100. The few tens of MB in #478 isn't reachable with a window this size: two 4-byte drawables and the kept frame alone are 47 MB.
+1 and 2 take a visible GUI from 281 to about 180 MB (the measured 77 MB and the estimated 24 make 101); with 3, about 150; with 4, about 100. The few tens of MB in #478 isn't reachable with a window this size: two 4-byte drawables and the kept frame alone are 47 MB.
+
+### What 1 and 2 changed
+
+- **App icon pictures:** each is decoded with `load_scaled` at 128 pt × 2 = 256 px (`shown` in `gui/src/model/settings/app_icon.rs`), the size the Customize sheet's drawings already use. The largest place one is drawn is that sheet's 64 pt preview; Settings' zoom goes to 200% (`zoom::STEPS`) and macOS's largest display scale is 2, so 256 px is 1:1 there, and the 40 pt tiles need 160 px at most. A 1024 px picture was never shown at more than a quarter of its size. Rune's scaled decode keeps the gamut (an added Display P3 image stays P3, tested) and averages in linear light, as its mips do. The shipped `.icns` pictures are all sRGB. Measured on the Mac with `footprint` on a test process that does nothing else (isolated, no window): decoding the 14 icons adds 88 MB at 1024 px and 11 MB at 256 px. Stills of the icon sheet before and after differ by 80 dB PSNR (rounding). Off macOS the same 256 px is used: Linux and Windows scales above 2 would show it slightly softer there (not measured).
+- **Dock icon:** a drawing's PNG is given 512 pt (its 1024 px at 2x) before it's set (`dock_picture` in `appkit.rs`), so AppKit draws it at 1024 px, not 2048. The Dock's largest tile with magnification is 128 pt, 256 px on a Retina display, a quarter of what's kept; the app switcher's is smaller; the pixels and their Display P3 tag are untouched (tested). The 24 MB isn't measured here: a process that sets the Dock icon would have to be a GUI app on the user's Dock, so it stays the estimate from the earlier reproduction (8 MB at 512 pt against 32 MB).
 
 ## Not covered yet
 
