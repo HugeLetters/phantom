@@ -467,8 +467,7 @@ impl Actor {
             let session = self.session_folder();
             let torrent = self.torrents.get_mut(&id).context("taken out, it's still in the list")?;
             had_back(&session, &mut torrent.record, &stash);
-        } else if let Some(torrent) = self.torrents.get_mut(&id) {
-            torrent.record.phase.put_back(saved.trashed);
+        } else if self.torrents.get_mut(&id).is_some_and(|t| t.record.phase.put_back(saved.trashed)) {
             self.save();
         }
         self.event(id, Event::Observed(Observation::PutBack { kept: saved.delete_failed })).await
