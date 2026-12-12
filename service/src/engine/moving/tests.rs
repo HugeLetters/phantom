@@ -895,14 +895,14 @@ struct Volume(PathBuf);
 
 #[cfg(target_os = "macos")]
 impl Volume {
-    /// None where `hdiutil` isn't had.
+    /// None where the runner can't mount the image (#1181).
     fn mounted(dir: &Path, fs: &str) -> Option<Self> {
         use crate::engine::tests::hdiutil;
         let name: String = fs.chars().filter(char::is_ascii_alphanumeric).collect();
         let (image, mount) = (dir.join(format!("{name}.dmg")), dir.join(format!("{name}-mnt")));
         hdiutil(&["create", "-quiet", "-size", "64m", "-fs", fs, "-volname", "PxTest904", image.to_str().unwrap()]);
         std::fs::create_dir(&mount).unwrap();
-        hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()]);
+        crate::engine::tests::attach(&["attach", "-quiet", "-nobrowse", "-mountpoint", mount.to_str().unwrap(), image.to_str().unwrap()])?;
         Some(Volume(mount))
     }
 }
@@ -922,7 +922,7 @@ impl Drop for Volume {
 fn a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try() {
     for fs in ["ExFAT", "MS-DOS FAT32"] {
         let dir = tempfile::tempdir().unwrap();
-        let Some(volume) = Volume::mounted(dir.path(), fs) else { return };
+        let Some(volume) = Volume::mounted(dir.path(), fs) else { continue };
         for then in ["land", "restore", "another's"] {
             let (mut plan, trash, _) = set_up(&volume.0.join(then), None, None, false);
             written_long_ago(&mut plan);
@@ -957,7 +957,7 @@ fn a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try() {
 }
 
 /// #904: a real exFAT volume (a disk image), where `renamex_np` fails with ENOTSUP: a Move's landing
-/// goes through, and a file at a new path is never replaced. Skipped where `hdiutil` isn't had.
+/// goes through, and a file at a new path is never replaced. Skipped where the runner can't mount it.
 #[cfg(target_os = "macos")]
 #[test]
 fn an_exfat_volume_takes_a_move_and_never_overwrites() {

@@ -20,7 +20,7 @@ enum Under {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drive_plugged_in_again_under_another_number_keeps_its_files() {
     let dir = temp();
-    let mut disk = SmallDisk::of(dir.path(), "16m", "HFS+");
+    let mut disk = SmallDisk::of(dir.path(), "16m", "HFS+").expect("HFS+ mounts");
     let mount = disk.mount.clone();
     let on = |under: Under, folder: &str| mount.join(format!("{under:?}")).join(folder);
     let engine = |under: Under, gate: trash::Gate| {
