@@ -92,6 +92,14 @@ impl Actor {
             (None, Some(seq)) => Some(self.end(seq, id, Over::Failed)),
             (_, None) => None,
         };
+        // As if the process died here: its step ended, its row not gone.
+        #[cfg(test)]
+        if deleted && let Some(crashed) = self.hooks.crash_taking_off.take() {
+            self.session.stop().await;
+            self.hooks.killed = true;
+            crashed.store(true, std::sync::atomic::Ordering::SeqCst);
+            return (ended, Ok(()));
+        }
         if deleted {
             if let Err(e) = self.take_off_list(id).await {
                 return (ended, Err(e.into()));

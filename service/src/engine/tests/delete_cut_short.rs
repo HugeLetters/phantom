@@ -335,3 +335,31 @@ async fn a_delete_beside_a_move_waiting_for_its_drive_drops_the_move() {
     })
     .await;
 }
+
+/// #1144: a Delete that moves nothing (every file gone by hand) cut short by a crash as its torrent is to
+/// leave the list leaves it as its files are at the next start: listed, Missing files, nothing to undo.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_that_moved_nothing_cut_short_leaves_its_torrent_as_its_files_are() {
+    let dir = temp();
+    let id = {
+        let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+        let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        std::fs::remove_dir_all(dir.path().join("downloads/pack")).unwrap();
+        until(&engine, id, |s| *s == Status::MissingFiles).await;
+        let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let armed = crashed.clone();
+        engine.inspect(move |a| a.hooks.crash_taking_off = Some(armed)).await;
+        super::moving::crashes(&engine, id, TorrentCommand::Delete, &crashed).await;
+        id
+    };
+    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+    listed_as(&engine, id, |s| *s == Status::MissingFiles).await;
+    // Its step a crash cut short is dropped (rule 9).
+    assert_eq!(stack(&engine).await, [], "nothing to undo");
+    engine.stop().await;
+    // And so again at the start after.
+    let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+    listed_as(&engine, id, |s| *s == Status::MissingFiles).await;
+    engine.stop().await;
+}

@@ -478,6 +478,14 @@ impl Actor {
                 let (trashed, stash, unchecked) = (std::mem::take(trashed), stash.take(), *unchecked);
                 record.phase = RecordPhase::DeleteFailed { kept, trashed, stash, unchecked };
             }
+            // A Delete cut short that moved nothing (every file gone already, its row not gone yet) leaves the
+            // torrent as its files are (#1144): whole again, what it kept aside unnamed.
+            if let RecordPhase::Deleting { files, trashed, unchecked, .. } = &record.phase
+                && files.is_empty()
+                && trashed.is_empty()
+            {
+                record.phase = RecordPhase::Whole { unchecked: *unchecked, letting_go: false, moving: None };
+            }
             // Which files were missing isn't kept: the size check below finds those gone, and what's at
             // their paths is the gate's to judge, by its notes (ADR 0014).
             let phase = match (&record.phase, away) {

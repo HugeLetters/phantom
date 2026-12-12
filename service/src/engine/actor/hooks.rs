@@ -41,6 +41,8 @@ pub(in crate::engine) struct Hooks {
     /// Where a test kills it as a Delete begins: its torrent saved as Deleting, nothing moved yet. Set
     /// once it did.
     pub(in crate::engine) crash_deleting: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// The process dies as a Delete that took its torrent off the list is about to remove its row.
+    pub(in crate::engine) crash_taking_off: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Where a test kills it while it lets go of a file; `.1` says it did.
     pub(in crate::engine) crash_letting_go: Option<(letgo::CrashAt, Arc<std::sync::atomic::AtomicBool>)>,
     /// A test's gate on letting go: while it's held, nothing is let go of, the torrent left in

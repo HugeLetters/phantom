@@ -238,7 +238,9 @@ pub struct Record {
 /// can't be together are saved together (#528). A start rebuilds its lifecycle phase from it
 /// (`Actor::new`), and every event projects the phase back onto it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(tag = "state", rename_all = "snake_case")]
+// Tagged outside (`{"whole": {..}}`): one tagged inside is read through serde's buffer, which can't read
+// a map with number keys back (a Place's `layouts`).
+#[serde(rename_all = "snake_case")]
 pub enum RecordPhase {
     /// In the list, nothing of it in the Trash.
     Whole {
@@ -1606,29 +1608,28 @@ mod tests {
         assert_eq!(phase.trashed(), [trashed[0].clone(), other]);
     }
 
-    /// A record keeps its phase as one tagged state, `"state"` naming which, nothing of the others: each
-    /// reads back from its JSON as it was written.
+    /// A record keeps its phase as one state, tagged by its name, nothing of the others: each reads back
+    /// from its JSON as it was written.
     #[test]
     fn the_phase_is_kept_as_one_tagged_state() {
         let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
         let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
         let cases = [
-            (RecordPhase::default(), serde_json::json!({ "state": "whole" })),
+            (RecordPhase::default(), serde_json::json!({ "whole": {} })),
             (
                 RecordPhase::Whole { unchecked: true, letting_go: true, moving: None },
-                serde_json::json!({ "state": "whole", "unchecked": true, "letting_go": true }),
+                serde_json::json!({ "whole": { "unchecked": true, "letting_go": true } }),
             ),
             (
                 RecordPhase::Deleting { files: vec!["/x/pack/b.bin".into()], trashed: Vec::new(), stash: None, unchecked: false },
-                serde_json::json!({ "state": "deleting", "files": ["/x/pack/b.bin"] }),
+                serde_json::json!({ "deleting": { "files": ["/x/pack/b.bin"] } }),
             ),
             (
                 RecordPhase::DeleteFailed { kept, trashed, stash: None, unchecked: false },
-                serde_json::json!({
-                    "state": "delete_failed",
+                serde_json::json!({ "delete_failed": {
                     "kept": [{ "path": "/x/pack/b.bin", "why": { "kind": "interrupted" } }],
                     "trashed": [{ "from": "/x/pack/a.bin", "to": "/trash/a.bin" }],
-                }),
+                } }),
             ),
         ];
         for (phase, json) in cases {
