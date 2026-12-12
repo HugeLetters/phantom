@@ -49,7 +49,7 @@ use anyhow::{Result, bail};
 use librqbit::storage::filesystem::FilesystemStorageFactory;
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
 use librqbit::{ManagedTorrentShared, TorrentMetadata};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _, event::ModifyKind};
+use notify::{Event, EventKind, event::ModifyKind};
 use proto::{AbsolutePath, Unavailable};
 use tracing::warn;
 
@@ -63,7 +63,7 @@ use super::notes::{self, Identity, Note};
 pub use super::storage::At;
 use super::storage::{Layout, Storage};
 use crate::platform::fs::{self, MetadataExt};
-use crate::platform::{self, Drive};
+use crate::platform::{self, Drive, Listener};
 
 /// Size-checks `files` now: each, and what's at its path, and what its note in `notes` says of it
 /// (#374); `shared`, each one's bytes in pieces it shares with other files, by index.
@@ -684,11 +684,8 @@ pub enum Depth {
 }
 
 impl Depth {
-    fn mode(self) -> RecursiveMode {
-        match self {
-            Depth::OneLevel => RecursiveMode::NonRecursive,
-            Depth::Recursive => RecursiveMode::Recursive,
-        }
+    fn recursive(self) -> bool {
+        self == Depth::Recursive
     }
 }
 
@@ -826,7 +823,7 @@ impl Gathered {
 /// The notify watcher and what it watches, on the watcher's thread.
 struct Watching {
     /// `None` while no folder is watched, so no thread of notify's lives then either.
-    listener: Option<RecommendedWatcher>,
+    listener: Option<Listener>,
     /// Where its events go.
     gathered: Arc<Gathered>,
     /// Whether there's a notify watcher now, for a test.
@@ -993,7 +990,7 @@ impl Drop for Watcher {
 
 impl Watching {
     /// Keeps `listener`, dropping the one before, which ends its thread.
-    fn listened(&mut self, listener: Option<RecommendedWatcher>) {
+    fn listened(&mut self, listener: Option<Listener>) {
         #[cfg(test)]
         self.listening.store(listener.is_some(), std::sync::atomic::Ordering::SeqCst);
         self.listener = listener;
@@ -1029,14 +1026,11 @@ impl Watching {
             let Ok(real) = path.canonicalize() else { continue };
             if self.listener.is_none() {
                 let gathered = self.gathered.clone();
-                match RecommendedWatcher::new(
-                    move |event| {
-                        if matters(&event) {
-                            gathered.push(event)
-                        }
-                    },
-                    notify::Config::default(),
-                ) {
+                match Listener::new(move |event| {
+                    if matters(&event) {
+                        gathered.push(event)
+                    }
+                }) {
                     Ok(listener) => self.listened(Some(listener)),
                     // Tried again with the next set: the regular size check sends one.
                     Err(e) => {
@@ -1046,7 +1040,7 @@ impl Watching {
                 }
             }
             let listener = self.listener.as_mut().expect("just made");
-            if listener.watch(path, depth.mode()).is_ok() {
+            if listener.watch(path, depth.recursive()).is_ok() {
                 self.folders.lock().unwrap().insert(real, path.clone());
                 self.watched.insert(path.clone(), (*depth, at));
             }

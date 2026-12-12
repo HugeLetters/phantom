@@ -5717,6 +5717,7 @@ dependencies = [
  "client",
  "hyper",
  "hyper-util",
+ "inotify",
  "keepawake",
  "libc",
  "librqbit",
