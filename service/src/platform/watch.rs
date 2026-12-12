@@ -47,6 +47,10 @@ impl Tree {
     }
 }
 
+/// The kernel's events as they came, each with its mask and name, for a test of what's asked for.
+#[cfg(test)]
+type Delivered = Arc<Mutex<Vec<(EventMask, Option<std::ffi::OsString>)>>>;
+
 type Handler = Box<dyn FnMut(notify::Result<Event>) + Send>;
 
 /// A set of watched folders; each change in them goes to the handler, on a thread of its own, which
@@ -58,7 +62,7 @@ pub struct Listener {
     stop: Arc<OwnedFd>,
     /// Every event the kernel delivered, whether it means anything here or not: for a test of what's asked for.
     #[cfg(test)]
-    delivered: Arc<Mutex<Vec<(EventMask, Option<std::ffi::OsString>)>>>,
+    delivered: Delivered,
 }
 
 impl Listener {
@@ -75,7 +79,7 @@ impl Listener {
         let (watches, tree) = (inotify.watches(), Arc::new(Mutex::new(Tree::default())));
         let (reading, ends, own) = (tree.clone(), stop.clone(), inotify.watches());
         #[cfg(test)]
-        let delivered = Arc::<Mutex<Vec<(EventMask, Option<std::ffi::OsString>)>>>::default();
+        let delivered = Delivered::default();
         #[cfg(test)]
         let counting = delivered.clone();
         std::thread::Builder::new().name("phantom-inotify".into()).spawn(move || {
