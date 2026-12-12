@@ -1543,9 +1543,16 @@ impl Model {
                 // Running, its new choice is handed to librqbit once its files are granted: one a file
                 // replaced by hand isn't the one its check read, so it's checked again (#374, #438).
                 // So is one this frees from Files don't match or Missing files as it runs: its grant comes before rule 6's read of
-                // the file, whatever was had of it (#1054). Paused, nothing is granted, and the read comes first.
-                // Nor is anything while a file set Off that it had is gone, let go of first (the gate's `Start`).
-                let freed = stopped && p.runs() && !p.out && !p.off_gone(&disk[pack]);
+                // the file that frees it, whatever was had of it (#1054). Paused, nothing is granted, and the read comes first.
+                // Nor is anything while another file set Off is to be taken out, gone and had, or still to read: it's let go
+                // of first, the gate's `Start` row (#1233).
+                let waits = (0..FILES).any(|g| {
+                    g != *file
+                        && p.off[g]
+                        && !p.stubbed[g]
+                        && matches!(off_file(p.noted[g], disk[pack][g], inodes[pack][g], stamps), OffFile::Read { .. })
+                });
+                let freed = stopped && p.runs() && !p.out && !p.off_gone(&disk[pack]) && !waits;
                 if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], made, held);
                 }
@@ -1601,6 +1608,13 @@ impl Model {
     /// A Move of torrent `id` to its pack's other place (`chosen` none), or a Place of its files
     /// `chosen` to their other paths in its folder.
     fn relocate(&mut self, id: TorrentId, chosen: Option<[bool; FILES]>, answer: Option<&proto::Clash>) -> Answer {
+        self.relocate_as(id, chosen, answer, false)
+    }
+
+    /// [`Model::relocate`]; `cut`: a Place a crash cut short once its files were in place, which the next start
+    /// finishes: it ends with the start's compare (rule 10), not the move's end, so a file gone then is Missing
+    /// files, though no note names it (#1228).
+    fn relocate_as(&mut self, id: TorrentId, chosen: Option<[bool; FILES]>, answer: Option<&proto::Clash>, cut: bool) -> Answer {
         let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { return Answer::Err };
         if p.deleting() || p.delete_failed() || p.unavailable || p.refuses_a_move(&self.disk[p.pack]) {
             return Answer::Err;
@@ -1629,6 +1643,12 @@ impl Model {
         }
         // Replace sends theirs to the Trash first: one it refuses, and nothing moves (rule 8).
         if replace && (0..FILES).any(|f| clash[f] && self.refusing == Some((pack, Some(f)))) {
+            // The move ends all the same (`move_ended`): rule 10's compare runs, and a torrent that stays at Files
+            // don't match, not added back, forgets its saved pieces, so what frees it later checks it in full
+            // (#1227, decided: the extra Check is accepted).
+            if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
+                p.unsaved |= !p.dont_match.is_empty() && p.differs_back(&self.disk[pack], &self.inodes[pack]);
+            }
             return Answer::Err;
         }
         let own_old: [bool; FILES] = std::array::from_fn(|f| all[f] && old[f] != OnDisk::Absent && names(f, old_inodes[f]));
@@ -1708,7 +1728,7 @@ impl Model {
         let due = p.dont_match.iter().any(|&f| all[f]) || taken.iter().any(|t| *t);
         // Checked there, a missing one no note names was the person's (#900): never the torrent's own copy,
         // so never had at the new place (rule 3, as #857): downloaded there, not missing.
-        if due {
+        if due && !cut {
             for f in (0..FILES).filter(|&f| p.noted[f] == Note::None) {
                 if p.missing.remove(&f) {
                     p.have[f] = Held::No;
@@ -1718,6 +1738,9 @@ impl Model {
         p.dont_match.retain(|&f| !all[f]);
         p.open = [None; FILES];
         p.out = true;
+        if cut {
+            return Answer::Ok;
+        }
         // A missing file found where it is now, the one its note names, isn't missing (rule 3; #517, #358 Q2,
         // #1126); one not there still is, and so is another file there, which waits for a check (`size_check`).
         let noted = p.noted;
@@ -1734,6 +1757,9 @@ impl Model {
             p.have = read(&disk);
             (0..FILES).filter(|&f| p.stubbed[f]).for_each(|f| p.have[f] = p.stub[f]);
             p.judge(&disk, &inodes, false);
+            // Stopped at Files don't match, it isn't added back, but the compare's result stuck: the saved pieces
+            // are forgotten, so what frees it later checks it in full (#1227, decided: the extra Check is accepted).
+            p.unsaved |= !p.dont_match.is_empty();
         } else if !missing {
             p.recheck(&disk, &inodes, stamps);
         }
@@ -4205,7 +4231,8 @@ impl ReferenceStateMachine for EngineModel {
                 // way its torrent's entries go (rule 9).
                 Step::PlaceCrashed { id, files, once_moved } => {
                     if *once_moved {
-                        assert_eq!(model.place_files(*id, files, None), Answer::Ok, "a Place that crashes is one that moves");
+                        let all = Some(std::array::from_fn(|f| files.contains(&f)));
+                        assert_eq!(model.relocate_as(*id, all, None, true), Answer::Ok, "a Place that crashes is one that moves");
                     }
                     model.cut_short(&BTreeSet::from([*id]));
                     let aborted = model.kill();
@@ -4673,6 +4700,7 @@ impl Model {
                 let k = p.pack;
                 let (disk, inodes) = (&self.disk[k], &self.inodes[k]);
                 let (mut out, mut read) = (false, false);
+                let runs = p.runs();
                 let mut offs: Vec<usize> = (0..FILES).filter(|&f| p.off[f] && !p.stubbed[f]).collect();
                 if last_first {
                     offs.reverse();
@@ -4680,7 +4708,9 @@ impl Model {
                 for f in offs {
                     match off_file(p.noted[f], disk[f], inodes[f], &self.stamps) {
                         OffFile::Kept => {}
-                        OffFile::Read { .. } if unheard || read => {}
+                        // A torrent that runs isn't started while a file set Off is to be taken out (the gate's `Start` row,
+                        // #1233): every read lands before it's added back, or checked.
+                        OffFile::Read { .. } if unheard || (read && !runs) => {}
                         // Gone, or never there: its torrent's file is a stub from now on.
                         OffFile::Gone => {
                             out |= p.have[f].any();
@@ -9855,6 +9885,70 @@ fn a_place_finished_at_the_start_keeps_the_note_of_a_file_phantom_made() {
         Add { pack: Some(0), paused: false },
         Burst(vec![Edit { pack: 0, file: 1 }, Kill]),
         PlaceCrashed { id: 0, files: vec![0], once_moved: true },
+    ]);
+}
+
+/// #1228 (`cc f08cd671…`), rule 10: a Place a crash cut short, finished at the start, ends with the start's
+/// compare, not the move's end. A file gone then, that the torrent had, is Missing files, though no note names
+/// it (#900's "still checked" is a Place's end, which a start isn't).
+#[test]
+fn a_place_finished_at_the_start_ends_with_the_starts_compare_a_gone_file_is_missing() {
+    use Step::*;
+    replay(&[
+        LastFirst(Box::new(Ticked { at: 5, step: Box::new(Put { pack: 1, file: 1, what: OnDisk::Zeros }) })),
+        Add { pack: Some(1), paused: false },
+        Burst(vec![
+            Ticked { at: 1, step: Box::new(SetPriority { id: 0, file: 0, priority: Priority::Off }) },
+            Ticked { at: 0, step: Box::new(AtOnce(vec![Edit { pack: 1, file: 0 }, Kill])) },
+        ]),
+        SetPriority { id: 0, file: 0, priority: Priority::Normal },
+        DeleteFile { pack: 1, file: 0 },
+        PlaceCrashed { id: 0, files: vec![1], once_moved: true },
+    ]);
+}
+
+/// #1233 (`cc addd8630…`): a file set Off frees a torrent from Files don't match while another set Off waits
+/// to be read. The gate's `Start` row wins: nothing starts while an Off file is to be taken out, so the
+/// let-go comes first (#1054's grant-first is for the file that frees the torrent being the one read).
+#[test]
+fn a_torrent_freed_by_an_off_file_waits_for_another_off_file_to_be_let_go_of() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![LastFirst(Box::new(Edit { pack: 0, file: 1 })), LastFirst(Box::new(DestinationGone { pack: 0 }))]),
+        Ticked { at: 3, step: Box::new(DestinationBack { pack: 0 }) },
+        Burst(vec![SetPriority { id: 0, file: 2, priority: Priority::Off }, AtOnce(vec![Edit { pack: 0, file: 2 }])]),
+        Put { pack: 0, file: 0, what: OnDisk::Half },
+        SetPriority { id: 0, file: 2, priority: Priority::Normal },
+        Burst(vec![
+            SetPriority { id: 0, file: 0, priority: Priority::Off },
+            SetPriority { id: 0, file: 1, priority: Priority::Off },
+            AtOnce(vec![Edit { pack: 0, file: 0 }, Edit { pack: 0, file: 1 }]),
+        ]),
+    ]);
+}
+
+/// #1227 (`cc 26768bed…`), decided B: a Place's end runs rule 10's compare and forgets the saved pieces even when
+/// the torrent stays at Files don't match, so a later add-back (a Move to Trash freeing it) checks everything:
+/// the extra full Check is accepted, and the model expects it.
+#[test]
+fn a_move_to_trash_freeing_a_torrent_after_an_aborted_delete_checks_it_in_full() {
+    use Step::*;
+    replay(&[
+        Add { pack: None, paused: false },
+        Pause(0),
+        Add { pack: Some(1), paused: false },
+        Refuse(Some((1, Some(1)))),
+        Burst(vec![Edit { pack: 1, file: 0 }, Restart]),
+        Burst(vec![LastFirst(Box::new(Ticked { at: 1, step: Box::new(HoldTrash) })), Delete(1)]),
+        Ticked { at: 0, step: Box::new(Undo) },
+        Ticked { at: 2, step: Box::new(ReleaseTrash) },
+        Burst(vec![
+            PutAside { pack: 1, file: 1, what: OnDisk::Valid },
+            Place { id: 1, files: vec![1], choice: Some(proto::Clash::Replace) },
+        ]),
+        HoldChecks,
+        TrashFiles { id: 1, files: vec![0] },
     ]);
 }
 
