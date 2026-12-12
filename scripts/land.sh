@@ -6,7 +6,8 @@
 # function nothing used, the other starts using it (#825 and #827). GitHub's merge queue would
 # catch that, but it's for organisations only, so every merge goes through here.
 #
-# 1. The PR's required checks must be green on its head (the usual gate).
+# 1. Every check must be green on the PR's head, macOS included: GitHub requires only some, and
+#    #1206 merged with its macOS tests red.
 # 2. It's merged onto the latest origin/master in a scratch worktree. A conflict stops here:
 #    rebase the PR.
 # 3. `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
@@ -39,9 +40,9 @@ trap cleanup EXIT
 head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid)
 state=$(gh pr view "$pr" --repo "$repo" --json state --jq .state)
 [ "$state" = OPEN ] || { echo "PR $pr is $state"; exit 1; }
-if ! gh pr checks "$pr" --repo "$repo" --required >/dev/null 2>&1; then
-	echo "PR $pr: required checks aren't all green on ${head:0:8}"
-	gh pr checks "$pr" --repo "$repo" --required || true
+if ! gh pr checks "$pr" --repo "$repo" >/dev/null 2>&1; then
+	echo "PR $pr: checks aren't all green on ${head:0:8}"
+	gh pr checks "$pr" --repo "$repo" || true
 	exit 1
 fi
 
